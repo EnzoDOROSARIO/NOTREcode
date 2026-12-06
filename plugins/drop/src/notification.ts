@@ -12,6 +12,7 @@ const dropProducer: Participant = { id: 'drop', kind: 'service' }
  */
 export const dropReceivedKind = NotificationKinds.define({
   id: 'drop.received',
+  title: 'Something is dropped to you',
   version: 1,
   producer: 'drop',
   severity: 'info',

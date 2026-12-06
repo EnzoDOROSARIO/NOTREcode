@@ -37,6 +37,7 @@ const decisions = [
  */
 export const reviewRequestedKind = NotificationKinds.define({
   id: 'reviews.requested',
+  title: 'A review is requested',
   version: 1,
   producer: 'reviews',
   severity: 'ready',

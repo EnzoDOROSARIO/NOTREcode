@@ -12,6 +12,7 @@ const observabilityProducer: Participant = { id: 'observability', kind: 'service
  */
 const healthFindingKind = NotificationKinds.define({
   id: 'health.finding',
+  title: 'A health check fails',
   version: 1,
   producer: 'observability',
   severity: 'failed',

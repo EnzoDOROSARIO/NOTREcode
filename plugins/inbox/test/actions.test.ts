@@ -40,6 +40,7 @@ const deny = { id: 'deny', label: 'Deny', operation: decide.id, fields: ['reason
 const open = { ...deny, id: 'open', label: 'Open' }
 const kind = NotificationKinds.define({
   id: 'fixture.ask',
+  title: 'A test notification',
   version: 1,
   producer: 'fixture',
   severity: 'blocking',

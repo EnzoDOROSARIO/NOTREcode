@@ -21,6 +21,7 @@ const deviceLoginProducer: Participant = { id: 'ai-accounts', kind: 'service' }
  */
 export const deviceLoginWaitingKind = NotificationKinds.define({
   id: 'accounts.device-login-waiting',
+  title: 'An account sign-in waits for you',
   version: 1,
   producer: 'ai-accounts',
   severity: 'blocking',

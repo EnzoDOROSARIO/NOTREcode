@@ -16,6 +16,7 @@ const ApprovalPayload = Schema.Struct({ runId: Schema.String, tool: Schema.Strin
 /** A kind its producer declares in its own plugin; only the declaration travels into this contract. */
 const runApprovalKind = NotificationKinds.define({
   id: 'runs.approval',
+  title: 'A run waits for approval',
   version: 1,
   producer: 'runs',
   payload: ApprovalPayload,
@@ -213,6 +214,7 @@ describe('notification contract: kind registration', () => {
 
       const competing = NotificationKinds.define({
         id: 'runs.approval',
+        title: 'A test notification',
         version: 1,
         producer: 'runs',
         payload: Schema.Struct({ somethingElse: Schema.Boolean }),
@@ -228,6 +230,10 @@ describe('notification contract: kind registration', () => {
 })
 
 describe('notification contract: inert until a receiver registers it', () => {
+  it('names its kind in words, so a settings surface lists kinds a person can read', () => {
+    assert.strictEqual(runApprovalKind.title, 'A run waits for approval')
+  })
+
   it.live('a bare kernel registers none of the three neutral operations', () =>
     Effect.scoped(
       Effect.gen(function* () {

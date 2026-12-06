@@ -27,6 +27,7 @@ const decisions = [
  */
 export const webAccessRequestKind = NotificationKinds.define({
   id: 'web.access-request',
+  title: 'Someone asks to sign in',
   version: 1,
   producer: 'web-auth',
   actions: decisions,

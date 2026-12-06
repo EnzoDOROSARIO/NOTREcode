@@ -12,6 +12,7 @@ const ApprovalPayload = Schema.Struct({ runId: Schema.String })
 
 const kind = NotificationKinds.define({
   id: 'runs.approval',
+  title: 'A test notification',
   version: 1,
   producer: 'runs',
   payload: ApprovalPayload,

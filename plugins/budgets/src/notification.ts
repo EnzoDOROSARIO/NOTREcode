@@ -20,6 +20,7 @@ const payload = Schema.Struct({
 /** The budget passed its alert threshold: work continues, and the person may want to raise the limit. */
 export const budgetsThresholdKind = NotificationKinds.define({
   id: 'budgets.threshold',
+  title: 'A budget nears its limit',
   version: 1,
   producer: 'budgets',
   severity: 'ready',
@@ -29,6 +30,7 @@ export const budgetsThresholdKind = NotificationKinds.define({
 /** The budget paused running work, or refused a call: something stopped, so this is not a quiet signal. */
 export const budgetsExceededKind = NotificationKinds.define({
   id: 'budgets.exceeded',
+  title: 'A budget is exceeded',
   version: 1,
   producer: 'budgets',
   severity: 'failed',

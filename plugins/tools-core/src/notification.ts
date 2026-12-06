@@ -20,6 +20,7 @@ const toolsCoreProducer: Participant = { id: 'tools-core', kind: 'service' }
  */
 export const shellOscKind = NotificationKinds.define({
   id: 'shell.osc',
+  title: 'A shell command asks for attention',
   version: 1,
   producer: 'tools-core',
   severity: 'info',

@@ -10,7 +10,14 @@ import { inboxArchive, inboxGet, inboxMarkRead, inboxMarkSeen, inboxSnooze } fro
 import { makeInboxPlugin } from '../src/index.ts'
 import { alice, aliceRef, bob, claude, database, listInbox } from './harness.ts'
 
-const kind = NotificationKinds.define({ id: 'fixture.approval', version: 1, producer: 'fixture', severity: 'blocking', payload: Schema.String })
+const kind = NotificationKinds.define({
+  id: 'fixture.approval',
+  title: 'A test notification',
+  version: 1,
+  producer: 'fixture',
+  severity: 'blocking',
+  payload: Schema.String,
+})
 const event = {
   schemaVersion: 1,
   eventId: 'one',

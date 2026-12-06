@@ -38,6 +38,7 @@ const actions = [
  */
 export const harnessUpdateAvailableKind = NotificationKinds.define({
   id: 'harness.update-available',
+  title: 'A harness update is available',
   version: 1,
   producer: 'ai-accounts',
   actions,

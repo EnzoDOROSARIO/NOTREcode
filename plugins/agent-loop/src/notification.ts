@@ -12,6 +12,7 @@ const agentLoopProducer: Participant = { id: 'agent-loop', kind: 'service' }
  */
 export const questionAskedKind = NotificationKinds.define({
   id: 'questions.asked',
+  title: 'An agent asks you a question',
   version: 1,
   producer: 'agent-loop',
   severity: 'blocking',

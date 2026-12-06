@@ -22,7 +22,14 @@ const request = (audience: RouteRequest['audience']): RouteRequest => ({
 /** The local participant: what every `mao` process calls itself, and the installation owner membership reports. */
 const asLocal = withInvocation(human('local', { correlationId: 'notify-routing' }))
 
-const fixtureKind = NotificationKinds.define({ id: 'fixture.ready', version: 1, producer: 'fixture', severity: 'ready', payload: Schema.String })
+const fixtureKind = NotificationKinds.define({
+  id: 'fixture.ready',
+  title: 'A test notification',
+  version: 1,
+  producer: 'fixture',
+  severity: 'ready',
+  payload: Schema.String,
+})
 
 const publish = (audience: RouteRequest['audience'], eventId = 'one') =>
   NotificationKinds.publish({

@@ -9,7 +9,14 @@ import type { AudienceResolver } from '../src/center/storage-contract.ts'
 import { makeInboxPlugin } from '../src/index.ts'
 import { alice, aliceRef, bob, bobRef, database, listInbox } from './harness.ts'
 
-const kind = NotificationKinds.define({ id: 'fixture.thread', version: 1, producer: 'fixture', severity: 'ready', payload: Schema.String })
+const kind = NotificationKinds.define({
+  id: 'fixture.thread',
+  title: 'A test notification',
+  version: 1,
+  producer: 'fixture',
+  severity: 'ready',
+  payload: Schema.String,
+})
 
 const event = (audience: RouteRequest['audience'], eventId = 'one') =>
   ({

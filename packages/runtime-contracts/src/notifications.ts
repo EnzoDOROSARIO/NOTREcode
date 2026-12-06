@@ -267,6 +267,8 @@ export const notifyAct = defineOperation({
 
 export interface NotificationKindDefinition<P> {
   readonly id: string
+  /** What the kind is about, in a person's words ("A budget is exceeded"): the row a notification-settings surface lists. */
+  readonly title: string
   readonly version: number
   readonly payload: Schema.Codec<P, Schema.Json>
   readonly severity: NotificationSeverity
@@ -276,6 +278,7 @@ export interface NotificationKindDefinition<P> {
 
 export interface NotificationKind<P> {
   readonly id: string
+  readonly title: string
   readonly version: number
   readonly payload: Schema.Codec<P, Schema.Json>
   readonly severity: NotificationSeverity
@@ -359,6 +362,7 @@ export class NotificationKinds {
    */
   static readonly define = <P>(definition: NotificationKindDefinition<P>): NotificationKind<P> => ({
     id: definition.id,
+    title: definition.title,
     version: definition.version,
     payload: definition.payload,
     severity: definition.severity,

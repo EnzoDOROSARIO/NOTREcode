@@ -12,6 +12,7 @@ const serverClientsProducer: Participant = { id: 'server-clients', kind: 'servic
  */
 const serverClientNewKind = NotificationKinds.define({
   id: 'server-clients.new',
+  title: 'A new machine connects',
   version: 1,
   producer: 'server-clients',
   severity: 'info',

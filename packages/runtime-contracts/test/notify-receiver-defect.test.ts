@@ -13,6 +13,7 @@ const Payload = Schema.Struct({ runId: Schema.String })
 
 const runFinishedKind = NotificationKinds.define({
   id: 'runs.finished',
+  title: 'A test notification',
   version: 1,
   producer: 'runs',
   payload: Payload,

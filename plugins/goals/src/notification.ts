@@ -14,6 +14,7 @@ const phases = ['paused', 'blocked'] as const
  */
 export const goalStoppedKind = NotificationKinds.define({
   id: 'goals.stopped',
+  title: 'A goal stopped',
   version: 1,
   producer: 'goals',
   severity: 'failed',

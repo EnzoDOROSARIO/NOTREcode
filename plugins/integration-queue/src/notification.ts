@@ -17,6 +17,7 @@ export type ParkedStatus = (typeof parkedStatuses)[number]
  */
 export const queueParkedKind = NotificationKinds.define({
   id: 'queue.parked',
+  title: 'A landing is parked',
   version: 1,
   producer: 'integration-queue',
   severity: 'failed',
