@@ -7,6 +7,19 @@ const missing = (at: number | null | undefined): at is null | undefined => at ==
 const twoDigits = (value: number): string => String(value).padStart(2, '0')
 
 /**
+ * One locale formatter per shape, built on first use: `Date#toLocaleTimeString(undefined, options)` builds an ICU
+ * formatter on every call, which a timeline drawing 80 stamps paid 80 times (`bench/web-frame`).
+ */
+const formatter = (options: Intl.DateTimeFormatOptions) => {
+  let made: Intl.DateTimeFormat | undefined
+  return () => (made ??= new Intl.DateTimeFormat(undefined, options))
+}
+const hourMinute = formatter({ hour: '2-digit', minute: '2-digit' })
+const monthDay = formatter({ month: 'short', day: 'numeric' })
+const monthDayYear = formatter({ month: 'short', day: 'numeric', year: 'numeric' })
+const dateTimeFull = formatter({ dateStyle: 'full', timeStyle: 'medium' })
+
+/**
  * The words every client (CLI, TUI, web) writes for ages, counts, durations and clipped text, so one thread reads the same
  * everywhere. Browser-safe: no dependencies.
  */
@@ -36,6 +49,23 @@ export class TextKit {
   /** The absolute moment a tooltip shows beside an age: `2026-11-22 14:05 UTC`. */
   static readonly timestamp = (options: { readonly at: number | null | undefined }): string =>
     missing(options.at) ? 'unknown' : `${new Date(options.at).toISOString().slice(0, 16).replace('T', ' ')} UTC`
+
+  /**
+   * A row's clock in the reader's locale, DSH's: "21:40" today, "Yesterday 21:40", "Dec 1, 21:40" this year and
+   * "Dec 1, 2025, 21:40" before.
+   */
+  static readonly clock = (options: { readonly at: number; readonly now: number }): string => {
+    const date = new Date(options.at)
+    const time = hourMinute().format(date)
+    const today = new Date(options.now)
+    if (date.toDateString() === today.toDateString()) return time
+    if (date.toDateString() === new Date(options.now - 86_400_000).toDateString()) return `Yesterday ${time}`
+    const day = (date.getFullYear() === today.getFullYear() ? monthDay() : monthDayYear()).format(date)
+    return `${day}, ${time}`
+  }
+
+  /** The whole date and the time to the second, in the reader's locale: a row clock's tooltip. */
+  static readonly fullDate = (options: { readonly at: number }): string => dateTimeFull().format(options.at)
 
   /** `1 file`, `0 files`, `2 processes`: the count and the noun that agrees with it. */
   static readonly plural = (options: { readonly count: number; readonly one: string; readonly many?: string }): string =>

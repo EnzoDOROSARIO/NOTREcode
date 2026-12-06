@@ -4,7 +4,6 @@ import { css } from '@maocode/design/css'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { Clock, Effect, Schema, Stream } from 'effect'
-import { Stamp } from '../clock.ts'
 
 /**
  * One row's time (`timeline.message.meta`, `timeline.tool.meta`, `timeline.rail.meta`): the slot hands it `{ at }`, and
@@ -55,9 +54,9 @@ export const stampComponent = (style: 'absolute' | 'relative') =>
             .attr('data-part', 'timestamp')
             .attr('data-style', style)
             .attr('datetime', new Date(model.at).toISOString())
-            .attr('data-tip', Stamp.full(model.at))
-            .attr('aria-label', Stamp.full(model.at))
-            .children(style === 'relative' ? TextKit.age({ now: model.now, at: model.at, style: 'detail' }) : Stamp.absolute(model.at, model.now)),
+            .attr('data-tip', TextKit.fullDate({ at: model.at }))
+            .attr('aria-label', TextKit.fullDate({ at: model.at }))
+            .children(style === 'relative' ? TextKit.age({ now: model.now, at: model.at, style: 'detail' }) : TextKit.clock({ at: model.at, now: model.now })),
   })
 
 /** The island the page loads for one style: each stamp reads its own row's params (`local`). */

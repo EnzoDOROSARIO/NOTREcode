@@ -57,4 +57,41 @@ describe('TextKit', () => {
     assert.strictEqual(TextKit.clip({ text: 'hello', max: 1 }), '…')
     assert.strictEqual(TextKit.clip({ text: 'hello', max: 0 }), '')
   })
+
+  it("reads a row's clock and its full date in the reader's locale, without building a locale formatter per row", () => {
+    const at = new Date(2026, 1, 4, 21, 40).getTime()
+    const time = new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+    const expected = {
+      today: time,
+      yesterday: `Yesterday ${time}`,
+      thisYear: `${new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`,
+      before: `${new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}, ${time}`,
+      full: new Date(at).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'medium' }),
+    }
+    // `Date#toLocale*String` with options builds an ICU formatter on every call: a timeline drawing 80 stamps paid for 80
+    // (`bench/web-frame`). Counting the calls, forwarded unchanged, proves the clock reuses its formatters.
+    const methods = ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString'] as const
+    const originals = methods.map(method => Date.prototype[method])
+    let calls = 0
+    methods.forEach((method, index) => {
+      const original = originals[index]
+      Date.prototype[method] = function (this: Date, ...args: Parameters<Date['toLocaleString']>) {
+        calls++
+        return original?.apply(this, args) ?? ''
+      }
+    })
+    try {
+      assert.strictEqual(TextKit.clock({ at, now: at + 5 * minute }), expected.today)
+      assert.strictEqual(TextKit.clock({ at, now: at + day }), expected.yesterday)
+      assert.strictEqual(TextKit.clock({ at, now: at + 30 * day }), expected.thisYear)
+      assert.strictEqual(TextKit.clock({ at, now: at + 400 * day }), expected.before)
+      assert.strictEqual(TextKit.fullDate({ at }), expected.full)
+    } finally {
+      methods.forEach((method, index) => {
+        const original = originals[index]
+        if (original !== undefined) Date.prototype[method] = original
+      })
+    }
+    assert.strictEqual(calls, 0)
+  })
 })

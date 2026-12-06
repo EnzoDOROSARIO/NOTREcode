@@ -3,10 +3,10 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
 import { slotWhenHolds } from '@maocode/runtime-contracts/slot-when'
+import { TextKit } from '@maocode/runtime-contracts/text'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { Effect, Schema } from 'effect'
 import { timestampsBuiltin } from '../src/builtin.ts'
-import { Stamp } from '../src/clock.ts'
 import { TimestampsOptions } from '../src/settings.ts'
 import { Configure, StampMessage, stampComponent } from '../src/ui/stamp.ts'
 
@@ -37,10 +37,10 @@ const contributed = (options: TimestampsOptions) =>
 
 describe('timestamps', () => {
   it('reads the time of day today, the day before it otherwise, and how long ago in the relative style', () => {
-    const today = Stamp.absolute(at, at + minutes(5))
+    const today = TextKit.clock({ at, now: at + minutes(5) })
     assert.match(today, /^\d{1,2}:\d{2}/u)
-    assert.match(Stamp.absolute(at, at + 86_400_000), /^Yesterday \d{1,2}:\d{2}/u)
-    assert.match(Stamp.absolute(new Date(2025, 0, 2, 9, 5).getTime(), at), /2025/u)
+    assert.match(TextKit.clock({ at, now: at + 86_400_000 }), /^Yesterday \d{1,2}:\d{2}/u)
+    assert.match(TextKit.clock({ at: new Date(2025, 0, 2, 9, 5).getTime(), now: at }), /2025/u)
   })
 
   it.effect('is on by default, absolute, in the three meta slots, the tool row after its duration', () =>
@@ -95,8 +95,8 @@ describe('timestamps', () => {
       const s = yield* HtmlScene.make(stampComponent('absolute'), {})
       s.resolve(Configure, StampMessage.Configured({ at, now: at + minutes(5) }))
       s.expect(Locator.attr('data-part', 'timestamp')).toHaveAttribute('datetime', new Date(at).toISOString())
-      s.expect(Locator.attr('data-part', 'timestamp')).toHaveAttribute('data-tip', Stamp.full(at))
-      s.expect(Locator.attr('data-part', 'timestamp')).toHaveText(Stamp.absolute(at, at + minutes(5)))
+      s.expect(Locator.attr('data-part', 'timestamp')).toHaveAttribute('data-tip', TextKit.fullDate({ at }))
+      s.expect(Locator.attr('data-part', 'timestamp')).toHaveText(TextKit.clock({ at, now: at + minutes(5) }))
       const empty = yield* HtmlScene.make(stampComponent('absolute'), {})
       empty.resolve(Configure, StampMessage.Configured({ at: 0, now: at }))
       empty.expect(Locator.attr('data-part', 'timestamp')).toBeAbsent()

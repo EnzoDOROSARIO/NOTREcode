@@ -686,24 +686,9 @@ const styles = {
   }),
 }
 
-/** "21:40" today, "Yesterday 21:40", "Dec 1, 21:40" this year, "Dec 1, 2025, 21:40" before: DSH's date-aware clock. */
-const clockOf = (at: number, now: number): string => {
-  const date = new Date(at)
-  const time = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
-  const today = new Date(now)
-  if (date.toDateString() === today.toDateString()) return time
-  const yesterday = new Date(now - 86_400_000)
-  if (date.toDateString() === yesterday.toDateString()) return `Yesterday ${time}`
-  const day = date.toLocaleDateString(
-    undefined,
-    date.getFullYear() === today.getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' },
-  )
-  return `${day}, ${time}`
-}
-
 /** A divider names the day too, even today: "Today 21:40". */
 const dividerOf = (at: number, now: number): string => {
-  const clock = clockOf(at, now)
+  const clock = TextKit.clock({ at, now })
   return /^\d/u.test(clock) ? `Today ${clock}` : clock
 }
 
