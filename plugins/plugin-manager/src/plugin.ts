@@ -210,13 +210,27 @@ const exposures = exposeTools({
       presetsApply,
       presetsInstall,
       onboardingSkip,
-      onboardingPlace,
-      onboardingExplainRepo,
       pluginsAllowNetwork,
     ].map(operation => ({
       _tag: 'Tool' as const,
       operation: operation.id,
     })),
+    {
+      _tag: 'Tool' as const,
+      operation: onboardingPlace.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          { when: '{screen}', lines: ['setup resumes at {screen}, on the web or with `mao setup`'] },
+          { when: '{screen|missing:x}', lines: ['setup finished: the place is forgotten'] },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool' as const,
+      operation: onboardingExplainRepo.id,
+      render: { _tag: 'Text' as const, lines: ['started {title} as thread {id} (run {runId}); follow it with `mao threads tail {id}`'] },
+    },
     {
       _tag: 'Tool' as const,
       operation: pluginsConformance.id,

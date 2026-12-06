@@ -92,8 +92,31 @@ const exposures = exposeTools({
   name: 'docklayout',
   entries: [
     { _tag: 'Tool', operation: uiContributions.id, cli: { path: ['ui', 'contributions'], capabilities: [] } },
-    { _tag: 'Tool', operation: uiStatusItems.id, cli: { path: ['ui', 'status-items'], capabilities: [] } },
-    { _tag: 'Tool', operation: uiContextCards.id, cli: { path: ['ui', 'context-cards'], capabilities: [] } },
+    {
+      _tag: 'Tool',
+      operation: uiStatusItems.id,
+      cli: { path: ['ui', 'status-items'], capabilities: [] },
+      render: { _tag: 'Text', lines: [{ each: '', lines: ['{text}'], empty: 'no status item has a text now' }] },
+    },
+    {
+      _tag: 'Tool',
+      operation: uiContextCards.id,
+      cli: { path: ['ui', 'context-cards'], capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          {
+            each: '',
+            empty: 'no context card has anything to say for this thread now',
+            lines: [
+              '{title}[[: {summary}]][[ · {delta}]]',
+              { when: '{needs}', lines: ['  needs you: {needs}'] },
+              { each: 'rows', lines: ['  {label}[[ — {value}]]'] },
+            ],
+          },
+        ],
+      },
+    },
     { _tag: 'Internal', operation: uiModule.id, reason: 'serves plugin UI files to a page; not a tool an agent or a person calls directly' },
     { _tag: 'Tool', operation: layoutGet.id, cli: { path: ['docklayout', 'get'], capabilities: [] } },
     { _tag: 'Tool', operation: layoutSet.id, cli: { path: ['docklayout', 'set'], capabilities: [] } },
