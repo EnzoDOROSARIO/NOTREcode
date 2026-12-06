@@ -84,6 +84,38 @@ const overflowX = (page: Page) =>
   )
 
 /**
+ * A popover is shifted inside the window on the frame after it mounts, to fit: measured in that frame, a sheet still sits
+ * at its trigger's end past the window's edge and reads as a page that pans sideways — not what a person, who sees the
+ * placed sheet, ever gets. Waits for that frame, and fails naming the popover when it never lands inside.
+ */
+const seeInsideWindow = (page: Page, selector: string) =>
+  Effect.promise(async () => {
+    const placed = await page
+      .waitForFunction(
+        target => {
+          const element = document.querySelector(target)
+          if (element === null) return false
+          const box = element.getBoundingClientRect()
+          return box.width > 0 && box.left >= -0.5 && box.right <= window.innerWidth + 0.5
+        },
+        selector,
+        { timeout: 10_000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      )
+    if (placed) return
+    const box = await page.evaluate(target => {
+      const element = document.querySelector(target)
+      if (element === null) return `${target} never mounted`
+      const measured = element.getBoundingClientRect()
+      return `${target} is at ${String(Math.round(measured.left))}..${String(Math.round(measured.right))} in a ${String(window.innerWidth)}px window`
+    }, selector)
+    throw new Error(`the popover is not placed inside the window: ${box}`)
+  })
+
+/**
  * Tabs through the page from the top, keyboard only, and reports every stop that is not a visible, ringed control:
  * hidden or off-screen (a closed drawer that still takes focus) or without the focus ring (a 2 px outline on it or its box).
  * Returns the stops in order as `tag#id or label`, so a test can also check what is reachable.
@@ -217,10 +249,14 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
 
             yield* Effect.promise(() => page.locator('#model-chip').click())
             yield* seeAttached(page, '#model-picker')
+            yield* seeInsideWindow(page, '#model-picker')
             yield* shoot('03-picker')
             yield* checkPhone('picker')
             yield* press(page, '#picker-search', 'Escape')
             yield* seeGone(page, '#model-picker')
+            // Escape hands the focus back to the chip it opened from, one step after the popover leaves the page: the
+            // composer may only take it once that step has run, or the Enter meant for the draft reopens the picker.
+            yield* seeAttached(page, '#model-chip:focus')
 
             yield* fill(page, '#message-draft', 'Write a note')
             yield* press(page, '#message-draft', 'Enter')
@@ -239,17 +275,7 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
 
             yield* Effect.promise(() => page.locator('#context-meter').click())
             yield* seeAttached(page, '#context-sheet')
-            // The kit's last placement landed (the popup drawn inside the page) before the shot and the phone rules read it.
-            yield* Effect.promise(() =>
-              page.waitForFunction(
-                () => {
-                  const box = document.querySelector('#context-sheet')?.getBoundingClientRect()
-                  return box !== undefined && box.width > 0 && box.left >= 0 && box.right <= window.innerWidth
-                },
-                undefined,
-                { timeout: 15_000 },
-              ),
-            )
+            yield* seeInsideWindow(page, '#context-sheet')
             yield* shoot('06-context')
             yield* checkPhone('context')
             yield* press(page, '#context-meter', 'Escape')

@@ -867,8 +867,11 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return model.picker.open
           ? step({ ...model, picker: pickerClosed(model.picker) }, [focusChip(model)])
           : step({ ...model, picker: pickerOpened(model.picker) })
+      // Escape closes the picker twice — the popover's own `Closed`, then the shell's `DismissedOverlays` — and each step
+      // that closes it hands the focus back to the chip. Only the close that found it open moves the caret: the second
+      // command lands a task later, after the person has typed in the composer, and pulls the caret back to the chip.
       case 'ClosedPicker':
-        return step({ ...model, picker: pickerClosed(model.picker) }, [focusChip(model)])
+        return model.picker.open ? step({ ...model, picker: pickerClosed(model.picker) }, [focusChip(model)]) : step(model)
       // One popover at a time over the card, the picker included; closing it gives the caret back to the draft.
       case 'OpenedComposerPopover':
         return message.item === ''

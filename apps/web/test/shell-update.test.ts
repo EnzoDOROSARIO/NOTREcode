@@ -445,3 +445,27 @@ describe('a view shown again reads what the address bar gets back', () => {
     }).pipe(Effect.scoped),
   )
 })
+
+describe('the picker hands the caret back to its chip once', () => {
+  it.effect('one Escape closes it twice (the popover’s Closed, then the shell’s DismissedOverlays) and moves the focus once', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const opened = yield* page.step(yield* page.withThreadA, ShellMessage.ToggledPicker())
+      assert.isTrue(opened.picker.open)
+
+      const closed = shell.update(opened, ShellMessage.ClosedPicker())
+      assert.isFalse(closed.model.picker.open)
+      assert.deepStrictEqual(
+        closed.commands.map(command => command.name),
+        ['MoveFocus'],
+        'the close that found it open gives the focus back to the chip',
+      )
+
+      // The second close finds nothing to close, so it moves nothing: its command lands a task later, after the person
+      // has typed in the composer, and pulls the caret back to the chip (the redesign walk lost its second message so).
+      assert.deepStrictEqual(shell.update(closed.model, ShellMessage.ClosedPicker()).commands, [])
+      assert.deepStrictEqual(shell.update(closed.model, ShellMessage.DismissedOverlays()).commands, [])
+    }).pipe(Effect.scoped),
+  )
+})
