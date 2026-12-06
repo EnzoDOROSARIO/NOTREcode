@@ -255,6 +255,14 @@ describe('web: who must approve in a shared thread', () => {
           assert.notInclude(yield* Effect.promise(() => waitingRow.innerText()), 'lee-1.txt')
           assert.isFalse(yield* written('lee-1.txt'), 'nothing is written before Sam answers')
           yield* shoot(sam, 'desktop-02-asked.png')
+          // The same card on Sam's phone: the why in plain words, its three answers 44 px tall.
+          if (screenshots) {
+            yield* Effect.promise(() => sam.setViewportSize({ width: phone.width, height: phone.height }))
+            yield* Effect.promise(() => sam.locator('#approve').waitFor({ state: 'visible', timeout: 30_000 }))
+            yield* shoot(sam, 'phone-02-asked.png')
+            yield* Effect.promise(() => sam.setViewportSize({ width: desktop.width, height: desktop.height }))
+            yield* Effect.promise(() => sam.locator('#approve').waitFor({ state: 'visible', timeout: 30_000 }))
+          }
           yield* shoot(lee, 'phone-02-waiting.png')
           yield* Effect.promise(() => sam.locator('#approve').click())
           yield* settled(lee, 'completed')

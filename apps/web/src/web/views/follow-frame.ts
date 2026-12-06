@@ -39,7 +39,8 @@ const styles = {
     alignItems: 'center',
     gap: 0.5,
     maxWidth: 'calc(100vw - 32px)',
-    paddingBlock: 0.25,
+    // As tall as the status bar it stands on, so its top edge clears the page above (visual council, round 44).
+    paddingBlock: 0,
     paddingLeft: 1.25,
     paddingRight: 0.25,
     borderTopLeftRadius: 'md',

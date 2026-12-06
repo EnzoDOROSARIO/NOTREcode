@@ -357,7 +357,10 @@ const until = (now: number, at: number): string => {
 
 const styles = {
   // Docs' and Figma's first row: who, what role, Invite — one line on a desktop, the field over the two on a phone.
-  invite: css.class({ display: 'flex', alignItems: 'center', gap: 1, phone: { flexWrap: 'wrap' } }),
+  // One line at every width (visual council, round 44): the name takes what the role and Invite leave.
+  invite: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
+  // Invite stands as tall as the name field beside it.
+  inviteButton: css.class({ height: '32px', phone: { height: '44px' } }),
   field: css.class({
     flex: '1 1 auto',
     minWidth: 0,
@@ -373,12 +376,10 @@ const styles = {
     font: 'inherit',
     fontSize: 'sm',
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
-    phone: { flexBasis: '100%', height: '44px' },
+    phone: { height: '44px' },
   }),
-  // Docs' foot: Copy link on the left, its QR code beside it; the panel's own close is the header's ×. A wrapper, so a
-  // phone's full-width footer button rule leaves the QR code its square.
-  footStart: css.class({ justifyContent: 'flex-start' }),
-  foot: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
+  // The header's end: Copy link, its QR code, then the close.
+  headActions: css.class({ display: 'flex', alignItems: 'center', gap: 0.5 }),
   // A quiet word beside a name, not a pill: Needs approval while the thread's policy makes their agent wait (D43).
   badge: css.class({
     flex: 'none',
@@ -391,7 +392,11 @@ const styles = {
     fontSize: 'xs',
     whiteSpace: 'nowrap',
   }),
-  general: css.class({ display: 'flex', alignItems: 'center', gap: 1.25, minHeight: '44px', paddingBlock: 0.5 }),
+  // The role select lines up with the access select on top; the counts and Reset link share the line under them.
+  general: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1.25, minHeight: '44px', paddingBlock: 0.5 }),
+  generalBody: css.class({ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }),
+  generalTop: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }),
+  generalFacts: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, minWidth: 0 }),
   // A phone's row keeps the two choices side by side: the icon goes, the words wrap under them.
   generalIcon: css.class({ borderRadius: 'md', phone: { display: 'none' } }),
   minted: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
@@ -422,8 +427,6 @@ const styles = {
   fixed: css.class({ color: 'fg-muted', fontSize: 'sm', whiteSpace: 'nowrap', paddingInline: 1.25 }),
   // A pending person's Copy beside their role, both at the row's end.
   controls: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, flex: 'none' }),
-  // Reset link sits under General access, at its end (Figma's Reset link under the link's settings).
-  reset: css.class({ display: 'flex', justifyContent: 'flex-end' }),
   policy: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.25, minHeight: '44px' }),
   error: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm' }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
@@ -581,10 +584,30 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
       ? 'Only people with access can open it'
       : `${links.reduce((sum, each) => sum + each.uses, 0)} of ${links.reduce((sum, each) => sum + each.maxUses, 0)} joined · ends in ${until(model.now, link.expiresAt)}`
   return [
-    h.div
-      .class(anchoredPanel.header)
-      .children(
-        h.h2.class(anchoredPanel.title).children('Share'),
+    h.div.class(anchoredPanel.header).children(
+      h.h2.class(anchoredPanel.title).children('Share'),
+      // Figma's header: Copy link beside the close, so the panel needs no footer for its one action.
+      h.div.class(styles.headActions).children(
+        h.button
+          .attr('type', 'button')
+          .class(buttonClasses.ghostSm)
+          .attr('data-share', 'copy-link')
+          .on('click', ShareMessage.ClickedCopyLink())
+          .children(
+            h.span.class(classes(headerChip.icon, model.copiedLink ? iconMasks.check : iconMasks.link)).attr('aria-hidden', 'true'),
+            model.copiedLink ? 'Copied' : 'Copy link',
+          ),
+        linkInHand === null
+          ? null
+          : h.button
+              .attr('type', 'button')
+              .class(buttonClasses.iconSm)
+              .attr('data-share', 'qr')
+              .attr('aria-label', 'QR code of the link')
+              .attr('data-tip', 'QR code of the link')
+              .attr('aria-pressed', model.qrOpen && model.qrFrom === 'link' ? 'true' : 'false')
+              .on('click', ShareMessage.ToggledQr({ from: 'link' }))
+              .children(h.span.class(iconMasks.qr).attr('aria-hidden', 'true')),
         h.button
           .attr('type', 'button')
           .attr('aria-label', 'Close')
@@ -594,6 +617,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
           .on('click', ShareMessage.Closed())
           .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
       ),
+    ),
     h.div.class(anchoredPanel.body).children(
       h.section.class(styles.section).children(
         h.h3.class(styles.label).children('Invite by name'),
@@ -618,7 +642,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
             }),
             h.button
               .attr('type', 'submit')
-              .class(buttonClasses.secondarySm)
+              .class(classes(buttonClasses.secondarySm, styles.inviteButton))
               .attr('data-share', 'invite')
               .disabled(model.busy || model.inviteName.trim() === '')
               .children('Invite'),
@@ -638,48 +662,48 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
               .class(classes(styles.tile, styles.generalIcon))
               .attr('aria-hidden', 'true')
               .children(h.span.class(classes(link === undefined ? iconMasks.shield : iconMasks.globe, styles.linkTile))),
-            h.span.class(styles.who).children(
-              SelectField(h, {
-                key: 'general',
-                props: {
-                  id: 'share-general',
-                  label: 'Who can open the link',
-                  value: link === undefined ? 'restricted' : 'anyone',
-                  disabled: model.busy,
-                  options: [...generalOptions],
-                },
-                onEmit: ({ value }) => ShareMessage.PickedGeneral({ value }),
-              }),
-              h.span.class(styles.facts).children(generalFacts),
-            ),
-            link === undefined
-              ? null
-              : SelectField(h, {
-                  key: 'general-role',
+            h.div.class(styles.generalBody).children(
+              h.div.class(styles.generalTop).children(
+                SelectField(h, {
+                  key: 'general',
                   props: {
-                    id: 'share-general-role',
-                    label: 'What anyone with the link can do',
-                    value: choiceOf(linkRights),
+                    id: 'share-general',
+                    label: 'Who can open the link',
+                    value: link === undefined ? 'restricted' : 'anyone',
                     disabled: model.busy,
-                    options: [...roleOptions],
+                    options: [...generalOptions],
                   },
-                  onEmit: ({ value }) => ShareMessage.PickedGeneralRole({ value }),
+                  onEmit: ({ value }) => ShareMessage.PickedGeneral({ value }),
                 }),
-          ),
-        // D43: a new code for the link for anyone, which signs out everyone who joined through the old one.
-        link === undefined
-          ? null
-          : h.div
-              .class(styles.reset)
-              .children(
-                h.button
-                  .attr('type', 'button')
-                  .class(buttonClasses.ghostSm)
-                  .attr('data-share', 'reset-link')
-                  .disabled(model.busy)
-                  .on('click', ShareMessage.ClickedReset())
-                  .children('Reset link'),
+                link === undefined
+                  ? null
+                  : SelectField(h, {
+                      key: 'general-role',
+                      props: {
+                        id: 'share-general-role',
+                        label: 'What anyone with the link can do',
+                        value: choiceOf(linkRights),
+                        disabled: model.busy,
+                        options: [...roleOptions],
+                      },
+                      onEmit: ({ value }) => ShareMessage.PickedGeneralRole({ value }),
+                    }),
               ),
+              h.span.class(styles.generalFacts).children(
+                h.span.class(styles.facts).children(generalFacts),
+                // D43: a new code for the link for anyone, which signs out everyone who joined through the old one.
+                link === undefined
+                  ? null
+                  : h.button
+                      .attr('type', 'button')
+                      .class(buttonClasses.ghostSm)
+                      .attr('data-share', 'reset-link')
+                      .disabled(model.busy)
+                      .on('click', ShareMessage.ClickedReset())
+                      .children('Reset link'),
+              ),
+            ),
+          ),
       ),
       h.section.class(styles.section).children(
         h.h3.class(styles.label).children('People with access'),
@@ -768,29 +792,6 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
       model.error === '' ? null : h.p.class(styles.error).attr('role', 'alert').children(model.error),
       model.notice === '' ? null : h.p.class(styles.note).attr('data-share', 'notice').attr('role', 'status').children(model.notice),
       qrView(h, model, 'link'),
-    ),
-    h.div.class(classes(anchoredPanel.footer, styles.footStart)).children(
-      h.div.class(styles.foot).children(
-        h.button
-          .attr('type', 'button')
-          .class(buttonClasses.secondarySm)
-          .attr('data-share', 'copy-link')
-          .on('click', ShareMessage.ClickedCopyLink())
-          .children(
-            h.span.class(classes(headerChip.icon, model.copiedLink ? iconMasks.check : iconMasks.link)).attr('aria-hidden', 'true'),
-            model.copiedLink ? 'Copied' : 'Copy link',
-          ),
-        linkInHand === null
-          ? null
-          : h.button
-              .attr('type', 'button')
-              .class(buttonClasses.iconSm)
-              .attr('data-share', 'qr')
-              .attr('aria-label', 'QR code of the link')
-              .attr('aria-pressed', model.qrOpen && model.qrFrom === 'link' ? 'true' : 'false')
-              .on('click', ShareMessage.ToggledQr({ from: 'link' }))
-              .children(h.span.class(iconMasks.qr).attr('aria-hidden', 'true')),
-      ),
     ),
   ]
 }
