@@ -19,11 +19,15 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 const TraceStatus = Schema.Literals(['all', 'error'])
 type TraceStatus = typeof TraceStatus.Type
 
-/** The traces view's own URL state (`p.tracing.<panel>.trace`, `.status`, `.op`): the open trace and the list's filters. */
+/** How the list reads: one row per trace, or one row per operation with its repeats summed up (Honeycomb's group by name). */
+const TraceGroup = Schema.Literals(['traces', 'operations'])
+type TraceGroup = typeof TraceGroup.Type
+
+/** The traces view's own URL state (`p.tracing.<panel>.trace`, `.status`, `.op`, `.group`): the open trace and the list's filters. */
 export const tracesUrl = PanelUrl.make({
   plugin: 'tracing',
-  fields: { trace: Schema.String, status: TraceStatus, op: Schema.String },
-  defaults: { trace: '', status: 'all', op: '' },
+  fields: { trace: Schema.String, status: TraceStatus, op: Schema.String, group: TraceGroup },
+  defaults: { trace: '', status: 'all', op: '', group: 'traces' },
 })
 
 /**
@@ -36,11 +40,17 @@ export const TracesMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   Opened: { traceId: Schema.String },
   /** The view opened, or the address bar moved (Back or Forward): the trace and the filters it names, or the list when it names none. */
-  OpenedByUrl: { trace: Schema.String, status: TraceStatus, op: Schema.String },
+  OpenedByUrl: { trace: Schema.String, status: TraceStatus, op: Schema.String, group: TraceGroup },
   /** The list's status filter: every stored trace, or only the ones a span failed in. */
   ChoseStatus: { status: Schema.Literals(['all', 'error']) },
   /** The list's operation filter: the operation id a trace started from, or `''` for every operation. */
   ChoseOperation: { operation: Schema.String },
+  /** One row per trace, or one per operation. */
+  ChoseGroup: { group: TraceGroup },
+  /** A By operation row: the list of that operation's traces. */
+  ChoseGroupRow: { operation: Schema.String },
+  /** A run picked from the runs the list holds: its inspection. */
+  ChoseRun: { runId: Schema.String },
   /** Back to every trace: the one way out of a filter that matches nothing. */
   ClearedFilters: {},
   /** One span's fold: its children are drawn, or rolled up into its row. */
@@ -48,8 +58,6 @@ export const TracesMessage = UiSchema.TaggedEnum({
   /** Every branch off the slowest path at once, or all of them back when they are already folded. */
   ToggledFolds: {},
   ReceivedTrace: { trace: TraceDetail },
-  RunTyped: { value: Schema.String },
-  Inspected: {},
   ReceivedInspection: { inspection: RunInspection },
   Closed: {},
   StartThread: {},
@@ -135,17 +143,74 @@ const branchesFolded = (tree: ReadonlyArray<TraceSpan>, folded: ReadonlyArray<st
   return branches.length > 0 && branches.every(spanId => folded.includes(spanId))
 }
 
+/** What a trace is grouped and filtered by: the operation it started from, else its root span's name (`policies check`). */
+const operationOf = (trace: TraceSummary) => (trace.operationId === null || trace.operationId === '' ? trace.name : trace.operationId)
+
 /** The operations the list can be narrowed to: the ones its traces came from, and whichever the URL already names. */
 const operationChoices = (traces: ReadonlyArray<TraceSummary>, chosen: string): ReadonlyArray<string> => {
-  const found = new Set<string>()
-  for (const trace of traces) if (trace.operationId !== null && trace.operationId !== '') found.add(trace.operationId)
+  const found = new Set(traces.map(operationOf))
   const sorted = [...found].sort()
   return chosen !== '' && !found.has(chosen) ? [chosen, ...sorted] : sorted
 }
 
 /** The traces the status and operation filters draw. */
 const filteredTraces = (traces: ReadonlyArray<TraceSummary>, status: TraceStatus, operation: string): ReadonlyArray<TraceSummary> =>
-  traces.filter(trace => (status === 'all' || trace.errors > 0) && (operation === '' || trace.operationId === operation))
+  traces.filter(trace => (status === 'all' || trace.errors > 0) && (operation === '' || operationOf(trace) === operation))
+
+/**
+ * A root span's name as a kind and a name: `op ui.contributions` reads `op` then `ui.contributions`, `policies check`
+ * reads `policies` then `check`; a name of one word has no kind.
+ */
+const kindAndName = (name: string): { readonly kind: string; readonly name: string } => {
+  const space = name.indexOf(' ')
+  return space <= 0 ? { kind: '', name } : { kind: name.slice(0, space), name: name.slice(space + 1) }
+}
+
+/** A duration a person reads at a glance: `0.4 ms`, `12 ms`, `1.27 s`. */
+const duration = (value: number) => (value >= 1000 ? `${(value / 1000).toFixed(2)} s` : `${ms(value)} ms`)
+
+/** One row of the By operation view: the operation, how often it ran, its typical (median) and slowest run, its failures. */
+interface TraceGroupRow {
+  readonly operation: string
+  readonly sample: TraceSummary
+  readonly count: number
+  readonly typical: number
+  readonly slowest: number
+  readonly failed: number
+}
+
+/** The traces grouped by operation, slowest first: repeats of one read become one row instead of fifty. */
+const groupsOf = (traces: ReadonlyArray<TraceSummary>): ReadonlyArray<TraceGroupRow> => {
+  const byOperation = new Map<string, Array<TraceSummary>>()
+  for (const trace of traces) byOperation.set(operationOf(trace), [...(byOperation.get(operationOf(trace)) ?? []), trace])
+  return [...byOperation.entries()]
+    .flatMap(([operation, group]) => {
+      const sample = group[0]
+      if (sample === undefined) return []
+      const durations = group.map(trace => trace.durationMs).toSorted((a, b) => a - b)
+      return [
+        {
+          operation,
+          sample,
+          count: group.length,
+          typical: durations[Math.floor((durations.length - 1) / 2)] ?? 0,
+          slowest: durations.at(-1) ?? 0,
+          failed: group.filter(trace => trace.errors > 0).length,
+        },
+      ]
+    })
+    .toSorted((a, b) => b.slowest - a.slowest)
+}
+
+/** The runs the list holds, newest first, each once: what the run picker offers. */
+const runsOf = (traces: ReadonlyArray<TraceSummary>) => {
+  const seen = new Set<string>()
+  return traces.flatMap(trace => {
+    if (trace.runId === null || seen.has(trace.runId)) return []
+    seen.add(trace.runId)
+    return [{ value: trace.runId, label: `${kindAndName(trace.name).name} · ${time(trace.startedAt)}` }]
+  })
+}
 
 /**
  * The newest traces. Opening Settings alone stores about 50 traces of the page's own reads, so a window of 50 buried
@@ -214,27 +279,108 @@ export const inspectionLine = (entry: InspectorEvent) => {
   return `${base}${attempts}${detail}${child}`
 }
 
+/**
+ * The list's columns (dshfiles' trace list): started, kind and name, the duration bar, spans, failures. They measure the
+ * list, not the window: in a narrow Settings column, a docked half or a phone the name, the duration and the failures stay.
+ */
+const columns = {
+  gridTemplateColumns: '5.5rem minmax(0, 1fr) minmax(8rem, 14rem) 3.5rem 3.5rem',
+  '@container (inline-size < 40rem)': { gridTemplateColumns: 'minmax(0, 1fr) 4.5rem 2.5rem' },
+} as const
+/** By operation: runs, the operation, typical · slowest with its bar, failures; narrow keeps the last three. */
+const groupColumns = {
+  gridTemplateColumns: '4.5rem minmax(0, 1fr) minmax(10rem, 16rem) 4.5rem',
+  '@container (inline-size < 40rem)': { gridTemplateColumns: 'minmax(0, 1fr) 6.5rem 3rem' },
+} as const
+
 const styles = {
-  row: css.class({
+  tableWrap: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, containerType: 'inline-size' }),
+  table: css.class({
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    overflow: 'hidden',
+  }),
+  head: css.class(columns, {
     display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr)',
-    rowGap: 0.25,
     alignItems: 'center',
-    columnGap: 2,
+    columnGap: 1.5,
+    minHeight: '32px',
+    paddingInline: 1.5,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    backgroundColor: 'bg-muted',
+    color: 'fg-subtle',
+    fontSize: 'xs',
+  }),
+  row: css.class(columns, {
+    display: 'grid',
+    alignItems: 'center',
+    columnGap: 1.5,
     width: '100%',
-    minHeight: '44px',
-    paddingBlock: 1,
-    paddingInline: 1.75,
+    minHeight: '36px',
+    paddingBlock: 0.5,
+    paddingInline: 1.5,
     borderWidth: 0,
     backgroundColor: 'transparent',
     color: 'fg',
     font: 'inherit',
     textAlign: 'left',
     cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-muted' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '-2px' },
+    phone: { minHeight: '44px' },
   }),
   item: css.class({ '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
+  grouped: css.class(groupColumns),
+  /** A column a narrow list has no room for. */
+  wideOnly: css.class({ '@container (inline-size < 40rem)': { display: 'none' } }),
+  end: css.class({ textAlign: 'right' }),
+  rootCell: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  kind: css.class({
+    flex: 'none',
+    paddingInline: 0.5,
+    borderRadius: 'xs',
+    backgroundColor: 'bg-muted',
+    color: 'fg-muted',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+  }),
+  durationCell: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  durationTrack: css.class({
+    flex: '1 1 auto',
+    height: '6px',
+    borderRadius: 'full',
+    backgroundColor: 'bg-muted',
+    '@container (inline-size < 40rem)': { display: 'none' },
+  }),
+  durationFill: css.class({
+    height: '100%',
+    minWidth: '2px',
+    borderRadius: 'full',
+    backgroundColor: 'accent',
+    '&[data-status="error"]': { backgroundColor: 'danger' },
+  }),
+  durationText: css.class({ flex: '1 0 auto', minWidth: '4rem', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontSize: 'xs' }),
+  errors: css.class({
+    display: 'inline-flex',
+    justifyContent: 'center',
+    minWidth: '20px',
+    paddingInline: 0.5,
+    borderRadius: 'xs',
+    backgroundColor: 'danger',
+    color: 'bg-raised',
+    fontSize: 'xs',
+    fontWeight: 'medium',
+  }),
+  zero: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
+  groupMeta: css.class({ color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  picker: css.class({ display: 'flex', minWidth: '10rem', maxWidth: '16rem', flex: '1 1 10rem' }),
   name: css.class({ fontFamily: 'mono', fontSize: 'sm' }),
   meta: css.class({ color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', minWidth: 0 }),
   failed: css.class({ color: 'danger-ink' }),
@@ -315,12 +461,12 @@ const TracesDef = Html.component({
     /** The open trace's span tree, or the run inspection; one detail at a time. */
     selected: Schema.NullOr(TraceDetail),
     inspection: Schema.NullOr(RunInspection),
-    runId: Schema.String,
     busy: Schema.Boolean,
     error: Schema.String,
     /** The list's filters: the address bar's, so a reload and Back draw the list a link names. */
     status: TraceStatus,
     operation: Schema.String,
+    group: TraceGroup,
     /** The span ids whose children are rolled up: nothing on arrival, the branches off the slowest path on one click. */
     folded: Schema.Array(Schema.String),
   }),
@@ -334,7 +480,59 @@ const ms = (value: number) => (value < 10 ? value.toFixed(1) : String(Math.round
 
 const time = (epoch: number) => new Date(epoch).toISOString().slice(11, 19)
 
-const traceRow = TracesDef.fragment((h, trace: TraceSummary) =>
+/** A root's kind chip and its name, the name truncating first. */
+const rootCell = TracesDef.fragment((h, options: { readonly name: string; readonly marker: string }) => {
+  const split = kindAndName(options.name)
+  return h.span
+    .class(styles.rootCell)
+    .attr('data-tip', options.name)
+    .children(
+      split.kind === '' ? null : h.span.class(styles.kind).attr('data-trace-kind', options.marker).children(split.kind),
+      h.span.class(classes(styles.name, truncate)).attr('data-trace-name', options.marker).children(split.name),
+    )
+})
+
+/** A duration on the list's axis: a bar as long as its share of the slowest, then the number. */
+const durationCell = TracesDef.fragment((h, options: { readonly value: number; readonly longest: number; readonly failed: boolean; readonly marker: string }) =>
+  h.span.class(styles.durationCell).children(
+    h.span
+      .class(styles.durationTrack)
+      .attr('aria-hidden', 'true')
+      .children(
+        h.span
+          .class(styles.durationFill)
+          .attr('data-trace-bar', options.marker)
+          .attr('data-status', options.failed ? 'error' : 'ok')
+          .style({ width: `${Math.max(2, Math.round((options.value / Math.max(options.longest, 1)) * 100))}%` }),
+      ),
+    h.span.class(styles.durationText).attr('data-trace-duration', options.marker).children(duration(options.value)),
+  ),
+)
+
+const errorsCell = TracesDef.fragment((h, options: { readonly count: number; readonly marker: string }) =>
+  h.span
+    .class(styles.end)
+    .children(
+      options.count === 0
+        ? h.span.class(styles.zero).children('0')
+        : h.span.class(styles.errors).attr('data-trace-errors', options.marker).children(String(options.count)),
+    ),
+)
+
+const tableHead = TracesDef.fragment((h, grouped: boolean) =>
+  h.div
+    .attr('aria-hidden', 'true')
+    .class(classes(styles.head, grouped && styles.grouped))
+    .children(
+      h.span.class(styles.wideOnly).children(grouped ? 'Runs' : 'Started'),
+      h.span.children('Operation'),
+      h.span.children(grouped ? 'Typical / slowest' : 'Duration'),
+      grouped ? null : h.span.class(classes(styles.wideOnly, styles.end)).children('Spans'),
+      h.span.class(styles.end).children('Failed'),
+    ),
+)
+
+const traceRow = TracesDef.fragment((h, trace: TraceSummary, longest: number) =>
   h.li
     .key(trace.traceId)
     .class(styles.item)
@@ -344,12 +542,43 @@ const traceRow = TracesDef.fragment((h, trace: TraceSummary) =>
         .class(styles.row)
         .attr('data-trace', trace.traceId)
         .attr('data-run', trace.runId ?? '')
+        .attr('aria-label', `${trace.name}, ${duration(trace.durationMs)}${trace.errors === 0 ? '' : `, ${trace.errors} failed`}`)
         .on('click', () => TracesMessage.Opened({ traceId: trace.traceId }))
         .children(
-          h.span.class(classes(styles.name, truncate)).children(trace.name),
-          h.span
-            .class(classes(styles.meta, trace.errors > 0 && styles.failed))
-            .children(`${time(trace.startedAt)} · ${ms(trace.durationMs)} ms · ${spans(trace.spans)}${trace.errors === 0 ? '' : ` · ${trace.errors} failed`}`),
+          h.span.class(classes(styles.meta, styles.wideOnly)).children(time(trace.startedAt)),
+          rootCell(h, { name: trace.name, marker: trace.traceId }),
+          durationCell(h, { value: trace.durationMs, longest, failed: trace.errors > 0, marker: trace.traceId }),
+          h.span.class(classes(styles.meta, styles.wideOnly, styles.end)).children(String(trace.spans)),
+          errorsCell(h, { count: trace.errors, marker: trace.traceId }),
+        ),
+    ),
+)
+
+/** One operation of the By operation view: its runs summed up; a click lists them. */
+const groupRow = TracesDef.fragment((h, group: TraceGroupRow, longest: number) =>
+  h.li
+    .key(group.operation)
+    .class(styles.item)
+    .children(
+      h.button
+        .attr('type', 'button')
+        .class(classes(styles.row, styles.grouped))
+        .attr('data-trace-group', group.operation)
+        .attr('aria-label', `${group.operation}: ${group.count} traces, slowest ${duration(group.slowest)}`)
+        .on('click', () => TracesMessage.ChoseGroupRow({ operation: group.operation }))
+        .children(
+          h.span.class(classes(styles.meta, styles.wideOnly)).children(TextKit.plural({ count: group.count, one: 'trace' })),
+          rootCell(h, { name: group.sample.name, marker: group.operation }),
+          h.span.class(styles.durationCell).children(
+            h.span
+              .class(styles.durationTrack)
+              .attr('aria-hidden', 'true')
+              .children(h.span.class(styles.durationFill).style({ width: `${Math.max(2, Math.round((group.slowest / Math.max(longest, 1)) * 100))}%` })),
+            h.span.class(styles.groupMeta).children(`${duration(group.typical)} / ${duration(group.slowest)}`),
+          ),
+          group.failed === 0
+            ? h.span.class(classes(styles.zero, styles.end)).children('0')
+            : h.span.class(styles.end).children(h.span.class(styles.errors).children(String(group.failed))),
         ),
     ),
 )
@@ -429,61 +658,77 @@ const waterfall = TracesDef.fragment(
   },
 )
 
-/** The list's filters: the status a trace is in, and the operation it started from; both are the address bar's. */
+/**
+ * The list's toolbar, above it (Honeycomb's query bar, Jaeger's search): which traces, how they read, the operation, a run
+ * to inspect picked from the runs the list holds, and Refresh. Status, view and operation are the address bar's.
+ */
 const filterBar = TracesDef.fragment(
   (
     h,
     options: {
       readonly status: TraceStatus
+      readonly group: TraceGroup
       readonly operation: string
       readonly traces: ReadonlyArray<TraceSummary>
     },
-  ) =>
-    h.div
+  ) => {
+    const runs = runsOf(options.traces)
+    return h.div
       .attr('id', 'traces-filters')
-      .class(styles.bar)
+      .class(panelClasses.toolbar)
       .children(
-        h.label
-          .class(styles.field)
-          .attr('for', 'traces-status')
-          .children(
-            'Show',
-            SelectField(h, {
-              key: 'traces-status',
-              props: {
-                id: 'traces-status',
-                label: 'Show',
-                value: options.status,
-                options: [
-                  { value: 'all', label: 'All traces' },
-                  { value: 'error', label: 'Failed only' },
-                ],
-                wide: true,
-              },
-              onEmit: { Changed: ({ value }) => TracesMessage.ChoseStatus({ status: value === 'error' ? 'error' : 'all' }) },
-            }),
-          ),
-        h.label
-          .class(styles.field)
-          .attr('for', 'traces-operation')
-          .children(
-            'Operation',
-            SelectField(h, {
-              key: 'traces-operation',
-              props: {
-                id: 'traces-operation',
-                label: 'Operation',
-                value: options.operation,
-                options: [
-                  { value: '', label: 'All operations' },
-                  ...operationChoices(options.traces, options.operation).map(operation => ({ value: operation, label: operation })),
-                ],
-                wide: true,
-              },
-              onEmit: { Changed: ({ value }) => TracesMessage.ChoseOperation({ operation: value }) },
-            }),
-          ),
-      ),
+        PanelParts.segmented(h, {
+          label: 'Show',
+          value: options.status,
+          options: [
+            { value: 'all', label: 'All' },
+            { value: 'error', label: 'Failed' },
+          ],
+          onPick: value => TracesMessage.ChoseStatus({ status: value === 'error' ? 'error' : 'all' }),
+          marker: 'data-traces-status',
+        }),
+        PanelParts.segmented(h, {
+          label: 'View',
+          value: options.group,
+          options: [
+            { value: 'traces', label: 'Traces' },
+            { value: 'operations', label: 'By operation' },
+          ],
+          onPick: value => TracesMessage.ChoseGroup({ group: value === 'operations' ? 'operations' : 'traces' }),
+          marker: 'data-traces-group',
+        }),
+        h.div.class(styles.picker).children(
+          SelectField(h, {
+            key: 'traces-operation',
+            props: {
+              id: 'traces-operation',
+              label: 'Operation',
+              value: options.operation,
+              placeholder: 'All operations',
+              options: [
+                { value: '', label: 'All operations' },
+                ...operationChoices(options.traces, options.operation).map(operation => ({ value: operation, label: operation })),
+              ],
+              wide: true,
+            },
+            onEmit: { Changed: ({ value }) => TracesMessage.ChoseOperation({ operation: value }) },
+          }),
+        ),
+        runs.length === 0
+          ? null
+          : h.div.class(styles.picker).children(
+              SelectField(h, {
+                key: 'traces-run',
+                props: { id: 'traces-run', label: 'Inspect a run', value: '', placeholder: 'Inspect a run…', options: runs, wide: true },
+                onEmit: { Changed: ({ value }) => TracesMessage.ChoseRun({ runId: value }) },
+              }),
+            ),
+        Button(h, { props: { type: 'button' }, onPress: TracesMessage.Refresh() })
+          .attr('id', 'traces-refresh')
+          .class(buttonClasses.secondarySm)
+          .children('Refresh'),
+      )
+  },
 )
 
 const traceDetail = TracesDef.fragment((h, options: { readonly trace: TraceDetail; readonly folded: ReadonlyArray<string> }) => {
@@ -511,15 +756,17 @@ const traceDetail = TracesDef.fragment((h, options: { readonly trace: TraceDetai
       h.p
         .class(styles.meta)
         .children(
-          [
-            spans(trace.spans),
-            trace.errors === 0 ? '' : `${trace.errors} failed`,
-            trace.runId === null ? '' : `run ${trace.runId}`,
-            trace.planIdentity === null ? '' : `plan ${trace.planIdentity}`,
-          ]
+          [spans(trace.spans), trace.errors === 0 ? '' : `${trace.errors} failed`, trace.planIdentity === null ? '' : `plan ${trace.planIdentity}`]
             .filter(part => part !== '')
             .join(' · '),
         ),
+      trace.runId === null
+        ? null
+        : Button(h, { props: { type: 'button' }, onPress: TracesMessage.ChoseRun({ runId: trace.runId }) })
+            .attr('id', 'trace-inspect-run')
+            .attr('data-tip', trace.runId)
+            .class(buttonClasses.secondarySm)
+            .children('Inspect its run'),
       waterfall(h, { id: 'trace-spans', tree: trace.tree, total: trace.durationMs, folded: options.folded }),
     )
 })
@@ -592,11 +839,11 @@ export const TracesNoDeps = TracesDef.make({
       traces: [],
       selected: null,
       inspection: null,
-      runId: '',
       busy: false,
       error: '',
       status: 'all',
       operation: '',
+      group: 'traces',
       folded: [],
     }).run(
       LoadTraces.make(),
@@ -608,13 +855,16 @@ export const TracesNoDeps = TracesDef.make({
     Loaded: ($, { traces }) => $.evolve({ available: 'on', traces, busy: false, error: '' }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
     Opened: ($, { traceId }) => $.evolve({ busy: true, error: '' }).run(tracesUrl.save({ trace: traceId }, 'push'), OpenTrace.make({ traceId })),
-    OpenedByUrl: ($, { trace, status, op }) =>
+    OpenedByUrl: ($, { trace, status, op, group }) =>
       trace === ''
-        ? $.evolve({ selected: null, inspection: null, busy: false, status, operation: op, folded: [] })
-        : $.evolve({ busy: true, error: '', status, operation: op }).run(OpenTrace.make({ traceId: trace })),
+        ? $.evolve({ selected: null, inspection: null, busy: false, status, operation: op, group, folded: [] })
+        : $.evolve({ busy: true, error: '', status, operation: op, group }).run(OpenTrace.make({ traceId: trace })),
     // A default is no parameter at all, so a link carries only the narrowing.
     ChoseStatus: ($, { status }) => $.evolve({ status }).run(tracesUrl.save({ status })),
     ChoseOperation: ($, { operation }) => $.evolve({ operation }).run(tracesUrl.save({ op: operation })),
+    ChoseGroup: ($, { group }) => $.evolve({ group }).run(tracesUrl.save({ group })),
+    ChoseGroupRow: ($, { operation }) => $.evolve({ operation, group: 'traces' }).run(tracesUrl.save({ op: operation, group: 'traces' })),
+    ChoseRun: ($, { runId }) => (runId === '' ? $ : $.evolve({ busy: true, error: '' }).run(InspectRun.make({ runId }))),
     ClearedFilters: $ => $.evolve({ status: 'all', operation: '' }).run(tracesUrl.save({ status: 'all', op: '' })),
     ToggledFold: ($, { spanId }) =>
       $.evolve({
@@ -626,11 +876,6 @@ export const TracesNoDeps = TracesDef.make({
       return $.evolve({ folded: branchesFolded(tree, $.model.folded) ? [] : branches })
     },
     ReceivedTrace: ($, { trace }) => $.evolve({ busy: false, selected: trace, inspection: null, folded: [] }),
-    RunTyped: ($, { value }) => $.evolve({ runId: value }),
-    Inspected: $ =>
-      $.model.runId.trim() === ''
-        ? $.evolve({ error: 'Paste a run id (from `mao runs list` or the run card) to inspect it.' })
-        : $.evolve({ busy: true, error: '' }).run(InspectRun.make({ runId: $.model.runId.trim() })),
     ReceivedInspection: ($, { inspection }) => $.evolve({ busy: false, inspection, selected: null }),
     Closed: $ => $.evolve({ selected: null, inspection: null }).run(tracesUrl.save({ trace: '' }), LoadTraces.make()),
   },
@@ -643,65 +888,56 @@ export const TracesNoDeps = TracesDef.make({
     const body = (() => {
       if (model.selected !== null) return [traceDetail(h, { trace: model.selected, folded: model.folded })]
       if (model.inspection !== null) return [inspectionView(h, model.inspection)]
-      return [
-        h.div
-          .attr('id', 'inspect-form')
-          .class(styles.bar)
-          .children(
-            h.label
-              .class(styles.field)
-              .attr('for', 'inspect-run')
-              .children(
-                'Run id',
-                h.input
-                  .attr('id', 'inspect-run')
-                  .class(styles.input)
-                  .attr('type', 'text')
-                  .value(model.runId)
-                  .on('input', ({ value }) => TracesMessage.RunTyped({ value })),
-              ),
-            Button(h, { props: { type: 'button' }, onPress: TracesMessage.Inspected() })
-              .attr('id', 'inspect-go')
-              .class(buttonClasses.primarySm)
-              .children('Inspect run'),
-            Button(h, { props: { type: 'button' }, onPress: TracesMessage.Refresh() })
-              .attr('id', 'traces-refresh')
-              .class(buttonClasses.secondarySm)
-              .children('Refresh'),
-          ),
-        model.traces.length === 0
-          ? h.div.attr('id', 'traces-empty-block').children(
-              h.p
-                .attr('id', 'traces-empty')
-                .class(panelClasses.note)
-                .children(model.available === 'loading' ? 'Loading traces…' : 'No stored traces yet: run something.'),
-              // The list is empty: one thread is what puts a trace in it.
-              ...(model.available === 'loading'
-                ? []
-                : [
-                    Button(h, { props: { type: 'button' }, onPress: TracesMessage.StartThread() })
-                      .attr('id', 'traces-start-thread')
-                      .class(buttonClasses.primarySm)
-                      .children('Start a thread'),
-                  ]),
+      const longest = Math.max(1, ...filtered.map(trace => trace.durationMs))
+      // The list's one state: empty, filtered to nothing, grouped by operation, or one row per trace.
+      const listBody = () => {
+        if (model.traces.length === 0)
+          return h.div.attr('id', 'traces-empty-block').children(
+            h.p
+              .attr('id', 'traces-empty')
+              .class(panelClasses.note)
+              .children(model.available === 'loading' ? 'Loading traces…' : 'No stored traces yet: run something.'),
+            // The list is empty: one thread is what puts a trace in it.
+            ...(model.available === 'loading'
+              ? []
+              : [
+                  Button(h, { props: { type: 'button' }, onPress: TracesMessage.StartThread() })
+                    .attr('id', 'traces-start-thread')
+                    .class(buttonClasses.primarySm)
+                    .children('Start a thread'),
+                ]),
+          )
+        if (filtered.length === 0)
+          return h.div
+            .attr('id', 'traces-no-match-block')
+            .class(styles.bar)
+            .children(
+              h.p.attr('id', 'traces-no-match').class(panelClasses.note).children('No stored trace matches these filters.'),
+              // A filter that matches nothing is one click from every trace: never a dead end.
+              Button(h, { props: { type: 'button' }, onPress: TracesMessage.ClearedFilters() })
+                .attr('id', 'traces-clear-filters')
+                .class(buttonClasses.secondarySm)
+                .children('Clear filters'),
             )
-          : filtered.length === 0
-            ? h.div
-                .attr('id', 'traces-no-match-block')
-                .class(styles.bar)
-                .children(
-                  h.p.attr('id', 'traces-no-match').class(panelClasses.note).children('No stored trace matches these filters.'),
-                  // A filter that matches nothing is one click from every trace: never a dead end.
-                  Button(h, { props: { type: 'button' }, onPress: TracesMessage.ClearedFilters() })
-                    .attr('id', 'traces-clear-filters')
-                    .class(buttonClasses.secondarySm)
-                    .children('Clear filters'),
-                )
-            : h.ul
-                .attr('id', 'traces-list')
-                .class(panelClasses.list)
-                .children(...filtered.map(trace => traceRow(h, trace))),
-        ...(model.traces.length === 0 ? [] : [filterBar(h, { status: model.status, operation: model.operation, traces: model.traces })]),
+        if (model.group === 'operations')
+          return h.div.class(styles.tableWrap).children(
+            tableHead(h, true),
+            h.ul
+              .attr('id', 'traces-groups')
+              .class(styles.table)
+              .children(...groupsOf(filtered).map(group => groupRow(h, group, longest))),
+          )
+        return h.div.class(styles.tableWrap).children(
+          tableHead(h, false),
+          h.ul
+            .attr('id', 'traces-list')
+            .class(styles.table)
+            .children(...filtered.map(trace => traceRow(h, trace, longest))),
+        )
+      }
+      return [
+        ...(model.traces.length === 0 ? [] : [filterBar(h, { status: model.status, group: model.group, operation: model.operation, traces: model.traces })]),
+        listBody(),
       ]
     })()
     return h.section
@@ -709,7 +945,7 @@ export const TracesNoDeps = TracesDef.make({
       .attr('data-panel-page', '')
       .class(panelClasses.page)
       .children(
-        PanelParts.header(h, { title: 'Traces', subtitle: 'Spans of turns, tool calls and operations, slowest first.' }),
+        PanelParts.header(h, { title: 'Traces', subtitle: 'Spans of turns, tool calls and operations, newest first.' }),
         ...body,
         model.error === '' ? h.p.attr('id', 'traces-error') : h.p.attrs({ id: 'traces-error', role: 'alert' }).class(panelClasses.error).children(model.error),
       )

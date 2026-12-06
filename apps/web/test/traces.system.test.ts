@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { click, fill, maoCli, openSession, openSettings, platform, press, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
+import { fill, maoCli, openSession, openSettings, platform, press, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -34,7 +34,7 @@ describe('web: traces', () => {
 
             if (!phone(viewport)) {
               yield* openTraces
-              yield* seeAttached(page, '#inspect-form')
+              yield* seeAttached(page, '#traces')
               yield* shoot('01-on')
               yield* press(page, '#traces', 'Escape')
             }
@@ -64,10 +64,9 @@ describe('web: traces', () => {
             yield* seeText(page, '#trace-spans', 'op usage.record')
             yield* shoot('03-waterfall')
 
-            // The Settings section list draws a Back of its own on a phone: target this panel's by id.
-            yield* Effect.promise(() => page.locator('#trace-back').click())
-            yield* fill(page, '#inspect-run', runId)
-            yield* click(page, 'button', 'Inspect run')
+            // The trace names its run: one click inspects it, no id to copy.
+            assert.isNotEmpty(runId)
+            yield* Effect.promise(() => page.locator('#trace-inspect-run').click())
             yield* seeText(page, '#run-inspection', 'agent.turn · completed')
             yield* seeText(page, '#inspection-timeline', 'step:1:model')
             yield* seeText(page, '#inspection-usage', 'scripted')

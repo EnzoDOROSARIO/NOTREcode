@@ -141,7 +141,7 @@ describe('the traces span tree', () => {
       openList(s)
       s.expect(Locator.attr('data-trace', 'tr-b')).toExist()
 
-      s.childEmit(SelectField, 'traces-status', SelectFieldEvents.Changed({ value: 'error' })).resolve(tracesUrl.writing, undefined)
+      s.click(Locator.attr('data-traces-status', 'error')).resolve(tracesUrl.writing, undefined)
       s.expect(Locator.attr('data-trace', 'tr-b')).toBeAbsent()
       s.expect(Locator.attr('data-trace', 'tr-a')).toExist()
       s.expect(Locator.attr('data-trace', 'tr-c')).toExist()
@@ -151,7 +151,7 @@ describe('the traces span tree', () => {
 
       // A reload: a fresh panel on that search draws the same filtered list, not every trace.
       const reloaded = yield* HtmlScene.make(TracesNoDeps, {}).pipe(
-        Effect.map(s => s.resolve(tracesUrl.reading, { trace: '', status: 'error', op: 'thread.send' })),
+        Effect.map(s => s.resolve(tracesUrl.reading, { trace: '', status: 'error', op: 'thread.send', group: 'traces' })),
       )
       openList(reloaded)
       reloaded.expect(Locator.attr('data-trace', 'tr-a')).toExist()
@@ -185,7 +185,7 @@ describe('the traces span tree', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TracesNoDeps, {}).pipe(Effect.map(s => s.resolve(tracesUrl.reading, tracesUrl.defaults)))
       s.resolve(LoadTraces, TracesMessage.Loaded({ traces: [summary('tr-a', 'thread.send', 0)] }))
-      s.childEmit(SelectField, 'traces-status', SelectFieldEvents.Changed({ value: 'error' })).resolve(tracesUrl.writing, undefined)
+      s.click(Locator.attr('data-traces-status', 'error')).resolve(tracesUrl.writing, undefined)
       s.expect(Locator.attr('id', 'traces-list')).toBeAbsent()
       s.expect(Locator.attr('id', 'traces-no-match')).toHaveText('No stored trace matches these filters.')
       s.click(HtmlLocator.role('button', { name: 'Clear filters' }))

@@ -43,7 +43,7 @@ export const tracesPanel = {
   multiple: false,
   rail: true,
   opensIn: 'main',
-  description: 'Spans of turns, tool calls and operations, slowest first',
+  description: 'Spans of turns, tool calls and operations, newest first',
   source: { _tag: 'Island', module: '@maocode/observability/ui/traces' },
 } satisfies UiContribution
 
@@ -57,6 +57,6 @@ export const tracesSettingsSection = {
   category: 'data',
   icon: 'gantt',
   keywords: 'spans slow errors runs operations',
-  description: 'Spans of turns, tool calls and operations, slowest first.',
+  description: 'Spans of turns, tool calls and operations, newest first.',
   source: { _tag: 'Island', module: '@maocode/observability/ui/traces' },
 } satisfies UiContribution
