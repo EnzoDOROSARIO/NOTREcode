@@ -7,23 +7,27 @@ import { Schema } from 'effect'
  * the invitation's guest pattern, the credential is `web.guestLogin` (each use becomes `guest:<inviteId>:<n>` with the
  * `@guest` ceiling), and the members rule refuses a guest every call outside the threads its pattern was granted.
  *
- * Roles are `viewer` (read) and `member` (read, queue, steer; `approve` only when the invitation says so): a link never
- * grants owner or admin. An invitation is bounded: 24 hours by default and 7 days at most, one use for one person, at
+ * Roles are `viewer` (read), `commenter` (read, comment) and `member` (read, queue, steer; `approve` only when the
+ * invitation says so): a link never grants owner or admin. Without a role, a named person is a commenter and a link for
+ * anyone a viewer (D17, least privilege for links). An invitation is bounded: 24 hours by default and 7 days at most, one use for one person, at
  * most 10 live sign-ins for anyone with the link.
  */
 
-/** What an invitation lets its guest do: read the thread, or take part in it too. */
-export const InviteRole = Schema.Literals(['viewer', 'member'])
+/** What an invitation lets its guest do: read the thread, comment on it, or take part in it too. */
+export const InviteRole = Schema.Literals(['viewer', 'commenter', 'member'])
 export type InviteRole = typeof InviteRole.Type
 
 /** One person (single use) or anyone holding the link (capped sign-ins). */
 export const InviteTarget = Schema.Literals(['person', 'anyone'])
 export type InviteTarget = typeof InviteTarget.Type
 
+/** The role an invitation gets when none was picked (D17): a named person may comment, a link only reads. */
+export const defaultInviteRole = (target: InviteTarget): InviteRole => (target === 'person' ? 'commenter' : 'viewer')
+
 /**
  * The rights an invitation's grant carries, a subset of the members `Right`: a link never grants `manage`.
  */
-export const InviteRight = Schema.Literals(['read', 'queue', 'steer', 'approve'])
+export const InviteRight = Schema.Literals(['read', 'comment', 'queue', 'steer', 'approve'])
 export type InviteRight = typeof InviteRight.Type
 
 /** Where an invitation stands now, computed at read time: nobody joined, someone joined, revoked, or past its expiry. */
@@ -103,10 +107,15 @@ export const invitesCreate = defineOperation({
   id: 'invites.create',
   kind: 'mutation',
   description:
-    'Invite someone into one thread: a person (one browser, single use) or anyone with the link (at most 10 sign-ins), as a viewer or a member who may also send and steer. Returns the browser link built on this server’s publicUrl or tailnet URL, plus warnings. Needs manage on the thread, or the installation owner while no organization exists; refused before any grant when members is off. Runs only when the user asked.',
+    'Invite someone into one thread: a person (one browser, single use) or anyone with the link (at most 10 sign-ins), as a viewer, a commenter (the default for one person) or a member who may also send and steer; a link for anyone is a viewer unless a role is given. Returns the browser link built on this server’s publicUrl or tailnet URL, plus warnings. Needs manage on the thread, or the installation owner while no organization exists; refused before any grant when members is off. Runs only when the user asked.',
   input: Schema.Struct({
     thread: ThreadRef,
-    role: InviteRole.annotate({ description: 'viewer reads the thread; member also sends messages and steers agent turns.' }),
+    role: Schema.optionalKey(
+      InviteRole.annotate({
+        description:
+          'viewer reads the thread; commenter also comments; member also sends messages and steers agent turns. Default: commenter for one person, viewer for anyone with the link.',
+      }),
+    ),
     target: InviteTarget.annotate({
       description: 'person: one browser, single use; anyone: the link signs in at most `maxUses` browsers (10 by default).',
     }),

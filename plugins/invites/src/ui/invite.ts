@@ -1,7 +1,7 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { Invite as InviteRow, InviteRole, InviteTarget, invitesCreate, invitesList, invitesRevoke } from '../contracts.ts'
+import { defaultInviteRole, Invite as InviteRow, InviteRole, InviteTarget, invitesCreate, invitesList, invitesRevoke } from '../contracts.ts'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { classes, phoneTargets } from '@maocode/web-plugin/design'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
@@ -16,7 +16,8 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 
 /**
  * The Invite panel (plans/04-federation-multiplayer.md C6): the thread's invitations, and the sheet that makes one — one person or
- * anyone with the link, as a viewer or a member who may also approve. `invites.create` returns the browser link, shown
+ * anyone with the link, as a viewer, a commenter or a member who may also approve; the role follows the target until
+ * the person picks one (D17). `invites.create` returns the browser link, shown
  * with Copy and a QR code; `invites.list` names who joined, and `invites.revoke` sits behind a confirmation. When no
  * browser-reachable URL exists the operation's hint names the three fixes, and the form stays: never a dead end.
  *
@@ -325,6 +326,8 @@ const InviteModel = Schema.Struct({
   loaded: Schema.Boolean,
   open: Schema.Boolean,
   role: InviteRole,
+  /** The person picked the role: until then it follows the target (D17: one person comments, a link only reads). */
+  rolePicked: Schema.Boolean,
   target: InviteTarget,
   approve: Schema.Boolean,
   name: Schema.String,
@@ -358,9 +361,11 @@ const joinedLine = (invite: InviteRow): string => {
   return `Joined: ${invite.joined.map(guest => guest.name ?? guest.participant).join(', ')}`
 }
 
+const roleLabels = { viewer: 'Viewer', commenter: 'Commenter', member: 'Member' } as const
+
 /** The row's facts in the user's words: the role, the target and what it names or how much of its cap it used. */
 const factsOf = (invite: InviteRow): string => {
-  const role = invite.role === 'member' ? (invite.rights.includes('approve') ? 'Member (can approve)' : 'Member') : 'Viewer'
+  const role = invite.role === 'member' ? (invite.rights.includes('approve') ? 'Member (can approve)' : 'Member') : roleLabels[invite.role]
   const target =
     invite.target === 'person' ? (invite.name === null ? 'one person' : `one person · ${invite.name}`) : `${invite.uses} of ${invite.maxUses} joined`
   return `${role} · ${target}`
@@ -418,16 +423,13 @@ const sheetView = InviteDef.fragment((h, model: InviteModel) => {
           ? h.div.class(styles.field).children(
               h.span.class(styles.label).children('Role'),
               h.div.class(styles.segmented).children(
-                Button(h, { props: { type: 'button' }, onPress: InviteMessage.PickedRole({ role: 'viewer' }) })
-                  .attr('data-invite-role', 'viewer')
-                  .attr('aria-pressed', String(model.role === 'viewer'))
-                  .class(classes(buttonClasses.secondarySm, styles.chosen))
-                  .children('Viewer'),
-                Button(h, { props: { type: 'button' }, onPress: InviteMessage.PickedRole({ role: 'member' }) })
-                  .attr('data-invite-role', 'member')
-                  .attr('aria-pressed', String(model.role === 'member'))
-                  .class(classes(buttonClasses.secondarySm, styles.chosen))
-                  .children('Member'),
+                ...InviteRole.literals.map(role =>
+                  Button(h, { props: { type: 'button' }, onPress: InviteMessage.PickedRole({ role }) })
+                    .attr('data-invite-role', role)
+                    .attr('aria-pressed', String(model.role === role))
+                    .class(classes(buttonClasses.secondarySm, styles.chosen))
+                    .children(roleLabels[role]),
+                ),
               ),
             )
           : [],
@@ -518,7 +520,8 @@ export const InviteNoDeps = InviteDef.make({
       invites: [],
       loaded: false,
       open: false,
-      role: 'member',
+      role: defaultInviteRole('person'),
+      rolePicked: false,
       target: 'person',
       approve: false,
       name: '',
@@ -537,9 +540,12 @@ export const InviteNoDeps = InviteDef.make({
     Failed: ($, { threadId, message }) => $.evolve({ threadId, loaded: true, error: message }),
     OpenedSheet: $ => $.evolve({ open: true, created: null, copied: false, error: '', hint: null, notice: '' }),
     ClosedSheet: $ => $.evolve({ open: false }),
-    PickedRole: ($, { role }) => $.evolve({ role, approve: role === 'viewer' ? false : $.model.approve }),
+    PickedRole: ($, { role }) => $.evolve({ role, rolePicked: true, approve: role === 'member' ? $.model.approve : false }),
     ToggledApprove: $ => $.evolve({ approve: !$.model.approve }),
-    PickedTarget: ($, { target }) => $.evolve({ target, name: target === 'anyone' ? '' : $.model.name }),
+    PickedTarget: ($, { target }) => {
+      const name = target === 'anyone' ? '' : $.model.name
+      return $.model.rolePicked ? $.evolve({ target, name }) : $.evolve({ target, name, role: defaultInviteRole(target), approve: false })
+    },
     TypedName: ($, { value }) => $.evolve({ name: value }),
     ClickedCreate: $ => $.evolve({ creating: true, error: '', hint: null }).run(CreateInvite.make(createArgs($.model))),
     Created: ($, { invite, link, warnings, qr }) =>

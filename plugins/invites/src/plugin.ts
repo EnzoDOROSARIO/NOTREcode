@@ -9,6 +9,7 @@ import {
   type Invite,
   type InviteEvent,
   InviteFailure,
+  defaultInviteRole,
   type InviteRight,
   type InviteRole,
   type InviteStatus,
@@ -175,8 +176,11 @@ const patternOf = (id: string) => `guest:${id}:*`
 /** A one-person invitation is a single use, so its guest is the first numbered session. */
 const guestOf = (id: string) => `guest:${id}:1`
 
-const rightsOf = (role: InviteRole, approve: boolean | undefined): ReadonlyArray<InviteRight> =>
-  role === 'viewer' ? ['read'] : approve === true ? ['read', 'queue', 'steer', 'approve'] : ['read', 'queue', 'steer']
+const rightsOf = (role: InviteRole, approve: boolean | undefined): ReadonlyArray<InviteRight> => {
+  if (role === 'viewer') return ['read']
+  if (role === 'commenter') return ['read', 'comment']
+  return approve === true ? ['read', 'queue', 'steer', 'approve'] : ['read', 'queue', 'steer']
+}
 
 /** Where an invitation stands, computed at read time: revoked outranks expiry, and a joined invitation outranks pending. */
 const statusOf = (options: { readonly revokedAt: number | null; readonly expiresAt: number; readonly joined: number; readonly at: number }): InviteStatus => {
@@ -525,14 +529,15 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               'a link for anyone has no single person to name',
               'Create it without --name, or invite one person with --target person --name Bea.',
             )
-          if (input.role === 'viewer' && input.approve === true)
-            return yield* invalid('a viewer invitation cannot approve runs', 'Use --role member with --approve, or drop --approve.')
+          const role = input.role ?? defaultInviteRole(input.target)
+          if (role !== 'member' && input.approve === true)
+            return yield* invalid(`a ${role} invitation cannot approve runs`, 'Use --role member with --approve, or drop --approve.')
           const refuseWith = (cause: InviteFailure) => refuse({ thread: input.thread, participant: invocation.participant.id, at, cause })
           yield* requireManage(input.thread).pipe(Effect.catch(error => refuseWith(error)))
           const origin = yield* originOf(input.origin).pipe(Effect.catch(error => refuseWith(error)))
           const id = yield* inviteId
           const prefix = prefixOf(id)
-          const rights = rightsOf(input.role, input.approve)
+          const rights = rightsOf(role, input.approve)
           const ttlSeconds = input.ttlSeconds ?? settings.ttlSeconds
           const maxUses = input.target === 'person' ? 1 : Math.min(input.maxUses ?? settings.maxUses, settings.maxUses)
           const thread = input.thread
@@ -555,7 +560,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const row = {
             id,
             thread,
-            role: input.role,
+            role,
             target: input.target,
             name: input.target === 'person' ? (input.name ?? null) : null,
             rights,

@@ -58,7 +58,7 @@ type InviteRequest = { -readonly [K in keyof typeof invitesCreate.input.Type]: (
 
 export interface CreateInviteInput {
   readonly thread: string
-  readonly role?: 'viewer' | 'member'
+  readonly role?: 'viewer' | 'commenter' | 'member'
   readonly target?: 'person' | 'anyone'
   readonly name?: string
   readonly maxUses?: number

@@ -240,7 +240,7 @@ lagging the receipt, the owner's name when no profile names it.
 | D14 | Rights on the page                     | The page draws only what `threads.access` allows; unknown rights refuse nothing (M4)                     | `DECIDED` |
 | D15 | Who learns who approved                | Everyone watching, from the lifecycle event's `answered`; the receipt outlives the turn (M5)            | `DECIDED` |
 | D16 | Viewer Flag on approvals               | No: viewers stay read-only, a commenter's comment is the flag (council round 2, 3/3)                     | `DECIDED` |
-| D17 | Default role of an invitation          | Opus: named → commenter, anonymous link → viewer; Flash: commenter; Sol: viewer (split after two rounds)  | `OPEN`    |
+| D17 | Default role of an invitation          | A named person → commenter, a link for anyone → viewer (Opus's answer: least privilege for links; Flash said commenter, Sol viewer). `invites.create` takes no role by default; the Invite sheet's role follows the target until picked; the `comment` right exists, no operation needs it until M7. Lead, 2026-12-06, owner to confirm | `DECIDED` |
 | D18 | Steer guard trigger                    | "The draft or the run changed since you read" (a revision token), not a timer (council round 2, 3/3)  | `DECIDED` |
 | D19 | "Sent by Sam · with Lee" on co-typed sends | Yes, only when Lee's text is in the sent revision; two names then "+N" (council round 2, 3/3)     | `DECIDED` |
 | D20 | Presence on thread rows                | Last (council 3/3); Flash would cut it for now                                                           | `DECIDED` |

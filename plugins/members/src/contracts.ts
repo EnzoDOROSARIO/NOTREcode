@@ -6,10 +6,13 @@ import { Schema } from 'effect'
  * import this entry without loading the store or the guards.
  */
 
-/** What a participant may do on one thread. `queue` sends messages; `steer` runs, steers and stops agents; `manage` renames, archives and shares. */
-export const Right = Schema.Literals(['read', 'queue', 'steer', 'approve', 'manage'])
+/**
+ * What a participant may do on one thread. `comment` adds people-only comments (no operation needs it until the comments
+ * plugin lands); `queue` sends messages; `steer` runs, steers and stops agents; `manage` renames, archives and shares.
+ */
+export const Right = Schema.Literals(['read', 'comment', 'queue', 'steer', 'approve', 'manage'])
 export type Right = typeof Right.Type
-export const rights: ReadonlyArray<Right> = ['read', 'queue', 'steer', 'approve', 'manage']
+export const rights: ReadonlyArray<Right> = ['read', 'comment', 'queue', 'steer', 'approve', 'manage']
 
 export const builtinRoles = ['owner', 'admin', 'member', 'viewer'] as const
 export type BuiltinRole = (typeof builtinRoles)[number]

@@ -60,15 +60,38 @@ describe('Invite on Effect UI', () => {
         .toExist()
         .expect(Locator.attr('data-invite-role', 'viewer'))
         .toHaveAttribute('aria-pressed', 'false')
-        .expect(Locator.attr('data-invite-role', 'member'))
+        .expect(Locator.attr('data-invite-role', 'commenter'))
         .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-invite-role', 'member'))
+        .toHaveAttribute('aria-pressed', 'false')
         .expect(Locator.attr('data-invite-target', 'person'))
         .toHaveAttribute('aria-pressed', 'true')
         .expect(Locator.attr('data-invite-target', 'anyone'))
         .toHaveAttribute('aria-pressed', 'false')
         .expect(Locator.attr('data-invite-approve', ''))
-        .toExist()
+        .toBeAbsent()
         .expect(HtmlLocator.label('Name'))
+        .toExist()
+    }),
+  )
+
+  // D17: the role follows the target (one person comments, a link only reads) until the person picks one.
+  it.effect('scene: a link for anyone defaults to Viewer, and a picked role stays when the target changes', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(InviteNoDeps, {})
+      s.resolve(LoadInvites, loaded('t1', []))
+        .click(Locator.attr('data-invite', 'open'))
+        .click(Locator.attr('data-invite-target', 'anyone'))
+        .expect(Locator.attr('data-invite-role', 'viewer'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .click(Locator.attr('data-invite-target', 'person'))
+        .expect(Locator.attr('data-invite-role', 'commenter'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .click(Locator.attr('data-invite-role', 'member'))
+        .click(Locator.attr('data-invite-target', 'anyone'))
+        .expect(Locator.attr('data-invite-role', 'member'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-invite-approve', ''))
         .toExist()
     }),
   )
@@ -97,7 +120,7 @@ describe('Invite on Effect UI', () => {
         .click(Locator.attr('data-invite', 'open'))
         .type(HtmlLocator.label('Name'), ' Bea ')
         .click(Locator.attr('data-invite', 'create'))
-        .expectExact(CreateInvite.make({ thread: 't1', role: 'member', target: 'person', name: 'Bea', approve: false }))
+        .expectExact(CreateInvite.make({ thread: 't1', role: 'commenter', target: 'person', name: 'Bea', approve: false }))
         .resolve(
           CreateInvite,
           InviteMessage.Created({

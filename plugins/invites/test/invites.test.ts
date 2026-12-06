@@ -4,7 +4,7 @@ import { membersAdd, orgsCreate } from '@maocode/members/contracts'
 import { messagesList, threadsCreate, threadsGet, threadsList } from '@maocode/threads/contracts'
 import { Effect, Exit } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { invitesAudit } from '../src/index.ts'
+import { invitesAudit, invitesCreate } from '../src/index.ts'
 import {
   alice,
   as,
@@ -116,6 +116,26 @@ describe('invites: one person', () => {
       const viewerApprove = yield* Effect.exit(createInvite(kernel, root, { thread: thread.id, role: 'viewer', approve: true }))
       assert.strictEqual(reasonOf(failureText(viewerApprove)), 'invalid')
       assert.lengthOf((yield* listInvites(kernel, root, thread.id)).invites, 3, 'the invalid attempts minted nothing')
+    }).pipe(Effect.provide(database)),
+  )
+
+  // D17 (multiplayer.md): least privilege without a picked role — a named person may comment, a link only reads.
+  it.effect('an invitation without a role makes a named person a commenter and a link a viewer', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const thread = yield* createThread(kernel, root, 'Defaults')
+      const named = yield* kernel.invoke(invitesCreate, { thread: thread.id, target: 'person', name: 'Bea', origin }).pipe(withInvocation(root))
+      assert.strictEqual(named.invite.role, 'commenter')
+      assert.deepStrictEqual(named.invite.rights, ['read', 'comment'])
+      const bea = as((yield* redeem(kernel, named.link)).participant.id)
+      assert.include(failureText(yield* Effect.exit(send(kernel, thread.id, bea, 'a comment is not a message'))), 'has no queue grant')
+
+      const link = yield* kernel.invoke(invitesCreate, { thread: thread.id, target: 'anyone', origin }).pipe(withInvocation(root))
+      assert.strictEqual(link.invite.role, 'viewer')
+      assert.deepStrictEqual(link.invite.rights, ['read'])
+
+      const commenterApprove = yield* Effect.exit(createInvite(kernel, root, { thread: thread.id, role: 'commenter', approve: true }))
+      assert.strictEqual(reasonOf(failureText(commenterApprove)), 'invalid', 'only a member invitation approves')
     }).pipe(Effect.provide(database)),
   )
 

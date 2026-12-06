@@ -352,6 +352,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
        */
       const peerOperations: Readonly<Record<Right, ReadonlyArray<string>>> = {
         read: ['messages.list', 'messages.watch'],
+        comment: [],
         queue: ['messages.send'],
         steer: ['messages.send'],
         approve: ['peers.thread.approve'],
