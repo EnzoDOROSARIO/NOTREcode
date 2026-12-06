@@ -149,7 +149,19 @@ A3 and A5 are S and disjoint: run first, in parallel. A1 next (touches `tab-menu
 openers use A1's `file` menu). A4 after A3. A6 and A7 any time after A1 lands (`ui.ts` conflicts otherwise: one
 contracts edit at a time). A8 last.
 
-## 5. Owner decisions
+## 5. Progress (2026-12-06)
+
+Resume here: A5 (`panel.header.actions:<kind>`), then A6 and A7; A1–A4 landed on the stack below
+([research](../../docs/research/menus-openers-keys-scripts-2026-12-06.md)).
+
+| Slice | Status | What landed | Left (plans/31-deferred.md) |
+| --- | --- | --- | --- |
+| A1 `MenuItem` | DECIDED, landed | the kind (menu, title, icon, group, rank, page command, `{fact}` templates checked against the menu's facts); one reader `@maocode/web-plugin/menu-items`; hosts: tab menu and the thread's ⋯, thread row (own group before More, not inside it: Linear's grouped sections), message ⋯ (shown only with an entry), Review file row ⋯ and right click; fillers: thread-notify Subscriptions… (was `PageCommand.menu`, now removed), backlog Add to backlog (`page.backlog.add`), host-open Open in editor on a file | the artifacts file rows, the TUI reading menus, the composer `+` and the rail as menus (owner question 1) |
+| A2 `PathOpener` | DECIDED, landed | the kind (page command, `{path}` `{line}` `{threadId}`, extensions, priority); `:42` and `#L42` read; the timeline draws the winning opener as a button, else code; `host.open` takes no editor (the preferred one, else the first found); host-open is the first opener (`page.hostopen.path`) | ⌥/long-press offering the other openers; a bare `src/a.ts:12` code span outside a link; the file viewer's higher-priority opener (dsh-gap row 4) |
+| A3 plugin keys | DECIDED, landed | `PageCommand.keys` (a Mod/Alt chord read from the physical key, or `G X`, at most two); answered after the shell's; the `?` sheet groups them per plugin and lists a dropped key; the palette row prints it; a reserved key (the page's, the composer's, the browser's everyday chords) or a key two plugins claim binds nobody | remapping (already deferred); no first-party command declares a key yet |
+| A4 `project-scripts` | DECIDED, landed | new built-in, on by default, spends nothing: `projectScripts.list` / `.run` / `.stop` (a run is `processes.start` named `script:<id>`, idempotent), the header ▶ menu (running dot, Stop), palette Run rows, `mao scripts …`; scripts are the plugin's settings, installation or trusted project (`.maocode/`): owner question 2 answered by the config layers that already exist | a key per script, run on workspace create, one list per project on a server serving several |
+
+## 6. Owner decisions
 
 1. A1: are the four menus (tab, thread row, message, file) the right first set, or also the composer `+` and the rail?
 2. A4: project scripts live in project config (shared with the repo, `.maocode/`) or per installation?
