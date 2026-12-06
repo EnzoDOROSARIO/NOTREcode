@@ -64,7 +64,7 @@ export interface RunScopeShape {
    * Persists the wait, applies signals that already arrived, and returns the journaled decision. A rejection only
    * resumes the body when it waits with `onReject: 'return'`; otherwise it fails the run and this suspends.
    */
-  readonly approval: (key: string, reason: string, onReject: ApprovalMode) => Effect.Effect<ApprovalDecision, RunControl>
+  readonly approval: (key: string, reason: string, onReject: ApprovalMode, request?: ApprovalRequestInput) => Effect.Effect<ApprovalDecision, RunControl>
   readonly nextWaitKey: Effect.Effect<string>
   /**
    * Persists a timer or event wait and suspends (`waiting`); returns the journaled outcome once the deadline passed or
@@ -232,6 +232,16 @@ export const activity = <A, E, R, RC = never>(
 export interface AwaitApprovalOptions {
   readonly key?: string
   readonly onReject?: ApprovalMode
+  /** The tool call the approval is for: the wait shows its tool, agent and directory and binds to its digest (M6). */
+  readonly request?: ApprovalRequestInput
+}
+
+/** The tool call an approval is asked for, before the run digests it. */
+export interface ApprovalRequestInput {
+  readonly tool: string
+  readonly input: Schema.Json
+  readonly cwd: string | null
+  readonly agent: string | null
 }
 
 export function awaitApproval(
@@ -250,7 +260,7 @@ export function awaitApproval(
     const scope = yield* RunScope
     const key = options.key === undefined ? yield* scope.nextApprovalKey : `approval:${options.key}`
     const onReject = options.onReject ?? 'fail'
-    const decision = yield* scope.approval(key, reason, onReject)
+    const decision = yield* scope.approval(key, reason, onReject, options.request)
     if (onReject === 'return') return decision
     return decision._tag === 'Approved' ? { by: decision.by } : decision
   })

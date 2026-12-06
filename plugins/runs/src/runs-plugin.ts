@@ -22,7 +22,9 @@ import { threadsGet } from '@maocode/threads/contracts'
 import { Cause, Clock, Duration, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ApprovalDecision } from './approval.ts'
+import { approvalDigest } from './approval-digest.ts'
 import {
+  ApprovalChanged,
   ChildRunFailed,
   type JournalError,
   type RecoveryReport,
@@ -477,13 +479,19 @@ const makeEngine = (options: {
             journal.consumeSignal({ runId, epoch, signalId }),
           ),
         nextApprovalKey: Effect.sync(() => `approval:${++approvals}`),
-        approval: (key, reason, onReject) =>
+        approval: (key, reason, onReject, request) =>
           Effect.gen(function* () {
             const already = yield* decisionOf(key)
             if (Option.isSome(already)) return already.value
             if (mode === 'compensate') return yield* new RunSuspended()
             yield* boundary
-            yield* transition({ type: 'approvalRequested', key, reason, onReject: onReject === 'return' ? 'return' : null })
+            yield* transition({
+              type: 'approvalRequested',
+              key,
+              reason,
+              onReject: onReject === 'return' ? 'return' : null,
+              request: request === undefined ? null : { tool: request.tool, agent: request.agent, cwd: request.cwd, digest: approvalDigest(request) },
+            })
             // An approval delivered before the wait was persisted is applied here instead of being lost.
             yield* drain
             const decided = yield* decisionOf(key)
@@ -1005,7 +1013,7 @@ const makeEngine = (options: {
    * Approve and reject target the pending wait; one signal id names the wait for both kinds (`answer:<key>:<n>`), so the
    * first answer wins and every later one is idempotent on the approval (D6) and reports the winning decision.
    */
-  const answer = (input: { readonly runId: string; readonly approval?: string; readonly kind: 'approve' | 'reject'; readonly reason?: string }) =>
+  const answer = (input: { readonly runId: string; readonly approval?: string | undefined; readonly kind: 'approve' | 'reject'; readonly reason?: string }) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const row = yield* load(input.runId)
@@ -1046,6 +1054,22 @@ const makeEngine = (options: {
       if (recorded) return { recorded, run: yield* kick(input.runId), decision: { kind: input.kind, by, at: yield* Clock.currentTimeMillis } }
       const decision = yield* answerDecision(input.runId, key, view.approvalRequests)
       return { recorded, run: yield* kick(input.runId), decision }
+    })
+
+  /**
+   * Multiplayer M6: an approval binds to the request the person read. A wait that now asks for another call (its digest
+   * differs) refuses the approval before anything is recorded; no digest, or a wait with no request, binds nothing.
+   */
+  const boundTo = (runId: string, request: string | undefined) =>
+    Effect.gen(function* () {
+      if (request === undefined) return
+      const asked = RunLifecycle.read((yield* load(runId)).snapshot).pendingApproval
+      if (asked?.request === undefined || asked.request.digest === request) return
+      return yield* new ApprovalChanged({
+        runId,
+        approval: asked.key,
+        message: `the ${asked.request.tool} call run ${runId} waits on changed since you read it, so this approval was not recorded`,
+      })
     })
 
   const watch = (input: { readonly runId?: string; readonly after?: number; readonly fromNow?: boolean }) =>
@@ -1610,6 +1634,7 @@ const makeEngine = (options: {
     exclusiveAdvance,
     kick,
     answer,
+    boundTo,
     watch,
     recover,
     reconcile,
@@ -1939,7 +1964,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
             Effect.gen(function* () {
               const raw = input.runId ?? (yield* oneWaitingApproval)
               const runId = yield* resolveRunId(raw)
-              return yield* engine.answer({ ...input, runId, kind: 'approve', reason: 'approved' })
+              yield* engine.boundTo(runId, input.request)
+              return yield* engine.answer({ runId, approval: input.approval, kind: 'approve', reason: 'approved' })
             }),
         }),
         contribute(runsReject).impl({

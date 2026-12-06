@@ -873,7 +873,9 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * −174 B); the rest draws in the first frame or runs in the layout's update. ~100 B over this Mac.
  */
 // 2026-12-06 multiplayer M4–M5 + Discover store + panel sweep/Team/Inspect + setup flow: see Budget-Raise trailer.
-export const webBudgets = { entryGzipBytes: 69_240, initialGzipBytes: 330_210 } as const
+// Initial 330 210 → 330 400 for multiplayer D22 + M6 (redacted arguments, agent · cwd line, request digest on Approve):
+// measured 330 297 B gz (entry 69 127); the run control is an initial part already.
+export const webBudgets = { entryGzipBytes: 69_240, initialGzipBytes: 330_400 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

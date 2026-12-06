@@ -207,3 +207,34 @@ describe('everyone watching reads who answered an approval (multiplayer M5)', ()
     }),
   )
 })
+
+describe('an approval binds to the request the card showed (multiplayer M6)', () => {
+  const request = { tool: 'shell.run', agent: 'builder', cwd: '/work/app', digest: 'd-1' }
+  const waiting = { ...RunControlPart.init('run-1'), state: 'waitingApproval', pendingApproval: { key: 'approval-1', reason: 'shell.run', request } }
+
+  it('Approve carries the digest of the request on the card; Reject binds nothing', () => {
+    const approve = RunControlPart.update(waiting, PartMessage.Approve())
+    assert.deepStrictEqual(
+      approve.commands.map(command => (command._tag === 'Interrupt' ? command.name : command.args)),
+      [{ runId: 'run-1', approval: 'approval-1', approve: true, request: 'd-1' }],
+    )
+    const reject = RunControlPart.update(waiting, PartMessage.Reject())
+    assert.deepStrictEqual(
+      reject.commands.map(command => (command._tag === 'Interrupt' ? command.name : command.args)),
+      [{ runId: 'run-1', approval: 'approval-1', approve: false, request: null }],
+    )
+  })
+
+  it('a refused approval of a changed request says so and keeps the card answerable', () => {
+    const asked = RunControlPart.update(waiting, PartMessage.Approve()).model
+    const refused = RunControlPart.update(asked, PartMessage.Failed({ message: 'Changed, review again', tag: 'ApprovalChanged' }))
+    assert.deepInclude(refused.model, { answering: false, error: 'Changed, review again', errorTag: 'ApprovalChanged' })
+  })
+
+  it.effect('the card names the agent and the working directory above the answers', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-where', { ...parked, pendingApproval: { key: 'approval-1', reason: 'shell.run', request } })
+      s.expect(Locator.attr('id', 'approval-where')).toHaveText('builder · /work/app')
+    }),
+  )
+})

@@ -76,6 +76,19 @@ describe('a guest thread offers only what the person may do', () => {
     }),
   )
 
+  it.effect('a viewer who joined after the call was asked reads the tool from the wait, its arguments redacted', () =>
+    Effect.gen(function* () {
+      const request = { tool: 'fs.write', agent: 'default', cwd: '/work/app', digest: 'd-1' }
+      runControlChannels
+        .of('guest-late')
+        .publish({ ...parked, call: null, pendingApproval: { key: 'approval-1', reason: 'asks first', request }, mayDecide: false })
+      const s = yield* HtmlScene.make(RunControl, { panel: 'guest-late' })
+      s.expect(Locator.attr('id', 'approval-title')).toHaveText('Allow fs.write?')
+      s.expect(Locator.attr('id', 'approval-args')).toHaveText('[redacted:arguments]')
+      s.expect(Locator.attr('id', 'approval-where')).toHaveText('default · /work/app')
+    }),
+  )
+
   it.effect('a person who may decide reads the arguments as the agent wrote them', () =>
     Effect.gen(function* () {
       runControlChannels.of('guest-approver').publish({ ...parked, mayDecide: true })

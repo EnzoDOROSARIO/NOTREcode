@@ -19,8 +19,29 @@ export type RunStateFilter = typeof RunStateFilter.Type
 /** The states `parked` stands for; the list filters on them. */
 export const parkedStates: ReadonlyArray<RunState> = ['waitingApproval', 'paused']
 
+/**
+ * The tool call an approval wait was asked for (multiplayer M6): what the card shows above the answers, and the digest of
+ * tool, arguments and working directory an approve must carry back. The arguments themselves are never stored here, so
+ * a reader of the run (`runs.get`, a viewer) learns no more than the card shows.
+ */
+export const ApprovalRequest = Schema.Struct({
+  tool: Schema.String,
+  /** The agent that asks; `null` for a body that is not an agent's turn. */
+  agent: Schema.NullOr(Schema.String),
+  /** The directory the call runs in; `null` when it has none (a plain chat). */
+  cwd: Schema.NullOr(Schema.String),
+  digest: Schema.String,
+})
+export type ApprovalRequest = typeof ApprovalRequest.Type
+
 /** `onReject: 'return'` marks a wait whose rejection resumes the body instead of failing the run; absent means fail. */
-export const PendingApproval = Schema.Struct({ key: Schema.String, reason: Schema.String, onReject: Schema.optionalKey(ApprovalMode) })
+export const PendingApproval = Schema.Struct({
+  key: Schema.String,
+  reason: Schema.String,
+  onReject: Schema.optionalKey(ApprovalMode),
+  /** The tool call the wait is for, when its body named one (`awaitApproval`'s `request`). */
+  request: Schema.optionalKey(ApprovalRequest),
+})
 export type PendingApproval = typeof PendingApproval.Type
 
 /**

@@ -6,6 +6,15 @@
 export { runKind } from './run-kind.ts'
 export type { RunControl } from './run-control.ts'
 export { runChild } from './children.ts'
-export { activity, awaitApproval, RunScope, type ActivityEffect, type ActivityOptions, type AwaitApprovalOptions } from './run-scope.ts'
+export {
+  activity,
+  awaitApproval,
+  RunScope,
+  type ActivityEffect,
+  type ActivityOptions,
+  type ApprovalRequestInput,
+  type AwaitApprovalOptions,
+} from './run-scope.ts'
+export { approvalDigest } from './approval-digest.ts'
 export { StepRecords } from './step-records.ts'
 export { awaitEvent, awaitTimer, type AwaitOptions } from './waits.ts'

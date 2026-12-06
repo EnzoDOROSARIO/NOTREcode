@@ -85,6 +85,8 @@ const styles = {
   argsMore: css.class({ justifySelf: 'start', maxWidth: '100%' }),
   argsToggle: css.class({ color: 'fg-muted', cursor: 'pointer', fontSize: 'sm' }),
   reason: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
+  // A working directory is one long word: it wraps anywhere rather than widen a 390 px card.
+  where: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
   // DSH and Linear put the way out next to the failure: the line, then Retry at its end, on its first line.
   failure: css.class({ display: 'flex', alignItems: 'baseline', gap: 1.5, phone: { flexDirection: 'column', alignItems: 'stretch' } }),
   failureText: css.class({ flex: '1', minWidth: 0 }),
@@ -165,29 +167,37 @@ export const RunControl = RunControlDef.make({
     const lines = facts.call === null ? [] : facts.call.summary.split('\n')
     const shown = lines.slice(0, 3).join('\n')
     const hidden = lines.slice(3)
-    // D22: arguments may hold a secret, and only a decider needs them; the redaction reads like every other one.
-    const args =
-      facts.call === null || facts.call.summary === ''
-        ? []
-        : !facts.mayDecide
-          ? [
-              h.code.attr('id', id('approval-args')).class(styles.args).children('[redacted:arguments]'),
-              h.p.attr('id', id('approval-args-hidden')).class(styles.reason).children('Arguments hidden — you can’t approve this'),
-            ]
+    // D22: arguments may hold a secret, and only a decider needs them; the redaction reads like every other one. A page
+    // that joined after the call was asked has no summary, yet the wait's request says arguments exist.
+    const hasArgs = (facts.call !== null && facts.call.summary !== '') || pending.request !== undefined
+    const argsOf = () => {
+      if (!hasArgs) return []
+      if (!facts.mayDecide)
+        return [
+          h.code.attr('id', id('approval-args')).class(styles.args).children('[redacted:arguments]'),
+          h.p.attr('id', id('approval-args-hidden')).class(styles.reason).children('Arguments hidden — you can’t approve this'),
+        ]
+      if (facts.call === null || facts.call.summary === '') return []
+      return [
+        h.code.attr('id', id('approval-args')).class(styles.args).children(shown),
+        ...(hidden.length === 0
+          ? []
           : [
-              h.code.attr('id', id('approval-args')).class(styles.args).children(shown),
-              ...(hidden.length === 0
-                ? []
-                : [
-                    h.details
-                      .attr('id', id('approval-args-more'))
-                      .class(styles.argsMore)
-                      .children(
-                        h.summary.class(styles.argsToggle).children(`Show ${hidden.length} more ${hidden.length === 1 ? 'line' : 'lines'}`),
-                        h.code.class(styles.args).children(hidden.join('\n')),
-                      ),
-                  ]),
-            ]
+              h.details
+                .attr('id', id('approval-args-more'))
+                .class(styles.argsMore)
+                .children(
+                  h.summary.class(styles.argsToggle).children(`Show ${hidden.length} more ${hidden.length === 1 ? 'line' : 'lines'}`),
+                  h.code.class(styles.args).children(hidden.join('\n')),
+                ),
+            ]),
+      ]
+    }
+    const args = argsOf()
+    // Who asks and where the call runs (multiplayer M6, §8.8): what a decider checks before the arguments.
+    const tool = facts.call?.tool ?? pending.request?.tool
+    const whereText = pending.request === undefined ? '' : [pending.request.agent, pending.request.cwd].filter(part => part !== null).join(' · ')
+    const where = whereText === '' ? [] : [h.p.attr('id', id('approval-where')).class(styles.where).children(whereText)]
     const answer = (label: string, style: string, buttonId: string, message: typeof RunControlMessage.Type) =>
       h.button
         .attr('type', 'button')
@@ -210,7 +220,8 @@ export const RunControl = RunControlDef.make({
             h.p
               .attr('id', id('approval-title'))
               .class(styles.title)
-              .children(...(facts.call === null ? ['Allow this tool call?'] : ['Allow ', h.strong.children(facts.call.tool), '?'])),
+              .children(...(tool === undefined ? ['Allow this tool call?'] : ['Allow ', h.strong.children(tool), '?'])),
+            ...where,
             ...args,
             h.p.attr('id', id('approval-reason')).class(styles.reason).children(pending.reason),
             facts.mayDecide

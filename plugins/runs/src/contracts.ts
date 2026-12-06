@@ -110,6 +110,19 @@ export class SkipRejected extends Schema.TaggedError<SkipRejected>()('SkipReject
 
 const RunError = Schema.Union([RunNotFound, UnknownRunKind, RunStateConflict, PlanDrift, JournalError, StaleEpoch])
 
+/**
+ * Multiplayer M6: the approve named the digest of a request the run no longer waits on (the call changed after the
+ * person read it). Nothing was recorded; the person reads the new request and answers again.
+ */
+export class ApprovalChanged extends Schema.TaggedError<ApprovalChanged>()('ApprovalChanged', {
+  runId: Schema.String,
+  approval: Schema.String,
+  message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed('Changed, review again: read the call with `mao runs get <id>` (or on the card) and approve it once more.')),
+  ),
+}) {}
+
 export const RunPin = Schema.Struct({ identity: Schema.String, plugins: Schema.Array(Schema.String) })
 
 export const RunSummary = Schema.Struct({
@@ -277,10 +290,18 @@ export const runsApprove = defineOperation({
   kind: 'mutation',
   approval: true,
   description:
-    'Approves the approval a run waits for and resumes it. Recorded once per wait, so a repeated delivery returns `recorded: false`. Without `runId`, answers the only run waiting for approval. The approver is the calling participant. Runs only when the user asked.',
-  input: Schema.Struct({ runId: Schema.optionalKey(Schema.String), approval: approvalKey }),
+    'Approves the approval a run waits for and resumes it. Recorded once per wait, so a repeated delivery returns `recorded: false`. Without `runId`, answers the only run waiting for approval. With `request`, the approval holds only for the call whose digest it names: a wait that now asks for another call is refused with ApprovalChanged and nothing is recorded. The approver is the calling participant. Runs only when the user asked.',
+  input: Schema.Struct({
+    runId: Schema.optionalKey(Schema.String),
+    approval: approvalKey,
+    request: Schema.optionalKey(
+      Schema.String.annotate({
+        description: 'The digest of the call the person read (`pendingApproval.request.digest` from runs.get): the approval binds to it.',
+      }),
+    ),
+  }),
   output: Answered,
-  error: RunError,
+  error: Schema.Union([RunError, ApprovalChanged]),
 })
 
 export const runsReject = defineOperation({

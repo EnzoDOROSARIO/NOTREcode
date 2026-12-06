@@ -1,8 +1,8 @@
-import { Effect, Schema } from 'effect'
+import { Effect, Schema, type Types } from 'effect'
 import { createActor, setup, type Snapshot } from 'xstate'
 import { restoreActor } from 'xstate/persist'
 import { ApprovalMode } from './approval.ts'
-import { PendingApproval, PendingWait, runMachineId, runMachineVersion, RunState, StoppedBy } from './run-schemas.ts'
+import { ApprovalRequest, PendingApproval, PendingWait, runMachineId, runMachineVersion, RunState, StoppedBy } from './run-schemas.ts'
 
 const RunContext = Schema.Struct({
   runId: Schema.String,
@@ -20,9 +20,24 @@ const noPayload = Schema.toStandardSchemaV1(Schema.Struct({}))
 const withReason = Schema.toStandardSchemaV1(Schema.Struct({ reason: Schema.String }))
 const stop = Schema.toStandardSchemaV1(Schema.Struct({ stoppedBy: Schema.NullOr(StoppedBy) }))
 const stopWithReason = Schema.toStandardSchemaV1(Schema.Struct({ reason: Schema.String, stoppedBy: Schema.NullOr(StoppedBy) }))
-/** `onReject` is required here (nullable) so the event payload is complete; the persisted state omits it when absent. */
-const approvalRequested = Schema.toStandardSchemaV1(Schema.Struct({ key: Schema.String, reason: Schema.String, onReject: Schema.NullOr(ApprovalMode) }))
+/** `onReject` and `request` are required here (nullable) so the event payload is complete; the persisted state omits them when absent. */
+const approvalRequested = Schema.toStandardSchemaV1(
+  Schema.Struct({ key: Schema.String, reason: Schema.String, onReject: Schema.NullOr(ApprovalMode), request: Schema.NullOr(ApprovalRequest) }),
+)
 const waitRequested = Schema.toStandardSchemaV1(PendingWait)
+
+/** The persisted wait: `onReject` and `request` only when the event names them. */
+const pendingOf = (event: {
+  readonly key: string
+  readonly reason: string
+  readonly onReject: ApprovalMode | null
+  readonly request: ApprovalRequest | null
+}): PendingApproval => {
+  const pending: Types.Mutable<PendingApproval> = { key: event.key, reason: event.reason }
+  if (event.onReject !== null) pending.onReject = event.onReject
+  if (event.request !== null) pending.request = event.request
+  return pending
+}
 
 /**
  * The run lifecycle only. Effect owns activities and their side effects; the machine owns which transitions are
@@ -71,8 +86,7 @@ const runMachine = setup({
           target: 'waitingApproval',
           context: {
             ...context,
-            pendingApproval:
-              event.onReject === null ? { key: event.key, reason: event.reason } : { key: event.key, reason: event.reason, onReject: event.onReject },
+            pendingApproval: pendingOf(event),
             approvalRequests: context.approvalRequests + 1,
           },
         }),

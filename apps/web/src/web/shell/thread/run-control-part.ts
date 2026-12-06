@@ -70,14 +70,18 @@ const nameOf = (client: KernelClient['Service'], participant: string) =>
   )
 
 class AnswerApproval extends Command.Service<AnswerApproval>()('AnswerApproval', {
-  args: { runId: Schema.String, approval: Schema.String, approve: Schema.Boolean },
+  /** `request`: the digest of the call the card showed (M6), so the approval holds for that call only; `null` binds nothing. */
+  args: { runId: Schema.String, approval: Schema.String, approve: Schema.Boolean, request: Schema.NullOr(Schema.String) },
   success: RunControlMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ runId, approval, approve }) =>
-        (approve ? client.invoke(runsApprove, { runId, approval }) : client.invoke(runsReject, { runId, approval, reason: 'rejected in the web UI' })).pipe(
+      return ({ runId, approval, approve, request }) =>
+        (approve
+          ? client.invoke(runsApprove, request === null ? { runId, approval } : { runId, approval, request })
+          : client.invoke(runsReject, { runId, approval, reason: 'rejected in the web UI' })
+        ).pipe(
           Effect.flatMap(result => {
             const decision = result.decision
             return result.recorded || decision === null
@@ -86,6 +90,8 @@ class AnswerApproval extends Command.Service<AnswerApproval>()('AnswerApproval',
                   Effect.map(name => RunControlMessage.Answered({ state: result.run.state, decided: { kind: decision.kind, name, race: true } })),
                 )
           }),
+          // The call changed after the card drew it: the words the phone card uses (multiplayer §8.8), not the server's.
+          Effect.catchTag('ApprovalChanged', () => Effect.succeed(RunControlMessage.Failed({ message: 'Changed, review again', tag: 'ApprovalChanged' }))),
           Effect.catch(error => Effect.succeed(failed(error))),
         )
     }),
@@ -135,7 +141,17 @@ const init = (runId: string): RunControlModel => ({
 const answer = (model: RunControlModel, approve: boolean): RunControlStep =>
   model.pendingApproval === null || model.answering
     ? { model, commands: [] }
-    : { model: { ...model, answering: true }, commands: [AnswerApproval.make({ runId: model.runId, approval: model.pendingApproval.key, approve })] }
+    : {
+        model: { ...model, answering: true },
+        commands: [
+          AnswerApproval.make({
+            runId: model.runId,
+            approval: model.pendingApproval.key,
+            approve,
+            request: approve ? (model.pendingApproval.request?.digest ?? null) : null,
+          }),
+        ],
+      }
 
 const update = (model: RunControlModel, message: RunControlMessage): RunControlStep => {
   switch (message._tag) {

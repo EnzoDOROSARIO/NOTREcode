@@ -446,7 +446,8 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           const kernel = yield* Kernel
           const row = yield* resolve(input)
           const gate = yield* gateOf(row, input.key)
-          yield* kernel.invoke(runsApprove, { runId: row.runId, approval: gate.approval })
+          // No request digest is passed, so the approval binds to nothing and ApprovalChanged cannot happen.
+          yield* kernel.invoke(runsApprove, { runId: row.runId, approval: gate.approval }).pipe(Effect.catchTag('ApprovalChanged', Effect.die))
           return (yield* describe(row)).summary
         })
 

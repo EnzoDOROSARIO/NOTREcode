@@ -17,6 +17,7 @@ import { modelsLimits } from '@maocode/models'
 import { type MessagePart, type ModelChange, modelChangePartKind, messagesList } from '@maocode/threads/contracts'
 import { Deferred, Effect, Ref, Schema } from 'effect'
 import { type Exposure, toolsExposed, toolsSearch } from '@maocode/mcp/contracts'
+import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { assemblePrompt } from './context.ts'
 import { StoredContextInjection } from './context-injection.ts'
 import { type AgentEvent, AgentLoopFailure, type AgentMode, contextCompact } from './contracts.ts'
@@ -292,6 +293,20 @@ const toolTitle = (operationId: string) =>
  * reason. So it stands alone: who asks by name, what the call would do in the words its plugin gave it (the operation
  * id only when no plugin titled it, since the card's details carry the call either way), then the guard's own reason.
  */
+const CallDirectory = Schema.Struct({ cwd: Schema.String })
+
+/**
+ * Where a parked call runs, for the approval card and the request digest (multiplayer M6): the call's own `cwd`
+ * argument, else the thread's workspace root, else none (a plain chat, or no workspace plugin).
+ */
+const callDirectory = Effect.fn('agent approval directory')(function* (input: typeof Schema.Json.Type, as: Invocation) {
+  const own = Schema.decodeUnknownOption(CallDirectory)(input)
+  if (own._tag === 'Some') return own.value.cwd
+  if (!(yield* registered(workspaceRoot.id))) return null
+  const kernel = yield* Kernel
+  return yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(as), Effect.match({ onFailure: (): string | null => null, onSuccess: root => root.root }))
+})
+
 const approvalSentence = (options: { readonly agent: ResolvedAgent; readonly operation: AnyOperation; readonly reason: string }) =>
   Effect.gen(function* () {
     const title = yield* toolTitle(options.operation.id)
@@ -567,7 +582,8 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             isError: true,
           } satisfies ToolOutcome
         const sentence = yield* approvalSentence({ agent, operation, reason: first.reason })
-        const approval = yield* awaitApproval(sentence, { key: name, onReject: 'return' })
+        const request = { tool: operation.id, input: call.input, cwd: yield* callDirectory(call.input, as), agent: agent.id }
+        const approval = yield* awaitApproval(sentence, { key: name, onReject: 'return', request })
         if (approval._tag === 'Rejected') {
           // The rejection is an answer to the model, not the end of the turn: an error result it can read and react to.
           const reason = approval.reason === undefined ? '' : `: ${approval.reason}`
