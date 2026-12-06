@@ -1,0 +1,71 @@
+import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import type { Comment, ThreadComments } from '../src/contracts.ts'
+
+/**
+ * Comment beside a message (`plugins/comments/src/ui/message.ts`), opened: a commenter on a message nobody discussed yet,
+ * the watch still in flight, a refused watch (the island draws nothing, as the page does), and two discussions — one open
+ * with a reply and an @mention, one resolved — on a desktop and on a phone.
+ */
+
+const at = 1_796_490_000_000
+
+const author = (id: string, name: string) => ({ id, kind: 'human' as const, installation: null, name })
+
+const lee = author('guest:inv:1', 'Lee')
+const sam = author('local', 'Sam')
+
+const anchor = { kind: 'message' as const, id: 'm1', excerpt: 'Retry the upload with a queue, so a dropped connection no longer loses the file.' }
+
+const comment = (id: string, over: Partial<Comment>): Comment => ({
+  id,
+  thread: 't1',
+  anchor,
+  parent: null,
+  author: lee,
+  text: '',
+  createdAt: at - 3_600_000,
+  resolvedAt: null,
+  resolvedBy: null,
+  ...over,
+})
+
+const discussed: ThreadComments = {
+  thread: 't1',
+  canComment: true,
+  comments: [
+    comment('c1', { text: '@Sam should the queue keep the file on disk, or only its path?', createdAt: at - 3_600_000 }),
+    comment('c2', { parent: 'c1', author: sam, text: 'Only the path: the workspace already holds the file.', createdAt: at - 1_800_000 }),
+    comment('c3', { text: 'The retry count belongs in settings.', createdAt: at - 7_200_000, resolvedAt: at - 600_000, resolvedBy: sam }),
+  ],
+}
+
+const watch = (output: ThreadComments) => ({ operation: 'comments.watch', reply: { ok: true as const, output } })
+
+export default defineScenes({
+  plugin: 'comments',
+  scenes: [
+    {
+      id: 'comments-empty',
+      label: 'A commenter opens Comment on a message nobody discussed yet',
+      state: 'empty',
+      viewport: 'desktop',
+      fixtures: [watch({ thread: 't1', canComment: true, comments: [] })],
+    },
+    { id: 'comments-loading', label: 'The comments are still being read: no button yet', state: 'loading', viewport: 'desktop', fixtures: [] },
+    {
+      id: 'comments-error',
+      label: 'The comments could not be read: the message shows no button',
+      state: 'error',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'comments.watch', reply: { ok: false, error: 'CommentStorageFailure: comments could not be read: database is locked' } }],
+    },
+    {
+      id: 'comments-populated',
+      label: 'One open discussion with a reply and an @mention, one resolved',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [watch(discussed)],
+    },
+    { id: 'comments-phone', label: 'The same discussions in a sheet on a phone', state: 'phone', viewport: 'phone', fixtures: [watch(discussed)] },
+  ],
+})

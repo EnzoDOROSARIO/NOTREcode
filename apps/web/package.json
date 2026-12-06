@@ -34,6 +34,7 @@
     "@maocode/chat-bridge": "workspace:*",
     "@maocode/checkpoints": "workspace:*",
     "@maocode/code-intel": "workspace:*",
+    "@maocode/comments": "workspace:*",
     "@maocode/compositions": "workspace:*",
     "@maocode/config": "workspace:*",
     "@maocode/decide": "workspace:*",

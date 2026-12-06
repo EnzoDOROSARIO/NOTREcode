@@ -76,7 +76,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   },
   { name: 'timeline.tool.meta', params: ['threadId', 'callId', 'tool', 'at', 'status'], what: "A tool row's end, beside its status." },
   { name: 'timeline.part:<kind>', params: ['threadId', 'messageId', 'at', 'data'], what: "A message's Extension part of that kind, in place of its text." },
-  { name: 'timeline.message.meta', params: ['threadId', 'messageId', 'at'], what: "Beside a message's Copy." },
+  {
+    name: 'timeline.message.meta',
+    params: ['threadId', 'messageId', 'at', 'excerpt'],
+    what: "Beside a message's Copy; an item marked `data-meta-pinned` keeps the row's actions visible without hover.",
+  },
   { name: 'timeline.turn.footer', params: ['threadId', 'runId'], what: 'Under a finished turn.' },
   { name: 'timeline.rail.meta', params: ['threadId', 'at'], what: "A turn rail mark's card, beside the turn's kind." },
   { name: 'markdown.inline:<scheme>', params: ['threadId', 'value'], what: 'A `<scheme>:<value>` token inside a message line (inline).' },

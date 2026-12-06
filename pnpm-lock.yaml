@@ -913,6 +913,9 @@ importers:
       '@maocode/code-intel':
         specifier: workspace:*
         version: link:../../plugins/code-intel
+      '@maocode/comments':
+        specifier: workspace:*
+        version: link:../../plugins/comments
       '@maocode/compositions':
         specifier: workspace:*
         version: link:../../plugins/compositions

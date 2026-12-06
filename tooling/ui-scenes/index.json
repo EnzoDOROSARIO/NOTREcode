@@ -2356,6 +2356,223 @@
     ]
   },
   {
+    "plugin": "comments",
+    "file": "plugins/comments/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "comments-empty",
+        "label": "A commenter opens Comment on a message nobody discussed yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "comments.watch",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "canComment": true,
+                "comments": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "comments-loading",
+        "label": "The comments are still being read: no button yet",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "comments-error",
+        "label": "The comments could not be read: the message shows no button",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "comments.watch",
+            "reply": {
+              "ok": false,
+              "error": "CommentStorageFailure: comments could not be read: database is locked"
+            }
+          }
+        ]
+      },
+      {
+        "id": "comments-populated",
+        "label": "One open discussion with a reply and an @mention, one resolved",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "comments.watch",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "canComment": true,
+                "comments": [
+                  {
+                    "id": "c1",
+                    "thread": "t1",
+                    "anchor": {
+                      "kind": "message",
+                      "id": "m1",
+                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file."
+                    },
+                    "parent": null,
+                    "author": {
+                      "id": "guest:inv:1",
+                      "kind": "human",
+                      "installation": null,
+                      "name": "Lee"
+                    },
+                    "text": "@Sam should the queue keep the file on disk, or only its path?",
+                    "createdAt": 1796486400000,
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  },
+                  {
+                    "id": "c2",
+                    "thread": "t1",
+                    "anchor": {
+                      "kind": "message",
+                      "id": "m1",
+                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file."
+                    },
+                    "parent": "c1",
+                    "author": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null,
+                      "name": "Sam"
+                    },
+                    "text": "Only the path: the workspace already holds the file.",
+                    "createdAt": 1796488200000,
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  },
+                  {
+                    "id": "c3",
+                    "thread": "t1",
+                    "anchor": {
+                      "kind": "message",
+                      "id": "m1",
+                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file."
+                    },
+                    "parent": null,
+                    "author": {
+                      "id": "guest:inv:1",
+                      "kind": "human",
+                      "installation": null,
+                      "name": "Lee"
+                    },
+                    "text": "The retry count belongs in settings.",
+                    "createdAt": 1796482800000,
+                    "resolvedAt": 1796489400000,
+                    "resolvedBy": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null,
+                      "name": "Sam"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "comments-phone",
+        "label": "The same discussions in a sheet on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "comments.watch",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "canComment": true,
+                "comments": [
+                  {
+                    "id": "c1",
+                    "thread": "t1",
+                    "anchor": {
+                      "kind": "message",
+                      "id": "m1",
+                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file."
+                    },
+                    "parent": null,
+                    "author": {
+                      "id": "guest:inv:1",
+                      "kind": "human",
+                      "installation": null,
+                      "name": "Lee"
+                    },
+                    "text": "@Sam should the queue keep the file on disk, or only its path?",
+                    "createdAt": 1796486400000,
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  },
+                  {
+                    "id": "c2",
+                    "thread": "t1",
+                    "anchor": {
+                      "kind": "message",
+                      "id": "m1",
+                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file."
+                    },
+                    "parent": "c1",
+                    "author": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null,
+                      "name": "Sam"
+                    },
+                    "text": "Only the path: the workspace already holds the file.",
+                    "createdAt": 1796488200000,
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  },
+                  {
+                    "id": "c3",
+                    "thread": "t1",
+                    "anchor": {
+                      "kind": "message",
+                      "id": "m1",
+                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file."
+                    },
+                    "parent": null,
+                    "author": {
+                      "id": "guest:inv:1",
+                      "kind": "human",
+                      "installation": null,
+                      "name": "Lee"
+                    },
+                    "text": "The retry count belongs in settings.",
+                    "createdAt": 1796482800000,
+                    "resolvedAt": 1796489400000,
+                    "resolvedBy": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null,
+                      "name": "Sam"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "config",
     "file": "plugins/config/ui/scenes.ts",
     "scenes": [

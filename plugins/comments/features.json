@@ -41,6 +41,43 @@
       }
     },
     {
+      "id": "message-comments",
+      "title": "Comment beside a message's Copy: the count, the discussions, Resolve",
+      "summary": "Each message shows Comment beside its time (a commenter or member; nothing for a viewer with nothing to read), the count of open discussions stays visible without hover, and pressing it opens the message's discussions under its words: a popover on a desktop, a sheet on a phone, Enter to comment, Reply, Resolve and Reopen. Every message of the page follows one shared comments.watch, and a resolve on one page shows on every other at once.",
+      "surfaces": ["web"],
+      "operations": ["comments.add", "comments.resolve", "comments.watch"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/ui.effect.test.ts",
+          "test": "draws Comment for a commenter, nothing for a viewer with nothing to read, and a viewer reads without a field"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/ui.effect.test.ts",
+          "test": "opens the discussions under the message words; Enter comments, Reply replies, Resolve resolves and Reopen reopens"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/comments.system.test.ts",
+          "test": "a commenter comments with @Sam on her phone; Sam reads the count and the mention, resolves, and she reads Resolved by Sam"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/comments/desktop-02-resolved.png",
+          "phone": "apps/web/artifacts/comments/phone-02-resolved.png"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["comments-populated", "comments-phone"],
+          "screenshots": ["apps/web/artifacts/comments/desktop-02-resolved.png", "apps/web/artifacts/comments/phone-02-resolved.png"],
+          "recordings": []
+        }
+      }
+    },
+    {
       "id": "people-only",
       "title": "The agent never reads a comment",
       "summary": "Comments live in the plugin's own table, apart from the thread's messages, so the context of the agent's next model call holds the message and never the comment.",
@@ -82,8 +119,25 @@
           "kind": "unit",
           "file": "plugins/comments/test/comments.test.ts",
           "test": "a comment mentioning @name gives that person a mentioned row naming the commenter, never the commenter"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/comments.system.test.ts",
+          "test": "a commenter comments with @Sam on her phone; Sam reads the count and the mention, resolves, and she reads Resolved by Sam"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/comments/desktop-01-mention.png",
+          "phone": "apps/web/artifacts/comments/phone-01-commented.png"
         }
-      ]
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["comments-populated"],
+          "screenshots": ["apps/web/artifacts/comments/desktop-01-mention.png", "apps/web/artifacts/comments/phone-01-commented.png"],
+          "recordings": []
+        }
+      }
     }
   ]
 }

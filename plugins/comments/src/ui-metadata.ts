@@ -7,6 +7,20 @@ import { Schema } from 'effect'
  * what each part does without loading it.
  */
 
+/**
+ * Beside a message's Copy (`timeline.message.meta`): Comment, with the count of open discussions once there are any, and
+ * the discussions in a popover (a sheet on a phone). Linear's and Figma's comment thread, GitHub's Resolve conversation.
+ */
+export const messageComments = {
+  _tag: 'SlotItem',
+  plugin: 'comments',
+  slot: 'timeline.message.meta',
+  id: 'comments.message',
+  title: 'Comments',
+  after: ['timestamps.message'],
+  source: { _tag: 'Island', module: '@maocode/comments/ui/message' },
+} satisfies UiContribution
+
 export const pageCommands = [
   {
     _tag: 'PageCommand',

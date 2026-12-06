@@ -58,6 +58,38 @@ const sceneThread = 't1'
 /** The thread the Review panel reads: its scenes declare one thread's diff (`plugins/reviews/ui/scenes.ts`). */
 const reviewThread = 'thread-review-scene'
 
+/**
+ * Presses the first element under `root` that matches `selector`, once the island drew it: the way a scene shows a state
+ * its island opens on a press (a popover), with the island's own click handler, never a state forged into its model.
+ */
+const pressWhenDrawn = (root: Element, selector: string): Effect.Effect<void> =>
+  Effect.callback<void>(resume => {
+    const press = () => {
+      const found = root.querySelector(selector)
+      if (!(found instanceof HTMLElement)) return false
+      found.click()
+      resume(Effect.void)
+      return true
+    }
+    if (press()) return
+    const observer = new MutationObserver(() => {
+      if (press()) observer.disconnect()
+    })
+    observer.observe(root, { childList: true, subtree: true, attributes: true })
+    return Effect.sync(() => observer.disconnect())
+  })
+
+/**
+ * A box of a panel's height to mount into: an island that fills its panel (`height: 100%`) or opens a fixed sheet on a
+ * phone has no height of its own, so the frame would picture its first row, or the 44-px button the sheet came from.
+ */
+const panelBox = (element: Element, height: string): Element => {
+  const box = document.createElement('div')
+  box.style.height = height
+  element.append(box)
+  return box
+}
+
 /** The islands the viewer draws, by plugin: a plugin it does not draw yet has no entry, and its scenes say so. */
 const drawn = {
   health: {
@@ -261,6 +293,32 @@ const drawn = {
           layer: kernelLayer(client),
           onEvent: () => {},
         })
+      }),
+  },
+  comments: {
+    draw: ({ element, client, state }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/comments/ui/message'))
+        // The discussions open as a popover under the button, or a sheet over the whole phone screen.
+        const box = panelBox(element, state === 'phone' ? '100dvh' : '480px')
+        yield* mountIsland({
+          component: module.default.component,
+          events: module.default.events,
+          props: {},
+          element: box,
+          // Comment reads its message from the slot's params; the scene's comments are on that one message.
+          layer: Layer.merge(
+            kernelLayer(client),
+            Layer.succeed(IslandParams, {
+              threadId: sceneThread,
+              messageId: 'm1',
+              excerpt: 'Retry the upload with a queue, so a dropped connection no longer loses the file.',
+            }),
+          ),
+          onEvent: () => {},
+        })
+        // A read in flight or refused draws no button, as on the page; every other state opens the discussions.
+        if (state !== 'loading' && state !== 'error') yield* pressWhenDrawn(box, '[data-comments="open"]')
       }),
   },
   runs: {

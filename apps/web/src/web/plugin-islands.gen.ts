@@ -27,6 +27,7 @@ export const pluginIslands = {
   '@maocode/chat-bridge/ui/thread-card': () => import('@maocode/chat-bridge/ui/thread-card'),
   '@maocode/checkpoints/ui/checkpoints': () => import('@maocode/checkpoints/ui/checkpoints'),
   '@maocode/code-intel/ui/problems': () => import('@maocode/code-intel/ui/problems'),
+  '@maocode/comments/ui/message': () => import('@maocode/comments/ui/message'),
   '@maocode/compositions/ui/compositions': () => import('@maocode/compositions/ui/compositions'),
   '@maocode/config/ui/profiles': () => import('@maocode/config/ui/profiles'),
   '@maocode/decide/ui/decisions': () => import('@maocode/decide/ui/decisions'),

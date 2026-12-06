@@ -493,7 +493,8 @@ const styles = {
     transitionProperty: 'opacity',
     transitionDuration: 'fast',
     _groupHover: { opacity: 1 },
-    '&:focus-within, &[data-last="true"], &:has([aria-expanded="true"])': { opacity: 1 },
+    // A slot item that must stay readable without hover (a count of open comments) marks itself `data-meta-pinned`.
+    '&:focus-within, &[data-last="true"], &:has([aria-expanded="true"]), &:has([data-meta-pinned])': { opacity: 1 },
     '[data-turn="user"] > &': { justifyContent: 'flex-end' },
     touch: { opacity: 1 },
     phone: { opacity: 1 },
@@ -1180,7 +1181,13 @@ export const Timeline = TimelineDef.make({
           ? []
           : slotItems(h, {
               slot: 'timeline.message.meta',
-              params: { threadId: facts.threadId, messageId: item.messageId, at: String(item.at) },
+              params: {
+                threadId: facts.threadId,
+                messageId: item.messageId,
+                at: String(item.at),
+                // Its first words, for a plugin quoting the message (the comments popover): sliced first, since it runs per draw.
+                excerpt: TextKit.clip({ text: item.text.slice(0, 400).replaceAll(/\s+/gu, ' ').trim(), max: 280 }),
+              },
               key: `message-meta:${item.key}`,
               inline: true,
             })
