@@ -17,6 +17,8 @@ interface SceneDraw {
   readonly element: Element
   readonly client: Context.Service.Shape<typeof KernelClient>
   readonly state: string | undefined
+  /** The scene's id, for a plugin whose scenes show more than one of its islands (the comments' Comment bar). */
+  readonly scene: string
 }
 
 /** One plugin's island, as the viewer mounts it. */
@@ -296,8 +298,21 @@ const drawn = {
       }),
   },
   comments: {
-    draw: ({ element, client, state }: SceneDraw) =>
+    draw: ({ element, client, state, scene }: SceneDraw) =>
       Effect.gen(function* () {
+        // The commenter's Comment bar, where a composer would be: it reads nothing until the person sends.
+        if (scene.startsWith('comments-bar')) {
+          const bar = yield* loading(() => import('@maocode/comments/ui/bar'))
+          yield* mountIsland({
+            component: bar.default.component,
+            events: bar.default.events,
+            props: {},
+            element,
+            layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread })),
+            onEvent: () => {},
+          })
+          return
+        }
         const module = yield* loading(() => import('@maocode/comments/ui/message'))
         // The discussions open as a popover under the button, or a sheet over the whole phone screen.
         const box = panelBox(element, state === 'phone' ? '100dvh' : '480px')
@@ -319,6 +334,25 @@ const drawn = {
         })
         // A read in flight or refused draws no button, as on the page; every other state opens the discussions.
         if (state !== 'loading' && state !== 'error') yield* pressWhenDrawn(box, '[data-comments="open"]')
+      }),
+  },
+  invites: {
+    draw: ({ element, client, state }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/invites/ui/share'))
+        // Share opens its sheet over the page, a sheet at the phone's foot: the box is the page the sheet covers.
+        const box = panelBox(element, state === 'phone' ? '100dvh' : '560px')
+        yield* mountIsland({
+          component: module.default.component,
+          events: module.default.events,
+          props: {},
+          element: box,
+          // Share reads its thread from the header slot's params.
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread })),
+          onEvent: () => {},
+        })
+        // A read in flight or refused draws no button, as on the page; every other state opens the sheet.
+        if (state !== 'loading' && state !== 'error') yield* pressWhenDrawn(box, '[data-share="open"]')
       }),
   },
   'tools-core': {

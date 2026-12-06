@@ -1,0 +1,106 @@
+import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import type { Invite } from '../src/contracts.ts'
+
+/**
+ * Share in the thread header (`plugins/invites/src/ui/share.ts`), opened: an owner with no invitation yet, the read still
+ * in flight (no button yet), a refused read (no Share, as the page draws for a person who may not manage), and a thread
+ * shared with a member, a commenter guest who joined and a link nobody used yet, on a desktop and on a phone.
+ */
+
+const at = 1_796_490_000_000
+
+const access = (grants: ReadonlyArray<{ readonly participant: string; readonly rights: ReadonlyArray<string> }>) => ({
+  thread: 't1',
+  org: null,
+  visibility: 'shared',
+  createdBy: 'local',
+  rights: ['read', 'comment', 'queue', 'steer', 'approve', 'manage'],
+  enforced: true,
+  grants: grants.map(grant => ({ participant: grant.participant, rights: [...grant.rights], grantedBy: 'local', at })),
+})
+
+const invite = (id: string, over: Partial<Invite>): Invite => ({
+  id,
+  thread: 't1',
+  role: 'commenter',
+  target: 'person',
+  name: null,
+  rights: ['read', 'comment'],
+  createdBy: 'local',
+  createdAt: at - 7_200_000,
+  expiresAt: at + 86_400_000,
+  maxUses: 1,
+  uses: 0,
+  revokedAt: null,
+  status: 'pending',
+  joined: [],
+  ...over,
+})
+
+/** A person's profile as `participants.resolve` answers it: the name the sheet shows. */
+const profile = (participant: string, name: string) => ({
+  participant,
+  installation: null,
+  kind: 'human',
+  name,
+  defaultName: name,
+  source: 'custom',
+  nickname: null,
+  color: 'cobalt',
+  avatar: null,
+  initials: name.slice(0, 2).toUpperCase(),
+  updatedAt: null,
+  handle: null,
+})
+
+const shared = {
+  profiles: [profile('local', 'Sam'), profile('bea', 'Bea')],
+  access: access([
+    { participant: 'bea', rights: ['read', 'comment', 'queue', 'steer'] },
+    { participant: 'guest:inv_lee:*', rights: ['read', 'comment'] },
+    { participant: 'guest:inv_link:*', rights: ['read'] },
+  ]),
+  invites: [
+    invite('inv_lee', { name: 'Lee', uses: 1, status: 'joined', joined: [{ participant: 'guest:inv_lee:1', name: 'Lee', at: at - 3_600_000 }] }),
+    invite('inv_link', { role: 'viewer', target: 'anyone', rights: ['read'], maxUses: 10 }),
+  ],
+}
+
+const reads = (state: {
+  readonly access: ReturnType<typeof access>
+  readonly invites: ReadonlyArray<Invite>
+  readonly profiles: ReadonlyArray<ReturnType<typeof profile>>
+}) => [
+  { operation: 'threads.access', reply: { ok: true as const, output: state.access } },
+  { operation: 'invites.list', reply: { ok: true as const, output: { thread: 't1', invites: [...state.invites] } } },
+  { operation: 'participants.resolve', reply: { ok: true as const, output: { profiles: state.profiles } } },
+]
+
+export default defineScenes({
+  plugin: 'invites',
+  scenes: [
+    {
+      id: 'invites-empty',
+      label: 'Share on a thread nobody else has access to yet',
+      state: 'empty',
+      viewport: 'desktop',
+      fixtures: reads({ access: access([]), invites: [], profiles: [profile('local', 'Sam')] }),
+    },
+    { id: 'invites-loading', label: 'Who has access is still being read: no Share yet', state: 'loading', viewport: 'desktop', fixtures: [] },
+    {
+      id: 'invites-error',
+      label: 'Who has access could not be read: no Share, as for a person who may not manage',
+      state: 'error',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'threads.access', reply: { ok: false, error: 'OperationDenied: threads.access is not exposed by this server' } }],
+    },
+    {
+      id: 'invites-populated',
+      label: 'Shared with a member, a commenter guest who joined, and an unused link',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: reads(shared),
+    },
+    { id: 'invites-phone', label: 'The same Share sheet on a phone', state: 'phone', viewport: 'phone', fixtures: reads(shared) },
+  ],
+})

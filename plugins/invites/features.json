@@ -153,6 +153,42 @@
           "test": "keeps invites.audit on @admin: it names who acted, like every read of other people’s sessions"
         }
       ]
+    },
+    {
+      "id": "share",
+      "title": "Share in the thread header: who has access, and Remove",
+      "summary": "A person who may manage the thread gets Share in its header (kept on a phone): a sheet with the creator, each person granted rights with the role they add up to and their profile name, and each live invitation's guests. Remove asks first; for a person it takes their grant (threads.unshare), for a guest it revokes the invitation, which takes the grant and ends its browser sessions, so the guest's page gives way to the sign-in screen. Invite people opens the Invite panel. Nobody else sees Share.",
+      "surfaces": ["web"],
+      "operations": ["threads.access", "invites.list", "invites.revoke", "threads.unshare", "participants.resolve"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/share.effect.test.ts",
+          "test": "draws nothing for a person who may not manage the thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/share.effect.test.ts",
+          "test": "lists the owner, people with their role and the guests; Remove asks, then ends the guest’s access"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/multiplayer-share.system.test.ts",
+          "test": "a commenter guest comments from the Comment bar with no way to start a thread; Sam removes her from Share and her session ends"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/multiplayer-share/desktop-01-share.png",
+          "phone": "apps/web/artifacts/multiplayer-share/phone-02-removed.png"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["invites-populated", "invites-phone"],
+          "screenshots": ["apps/web/artifacts/multiplayer-share/desktop-01-share.png", "apps/web/artifacts/multiplayer-share/phone-02-removed.png"],
+          "recordings": []
+        }
+      }
     }
   ]
 }

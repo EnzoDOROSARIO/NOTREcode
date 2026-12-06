@@ -1,0 +1,49 @@
+import { assert, describe, it } from '@effect/vitest'
+import { threadsAccess } from '@maocode/members/contracts'
+import { participantsResolve } from '@maocode/participants/contracts'
+import { Effect } from 'effect'
+import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
+import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { invitesList } from '../src/contracts.ts'
+import scenes from '../ui/scenes.ts'
+
+/** Share's scenes (`plugins/invites/ui/scenes.ts`) answer its three reads through their Schemas. */
+const kernelFor = (id: string) => {
+  const found = scenes.scenes.find(each => each.id === id)
+  assert.isDefined(found, `scene ${id} is declared`)
+  return Effect.runSync(SceneKernel.make({ scene: id, fixtures: found.fixtures }))
+}
+
+describe('the Share scenes', () => {
+  it('declares the entry states plus a phone viewport, each named for the plugin that owns it', () => {
+    assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/invites/ui/scenes.ts', scenes }]), [
+      'invites-empty',
+      'invites-error',
+      'invites-loading',
+      'invites-phone',
+      'invites-populated',
+    ])
+  })
+
+  it.effect('the populated scene decodes as threads.access, invites.list and participants.resolve', () =>
+    Effect.gen(function* () {
+      const kernel = kernelFor('invites-populated')
+      const access = yield* kernel.client.invoke(threadsAccess, { thread: 't1' })
+      assert.include(access.rights, 'manage')
+      const page = yield* kernel.client.invoke(invitesList, { thread: 't1' })
+      assert.deepStrictEqual(
+        page.invites.map(invite => [invite.id, invite.status]),
+        [
+          ['inv_lee', 'joined'],
+          ['inv_link', 'pending'],
+        ],
+      )
+      const names = yield* kernel.client.invoke(participantsResolve, { ids: ['local', 'bea'] })
+      assert.deepStrictEqual(
+        names.profiles.map(profile => profile.name),
+        ['Sam', 'Bea'],
+      )
+      assert.deepStrictEqual(kernel.refusedCalls(), [])
+    }),
+  )
+})

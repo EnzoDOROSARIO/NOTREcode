@@ -65,7 +65,7 @@ export const mountScene = async (options: MountSceneOptions): Promise<MountedSce
     // a scene's replay independent of the page's own host.
     await Effect.runPromise(
       island
-        .draw({ element: options.element, client: kernel.client, state })
+        .draw({ element: options.element, client: kernel.client, state, scene: options.scene })
         .pipe(Effect.provide(BrowserHost.layer()), Effect.provideService(Scope.Scope, scope)),
     )
   } catch (error) {

@@ -4,7 +4,8 @@ import type { Comment, ThreadComments } from '../src/contracts.ts'
 /**
  * Comment beside a message (`plugins/comments/src/ui/message.ts`), opened: a commenter on a message nobody discussed yet,
  * the watch still in flight, a refused watch (the island draws nothing, as the page does), and two discussions — one open
- * with a reply and an @mention, one resolved — on a desktop and on a phone.
+ * with a reply and an @mention, one resolved — on a desktop and on a phone. The commenter's Comment bar has two scenes of
+ * its own.
  */
 
 const at = 1_796_490_000_000
@@ -67,5 +68,8 @@ export default defineScenes({
       fixtures: [watch(discussed)],
     },
     { id: 'comments-phone', label: 'The same discussions in a sheet on a phone', state: 'phone', viewport: 'phone', fixtures: [watch(discussed)] },
+    // The commenter's Comment bar (multiplayer M8, `plugins/comments/src/ui/bar.ts`): it reads nothing until a send.
+    { id: 'comments-bar', label: 'A commenter’s Comment bar in the composer’s place', state: 'populated', viewport: 'desktop', fixtures: [] },
+    { id: 'comments-bar-phone', label: 'The Comment bar on a phone', state: 'phone', viewport: 'phone', fixtures: [] },
   ],
 })

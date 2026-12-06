@@ -883,7 +883,9 @@ import { type BuiltChunk, buildWeb } from './build.ts'
 // the menu entry reader is its own 556 B gz initial chunk (the tab menu, the thread list and the timeline share it).
 // Initial 334 300 → 334 600 for the one first-message title rule in threads contracts (`ThreadTitles`, escape stripping
 // and a grapheme cut the composer's create needs synchronously): 71 221 / 334 493 on this Mac against 71 198 / 334 169.
-export const webBudgets = { entryGzipBytes: 71_300, initialGzipBytes: 334_600 } as const
+// Entry 71 300 → 71 450 and initial 334 600 → 334 900 for multiplayer M7–M8 (the timeline's comment excerpt, the
+// composer's reader line and `reader` region param, a guest page's hidden New thread and `+`): 71 357 / 334 780 on this Mac.
+export const webBudgets = { entryGzipBytes: 71_450, initialGzipBytes: 334_900 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

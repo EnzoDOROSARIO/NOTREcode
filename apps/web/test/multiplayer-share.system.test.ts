@@ -1,0 +1,254 @@
+import { assert, describe, it } from '@effect/vitest'
+import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
+import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { platform, type Viewport } from './dev-session.ts'
+import { servedBundle } from './served-app.ts'
+
+/**
+ * Multiplayer M8 on the real app (plans/work/multiplayer.md §9): the commenter role and Share, between two browsers. One
+ * real `mao serve`; the owner (Sam) at 1280 px and a commenter invitation (Lee) at 390 px on one thread. Lee's page has
+ * the Comment bar where a composer would be, and no New thread, `+` or blank New thread tab: a guest cannot start a
+ * thread. Lee comments from the bar and Sam's message counts it. Sam opens Share in the thread header, reads Lee as a
+ * commenter, removes her, and Lee's page gives way to the sign-in screen: her session is over.
+ * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/multiplayer-share/{phone-01-comment-bar,desktop-00-comment-bar,desktop-01-share,desktop-02-removed,phone-02-removed}.png`.
+ */
+
+const screenshots = globalThis.process?.env.MAOCODE_SCREENSHOTS === '1'
+
+const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
+const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
+
+/** The page is signed in and live; a miss says what the page drew instead. */
+const connected = (page: Page) =>
+  Effect.promise(() =>
+    page
+      .locator('#connection[data-status="connected"]')
+      .waitFor({ state: 'attached', timeout: 60_000 })
+      .catch(async (cause: unknown) => {
+        const drew = await page
+          .locator('body')
+          .innerText({ timeout: 1_000 })
+          .catch(() => 'unreadable')
+        throw new Error(
+          `waiting for a connected page: ${cause instanceof Error ? cause.message.split('\n')[0] : String(cause)} — page drew: ${drew.slice(0, 600)}`,
+        )
+      }),
+  )
+
+/** The invitation link must name the address `mao serve` answers on, and `invites.create` refuses a loopback origin. */
+const tailnetHost = 'mates.tail1234.ts.net'
+const browserArgs = [`--host-resolver-rules=MAP ${tailnetHost} 127.0.0.1`] as const
+
+const reservePort: Effect.Effect<number> = Effect.scoped(
+  NodeSocketServer.make({ host: '127.0.0.1', port: 0 }).pipe(Effect.map(server => (server.address._tag === 'InetAddressV4' ? server.address.port : 0))),
+).pipe(Effect.orDie)
+
+/** `mao serve` from the run's shared bundle (`served-app.ts`); stdout carries its address, stderr is kept for a refusal. */
+const startServe = (options: { readonly bundle: string; readonly home: string; readonly outside: string; readonly env: Readonly<Record<string, string>> }) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const child = yield* spawner.spawn(
+      ChildProcess.make(globalThis.process.execPath, [options.bundle, 'serve'], {
+        cwd: options.outside,
+        env: {
+          ...options.env,
+          PATH: globalThis.process.env['PATH'] ?? '',
+          HOME: options.home,
+          MAOCODE_HOME: options.home,
+          MAOCODE_PROJECT: options.outside,
+          MAOCODE_OPEN: '0',
+        },
+        extendEnv: false,
+        stdin: 'ignore',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      }),
+    )
+    const said: Array<string> = []
+    yield* child.stderr.pipe(
+      Stream.decodeText,
+      Stream.runForEach(text => Effect.sync(() => said.push(text))),
+      Effect.forkScoped,
+    )
+    const line = yield* child.stdout.pipe(
+      Stream.decodeText,
+      Stream.splitLines,
+      Stream.filter(candidate => candidate.startsWith('http://')),
+      Stream.runHead,
+    )
+    if (Option.isNone(line))
+      return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
+    return { child, url: line.value }
+  })
+
+/** One call on the server's HTTP channel as the owner's token: the fixture is prepared without a browser. */
+const callOk = (options: { readonly url: string; readonly token: string; readonly operation: string; readonly body: typeof Schema.Json.Type }) =>
+  Effect.gen(function* () {
+    const response = yield* Effect.tryPromise(() =>
+      fetch(`${options.url}/invoke/${options.operation}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(options.body),
+      }),
+    )
+    const body = yield* Effect.tryPromise(() => response.text())
+    if (response.status !== 200) return yield* Effect.die(new Error(`${options.operation} answered ${response.status}: ${body}`))
+    return body
+  })
+
+const Created = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
+const MintedLink = Schema.fromJsonString(Schema.Struct({ link: Schema.String }))
+
+const openThread = (page: Page, viewport: Viewport, title: string, threadId: string) =>
+  Effect.promise(async () => {
+    if (viewport.touch === true) await page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click()
+    const row = page.locator('#threads li[data-thread]', { hasText: title })
+    await row.waitFor({ state: 'attached', timeout: 30_000 })
+    await row.locator('button').first().click()
+    await page.locator(`[data-thread-panel="${threadId}"]`).waitFor({ state: 'attached', timeout: 30_000 })
+  })
+
+describe('web: the commenter role and Share', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'a commenter guest comments from the Comment bar with no way to start a thread; Sam removes her from Share and her session ends',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-share-system-' })
+          const serveHome = path.join(scratch, 'serve-home')
+          const outside = path.join(scratch, 'outside')
+          for (const directory of [serveHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })
+          const ownerToken = `owner-${crypto.randomUUID()}`
+          const port = yield* reservePort
+          yield* fs.writeFileString(
+            path.join(serveHome, 'config.json'),
+            `${JSON.stringify(
+              {
+                participant: { id: 'owner', kind: 'human' },
+                server: {
+                  host: '127.0.0.1',
+                  port,
+                  tokens: [{ token: 'secret:OWNER', participant: { id: 'owner', kind: 'human' } }],
+                  expose: ['@default', '@ui', '@admin'],
+                },
+                plugins: { builtin: { 'web-auth': { config: { publicUrl: `http://${tailnetHost}:${String(port)}` } } } },
+              },
+              null,
+              2,
+            )}\n`,
+          )
+          const serve = yield* Effect.acquireRelease(
+            startServe({ bundle: path.join(yield* servedBundle, 'mao.mjs'), home: serveHome, outside, env: { MAOCODE_SECRET_OWNER: ownerToken } }),
+            ({ child }) => child.kill().pipe(Effect.ignore),
+          )
+          const owner = (operation: string, body: typeof Schema.Json.Type) => callOk({ url: serve.url, token: ownerToken, operation, body })
+
+          yield* owner('participants.set', { name: 'Sam' })
+          const title = 'Retries'
+          const thread = Schema.decodeUnknownSync(Created)(yield* owner('threads.create', { title })).id
+          yield* owner('messages.send', { thread, parts: [{ _tag: 'Text', text: 'Use a queue for the retries, capped at three.' }] })
+          const invitation = Schema.decodeUnknownSync(MintedLink)(yield* owner('invites.create', { thread, target: 'person', name: 'Lee', role: 'commenter' }))
+
+          const browser = yield* Effect.acquireRelease(
+            Effect.promise(() => chromium.launch({ args: [...browserArgs] })),
+            (instance: Browser) => Effect.promise(() => instance.close()),
+          )
+          const pageErrors: Array<string> = []
+          const open = (viewport: Viewport, label: string) =>
+            Effect.gen(function* () {
+              const context: BrowserContext = yield* Effect.acquireRelease(
+                Effect.promise(() =>
+                  browser.newContext({
+                    viewport: { width: viewport.width, height: viewport.height },
+                    reducedMotion: 'reduce',
+                    hasTouch: viewport.touch ?? false,
+                    isMobile: viewport.touch ?? false,
+                  }),
+                ),
+                (instance: BrowserContext) => Effect.promise(() => instance.close()),
+              )
+              const page = yield* Effect.promise(() => context.newPage())
+              page.on('pageerror', error => pageErrors.push(`${label}: ${error.message}`))
+              page.setDefaultTimeout(60_000)
+              return page
+            })
+          const shoot = (page: Page, name: string) =>
+            Effect.gen(function* () {
+              if (!screenshots) return
+              const directory = path.resolve(import.meta.dirname, '..', 'artifacts', 'multiplayer-share')
+              yield* fs.makeDirectory(directory, { recursive: true })
+              yield* Effect.promise(() => page.screenshot({ path: path.join(directory, name), animations: 'disabled' }))
+            })
+          const count = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).count())
+
+          const sam = yield* open(desktop, 'sam desktop')
+          const samLink = Schema.decodeUnknownSync(MintedLink)(yield* owner('web.login', {})).link
+          yield* Effect.promise(() => sam.goto(samLink))
+          yield* connected(sam)
+          yield* openThread(sam, desktop, title, thread)
+
+          // Lee's invitation opens on its thread, in the tab a New thread page would take.
+          const lee = yield* open(phone, 'lee phone')
+          yield* Effect.promise(() => lee.goto(invitation.link))
+          yield* connected(lee)
+          yield* Effect.promise(() => lee.locator(`[data-thread-panel="${thread}"]`).waitFor({ state: 'attached', timeout: 30_000 }))
+
+          // A commenter: the Comment bar where the composer would be, never the composer or View only.
+          const bar = lee.locator('[data-comment-bar] [data-comment-bar="field"]')
+          yield* Effect.promise(() => bar.waitFor({ state: 'visible', timeout: 30_000 }))
+          assert.strictEqual(yield* count(lee, '#message-draft'), 0, 'a commenter never gets the composer')
+          assert.strictEqual(yield* count(lee, '[data-part="view-only"]'), 0, 'the Comment bar stands in for View only')
+          assert.isAtLeast((yield* Effect.promise(() => bar.boundingBox()))?.height ?? 0, 44, 'the field is a 44 px target on a phone')
+          // A guest cannot start a thread: no `+`, no New thread button, no blank New thread tab.
+          assert.strictEqual(yield* count(lee, '[data-wb-new-tab]'), 0, 'no + on any tab strip')
+          assert.strictEqual(yield* count(lee, '#sidebar-new-thread, #main-new-thread, #drawer-new-thread'), 0, 'no New thread button')
+          assert.strictEqual(yield* count(lee, '[data-thread-panel=""]'), 0, 'no blank New thread tab')
+          assert.strictEqual(yield* count(lee, '#new-thread, [data-project-new], [data-add-project]'), 0, 'no New thread or Add project in the thread list')
+
+          yield* Effect.promise(() => bar.fill('Is a lock simpler here?'))
+          yield* Effect.promise(() => lee.locator('[data-comment-bar="send"]').click())
+          yield* Effect.promise(() => lee.locator('[data-comments="open"][data-open-count="1"]').first().waitFor({ state: 'visible', timeout: 30_000 }))
+          assert.strictEqual(yield* Effect.promise(() => bar.inputValue()), '', 'the bar clears once the comment is in')
+          yield* shoot(lee, 'phone-01-comment-bar.png')
+          // The same bar on a desktop width, for the pair of pictures the feature keeps.
+          if (screenshots) {
+            yield* Effect.promise(() => lee.setViewportSize({ width: desktop.width, height: desktop.height }))
+            yield* Effect.promise(() => bar.waitFor({ state: 'visible' }))
+            yield* Effect.promise(() => lee.locator('[data-comments="open"][data-open-count="1"]').first().waitFor({ state: 'visible', timeout: 30_000 }))
+            yield* Effect.promise(() => lee.locator('#threads li[data-thread]').first().waitFor({ state: 'visible', timeout: 30_000 }))
+            yield* shoot(lee, 'desktop-00-comment-bar.png')
+            yield* Effect.promise(() => lee.setViewportSize({ width: phone.width, height: phone.height }))
+          }
+
+          // Sam: the comment counts on his message; Share lists Lee as a commenter.
+          yield* Effect.promise(() => sam.locator('[data-comments="open"][data-open-count="1"]').first().waitFor({ state: 'visible', timeout: 30_000 }))
+          yield* Effect.promise(() => sam.locator('[data-share="open"]').click())
+          const sheet = sam.locator('[data-share="sheet"]')
+          // The sheet reads who has access again when it opens: Lee has joined by now.
+          const leeRow = sheet.locator('[data-share-invite]', { hasText: 'Lee', hasNotText: 'not joined yet' })
+          yield* Effect.promise(() => leeRow.waitFor({ state: 'visible', timeout: 30_000 }))
+          assert.include(yield* Effect.promise(() => leeRow.innerText()), 'Commenter')
+          assert.match(yield* Effect.promise(() => sheet.locator('[data-share-person="owner"]').innerText()), /^Sam\s*Owner$/u, 'the owner by name')
+          yield* shoot(sam, 'desktop-01-share.png')
+
+          yield* Effect.promise(() => leeRow.locator('[data-share="remove"]').click())
+          yield* Effect.promise(() => sam.locator('#page-dialog-confirm').click())
+          yield* Effect.promise(() => sheet.locator('[data-share="notice"]', { hasText: 'Removed Lee.' }).waitFor({ state: 'visible', timeout: 30_000 }))
+          assert.strictEqual(yield* Effect.promise(() => leeRow.count()), 0, 'Lee is gone from the sheet')
+          yield* shoot(sam, 'desktop-02-removed.png')
+
+          // Lee's session is over: her page gives way to the sign-in screen.
+          yield* Effect.promise(() => lee.locator('#login').waitFor({ state: 'visible', timeout: 30_000 }))
+          assert.strictEqual(yield* count(lee, `[data-thread-panel="${thread}"]`), 0, 'the thread is gone from her page')
+          yield* shoot(lee, 'phone-02-removed.png')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors on either page')
+        }).pipe(Effect.scoped),
+      // A whole web build, a real `mao serve` and two Chromium contexts.
+      240_000,
+    )
+  })
+})

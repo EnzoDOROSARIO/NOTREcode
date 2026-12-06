@@ -138,6 +138,43 @@
           "recordings": []
         }
       }
+    },
+    {
+      "id": "comment-bar",
+      "title": "A commenter's Comment bar in the composer's place",
+      "summary": "A person who may comment but not send to the agent (a commenter invitation or organization role) reads a Comment bar where the composer would be, instead of View only: one field that comments on the thread's latest message, read when they send. It replaces the shell's reader line (core:reader) only when the panel's reader param is comment; with this plugin off a commenter reads View only.",
+      "surfaces": ["web"],
+      "operations": ["comments.add", "messages.list"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/bar.effect.test.ts",
+          "test": "comments on the latest message and clears; a failure keeps the words and says so"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/guest-thread.effect.test.ts",
+          "test": "a commenter's composer is the Comment bar, a viewer's the View only line, a sender's the card"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/multiplayer-share.system.test.ts",
+          "test": "a commenter guest comments from the Comment bar with no way to start a thread; Sam removes her from Share and her session ends"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/multiplayer-share/desktop-00-comment-bar.png",
+          "phone": "apps/web/artifacts/multiplayer-share/phone-01-comment-bar.png"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["comments-bar", "comments-bar-phone"],
+          "screenshots": ["apps/web/artifacts/multiplayer-share/desktop-00-comment-bar.png", "apps/web/artifacts/multiplayer-share/phone-01-comment-bar.png"],
+          "recordings": []
+        }
+      }
     }
   ]
 }

@@ -13,8 +13,10 @@ const kernelFor = (id: string) => {
 }
 
 describe('the Comment scenes', () => {
-  it('declares the entry states plus a phone viewport, each named for the plugin that owns it', () => {
+  it('declares the entry states plus a phone viewport and the Comment bar’s two, each named for the plugin that owns it', () => {
     assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/comments/ui/scenes.ts', scenes }]), [
+      'comments-bar',
+      'comments-bar-phone',
       'comments-empty',
       'comments-error',
       'comments-loading',
