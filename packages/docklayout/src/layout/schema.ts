@@ -248,6 +248,7 @@ export const LayoutDocumentShape = Schema.Struct({
   version: Schema.Literal(documentVersion),
   layout: LayoutShape,
   states: Schema.Record(PanelId, Schema.Json),
+  preset: Schema.optionalKey(Schema.String),
 })
 
 export const emptyLayout: Layout = { root: null, groups: {}, panels: {}, floating: [], active: null, maximized: null, seq: 0 }

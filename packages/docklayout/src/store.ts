@@ -28,6 +28,7 @@ interface PresetStore {
   readonly list: Effect.Effect<ReadonlyArray<{ readonly name: string; readonly panels: number }>, LayoutStoreFailure>
   readonly get: (name: string) => Effect.Effect<LayoutDocument, LayoutStoreFailure>
   readonly save: (name: string, document: LayoutDocument) => Effect.Effect<void, LayoutStoreFailure>
+  readonly remove: (name: string) => Effect.Effect<void, LayoutStoreFailure>
 }
 
 export class LayoutStore extends Context.Service<LayoutStore, LayoutStoreShape>()('maocode/layout/LayoutStore') {}
@@ -60,5 +61,6 @@ export const kernelStore = (options: { readonly device: string; readonly invoke:
     list: presetCalls.pipe(Effect.flatMap(calls => calls.PresetCalls.list(options.invoke))),
     get: name => presetCalls.pipe(Effect.flatMap(calls => calls.PresetCalls.get(options.invoke, name))),
     save: (name, document) => presetCalls.pipe(Effect.flatMap(calls => calls.PresetCalls.save(options.invoke, name, document))),
+    remove: name => presetCalls.pipe(Effect.flatMap(calls => calls.PresetCalls.remove(options.invoke, name))),
   },
 })

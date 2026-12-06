@@ -1416,7 +1416,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       webmcpLocal: true,
       title: 'Switch to a saved layout',
       description:
-        'Replaces the arrangement with a saved layout (`docklayout.presets.list` names them; Ctrl+Alt+1…9 switches by place in name order). The arrangement shown before is not kept unless it was saved.',
+        'Switches to a saved layout (`docklayout.presets.list` names them; Ctrl+Alt+1…9 switches by place in name order). The arrangement shown is saved into the named layout it leaves first, so nothing is lost; with no named layout shown it is replaced.',
       input: Schema.Struct({ name: Schema.String.check(Schema.isNonEmpty()) }),
       run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.ChosePreset({ name: call.input.name }) })],
     }),
@@ -1443,12 +1443,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Save the layout under a name',
     description:
-      'Saves the arrangement shown as a named layout, replacing one of the same name (JetBrains’ Save Current Layout as New, or Save Changes in Current Layout under its own name). Runs only when the user asked.',
+      'Saves the arrangement shown as a named layout, replacing one of the same name, and shows it (JetBrains’ Save Current Layout as New). Runs only when the user asked.',
     input: Schema.Struct({ name: Schema.String.check(Schema.isNonEmpty()) }),
-    run: call => [
-      call.m.GotPanelsMessage({ message: LayoutMessage.TypedPresetName({ value: call.input.name }) }),
-      call.m.GotPanelsMessage({ message: LayoutMessage.SavedPreset() }),
-    ],
+    run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.SavedPresetAs({ name: call.input.name }) })],
     // The name is what follows "save layout (as)" in the query: `save layout as Review`.
     palette: query => {
       const name = /^\s*save\s+layout\s+(?:as\s+)?(.+)$/iu.exec(query.query)?.[1]?.trim()
@@ -1456,12 +1453,40 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     },
   }),
   action({
+    name: 'layout.preset.revert',
+    webmcpLocal: true,
+    title: 'Revert the layout to saved',
+    description:
+      'Puts back the named layout shown as it was last saved, dropping the changes made since (switching away would have kept them). Does nothing while no named layout is shown. Runs only when the user asked.',
+    input: Schema.Struct({}),
+    run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.RevertedPreset() })],
+    palette: () => [{ label: 'Revert layout to saved', keywords: `revert undo discard ${layoutWords}`, input: {}, onQuery: true }],
+  }),
+  action({
+    name: 'layout.preset.rename',
+    webmcpLocal: true,
+    title: 'Rename the layout shown',
+    description: 'Renames the named layout shown. Does nothing while no named layout is shown. Runs only when the user asked.',
+    input: Schema.Struct({ name: Schema.String.check(Schema.isNonEmpty()) }),
+    run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.RenamedPreset({ name: call.input.name }) })],
+  }),
+  action({
+    name: 'layout.preset.remove',
+    webmcpLocal: true,
+    destructive: true,
+    title: 'Delete the layout shown',
+    description:
+      'Deletes the named layout shown; the arrangement stays on screen, unnamed. Destructive: call it only when the user asked, with `confirm: true`.',
+    input: Schema.Struct({ confirm: Schema.Literal(true) }),
+    run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.DeletedPreset() })],
+  }),
+  action({
     name: 'layout.reset',
     webmcpLocal: true,
     destructive: true,
     title: 'Reset the layout',
     description:
-      'Replaces the arrangement with the default one: every panel but the default closes. Saved layouts are kept. Destructive: call it only when the user asked, with `confirm: true`.',
+      'Replaces the arrangement with the default one: every panel but the default closes. Named layouts are not touched (nothing is saved into one). Destructive: call it only when the user asked, with `confirm: true`.',
     input: Schema.Struct({ confirm: Schema.Literal(true) }),
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.ResetLayout() })],
     palette: () => [{ label: 'Reset layout to default', keywords: `reset restore default ${layoutWords}`, input: { confirm: true }, onQuery: true }],
@@ -2085,6 +2110,8 @@ export const paletteless = {
   'sidebar.collapse': "Ctrl+Alt+B (Ctrl+Alt+Shift+B on the right), a rail item's Collapse and a click on the shown rail icon run it",
   'layout.preset.apply': 'its rows are the saved layouts (`Layout: <name>`), read from docklayout.presets.list once a word typed names layouts',
   'layout.preset.save': 'it needs a name: `Save layout as “…”` appears once one is typed after "save layout"',
+  'layout.preset.rename': "it needs a name: the layout chip's Rename… in the status bar runs it",
+  'layout.preset.remove': "the layout chip's Delete in the status bar runs it, for the layout shown",
   'presence.follow': 'it needs a participant: a row of the watching chip in the thread header runs it',
   'presence.unfollow': 'the follow bar’s Stop runs it, and any own key, wheel or press ends following',
   'thread.rename': 'a thread tab’s Edit title (page.tab.rename, listed) and the thread list’s Rename run it',

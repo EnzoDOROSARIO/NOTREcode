@@ -12,7 +12,7 @@ import { Rails } from '../layout/rail-ops.ts'
 import { type Branch, dockSplitBounds, dockWidthBounds, type DropTarget, type Group, type Panel, type RailFolder, type SplitNode } from '../layout/schema.ts'
 import { orderSlot } from '../order.ts'
 import { type Body, Bodies, type Params, type Registry, slotItemKey } from './body.ts'
-import { type GroupAction, LayoutMessage, type LayoutModel } from './model.ts'
+import { type GroupAction, LayoutMessage, type LayoutModel, layoutsMenu } from './model.ts'
 import type { RailPopoverInputs } from './rail-popovers.ts'
 
 /** A strip control's look: each button class adds its own size, since joined atomic classes must not set one property twice. */
@@ -289,6 +289,26 @@ const styles = {
   count: css.class({ color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   menuHeading: css.class({ margin: 0, paddingInline: 1, paddingTop: 1, paddingBottom: 0.5, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
   presetForm: css.class({ display: 'flex', gap: 0.5, padding: 0.5 }),
+  statusItems: css.class({ display: 'flex', alignItems: 'center', gap: 0.5 }),
+  statusAnchor: css.class({ position: 'relative', display: 'flex' }),
+  /** A status bar item: one quiet 20 px line, as DSH's and VS Code's bars draw theirs. */
+  statusChip: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    maxWidth: '200px',
+    minHeight: '20px',
+    paddingInline: 0.75,
+    border: 'none',
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&[aria-expanded="true"]': { backgroundColor: 'bg-hover', color: 'fg' },
+  }),
   presetInput: css.class({
     flex: 1,
     minWidth: 0,
@@ -795,6 +815,16 @@ const menuGlyphs = {
   reset: css.class({
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8'/%3E%3Cpath d='M3 3v5h5'/%3E%3C/svg%3E")`,
   }),
+  // Lucide's `undo-2`, `pencil` and `trash-2` (ISC): Revert to saved, Rename…, Delete.
+  revert: css.class({
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 14 4 9l5-5'/%3E%3Cpath d='M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11'/%3E%3C/svg%3E")`,
+  }),
+  rename: css.class({
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z'/%3E%3C/svg%3E")`,
+  }),
+  remove: css.class({
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18'/%3E%3Cpath d='M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6'/%3E%3Cpath d='M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'/%3E%3C/svg%3E")`,
+  }),
   // The strip's `+`: another of the same view.
   openCopy: css.class({
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5v14'/%3E%3Cpath d='M5 12h14'/%3E%3C/svg%3E")`,
@@ -803,7 +833,7 @@ const menuGlyphs = {
   folder: css.class({
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 10v6'/%3E%3Cpath d='M9 13h6'/%3E%3Cpath d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/%3E%3C/svg%3E")`,
   }),
-} satisfies Record<GroupAction | 'restore' | 'layout' | 'reset' | 'folder', string>
+} satisfies Record<GroupAction | 'restore' | 'layout' | 'reset' | 'revert' | 'rename' | 'remove' | 'folder', string>
 
 /** The shape every menu icon shares; each entry of `menuGlyphs` adds only its outline, so the page ships one copy. */
 const menuGlyph = css.class(maskBase)
@@ -897,6 +927,8 @@ const actionBudget = { title: 3, dock: 2, phone: 2 } as const
 
 /** What the shell gives the layout view (`ViewInputs` on Foldkit), typed for Effect UI; `wrap` lifts the layout's messages. */
 export interface LayoutViewInputs<M, RV = never> {
+  /** `status`: draw the layout's status bar items (the layout chip) instead of the layout, for the host's status bar. */
+  readonly part?: 'status'
   /** The shown panel's own actions, from its kind; none draws nothing. */
   readonly panelActions?: (panel: Panel) => ReadonlyArray<PanelHeaderAction<M>>
   readonly wrap: (message: LayoutMessage) => M
@@ -1346,41 +1378,84 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .children(titleOf(panel)),
       )
 
-    /** Saved layouts (`docklayout.presets.*`): apply one, save the current arrangement under a name, or go back to the default. */
-    const presetItems = (): ReadonlyArray<Out> => [
-      h.p.class(styles.menuHeading, styles.menuSeparated).attr('aria-hidden', 'true').children('Layouts'),
-      ...model.presets.map(preset =>
-        h.button
-          .attr('type', 'button')
-          .attr('role', 'menuitem')
-          .class(styles.menuItem)
-          .attr('data-wb-preset', preset.name)
-          .attr('aria-current', String(preset.name === model.preset))
-          .on('click', wrap(LayoutMessage.ChosePreset({ name: preset.name })))
-          .children(menuIcon('layout'), h.span.class(styles.grow).children(preset.name), h.span.class(styles.count).children(String(preset.panels))),
-      ),
-      h.form
-        .class(styles.presetForm)
-        .attr('aria-label', 'Save this layout')
-        .on('submit', wrap(LayoutMessage.SavedPreset()))
-        .children(
-          h.input
-            .attr('type', 'text')
-            .class(styles.presetInput)
-            .attr('placeholder', 'Save layout as…')
-            .attr('aria-label', 'Layout name')
-            .attr('data-wb-preset-name', '')
-            .value(model.presetName)
-            .on('input', ({ value }) => wrap(LayoutMessage.TypedPresetName({ value }))),
+    /**
+     * Saved layouts (`docklayout.presets.*`), in the group menu and the status bar's layout chip alike: switch (the layout
+     * left keeps what it showed), revert the shown one to what it saved, save the arrangement as a new one, rename or
+     * delete the shown one, or go back to the default, which no named layout follows.
+     */
+    const presetItems = (): ReadonlyArray<Out> => {
+      const shown = model.preset
+      const renaming = model.renamingPreset && shown !== null
+      return [
+        h.p.class(styles.menuHeading, styles.menuSeparated).attr('aria-hidden', 'true').children('Layouts'),
+        ...model.presets.map(preset =>
           h.button
-            .attr('type', 'submit')
+            .attr('type', 'button')
+            .attr('role', 'menuitemradio')
             .class(styles.menuItem)
-            .disabled(model.presetName.trim() === '')
-            .attr('data-wb-preset-save', '')
-            .children('Save'),
+            .attr('data-wb-preset', preset.name)
+            .attr('aria-checked', String(preset.name === shown))
+            .attr('aria-current', String(preset.name === shown))
+            .on('click', wrap(LayoutMessage.ChosePreset({ name: preset.name })))
+            .children(menuIcon('layout'), h.span.class(styles.grow).children(preset.name), h.span.class(styles.count).children(String(preset.panels))),
         ),
-      menuItem({ label: 'Reset layout', message: LayoutMessage.ResetLayout(), data: ['data-wb-reset', ''], icon: 'reset' }),
-    ]
+        shown === null ? null : menuItem({ label: 'Revert to saved', message: LayoutMessage.RevertedPreset(), data: ['data-wb-preset-revert', ''], icon: 'revert' }),
+        h.form
+          .class(styles.presetForm)
+          .attr('aria-label', renaming ? 'Rename this layout' : 'Save this layout as a new one')
+          .on('submit', wrap(LayoutMessage.SavedPreset()))
+          .children(
+            h.input
+              .attr('type', 'text')
+              .class(styles.presetInput)
+              .attr('placeholder', renaming ? 'New name' : 'Save as new…')
+              .attr('aria-label', renaming ? 'New name' : 'New layout name')
+              .attr('data-wb-preset-name', renaming ? 'rename' : 'new')
+              .value(model.presetName)
+              .on('input', ({ value }) => wrap(LayoutMessage.TypedPresetName({ value }))),
+            h.button
+              .attr('type', 'submit')
+              .class(styles.menuItem)
+              .disabled(model.presetName.trim() === '')
+              .attr('data-wb-preset-save', '')
+              .children(renaming ? 'Rename' : 'Save'),
+          ),
+        shown === null || renaming
+          ? null
+          : menuItem({ label: 'Rename…', message: LayoutMessage.RenamingPreset(), data: ['data-wb-preset-rename', ''], icon: 'rename' }),
+        shown === null ? null : menuItem({ label: 'Delete', message: LayoutMessage.DeletedPreset(), data: ['data-wb-preset-delete', ''], icon: 'remove' }),
+        menuItem({ label: 'Reset to default', message: LayoutMessage.ResetLayout(), data: ['data-wb-reset', ''], icon: 'reset' }),
+      ]
+    }
+
+    /**
+     * The layout part's status bar items (`part: 'status'`): a quiet chip naming the shown layout, whose menu is the
+     * layouts section of the group menu (VS Code's status bar items, JetBrains' layout list).
+     */
+    const statusView = () => {
+      const open = model.menu === layoutsMenu
+      const name = model.preset ?? 'Layout'
+      return h.div
+        .class(styles.statusItems)
+        .attr('data-wb-status', '')
+        .children(
+          h.div
+            .class(styles.statusAnchor)
+            .children(
+              h.button
+                .attr('type', 'button')
+                .class(styles.statusChip)
+                .attr('data-wb-layout-chip', model.preset ?? '')
+                .attr('aria-haspopup', 'menu')
+                .attr('aria-expanded', String(open))
+                .attr('aria-label', model.preset === null ? 'Layouts' : `Layout: ${model.preset}`)
+                .attr('data-tip', model.phone ? undefined : 'Layouts')
+                .on('click', wrap(LayoutMessage.ToggledMenu({ menu: layoutsMenu })))
+                .children(menuIcon('layout'), h.span.class(styles.grow).children(name)),
+              open ? h.div.attr('role', 'menu').class(styles.menu).onMount(PlaceMenu()).attr('aria-label', 'Layouts').children(presetItems()) : null,
+            ),
+        )
+    }
 
     const groupMenu = (group: Group, floating: boolean): ReadonlyArray<Out> => {
       const menuKey = `menu:${group.id}`
@@ -2481,6 +2556,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     }
 
     if (inputs.slot !== undefined) return slotView(inputs.slot)
+    if (inputs.part === 'status') return statusView()
     // Until the saved layout answers, the default arrangement would draw and then be swapped for the restored one: a
     // refresh paints the layout once, from the restored document, onto an empty root.
     if (!model.restored) return h.section

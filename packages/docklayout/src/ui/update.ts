@@ -9,7 +9,7 @@ import { Rails } from '../layout/rail-ops.ts'
 import { type DockSide, type DropTarget, emptyLayout, type Layout, minimumFraction, type Panel, type SplitNode } from '../layout/schema.ts'
 import { describe, LayoutStore, type LayoutStoreFailure } from '../store.ts'
 import { Bodies, type Registry } from './body.ts'
-import { type GroupAction, type KeyCommand, LayoutMessage, type LayoutModel } from './model.ts'
+import { type GroupAction, type KeyCommand, LayoutMessage, type LayoutModel, layoutsMenu } from './model.ts'
 
 /** The preset's `phone` condition: below it the layout shows one panel at a time with a switcher. */
 const phoneQuery = '(max-width: 767px)'
@@ -83,6 +83,10 @@ export const storeNotices = {
   presetList: (error: LayoutStoreFailure) => `Presets are unavailable: ${describe(error)}. Reopen the menu.`,
   presetGet: (error: LayoutStoreFailure, name: string) => `The layout ${name} was not applied: ${describe(error)}. Nothing moved.`,
   presetSave: (error: LayoutStoreFailure, name: string) => `The layout was not saved as ${name}: ${describe(error)}. Try another name.`,
+  presetLeave: (error: LayoutStoreFailure, name: string) =>
+    `The layout ${name} was not saved before switching: ${describe(error)}. Nothing moved; switch again.`,
+  presetRename: (error: LayoutStoreFailure, name: string) => `The layout ${name} was not renamed: ${describe(error)}. Its old name still works.`,
+  presetRemove: (error: LayoutStoreFailure, name: string) => `The layout ${name} was not deleted: ${describe(error)}. Try again from the layout chip.`,
 }
 
 export class LoadLayout extends Command.Service<LoadLayout>()('maocode/docklayout/LoadLayout', { args: {}, success: LayoutMessage }) {
@@ -152,30 +156,90 @@ export class SavePreset extends Command.Service<SavePreset>()('maocode/docklayou
   )
 }
 
+/** The named layout a switch leaves, with the arrangement to keep in it. */
+const Leave = Schema.Struct({ name: Schema.String, document: LayoutDocument })
+
 export class ApplyPreset extends Command.Service<ApplyPreset>()('maocode/docklayout/ApplyPreset', {
-  args: { name: Schema.String, index: Schema.optionalKey(Schema.Int) },
+  args: { name: Schema.String, index: Schema.optionalKey(Schema.Int), leave: Schema.optionalKey(Leave) },
   success: LayoutMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const store = yield* LayoutStore
-      return (args: { readonly name: string; readonly index?: number }) =>
+      return (args: { readonly name: string; readonly index?: number; readonly leave?: typeof Leave.Type }) =>
         Effect.gen(function* () {
           const presets = store.presets
           if (presets === undefined) return LayoutMessage.PresetDone({ notice: noPresets })
+          // Saved before the next one is read: switching back to the layout left finds what was left in it.
+          const left = args.leave
+          if (left !== undefined) {
+            const unsaved = yield* presets.save(left.name, left.document).pipe(
+              Effect.as(undefined),
+              Effect.catch(error => Effect.succeed(storeNotices.presetLeave(error, left.name))),
+            )
+            if (unsaved !== undefined) return LayoutMessage.PresetDone({ notice: unsaved })
+          }
           // By place: the nth saved layout in name order, or why there is none.
           const name = args.index === undefined ? args.name : (byName(yield* presets.list)[args.index - 1]?.name ?? '')
-          if (name === '') return LayoutMessage.PresetDone({ notice: `No saved layout ${args.index ?? ''}: save one under Layouts in a group's ⋯ menu.` })
+          if (name === '') return LayoutMessage.PresetDone({ notice: `No saved layout ${args.index ?? ''}: save one with the layout chip in the status bar.` })
           return LayoutMessage.AppliedDocument({ document: yield* presets.get(name), preset: name })
         }).pipe(Effect.catch(error => Effect.succeed(LayoutMessage.PresetDone({ notice: storeNotices.presetGet(error, args.name) }))))
     }),
   )
 }
 
-/** The store Commands' implementations over the page's `LayoutStore`, for the root to provide. */
-export const layoutCommands = Layer.mergeAll(LoadLayout.layer, SaveLayout.layer, LoadPresets.layer, SavePreset.layer, ApplyPreset.layer)
+/** Rename…: saved under the new name first, then the old name removed, so a failure in between loses nothing. */
+export class RenamePreset extends Command.Service<RenamePreset>()('maocode/docklayout/RenamePreset', {
+  args: { from: Schema.String, to: Schema.String },
+  success: LayoutMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const store = yield* LayoutStore
+      return ({ from, to }: { readonly from: string; readonly to: string }) => {
+        const presets = store.presets
+        if (presets === undefined) return Effect.succeed(LayoutMessage.PresetDone({ notice: noPresets }))
+        return presets.get(from).pipe(
+          Effect.flatMap(document => presets.save(to, document)),
+          Effect.andThen(presets.remove(from)),
+          Effect.as(LayoutMessage.PresetDone({ notice: '' })),
+          Effect.catch(error => Effect.succeed(LayoutMessage.PresetDone({ notice: storeNotices.presetRename(error, from) }))),
+        )
+      }
+    }),
+  )
+}
 
-type LayoutCommands = LoadLayout | SaveLayout | LoadPresets | SavePreset | ApplyPreset
+export class RemovePreset extends Command.Service<RemovePreset>()('maocode/docklayout/RemovePreset', {
+  args: { name: Schema.String },
+  success: LayoutMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const store = yield* LayoutStore
+      return ({ name }: { readonly name: string }) => {
+        if (store.presets === undefined) return Effect.succeed(LayoutMessage.PresetDone({ notice: noPresets }))
+        return store.presets.remove(name).pipe(
+          Effect.as(LayoutMessage.PresetDone({ notice: '' })),
+          Effect.catch(error => Effect.succeed(LayoutMessage.PresetDone({ notice: storeNotices.presetRemove(error, name) }))),
+        )
+      }
+    }),
+  )
+}
+
+/** The store Commands' implementations over the page's `LayoutStore`, for the root to provide. */
+export const layoutCommands = Layer.mergeAll(
+  LoadLayout.layer,
+  SaveLayout.layer,
+  LoadPresets.layer,
+  SavePreset.layer,
+  ApplyPreset.layer,
+  RenamePreset.layer,
+  RemovePreset.layer,
+)
+
+type LayoutCommands = LoadLayout | SaveLayout | LoadPresets | SavePreset | ApplyPreset | RenamePreset | RemovePreset
 
 export interface LayoutStep {
   readonly model: LayoutModel
@@ -183,7 +247,11 @@ export interface LayoutStep {
 }
 
 /** The persisted document: a body keeps its own state, so the layout writes none. */
+/** What a preset holds: the arrangement alone. */
 const documentOf = (model: { readonly layout: Layout }): LayoutDocument => ({ version: documentVersion, layout: model.layout, states: {} })
+/** What a device saves: the arrangement and the named layout it shows. */
+const deviceDocumentOf = (model: { readonly layout: Layout; readonly preset: string | null }): LayoutDocument =>
+  model.preset === null ? documentOf(model) : { ...documentOf(model), preset: model.preset }
 
 /**
  * The control that shows a panel: a strip's tab, or a phone's switcher item (a phone draws no tabs at all, so focusing
@@ -443,6 +511,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       kinds: registry.version(),
       presets: [],
       presetName: '',
+      renamingPreset: false,
       preset: null,
       mainGroup: null,
       recent: [],
@@ -733,6 +802,16 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     revision: model.revision + 1,
   })
 
+  /** The menus close and the layout now shows `preset` (or none), kept with the device's layout by the next save. */
+  const named = (model: LayoutModel, preset: string | null): LayoutModel => ({
+    ...model,
+    menu: null,
+    presetName: '',
+    renamingPreset: false,
+    preset,
+    revision: model.revision + 1,
+  })
+
   const layoutUpdate = (model: LayoutModel, message: LayoutMessage): LayoutStep => {
     switch (message._tag) {
       case 'Restored': {
@@ -741,11 +820,11 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         const layout = singleInstances(upgrade((message.document ?? defaultDocument()).layout))
         // Zen entered before the saved layout arrived (it bumps no revision) stays while its panel is still there.
         const zen = model.zen !== null && layout.panels[model.zen] !== undefined ? model.zen : null
-        return step({ ...model, layout, restored: true, notice: message.notice, zen })
+        return step({ ...model, layout, restored: true, notice: message.notice, zen, preset: message.document?.preset ?? null })
       }
       case 'SaveDue':
         return message.revision === model.revision && model.restored
-          ? step(model, [SaveLayout.make({ revision: message.revision, document: documentOf(model) })])
+          ? step(model, [SaveLayout.make({ revision: message.revision, document: deviceDocumentOf(model) })])
           : step(model)
       case 'Saved':
         return step({
@@ -936,7 +1015,9 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       }
       case 'ToggledMenu': {
         const next = model.menu === message.menu ? null : message.menu
-        if (next?.startsWith('menu:') === true) return step({ ...model, menu: next, presetName: model.preset ?? '' }, [LoadPresets.make()])
+        // The group menu and the status bar's layout chip both list the saved layouts, read as they open.
+        if (next?.startsWith('menu:') === true || next === layoutsMenu)
+          return step({ ...model, menu: next, presetName: '', renamingPreset: false }, [LoadPresets.make()])
         // A folder's popover opens with its name in its field; the rail `+` with an empty search.
         if (next?.startsWith(folderMenu) === true || next?.startsWith('add:') === true) {
           const menuText = next.startsWith(folderMenu) ? (folderName(model.layout, next.slice(folderMenu.length)) ?? '') : ''
@@ -951,12 +1032,29 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       case 'SavedPreset': {
         const name = model.presetName.trim()
         if (name === '') return step(model)
-        return step({ ...model, menu: null, presetName: '', preset: name }, [SavePreset.make({ name, document: documentOf(model) })])
+        return layoutUpdate(model, model.renamingPreset ? LayoutMessage.RenamedPreset({ name }) : LayoutMessage.SavedPresetAs({ name }))
       }
-      case 'ChosePreset':
-        return step({ ...model, menu: null }, [
-          ApplyPreset.make(message.index === undefined ? { name: message.name } : { name: message.name, index: message.index }),
-        ])
+      case 'SavedPresetAs': {
+        const name = message.name.trim()
+        if (name === '') return step(model)
+        return step(named(model, name), [SavePreset.make({ name, document: documentOf(model) })])
+      }
+      case 'RenamingPreset':
+        return model.preset === null ? step(model) : step({ ...model, renamingPreset: true, presetName: model.preset })
+      case 'RenamedPreset': {
+        const name = message.name.trim()
+        if (model.preset === null || name === '' || name === model.preset) return step({ ...model, menu: null, renamingPreset: false })
+        return step(named(model, name), [RenamePreset.make({ from: model.preset, to: name })])
+      }
+      case 'DeletedPreset':
+        return model.preset === null ? step(model) : step(named(model, null), [RemovePreset.make({ name: model.preset })])
+      case 'RevertedPreset':
+        return model.preset === null ? step(model) : step({ ...model, menu: null }, [ApplyPreset.make({ name: model.preset })])
+      case 'ChosePreset': {
+        const target = message.index === undefined ? { name: message.name } : { name: message.name, index: message.index }
+        const leave = model.preset === null ? {} : { leave: { name: model.preset, document: documentOf(model) } }
+        return step({ ...model, menu: null }, [ApplyPreset.make({ ...target, ...leave })])
+      }
       case 'PresetDone':
         return step({ ...model, notice: message.notice })
       case 'MovedFloating':

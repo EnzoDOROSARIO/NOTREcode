@@ -53,9 +53,18 @@ describe('named layouts in the palette', () => {
     ])
     expect(save.palette(query('layout'))).toEqual([])
     expect(save.run({ m: ShellMessage, model: bootModel(), correlationId: '', input: { name: 'Fleet watch' } })).toEqual([
-      ShellMessage.GotPanelsMessage({ message: LayoutMessage.TypedPresetName({ value: 'Fleet watch' }) }),
-      ShellMessage.GotPanelsMessage({ message: LayoutMessage.SavedPreset() }),
+      ShellMessage.GotPanelsMessage({ message: LayoutMessage.SavedPresetAs({ name: 'Fleet watch' }) }),
     ])
+    // Revert, rename and delete act on the layout shown (the status bar's layout chip draws the same entries).
+    expect(
+      action('layout.preset.revert')
+        .palette(query('revert layout'))
+        .map(row => row.label),
+    ).toEqual(['Revert layout to saved'])
+    expect(action('layout.preset.rename').run({ m: ShellMessage, model: bootModel(), correlationId: '', input: { name: 'Wide' } })).toEqual([
+      ShellMessage.GotPanelsMessage({ message: LayoutMessage.RenamedPreset({ name: 'Wide' }) }),
+    ])
+    expect(action('layout.preset.remove').destructive).toBe(true)
     const reset = action('layout.reset')
     expect(reset.destructive).toBe(true)
     expect(typeof reset.run({ m: ShellMessage, model: bootModel(), correlationId: '', input: {} })).toBe('string')
@@ -64,6 +73,7 @@ describe('named layouts in the palette', () => {
 
   it('is one WebMCP tool each, not a second copy from the layout package', () => {
     const names = shellPageActions(ShellMessage, () => bootModel()).map(tool => tool.name)
-    for (const name of ['layout.preset.apply', 'layout.preset.save', 'layout.reset']) expect(names.filter(each => each === name)).toHaveLength(1)
+    for (const name of ['layout.preset.apply', 'layout.preset.save', 'layout.preset.revert', 'layout.preset.rename', 'layout.preset.remove', 'layout.reset'])
+      expect(names.filter(each => each === name)).toHaveLength(1)
   })
 })

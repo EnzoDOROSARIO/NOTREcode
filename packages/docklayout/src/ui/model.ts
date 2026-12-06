@@ -46,6 +46,9 @@ export const GroupAction = Schema.Literals([
 ])
 export type GroupAction = typeof GroupAction.Type
 
+/** The menu key of the status bar's layout chip (`model.menu`): the saved layouts and what to do with the shown one. */
+export const layoutsMenu = 'layouts'
+
 /**
  * The layout part's Model on Effect UI (`plans/30-effect-ui.md` §6): the Foldkit Model without `states` and
  * `stored`, because a body is a child component that keeps its own state.
@@ -60,7 +63,8 @@ export const LayoutModel = Schema.Struct({
   phone: Schema.Boolean,
   /**
    * `menu:<group>` (group actions), `tabs:<group>` (every tab of a crowded strip), `tab:<panel>` (a tab's own menu),
-   * `folder:<folder>` (a rail folder's popover) or `add:<side>` (the rail `+`'s list of views).
+   * `folder:<folder>` (a rail folder's popover), `add:<side>` (the rail `+`'s list of views) or `layouts` (the status
+   * bar's layout chip).
    */
   menu: Schema.NullOr(Schema.String),
   /** `false` until the saved layout was read (or there was none): nothing is saved before that. */
@@ -70,10 +74,15 @@ export const LayoutModel = Schema.Struct({
   saved: Schema.Int,
   notice: Schema.String,
   kinds: Schema.Int,
-  /** The saved layouts listed in the group menu (read when it opens) and the name typed to save the current one. */
+  /** The saved layouts listed in the layout menus (read when one opens) and the name typed to save or rename. */
   presets: Schema.Array(Schema.Struct({ name: Schema.String, panels: Schema.Int })),
   presetName: Schema.String,
-  /** The named layout shown (JetBrains' checked layout): applied or saved under that name, forgotten by a reset. */
+  /** The menus' name field renames the shown layout (Rename…) instead of saving a new one (Save as new…). */
+  renamingPreset: Schema.Boolean,
+  /**
+   * The named layout shown (JetBrains' checked layout): applied or saved under that name, kept with the device's layout,
+   * forgotten by a reset. Switching away saves the arrangement into it.
+   */
   preset: Schema.NullOr(Schema.String),
   /** The split-tree group focused last: a panel opened while a dock has focus lands there, not in the dock. */
   mainGroup: Schema.NullOr(Schema.String),
@@ -189,8 +198,21 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   AppliedDocument: { document: LayoutDocumentShape, preset: Schema.optionalKey(Schema.String) },
   LoadedPresets: { presets: Schema.Array(Schema.Struct({ name: Schema.String, panels: Schema.Int })) },
   TypedPresetName: { value: Schema.String },
+  /** The menus' name field submitted: Save as new… or, while renaming, Rename. */
   SavedPreset: {},
-  /** A saved layout by name, or by its place in name order (`index` from 1, Ctrl+Alt+1…9). */
+  /** A new named layout from the arrangement shown, which it then shows (JetBrains' Save Current Layout as New). */
+  SavedPresetAs: { name: Schema.String },
+  /** Rename… in a layout menu: the name field starts on the shown layout's name and renames it. */
+  RenamingPreset: {},
+  RenamedPreset: { name: Schema.String },
+  /** Deletes the named layout shown; the arrangement stays, unnamed. */
+  DeletedPreset: {},
+  /** Revert to saved: the shown named layout as it was last saved, nothing saved first. */
+  RevertedPreset: {},
+  /**
+   * A saved layout by name, or by its place in name order (`index` from 1, Ctrl+Alt+1…9). The arrangement shown is saved
+   * into the named layout it leaves first, as JetBrains' layouts and Arc's spaces keep what you left.
+   */
   ChosePreset: { name: Schema.String, index: Schema.optionalKey(Schema.Int) },
   PresetDone: { notice: Schema.String },
   FocusedElement: {},

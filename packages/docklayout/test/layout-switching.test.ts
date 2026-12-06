@@ -1,0 +1,169 @@
+// @vitest-environment happy-dom
+import { assert, describe, expect, it } from '@effect/vitest'
+import type { IslandParams } from '@maocode/web-plugin'
+import { BrowserHost, Html } from '@effect/ui/html'
+import { Effect, Layer, Ref } from 'effect'
+import { documentVersion, emptyLayout, type LayoutDocument, Layouts } from '../src/layout/index.ts'
+import { LayoutStore } from '../src/store.ts'
+import { createRegistry } from '../src/ui/body.ts'
+import { LayoutMessage, LayoutModel } from '../src/ui/model.ts'
+import { ApplyPreset, layoutCommands, type LayoutStep, makeLayoutPart, RemovePreset, RenamePreset, SaveLayout } from '../src/ui/update.ts'
+import { makeLayoutView } from '../src/ui/view.ts'
+import { appeared, emptyDocument, layoutHost, registerDemoKinds } from './ui-host.ts'
+
+/**
+ * Lead review of round 33's named layouts: switching asks nothing and loses nothing, as JetBrains' layouts and Arc's
+ * spaces do: the arrangement you leave is saved into the named layout you were on, "Revert to saved" goes back to what it
+ * held, "Save as new…" forks it, and a quiet status-bar chip names the layout shown and opens the same menu (switch, save
+ * as, rename, delete, reset). Reset to default never touches a named layout.
+ */
+const setup = () => {
+  const registry = createRegistry<IslandParams>()
+  registerDemoKinds(registry)
+  const part = makeLayoutPart({ registry, defaultDocument: emptyDocument })
+  let model: LayoutModel = { ...part.layoutInit().model, restored: true }
+  let issued: Array<LayoutStep['commands'][number]> = []
+  const send = (message: LayoutMessage) => {
+    const result = part.layoutUpdate(model, message)
+    model = result.model
+    issued = [...issued, ...result.commands]
+    return model
+  }
+  const named = (key: string) => issued.filter(command => 'name' in command && command.name === key)
+  return { registry, send, current: () => model, named, clear: () => (issued = []) }
+}
+
+const layoutDoc = (kind: string): LayoutDocument => ({ version: documentVersion, layout: Layouts.openPanel(emptyLayout, { kind }), states: {} })
+
+describe('switching named layouts', () => {
+  it('saves the arrangement into the layout it leaves, then applies the next one, without asking', () => {
+    const { send, named, current } = setup()
+    send(LayoutMessage.AppliedDocument({ document: layoutDoc('notes'), preset: 'Review' }))
+    send(LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId: 't1' } }))
+    send(LayoutMessage.ChosePreset({ name: 'Write' }))
+    const [apply] = named(ApplyPreset.key)
+    expect(apply).toMatchObject({ args: { name: 'Write', leave: { name: 'Review' } } })
+    expect(JSON.stringify(apply)).toContain('"kind":"thread"')
+    expect(current().menu).toBeNull()
+  })
+
+  it('leaves nothing to save while no named layout is shown, and Ctrl+Alt+digit saves the left one too', () => {
+    const { send, named } = setup()
+    send(LayoutMessage.ChosePreset({ name: 'Write' }))
+    expect(named(ApplyPreset.key)[0]).not.toHaveProperty('args.leave')
+    send(LayoutMessage.AppliedDocument({ document: layoutDoc('notes'), preset: 'Review' }))
+    send(LayoutMessage.ChosePreset({ name: '', index: 2 }))
+    expect(named(ApplyPreset.key)[1]).toMatchObject({ args: { index: 2, leave: { name: 'Review' } } })
+  })
+
+  it('reverts to what the shown layout holds, saving nothing', () => {
+    const { send, named, clear } = setup()
+    send(LayoutMessage.RevertedPreset())
+    expect(named(ApplyPreset.key)).toEqual([])
+    send(LayoutMessage.AppliedDocument({ document: layoutDoc('notes'), preset: 'Review' }))
+    clear()
+    send(LayoutMessage.RevertedPreset())
+    expect(named(ApplyPreset.key)).toMatchObject([{ args: { name: 'Review' } }])
+    expect(named(ApplyPreset.key)[0]).not.toHaveProperty('args.leave')
+  })
+
+  it('saves as new under another name and shows that one; renames and deletes the shown one', () => {
+    const { send, named, current } = setup()
+    send(LayoutMessage.AppliedDocument({ document: layoutDoc('notes'), preset: 'Review' }))
+    send(LayoutMessage.SavedPresetAs({ name: 'Review 2' }))
+    expect(current().preset).toBe('Review 2')
+    send(LayoutMessage.RenamedPreset({ name: 'Wide' }))
+    expect(named(RenamePreset.key)).toMatchObject([{ args: { from: 'Review 2', to: 'Wide' } }])
+    expect(current().preset).toBe('Wide')
+    send(LayoutMessage.DeletedPreset())
+    expect(named(RemovePreset.key)).toMatchObject([{ args: { name: 'Wide' } }])
+    expect(current().preset).toBeNull()
+  })
+
+  it('resets to the default without saving into, renaming or deleting a named layout', () => {
+    const { send, named, current } = setup()
+    send(LayoutMessage.AppliedDocument({ document: layoutDoc('notes'), preset: 'Review' }))
+    send(LayoutMessage.ResetLayout())
+    expect(current().preset).toBeNull()
+    expect([...named(ApplyPreset.key), ...named(RenamePreset.key), ...named(RemovePreset.key)]).toEqual([])
+    expect(named('maocode/docklayout/SavePreset')).toEqual([])
+  })
+
+  it('keeps the shown layout’s name with the device’s layout, so a reload still names it', () => {
+    const { send, named, current } = setup()
+    send(LayoutMessage.AppliedDocument({ document: layoutDoc('notes'), preset: 'Review' }))
+    send(LayoutMessage.SaveDue({ revision: current().revision }))
+    expect(named(SaveLayout.key)).toMatchObject([{ args: { document: { preset: 'Review' } } }])
+    const fresh = setup()
+    fresh.send(LayoutMessage.Restored({ document: { ...layoutDoc('notes'), preset: 'Review' }, notice: '' }))
+    expect(fresh.current().preset).toBe('Review')
+  })
+
+  it.effect('saves the left layout before it reads the next, through the chip’s menu, and names the next one', () =>
+    Effect.gen(function* () {
+      const saved = yield* Ref.make<Record<string, LayoutDocument>>({ Review: layoutDoc('notes'), Write: layoutDoc('traces') })
+      const store = Layer.succeed(LayoutStore, {
+        load: Effect.succeed({ ...layoutDoc('usage'), preset: 'Review' }),
+        save: () => Effect.void,
+        presets: {
+          list: Effect.map(Ref.get(saved), all => Object.entries(all).map(([name, each]) => ({ name, panels: Object.keys(each.layout.panels).length }))),
+          get: name => Effect.map(Ref.get(saved), all => all[name] ?? layoutDoc('missing')),
+          save: (name, each) => Ref.update(saved, all => ({ ...all, [name]: each })),
+          remove: name => Ref.update(saved, all => Object.fromEntries(Object.entries(all).filter(([key]) => key !== name))),
+        },
+      })
+      const registry = createRegistry<IslandParams>()
+      registerDemoKinds(registry)
+      const element = yield* Effect.acquireRelease(
+        Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+        created => Effect.sync(() => created.remove()),
+      )
+      const { Host } = layoutHost({ registry, defaultDocument: emptyDocument }, { part: 'status' })
+      yield* BrowserHost.mountEffect(Host, {}, element, { head: false }).pipe(Effect.provide(layoutCommands.pipe(Layer.provide(store))))
+      const chip = yield* appeared(element, '[data-wb-layout-chip="Review"]')
+      chip.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      const write = yield* appeared(element, '[data-wb-preset="Write"]')
+      write.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      yield* appeared(element, '[data-wb-layout-chip="Write"]')
+      const review = (yield* Ref.get(saved)).Review
+      expect(Object.values(review?.layout.panels ?? {}).map(panel => panel.kind)).toEqual(['usage'])
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('draws a status-bar chip naming the shown layout, whose menu switches, saves as, renames, deletes and resets', () =>
+    Effect.gen(function* () {
+      const { registry, send, current } = setup()
+      send(LayoutMessage.AppliedDocument({ document: layoutDoc('notes'), preset: 'Review' }))
+      send(
+        LayoutMessage.LoadedPresets({
+          presets: [
+            { name: 'Review', panels: 1 },
+            { name: 'Write', panels: 2 },
+          ],
+        }),
+      )
+      const view = makeLayoutView(registry)
+      const draw = (model: LayoutModel) =>
+        Effect.gen(function* () {
+          const element = document.body.appendChild(document.createElement('div'))
+          const Host = Html.component({ name: 'StatusHost', model: LayoutModel, message: LayoutMessage }).make({
+            init: $ => $.set(model),
+            update: $ => $,
+            view: (h, each) => view(h, each, { wrap: message => message, part: 'status' }),
+          })
+          yield* BrowserHost.mountEffect(Host, {}, element, { head: false })
+          return element
+        })
+      const closed = yield* draw(current())
+      const chip = closed.querySelector('[data-wb-layout-chip]')
+      expect(chip?.textContent).toContain('Review')
+      expect(chip?.getAttribute('aria-haspopup')).toBe('menu')
+      expect(closed.querySelector('[data-wb-preset]')).toBeNull()
+      send(LayoutMessage.ToggledMenu({ menu: 'layouts' }))
+      const open = yield* draw(current())
+      expect([...open.querySelectorAll('[data-wb-preset]')].map(item => item.getAttribute('data-wb-preset'))).toEqual(['Review', 'Write'])
+      for (const hook of ['data-wb-preset-revert', 'data-wb-preset-name', 'data-wb-preset-rename', 'data-wb-preset-delete', 'data-wb-reset'])
+        assert.isNotNull(open.querySelector(`[${hook}]`), hook)
+    }).pipe(Effect.scoped),
+  )
+})

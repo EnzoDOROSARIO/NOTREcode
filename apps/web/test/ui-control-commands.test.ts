@@ -227,6 +227,9 @@ describe('the web command catalog', () => {
       'zen.toggle',
       'layout.preset.apply',
       'layout.preset.save',
+      'layout.preset.revert',
+      'layout.preset.rename',
+      'layout.preset.remove',
       'layout.reset',
     ].toSorted()
     const layoutTools = [

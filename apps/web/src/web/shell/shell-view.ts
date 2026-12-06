@@ -708,23 +708,23 @@ export const makeShellView = (options: ShellViewOptions) => {
             input: {},
             key: 'statusbar-region',
             core: {
-              // A folded WebMCP pairing is the bar's first icon, so the bar shows even when no plugin fills it.
+              // A folded WebMCP pairing is the bar's first icon; the layout's own items (the layout chip) always show, so
+              // the bar does too.
               'core:status-row': () =>
-                filled(shellSlots.statusbar) || webmcpFolded(model)
-                  ? h.div
-                      .class(shellStyles.statusRow)
-                      .attr('data-statusbar', '')
-                      .children(
-                        webmcpStrip(h, model, true),
-                        filled(shellSlots.statusbar)
-                          ? slot(h, model, {
-                              name: shellSlots.statusbar,
-                              input: {},
-                              key: 'statusbar',
-                            })
-                          : null,
-                      )
-                  : null,
+                h.div
+                  .class(shellStyles.statusRow)
+                  .attr('data-statusbar', '')
+                  .children(
+                    webmcpStrip(h, model, true),
+                    layoutView(h, model.panels, { wrap: toPanels, part: 'status' }),
+                    filled(shellSlots.statusbar)
+                      ? slot(h, model, {
+                          name: shellSlots.statusbar,
+                          input: {},
+                          key: 'statusbar',
+                        })
+                      : null,
+                  ),
             },
           }),
           region(h, model, {

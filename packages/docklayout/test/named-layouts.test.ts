@@ -43,12 +43,12 @@ describe('named layouts', () => {
     expect(current().preset).toBeNull()
   })
 
-  it('starts the menu’s save field on the shown layout’s name, so Save keeps the changes in it', () => {
+  it('starts the menu’s field empty for Save as new…: switching away keeps the changes in the shown layout', () => {
     const { send, current } = setup()
     send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
     send(LayoutMessage.AppliedDocument({ document: document('notes'), preset: 'Review' }))
     send(LayoutMessage.ToggledMenu({ menu: `menu:${current().layout.active ?? ''}` }))
-    expect(current().presetName).toBe('Review')
+    expect(current().presetName).toBe('')
   })
 
   it('switches by position on Ctrl+Alt+1…9, in name order', () => {

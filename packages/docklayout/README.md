@@ -107,7 +107,9 @@ Where the code comes from (`UiSource`, decision in [plans/09-decisions.md](../..
 | `ui.contributions`          | query    | `mao ui contributions`                                                                              |
 | `ui.module`                 | query    | internal (serves plugin UI files to a page)                                                         |
 
-Layouts are per device (the shell mints a device id per browser profile); presets are per user and shared by devices. A stored document is decoded through the versioned decoder on every read; one a build cannot read reads as none (the default shows and the next save replaces it).
+Layouts are per device (the shell mints a device id per browser profile); presets are per user and shared by devices.
+
+**Named layouts on the page** (lead review of round 33, after JetBrains' Window › Layouts and Arc's spaces): switching never asks and never loses work, because the arrangement shown is saved into the named layout it leaves before the next one is read (`ApplyPreset { leave }`, one Command so the order holds). The device's layout keeps the name it shows (`LayoutDocument.preset`; a preset itself holds none), so a reload still names it. A quiet status bar chip (`part: 'status'` of the layout view, `data-wb-layout-chip`) names it and opens the same entries as the group menu's Layouts section: switch, Revert to saved (re-reads the shown layout, saving nothing), Save as new…, Rename… (saved under the new name, then the old one removed), Delete, and Reset to default, which saves into, renames and deletes no named layout. Page commands: `layout.preset.{apply,save,revert,rename,remove}`, `layout.reset`. A stored document is decoded through the versioned decoder on every read; one a build cannot read reads as none (the default shows and the next save replaces it).
 
 ## Bundle size
 

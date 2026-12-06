@@ -68,6 +68,9 @@ const storageFailure = (cause: { readonly message: string }) =>
 /** Stored text goes back through the versioned decoder, so an old layout is migrated on read. */
 const readDocument = (text: string) => parseJson(text).pipe(Effect.flatMap(Documents.decodeDocument))
 
+/** A preset holds the arrangement alone, not the name of the preset a device's layout showed. */
+const arrangementOf = (document: LayoutDocument): LayoutDocument => ({ version: document.version, layout: document.layout, states: document.states })
+
 const countPanels = (document: LayoutDocument) => Object.keys(document.layout.panels).length
 
 const DeviceRow = Schema.Struct({ device: Schema.String, document: Schema.String })
@@ -223,7 +226,7 @@ export const layoutPlugin = (options: LayoutOptions = {}) =>
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              const document = input.document ?? (yield* savedLayout(input.device)).document
+              const document = arrangementOf(input.document ?? (yield* savedLayout(input.device)).document)
               const text = yield* encodeDocument(document).pipe(Effect.mapError(storageFailure))
               const updatedAt = yield* Clock.currentTimeMillis
               yield* sql`INSERT INTO docklayout_presets (name, document, updated_at) VALUES (${input.name}, ${text}, ${updatedAt})
@@ -248,7 +251,12 @@ export const layoutPlugin = (options: LayoutOptions = {}) =>
                 })
               const device = input.device ?? (yield* savedLayout(undefined)).device
               const updatedAt = yield* Clock.currentTimeMillis
-              yield* sql`INSERT INTO docklayout_documents (device, document, updated_at) VALUES (${device}, ${row.document}, ${updatedAt})
+              // The device's layout names the preset it shows, so the page's layout chip reads it after the switch.
+              const document = yield* readDocument(row.document).pipe(
+                Effect.flatMap(read => encodeDocument({ ...read, preset: input.name })),
+                Effect.mapError(storageFailure),
+              )
+              yield* sql`INSERT INTO docklayout_documents (device, document, updated_at) VALUES (${device}, ${document}, ${updatedAt})
                 ON CONFLICT (device) DO UPDATE SET document = excluded.document, updated_at = excluded.updated_at`.pipe(Effect.mapError(storageFailure))
               return { device, updatedAt }
             }),

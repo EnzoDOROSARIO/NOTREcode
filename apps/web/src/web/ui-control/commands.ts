@@ -153,6 +153,9 @@ const specs = {
   // Named layouts: switching and resetting replace the arrangement; saving changes the stored layouts and the shown name.
   'layout.preset.apply': { affects: ['layout.panels'] },
   'layout.preset.save': { affects: ['kernel'] },
+  'layout.preset.revert': { affects: ['layout.panels'] },
+  'layout.preset.rename': { affects: ['kernel'] },
+  'layout.preset.remove': { affects: ['kernel'] },
   'layout.reset': { affects: ['layout.panels'] },
   'panel.open': { affects: ['layout.panels'] },
   // A view's declared action runs its page command: a panel opens, a form opens in the palette, or an operation runs.

@@ -46,9 +46,9 @@ describe('switching named layouts through the kernel', () => {
       yield* kernel.invoke(layoutPresetsSave, { name: 'Review', document: one('traces') })
       yield* TestClock.setTime(9)
       assert.deepStrictEqual(yield* kernel.invoke(layoutPresetsApply, { name: 'Review' }), { device: 'laptop', updatedAt: 9 })
-      assert.deepStrictEqual((yield* kernel.invoke(layoutGet, { device: 'laptop' })).document, one('traces'))
+      assert.deepStrictEqual((yield* kernel.invoke(layoutGet, { device: 'laptop' })).document, { ...one('traces'), preset: 'Review' })
       yield* kernel.invoke(layoutPresetsApply, { name: 'Review', device: 'desk' })
-      assert.deepStrictEqual((yield* kernel.invoke(layoutGet, { device: 'desk' })).document, one('traces'))
+      assert.deepStrictEqual((yield* kernel.invoke(layoutGet, { device: 'desk' })).document, { ...one('traces'), preset: 'Review' })
       const missing = yield* Effect.flip(kernel.invoke(layoutPresetsApply, { name: 'Nope' }))
       assert.strictEqual(missing._tag, 'LayoutPresetMissing')
     }).pipe(Effect.provide(services)),
