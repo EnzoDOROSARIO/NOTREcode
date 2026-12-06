@@ -326,9 +326,9 @@ export const fsContributions = (options: { readonly resolve: Resolver; readonly 
     })
 
     /** The directory a search covers, as a root-relative base for the walker. */
-    const searchBase = (input: string | undefined) =>
+    const searchBase = (input: string | undefined, thread?: string) =>
       Effect.gen(function* () {
-        const target = yield* resolve(input ?? '.')
+        const target = yield* resolveIn(input ?? '.', thread)
         const info = yield* statOf(target)
         if (Option.isNone(info)) return yield* notFound(target, 'and search there')
         return { target, directory: info.value.type === 'Directory', base: target.relative === '.' ? '' : target.relative }
@@ -361,7 +361,7 @@ export const fsContributions = (options: { readonly resolve: Resolver; readonly 
       strength: 'default',
       run: input =>
         Effect.gen(function* () {
-          const scope = yield* searchBase(undefined)
+          const scope = yield* searchBase(undefined, input.thread)
           if (!scope.directory) return yield* notFound(scope.target, 'as a directory')
           const files = yield* walkFiles({ root: scope.target.root, base: scope.base }).pipe(Effect.mapError(toFsFailure(scope.target.relative)))
           const ranked = Fuzzy.rank(files, input.query ?? '')

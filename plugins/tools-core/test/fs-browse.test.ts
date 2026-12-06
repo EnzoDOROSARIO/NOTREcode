@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, CurrentInvocation, definePlugin, withInvocation } from '@maocode/kernel'
 import { Effect, Fiber, Queue, Stream } from 'effect'
-import { fsList, fsReadText, fsWatch, fsWrite, workspaceRoot } from '../src/contracts.ts'
+import { fsList, fsMentions, fsReadText, fsWatch, fsWrite, workspaceRoot } from '../src/contracts.ts'
 import { agentIn, alice, workspace } from './harness.ts'
 
 /**
@@ -65,6 +65,31 @@ describe('fs.list', () => {
       assert.strictEqual(read.text, 'from b')
       const agent = yield* kernel.invoke(fsList, { thread: 'thread-b' }).pipe(withInvocation(agentIn('thread-a')))
       assert.deepStrictEqual(agent.entries, [])
+    }),
+  )
+
+  // The Files panel's Go to file ranks the paths of the panel's thread's checkout, not the installation's default one.
+  it.live('ranks paths in the named thread’s workspace for a call without a thread, never for an agent in another thread', () =>
+    Effect.gen(function* () {
+      const other = yield* workspace({ files: { 'src/only-b.ts': '' } })
+      const main = yield* other.fs.makeTempDirectoryScoped({ prefix: 'tools-core-main-' })
+      yield* other.fs.writeFileString(other.path.join(main, 'only-main.ts'), '')
+      const perThread = definePlugin({
+        id: 'per-thread-root',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(workspaceRoot).impl({
+            name: 'per-thread',
+            strength: 'normal',
+            run: () => Effect.map(CurrentInvocation, invocation => ({ root: invocation.scope.thread === 'thread-b' ? other.root : main })),
+          }),
+        ]),
+      })
+      const { kernel } = yield* workspace({ plugins: [perThread], root: main })
+      const page = yield* kernel.invoke(fsMentions, { query: 'only', thread: 'thread-b' }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(page.paths, ['src/only-b.ts'])
+      const agent = yield* kernel.invoke(fsMentions, { query: 'only', thread: 'thread-b' }).pipe(withInvocation(agentIn('thread-a')))
+      assert.deepStrictEqual(agent.paths, ['only-main.ts'])
     }),
   )
 })

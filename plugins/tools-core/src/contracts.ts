@@ -317,6 +317,7 @@ export const fsMentions = defineOperation({
   input: Schema.Struct({
     query: Schema.optionalKey(Schema.String.annotate({ description: 'What was typed after `@`; empty lists the first paths of the walk.' })),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+    thread: Schema.optionalKey(ClientThread),
   }),
   output: Schema.Struct({ paths: Schema.Array(Schema.String), total: Count, truncated: Schema.Boolean }),
   error: GlobError,
