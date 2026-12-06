@@ -317,6 +317,16 @@ export const modelsAccount = defineOperation({
 /** The providers that answer without an account or a network: never recommended while a real model is available. */
 export const fallbackProviders = ['scripted', 'offline'] as const
 
+/** One thing a new thread can start with, as a picker lists it: a subscription agent (its CLI's own model) or a model id. */
+const StartChoice = Schema.Struct({
+  /** An agent id (`claude-code`: its CLI picks the model) or a model id (`mistral/ministral-8b-latest`: the native loop). */
+  id: Schema.String,
+  /** `Claude Code`, `mistral/ministral-8b-latest`. */
+  name: Schema.String,
+  /** Who pays for it: the accounts behind a subscription, or the provider of a model. */
+  pitch: Schema.String,
+})
+
 export const ModelRecommendation = Schema.Struct({
   /** The cheapest available model, else a loaded test fallback (scripted, offline); `null` when nothing can answer. */
   recommended: Schema.NullOr(Schema.String),
@@ -339,6 +349,12 @@ export const ModelRecommendation = Schema.Struct({
   agents: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Agents a signed-in subscription could run turns as once their runtime loads (`agent-runtimes`). */
   runtimesMissing: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * What a new thread can start with, one entry per connected route: each signed-in subscription's agent first (an account
+   * plugin adds them; no cost per call), then each available model cheapest first. Setup offers it as the model new threads
+   * start with; `agents.setDefault` takes an id from it.
+   */
+  starts: Schema.optionalKey(Schema.Array(StartChoice)),
 })
 export type ModelRecommendation = typeof ModelRecommendation.Type
 

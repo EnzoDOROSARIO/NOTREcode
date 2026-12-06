@@ -94,6 +94,13 @@ const multiSelect = (prompt: NonNullable<OnboardingStepStatus['action']>['prompt
   })
 }
 
+/** One choice of a single-answer prompt: its name and pitch when the choices carry them (the model new threads start with). */
+const choiceRow = (prompt: NonNullable<OnboardingStepStatus['action']>['prompts'][number], value: string) => {
+  const label = prompt.labels.find(each => each.value === value)
+  const title = label?.label ?? value
+  return label?.detail === null || label?.detail === undefined ? { title, value } : { title, value, description: label.detail }
+}
+
 /** Calls a step's action through the caller with these answers, like any other channel would. */
 const runAction = (calls: StepCalls, step: OnboardingStepStatus, answers: Readonly<Record<string, string>>) =>
   Effect.gen(function* () {
@@ -312,7 +319,8 @@ const prose = (prefix: string, text: string, width: number, atomic: boolean): Re
 const actionChoice = (action: NonNullable<OnboardingStepStatus['action']>) => {
   const only = action.prompts.length === 1 ? action.prompts[0] : undefined
   const answer = only?.default ?? null
-  return answer === null || !(only?.choices.includes(answer) ?? false) ? action.label : `${action.label} (${answer})`
+  if (answer === null || only === undefined || !only.choices.includes(answer)) return action.label
+  return `${action.label} (${only.labels.find(each => each.value === answer)?.label ?? answer})`
 }
 
 /**
@@ -382,7 +390,7 @@ export const runSteps = (options: { readonly calls: StepCalls; readonly plugin?:
                         // The default first: Enter takes it.
                         choices: [...prompt.choices]
                           .toSorted((left, right) => Number(right === prompt.default) - Number(left === prompt.default))
-                          .map(each => ({ title: each, value: each })),
+                          .map(each => choiceRow(prompt, each)),
                       }),
                     )
                   : yield* ask(Prompt.String({ message: prompt.label, ...(prompt.default === null ? {} : { default: prompt.default }) }))

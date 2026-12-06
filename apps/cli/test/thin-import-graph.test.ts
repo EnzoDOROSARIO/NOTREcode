@@ -35,8 +35,9 @@ const forbidden: ReadonlyArray<{ readonly label: string; readonly pattern: RegEx
  * 724 000 B since 2026-12-06: the status line draws the plugins' status items (`@maocode/runtime-contracts/status-items`,
  * thin TUI 723 440 B).
  * 724 600 B since 2026-12-06: the `agents.ofThread` contract and the inbox's tab counts (thin TUI 724 251 B).
+ * 725 200 B since 2026-12-06: the `agents.setDefault` contract and `models.recommend`'s `starts` (thin TUI 724 873 B).
  */
-const budgetBytes = 724_600
+const budgetBytes = 725_200
 
 interface Bundled {
   readonly modules: ReadonlyArray<string>

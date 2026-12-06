@@ -22,7 +22,7 @@ const keyOf = (step: OnboardingStepStatus) => `${step.plugin}/${step.id}`
 const accountKeys: ReadonlySet<string> = new Set(['ai-accounts/import-dsh', 'ai-accounts/adopt-logins', 'ai-accounts/agent-runtimes', 'harness/model-source'])
 
 /** The steps that get a screen of their own when no other screen covers them: the ones a first run decides. */
-const decidedKeys: ReadonlySet<string> = new Set(['harness/default-model', 'harness/subscription-agent', 'harness/approvals'])
+const decidedKeys: ReadonlySet<string> = new Set(['harness/default-model', 'harness/approvals'])
 
 const covered: ReadonlySet<string> = new Set([...accountKeys, 'harness/trust', 'harness/recommended-plugins', 'harness/first-thread'])
 

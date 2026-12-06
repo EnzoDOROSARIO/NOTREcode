@@ -1,13 +1,17 @@
 # Setup page evidence
 
-The full-page first run (`?setup`, `src/web/views/onboarding-component.ts` in its page layout), captured from a scratch
-instance (`node verification/src/scratch/main.ts up`: scripted model, no provider key, fresh home) with Playwright at
-1280×800 (`setup-desktop-*`) and 390×844 touch (`setup-phone-*`), one `?setup=<screen>` load per file:
+The full-page first run (`?setup`, `src/web/views/onboarding-component.ts` in its page layout) at 1280×800
+(`setup-desktop-*`) and 390×844 touch (`setup-phone-*`), one `?setup=<screen>` load per file.
 
-1. `01-welcome`, `02-theme`, `03-accounts`, `05-plugins`, `07-done`: the screens in flow order (the scratch home reports
-   eleven screens; the step screens between accounts and the project are the generic ones).
-2. `setup-desktop-dark-accounts.png`: after picking Dark on the theme screen, which repainted the page and saved
-   `web.theme` (a reload stays dark).
+1. `01-welcome`, `02-theme`, `07-done`: captured from a scratch instance (`node verification/src/scratch/main.ts up`:
+   scripted model, no provider key, fresh home) with Playwright.
+2. `03-accounts`, `03b-accounts-added`, `04-model`, `05-plugins`: written by
+   `test/accounts.system.test.ts` (`MAOCODE_SCREENSHOTS=1`, owner round 37) on a scratch machine with a Codex login,
+   two Claude homes DSH signed in (one signed out), a Copilot row that cannot come along, the agent runtimes on and one
+   API-key account: the found checklist with its one Add N accounts press, the accounts as per-provider cards, the model
+   new threads start with from every connected account (subscriptions by name, then the models), and the recommended
+   plugins with one Enable N and continue action. The phone pass finds the accounts already added, so it has no
+   `03-accounts`.
 
 Also driven live in the same session: → moved welcome to theme and wrote `?setup=theme`, the focus landed on Continue,
 Enter pressed it (accounts), and the browser's Back returned to theme.

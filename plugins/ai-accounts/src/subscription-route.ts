@@ -3,6 +3,17 @@ import { type ModelRecommendation, modelsRecommend } from '@maocode/models'
 import { Effect, Option, Schema } from 'effect'
 import type { AccountKind, AccountView, AuthState } from './contracts.ts'
 import { drivers } from './drivers.ts'
+import { AccountNames } from './account-names.ts'
+
+/** The agents as people name their CLIs. */
+const agentNames = new Map([
+  ['claude-code', 'Claude Code'],
+  ['codex', 'Codex'],
+  ['opencode', 'OpenCode'],
+  ['copilot', 'GitHub Copilot'],
+  ['vibe', 'Mistral Vibe'],
+  ['commandcode', 'Command Code'],
+])
 
 const DefaultAgent = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
 
@@ -84,6 +95,22 @@ export const subscriptionRoute = <ListFailure extends { readonly _tag: string },
           const loaded = yield* Effect.filter(candidates, candidate => isLoaded(candidate.agent))
           const runtimesMissing = candidates.filter(candidate => !loaded.includes(candidate)).map(candidate => candidate.agent)
           const ordered = loaded.toSorted((left, right) => left.priority - right.priority)
+          // Every loaded subscription is a start, whichever agent is the default now: an account imported after Codex was
+          // picked must still be offered (owner round 37), and the agent runs it on its CLI's own model.
+          const starts = [
+            // The current default first: the step offers what new threads already start with as its preselected answer.
+            ...ordered
+              .toSorted((left, right) => Number(right.agent === current) - Number(left.agent === current))
+              .map(candidate => ({
+                id: candidate.agent,
+                name: agentNames.get(candidate.agent) ?? candidate.agent,
+                pitch: `${signedIn
+                  .filter(view => view.account.kind === candidate.kind)
+                  .map(view => AccountNames.readable(view.account))
+                  .join(', ')} · its CLI's own model, no cost per call`,
+              })),
+            ...(recommendation.starts ?? []),
+          ]
           const first = ordered[0]
           const missing = candidates.find(candidate => !loaded.includes(candidate))
           const why =
@@ -93,9 +120,10 @@ export const subscriptionRoute = <ListFailure extends { readonly _tag: string },
                 ? `your ${missing.kind} subscription is not a model: it runs turns through its official CLI as agent ${missing.agent} once \`mao plugins enable agent-runtimes\` loads it`
                 : undefined
           if (why === undefined || loaded.some(candidate => candidate.agent === current))
-            return { ...recommendation, usable: recommendation.usable || loaded.length > 0, agents: [], runtimesMissing: [] }
+            return { ...recommendation, starts, usable: recommendation.usable || loaded.length > 0, agents: [], runtimesMissing: [] }
           return {
             ...recommendation,
+            starts,
             usable: recommendation.usable || loaded.length > 0,
             agents: ordered.map(candidate => candidate.agent),
             runtimesMissing,

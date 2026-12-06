@@ -152,6 +152,7 @@ const recommend = (models: ReadonlyArray<ModelInfo>): ModelRecommendation => {
     .toSorted((left, right) => priceOf(left) - priceOf(right) || left.id.localeCompare(right.id))
   const fallbacks = fallbackProviders.flatMap(provider => models.filter(model => model.available && model.provider === provider).map(model => model.id))
   const choices = [...real.map(model => model.id), ...fallbacks]
+  const starts = real.map(model => ({ id: model.id, name: model.id, pitch: providerLabels.get(model.provider) ?? model.provider }))
   // Only `offline` is the demo that answers "add a model": a scripted provider answers a real prompt from its file.
   const usable = models.some(model => model.available && model.provider !== 'offline')
   const first = real[0]
@@ -159,6 +160,7 @@ const recommend = (models: ReadonlyArray<ModelInfo>): ModelRecommendation => {
     return {
       recommended: first.id,
       choices,
+      starts,
       fallback: false,
       usable,
       reason: first.price === null ? `${first.id}: available, price unknown` : `${first.id}: the cheapest available model`,
@@ -167,6 +169,7 @@ const recommend = (models: ReadonlyArray<ModelInfo>): ModelRecommendation => {
   return {
     recommended,
     choices,
+    starts,
     fallback: true,
     usable,
     reason:

@@ -974,6 +974,12 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'Tool',
+    operation: 'agents.setDefault',
+    cli: { capabilities: ['agent-loop'], path: ['agents', 'set-default'], positional: ['route'] },
+    render: { _tag: 'Text', lines: ['new threads start with {agent}[[ on {model}]]'] },
+  },
+  {
+    _tag: 'Tool',
     operation: 'agents.get',
     cli: { capabilities: ['agent-loop'], path: ['agents', 'show'], aliases: [['agents', 'get']] },
     render: {

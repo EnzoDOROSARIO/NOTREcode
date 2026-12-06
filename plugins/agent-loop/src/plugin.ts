@@ -41,6 +41,7 @@ import {
   agentsOfThread,
   agentSteer,
   agentsList,
+  agentsSetDefault,
   agentTools,
   type AgentToolset,
   contextCompact,
@@ -590,6 +591,33 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               const held = settings.agents.find(agent => agent.id === id)
               return held === undefined ? { id } : { id, name: held.name, glyph: held.glyph, tone: held.tone ?? null }
             }),
+        }),
+        contribute(agentsSetDefault).impl({
+          name: 'config',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const write = (key: string, value: string) =>
+                kernel.invokeEncoded('config.set', { key, value }).pipe(
+                  Effect.mapError(
+                    error =>
+                      new AgentLoopFailure({
+                        message: `could not write ${key}: ${error.message}`,
+                        hint: `Set it by hand: \`mao config set ${key} ${value}\`.`,
+                      }),
+                  ),
+                )
+              // An id an agent answers to (a runtime's CLI, a configured agent) is an agent; anything else is a model.
+              const isAgent = input.route !== 'default' && (yield* Effect.isSuccess(kernel.invoke(agentsGet, { id: input.route })))
+              if (isAgent) {
+                yield* write('agent-loop.defaultAgent', input.route)
+                return { agent: input.route, model: null }
+              }
+              yield* write('agent-loop.defaultAgent', 'default')
+              yield* write('agent-loop.defaultModel', input.route)
+              return { agent: 'default', model: input.route }
+            }).pipe(Effect.withSpan('agents set-default')),
         }),
         contribute(agentContext).impl({
           name: 'native',

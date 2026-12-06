@@ -32,33 +32,22 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
     unattended: 'leave',
   },
   {
+    // Owner round 37: nobody wants to pick an abstract "default model". The step lists what the connected accounts give
+    // (each signed-in subscription's agent, then each model an API key reaches), preselects what new threads start with
+    // now, else the first, and sets it with one call; the composer's model chip changes it per thread any time. It also
+    // replaces the subscription-agent step: an account imported after another agent was picked still shows here.
     id: 'default-model',
-    title: 'Pick a default model',
-    hint: 'The cheapest available model is offered first; with no account there is nothing to pick until you add one.',
-    check: chosen('agent-loop.defaultModel'),
+    title: 'The model new threads start with',
+    hint: 'Change it any time from the model chip under the composer.',
+    check: chosen('agent-loop.defaultAgent'),
     action: {
-      operation: 'config.set',
-      input: { key: 'agent-loop.defaultModel', value: '{{model}}' },
-      label: 'Use this model',
-      prompts: [{ key: 'model', label: 'Model', choicesFrom: { operation: 'models.recommend', path: 'choices' } }],
+      operation: 'agents.setDefault',
+      input: { route: '{{start}}' },
+      label: 'Use it',
+      prompts: [{ key: 'start', label: 'Model', choicesFrom: { operation: 'models.recommend', path: 'starts' } }],
     },
-    // Recommended: a turn naming no model starts on the cheapest usable one, and a subscription-only install has no
-    // model to pick. Connecting a model (`model-source`) is the required step.
-    optional: true,
-  },
-  {
-    // Dogfooding F7: adopted subscriptions are agents, not model routes; nothing used them after `mao setup --yes`.
-    id: 'subscription-agent',
-    title: 'Run turns on your subscription',
-    hint: 'A signed-in subscription (Codex, Claude Code) runs turns through its official CLI at no cost per call: make its agent the default.',
-    // Done when no usable subscription is waiting (`agents` empty) or no account plugin answers (absent).
-    check: { operation: 'models.recommend', path: 'agents', anyOf: [[], null] },
-    action: {
-      operation: 'config.set',
-      input: { key: 'agent-loop.defaultAgent', value: '{{agent}}' },
-      label: 'Use this agent',
-      prompts: [{ key: 'agent', label: 'Agent', choicesFrom: { operation: 'models.recommend', path: 'agents' } }],
-    },
+    // Recommended: a turn naming no model starts on the cheapest usable one. Connecting a model (`model-source`) is the
+    // required step.
     optional: true,
   },
   {
@@ -251,10 +240,6 @@ const doneHints: ReadonlyMap<string, { readonly empty: string; readonly missing:
     'ai-accounts/agent-runtimes',
     { empty: 'No subscription needs its runtime enabled.', missing: 'No subscription recommendation available in this setup run.' },
   ],
-  [
-    'harness/subscription-agent',
-    { empty: 'No subscription agent needs to be selected.', missing: 'No subscription recommendation available in this setup run.' },
-  ],
 ])
 
 /** A done step's hint: its static one, unless the value the check read is what told it there is nothing to do. */
@@ -300,8 +285,7 @@ const commandWith = (prefix: string, prompts: ReadonlyMap<string, ResolvedPrompt
  * the same from a terminal, with the defaults the prompts offer.
  */
 const derivedCommands: ReadonlyMap<string, (prompts: ReadonlyMap<string, ResolvedPrompt>) => string | null> = new Map([
-  ['harness/default-model', prompts => commandWith('mao config set agent-loop.defaultModel', prompts, ['model'])],
-  ['harness/subscription-agent', prompts => commandWith('mao config set agent-loop.defaultAgent', prompts, ['agent'])],
+  ['harness/default-model', prompts => commandWith('mao agents set-default', prompts, ['start'])],
   [
     'harness/recommended-plugins',
     prompts => {
@@ -340,7 +324,6 @@ const essentialOrder: ReadonlyArray<string> = [
   'ai-accounts/agent-runtimes',
   'harness/model-source',
   'harness/default-model',
-  'harness/subscription-agent',
   'harness/approvals',
   'harness/recommended-plugins',
   'harness/first-thread',

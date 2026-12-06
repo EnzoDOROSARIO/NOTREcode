@@ -10,6 +10,7 @@ export {
   agentsGet,
   agentSteer,
   agentsList,
+  agentsSetDefault,
   agentTools,
   contextCompact,
   isAgentProgress,

@@ -267,6 +267,22 @@ export const agentsOfThread = defineOperation({
   error: Schema.Union([...ThreadErrors]),
 })
 
+/**
+ * What a new thread starts with, from one id a picker offers (`models.recommend`'s `starts`): an agent id hands new
+ * threads to that agent on its own model, a model id runs the native loop on that model.
+ */
+export const agentsSetDefault = defineOperation({
+  id: 'agents.setDefault',
+  kind: 'mutation',
+  description:
+    "Sets what a new thread starts with: an agent id (`claude-code`, `codex`: a subscription's official CLI on its own model) makes that agent agent-loop.defaultAgent; a model id (`mistral/ministral-8b-latest`) makes the native loop the default agent on that agent-loop.defaultModel. Writes the installation config through config.set. Runs only when the user asked.",
+  input: Schema.Struct({
+    route: Schema.NonEmptyString.annotate({ description: 'An agent id or a model id, as models.recommend lists them under `starts`.' }),
+  }),
+  output: Schema.Struct({ agent: Schema.String, model: Schema.NullOr(Schema.String) }),
+  error: AgentLoopFailure,
+})
+
 export const CompactResult = Schema.Struct({
   compacted: Schema.Boolean,
   /** Tool-call ids whose results are now replaced by a placeholder in the prompt. */
@@ -406,6 +422,7 @@ export const operations = [
   agentsList,
   agentsGet,
   agentsOfThread,
+  agentsSetDefault,
   agentTools,
   contextCompact,
   agentEvents,

@@ -713,12 +713,51 @@ const manyView = (h: H, options: { readonly id: string; readonly key: string; re
 
 type StepPrompt = NonNullable<Step['action']>['prompts'][number]
 
+/**
+ * A prompt whose choices carry names (the model new threads start with): one row per choice with its name and who pays
+ * for it, the answer picked, as the recommended plugins' rows read. A bare id list stays a select.
+ */
+const oneView = (h: H, options: { readonly id: string; readonly key: string; readonly value: string; readonly prompt: StepPrompt }) => {
+  const labels = new Map(options.prompt.labels.map(each => [each.value, each] as const))
+  return h.fieldset
+    .attr('id', options.id)
+    .class(styles.many)
+    .children(
+      h.legend.class(srOnly).children(options.prompt.label),
+      ...options.prompt.choices.map(choice => {
+        const label = labels.get(choice)
+        const rowId = `${options.id}-${choice.replaceAll(/[^A-Za-z0-9_-]/gu, '-')}`
+        return h.label
+          .key(choice)
+          .attr('for', rowId)
+          .attr('data-choice', choice)
+          .class(styles.manyRow)
+          .children(
+            h.input
+              .attr('id', rowId)
+              .attr('type', 'radio')
+              .attr('name', options.id)
+              .attr('checked', options.value === choice ? '' : undefined)
+              .class(styles.manyBox)
+              .on('change', () => OnboardingMessage.Answered({ key: options.key, value: choice })),
+            h.span
+              .class(styles.manyText)
+              .children(
+                h.span.class(styles.manyName).children(label?.label ?? choice),
+                label?.detail === null || label?.detail === undefined ? null : h.span.class(styles.manyDetail).children(label.detail),
+              ),
+          )
+      }),
+    )
+}
+
 const promptsView = (model: Model, step: Step, h: H) =>
   (step.action?.prompts ?? []).map(prompt => {
     const key = `${stepKey(step)}/${prompt.key}`
     const value = model.answers[key] ?? prompt.default ?? ''
     const id = `onboarding-${step.plugin}-${step.id}-${prompt.key}`
     if (prompt.multiple && prompt.choices.length > 0) return manyView(h, { id, key, value, prompt })
+    if (prompt.labels.length > 0 && prompt.choices.length > 0) return oneView(h, { id, key, value, prompt })
     return prompt.choices.length > 0
       ? h.div.class(styles.choice).children(
           SelectField(h, {
@@ -1010,8 +1049,11 @@ const themeScreen = (h: H, model: Model) => {
 const doneLine = (h: H, text: string) =>
   h.p.attr('data-setup-done', '').class(page.state).children(h.span.attr('aria-hidden', 'true').class(marks.done).children(glyph.done), text)
 
-/** One step's form on its own screen: what it does, its plugin's lines, its prompts and its action as the primary button. */
-const stepScreen = (h: H, model: Model, step: Step) => {
+/**
+ * One step's form on its own screen: what it does, its plugin's lines and its prompts. `inline` draws its action as a
+ * button of its own (the first thread); otherwise the footer's one primary button runs it and moves on (owner round 37).
+ */
+const stepScreen = (h: H, model: Model, step: Step, inline = false) => {
   if (step.status === 'done') return [h.p.class(page.lead).children(step.hint), doneLine(h, 'Done')]
   const action = step.action
   return [
@@ -1024,11 +1066,16 @@ const stepScreen = (h: H, model: Model, step: Step) => {
       : [
           h.div.class(styles.prompts).children(
             ...promptsView(model, step, h),
-            Button(h, { props: { type: 'button', disabled: model.running !== '' }, onPress: OnboardingMessage.Ran({ plugin: step.plugin, step: step.id }) })
-              .attr('id', `onboarding-run-${step.plugin}-${step.id}`)
-              .attr('data-setup-primary', '')
-              .class(buttonClasses.primary)
-              .children(model.running === stepKey(step) ? 'Working…' : action.label),
+            inline
+              ? Button(h, {
+                  props: { type: 'button', disabled: model.running !== '' },
+                  onPress: OnboardingMessage.Ran({ plugin: step.plugin, step: step.id }),
+                })
+                  .attr('id', `onboarding-run-${step.plugin}-${step.id}`)
+                  .attr('data-setup-primary', '')
+                  .class(buttonClasses.primary)
+                  .children(model.running === stepKey(step) ? 'Working…' : action.label)
+              : null,
           ),
         ]),
   ]
@@ -1105,7 +1152,7 @@ const threadScreen = (h: H, model: Model, step: Step | undefined) => {
   if (model.thread !== '') return [doneLine(h, 'Your thread is ready')]
   if (step === undefined) return []
   // The step's own hint names the CLI's way back to the thread; here the closing screen opens it.
-  return [h.p.class(page.lead).children('Name it; it opens once setup ends, ready for your first message.'), ...stepScreen(h, model, step).slice(1)]
+  return [h.p.class(page.lead).children('Name it; it opens once setup ends, ready for your first message.'), ...stepScreen(h, model, step, true).slice(1)]
 }
 
 const summaryMark = { done: glyph.done, skipped: glyph.skipped, todo: '', none: glyph.done } as const
@@ -1191,6 +1238,8 @@ const pageView = (h: H, model: Model) => {
   const own = actsItself(model, screen)
   const plugins = screen.kind === 'plugins' ? screen.steps.find(step => step.status === 'todo' && step.action !== null) : undefined
   const ticked = plugins === undefined ? 0 : tickedPlugins(model, plugins)
+  // A step screen has one action too: its primary button answers the step and moves on.
+  const asked = screen.kind === 'step' ? screen.steps.find(step => step.status === 'todo' && step.action !== null) : undefined
   // The recommended plugins have one action (Raycast's onboarding): it enables the ticked ones and moves on; none ticked
   // is Skip's job, so the button is gone rather than a Continue that leaves it unclear what it did.
   const continueButton =
@@ -1205,14 +1254,23 @@ const pageView = (h: H, model: Model) => {
             .attr('data-setup-primary', '')
             .class(buttonClasses.primary)
             .children(model.running === stepKey(plugins) ? 'Enabling…' : `Enable ${ticked} and continue`)
-      : Button(h, {
-          props: { type: 'button' },
-          onPress: last ? OnboardingMessage.Left() : OnboardingMessage.Moved({ screen: next.id }),
-        })
-          .attr('id', 'setup-continue')
-          .attr('data-setup-primary', own ? undefined : '')
-          .class(own ? buttonClasses.secondary : buttonClasses.primary)
-          .children(screen.kind === 'welcome' ? 'Get started' : last ? 'Open maocode' : 'Continue')
+      : asked !== undefined && asked.action !== null && next !== undefined
+        ? Button(h, {
+            props: { type: 'button', disabled: model.running !== '' },
+            onPress: OnboardingMessage.RanThenMoved({ plugin: asked.plugin, step: asked.id, screen: next.id }),
+          })
+            .attr('id', 'setup-continue')
+            .attr('data-setup-primary', '')
+            .class(buttonClasses.primary)
+            .children(model.running === stepKey(asked) ? 'Working…' : `${asked.action.label} and continue`)
+        : Button(h, {
+            props: { type: 'button' },
+            onPress: last ? OnboardingMessage.Left() : OnboardingMessage.Moved({ screen: next.id }),
+          })
+            .attr('id', 'setup-continue')
+            .attr('data-setup-primary', own ? undefined : '')
+            .class(own ? buttonClasses.secondary : buttonClasses.primary)
+            .children(screen.kind === 'welcome' ? 'Get started' : last ? 'Open maocode' : 'Continue')
   return h.div
     .attr('id', 'setup-page')
     .attr('data-setup-screen', screen.id)

@@ -455,6 +455,8 @@ export const adminOperations: ReadonlyArray<string> = [
   'plugins.allowNetwork',
   'trust.grant',
   'config.set',
+  // Setup's "the model new threads start with": two config writes, like config.set.
+  'agents.setDefault',
   // Settings › Profile's "Use": choosing the installation's active profile writes a config value, like `config.set`.
   'profiles.use',
   // Writing settings, importing a whole configuration, and the writes that touch a repository or a running process.

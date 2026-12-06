@@ -137,16 +137,20 @@ describe('the setup page', () => {
     }),
   )
 
-  it.effect('scene: a step screen runs its action with the answer, the same call the card and mao setup make', () =>
+  it.effect('scene: a step screen has one action: it runs the step with the answer, the call the card and mao setup make, then moves on', () =>
     Effect.gen(function* () {
       const s = yield* opened('harness/approvals')
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
         .expect(title)
         .toHaveText('Choose what agents may do unasked')
-        .click(button('Set approvals'))
+        .expect(button('Continue'))
+        .toBeAbsent()
+        .click(button('Set approvals and continue'))
         .expectExact(RunOnboardingAction.make({ operation: 'config.set', input: { key: 'approvals.mode', value: 'ask' } }))
         .resolve(RunOnboardingAction, OnboardingMessage.ActionDone({ output: null }))
+        .expectExact(LoadOnboarding.make(), PlaceSetupScreen.make({ screen: 'thread' }))
         .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .resolve(PlaceSetupScreen, OnboardingMessage.Placed())
     }),
   )
 

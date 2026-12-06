@@ -91,6 +91,36 @@ const kernelWith = (options: {
   ])
 
 describe('models.recommend with adopted subscriptions (dogfooding F7)', () => {
+  it.effect(
+    'offers every connected subscription as a start, imported DSH accounts included, even with another agent already the default (owner round 37)',
+    () =>
+      Effect.gen(function* () {
+        // The owner's install: Codex is the default agent, and nine DSH accounts were just imported, four of them Claude.
+        const imported = (id: string, name: string) => {
+          const row = view(id, 'claude', 'authenticated')
+          return { ...row, account: { ...row.account, displayName: name } }
+        }
+        const kernel = yield* kernelWith({
+          accounts: [
+            view('codex-default', 'codex', 'authenticated'),
+            imported('claude_work_c956f3cb410d4f93a9ea563e5c29c236', 'Claude V'),
+            imported('claude_work_9388d421aedf426ba60f5967e741c56b', 'Claude R'),
+          ],
+          loaded: ['codex', 'claude-code'],
+          defaultAgent: 'codex',
+        })
+        const recommended = yield* kernel.invoke(modelsRecommend, {})
+        const starts = recommended.starts ?? []
+        assert.deepStrictEqual(
+          starts.map(start => start.id),
+          ['codex', 'claude-code'],
+        )
+        const claude = starts.find(start => start.id === 'claude-code')
+        assert.strictEqual(claude?.name, 'Claude Code')
+        assert.include(claude?.pitch ?? '', 'Claude V, Claude R')
+      }),
+  )
+
   it.effect('names the signed-in subscription agent as the cheapest usable route, checking a just-adopted login once', () =>
     Effect.gen(function* () {
       const checked: Array<string> = []
