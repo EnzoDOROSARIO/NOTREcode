@@ -2007,6 +2007,9 @@ importers:
       '@maocode/thread-notify':
         specifier: workspace:*
         version: link:../../plugins/thread-notify
+      '@maocode/thread-titles':
+        specifier: workspace:*
+        version: link:../../plugins/thread-titles
       '@maocode/threads':
         specifier: workspace:*
         version: link:../../plugins/threads
@@ -7830,6 +7833,48 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
       '@maocode/thread-notify':
+        specifier: workspace:*
+        version: link:..
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/thread-titles:
+    dependencies:
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../models
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/thread-titles/test:
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../../models
+      '@maocode/thread-titles':
         specifier: workspace:*
         version: link:..
       '@maocode/threads':

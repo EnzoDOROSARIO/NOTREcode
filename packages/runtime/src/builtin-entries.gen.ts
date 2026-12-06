@@ -13,6 +13,7 @@ import { inspectBuiltin } from '@maocode/inspect/builtin'
 import { projectScriptsBuiltin } from '@maocode/project-scripts/builtin'
 import { secretSharingBuiltin } from '@maocode/secret-sharing/builtin'
 import { tailscaleBuiltin } from '@maocode/tailscale/builtin'
+import { threadTitlesBuiltin } from '@maocode/thread-titles/builtin'
 import { themesBuiltin } from '@maocode/themes/builtin'
 import { timestampsBuiltin } from '@maocode/timestamps/builtin'
 import { tweetContextBuiltin } from '@maocode/tweet-context/builtin'
@@ -44,6 +45,7 @@ export type CarriedPackages = {
   readonly '@maocode/project-scripts': typeof import('@maocode/project-scripts')
   readonly '@maocode/secret-sharing': typeof import('@maocode/secret-sharing')
   readonly '@maocode/tailscale': typeof import('@maocode/tailscale')
+  readonly '@maocode/thread-titles': typeof import('@maocode/thread-titles')
   readonly '@maocode/themes': typeof import('@maocode/themes')
   readonly '@maocode/timestamps': typeof import('@maocode/timestamps')
   readonly '@maocode/tweet-context': typeof import('@maocode/tweet-context')
@@ -68,6 +70,7 @@ export const pluginBuiltinEntries = {
   '@maocode/project-scripts': () => builtin(projectScriptsBuiltin),
   '@maocode/secret-sharing': () => builtin(secretSharingBuiltin),
   '@maocode/tailscale': () => builtin(tailscaleBuiltin),
+  '@maocode/thread-titles': () => builtin(threadTitlesBuiltin),
   '@maocode/themes': () => builtin(themesBuiltin),
   '@maocode/timestamps': () => builtin(timestampsBuiltin),
   '@maocode/tweet-context': () => builtin(tweetContextBuiltin),

@@ -159,6 +159,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 27. ◐ A thread an agent creates or asks to watch reports each finished turn back to the creating thread with its status and a bounded answer, and wakes it; subagents keep delegation's own report. missing: a web surface listing and stopping a thread's subscriptions, and a per-thread switch to mute one.
 
 28. ○ The integration queue batches changes, bisects failures, regenerates generated artifacts, union-merges compatible changes and reruns timeouts. missing: regeneration, union merge and timeout reruns in the integrated queue.
+29. ◐ A thread gets a short generated title after its first exchange, from the cheapest model the installation can call, through one operation a plugin can replace; it is off by default because each title spends tokens, every surface titles a new thread from its first message the same way until then, and a title a person typed is never replaced. missing: a measurement of what titles cost per thread to decide the default, and a "Generate title" action on a thread's row.
 
 ## 6. Multiplayer and collaboration
 

@@ -1,0 +1,28 @@
+{
+  "name": "@maocode/thread-titles",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts.ts"
+  },
+  "dependencies": {
+    "@maocode/kernel": "workspace:*",
+    "@maocode/models": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "thread-titles",
+    "name": "Generated titles",
+    "description": "After a thread's first answer, the cheapest available model names it in a few words, unless someone renamed it first. Off by default: each title spends a model call.",
+    "capabilities": {
+      "operations": [
+        "threads.suggestTitle"
+      ]
+    }
+  }
+}

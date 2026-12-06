@@ -1,0 +1,51 @@
+{
+  "plugin": "thread-titles",
+  "features": [
+    {
+      "id": "title-after-first-answer",
+      "title": "A thread is named in a few words after its first answer",
+      "summary": "Off by default. Once enabled, the first agent answer in a thread a person started runs threads.retitle, which asks threads.suggestTitle for a short title (the cheapest available model, or thread-titles.model) and renames the thread with it, but only while its title is still the one its first message gave it: a title a person typed before or during the call wins, a fork, an import or an agent-started thread keeps its name, and later answers ask nothing. threads.retitle says why a title stayed (skipped: not-first-answer, not-started-by-a-person, named, renamed-meanwhile, same-title).",
+      "surfaces": ["agent"],
+      "operations": ["threads.retitle", "threads.suggestTitle", "threads.rename"],
+      "settings": ["thread-titles.model", "thread-titles.maxOutputTokens"],
+      "vision": ["5.29"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/thread-titles.test.ts",
+          "test": "names a thread after its first answer from the first exchange, once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/thread-titles.test.ts",
+          "test": "leaves a thread a person renamed before the first answer alone, and asks no model"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/thread-titles.test.ts",
+          "test": "leaves a thread an agent started under its own name alone"
+        }
+      ]
+    },
+    {
+      "id": "suggest-title-seam",
+      "title": "One replaceable operation suggests a title without renaming",
+      "summary": "threads.suggestTitle reads the first message and the start of the first answer and returns { title, suggestedBy, model, costMicros }; it renames nothing. The default implementation thread-titles/model is a separate model call whose answer is read as its first line, without a Title: label, emphasis or quotes; an answer with no title is refused with ThreadTitleRefused. A plugin replaces it with an impl that overrides thread-titles/model.",
+      "surfaces": ["agent"],
+      "operations": ["threads.suggestTitle"],
+      "vision": ["5.29"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/thread-titles.test.ts",
+          "test": "suggests on request without renaming, and refuses an answer with no title in it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/thread-titles.test.ts",
+          "test": "takes the first line, without a label, emphasis or quotes around it"
+        }
+      ]
+    }
+  ]
+}

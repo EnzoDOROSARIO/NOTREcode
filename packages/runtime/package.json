@@ -115,6 +115,7 @@
     "@maocode/team": "workspace:*",
     "@maocode/themes": "workspace:*",
     "@maocode/thread-notify": "workspace:*",
+    "@maocode/thread-titles": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/timestamps": "workspace:*",
     "@maocode/tools-core": "workspace:*",
