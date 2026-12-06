@@ -167,3 +167,11 @@ repeated. Checked on main `wntxnksu` (2026-12-06).
 | P13 | Registry sources (D12) | `plugins/plugin-manager/test/plugin-index.test.ts`: two sources with the same id list as `a/x` and `b/x`; an unreachable user source falls back to its own last copy; an unsigned release from an untrusted source is refused at install | Discover open time | — | open |
 | P15 | Self-improve and WebMCP off on a fresh install (D16) | `packages/runtime/test/builtins.test.ts`: a fresh home's default profile has neither on; turning one on through `plugins.enable` works and survives a restart | WebMCP's +259 B feature check gone from a fresh page | — | open |
 | P14 | SDK local through loaders (D15) | `packages/sdk/test/local-closure.test.ts`: creating a local client with agent-loop off evaluates no agent-loop module | SDK bundle budget | P1 | open |
+
+## 7. Lead's second pass (2026-12-06)
+
+| #   | Decision | Status |
+| --- | -------- | ------ |
+| D18 | **Bundle budgets are set at landing, by the landing script, from the measured build of the integrated tree.** A helper never edits a budget constant: on 2026-12-06 fifteen lines each raised `webBudgets` by ~100 B and every one conflicted with the next. The web initial budget still went 337 500 → 346 200 B gz (+2.6 %) in one day while the phone's first-interaction target was being chased; once a week the lead compares the budgets with P0's floor and opens a give-back slice when initial grew more than 2 %. | `DECIDED` (lead) |
+| D19 | **P3 (52 built-in files into their plugins) is one codemod landing with the queue idle**, not batches of ten beside feature lines: it touches every plugin's `package.json` exports and the generated entries, which is where parallel lines collide. | `DECIDED` (lead) |
+| D20 | **P0's host is cachyos** (where `forge-graph.md` was measured), and P0 runs before any other slice of this plan and of [cli-core-split](cli-core-split.md) C0b. | `DECIDED` (lead) |

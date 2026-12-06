@@ -60,7 +60,7 @@ Ranks 1–5 extend that kit; nothing here defines components the kit already own
 | Q7  | **Review split diff** on two pinned lanes with file-level horizontal scroll and the shared highlighter. | `PREFERRED` |
 | Q9  | **Press feedback is a fill or colour shift, never a scale.** `:active` darkens the fill one step; the `scale(0.98)` / `0.96` / `0.99` presses go. DESIGN.md "Motion" 2 says so. | `DECIDED` (lead for the owner, 2026-12-06) |
 | Q10 | **Thread header on a phone**: the title stays readable; the diff (Review) action lives in the header's ⋯ with Replay. A per-row token cost is deferred ([31](../31-deferred.md)). | `DECIDED` (lead for the owner, 2026-12-06; plans/09) |
-| Q8  | **Visual gate.** A UI slice from this plan lands only after the visual council of replicate-best scores our 1280/390 captures against the reference captures with a median ≥ 8. | `DECIDED` (owner and lead, 2026-12-06) |
+| Q8  | **Visual gate, for every UI line of every plan.** Three steps, in order: (1) the helper builds one contact sheet per surface (main, after, reference; 1280 and 390 px) under the feature's artifacts, like `apps/web/artifacts/r40-controls/sheet-1280.png`; (2) the visual council of replicate-best scores the sheets (median ≥ 8), as a pre-filter; (3) the lead opens every sheet before landing and shows them in the report to the owner, whose eye is the gate that counts. A council score never replaces (3): on 2026-12-06 the context column landed while the header, the column and the line under the composer all showed the same checkout and plan step, which one look at `apps/web/artifacts/context-column/desktop-01-column.png` shows. | `DECIDED` (owner and lead, 2026-12-06; widened by the lead's second pass) |
 
 ## 5. Slices (failing-first)
 
