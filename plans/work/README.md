@@ -101,9 +101,10 @@ is in composability §5.
 
 ## 2026-12-06 — lead process
 
-| Plan                                    | Status   | What this file decides or records                                                                                                                                     |
-| --------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [plan-truth-check](plan-truth-check.md) | Proposal | A report that flags plan and VISION rows marked open/○ while their new files, operation ids or change ids already exist on main; warnings for the lead, never a gate. |
+| Plan                                                        | Status            | What this file decides or records                                                                                                                                                                                                            |
+| ----------------------------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [plan-truth-check](plan-truth-check.md)                     | Proposal          | A report that flags plan and VISION rows marked open/○ while their new files, operation ids or change ids already exist on main; warnings for the lead, never a gate.                                                                        |
+| [dogfood-helpers-as-threads](dogfood-helpers-as-threads.md) | Plan, nothing run | Run the web-ux lead's helpers as maocode threads, one at a time beside DSH on a scratch home; what is missing (workspace + thread in one call, result back to the lead, live-helper listing, long runs), after the 2026-12-01 fleet dogfood. |
 
 ## 2026-12-05 — configuration without a plugin (owner round 31)
 
