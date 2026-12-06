@@ -117,4 +117,39 @@ describe('the replay scrubber', () => {
       s.expect(control('replay-options')).toBeAbsent()
     }),
   )
+
+  // Owner 2026-12-06 ("the replay on phone UX really sucks"): YouTube's settings sheet and iOS Settings rows, not stacked
+  // selects in a floating card. A switch for skip idle, segmented speed and zoom, Who and File as rows that push a picker.
+  it.effect('the phone sheet is settings rows: a switch, two segmented controls, and Who and File rows that open a picker', () =>
+    Effect.gen(function* () {
+      const markers = [
+        marker('ask', 0, { at: 0, actor: 'alice' }),
+        marker('edit', 1, { at: 1, kind: 'edit', actor: 'claude', actorKind: 'agent', files: ['src/a.ts'] }),
+      ]
+      const s = yield* HtmlScene.make(Scrubber, { ...base, markers, at: 'edit', timeline: true, speed: 2 })
+      s.click(control('replay-options'))
+      s.expect(control('replay-options-skip-idle')).toHaveAttribute('role', 'switch')
+      s.expect(control('replay-options-skip-idle')).toHaveAttribute('aria-checked', 'false')
+      s.click(control('replay-options-skip-idle')).emitted(ScrubberEvents.SkippedIdle({ on: true }))
+      s.expect(Locator.attr('data-replay-speed', '2')).toHaveAttribute('aria-pressed', 'true')
+      s.click(Locator.attr('data-replay-speed', '4')).emitted(ScrubberEvents.Sped({ speed: 4 }))
+      s.expect(control('replay-options-actor')).toHaveText('WhoEveryone')
+      s.click(control('replay-options-actor'))
+      s.expect(control('replay-options-picker')).toHaveAttribute('aria-label', 'Who')
+      s.click(Locator.attr('data-replay-pick', 'claude')).emitted(ScrubberEvents.Filtered({ actor: 'claude', file: '' }))
+      s.expect(control('replay-options-picker')).toBeAbsent()
+      s.expect(control('replay-options-file')).toExist()
+    }),
+  )
+
+  it.effect('the transport is icons with the time and the step count beside them, and Live at the end', () =>
+    Effect.gen(function* () {
+      const minute = 60_000
+      const markers = [marker('ask', 0, { at: 0 }), marker('edit', 1, { at: minute, kind: 'edit' }), marker('later', 2, { at: 2 * minute })]
+      const s = yield* HtmlScene.make(Scrubber, { ...base, markers, at: 'edit', timeline: true })
+      s.expect(control('replay-time')).toHaveText(`${new Date(minute).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · 2/3`)
+      s.expect(control('replay-play')).toHaveAttribute('aria-label', 'Play')
+      s.expect(control('replay-close')).toHaveAttribute('aria-label', 'Back to live')
+    }),
+  )
 })

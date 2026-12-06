@@ -509,6 +509,10 @@ describe('web: multiplayer presence and follow', () => {
           yield* Effect.promise(() => small.locator('#replay-options-sheet').waitFor({ state: 'visible', timeout: 10_000 }))
           yield* Effect.promise(() => small.locator('#replay-options-skip-idle').waitFor({ state: 'visible', timeout: 10_000 }))
           yield* shoot(small, 'thread-replay-phone-02-options.png')
+          // Who is a row with its value; a tap pushes the checked picker list, a pick pops back to the rows.
+          yield* Effect.promise(() => small.locator('#replay-options-actor').tap())
+          yield* Effect.promise(() => small.locator('#replay-options-picker').waitFor({ state: 'visible', timeout: 10_000 }))
+          yield* shoot(small, 'thread-replay-phone-03-who.png')
           assert.deepStrictEqual(pageErrors, [], 'no page errors on any page')
         }).pipe(Effect.scoped),
       // A whole web build, a real `mao serve`, three Chromium contexts and a scripted turn: cross-process, on a loaded machine.
