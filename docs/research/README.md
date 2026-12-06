@@ -102,6 +102,7 @@ not a decision: decisions go to a status-tagged row in `plans/*.md`, adopt / ada
 | [menus-openers-keys-scripts-2026-12-06.md](menus-openers-keys-scripts-2026-12-06.md) | Which menu, link-handler, keybinding and project-script designs (VS Code, opencode, t3code, Linear) the additions A1–A4 copied                                                                                                         |
 | [base-controls-2026-12-06.md](base-controls-2026-12-06.md)                           | Why the form controls looked cheap (no font served, a dialog with no kit part, a text QR, pills) and which buttons, fields, checkbox, segmented, dialog, close, QR and font the kit takes (rephrased rounds 1–2, font council)         |
 | [ui-kit-viewer-2026-12-06.md](ui-kit-viewer-2026-12-06.md)                           | The component kit viewer: Panda Studio's token pages, shadcn's preview + code + props, Ladle's toolbar and actions log, Radix's per-theme repaint                                                                                      |
+| [files-panel-2026-12-06.md](files-panel-2026-12-06.md)                               | How VS Code, GitHub's code view, Zed and GitHub mobile lay out a tree, a file, Go to file, find, changes against the base and editing, and what the rebuilt Files panel copied                            |
 
 The distilled checklist agents apply while building UI is the `ux-patterns` skill
 ([.agents/skills/ux-patterns/SKILL.md](../../.agents/skills/ux-patterns/SKILL.md)); the multiplayer research feeds
