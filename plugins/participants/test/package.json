@@ -11,6 +11,7 @@
     "@maocode/kernel-test": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/participants": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
     "effect": "catalog:"

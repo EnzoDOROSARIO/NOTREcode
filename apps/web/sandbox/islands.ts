@@ -374,6 +374,20 @@ const drawn = {
         if (scene === 'plans-parked') yield* pressWhenDrawn(element, '[data-plan-open="p-park"]')
       }),
   },
+  participants: {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/participants/ui/profile'))
+        yield* mountIsland({
+          component: module.ProfileSettings,
+          events: module.ProfileSettingsEvents,
+          props: {},
+          element,
+          layer: kernelLayer(client),
+          onEvent: () => {},
+        })
+      }),
+  },
   'notification-routing': {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {

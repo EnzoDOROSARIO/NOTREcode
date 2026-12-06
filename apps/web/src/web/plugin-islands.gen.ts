@@ -67,6 +67,7 @@ export const pluginIslands = {
   '@maocode/notification-routing/ui/settings': () => import('@maocode/notification-routing/ui/settings'),
   '@maocode/observability/ui/traces': () => import('@maocode/observability/ui/traces'),
   '@maocode/observability/ui/usage': () => import('@maocode/observability/ui/usage'),
+  '@maocode/participants/ui/profile': () => import('@maocode/participants/ui/profile'),
   '@maocode/plans/ui/plans': () => import('@maocode/plans/ui/plans'),
   '@maocode/plugin-manager/ui/packs': () => import('@maocode/plugin-manager/ui/packs'),
   '@maocode/plugin-manager/ui/plugin': () => import('@maocode/plugin-manager/ui/plugin'),

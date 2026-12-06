@@ -1015,6 +1015,9 @@ importers:
       '@maocode/observability':
         specifier: workspace:*
         version: link:../../plugins/observability
+      '@maocode/participants':
+        specifier: workspace:*
+        version: link:../../plugins/participants
       '@maocode/plans':
         specifier: workspace:*
         version: link:../../plugins/plans
@@ -6105,9 +6108,15 @@ importers:
 
   plugins/participants:
     dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
       '@maocode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
       '@maocode/federation':
         specifier: workspace:*
         version: link:../federation
@@ -6117,9 +6126,15 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -6144,6 +6159,9 @@ importers:
       '@maocode/participants':
         specifier: workspace:*
         version: link:..
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite

@@ -65,6 +65,7 @@
     "@maocode/models": "workspace:*",
     "@maocode/notification-routing": "workspace:*",
     "@maocode/observability": "workspace:*",
+    "@maocode/participants": "workspace:*",
     "@maocode/plans": "workspace:*",
     "@maocode/plugin-host": "workspace:*",
     "@maocode/plugin-manager": "workspace:*",

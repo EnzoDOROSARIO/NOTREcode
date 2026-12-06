@@ -1,5 +1,6 @@
 import { callerRootedAtOwner, contribute, contributeEach, CurrentInvocation, definePlugin, type Participant, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { Clock, Config, Context, Effect, Layer, Option, Result, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
 import { Base64 } from 'effect/encoding'
@@ -27,6 +28,7 @@ import { ProfileDefaults } from './defaults.ts'
 import { participantsPeer } from './peer.ts'
 import { ParticipantsOptions, type ParticipantsSettings, settingsOf } from './settings.ts'
 import { makeParticipantsStore, type ParticipantsStore, type ProfileRow } from './store.ts'
+import { profileSection } from './ui-metadata.ts'
 
 /**
  * Participant profiles over SQLite: the name, kind badge, color and avatar every renderer shows. Nothing runs at setup
@@ -444,6 +446,7 @@ export const makeParticipantsPlugin = (options: ParticipantsOptions = {}) =>
         contribute(participantsAvatar).impl({ name: 'sqlite', strength: 'default', run: participants.avatar }),
         contribute(participantsAnnounce).impl({ name: 'sqlite', strength: 'default', run: participants.announce }),
         whenLoaded(exposures),
+        contributeUi({ plugin: 'participants', entries: [profileSection] }),
         ...participantsPeer,
         keepDeviceNames(store),
         numberGuests(store),

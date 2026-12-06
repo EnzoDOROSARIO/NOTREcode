@@ -29,7 +29,10 @@
           "file": "plugins/participants/test/defaults.test.ts",
           "test": "takes initials from the first two words, else the first two characters"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/participants-session.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/participants-session.txt"
+        }
       ]
     },
     {
@@ -54,7 +57,10 @@
           "file": "plugins/participants/test/participants.test.ts",
           "test": "a peer cannot edit a profile here, a peer announce stores the signed caller, and setFor refuses a peer target"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/participants-session.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/participants-session.txt"
+        }
       ]
     },
     {
@@ -79,8 +85,58 @@
           "file": "plugins/participants/test/participants.test.ts",
           "test": "every operation ships one exposure entry: seven tools with a CLI and the peer-only announce internal"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/participants-session.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/participants-session.txt"
+        }
       ]
+    },
+    {
+      "id": "profile-settings",
+      "title": "Settings › Profile: your picture, name and color, and the nicknames you keep for others",
+      "summary": "One Settings section owned by the participants plugin, after Linear's Settings › Profile: the picture first (initials on your color when there is none) with Upload or Change picture and Remove, the display name saved on its own with the default as its placeholder and Use default name to go back, and the color as three swatches, each one participants.set with only that field. Below, People lists everyone else this installation knows with their kind; a nickname only you see is set in place (Enter saves, Escape cancels) and cleared, after a messenger's private contact name. A caller who may not list everyone still edits their own profile.",
+      "surfaces": ["web"],
+      "operations": ["participants.get", "participants.set", "participants.list", "participants.nickname", "participants.avatar"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "scene",
+          "file": "plugins/participants/test/profile-ui.effect.test.ts",
+          "test": "scene: the name you set is in the field, and Save name writes only the name"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/participants/test/profile-ui.effect.test.ts",
+          "test": "scene: Use <default> resets the name, and a color is one press"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/participants/test/profile-ui.effect.test.ts",
+          "test": "scene: a chosen picture is read, then written; Remove clears it"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/participants/test/profile-ui.effect.test.ts",
+          "test": "scene: People lists the others, and a nickname is set and cleared on their row"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/participants/test/profile-ui.effect.test.ts",
+          "test": "scene: a caller who may not list everyone still edits their own profile"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/scene-participants-populated-1280-dark.png",
+          "phone": "apps/web/artifacts/scene-participants-phone-390-dark.png"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["participants-populated", "participants-phone"],
+          "screenshots": ["apps/web/artifacts/scene-participants-populated-1280-dark.png", "apps/web/artifacts/scene-participants-phone-390-dark.png"],
+          "recordings": []
+        }
+      }
     }
   ]
 }
