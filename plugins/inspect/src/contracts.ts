@@ -55,14 +55,19 @@ export const RegionProvenance = Schema.Struct({
 })
 export type RegionProvenance = typeof RegionProvenance.Type
 
+/** The pseudo-region of the dock's panel bodies: its items are the panel kinds plugins declare (`PanelKind`). */
+export const dockRegion = 'dock.panels'
+
 export const uiProvenance = defineOperation({
   id: 'ui.provenance',
   kind: 'query',
   description:
     "Why a page region holds what it holds: for each plugin item of the slot (`thread.composer.dock`, `shell.statusbar`…) the contributing plugin with its version, surface hash and the config layer that turns it on, the contribution of `ui.contributions` that put it there (see `operations.explain { operation: 'ui.contributions' }`), and whether `web.regions` hides it or draws it first. `itemId` narrows to one item. Read-only.",
   input: Schema.Struct({
-    regionId: SlotName.annotate({ description: 'The region (slot) name, as `data-ui-region` carries it: `thread.composer.dock`.' }),
-    itemId: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'One item id of that region (`goals.row`).' })),
+    regionId: SlotName.annotate({
+      description: 'The region (slot) name, as `data-ui-region` carries it: `thread.composer.dock`; `dock.panels` for the panel kinds the dock draws.',
+    }),
+    itemId: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'One item id of that region (`goals.row`), or a panel kind of `dock.panels`.' })),
   }),
   output: RegionProvenance,
 })

@@ -2,9 +2,10 @@ import { Kernel } from '@maocode/kernel'
 import { configResolve, type ResolvedSource } from '@maocode/runtime-contracts/config-resolve'
 import { type UiContribution, uiContributions } from '@maocode/runtime-contracts/ui'
 import { Effect, Option, Schema } from 'effect'
-import { HideFailed, type ItemProvenance, type RegionProvenance } from './contracts.ts'
+import { dockRegion, HideFailed, type ItemProvenance, type RegionProvenance } from './contracts.ts'
 
 type SlotItem = Extract<UiContribution, { readonly _tag: 'SlotItem' }>
+type PanelKind = Extract<UiContribution, { readonly _tag: 'PanelKind' }>
 
 /** `web.regions`: per region, the item ids hidden and the ones drawn first (the `web` built-in's Schema). */
 const RegionLayout = Schema.Record(
@@ -27,7 +28,7 @@ const resolved = Effect.fn('setting resolve')(function* (key: string) {
   )
 })
 
-const loadsOf = (item: SlotItem): string => {
+const loadsOf = (item: SlotItem | PanelKind): string => {
   const source = item.source
   if (source._tag === 'Island') return `island ${source.module}`
   if (source._tag === 'Command') return `command ${source.command}`
@@ -38,9 +39,14 @@ const loadsOf = (item: SlotItem): string => {
 /** Every plugin item of one region, with where it came from. */
 export const regionProvenance = Effect.fn('region provenance')(function* (input: { readonly regionId: string; readonly itemId?: string | undefined }) {
   const kernel = yield* Kernel
-  const entries = yield* kernel.invoke(uiContributions, { slot: input.regionId }).pipe(Effect.orElseSucceed((): ReadonlyArray<UiContribution> => []))
+  const dock = input.regionId === dockRegion
+  const entries = yield* kernel
+    .invoke(uiContributions, dock ? {} : { slot: input.regionId })
+    .pipe(Effect.orElseSucceed((): ReadonlyArray<UiContribution> => []))
   const items = entries.filter(
-    (entry): entry is SlotItem => entry._tag === 'SlotItem' && entry.slot === input.regionId && (input.itemId === undefined || entry.id === input.itemId),
+    (entry): entry is SlotItem | PanelKind =>
+      (dock ? entry._tag === 'PanelKind' : entry._tag === 'SlotItem' && entry.slot === input.regionId) &&
+      (input.itemId === undefined || entry.id === input.itemId),
   )
   const generation = yield* kernel.generation
   const steps = yield* kernel.explain(uiContributions).pipe(
@@ -67,7 +73,7 @@ export const regionProvenance = Effect.fn('region provenance')(function* (input:
       itemId: item.id,
       title: item.title ?? null,
       loads: loadsOf(item),
-      rank: item.rank ?? null,
+      rank: item._tag === 'SlotItem' ? (item.rank ?? null) : null,
       plugin: {
         id: item.plugin,
         on: loaded !== undefined,

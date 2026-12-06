@@ -180,7 +180,7 @@ export const InspectorNoDeps = Def.make({
                 .attr('data-part', 'inspect-infobar')
                 .style(labelStyle(model.hover.rect))
                 .children(
-                  h.span.class(styles.mark).children(PageSlots.ownerOf(model.owners, model.hover.itemId)),
+                  h.span.class(styles.mark).children(PageSlots.ownerOf(model.owners, model.hover)),
                   h.span.class(styles.mono).children(`· ${model.hover.regionId}`),
                 ),
             ],

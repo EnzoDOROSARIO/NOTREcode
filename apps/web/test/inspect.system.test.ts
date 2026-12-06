@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, openSession, platform, pressKey, seeAttached, seeGone, type Viewport, waitStep } from './dev-session.ts'
+import { fill, maoCli, openSession, platform, pressKey, seeAttached, seeGone, type Viewport, waitStep } from './dev-session.ts'
 
 /**
  * Inspect (plugins/inspect) on the real page, shaped like the devtools' picker: with inspect mode on, hovering the
@@ -176,6 +176,57 @@ describe('inspect', () => {
         const sheet = yield* Effect.promise(() => small.locator(shown).boundingBox())
         assert.isTrue(sheet !== null && Math.round(sheet.width) === 390, 'the tab fills the phone')
         yield* shoot(small, 'after-phone-01-sheet')
+        assert.deepStrictEqual(session.pageErrors, [])
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    240_000,
+  )
+
+  /**
+   * The way a person starts (r34): the Inspect panel opened on its own, from the palette, with nothing picked yet. Its
+   * picker button turns the mode on, and Alt+click with the mode off pins an item into that same empty tab.
+   */
+  it.live(
+    'starts from an empty Inspect tab: the picker turns the mode on, and Alt+click pins into it',
+    () =>
+      Effect.gen(function* () {
+        const session = yield* openSession('[]')
+        const page = yield* session.open(desktop)
+        yield* waitStep({ page, step: 'the Notifications button', locator: page.locator('#open-notifications'), state: 'visible' })
+        // Enabled while the page is open, as Discover's Enable does: no reload.
+        yield* maoCli(session.home, ['plugins', 'enable', 'inspect'])
+        yield* seeAttached(page, '[data-inspect="off"]')
+        yield* pressKey(page, process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
+        yield* fill(page, '#palette-input', 'Inspect')
+        yield* Effect.promise(() => page.locator('#palette-list [data-value="action:panel.open:inspect"]').first().click())
+        yield* waitStep({ page, step: 'the empty Inspect tab', locator: page.locator(panel, { hasText: 'Pick an item' }), state: 'visible' })
+
+        // Alt+click with the mode off pins into the empty tab.
+        yield* Effect.promise(() => page.click('#open-notifications', { modifiers: ['Alt'] }))
+        yield* waitStep({ page, step: 'Alt+click pins the bell', locator: page.locator(`${panel} [data-inspect-plugin="inbox"]`), state: 'visible' })
+
+        // The picker button turns the mode on: hover outlines, a click retargets.
+        yield* Effect.promise(() => page.click(`${panel} [data-inspect-action="picker"]`))
+        yield* seeAttached(page, '[data-inspect-picking="mode"]')
+        yield* Effect.promise(() => page.hover('#open-notifications'))
+        yield* seeAttached(page, '[data-part="inspect-hover"]')
+        yield* pressKey(page, 'Escape')
+        yield* seeAttached(page, '[data-inspect="off"]')
+
+        // Anything on the page answers, not only the slot items: before r34, 132 of 144 sampled points sat outside every
+        // slot item and a pick there did nothing. A panel's body names the panel kind and the plugin that declares it.
+        yield* pressKey(page, process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
+        yield* fill(page, '#palette-input', 'Notifications')
+        yield* Effect.promise(() => page.locator('#palette-list [data-value="action:panel.open:notification-inbox"]').first().click())
+        const body = page.locator('[data-wb-kind="notification-inbox"]').first()
+        yield* waitStep({ page, step: 'the Notifications panel', locator: body, state: 'visible' })
+        yield* Effect.promise(() => body.click({ modifiers: ['Alt'], position: { x: 40, y: 200 } }))
+        yield* waitStep({
+          page,
+          step: 'the panel kind pinned',
+          locator: page.locator(`${panel}[data-inspect-item="notification-inbox"] [data-inspect-plugin="inbox"]`),
+          state: 'visible',
+        })
+        assert.strictEqual(yield* Effect.promise(() => page.locator(`${panel} [data-inspect-action="hide"]`).count()), 0, 'a panel is closed, not hidden')
         assert.deepStrictEqual(session.pageErrors, [])
       }).pipe(Effect.scoped, Effect.provide(platform)),
     240_000,

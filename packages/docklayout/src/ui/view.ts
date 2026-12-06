@@ -1713,6 +1713,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             .class(styles.body)
             .attr('aria-labelledby', `wb-tab-${group.active}`)
             .attr('data-wb-body', group.active)
+            // The kind the body draws: what a page reader (Inspect's picker) names when a press lands in no slot item.
+            .attr('data-wb-kind', panel?.kind)
             .attr('data-wb-title-room', titleRow?.room)
             // A panel page's header grip starts the tab gesture; a tile marked `data-grip="<kind>"` is a panel source (PP1).
             .on('pointerdown', pointer => {

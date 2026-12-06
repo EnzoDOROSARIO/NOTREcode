@@ -359,6 +359,8 @@ const section = (h: H, name: string, ...content: ReadonlyArray<View.Content<Pane
 
 const details = (h: H, pinned: Pinned, node: SlotNode) => {
   const item = pinned.item
+  // A panel body is closed like any tab, never hidden from a region.
+  const panelBody = node.regionId === PageSlots.dockRegion
   const button = (options: { readonly action: string; readonly label: string; readonly message: PanelMessage; readonly danger?: boolean }) =>
     h.button
       .attr('type', 'button')
@@ -388,7 +390,7 @@ const details = (h: H, pinned: Pinned, node: SlotNode) => {
     h.div
       .class(styles.actions)
       .children(
-        button({ action: 'hide', label: 'Hide item', message: PanelMessage.PressedHide() }),
+        panelBody ? null : button({ action: 'hide', label: 'Hide item', message: PanelMessage.PressedHide() }),
         item === null ? null : button({ action: 'disable', label: 'Disable plugin…', message: PanelMessage.PressedDisable(), danger: true }),
         item === null ? null : button({ action: 'settings', label: 'Plugin settings', message: PanelMessage.PressedSettings() }),
       ),
@@ -397,7 +399,9 @@ const details = (h: H, pinned: Pinned, node: SlotNode) => {
   if (item === null)
     return [
       section(h, 'Plugin', h.dl.class(styles.facts).children(...fact(h, 'Owner', h.span.class(styles.muted).children('the shell draws this itself')))),
-      section(h, 'Settings layer', h.dl.class(styles.facts).children(...fact(h, 'Layout', h.span.class(styles.mono).children('web.regions')))),
+      panelBody
+        ? null
+        : section(h, 'Settings layer', h.dl.class(styles.facts).children(...fact(h, 'Layout', h.span.class(styles.mono).children('web.regions')))),
       pinned.error === '' ? null : h.p.class(styles.empty).attr('role', 'alert').children(pinned.error),
       actions,
     ]
@@ -452,11 +456,15 @@ const details = (h: H, pinned: Pinned, node: SlotNode) => {
         .class(styles.facts)
         .children(
           ...fact(h, `${item.plugin.id}.enabled`, h.span.attr('data-inspect-layer', 'enabled').children(layerWord(item.plugin.enabledBy))),
-          ...fact(
-            h,
-            'web.regions',
-            h.span.children(`${layerWord(item.layout.layer)} · ${item.layout.hidden ? 'hidden' : item.layout.first ? 'drawn first' : 'contribution order'}`),
-          ),
+          ...(panelBody
+            ? []
+            : fact(
+                h,
+                'web.regions',
+                h.span.children(
+                  `${layerWord(item.layout.layer)} · ${item.layout.hidden ? 'hidden' : item.layout.first ? 'drawn first' : 'contribution order'}`,
+                ),
+              )),
         ),
     ),
     pinned.error === '' ? null : h.p.class(styles.empty).attr('role', 'alert').children(pinned.error),
@@ -525,7 +533,7 @@ const treeView = (h: H, model: Model, pinned: Pinned) => {
                 .attr('aria-expanded', tree.some(child => child.parent === row.node.id) ? (row.expanded ? 'true' : 'false') : undefined)
                 .style({ paddingInlineStart: `${20 + row.depth * 12}px` })
                 .on('click', PanelMessage.Selected({ id: row.node.id }))
-                .children(row.node.itemId, h.span.class(styles.owner).children(PageSlots.ownerOf(model.owners, row.node.itemId))),
+                .children(row.node.itemId, h.span.class(styles.owner).children(PageSlots.ownerOf(model.owners, row.node))),
         ),
       ),
   ]
