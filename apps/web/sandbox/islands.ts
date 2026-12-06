@@ -189,6 +189,20 @@ const drawn = {
         })
       }),
   },
+  'project-scripts': {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/project-scripts/ui/scripts-menu'))
+        yield* mountIsland({
+          component: module.ProjectScriptsMenu,
+          events: module.default.events,
+          props: {},
+          element,
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread })),
+          onEvent: () => {},
+        })
+      }),
+  },
   reviews: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {

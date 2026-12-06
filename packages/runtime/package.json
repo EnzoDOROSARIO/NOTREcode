@@ -91,6 +91,7 @@
     "@maocode/pr-steward": "workspace:*",
     "@maocode/presence": "workspace:*",
     "@maocode/project-checks": "workspace:*",
+    "@maocode/project-scripts": "workspace:*",
     "@maocode/prompt-stash": "workspace:*",
     "@maocode/references": "workspace:*",
     "@maocode/relay": "workspace:*",

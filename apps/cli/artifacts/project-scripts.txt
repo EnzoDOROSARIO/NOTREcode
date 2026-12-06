@@ -1,0 +1,20 @@
+$ mao scripts list
+dev         Dev server              node -e "setInterval(() => {}, 1000)"
+test        Tests                   echo tests passed
+next: mao scripts run <id>
+
+$ mao scripts run dev
+script:dev running (pid 95719)
+logs: mao processes logs script:dev
+
+$ mao scripts run dev
+script:dev running (pid 95719)
+logs: mao processes logs script:dev
+
+$ mao scripts run storybook
+error: This project declares no script storybook
+hint: Run one it declares: dev, test (`mao scripts list`).
+
+$ mao scripts stop dev
+script:dev stopped
+

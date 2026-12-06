@@ -98,6 +98,7 @@ describe('local profile', () => {
               'plans',
               'handoff',
               'host-open',
+              'project-scripts',
               'host-monitor',
               'reviews',
               'workflows',

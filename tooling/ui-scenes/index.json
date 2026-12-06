@@ -5839,6 +5839,117 @@
     ]
   },
   {
+    "plugin": "project-scripts",
+    "file": "plugins/project-scripts/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "project-scripts-empty",
+        "label": "The project declares no script",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "projectScripts.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "scripts": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "project-scripts-loading",
+        "label": "Reading the scripts",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "project-scripts-error",
+        "label": "The scripts could not be read",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "projectScripts.list",
+            "reply": {
+              "ok": false,
+              "error": "UnknownOperation: projectScripts.list is not served to this page"
+            }
+          }
+        ]
+      },
+      {
+        "id": "project-scripts-populated",
+        "label": "Run Dev server (running), Tests and Storybook",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "projectScripts.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "scripts": [
+                  {
+                    "id": "dev",
+                    "name": "Dev server",
+                    "command": "pnpm dev",
+                    "previewUrl": "localhost:5173",
+                    "process": "script:dev"
+                  },
+                  {
+                    "id": "test",
+                    "name": "Tests",
+                    "command": "pnpm test",
+                    "process": "script:test"
+                  },
+                  {
+                    "id": "storybook",
+                    "name": "Storybook",
+                    "command": "pnpm storybook",
+                    "process": "script:storybook"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "processes.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "name": "script:dev",
+                  "command": "pnpm dev",
+                  "cwd": "/srv/app",
+                  "thread": null,
+                  "env": {},
+                  "ports": {},
+                  "restart": {
+                    "policy": "never",
+                    "maxRestarts": 3
+                  },
+                  "status": "running",
+                  "pid": 4242,
+                  "exitCode": null,
+                  "restarts": 0,
+                  "startedAt": 1,
+                  "updatedAt": 1,
+                  "log": "/srv/app/.maocode/script-dev.log",
+                  "note": null,
+                  "terminal": false
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "reviews",
     "file": "plugins/reviews/ui/scenes.ts",
     "scenes": [

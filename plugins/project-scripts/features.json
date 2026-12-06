@@ -1,0 +1,62 @@
+{
+  "plugin": "project-scripts",
+  "features": [
+    {
+      "id": "project-scripts",
+      "title": "Run a project's scripts from the thread header",
+      "summary": "A project declares its run actions (Dev, Test, Storybook) in its settings; the thread header's ▶ menu, the palette's Run rows and `mao scripts run <id>` start one under the process supervisor in the thread's workspace. A run is one named process, so a second press returns the running one, and a running script is offered as Stop. A script with a preview address opens the thread's preview on it. Nothing is drawn while the project declares no script.",
+      "surfaces": ["web", "cli", "mcp"],
+      "evidence": {
+        "web": {
+          "scenes": ["project-scripts-populated"],
+          "screenshots": ["apps/web/artifacts/additions/a4/desktop-01-scripts-menu.png", "apps/web/artifacts/additions/a4/phone-01-scripts.png"],
+          "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/project-scripts.txt"]
+        }
+      },
+      "evidenceVersion": 1,
+      "operations": ["projectScripts.list", "projectScripts.run", "projectScripts.stop"],
+      "settings": ["project-scripts.scripts"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/project-scripts/test/scripts.test.ts",
+          "test": "lists what the settings declare, each with the process its run is"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/project-scripts/test/scripts.test.ts",
+          "test": "refuses a script the project does not declare, naming the ones it does, before any process starts"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/project-scripts/test/scripts-menu.effect.test.ts",
+          "test": "runs a script in the thread, then opens its preview address"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/project-scripts/test/scripts-menu.effect.test.ts",
+          "test": "offers a running script as Stop, marked"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/project-scripts/test/scripts.system.test.ts",
+          "test": "runs once however often it is pressed, and stops"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/additions/a4/desktop-01-scripts-menu.png",
+          "phone": "apps/web/artifacts/additions/a4/phone-01-scripts.png"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/project-scripts.txt"
+        }
+      ]
+    }
+  ]
+}

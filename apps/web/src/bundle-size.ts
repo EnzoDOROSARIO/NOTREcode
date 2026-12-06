@@ -879,7 +879,9 @@ import { type BuiltChunk, buildWeb } from './build.ts'
 // palette Approve, the card's target line from the tool's view): measured 330 650 B gz (entry 69 118).
 // Owner rounds 35/36 line (themes, chrome, MCP popover, settings, status bar items) on top: 70 612 / 332 545 on this Mac (+1 494 / +1 895).
 // First-visit hand-over to `?setup` (lazy check) on top: +~150 B gz initial.
-export const webBudgets = { entryGzipBytes: 70_700, initialGzipBytes: 332_850 } as const
+// Additions A1–A4 (plugin menu entries, file openers, plugin keys, project scripts) on top: 71 198 / 334 169 on this Mac;
+// the menu entry reader is its own 556 B gz initial chunk (the tab menu, the thread list and the timeline share it).
+export const webBudgets = { entryGzipBytes: 71_300, initialGzipBytes: 334_300 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

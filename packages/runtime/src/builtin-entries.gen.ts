@@ -10,6 +10,7 @@ import { forkSyncBuiltin } from '@maocode/fork-sync/builtin'
 import { hostMonitorBuiltin } from '@maocode/host-monitor/builtin'
 import { hostOpenBuiltin } from '@maocode/host-open/builtin'
 import { inspectBuiltin } from '@maocode/inspect/builtin'
+import { projectScriptsBuiltin } from '@maocode/project-scripts/builtin'
 import { secretSharingBuiltin } from '@maocode/secret-sharing/builtin'
 import { tailscaleBuiltin } from '@maocode/tailscale/builtin'
 import { themesBuiltin } from '@maocode/themes/builtin'
@@ -40,6 +41,7 @@ export type CarriedPackages = {
   readonly '@maocode/host-monitor': typeof import('@maocode/host-monitor')
   readonly '@maocode/host-open': typeof import('@maocode/host-open')
   readonly '@maocode/inspect': typeof import('@maocode/inspect')
+  readonly '@maocode/project-scripts': typeof import('@maocode/project-scripts')
   readonly '@maocode/secret-sharing': typeof import('@maocode/secret-sharing')
   readonly '@maocode/tailscale': typeof import('@maocode/tailscale')
   readonly '@maocode/themes': typeof import('@maocode/themes')
@@ -63,6 +65,7 @@ export const pluginBuiltinEntries = {
   '@maocode/host-monitor': () => builtin(hostMonitorBuiltin),
   '@maocode/host-open': () => builtin(hostOpenBuiltin),
   '@maocode/inspect': () => builtin(inspectBuiltin),
+  '@maocode/project-scripts': () => builtin(projectScriptsBuiltin),
   '@maocode/secret-sharing': () => builtin(secretSharingBuiltin),
   '@maocode/tailscale': () => builtin(tailscaleBuiltin),
   '@maocode/themes': () => builtin(themesBuiltin),

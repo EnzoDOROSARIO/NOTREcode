@@ -1015,6 +1015,9 @@ importers:
       '@maocode/project-checks':
         specifier: workspace:*
         version: link:../../plugins/project-checks
+      '@maocode/project-scripts':
+        specifier: workspace:*
+        version: link:../../plugins/project-scripts
       '@maocode/prompt-stash':
         specifier: workspace:*
         version: link:../../plugins/prompt-stash
@@ -1932,6 +1935,9 @@ importers:
       '@maocode/project-checks':
         specifier: workspace:*
         version: link:../../plugins/project-checks
+      '@maocode/project-scripts':
+        specifier: workspace:*
+        version: link:../../plugins/project-scripts
       '@maocode/prompt-stash':
         specifier: workspace:*
         version: link:../../plugins/prompt-stash
@@ -6491,6 +6497,75 @@ importers:
       '@maocode/workspace-jj':
         specifier: workspace:*
         version: link:../workspace-jj
+
+  plugins/project-scripts:
+    dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7))(effect@4.1.7)
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/processes':
+        specifier: workspace:*
+        version: link:../processes
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/project-scripts/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7))(effect@4.1.7)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/processes':
+        specifier: workspace:*
+        version: link:../../processes
+      '@maocode/project-scripts':
+        specifier: workspace:*
+        version: link:..
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@maocode/tools-core':
+        specifier: workspace:*
+        version: link:../../tools-core
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/prompt-stash:
     dependencies:

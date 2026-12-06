@@ -75,6 +75,7 @@ export const pluginIslands = {
   '@maocode/processes/ui/process-rows': () => import('@maocode/processes/ui/process-rows'),
   '@maocode/processes/ui/processes': () => import('@maocode/processes/ui/processes'),
   '@maocode/project-checks/ui/results-card': () => import('@maocode/project-checks/ui/results-card'),
+  '@maocode/project-scripts/ui/scripts-menu': () => import('@maocode/project-scripts/ui/scripts-menu'),
   '@maocode/prompt-stash/ui/prompts': () => import('@maocode/prompt-stash/ui/prompts'),
   '@maocode/reviews/ui/diff-stat': () => import('@maocode/reviews/ui/diff-stat'),
   '@maocode/reviews/ui/pending': () => import('@maocode/reviews/ui/pending'),

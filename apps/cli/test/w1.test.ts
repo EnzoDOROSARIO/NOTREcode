@@ -39,6 +39,7 @@ describe.concurrent('W1 wiring', () => {
           'plans',
           'handoff',
           'host-open',
+          'project-scripts',
           'host-monitor',
           'reviews',
           'workflows',

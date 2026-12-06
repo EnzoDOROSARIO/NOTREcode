@@ -1,0 +1,36 @@
+import { Schema } from 'effect'
+
+/**
+ * One run action a project declares (t3code's `ProjectScript`): its id (`dev`), the words its button and palette row
+ * read, the shell command, and an address its preview opens on once it runs.
+ */
+export const ProjectScript = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u)).annotate({ description: 'A short id, `dev` or `test`: `mao scripts run dev`.' }),
+  name: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(60)).annotate({ description: 'What its button and palette row read: `Dev server`.' }),
+  command: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(4000)).annotate({
+    description: "The shell command, run with `/bin/sh -c` in the thread's workspace: `pnpm dev`.",
+  }),
+  previewUrl: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(400))).annotate({
+    description: 'An address to show in the thread’s preview once it runs: `localhost:5173`.',
+  }),
+})
+export type ProjectScript = typeof ProjectScript.Type
+
+/**
+ * `project-scripts`' settings (`plugins.builtin.project-scripts.config`): the scripts, set for the installation or for a
+ * project in its own `.maocode/` settings (a project's replaces the installation's, and only a trusted project's loads).
+ */
+export const ProjectScriptsOptions = Schema.Struct({
+  scripts: Schema.optionalKey(
+    Schema.Array(ProjectScript)
+      .check(Schema.isMaxLength(20))
+      .check(
+        Schema.makeFilter(scripts => {
+          const ids = scripts.map(script => script.id)
+          const twice = ids.find((id, index) => ids.indexOf(id) !== index)
+          return twice === undefined ? undefined : `two scripts are named ${twice}: give each its own id`
+        }),
+      ),
+  ).annotate({ description: 'The run actions this project offers (Dev, Test, Storybook): an id, a name, a command and an optional preview address.' }),
+})
+export type ProjectScriptsOptions = typeof ProjectScriptsOptions.Type

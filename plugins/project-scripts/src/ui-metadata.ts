@@ -1,0 +1,42 @@
+import { PageCommands } from '@maocode/runtime-contracts/page-commands'
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { Schema } from 'effect'
+
+/**
+ * The project's run actions as data: the thread header's ▶ menu (t3code's project script buttons, VS Code's Run Task)
+ * and the typed page command the palette lists once per script (`Run Dev server`).
+ */
+
+/** The ▶ menu: its own island, before the Open button; it draws nothing while the project declares no script. */
+export const scriptsMenu = {
+  _tag: 'SlotItem',
+  plugin: 'project-scripts',
+  slot: 'thread.header.actions',
+  id: 'project-scripts.menu',
+  before: ['host-open.picker'],
+  title: 'Run a script',
+  source: { _tag: 'Island', module: '@maocode/project-scripts/ui/scripts-menu' },
+} satisfies UiContribution
+
+/**
+ * `page.projectscripts.run { id }`: run one script in the focused thread's workspace. A person decides it (`human`): it
+ * starts a process on the machine maocode runs on. The palette's rows come from `projectScripts.list`, one per script.
+ */
+export const runScriptCommand = {
+  _tag: 'PageCommand',
+  plugin: 'project-scripts',
+  id: 'page.projectscripts.run',
+  title: 'Run a project script',
+  description: "Run one of the project's scripts (`projectScripts.run`) in the focused thread's workspace; a script already running is left as it is.",
+  input: PageCommands.input(Schema.Struct({ id: Schema.NonEmptyString })),
+  authority: 'human',
+  run: { _tag: 'Operation', operation: 'projectScripts.run', input: { id: '{input.id}', thread: '{threadId}' } },
+  rows: {
+    operation: 'projectScripts.list',
+    input: {},
+    list: 'scripts',
+    keywords: 'run script dev test start serve storybook task',
+    label: ['Run {name}'],
+    runWith: { id: '{id}' },
+  },
+} satisfies UiContribution
