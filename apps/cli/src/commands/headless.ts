@@ -210,6 +210,7 @@ export const runHeadless = (options: HeadlessOptions) => {
       const detached = yield* Effect.promise(() => import('../shared-server/detach.ts'))
       return yield* detached.detachTurn({
         prompt,
+        title: ThreadTitles.fromMessage(prompt),
         thread: options.resume,
         continueLast: options.continueLast,
         agent: options.agent,

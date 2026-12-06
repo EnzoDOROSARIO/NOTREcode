@@ -5,7 +5,6 @@ import { Socket } from 'effect/socket'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output } from '../output.ts'
 import { projectPath } from '../project.ts'
-import { ThreadTitles } from '@maocode/threads/contracts'
 import { type SharedServerRequirements, sharedServerSlots } from './attach.ts'
 import { buildKey } from './build-id.ts'
 import { envKey } from './environment.ts'
@@ -43,6 +42,8 @@ interface DetachedServer {
 export interface DetachOptions {
   /** The turn's message, read by the caller the same way `-p` reads it (argument or stdin). */
   readonly prompt: string
+  /** The title a new thread gets: the caller derives it from the prompt, since this core seam names no plugin. */
+  readonly title: string
   /** `--resume <threadId>`; `''` means the most recent thread (the picker's place, without a terminal to pick on). */
   readonly thread: string | undefined
   readonly continueLast: boolean
@@ -101,7 +102,7 @@ const findServer = (options: {
   }).pipe(Effect.mapError(cliErrors.renderError))
 
 /** The thread this turn posts to: `--resume`, `-c` (latest in the project), or a new one titled from the prompt. */
-const threadFor = (client: TransportClient, options: Pick<DetachOptions, 'thread' | 'continueLast' | 'prompt'> & { readonly project: string }) =>
+const threadFor = (client: TransportClient, options: Pick<DetachOptions, 'thread' | 'continueLast' | 'title'> & { readonly project: string }) =>
   Effect.gen(function* () {
     if (options.thread !== undefined && options.thread.length > 0) return yield* call(client, 'threads.get', { thread: options.thread }, ThreadRef)
     if (options.continueLast || options.thread === '') {
@@ -115,7 +116,7 @@ const threadFor = (client: TransportClient, options: Pick<DetachOptions, 'thread
         )
       return latest
     }
-    return yield* call(client, 'threads.create', { title: ThreadTitles.fromMessage(options.prompt), project: options.project }, ThreadRef)
+    return yield* call(client, 'threads.create', { title: options.title, project: options.project }, ThreadRef)
   }).pipe(Effect.mapError(cliErrors.renderError))
 
 /** Opens the session the turn is bound to, so its tools run in this terminal's environment. */
@@ -193,7 +194,7 @@ export const detachTurn = (options: DetachOptions): Effect.Effect<void, CliFailu
           Effect.mapError(cliErrors.renderError),
         )
         const sessionId = yield* openSession(client, { project: resolved.value, env: sessionEnv, build })
-        const thread = yield* threadFor(client, { thread: options.thread, continueLast: options.continueLast, project: resolved.value, prompt: options.prompt })
+        const thread = yield* threadFor(client, { thread: options.thread, continueLast: options.continueLast, project: resolved.value, title: options.title })
         // Bound before the message, so a tool that reads its environment finds this terminal's.
         yield* client.invoke(serverBind, { sessionId, thread: thread.id }).pipe(Effect.ignore)
         const started = yield* submit(client, { sessionId, threadId: thread.id, turn: options })
