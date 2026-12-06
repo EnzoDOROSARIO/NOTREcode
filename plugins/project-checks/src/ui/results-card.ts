@@ -10,6 +10,7 @@ import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Layer, Schema } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
+import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
 import { type CheckResult, CheckRun, type TestFailure, type TestFileResult, checksGet, checksRun } from '../contracts.ts'
 
 /**
@@ -78,6 +79,22 @@ const styles = {
   failure: css.class({ display: 'block', marginBlock: 0.5 }),
   failureName: css.class({ color: 'danger-ink', fontWeight: 'medium', fontSize: 'sm' }),
   failureWhere: css.class({ color: 'fg-muted', fontSize: '2xs', overflowWrap: 'anywhere' }),
+  // A location a plugin opens, as the timeline draws a linked path: the link colour, underlined on hover.
+  location: css.class({
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'accent-ink',
+    fontFamily: 'mono',
+    fontSize: '2xs',
+    lineHeight: 'inherit',
+    textAlign: 'start',
+    overflowWrap: 'anywhere',
+    cursor: 'pointer',
+    textUnderlineOffset: '2px',
+    _hover: { textDecoration: 'underline' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+  }),
   pre: css.class({
     marginBlock: 0.5,
     marginInline: 0,
@@ -157,6 +174,8 @@ export const ChecksCardMessage = UiSchema.TaggedEnum({
   FixAsked: { checkId: Schema.String, index: Schema.Number },
   Fixed: { key: Schema.String },
   FixFailed: { key: Schema.String, message: Schema.String },
+  /** A failure's location pressed: the page runs the opener a plugin declares for its file (`PathOpener`), at its line. */
+  OpenedLocation: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
 })
 
 /** One receipt for the tool call this card was mounted under: `checks.get` by the slot's `threadId` and `callId`. */
@@ -288,12 +307,38 @@ const fileView = ChecksCardDef.fragment((h, _model: typeof ChecksCardModel.Type,
     ),
 )
 
+/** The reporter's `file:line[:column]`, split into what an opener needs; null when it names no line. */
+const locationParts = (location: string): { readonly path: string; readonly line: number } | null => {
+  const parts = /^(.+?):(\d+)(?::\d+)?$/u.exec(location)
+  return parts === null ? null : { path: parts[1] ?? '', line: Number(parts[2]) }
+}
+
+/**
+ * Where a test failed, dshfiles' `LocationLink`: a press that opens the file at that line through the opener a plugin
+ * declares for its path (`PathOpener`, the one a linked path in an answer runs); text while none opens it.
+ */
+const locationView = ChecksCardDef.fragment((h, input: { readonly location: string; readonly threadId: string }) => {
+  const parts = locationParts(input.location)
+  const opening = parts === null ? undefined : pagePathOpeners.opening({ path: parts.path, line: parts.line, threadId: input.threadId })
+  if (parts === null || opening === undefined) return [input.location]
+  return [
+    h.button
+      .attr('type', 'button')
+      .attr('data-failure-open', parts.path)
+      .attr('data-tip', opening.title)
+      .attr('aria-label', `${opening.title}: ${parts.path}:${String(parts.line)}`)
+      .class(styles.location)
+      .on('click', () => ChecksCardMessage.OpenedLocation({ command: opening.command.replace(/^page\./u, ''), input: opening.input }))
+      .children(input.location),
+  ]
+})
+
 /** One failing test: where it failed, what it said, its diff, the code around it, and the one press that asks for a fix. */
 const failureView = ChecksCardDef.fragment(
   (
     h,
     model: typeof ChecksCardModel.Type,
-    input: { readonly receiptId: string; readonly result: CheckResult; readonly failure: TestFailure; readonly index: number },
+    input: { readonly receiptId: string; readonly threadId: string; readonly result: CheckResult; readonly failure: TestFailure; readonly index: number },
   ) => {
     const key = `${input.receiptId}:${input.result.checkId}:${String(input.index)}`
     const asking = model.asking === key
@@ -304,7 +349,13 @@ const failureView = ChecksCardDef.fragment(
       .children(
         h.div.children(
           h.div.class(styles.failureName).children(`✗ ${input.failure.name} `),
-          h.div.class(styles.failureWhere).children(`${input.failure.file}${input.failure.location === null ? '' : ` · ${input.failure.location}`}`),
+          h.div
+            .class(styles.failureWhere)
+            .children(
+              ...(input.failure.location === null
+                ? [input.failure.file]
+                : [`${input.failure.file} · `, ...locationView(h, { location: input.failure.location, threadId: input.threadId })]),
+            ),
         ),
         input.failure.message === '' ? [] : h.pre.class(styles.pre).children(input.failure.message),
         input.failure.diff.length === 0
@@ -373,7 +424,7 @@ const checkView = ChecksCardDef.fragment((h, model: typeof ChecksCardModel.Type,
       open
         ? h.div.class(styles.body).children(
             ordered.length === 0 ? [] : h.ul.class(styles.files).children(...ordered.map(file => fileView(h, model, file))),
-            ...failures.map((failure, index) => failureView(h, model, { receiptId: receipt.id, result, failure, index })),
+            ...failures.map((failure, index) => failureView(h, model, { receiptId: receipt.id, threadId: receipt.threadId ?? '', result, failure, index })),
             output === '' ? [] : h.pre.attr('data-checks-output', result.checkId).class(styles.pre, styles.fixed).children(output),
             result.status === 'passed'
               ? []
@@ -392,6 +443,7 @@ const checkView = ChecksCardDef.fragment((h, model: typeof ChecksCardModel.Type,
 export const ChecksCardNoDeps = ChecksCardDef.make({
   init: $ => $.set(initial).run(LoadCard.make()),
   update: {
+    OpenedLocation: ($, { command, input }) => $.evolve({}).emit(IslandEvents.RunCommand({ command, input })),
     // The check that did not pass is the one a person came to read: it opens itself, and every other row stays folded.
     Loaded: ($, { receipt }) =>
       $.evolve({

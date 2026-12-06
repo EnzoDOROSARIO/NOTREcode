@@ -1,6 +1,8 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { IslandEvents } from '@maocode/web-plugin'
+import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
 import { Effect } from 'effect'
 import type { CheckResult, CheckRun, TestFailure } from '../src/contracts.ts'
 import resultsCardIsland, {
@@ -284,6 +286,39 @@ describe('the checks card on Effect UI', () => {
       two.expect(inCheck('lint', Locator.attr('aria-expanded', 'false'))).toExist()
       two.expect(inCheck('test', Locator.attr('aria-expanded', 'true'))).toExist()
     }),
+  )
+
+  // dshfiles' test-runs `LocationLink`: where a test failed is a press that opens the file at that line.
+  it.effect('scene: a failure\u2019s location opens the file at its line through the opener a plugin declares, else stays text', () =>
+    Effect.gen(function* () {
+      const plain = yield* opened()
+      plain.expect(Locator.attr('data-failure-open')).toBeAbsent()
+      pagePathOpeners.provide(() => [
+        {
+          _tag: 'PathOpener',
+          plugin: 'host-open',
+          id: 'editor',
+          title: 'Open in editor',
+          command: 'page.hostopen.path',
+          input: { thread: '{threadId}', path: '{path}', line: '{line}' },
+        },
+      ])
+      yield* Effect.addFinalizer(() => Effect.sync(() => pagePathOpeners.provide(() => [])))
+      const tests = {
+        reporter: 'vitest',
+        files: { passed: 0, failed: 1, skipped: 0, total: 1 },
+        tests: { passed: 4, failed: 1, skipped: 0, total: 5 },
+        failures: [{ ...failure, location: 'src/add.ts:12:5' }],
+        byFile: [],
+      } as const
+      const s = yield* opened(loaded({ results: [passed(), failed({ tests })] }))
+      s.expect(Locator.attr('data-failure-open'))
+        .toHaveAttribute('aria-label', 'Open in editor: src/add.ts:12')
+        .expect(Locator.attr('data-failure-open'))
+        .toHaveText('src/add.ts:12:5')
+        .click(Locator.attr('data-failure-open'))
+        .emitted(IslandEvents.RunCommand({ command: 'hostopen.path', input: { thread: 't-1', path: 'src/add.ts', line: 12 } }))
+    }).pipe(Effect.scoped),
   )
 
   it.effect('the text Ask to fix posts names the test, its diff, its excerpt and the command that proves the fix', () =>
