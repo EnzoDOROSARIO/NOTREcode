@@ -13,6 +13,7 @@ import {
   ProfilesMessage,
   ProfilesNoDeps,
   type ProfileLook,
+  SaveProfile,
   UseProfile,
 } from '../src/ui/profiles.ts'
 
@@ -29,6 +30,9 @@ const row = (name: string, patch: Partial<ProfileRow> = {}): ProfileRow => ({
   source: 'home',
   active: false,
   shadowed: false,
+  composition: null,
+  enables: [],
+  disables: [],
   ...patch,
 })
 
@@ -47,7 +51,7 @@ const listOf = (profiles: ReadonlyArray<ProfileRow>, active: ProfileList['active
   profiles,
 })
 
-const tester = row('tester', { active: true, description: 'My work account' })
+const tester = row('tester', { active: true, description: 'My work account', composition: 'full', enables: ['backlog'] })
 const minimal = row('minimal', { source: 'builtin' })
 const underTest = listOf([tester, minimal], { name: 'tester', selectedBy: 'installation', source: 'home' })
 const testersLook = lookOf('tester', 'dusk', 'focus')
@@ -70,7 +74,7 @@ describe('Profiles on Effect UI', () => {
         .expect(Locator.attr('data-profile', 'tester'))
         .toHaveAttribute('data-active', 'true')
         .expect(Locator.attr('data-profile', 'tester'))
-        .toHaveText('testerMy work accountIn your homeActive')
+        .toHaveText('testerMy work accountIn your home · from full · +1 pluginActiveEdit')
         .expect(Locator.attr('data-profile', 'minimal'))
         .toHaveAttribute('data-active', 'false')
         .expect(Locator.attr('data-profile', 'minimal'))
@@ -158,6 +162,42 @@ describe('Profiles on Effect UI', () => {
     }),
   )
 
+  /** Owner round 35 (image 11): the active profile could only be switched away from; VS Code's profiles editor edits it. */
+  it.effect('scene: Edit opens the profile in place; Save asks for its new name, description, composition and switches (r35-img11)', () =>
+    Effect.gen(function* () {
+      const renamed = listOf([row('work', { active: true, description: 'Work' }), minimal], { name: 'work', selectedBy: 'installation', source: 'home' })
+      const s = yield* HtmlScene.make(ProfilesNoDeps, {})
+      s.resolve(LoadProfiles, ProfilesMessage.Loaded({ list: underTest, look: testersLook }))
+        .emitted(asked(testersLook))
+        // A built-in is never edited in place: create one that uses it.
+        .expect(byId('profile-edit-minimal'))
+        .toBeAbsent()
+        .click(byId('profile-edit-tester'))
+        .expect(byId('profile-edit-name'))
+        .toHaveValue('tester')
+        .expect(byId('profile-edit-description'))
+        .toHaveValue('My work account')
+        .expect(Locator.attr('data-profile-switch', 'backlog'))
+        .toHaveText('+ backlog×')
+        .type(byId('profile-edit-name'), 'work')
+        .type(byId('profile-edit-description'), 'Work')
+        .childEmit(SelectField, 'profile-edit-use', SelectFieldEvents.Changed({ value: 'minimal' }))
+        .click(HtmlLocator.role('button', { name: 'Drop the backlog switch' }))
+        .expect(Locator.attr('data-profile-switch', 'backlog'))
+        .toBeAbsent()
+        .click(byId('profile-edit-save'))
+        .expectExact(SaveProfile.make({ name: 'tester', rename: 'work', description: 'Work', use: ['minimal'], inherit: ['backlog'] }))
+        .resolve(SaveProfile, ProfilesMessage.Saved({ notice: 'Renamed tester to work; every choice of it follows.', list: renamed, look: lookOf('work') }))
+        .emitted(asked(lookOf('work')))
+        .expect(byId('profile-edit-name'))
+        .toBeAbsent()
+        .expect(Locator.text('Renamed tester to work; every choice of it follows.'))
+        .toExist()
+        .expect(byId('profile-active'))
+        .toHaveAttribute('data-active-profile', 'work')
+    }),
+  )
+
   it.effect('scene: Create asks for exactly the name, the description and where it starts from, then the new row is listed', () =>
     Effect.gen(function* () {
       const newcomer = row('newcomer', { description: 'My work account' })
@@ -176,7 +216,7 @@ describe('Profiles on Effect UI', () => {
         .expect(byId('profile-create-notice'))
         .toHaveText(notice)
         .expect(Locator.attr('data-profile', 'newcomer'))
-        .toHaveText('newcomerMy work accountIn your homeUse')
+        .toHaveText('newcomerMy work accountIn your homeUseEdit')
         // The fields the person filled are free for the next profile; the starting point they picked stays.
         .expect(byId('profile-create-name'))
         .toHaveValue('')

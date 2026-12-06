@@ -26,6 +26,11 @@ export const ProfileRow = Schema.Struct({
   source: Schema.Literals(['builtin', 'home', 'project', 'distribution']),
   active: Schema.Boolean,
   shadowed: Schema.Boolean,
+  /** What it is composed from, in one line (`full + web[plugins]`); `null` for one that starts from nothing. */
+  composition: Schema.NullOr(Schema.String),
+  /** The built-ins it switches on and off. */
+  enables: Schema.Array(Schema.String),
+  disables: Schema.Array(Schema.String),
 })
 export type ProfileRow = typeof ProfileRow.Type
 
@@ -51,6 +56,7 @@ const ProfileDocument = Schema.Struct({
 })
 const UseResult = Schema.Struct({ hint: Schema.String, name: Schema.NullOr(Schema.String) })
 const CreateResult = Schema.Struct({ hint: Schema.String, name: Schema.String })
+const UpdateResult = Schema.Struct({ hint: Schema.String, name: Schema.String })
 
 /** What a new profile starts from: an empty profile, or the settings this installation and project have now. */
 const CreateFrom = Schema.Literals(['defaults', 'current'])
@@ -87,6 +93,16 @@ export const ProfilesMessage = UiSchema.TaggedEnum({
   DescriptionTyped: { value: Schema.String },
   FromChosen: { value: CreateFrom },
   CreateAsked: {},
+  /** An edit finished: the profiles as they now stand, and the operation's hint. */
+  Saved: { notice: Schema.String, list: ProfileList, look: ProfileLook },
+  EditAsked: { name: Schema.String },
+  EditCancelled: {},
+  EditNameTyped: { value: Schema.String },
+  EditDescriptionTyped: { value: Schema.String },
+  EditUseChosen: { value: Schema.String },
+  /** Drop one plugin switch from the profile: the composition or the installation decides it again. */
+  InheritAsked: { id: Schema.String },
+  SaveAsked: {},
 })
 
 /**
@@ -159,6 +175,63 @@ export class CreateProfile extends Command.Service<CreateProfile>()('profiles-is
   )
 }
 
+/** What `profiles.update` is asked: only the fields the person changed. */
+// A type, not an interface: the kernel client takes JSON, which an interface's open shape never proves.
+type UpdateRequest = {
+  name: string
+  description: string
+  rename?: string
+  use?: Array<string>
+  inherit?: Array<string>
+}
+
+const updateRequest = (input: {
+  readonly name: string
+  readonly rename: string | null
+  readonly description: string
+  readonly use: ReadonlyArray<string> | null
+  readonly inherit: ReadonlyArray<string>
+}): UpdateRequest => {
+  const request: UpdateRequest = { name: input.name, description: input.description }
+  if (input.rename !== null) request.rename = input.rename
+  if (input.use !== null) request.use = [...input.use]
+  if (input.inherit.length > 0) request.inherit = [...input.inherit]
+  return request
+}
+
+/**
+ * Saving an edit of a stored profile (`profiles.update`), then the profiles as they now stand. `rename` and `use` are
+ * `null` when the person left them as they were, so only what changed is written.
+ */
+export class SaveProfile extends Command.Service<SaveProfile>()('profiles-island/SaveProfile', {
+  args: {
+    name: Schema.String,
+    rename: Schema.NullOr(Schema.String),
+    description: Schema.String,
+    use: Schema.NullOr(Schema.Array(Schema.String)),
+    inherit: Schema.Array(Schema.String),
+  },
+  success: ProfilesMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return (input: {
+        readonly name: string
+        readonly rename: string | null
+        readonly description: string
+        readonly use: ReadonlyArray<string> | null
+        readonly inherit: ReadonlyArray<string>
+      }) =>
+        client.invokeById('profiles.update', updateRequest(input)).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(UpdateResult)),
+          Effect.flatMap(result => readProfiles(client).pipe(Effect.map(({ list, look }) => ProfilesMessage.Saved({ notice: result.hint, list, look })))),
+          Effect.catch(error => failed(error)),
+        )
+    }),
+  )
+}
+
 const styles = {
   list: css.class({
     display: 'flex',
@@ -189,6 +262,51 @@ const styles = {
   name: css.class({ fontSize: 'md', fontWeight: 'medium', overflowWrap: 'anywhere' }),
   meta: css.class({ color: 'fg-muted', fontSize: 'sm' }),
   current: css.class({ color: 'accent-ink', fontSize: 'sm', whiteSpace: 'nowrap' }),
+  // The edit opens under its row, inside the same box (VS Code's profiles editor, folded into the list).
+  editor: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+    gap: 1.5,
+    paddingBlock: 1.5,
+    paddingInline: 1.75,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    backgroundColor: 'bg',
+    phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
+  }),
+  wide: css.class({ gridColumn: '1 / -1' }),
+  switches: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.5 }),
+  switchToken: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.25,
+    minHeight: '24px',
+    paddingLeft: 1,
+    borderRadius: 'sm',
+    backgroundColor: 'bg-muted',
+    color: 'fg',
+    fontFamily: 'mono',
+    fontSize: 'sm',
+  }),
+  switchRemove: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: '24px',
+    minHeight: '24px',
+    padding: 0,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    cursor: 'pointer',
+    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
+    phone: { minWidth: '44px', minHeight: '44px' },
+  }),
+  actions: css.class({ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: 1 }),
+  rowActions: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
   head: css.class({ margin: 0, fontSize: 'md' }),
   heading: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
   form: css.class({
@@ -235,8 +353,22 @@ const selectedByText: SelectedByWords = {
   project: 'this project’s choice',
 }
 
+const plugins = (count: number) => `${count} plugin${count === 1 ? '' : 's'}`
+
+/** Where it lives, then what it is made of: the composition and how many plugins it switches on and off. */
 const sourceText = (row: ProfileRow) =>
-  `${row.source === 'builtin' ? 'Built in' : row.source === 'project' ? 'In this project' : 'In your home'}${row.shadowed ? ' · hidden by your home copy' : ''}`
+  [
+    row.source === 'builtin' ? 'Built in' : row.source === 'project' ? 'In this project' : 'In your home',
+    row.shadowed ? 'hidden by your home copy' : '',
+    row.composition === null ? '' : `from ${row.composition}`,
+    row.enables.length === 0 ? '' : `+${plugins(row.enables.length)}`,
+    row.disables.length === 0 ? '' : `−${plugins(row.disables.length)}`,
+  ]
+    .filter(part => part !== '')
+    .join(' · ')
+
+/** A profile a person can edit: one stored in the home or the project, never a built-in. */
+const editable = (row: ProfileRow) => row.source === 'home' || row.source === 'project'
 
 /** The active profile in one line, and why it is the active one. */
 const summaryOf = (model: ProfilesModel, active: ProfileList['active']) => {
@@ -264,6 +396,10 @@ const ProfilesModelSchema = Schema.Struct({
   draft: Schema.Struct({ name: Schema.String, description: Schema.String, from: CreateFrom }),
   /** A create is on its way to the kernel. */
   creating: Schema.Boolean,
+  /** The profile being edited (`''`: none) and the edit as typed; `use` `''` is no composition. */
+  editing: Schema.String,
+  edit: Schema.Struct({ name: Schema.String, description: Schema.String, use: Schema.String, inherit: Schema.Array(Schema.String) }),
+  saving: Schema.Boolean,
 })
 type ProfilesModel = typeof ProfilesModelSchema.Type
 type H = Html.Tags<ProfilesMessage>
@@ -291,19 +427,113 @@ const rowView = (h: H, model: ProfilesModel, row: ProfileRow) => {
           row.description === '' ? null : h.span.class(styles.meta).children(row.description),
           h.span.class(styles.meta).children(sourceText(row)),
         ),
-      current
-        ? h.span.class(styles.current).children('Active')
-        : Button(h, {
-            props: { type: 'button', disabled: model.busy !== '' },
-            onPress: ProfilesMessage.UseAsked({ name: row.name }),
-          })
-            .attr('id', `profile-use-${row.name}`)
-            .attr('data-profile-use', row.name)
-            .attr('aria-label', `Use the ${row.name} profile`)
-            .class(buttonClasses.secondarySm)
-            .children(model.busy === row.name ? 'Switching…' : 'Use'),
+      h.div.class(styles.rowActions).children(
+        current
+          ? h.span.class(styles.current).children('Active')
+          : Button(h, {
+              props: { type: 'button', disabled: model.busy !== '' },
+              onPress: ProfilesMessage.UseAsked({ name: row.name }),
+            })
+              .attr('id', `profile-use-${row.name}`)
+              .attr('data-profile-use', row.name)
+              .attr('aria-label', `Use the ${row.name} profile`)
+              .class(buttonClasses.secondarySm)
+              .children(model.busy === row.name ? 'Switching…' : 'Use'),
+        !editable(row) || model.editing === row.name
+          ? null
+          : Button(h, { props: { type: 'button' }, onPress: ProfilesMessage.EditAsked({ name: row.name }) })
+              .attr('id', `profile-edit-${row.name}`)
+              .attr('aria-label', `Edit the ${row.name} profile`)
+              .class(buttonClasses.ghostSm)
+              .children('Edit'),
+      ),
     )
 }
+
+/** The `Starts from` choices: nothing, or another profile it is composed from (`full`, `minimal`, a teammate's). */
+const useChoices = (model: ProfilesModel, editing: string) => [
+  { value: '', label: 'Nothing (the defaults)' },
+  ...(model.list?.profiles ?? []).filter(each => each.name !== editing).map(each => ({ value: each.name, label: each.name })),
+]
+
+/** One profile opened for editing: its name, description, what it starts from, its plugin switches, Save and Cancel. */
+const editorView = ProfilesDef.fragment((h, model: ProfilesModel, row: ProfileRow) => {
+  const switches = [...row.enables.map(id => ({ id, on: true })), ...row.disables.map(id => ({ id, on: false }))].filter(
+    each => !model.edit.inherit.includes(each.id),
+  )
+  const field = (id: string, label: string, value: string, typed: (value: string) => ProfilesMessage) =>
+    h.label
+      .class(styles.field)
+      .attr('for', id)
+      .children(
+        label,
+        h.input
+          .attr('id', id)
+          .class(styles.input)
+          .attr('type', 'text')
+          .attr('autocomplete', 'off')
+          .value(value)
+          .on('input', ({ value: next }) => typed(next)),
+      )
+  return h.li
+    .key(`${row.name}:edit`)
+    .attr('id', 'profile-editor')
+    .class(styles.editor)
+    .children(
+      field('profile-edit-name', 'Name', model.edit.name, value => ProfilesMessage.EditNameTyped({ value })),
+      field('profile-edit-description', 'Description', model.edit.description, value => ProfilesMessage.EditDescriptionTyped({ value })),
+      h.label
+        .class(styles.field)
+        .attr('for', 'profile-edit-use')
+        .children(
+          'Starts from',
+          SelectField(h, {
+            key: 'profile-edit-use',
+            props: {
+              id: 'profile-edit-use',
+              label: 'Starts from',
+              value: model.edit.use,
+              placeholder: 'Nothing (the defaults)',
+              options: useChoices(model, row.name),
+              wide: true,
+            },
+            onEmit: { Changed: ({ value }) => ProfilesMessage.EditUseChosen({ value }) },
+          }),
+        ),
+      h.div.class(styles.field).children(
+        'Plugin switches',
+        switches.length === 0
+          ? h.span.class(styles.meta).children('None: the composition and the installation decide.')
+          : h.div.class(styles.switches).children(
+              ...switches.map(each =>
+                h.span
+                  .key(each.id)
+                  .class(styles.switchToken)
+                  .attr('data-profile-switch', each.id)
+                  .children(
+                    `${each.on ? '+' : '−'} ${each.id}`,
+                    h.button
+                      .attr('type', 'button')
+                      .class(styles.switchRemove)
+                      .attr('aria-label', `Drop the ${each.id} switch`)
+                      .on('click', () => ProfilesMessage.InheritAsked({ id: each.id }))
+                      .children('×'),
+                  ),
+              ),
+            ),
+      ),
+      h.div.class(styles.actions).children(
+        Button(h, { props: { type: 'button' }, onPress: ProfilesMessage.EditCancelled() })
+          .attr('id', 'profile-edit-cancel')
+          .class(buttonClasses.ghostSm)
+          .children('Cancel'),
+        Button(h, { props: { type: 'button', disabled: model.saving || model.edit.name.trim() === '' }, onPress: ProfilesMessage.SaveAsked() })
+          .attr('id', 'profile-edit-save')
+          .class(buttonClasses.primarySm)
+          .children(model.saving ? 'Saving…' : 'Save'),
+      ),
+    )
+})
 
 /** The starting points the form offers, in the words a person reads them in. */
 const fromText = {
@@ -376,9 +606,18 @@ const createView = ProfilesDef.fragment((h, model: ProfilesModel) => {
 
 export const ProfilesNoDeps = ProfilesDef.make({
   init: $ =>
-    $.set({ list: null, look: noLook, busy: '', notice: '', error: '', draft: { name: '', description: '', from: 'defaults' }, creating: false }).run(
-      LoadProfiles.make({}),
-    ),
+    $.set({
+      list: null,
+      look: noLook,
+      busy: '',
+      notice: '',
+      error: '',
+      draft: { name: '', description: '', from: 'defaults' },
+      creating: false,
+      editing: '',
+      edit: { name: '', description: '', use: '', inherit: [] },
+      saving: false,
+    }).run(LoadProfiles.make({})),
   update: {
     Refresh: $ => $.run(LoadProfiles.make({})),
     Loaded: ($, { list, look }) => $.evolve({ list, look, busy: '', error: '' }).emit(lookAsked(look)),
@@ -386,7 +625,36 @@ export const ProfilesNoDeps = ProfilesDef.make({
     // A created profile is not the active one: the look the page applies does not change, so nothing is emitted.
     Created: ($, { notice, list, look }) =>
       $.evolve({ list, look, creating: false, notice, error: '', draft: { ...$.model.draft, name: '', description: '' } }),
-    Failed: ($, { message }) => $.evolve({ busy: '', creating: false, error: message }),
+    Failed: ($, { message }) => $.evolve({ busy: '', creating: false, saving: false, error: message }),
+    Saved: ($, { notice, list, look }) => $.evolve({ list, look, saving: false, editing: '', notice, error: '' }).emit(lookAsked(look)),
+    EditAsked: ($, { name }) => {
+      const row = $.model.list?.profiles.find(each => each.name === name)
+      if (row === undefined || !editable(row)) return $
+      // A composition of one plain profile is a choice the select shows; a richer one stays as written until changed.
+      const use = row.composition !== null && /^[a-z0-9][a-z0-9-]*$/u.test(row.composition) ? row.composition : ''
+      return $.evolve({ editing: name, edit: { name: row.name, description: row.description, use, inherit: [] }, notice: '', error: '' })
+    },
+    EditCancelled: $ => $.evolve({ editing: '', error: '' }),
+    EditNameTyped: ($, { value }) => $.evolve({ edit: { ...$.model.edit, name: value }, error: '' }),
+    EditDescriptionTyped: ($, { value }) => $.evolve({ edit: { ...$.model.edit, description: value } }),
+    EditUseChosen: ($, { value }) => $.evolve({ edit: { ...$.model.edit, use: value } }),
+    InheritAsked: ($, { id }) => $.evolve({ edit: { ...$.model.edit, inherit: [...$.model.edit.inherit, id] } }),
+    // Saving is a person's action from the editor; only what changed is asked for.
+    SaveAsked: $ => {
+      const row = $.model.list?.profiles.find(each => each.name === $.model.editing)
+      const name = $.model.edit.name.trim()
+      if (row === undefined || $.model.saving || name === '') return $
+      const before = row.composition !== null && /^[a-z0-9][a-z0-9-]*$/u.test(row.composition) ? row.composition : ''
+      return $.evolve({ saving: true, notice: '', error: '' }).run(
+        SaveProfile.make({
+          name: row.name,
+          rename: name === row.name ? null : name,
+          description: $.model.edit.description.trim(),
+          use: $.model.edit.use === before ? null : $.model.edit.use === '' ? [] : [$.model.edit.use],
+          inherit: $.model.edit.inherit,
+        }),
+      )
+    },
     UseAsked: ($, { name }) => ($.model.busy === '' ? $.evolve({ busy: name, notice: '', error: '' }).run(UseProfile.make({ name })) : $),
     ClearAsked: $ => ($.model.busy === '' ? $.evolve({ busy: 'defaults', notice: '', error: '' }).run(UseProfile.make({ name: null })) : $),
     NameTyped: ($, { value }) => $.evolve({ draft: { ...$.model.draft, name: value }, error: '' }),
@@ -429,7 +697,9 @@ export const ProfilesNoDeps = ProfilesDef.make({
           ? model.error === ''
             ? h.p.attr('aria-busy', 'true').class(settingsNote).children('Reading profiles…')
             : null
-          : h.ul.class(styles.list).children(...model.list.profiles.map(row => rowView(h, model, row))),
+          : h.ul
+              .class(styles.list)
+              .children(...model.list.profiles.flatMap(row => [rowView(h, model, row), model.editing === row.name ? editorView(h, model, row) : null])),
         active === null
           ? null
           : Button(h, {
@@ -448,6 +718,6 @@ export const ProfilesNoDeps = ProfilesDef.make({
 })
 
 /** Profiles on Effect UI: its Commands read and write through the page's connection, provided by the island at mount. */
-export const Profiles = ProfilesNoDeps.pipe(Component.provide([LoadProfiles.layer, UseProfile.layer, CreateProfile.layer]))
+export const Profiles = ProfilesNoDeps.pipe(Component.provide([LoadProfiles.layer, UseProfile.layer, CreateProfile.layer, SaveProfile.layer]))
 
 export default { component: Profiles, events: ProfilesEvents } satisfies IslandModule

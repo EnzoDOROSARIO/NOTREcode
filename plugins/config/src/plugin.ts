@@ -28,6 +28,7 @@ import {
   profilesImport,
   profilesList,
   profilesRemove,
+  profilesUpdate,
   profilesUse,
 } from './profile-contracts.ts'
 import { profileExposures } from './profile-exposures.ts'
@@ -177,6 +178,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
         contribute(profilesExport).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.export(input)) }),
         contribute(profilesImport).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.import(input)) }),
         contribute(profilesRemove).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.remove(input)) }),
+        contribute(profilesUpdate).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.update(input)) }),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         ...[exposeTools({ name: 'profiles', entries: profileExposures })].map(whenLoaded),
         contributeUi({ plugin: 'config', entries: [profileSettingsSection, fleetSwitchCommand] }),

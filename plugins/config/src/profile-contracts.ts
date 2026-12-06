@@ -204,6 +204,47 @@ export const profilesUse = defineOperation({
   error: Schema.Union([ProfileUnknown, ProfileRefused, ConfigValueInvalid, ConfigStoreFailure, ConfigScopeRefused]),
 })
 
+export const profilesUpdate = defineOperation({
+  id: 'profiles.update',
+  kind: 'mutation',
+  description:
+    'Edit a stored user profile where it lives (home or project): only the fields given change. `description`; `use` (its composition; `[]` drops it); `enable`/`disable` plugin switches, `inherit` takes a switch back out; `approvals` (`null` drops it); `rename` moves it and every installation choice that named it, so the active profile stays active. Built-in profiles cannot be edited: create one that uses them. Runs only when the user asked.',
+  input: Schema.Struct({
+    name: ProfileName.annotate({ description: 'The profile to edit, as `mao profiles list` prints it.' }),
+    project: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
+      description: "The project root whose profiles to read; default the current project, `null` the home's only.",
+    }),
+    rename: Schema.optionalKey(ProfileName).annotate({
+      description: 'A new name; the document moves and `profile.default` / `profile.projects` follow it.',
+    }),
+    description: Schema.optionalKey(Schema.String).annotate({ description: "The profile's description; `''` removes it." }),
+    /** The profiles it is composed from, in order; `[]` drops the composition (and an `extends`). */
+    use: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+    /** Built-in plugins it switches on. */
+    enable: Schema.optionalKey(Schema.Array(Schema.String)),
+    /** Built-in plugins it switches off. */
+    disable: Schema.optionalKey(Schema.Array(Schema.String)),
+    /** Built-in plugins whose switch it drops, so the composition or the installation decides again. */
+    inherit: Schema.optionalKey(Schema.Array(Schema.String)),
+    approvals: Schema.optionalKey(Schema.NullOr(Schema.Literals(['ask', 'auto-edit', 'full-access']))).annotate({
+      description: 'The approval mode it sets: ask, auto-edit or full-access; `null` drops it.',
+    }),
+    place: Schema.optionalKey(ProfilePlace).annotate({
+      description: 'Which copy to edit when the home and the project both have one: home or project (default: home).',
+    }),
+  }),
+  output: ProfileWritten,
+  error: Schema.Union([
+    ProfileUnknown,
+    ProfileRefused,
+    ProfileOverlayIncomplete,
+    ConfigImportInvalid,
+    ConfigValueInvalid,
+    ConfigStoreFailure,
+    ConfigScopeRefused,
+  ]),
+})
+
 export const ProfileExport = Schema.Struct({
   document: UserProfileFile,
   /** `maoprofile1.` + base64url(gzip(JSON)): pasteable into `mao profiles import`. */
@@ -271,4 +312,14 @@ export const profilesRemove = defineOperation({
   error: Errors,
 })
 
-export const profileOperations = [profilesList, profilesGet, profilesDiff, profilesCreate, profilesUse, profilesExport, profilesImport, profilesRemove]
+export const profileOperations = [
+  profilesList,
+  profilesGet,
+  profilesDiff,
+  profilesCreate,
+  profilesUse,
+  profilesUpdate,
+  profilesExport,
+  profilesImport,
+  profilesRemove,
+]

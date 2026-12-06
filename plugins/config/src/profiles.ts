@@ -790,5 +790,97 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     }
   })
 
-  return { list, get, diff, create, use, export: exportProfile, import: importProfile, remove }
+  /**
+   * Edits a stored profile where it lives: only the fields given change. `use: []` drops the composition, `inherit` takes
+   * a plugin's switch back out (the composition or the installation decides again), `approvals: null` drops the mode. A
+   * `rename` moves the document and every installation choice that named it, so the active profile stays active.
+   */
+  const update = Effect.fn('profiles update')(function* (input: {
+    readonly name: string
+    readonly rename?: string | undefined
+    readonly description?: string | undefined
+    readonly use?: ReadonlyArray<string> | undefined
+    readonly enable?: ReadonlyArray<string> | undefined
+    readonly disable?: ReadonlyArray<string> | undefined
+    readonly inherit?: ReadonlyArray<string> | undefined
+    readonly approvals?: 'ask' | 'auto-edit' | 'full-access' | null | undefined
+    readonly place?: ProfilePlace | undefined
+    readonly project?: string | null | undefined
+  }) {
+    yield* refuseReserved(input.name)
+    const name = input.rename ?? input.name
+    if (input.rename !== undefined) yield* refuseReserved(input.rename)
+    const project = yield* loadedProject(projectOf(input))
+    const inHome = (yield* store.listProfiles({ project: null })).includes(input.name)
+    const inProject = project !== null && (yield* store.listProfiles({ project })).includes(input.name)
+    const place = input.place ?? (inHome ? 'home' : inProject ? 'project' : undefined)
+    if (place === undefined || (place === 'home' && !inHome) || (place === 'project' && !inProject))
+      return yield* new ProfileUnknown({
+        name: input.name,
+        available: yield* available(project),
+        message: `no stored profile is named ${input.name}${input.place === undefined ? '' : ` in the ${input.place}`}`,
+        hint: '`mao profiles list` shows where each one lives; `mao profiles create` writes a new one.',
+      })
+    const from = targetOf(input.name, place, project)
+    const to = targetOf(name, place, project)
+    if (input.rename !== undefined && input.rename !== input.name && Option.isSome(yield* store.read(to)))
+      return yield* new ProfileRefused({
+        name: input.rename,
+        message: `a profile named ${input.rename} already exists at ${store.location(to)}`,
+        hint: 'Pick another name, or remove that profile first.',
+      })
+    const stored = Option.getOrElse(yield* store.read(from), (): JsonObject => ({}))
+    // The stored file decodes first: an edit never builds on a document this build cannot read.
+    yield* decodeProfile(stored, decodeOptions).pipe(Effect.mapError(error => importInvalid(`not a maocode.profile document: ${error.message}`)))
+    if (input.approvals !== undefined) yield* ConfigAccess.ensureHuman('approvals.mode', 'profile')
+    const switchAt = (id: string) => ['config', 'plugins', 'builtin', id, 'enabled']
+    // Each asked-for change is one write into the stored document; an unset drops the parents it leaves empty.
+    let edited = ConfigDocument.setAt(stored, ['name'], name)
+    if (input.description !== undefined)
+      edited = input.description === '' ? ConfigDocument.unsetAt(edited, ['description']) : ConfigDocument.setAt(edited, ['description'], input.description)
+    if (input.use !== undefined) {
+      edited = ConfigDocument.unsetAt(ConfigDocument.unsetAt(edited, ['extends']), ['use'])
+      if (input.use.length > 0) edited = ConfigDocument.setAt(edited, ['use'], [...input.use])
+    }
+    for (const id of yield* knownIds(input.enable ?? [])) edited = ConfigDocument.setAt(edited, switchAt(id), true)
+    for (const id of yield* knownIds(input.disable ?? [])) edited = ConfigDocument.setAt(edited, switchAt(id), false)
+    for (const id of input.inherit ?? []) edited = ConfigDocument.unsetAt(edited, switchAt(id))
+    if (input.approvals === null) edited = ConfigDocument.unsetAt(edited, ['config', 'approvals'])
+    if (input.approvals !== undefined && input.approvals !== null) edited = ConfigDocument.setAt(edited, ['config', 'approvals', 'mode'], input.approvals)
+    const document = yield* decodeProfile(edited, decodeOptions).pipe(
+      Effect.mapError(error => importInvalid(`not a maocode.profile document: ${error.message}`)),
+    )
+    yield* validateConfig(document.config ?? {})
+    // The edited document resolves before anything is written: a typo in the composition writes nothing.
+    const resolved = yield* resolveNamed(name, project, { where: place, name, document, file: store.location(to) })
+    const shared = place === 'project' ? UserProfiles.sharedProblem({ document, project }) : undefined
+    if (shared !== undefined) return yield* new ProfileRefused({ name, message: sharedRefusalMessage(shared), hint: sharedRefusalHint })
+    yield* store.write(to, yield* toJson(document))
+    if (name !== input.name) {
+      yield* store.remove(from)
+      const installation = Option.getOrElse(yield* store.read({ scope: 'installation' }), (): JsonObject => ({}))
+      const projects = ConfigDocument.getAt(installation, ['profile', 'projects'])
+      const choices: ReadonlyArray<ReadonlyArray<string>> = [
+        ...(ConfigDocument.getAt(installation, ['profile', 'default']) === input.name ? [['profile', 'default']] : []),
+        ...(typeof projects === 'object' && projects !== null && !Array.isArray(projects)
+          ? Object.entries(projects)
+              .filter(([, value]) => value === input.name)
+              .map(([path]) => ['profile', 'projects', path])
+          : []),
+      ]
+      if (choices.length > 0) yield* writeInstallation(choices.reduce((document, path) => choose(document, path, name), installation))
+    }
+    const result: ProfileWritten = {
+      name,
+      place,
+      file: store.location(to),
+      document,
+      replaced: true,
+      diff: yield* diffRows(resolved.config, null),
+      hint: name === input.name ? 'Saved; a running maocode applies it on its next read.' : `Renamed ${input.name} to ${name}; every choice of it follows.`,
+    }
+    return result
+  })
+
+  return { list, get, diff, create, use, update, export: exportProfile, import: importProfile, remove }
 }

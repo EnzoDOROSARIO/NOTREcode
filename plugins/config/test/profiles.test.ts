@@ -472,6 +472,33 @@ describe('user profiles: operations', () => {
     }),
   )
 
+  /** Owner round 35 (image 11): the active profile could only be switched away from, never edited. */
+  live('update edits a stored profile in place (description, composition, plugin switches) and a rename keeps it the default', () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({ homeProfiles: [profile('alex', { description: 'me', config: { plugins: { builtin: { backlog: { enabled: true } } } } })] })
+      yield* fixture.profiles.use({ name: 'alex' })
+      const edited = yield* fixture.profiles.update({ name: 'alex', description: 'Alex at work', use: ['full'], enable: ['budgets'], inherit: ['backlog'] })
+      assert.strictEqual(edited.place, 'home')
+      assert.deepStrictEqual(edited.document, {
+        format: 'maocode.profile',
+        version: 1,
+        name: 'alex',
+        description: 'Alex at work',
+        use: ['full'],
+        config: { plugins: { builtin: { budgets: { enabled: true } } } },
+      })
+      const renamed = yield* fixture.profiles.update({ name: 'alex', rename: 'alex-work' })
+      assert.strictEqual(renamed.name, 'alex-work')
+      assert.deepStrictEqual(
+        (yield* fixture.profiles.list({})).profiles.filter(row => row.source === 'home').map(row => [row.name, row.active]),
+        [['alex-work', true]],
+      )
+      assert.strictEqual((yield* fixture.boot()).config.profile?.name, 'alex-work')
+      const builtin = yield* Effect.flip(fixture.profiles.update({ name: 'full', description: 'mine' }))
+      assert.strictEqual(builtin._tag, 'ProfileRefused')
+    }),
+  )
+
   live('export → import round trip: preview writes nothing, apply needs confirm, the copy resolves to the same settings', () =>
     Effect.gen(function* () {
       const fixture = yield* setup()

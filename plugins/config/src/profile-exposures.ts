@@ -1,5 +1,15 @@
 import type { Exposure } from '@maocode/mcp/contracts'
-import { profilesCreate, profilesDiff, profilesExport, profilesGet, profilesImport, profilesList, profilesRemove, profilesUse } from './profile-contracts.ts'
+import {
+  profilesCreate,
+  profilesDiff,
+  profilesExport,
+  profilesGet,
+  profilesImport,
+  profilesList,
+  profilesRemove,
+  profilesUpdate,
+  profilesUse,
+} from './profile-contracts.ts'
 
 /** The `config` capability: the profile commands boot the settings registry and nothing else. */
 const cli = { capabilities: ['config'] }
@@ -99,6 +109,12 @@ export const profileExposures: ReadonlyArray<Exposure> = [
     operation: profilesUse.id,
     cli: { ...cli, positional: ['name'], flags: { thisProject: 'this-project' }, aliases: [['profile', 'use']] },
     render: { _tag: 'Text', lines: ['{key} = {name|default:(defaults)}[[ (was {previous})]]', { status: '{hint}' }] },
+  },
+  {
+    _tag: 'Tool',
+    operation: profilesUpdate.id,
+    cli: { ...cli, positional: ['name'] },
+    render: { _tag: 'Text', lines: ['saved {name} ({place}, {file})', { status: '{hint}' }] },
   },
   {
     _tag: 'Tool',
