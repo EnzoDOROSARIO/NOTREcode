@@ -5,6 +5,7 @@ import { afterEach, assert, describe, it } from '@effect/vitest'
 import type { MarketEntry, PluginAnatomy } from '@maocode/plugin-manager/contracts'
 import { Effect } from 'effect'
 import {
+  DiscoverGallery,
   DiscoverMessage,
   DiscoverNoDeps,
   InstallFromIndex,
@@ -87,6 +88,7 @@ const changed = (id: string) => ({
 })
 
 const backlogShot = 'apps/web/artifacts/backlog-desktop-01-board.png'
+const backlogPhone = 'apps/web/artifacts/backlog-phone-01-board.png'
 const png = 'data:image/png;base64,iVBORw0KGgo='
 /** Backlog's card screenshot, which the grid reads as it draws. */
 const thumb = DiscoverMessage.ShotLoaded({ file: backlogShot, src: png })
@@ -210,7 +212,7 @@ describe('Discover marketplace', () => {
     }),
   )
 
-  it.effect('a plugin page shows its screenshots, what it adds, its features and use cases', () =>
+  it.effect('a plugin page reads like a store page: summary, screenshot strip, key features, the long parts folded (owner round 34 item 1)', () =>
     Effect.gen(function* () {
       const s = yield* scene()
       s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
@@ -222,21 +224,54 @@ describe('Discover marketplace', () => {
         .expect(Locator.attr('data-shot', backlogShot))
         .toHaveText('Loading screenshot…')
         .resolve(LoadAnatomy, DiscoverMessage.AnatomyLoaded({ id: 'backlog', anatomy }))
-        // The card's read is the page's: one read per screenshot, whichever asked first.
+        // The card's read is the page's: one read per screenshot, whichever asked first; the phone shot follows it.
         .resolve(LoadShot, thumb)
+        .resolve(LoadShot, DiscoverMessage.ShotLoaded({ file: backlogPhone, src: png }))
+        .expect(Locator.attr('id', 'discover-summary'))
+        .toHaveText('A kanban board shared by people and agents.')
         .expect(Locator.inside(Locator.attr('id', 'discover-shots'), Locator.tag('img')))
-        .toExist()
-        .expect(Locator.inside(Locator.attr('id', 'discover-adds'), Locator.text('Board')))
-        .toExist()
-        .expect(Locator.inside(Locator.attr('id', 'discover-adds'), Locator.text('mao backlog')))
-        .toExist()
+        .toHaveCount(2)
+        // Key features are their titles, short bullets; the paragraphs behind them are folded.
         .expect(Locator.inside(Locator.attr('id', 'discover-features'), Locator.attr('data-feature', 'review-gate')))
+        .toHaveText('A review gate before done')
+        .expect(Locator.inside(Locator.attr('id', 'discover-features'), Locator.text('A finished run lands in review.')))
+        .toBeAbsent()
+        .expect(Locator.inside(Locator.attr('id', 'discover-technical'), Locator.text('mao backlog')))
         .toExist()
-        .expect(Locator.inside(Locator.attr('id', 'discover-use-cases'), Locator.text('Let agents pick up the next ticket: an agent claims an item.')))
+        .expect(Locator.inside(Locator.attr('id', 'discover-technical'), Locator.text('A finished run lands in review.')))
         .toExist()
+        .expect(Locator.inside(Locator.attr('id', 'discover-use-cases'), Locator.text('Let agents pick up the next ticket', { exact: false })))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('id', 'discover-detail'), Locator.attr('open')))
+        .toBeAbsent()
+        // A screenshot opens the gallery full screen (the thread's image gallery, a lazy child): its ← and Close reach the page.
+        .click(Locator.attr('data-shot-open', backlogPhone))
+        .childEmit(DiscoverGallery, 'discover-gallery', { _tag: 'Stepped', delta: -1 })
+        .childEmit(DiscoverGallery, 'discover-gallery', { _tag: 'Closed' })
         .click(Locator.attr('id', 'discover-back'))
         .expect(Locator.attr('id', 'discover-plugins'))
         .toExist()
+    }),
+  )
+
+  it.effect('a category or Core on a plugin page shows the grid filtered by it', () =>
+    Effect.gen(function* () {
+      const s = yield* scene()
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(LoadShot, thumb)
+        .click(Locator.attr('id', 'discover-open-threads'))
+        .resolve(LoadAnatomy, DiscoverMessage.AnatomyLoaded({ id: 'threads', anatomy: { ...anatomy, id: 'threads' } }))
+        .resolve(LoadImpact, DiscoverMessage.ImpactLoaded({ id: 'threads', impact: { id: 'threads', core: true, turnsOff: [], degrades: [], ui: [] } }))
+        .click(Locator.attr('data-facet', 'core'))
+        .expect(Locator.attr('data-tag', 'core'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(card('goals'))
+        .toBeAbsent()
+        .expect(card('threads'))
+        .toExist()
+      assert.include(globalThis.location.search, 'discoverTag=core')
+      assert.notInclude(globalThis.location.search, 'discover=threads')
     }),
   )
 
@@ -254,7 +289,7 @@ describe('Discover marketplace', () => {
           DiscoverMessage.ImpactLoaded({ id: 'goals', impact: { id: 'goals', core: false, turnsOff: ['plans'], degrades: ['backlog'], ui: [] } }),
         )
         .expect(Locator.attr('id', 'discover-impact'))
-        .toHaveText('Turning it off also turns off plans. backlog loses a feature.')
+        .toHaveText('Disabling it also disables plans. backlog loses a feature.')
     }),
   )
 

@@ -112,6 +112,12 @@ describe('web: Discover', () => {
             yield* Effect.promise(() => page.mouse.click(pitch.x + pitch.width / 2, pitch.y + pitch.height / 2))
             yield* seeVisible(page, '#discover-detail')
             yield* shoot('02-detail')
+            // A screenshot opens full screen in the image gallery (owner round 34 item 1); Escape closes it.
+            yield* click(page, '#discover-shots [data-shot-open]')
+            yield* seeVisible(page, '#image-gallery [data-gallery-image]')
+            yield* shoot('02-gallery')
+            yield* pressKey(page, 'Escape')
+            yield* Effect.promise(() => page.locator('#image-gallery [data-gallery-image]').waitFor({ state: 'detached', timeout: 5_000 }))
             yield* click(page, '#discover-toggle')
             // A toast says what happened, with Undo (owner round 34 item 5): never the config file or a generation.
             yield* seeWithin(page, '#discover-toast', 'disabled')
@@ -147,6 +153,17 @@ describe('web: Discover', () => {
             assert.include(url, 'discoverView=list')
             assert.include(url, 'discoverGroup=state')
             yield* shoot('05-list-grouped')
+
+            // Another tab and back (owner round 34 item 6): the filters the address bar gets back are the ones shown.
+            if (viewport.name === 'desktop') {
+              yield* click(page, '[data-tag="collaboration"]')
+              yield* Effect.promise(() => page.locator('[data-wb-tab]', { hasText: 'New thread' }).first().click())
+              yield* Effect.promise(() => page.waitForFunction(() => !globalThis.location.search.includes('discoverTag')))
+              yield* Effect.promise(() => page.locator('[data-wb-tab]', { hasText: 'Discover' }).first().click())
+              yield* seeVisible(page, '[data-tag="collaboration"][aria-pressed="true"]')
+              yield* seeVisible(page, '[data-discover-layout="list"][aria-pressed="true"]')
+              yield* seeVisible(page, '#discover-plugins section[data-group="on"]')
+            }
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')

@@ -43,6 +43,9 @@ import { render } from './discover-render.ts'
  * `plugins.enable`/`plugins.disable`; turning one off first says what goes with it (`plugins.impact`).
  */
 
+/** The thread's image gallery, loaded with the first screenshot opened: full screen, ← →, a strip, Escape. */
+export const DiscoverGallery = Component.lazy('ImageGallery', () => import('./image-gallery-component.ts').then(module => module.ImageGallery))
+
 /** What the section tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
 export const events = IslandEvents
 
@@ -74,6 +77,12 @@ export const DiscoverMessage = UiSchema.TaggedEnum({
   /** A detail read refused: the page still stands, the section says why. */
   DetailFailed: { id: Schema.String, message: Schema.String },
   ShotLoaded: { file: Schema.String, src: Schema.String },
+  /** A screenshot pressed: the gallery opens on it, full screen (the thread's image gallery). */
+  ShotOpened: { index: Schema.Number },
+  GalleryStepped: { delta: Schema.Number },
+  GalleryClosed: {},
+  /** A badge or category on a plugin's page pressed: the grid, filtered by it. */
+  FacetOpened: { facet: Schema.String },
   ShotFailed: { file: Schema.String, message: Schema.String },
   /** The write to run: the switch on a card or a page, or the toast's Undo (`undo`), which offers no second Undo. */
   Toggle: { id: Schema.String, enable: Schema.Boolean, undo: Schema.optionalKey(Schema.Boolean) },
@@ -284,6 +293,8 @@ const DiscoverModel = Schema.Struct({
   impact: Schema.NullOr(PluginImpact),
   detailError: Schema.String,
   shots: Schema.Record(Schema.String, Shot),
+  /** The screenshot the gallery shows, by its place in the page's strip; `null` while it is closed. */
+  gallery: Schema.NullOr(Schema.Number),
   /** The plugin a switch is in flight for: its button says so and does not take a second press. */
   pending: Schema.NullOr(Schema.String),
   /** The last write's refusal, in the operation's own words. */
@@ -476,6 +487,49 @@ const styles = {
   // A phone capture is tall: shown whole, narrower, instead of cropped to the desktop frame.
   // The same height as a desktop frame beside it (min(560px, 88%) wide at 16:10): 350 × 390 / 844 ≈ 162 px wide.
   shotPhone: css.class({ flexBasis: 'min(162px, 40%)', '& img, & div': { aspectRatio: '390 / 844', objectFit: 'contain' } }),
+  shotButton: css.class({
+    display: 'block',
+    width: '100%',
+    padding: 0,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    cursor: 'zoom-in',
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+  }),
+  summary: css.class({ margin: 0, color: 'fg', fontSize: 'md', lineHeight: 'snug', maxWidth: '72ch' }),
+  keyFeatures: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(min(320px, 100%), 1fr))',
+    gap: 1,
+    margin: 0,
+    paddingInlineStart: '20px',
+    color: 'fg',
+    fontSize: 'sm',
+    lineHeight: 'snug',
+  }),
+  facetButton: css.class({
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    font: 'inherit',
+    cursor: 'pointer',
+    _hover: { color: 'fg', textDecoration: 'underline' },
+    phone: { minHeight: '44px' },
+  }),
+  technical: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 2,
+    minWidth: 0,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    paddingTop: 2,
+    '& > summary': { cursor: 'pointer', fontSize: 'md', fontWeight: 'medium', color: 'fg', minHeight: '28px', phone: { minHeight: '44px' } },
+    '&[open] > summary': { marginBottom: 2 },
+  }),
   shotNote: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 2, color: 'fg-subtle', fontSize: 'sm', textAlign: 'center' }),
   adds: css.class({
     display: 'grid',
@@ -892,22 +946,36 @@ const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
   ]
 }
 
-const shotView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, file: string, shot: typeof Shot.Type | undefined) =>
+const shotName = (file: string) => file.split('/').at(-1) ?? file
+
+/** One screenshot in the page's strip: a press opens it full screen, like the App Store's and Steam's media strips. */
+const shotView = (
+  h: Html.H<DiscoverMessage>,
+  options: { readonly entry: MarketEntry; readonly file: string; readonly index: number; readonly shot: typeof Shot.Type | undefined },
+) =>
   h.li
-    .key(file)
-    .class(/phone/iu.test(file) ? `${styles.shot} ${styles.shotPhone}` : styles.shot)
+    .key(options.file)
+    .class(/phone/iu.test(options.file) ? `${styles.shot} ${styles.shotPhone}` : styles.shot)
     .children(
-      shot?.src === null || shot?.src === undefined
+      options.shot?.src === null || options.shot?.src === undefined
         ? h.div
             .class(`${styles.shotFrame} ${styles.shotNote}`)
-            .attr('data-shot', file)
-            .attr('role', shot === undefined || loading(shot) ? 'status' : undefined)
-            .children(shot === undefined || loading(shot) ? 'Loading screenshot…' : shot.error)
-        : h.img
-            .class(styles.shotFrame)
-            .attr('data-shot', file)
-            .attr('alt', `${entry.name}: ${file.split('/').at(-1) ?? file}`)
-            .attr('src', shot.src),
+            .attr('data-shot', options.file)
+            .attr('role', options.shot === undefined || loading(options.shot) ? 'status' : undefined)
+            .children(options.shot === undefined || loading(options.shot) ? 'Loading screenshot…' : options.shot.error)
+        : h.button
+            .attr('type', 'button')
+            .attr('data-shot-open', options.file)
+            .attr('aria-label', `Open ${options.entry.name}: ${shotName(options.file)} full screen`)
+            .class(styles.shotButton)
+            .on('click', DiscoverMessage.ShotOpened({ index: options.index }))
+            .children(
+              h.img
+                .class(styles.shotFrame)
+                .attr('data-shot', options.file)
+                .attr('alt', `${options.entry.name}: ${shotName(options.file)}`)
+                .attr('src', options.shot.src),
+            ),
     )
 
 /** VS Code's Feature Contributions, from `plugins.anatomy`: what turning it on puts on screen and on the command line. */
@@ -953,11 +1021,69 @@ const stepsView = (h: Html.H<DiscoverMessage>, steps: ReadonlyArray<OnboardingSt
     .children(h.h3.class(panelClasses.sectionTitle).children('Setup'), render(h, CatalogView.guidedSteps(DiscoverSteps.guided(steps))))
 }
 
+/** A badge or a category on the page: a press filters the grid by it (Steam's tags are links into the store). */
+const facetButton = (h: Html.H<DiscoverMessage>, facet: string, label: string) =>
+  h.button
+    .key(facet)
+    .attr('type', 'button')
+    .attr('data-facet', facet)
+    .attr('aria-label', `Show every ${label} plugin`)
+    .class(styles.facetButton)
+    .on('click', DiscoverMessage.FacetOpened({ facet }))
+    .children(label)
+
+/** The long parts, folded under the summary (the App Store's Information section): what it adds, each feature, use cases. */
+const technicalView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, anatomy: PluginAnatomy | null) =>
+  anatomy === null && entry.features.length === 0 && entry.useCases.length === 0
+    ? null
+    : h.details
+        .attr('id', 'discover-technical')
+        .class(styles.technical)
+        .children(
+          h.summary.children('Technical details'),
+          anatomy === null ? null : addsView(h, anatomy),
+          entry.features.length === 0
+            ? null
+            : h.section
+                .attr('id', 'discover-feature-details')
+                .class(panelClasses.section)
+                .children(
+                  h.h3.class(panelClasses.sectionTitle).children('Features in detail'),
+                  h.ul.class(styles.features).children(
+                    ...entry.features.map(feature =>
+                      h.li
+                        .key(feature.id)
+                        .class(styles.feature)
+                        .children(
+                          h.p.class(styles.featureTitle).children(InlineMarkdown(h, feature.title)),
+                          h.p.class(panelClasses.note).children(InlineMarkdown(h, feature.summary)),
+                          h.div
+                            .class(panelClasses.chips)
+                            .children(...feature.surfaces.map(surface => h.span.key(surface).class(panelClasses.chip).children(surface))),
+                        ),
+                    ),
+                  ),
+                ),
+          entry.useCases.length === 0
+            ? null
+            : h.section
+                .attr('id', 'discover-use-cases')
+                .class(panelClasses.section)
+                .children(
+                  h.h3.class(panelClasses.sectionTitle).children('Use cases'),
+                  h.ol.class(panelClasses.note).children(...entry.useCases.map(text => h.li.key(text).children(InlineMarkdown(h, text)))),
+                ),
+        )
+
+/**
+ * A plugin's page, after the App Store's product page: the name, its state and the switch; one summary; the screenshot
+ * strip, each opening full screen; the key features as short bullets; the setup; then the long parts folded.
+ */
 const detailView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: DiscoverModel) => {
   const anatomy = model.anatomy?.id === entry.id ? model.anatomy : null
   const impact = model.impact?.id === entry.id ? model.impact : null
   const goesWith = impact === null ? [] : [...impact.turnsOff, ...impact.degrades]
-  const files = entry.screenshots.slice(0, shownPairs).flatMap(pair => [pair.desktop])
+  const files = pageShots(entry)
   return h.section
     .attr('id', 'discover-detail')
     .attr('data-view', 'detail')
@@ -975,26 +1101,31 @@ const detailView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: Disco
         h.div.class(styles.cardMain).children(
           h.h2.class(styles.heroTitle).children(entry.name),
           h.div.class(styles.meta).children(
-            h.span
-              .class(isOn(entry) ? panelClasses.chipSuccess : panelClasses.chip)
-              .attr('data-state', entry.status)
-              .children(stateWord(entry)),
+            entry.core
+              ? facetButton(h, 'core', 'Core')
+              : h.span
+                  .class(isOn(entry) ? panelClasses.chipSuccess : panelClasses.chip)
+                  .attr('data-state', entry.status)
+                  .children(stateWord(entry)),
             signatureBadge(h, entry),
             entry.version === null ? null : h.span.children(`v${entry.version}`),
             h.span.children(entry.kind === 'builtin' ? 'Built in' : entry.source),
-            ...entry.tags.map(tag => h.span.key(tag).children(pluginTagTitles[tag])),
+            ...entry.tags.map(tag => facetButton(h, tag, pluginTagTitles[tag])),
           ),
         ),
         h.div.class(styles.heroActions).children(switchButton(h, entry, { pending: model.pending === entry.id, page: true })),
       ),
-      h.p.class(panelClasses.sectionNote).children(entry.pitch ?? entry.description),
+      h.p
+        .attr('id', 'discover-summary')
+        .class(styles.summary)
+        .children(InlineMarkdown(h, entry.pitch ?? entry.description)),
       goesWith.length === 0
         ? null
         : h.p
             .attr('id', 'discover-impact')
             .class(styles.impact)
             .children(
-              impact === null || impact.turnsOff.length === 0 ? '' : `Turning it off also turns off ${impact.turnsOff.join(', ')}. `,
+              impact === null || impact.turnsOff.length === 0 ? '' : `Disabling it also disables ${impact.turnsOff.join(', ')}. `,
               impact === null || impact.degrades.length === 0 ? '' : `${impact.degrades.join(', ')} lose${impact.degrades.length === 1 ? 's' : ''} a feature.`,
             ),
       files.length === 0
@@ -1003,44 +1134,47 @@ const detailView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: Disco
             .attr('id', 'discover-shots')
             .attr('aria-label', 'Screenshots')
             .class(styles.strip)
-            .children(...files.map(file => shotView(h, entry, file, model.shots[file]))),
-      anatomy === null ? null : addsView(h, anatomy),
+            .children(...files.map((file, index) => shotView(h, { entry, file, index, shot: model.shots[file] }))),
       entry.features.length === 0
         ? null
         : h.section
             .attr('id', 'discover-features')
             .class(panelClasses.section)
             .children(
-              h.h3.class(panelClasses.sectionTitle).children('Features'),
-              h.ul.class(styles.features).children(
-                ...entry.features.map(feature =>
-                  h.li
-                    .key(feature.id)
-                    .class(styles.feature)
-                    .attr('data-feature', feature.id)
-                    .children(
-                      h.p.class(styles.featureTitle).children(feature.title),
-                      h.p.class(panelClasses.note).children(feature.summary),
-                      h.div
-                        .class(panelClasses.chips)
-                        .children(...feature.surfaces.map(surface => h.span.key(surface).class(panelClasses.chip).children(surface))),
-                    ),
-                ),
-              ),
-            ),
-      entry.useCases.length === 0
-        ? null
-        : h.section
-            .attr('id', 'discover-use-cases')
-            .class(panelClasses.section)
-            .children(
-              h.h3.class(panelClasses.sectionTitle).children('Use cases'),
-              h.ol.class(panelClasses.note).children(...entry.useCases.map(text => h.li.key(text).children(text.replaceAll('**', '')))),
+              h.h3.class(panelClasses.sectionTitle).children('Key features'),
+              h.ul
+                .class(styles.keyFeatures)
+                .children(...entry.features.map(feature => h.li.key(feature.id).attr('data-feature', feature.id).children(InlineMarkdown(h, feature.title)))),
             ),
       stepsView(h, DiscoverSteps.of(model.steps, entry.id), model),
+      technicalView(h, entry, anatomy),
       model.detailError === '' ? null : h.p.attrs({ id: 'discover-detail-error', role: 'alert' }).class(panelClasses.note).children(model.detailError),
+      model.gallery === null || files.length === 0
+        ? null
+        : DiscoverGallery(h, {
+            key: 'discover-gallery',
+            props: {
+              images: files.map(file => ({ uri: file, name: shotName(file), src: model.shots[file]?.src ?? '', place: null })),
+              index: Math.min(model.gallery, files.length - 1),
+              menu: null,
+            },
+            onEmit: event => {
+              switch (event._tag) {
+                case 'Closed':
+                  return DiscoverMessage.GalleryClosed()
+                case 'Stepped':
+                  return DiscoverMessage.GalleryStepped({ delta: event.delta })
+                default:
+                  return undefined
+              }
+            },
+          }),
     )
 }
+
+/** The screenshots a plugin's page shows, in its strip's order: each pair's desktop shot, then its phone one. */
+const pageShots = (entry: MarketEntry) =>
+  entry.screenshots.slice(0, shownPairs).flatMap(pair => (pair.phone === null ? [pair.desktop] : [pair.desktop, pair.phone]))
 
 /** Opening a plugin's page reads what it adds, what disabling it would take, and the screenshots not read yet. */
 const openReads = (entry: MarketEntry | undefined, shots: DiscoverModel['shots']) =>
@@ -1049,10 +1183,9 @@ const openReads = (entry: MarketEntry | undefined, shots: DiscoverModel['shots']
     : [
         ...(entry.kind === 'index' ? [] : [LoadAnatomy.make({ id: entry.id })]),
         ...(isOn(entry) ? [LoadImpact.make({ id: entry.id })] : []),
-        ...entry.screenshots
-          .slice(0, shownPairs)
-          .filter(pair => shots[pair.desktop] === undefined)
-          .map(pair => LoadShot.make({ id: entry.id, file: pair.desktop })),
+        ...pageShots(entry)
+          .filter(file => shots[file] === undefined)
+          .map(file => LoadShot.make({ id: entry.id, file })),
       ]
 
 /** How many screenshots the grid reads at once: the cards fill in as each answers, the connection never queues dozens. */
@@ -1149,6 +1282,7 @@ export const DiscoverNoDeps = DiscoverDef.make({
       impact: null,
       detailError: '',
       shots: {},
+      gallery: null,
       pending: null,
       notice: null,
       toast: null,
@@ -1204,7 +1338,7 @@ export const DiscoverNoDeps = DiscoverDef.make({
     Selected: ($, { id }) => {
       PageUrl.write({ discover: id }, 'push')
       toTop()
-      return $.evolve({ selected: id, notice: null, anatomy: null, impact: null, detailError: '' }).run(
+      return $.evolve({ selected: id, gallery: null, notice: null, anatomy: null, impact: null, detailError: '' }).run(
         ...openReads(
           $.model.entries.find(entry => entry.id === id),
           $.model.shots,
@@ -1214,12 +1348,12 @@ export const DiscoverNoDeps = DiscoverDef.make({
     Closed: $ => {
       PageUrl.write({ discover: null }, 'push')
       toTop()
-      return withThumbs($.evolve({ selected: null, notice: null }))
+      return withThumbs($.evolve({ selected: null, gallery: null, notice: null }))
     },
     OpenedByUrl: ($, { id, query, tag, state, layout, group }) => {
       const filtered = $.evolve({ query, tag, state: stateOf(state), layout: layout === 'list' ? 'list' : 'grid', group: groupOf(group) })
       if (id === ($.model.selected ?? '')) return withThumbs(filtered)
-      const next = filtered.evolve({ selected: id === '' ? null : id, notice: null, anatomy: null, impact: null, detailError: '' })
+      const next = filtered.evolve({ selected: id === '' ? null : id, gallery: null, notice: null, anatomy: null, impact: null, detailError: '' })
       return id === ''
         ? withThumbs(next)
         : next.run(
@@ -1254,6 +1388,18 @@ export const DiscoverNoDeps = DiscoverDef.make({
         },
       }).run(LoadCatalog.make({ refresh: false }), LoadSteps.make(), ExpireToast.make({ id: toastId }))
       return id === $.model.selected ? next.run(LoadImpact.make({ id })) : next
+    },
+    ShotOpened: ($, { index }) => $.evolve({ gallery: index }),
+    GalleryStepped: ($, { delta }) => {
+      const entry = $.model.entries.find(each => each.id === $.model.selected)
+      const last = entry === undefined ? 0 : pageShots(entry).length - 1
+      return $.evolve({ gallery: Math.max(0, Math.min(last, ($.model.gallery ?? 0) + delta)) })
+    },
+    GalleryClosed: $ => $.evolve({ gallery: null }),
+    FacetOpened: ($, { facet }) => {
+      PageUrl.write({ discover: null, discoverTag: facet, discoverQ: null, discoverState: null }, 'push')
+      toTop()
+      return withThumbs($.evolve({ selected: null, gallery: null, notice: null, tag: facet, query: '', state: 'all' }))
     },
     ToastExpired: ($, { id }) => ($.model.toast?.id === id ? $.evolve({ toast: null }) : $),
     FailedWrite: ($, { message }) => $.evolve({ pending: null, grant: null, notice: { tone: 'error', message } }),
