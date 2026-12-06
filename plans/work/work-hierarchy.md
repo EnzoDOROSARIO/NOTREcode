@@ -72,6 +72,13 @@ Workstream (exactly one per node) ─┬─ Phase* ─ Plan* ─ Item      * = o
 | WH19 | Phases and plans are optional and many: a plan's `phases:` lists zero or more phases; an item may sit straight in a workstream or phase file; the recap reports `workstream`, `plan` (or none) and `phases` per item | DECIDED | Owner addition 2026-12-06; replaces WH5 and WH12 |
 | WH20 | Placement and audience: an item is placed by the file holding it at `to` ("moved from" names the file at `from`); audience is item › file › workstream, never a phase (a plan has several) | DECIDED | Keeps the output deterministic without an owning phase |
 | WH17 | Jira, Notion and Gitea backends come through the backlog's provider seam when a real project needs one                                                                                                                                                                                           | DEFERRED  | [dsh-gap](dsh-gap-2026-12-04.md) row 12; no project needs one today                                                                                                       |
+| WH21 | The plugin is named `workstream`, after its one mandatory layer | DECIDED | Owner follow-up 2026-12-07; renamed in place (pre-release) |
+| WH22 | Work files are typed: front matter decodes through a per-kind Schema union that refuses unknown keys, a checklist line through `ChecklistLine` (one `^id`, one `#user`/`#internal`); `WorkstreamCheck.run` (malformed, duplicated id, dangling `workstream:`/`phases:`, a phase of another workstream, a trailer naming an unknown id) is the one rule set behind `node --run plans:check` (in `pnpm run lint`) and `workstream.check` | DECIDED | Owner follow-up 2026-12-07: typesafe and deterministic markdown; built (`plugins/workstream/src/markdown.ts`, `check.ts`, `tooling/plans-check/main.ts`) |
+| WH23 | The recap and the changelog are one operation and one command each (`mao workstream recap`, `mao workstream changelog`), the changelog being the recap's data filtered to `audience: user`, on every channel from one exposure | DECIDED | Owner follow-up 2026-12-07; built, CLI recording `apps/cli/artifacts/workstream.txt` |
+| WH24 | A thread works on several nodes at once: `workstream.link`/`unlink`/`thread` keep (thread, node) rows with the node's kind, title and file as linked; the context column shows them as the **Work** card, declared as data (`ContextCard`) | DECIDED | Owner follow-up 2026-12-07; built; the card's desktop and phone captures are owed ([plans/17](../17-verification-debt.md) WS1) |
+| WH25 | The deterministic landing queue (`integration-queue`: a real queue of entries, batches and verdicts, never a shell loop waiting on a file or a process) consumes Workstream trailers: it runs `WorkstreamCheck.run` on each batch and refuses one naming an unknown id (WH9), stamps `Work-Item` from the thread's links when the revision names none (WH16), writes the tick projection after a landed batch (WH8) and keeps a revision → items receipt the recap reads as its backstop (WH10) | DECIDED | Owner follow-up 2026-12-07; not built: slice 3, recorded in [31-deferred](../31-deferred.md) |
+| WH26 | The plugin reads jj itself, read-only (`src/repo.ts`: `jj log` with a template, `jj file list/show` at a commit) instead of `vcs.log` / `vcs.show` | DECIDED | `vcs.log` returns first description lines and `vcs.show` one revision's changed paths: neither gives whole descriptions of many revisions nor file contents at a commit; a `vcs` operation for both would let this move back |
+| WH27 | `workstream` ships off by default (`mao plugins enable workstream`) | PREFERRED | It spends nothing, but the work files are new and no plan in `plans/` carries front matter yet; turn it on by default once the repository's own plans opt in |
 
 ## 3. Markdown format
 
@@ -107,8 +114,8 @@ assigns one; the recap counts it as "no id" and cannot link it.
 | `workstream.changelog` | query    | The recap's `audience: user` lines grouped by workstream and plan; the `changelog` skill turns them into prose                               |
 | `workstream.tick`      | mutation | Writes the projection revision of WH8 for a landed batch; preview unless `apply: true`; lander-only by default                              |
 
-The recap reads trailers with `vcs.log` (`plugins/workspace-jj/src/vcs-contracts.ts:126`) and file contents at a tip
-with `vcs.show`; no new VCS code.
+Built (2026-12-07): `workstream.recap`, `workstream.changelog`, `workstream.check`, and the thread links
+`workstream.link`, `workstream.unlink`, `workstream.thread` (WH24). The repository is read with jj directly (WH26).
 
 ## 5. Recap, step by step
 
@@ -133,8 +140,8 @@ with `vcs.show`; no new VCS code.
 
 ## VISION lines (for the lead to add in §8)
 
-1. ○ Work is a hierarchy: one workstream per piece of work, then optional phases and plans, many of each, down to checklist items, stored as markdown files in the repository by default and also on the board, GitHub or Linear, each node owned by one backend. missing: all of it; the markdown parser and the recap fold come first.
-2. ○ A recap or changelog of a window is computed from what landed: each landed revision names the checklist items it advanced or finished, and the same window always gives the same lines, with unattributed work listed instead of guessed. missing: the trailers, the lander's check and the recap operation.
+1. ◐ Work is a hierarchy: one workstream per piece of work, then optional phases and plans, many of each, down to checklist items, stored as typed markdown files in the repository and checked before they land; a thread can work on several plans and phases at once and shows them beside it. missing: the board, GitHub or Linear as backends, the Work panel, and the card's desktop and phone captures.
+2. ◐ A recap or changelog of a window is computed from what landed, one command each: each landed revision names the checklist items it advanced or finished, and the same window always gives the same lines, with unattributed work listed instead of guessed. missing: the landing queue checking and stamping the trailers, and the changelog and recap skills reading the operations first.
 
 ## 7. Slices (failing-first tests)
 
@@ -149,4 +156,4 @@ with `vcs.show`; no new VCS code.
 | 7  | Work panel and Recap view, scenes, desktop and phone sheets                                                 | two panels keep their own selection; keyboard-only walk                                                                                                                                                       |
 | 8  | `changelog` and `work-recap` skills read `workstream.changelog` / `workstream.recap` first and fall back to today's gathering | skill text check in `tooling/agents-md`                                                                                                                                                                  |
 
-Resume here: slice 2. Slice 1 is built in `plugins/workstream` (pure core, `plugins/workstream/test/recap.test.ts`, 12 tests, not yet a loaded plugin).
+Resume here: slice 2's `workstream.tree` and `workstream.get`, then slice 3 (the landing queue, WH25). Built: slice 1 (pure core), the typed files and `plans:check` (WH22), recap, changelog, check and thread links as a loaded, off-by-default plugin (WH23, WH24); tests in `plugins/workstream/test/` (20).
