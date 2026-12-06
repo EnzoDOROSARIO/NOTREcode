@@ -19,7 +19,11 @@ export const CenterFields = {
   resolution: Schema.NullOr(NotificationResolution),
 }
 
-export const InboxView = Schema.Literals(['needs-you', 'all', 'unread', 'snoozed', 'archived'])
+/** The bell's tabs, narrowed by kind (`inboxTabs`), active rows only. */
+const inboxTabIds = ['for-you', 'needs-action', 'agents'] as const
+export type InboxTab = (typeof inboxTabIds)[number]
+
+export const InboxView = Schema.Literals(['needs-you', 'all', 'unread', 'snoozed', 'archived', ...inboxTabIds])
 export type InboxView = typeof InboxView.Type
 
 /**

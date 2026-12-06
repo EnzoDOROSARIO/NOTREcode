@@ -9,8 +9,8 @@ import { BellMessage, Configure, Count, InboxBellNoDeps, List, Write } from '../
 import { notificationsLauncher } from '../src/ui-metadata.ts'
 
 /**
- * The rail foot's bell as an inbox popover (owner round 11; Linear's and Notion's inbox): the pill counts the unread
- * rows, a press lists All or Needs you grouped by day, a row opens its thread and reads it, its hover actions read or
+ * The rail foot's bell as an inbox popover (owner round 11; Linear's and Notion's inbox): the pill counts what is
+ * for the person and what needs their decision, a press lists For you, Needs action or Agents (multiplayer M10) grouped by day, a row opens its thread and reads it, its hover actions read or
  * archive it, and "Open in a tab" opens the Notifications panel. The wide list is the kit's Menu, a child a scene does
  * not run: `childEmit` stands in for its open and its pick; `apps/web/test/inbox-popover.system.test.ts` presses it.
  */
@@ -51,7 +51,7 @@ const opened = MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'o
 const mounted = (compact: boolean) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(InboxBellNoDeps, {})
-    return s.resolve(Configure, BellMessage.Configured({ compact })).resolve(Count, BellMessage.Counted({ unread: 3, needsYou: 1 }))
+    return s.resolve(Configure, BellMessage.Configured({ compact })).resolve(Count, BellMessage.Counted({ unread: 5, forYou: 2, needsAction: 1, agents: 2 }))
   })
 
 describe('the inbox bell', () => {
@@ -60,19 +60,24 @@ describe('the inbox bell', () => {
     assert.strictEqual(notificationsLauncher.slot, 'shell.rail-foot')
   })
 
-  it.effect('wears the unread count, in danger while something needs the person', () =>
+  it.effect('wears the For you and Needs action count, in danger while something needs the person; agents’ runs never ring it', () =>
     Effect.gen(function* () {
       const s = yield* mounted(true)
       s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('3')
       s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveAttribute('data-tone', 'danger')
       s.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications, 3 waiting')
+      const quiet = (yield* HtmlScene.make(InboxBellNoDeps, {}))
+        .resolve(Configure, BellMessage.Configured({ compact: true }))
+        .resolve(Count, BellMessage.Counted({ unread: 2, forYou: 0, needsAction: 0, agents: 2 }))
+      quiet.expect(Locator.attr('data-badge', 'open-notifications')).toBeAbsent()
+      quiet.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications')
     }),
   )
 
-  it.effect('lists the inbox by day with an unread dot, reads or archives a row, and filters to what needs you', () =>
+  it.effect('lists For you by day with an unread dot, reads or archives a row, and switches to Needs action and Agents with their counts', () =>
     Effect.gen(function* () {
       const s = yield* mounted(true)
-      s.childEmit(Menu, 'inbox-menu', opened).resolve(List, BellMessage.Listed({ filter: 'all', rows, now }))
+      s.childEmit(Menu, 'inbox-menu', opened).resolve(List, BellMessage.Listed({ filter: 'for-you', rows, now }))
       s.expect(Locator.attr('data-inbox-day', 'Today')).toExist()
       s.expect(Locator.attr('data-inbox-day', 'Yesterday')).toExist()
       s.expect(Locator.attr('data-inbox-row', 'n1')).toHaveText(/Approve fs\.writeFix the login page/u)
@@ -80,8 +85,15 @@ describe('the inbox bell', () => {
       s.click(Locator.attr('data-inbox-read', 'n1')).resolve(Write, BellMessage.Done())
       s.click(Locator.attr('data-inbox-archive', 'n2')).resolve(Write, BellMessage.Done())
       s.expect(Locator.attr('data-inbox-row', 'n2')).toBeAbsent()
-      s.click(Locator.attr('data-inbox-filter', 'needs')).resolve(List, BellMessage.Listed({ filter: 'needs', rows: rows.slice(0, 1), now }))
-      s.expect(Locator.attr('data-inbox-filter', 'needs')).toHaveAttribute('aria-selected', 'true')
+      s.expect(Locator.attr('data-inbox-filter', 'for-you')).toHaveAttribute('aria-selected', 'true')
+      s.expect(Locator.attr('data-inbox-filter', 'for-you')).toHaveText('For you2')
+      s.expect(Locator.attr('data-inbox-filter', 'needs-action')).toHaveText('Needs action1')
+      s.expect(Locator.attr('data-inbox-filter', 'agents')).toHaveText('Agents2')
+      s.click(Locator.attr('data-inbox-filter', 'needs-action')).resolve(List, BellMessage.Listed({ filter: 'needs-action', rows: rows.slice(0, 1), now }))
+      s.expect(Locator.attr('data-inbox-filter', 'needs-action')).toHaveAttribute('aria-selected', 'true')
+      s.expect(Locator.attr('data-inbox-row', 'n1')).toExist()
+      s.click(Locator.attr('data-inbox-filter', 'agents')).resolve(List, BellMessage.Listed({ filter: 'agents', rows: [], now }))
+      s.expect(Locator.text('No runs finished or failed.')).toExist()
       s.click(Locator.attr('data-inbox-read-all')).resolve(Write, BellMessage.Done())
     }),
   )
@@ -89,11 +101,11 @@ describe('the inbox bell', () => {
   it.effect('a row opens its thread and reads it; Open in a tab opens the Notifications panel', () =>
     Effect.gen(function* () {
       const s = yield* mounted(true)
-      s.childEmit(Menu, 'inbox-menu', opened).resolve(List, BellMessage.Listed({ filter: 'all', rows, now }))
+      s.childEmit(Menu, 'inbox-menu', opened).resolve(List, BellMessage.Listed({ filter: 'for-you', rows, now }))
       s.childEmit(Menu, 'inbox-menu', MenuEvents.Picked({ value: 'n1' }))
         .emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 't1' } }))
         .resolve(Write, BellMessage.Done())
-      s.childEmit(Menu, 'inbox-menu', opened).resolve(List, BellMessage.Listed({ filter: 'all', rows, now }))
+      s.childEmit(Menu, 'inbox-menu', opened).resolve(List, BellMessage.Listed({ filter: 'for-you', rows, now }))
       s.childEmit(Menu, 'inbox-menu', MenuEvents.Picked({ value: 'open-tab' })).emitted(IslandEvents.OpenPanel({ kind: 'notification-inbox', params: {} }))
     }),
   )
@@ -104,7 +116,7 @@ describe('the inbox bell', () => {
       s.childEmit(Menu, 'inbox-menu', opened).resolve(List, BellMessage.Failed({ message: 'The inbox could not be read (locked). Open it again to retry.' }))
       s.expect(Locator.attr('role', 'alert')).toHaveText(/Open it again to retry\.$/u)
       const empty = yield* mounted(true)
-      empty.childEmit(Menu, 'inbox-menu', opened).resolve(List, BellMessage.Listed({ filter: 'all', rows: [], now }))
+      empty.childEmit(Menu, 'inbox-menu', opened).resolve(List, BellMessage.Listed({ filter: 'for-you', rows: [], now }))
       empty.expect(Locator.text('You’re all caught up.')).toExist()
     }),
   )
@@ -112,11 +124,11 @@ describe('the inbox bell', () => {
   it.effect('the phone menu row opens the inbox as a sheet, and Escape closes it', () =>
     Effect.gen(function* () {
       const s = yield* mounted(false)
-      s.click(Locator.attr('id', 'open-notifications')).resolve(List, BellMessage.Listed({ filter: 'all', rows, now }))
+      s.click(Locator.attr('id', 'open-notifications')).resolve(List, BellMessage.Listed({ filter: 'for-you', rows, now }))
       s.expect(Locator.attr('data-inbox-popover')).toHaveAttribute('role', 'dialog')
       s.click(Locator.attr('data-inbox-row', 'n2')).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 't1' } }))
       s.expect(Locator.attr('data-inbox-popover')).toBeAbsent()
-      s.click(Locator.attr('id', 'open-notifications')).resolve(List, BellMessage.Listed({ filter: 'all', rows, now }))
+      s.click(Locator.attr('id', 'open-notifications')).resolve(List, BellMessage.Listed({ filter: 'for-you', rows, now }))
       s.fireDocument('keydown', { key: 'Escape' })
       s.expect(Locator.attr('data-inbox-popover')).toBeAbsent()
     }),

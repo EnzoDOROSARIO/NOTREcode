@@ -82,7 +82,7 @@ const operations = (tui: ReturnType<typeof makeRawDriver>): ReadonlyArray<string
 
 describe('the status line and the panel headers open what they name', () => {
   it('a click on the inbox badge opens the inbox, as ctrl+t does', () => {
-    const tui = makeRawDriver(base({ inbox: { unread: 2, needsYou: 1, byKind: [] } }))
+    const tui = makeRawDriver(base({ inbox: { unread: 2, needsYou: 1, forYou: 0, needsAction: 0, agents: 0, byKind: [] } }))
     assert.include(statusLine(tui.model), '✉ 2 !1', 'the badge is drawn before the click')
     click(tui, '✉ 2')
     assert.strictEqual(tui.model.overlay._tag, 'Inbox', 'the badge opened the inbox overlay')
@@ -174,20 +174,20 @@ const texts = (hints: ReadonlyArray<{ readonly keys: string; readonly verb: stri
 
 describe('the inbox says it is there, and how to open it', () => {
   it('the badge shows at 0 when something unseen waits', () => {
-    const model = base({ inbox: { unread: 0, unseen: 2, needsYou: 0, byKind: [] } })
+    const model = base({ inbox: { unread: 0, unseen: 2, needsYou: 0, forYou: 0, needsAction: 0, agents: 0, byKind: [] } })
     assert.include(statusLine(model), '✉ 0', 'the count is 0 but the badge still says there is something')
   })
 
   it('the badge stays away when nothing waits', () => {
-    assert.notInclude(statusLine(base({ inbox: { unread: 0, unseen: 0, needsYou: 0, byKind: [] } })), '✉')
+    assert.notInclude(statusLine(base({ inbox: { unread: 0, unseen: 0, needsYou: 0, forYou: 0, needsAction: 0, agents: 0, byKind: [] } })), '✉')
     assert.notInclude(statusLine(base()), '✉', 'without counts there is nothing to open')
   })
 
   it('the footer offers the inbox key while the inbox holds something', () => {
-    const waiting = base({ inbox: { unread: 2, needsYou: 1, byKind: [] }, width: 120 })
+    const waiting = base({ inbox: { unread: 2, needsYou: 1, forYou: 0, needsAction: 0, agents: 0, byKind: [] }, width: 120 })
     assert.include(texts(KeyHelp.footer(waiting, 120)), 'ctrl+t inbox')
     assert.notInclude(texts(KeyHelp.footer(base({ width: 120 }), 120)), 'ctrl+t inbox', 'nothing waits, so no key is advertised')
-    const bare = base({ inbox: { unread: 0, unseen: 2, needsYou: 0, byKind: [] }, width: 120 })
+    const bare = base({ inbox: { unread: 0, unseen: 2, needsYou: 0, forYou: 0, needsAction: 0, agents: 0, byKind: [] }, width: 120 })
     assert.include(texts(KeyHelp.footer(bare, 120)), 'ctrl+t inbox', 'an unseen row is something to open too')
   })
 

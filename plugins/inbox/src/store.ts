@@ -4,7 +4,17 @@ import { transaction } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ParticipantRef } from '@maocode/threads/contracts'
-import { AttentionItem, attentionKinds, type InboxItem, InboxItemNotFound, InboxStorageFailure, ItemStatus, needsYou, NotificationSource } from './contracts.ts'
+import {
+  AttentionItem,
+  attentionKinds,
+  type InboxItem,
+  InboxItemNotFound,
+  inboxTabs,
+  InboxStorageFailure,
+  ItemStatus,
+  needsYou,
+  NotificationSource,
+} from './contracts.ts'
 import { CenterModel, Notice } from './center/model.ts'
 import { InboxSnooze, type InboxView } from './center/storage-contract.ts'
 import { NotificationResolution } from '@maocode/runtime-contracts/notifications'
@@ -273,6 +283,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
       ownedBy(filter.participant),
       ...(view === 'unread' ? [sql`status = 'unread'`, active(filter.now)] : []),
       ...(view === 'needs-you' ? [sql`needs_you = 1`, active(filter.now)] : []),
+      ...(view === 'for-you' || view === 'needs-action' || view === 'agents' ? [sql.in('kind', [...inboxTabs[view]]), active(filter.now)] : []),
       ...(view === 'archived' ? [sql`archived_at IS NOT NULL`] : []),
       ...(view === 'snoozed'
         ? [

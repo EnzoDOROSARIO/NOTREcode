@@ -104,7 +104,7 @@ const inThread = (width: number, height: number, change: Partial<Model> = {}): M
     pending: { runId: 'r1', key: 'k', reason: 'fs.edit changes the workspace and the approval mode is ask.', request: null },
     focus: 'card',
     timeline: { view: TranscriptViewport.make(), selected: null, expanded: ['c2'] },
-    inbox: { unread: 3, needsYou: 1, byKind: [] },
+    inbox: { unread: 3, needsYou: 1, forYou: 0, needsAction: 0, agents: 0, byKind: [] },
     budget: {
       id: 'daily',
       scope: 'installation',
@@ -290,7 +290,11 @@ describe('screens', () => {
       resolvedAt: null,
       resolution: null,
     }
-    const card = ready(80, 24, { inboxItems: [notice], overlay: { _tag: 'Inbox', index: 0 }, inbox: { unread: 1, needsYou: 0, byKind: [] } })
+    const card = ready(80, 24, {
+      inboxItems: [notice],
+      overlay: { _tag: 'Inbox', index: 0 },
+      inbox: { unread: 1, needsYou: 0, forYou: 0, needsAction: 0, agents: 0, byKind: [] },
+    })
     await snapshot('inbox-update', card)
     await snapshot('inbox-update-confirm', Update.apply(card, { _tag: 'Input', event: { _tag: 'Key', key: { id: 'char', text: 'u' } } }).model)
   })
@@ -300,14 +304,17 @@ describe('screens', () => {
       ready(width, height, { selected: 't1', messages: conversation.slice(0, 2), focus: 'composer', ...change })
     await snapshot(
       'status-affordances',
-      status(80, 24, { context: { through: 3, percent: 12, mode: 'plan', hitPercent: null }, inbox: { unread: 0, unseen: 2, needsYou: 0, byKind: [] } }),
+      status(80, 24, {
+        context: { through: 3, percent: 12, mode: 'plan', hitPercent: null },
+        inbox: { unread: 0, unseen: 2, needsYou: 0, forYou: 0, needsAction: 0, agents: 0, byKind: [] },
+      }),
     )
     await snapshot(
       'status-affordances',
       status(120, 40, {
         choice: { agent: null, model: 'scripted/default' },
         context: { through: 3, percent: 12, mode: 'plan', hitPercent: 40 },
-        inbox: { unread: 3, unseen: 3, needsYou: 1, byKind: [] },
+        inbox: { unread: 3, unseen: 3, needsYou: 1, forYou: 0, needsAction: 0, agents: 0, byKind: [] },
       }),
     )
   })

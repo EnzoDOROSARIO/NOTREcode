@@ -3,9 +3,10 @@ import { Effect } from 'effect'
 import { click, fill, openSession, platform, press, pressKey, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
- * The notification center (owner round 11; Linear's and Notion's inbox popovers): the rail foot's bell keeps its unread
- * pill and opens the inbox in place, grouped by day, with Mark all read and "Open in a tab" for the full panel; Escape
- * and an outside press close it. The phone's menu row opens the same inbox as a bottom sheet.
+ * The notification center (owner round 11; Linear's and Notion's inbox popovers): the rail foot's bell opens the inbox in
+ * place, in three tabs (multiplayer M10: For you, Needs action, Agents), grouped by day, with Mark all read and "Open in
+ * a tab" for the full panel; Escape and an outside press close it. A finished turn waits in Agents without ringing the
+ * pill, which counts only For you and Needs action. The phone's menu row opens the same inbox as a bottom sheet.
  */
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800, colorScheme: 'light' }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, colorScheme: 'light', touch: true }
@@ -13,7 +14,7 @@ const phone: Viewport = { name: 'phone', width: 390, height: 844, colorScheme: '
 describe('web: the notification center', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'the bell opens the inbox as a popover grouped by day, Escape closes it, Open in a tab opens the panel; a phone gets a sheet',
+      'the bell opens the inbox as a popover in tabs grouped by day, finished turns wait in Agents without a pill, Open in a tab opens the panel; a phone gets a sheet',
       () =>
         Effect.gen(function* () {
           const { open, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }]))
@@ -27,8 +28,12 @@ describe('web: the notification center', () => {
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', answer)
           }
-          yield* seeVisible(page, '[data-rail-foot] [data-badge="open-notifications"]', 30_000)
           yield* Effect.promise(() => page.locator('[data-rail-foot] #open-notifications').click())
+          // Two finished turns: nothing is for the person, both wait in Agents with its count, and the pill stays off.
+          yield* seeText(page, '[data-inbox-popover]', 'You’re all caught up.')
+          yield* seeText(page, '[data-inbox-popover] [data-inbox-filter="agents"]', 'Agents2')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-rail-foot] [data-badge="open-notifications"]').count()), 0)
+          yield* Effect.promise(() => page.locator('[data-inbox-popover] [data-inbox-filter="agents"]').click())
           yield* Effect.promise(() => page.locator('[data-inbox-popover] [data-inbox-row]').first().waitFor({ state: 'visible', timeout: 15_000 }))
           yield* seeVisible(page, '[data-inbox-popover] [data-inbox-day="Today"]')
           const rows = yield* Effect.promise(() => page.locator('[data-inbox-popover] [data-inbox-row]').count())
@@ -44,13 +49,14 @@ describe('web: the notification center', () => {
           yield* Effect.promise(() => page.locator('[data-rail-foot] #open-notifications').click())
           yield* seeVisible(page, '[data-inbox-popover] [data-inbox-open-tab]', 15_000)
           yield* click(page, 'button', 'Mark all read')
-          yield* Effect.promise(() => page.locator('[data-rail-foot] [data-badge="open-notifications"]').waitFor({ state: 'detached', timeout: 15_000 }))
+          yield* Effect.promise(() => page.locator('[data-inbox-popover] [data-inbox-read-all]').waitFor({ state: 'detached', timeout: 15_000 }))
           yield* Effect.promise(() => page.locator('[data-inbox-popover] [data-inbox-open-tab]').click())
           yield* seeVisible(page, '#notification-inbox', 30_000)
 
           const small = yield* open(phone)
           yield* click(small, 'button', 'Menu')
           yield* Effect.promise(() => small.locator('#open-notifications:visible').click())
+          yield* Effect.promise(() => small.locator('[data-inbox-popover][role="dialog"] [data-inbox-filter="agents"]').click())
           yield* Effect.promise(() =>
             small.locator('[data-inbox-popover][role="dialog"] [data-inbox-row]').first().waitFor({ state: 'visible', timeout: 15_000 }),
           )

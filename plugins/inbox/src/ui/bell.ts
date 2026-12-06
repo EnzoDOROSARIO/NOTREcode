@@ -14,7 +14,9 @@ import { unreadInbox } from './inbox-feed.ts'
 
 /**
  * The rail foot's Notifications (owner round 11): the bell keeps its unread pill and opens the inbox in place, as
- * Linear's and Notion's inbox popovers do, instead of a whole panel. All or Needs you, rows grouped by day, each with its
+ * Linear's and Notion's inbox popovers do, instead of a whole panel. Three tabs (multiplayer M10, Linear's For you beside
+ * its agents): For you (mentions, notices), Needs action (approvals you may decide) and Agents (finished and failed
+ * runs); the badge counts the first two. Rows grouped by day, each with its
  * kind, title, thread, age and an unread dot; a row opens its thread and reads it, and its hover actions mark it read or
  * archive it. "Mark all read" heads the list and "Open in a tab" opens the full Notifications panel.
  *
@@ -22,7 +24,7 @@ import { unreadInbox } from './inbox-feed.ts'
  * phone's menu draws a worded row and a bottom sheet. Every read and write is an `inbox.*` operation.
  */
 
-const Filter = Schema.Literals(['all', 'needs'])
+const Filter = Schema.Literals(['for-you', 'needs-action', 'agents'])
 type Filter = typeof Filter.Type
 
 const Row = Schema.Struct({ item: InboxItem, threadTitle: Schema.NullOr(Schema.String) })
@@ -31,7 +33,7 @@ type Row = typeof Row.Type
 export const BellMessage = UiSchema.TaggedEnum({
   Configured: { compact: Schema.Boolean },
   Changed: {},
-  Counted: { unread: Schema.Number, needsYou: Schema.Number },
+  Counted: { unread: Schema.Number, forYou: Schema.Number, needsAction: Schema.Number, agents: Schema.Number },
   Toggled: { open: Schema.Boolean },
   Filtered: { filter: Filter },
   /** `now` is when the list was read: the day headings count from it, so a redraw never moves a row to another day. */
@@ -60,8 +62,8 @@ export class Count extends Command.Service<Count>()('inbox-bell/Count', { args: 
       KernelClient,
       client => () =>
         client.invoke(inboxCounts, {}).pipe(
-          Effect.map(counts => BellMessage.Counted({ unread: counts.unread, needsYou: counts.needsYou })),
-          Effect.orElseSucceed(() => BellMessage.Counted({ unread: 0, needsYou: 0 })),
+          Effect.map(counts => BellMessage.Counted({ unread: counts.unread, forYou: counts.forYou, needsAction: counts.needsAction, agents: counts.agents })),
+          Effect.orElseSucceed(() => BellMessage.Counted({ unread: 0, forYou: 0, needsAction: 0, agents: 0 })),
         ),
     ),
   )
@@ -74,7 +76,7 @@ export class List extends Command.Service<List>()('inbox-bell/List', { args: { f
       KernelClient,
       client =>
         ({ filter }) =>
-          client.invoke(inboxList, { status: 'all', view: filter === 'needs' ? 'needs-you' : 'all', limit: 30 }).pipe(
+          client.invoke(inboxList, { status: 'all', view: filter, limit: 30 }).pipe(
             Effect.flatMap(page => {
               const threads = [...new Set(page.items.flatMap(item => (item.thread === null ? [] : [item.thread])))]
               return Effect.forEach(
@@ -216,7 +218,8 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     '&[aria-selected="true"]': { backgroundColor: 'bg-active', color: 'fg', fontWeight: 'medium' },
-    phone: { height: '36px' },
+    // A finger's target on a phone: three tabs fit a 390 px sheet at 44 px.
+    phone: { height: '44px' },
   }),
   tabCount: css.class({ color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
   list: css.class({ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: 0.5 }),
@@ -328,7 +331,9 @@ const styles = {
 const Model = Schema.Struct({
   compact: Schema.NullOr(Schema.Boolean),
   unread: Schema.Number,
-  needsYou: Schema.Number,
+  forYou: Schema.Number,
+  needsAction: Schema.Number,
+  agents: Schema.Number,
   open: Schema.Boolean,
   filter: Filter,
   rows: Schema.NullOr(Schema.Array(Row)),
@@ -405,12 +410,26 @@ const rowActions = (h: BellH, row: Row) =>
 const listBody = <A>(h: BellH, model: Model, entry: (row: Row) => A) => {
   if (model.error !== '') return [h.div.class(styles.note).attr('role', 'alert').children(model.error)]
   if (model.rows === null) return [h.div.class(styles.note).attr('aria-busy', 'true').children('Reading your inbox…')]
-  if (model.rows.length === 0) return [h.div.class(styles.note).children(model.filter === 'needs' ? 'Nothing needs you.' : 'You’re all caught up.')]
+  if (model.rows.length === 0) return [h.div.class(styles.note).children(emptyNote[model.filter])]
   return byDay(model.rows, model.now).flatMap(([label, rows]) => [
     h.div.key(`day:${label}`).class(styles.day).attr('data-inbox-day', label).children(label),
     ...rows.map(entry),
   ])
 }
+
+const emptyNote = {
+  'for-you': 'You’re all caught up.',
+  'needs-action': 'Nothing needs you.',
+  agents: 'No runs finished or failed.',
+} as const satisfies Record<Filter, string>
+
+const tabs = [
+  ['for-you', 'For you'],
+  ['needs-action', 'Needs action'],
+  ['agents', 'Agents'],
+] as const satisfies ReadonlyArray<readonly [Filter, string]>
+
+const countOf = (model: Model, filter: Filter) => (filter === 'for-you' ? model.forYou : filter === 'needs-action' ? model.needsAction : model.agents)
 
 const head = (h: BellH, model: Model) => [
   h.div.class(styles.head).children(
@@ -429,12 +448,7 @@ const head = (h: BellH, model: Model) => [
     .attr('role', 'tablist')
     .attr('aria-label', 'Show')
     .children(
-      ...(
-        [
-          ['all', 'All', null],
-          ['needs', 'Needs you', model.needsYou],
-        ] as const
-      ).map(([filter, label, count]) =>
+      ...tabs.map(([filter, label]) =>
         h.button
           .key(filter)
           .attr('type', 'button')
@@ -443,14 +457,16 @@ const head = (h: BellH, model: Model) => [
           .attr('data-inbox-filter', filter)
           .class(styles.tab)
           .on('click', BellMessage.Filtered({ filter }))
-          .children(label, count === null || count === 0 ? null : h.span.class(styles.tabCount).children(String(count))),
+          .children(label, countOf(model, filter) === 0 ? null : h.span.class(styles.tabCount).children(String(countOf(model, filter)))),
       ),
     ),
 ]
 
 export const InboxBellNoDeps = Def.make({
   init: $ =>
-    $.set({ compact: null, unread: 0, needsYou: 0, open: false, filter: 'all', rows: null, now: 0, error: '' }).run(Configure.make()).run(Count.make()),
+    $.set({ compact: null, unread: 0, forYou: 0, needsAction: 0, agents: 0, open: false, filter: 'for-you', rows: null, now: 0, error: '' })
+      .run(Configure.make())
+      .run(Count.make()),
   subscriptions: ({ model }) => [
     Subscription.make('inbox', watchInbox),
     // The sheet is a dialog: Escape closes it wherever the focus is (the wide menu handles its own).
@@ -461,7 +477,7 @@ export const InboxBellNoDeps = Def.make({
   update: {
     Configured: ($, { compact }) => $.evolve({ compact }),
     Changed: $ => ($.model.open ? $.run(Count.make()).run(List.make({ filter: $.model.filter })) : $.run(Count.make())),
-    Counted: ($, { unread, needsYou }) => $.evolve({ unread, needsYou }),
+    Counted: ($, { unread, forYou, needsAction, agents }) => $.evolve({ unread, forYou, needsAction, agents }),
     // Opening reads the list again: a notice may have landed since the last look.
     Toggled: ($, { open }) => (open ? $.evolve({ open, error: '' }).run(List.make({ filter: $.model.filter })) : $.evolve({ open })),
     Filtered: ($, { filter }) => ($.model.filter === filter ? $ : $.evolve({ filter, rows: null, error: '' }).run(List.make({ filter }))),
@@ -487,7 +503,8 @@ export const InboxBellNoDeps = Def.make({
   },
   view: (h, model) => {
     if (model.compact === null) return h.span.attr('hidden', '')
-    const count = model.unread
+    // Agents' runs wait in their tab without ringing: the badge is what is addressed to the person or waits on them.
+    const count = model.forYou + model.needsAction
     const label = count === 0 ? 'Notifications' : `Notifications, ${count} waiting`
     const pill = (placement: string) =>
       count === 0
@@ -495,7 +512,7 @@ export const InboxBellNoDeps = Def.make({
         : h.span
             .class(CountBadge.pill, placement)
             .attr('data-badge', 'open-notifications')
-            .attr('data-tone', model.needsYou > 0 ? 'danger' : 'accent')
+            .attr('data-tone', model.needsAction > 0 ? 'danger' : 'accent')
             .children(CountBadge.text(count))
     if (!model.compact)
       return h.span.class(styles.host).children(

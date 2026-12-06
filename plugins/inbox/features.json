@@ -263,14 +263,24 @@
     {
       "id": "inbox-popover",
       "title": "The notification center from the rail's bell",
-      "summary": "The rail foot's bell keeps its unread pill and opens the inbox in place, like Linear's and Notion's: All or Needs you, rows grouped by day with their kind, title, thread, time and an unread dot; a row opens its thread and reads it, hover actions mark it read or archive it, Mark all read heads the list and Open in a tab opens the Notifications panel. A keyboard menu on a wide screen, a bottom sheet from the phone's menu.",
+      "summary": "The rail foot's bell opens the inbox in place, like Linear's and Notion's, in three tabs with their unread counts: For you (mentions, notices), Needs action (approvals you may decide) and Agents (finished and failed runs); its pill counts For you and Needs action only, so a finished run never rings it. Rows grouped by day with their kind, title, thread, time and an unread dot; a row opens its thread and reads it, hover actions mark it read or archive it, Mark all read heads the list and Open in a tab opens the Notifications panel. A keyboard menu on a wide screen, a bottom sheet from the phone's menu.",
       "surfaces": ["web"],
       "operations": ["inbox.list", "inbox.watch", "inbox.counts", "inbox.markRead", "inbox.markAllRead", "inbox.archive"],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/inbox/test/bell.effect.test.ts",
-          "test": "lists the inbox by day with an unread dot, reads or archives a row, and filters to what needs you"
+          "test": "lists For you by day with an unread dot, reads or archives a row, and switches to Needs action and Agents with their counts"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/bell.effect.test.ts",
+          "test": "wears the For you and Needs action count, in danger while something needs the person; agents’ runs never ring it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/inbox.test.ts",
+          "test": "For you, Needs action and Agents split the inbox by kind, and the counts name each tab (multiplayer M10)"
         },
         {
           "kind": "unit",
@@ -280,7 +290,7 @@
         {
           "kind": "system",
           "file": "apps/web/test/inbox-popover.system.test.ts",
-          "test": "the bell opens the inbox as a popover grouped by day, Escape closes it, Open in a tab opens the panel; a phone gets a sheet"
+          "test": "the bell opens the inbox as a popover in tabs grouped by day, finished turns wait in Agents without a pill, Open in a tab opens the panel; a phone gets a sheet"
         },
         {
           "kind": "screenshot",

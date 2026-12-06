@@ -10,7 +10,7 @@ import {
   notifyResolve,
 } from '@maocode/runtime-contracts/notifications'
 import { ActionNotAllowed, NotificationActionFailed, NotificationClosed } from './center/actions-contracts.ts'
-import { CenterFields, InboxSnooze, InboxView } from './center/storage-contract.ts'
+import { CenterFields, InboxSnooze, type InboxTab, InboxView } from './center/storage-contract.ts'
 
 const Millis = Schema.Int
 const Title = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
@@ -27,6 +27,19 @@ export type AttentionKind = typeof AttentionKind.Type
  */
 const needsYouKinds: ReadonlySet<AttentionKind> = new Set(['needsApproval', 'failed', 'mentioned'])
 export const needsYou = (kind: AttentionKind): boolean => needsYouKinds.has(kind)
+
+/**
+ * The inbox's three tabs (multiplayer M10, Linear's For you beside its agents): what is addressed to you (mentions,
+ * notices), what waits on your decision (approvals), and what your agents' runs did (finished, failed). Every kind sits
+ * in exactly one tab, so the three lists cover the inbox; the badge counts the first two.
+ */
+export const inboxTabs = {
+  'for-you': ['mentioned', 'notification'],
+  'needs-action': ['needsApproval'],
+  agents: ['finished', 'failed'],
+} as const satisfies Record<InboxTab, ReadonlyArray<AttentionKind>>
+
+export const inInboxTab = (tab: InboxTab, kind: AttentionKind): boolean => inboxTabs[tab].some(entry => entry === kind)
 
 const itemStatuses = ['unread', 'read'] as const
 export const ItemStatus = Schema.Literals(itemStatuses)
@@ -157,6 +170,10 @@ export const InboxCounts = Schema.Struct({
   unseen: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   unread: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   needsYou: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** Unread rows per tab (`inboxTabs`): the bell's badge is `forYou + needsAction`. */
+  forYou: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  needsAction: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  agents: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** One entry per kind, in `attentionKinds` order, counting unread rows only. */
   byKind: Schema.Array(Schema.Struct({ kind: AttentionKind, unread: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) })),
 })
@@ -230,7 +247,7 @@ export const inboxList = defineOperation({
   id: 'inbox.list',
   kind: 'query',
   description:
-    'The calling participant’s inbox, "needs you" items first (approvals, failures, mentions) then newest: unread rows by default, or every row with `status: "all"`. Narrow to one thread with `thread`.',
+    'The calling participant’s inbox, "needs you" items first (approvals, failures, mentions) then newest: unread rows by default, or every row with `status: "all"`. `view` picks one list instead: a tab (`for-you`: mentions and notices, `needs-action`: approvals you may decide, `agents`: finished and failed runs), `needs-you`, `unread`, `snoozed` or `archived`. Narrow to one thread with `thread`.',
   input: Schema.Struct({ ...filters, limit: Limit, cursor: Schema.optionalKey(Schema.String), group: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Struct({
     items: Schema.Array(InboxItem),

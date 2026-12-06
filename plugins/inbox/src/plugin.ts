@@ -53,6 +53,7 @@ import {
   inboxWatch,
   InboxStorageFailure,
   needsYou,
+  inInboxTab,
   notificationsCategories,
   notificationsDeliver,
   notificationsRoute,
@@ -976,6 +977,9 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                 unread: unread.length,
                 unseen: active.filter(item => item.seenAt === null).length,
                 needsYou: unread.filter(item => item.needsYou).length,
+                forYou: unread.filter(item => inInboxTab('for-you', item.kind)).length,
+                needsAction: unread.filter(item => inInboxTab('needs-action', item.kind)).length,
+                agents: unread.filter(item => inInboxTab('agents', item.kind)).length,
                 byKind: attentionKinds.map(kind => ({ kind, unread: unread.filter(item => item.kind === kind).length })),
               }
             }),

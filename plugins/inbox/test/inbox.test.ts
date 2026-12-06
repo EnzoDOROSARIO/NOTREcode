@@ -191,6 +191,34 @@ describe('attention inbox', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.live('For you, Needs action and Agents split the inbox by kind, and the counts name each tab (multiplayer M10)', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus(plugins())
+      const thread = yield* createThread(kernel)
+      const inbox = yield* watchInbox(kernel, {})
+      snapshotOf(inbox.first)
+      yield* startRun(kernel, { kind: 'fixture.approval', input: { label: 'ship' }, threadId: thread.id })
+      yield* takeUntil(inbox.next, upsertedByKind('needsApproval'))
+      yield* startRun(kernel, { kind: 'fixture.fail', input: {}, threadId: thread.id })
+      yield* takeUntil(inbox.next, upsertedByKind('failed'))
+      yield* send(kernel, thread.id, 'starting context', bob)
+      yield* send(kernel, thread.id, '@alice can you look', bob)
+      yield* takeUntil(inbox.next, upsertedByKind('mentioned'))
+      yield* notify(kernel, { participant: aliceRef, title: 'Build done', body: 'The build passed' })
+      yield* takeUntil(inbox.next, upsertedByKind('notification'))
+
+      const kindsIn = (view: 'for-you' | 'needs-action' | 'agents') =>
+        Effect.map(listInbox(kernel, { view }), page => page.items.map(item => item.kind).toSorted())
+      assert.deepStrictEqual(yield* kindsIn('for-you'), ['mentioned', 'notification'])
+      assert.deepStrictEqual(yield* kindsIn('needs-action'), ['needsApproval'])
+      assert.deepStrictEqual(yield* kindsIn('agents'), ['failed'])
+      assert.deepInclude(yield* countsInbox(kernel), { unread: 4, forYou: 2, needsAction: 1, agents: 1 })
+      yield* kernel.invoke(inboxMarkAllRead, {}).pipe(withInvocation(alice))
+      assert.deepInclude(yield* countsInbox(kernel), { forYou: 0, needsAction: 0, agents: 0 })
+      assert.deepStrictEqual(yield* kindsIn('needs-action'), ['needsApproval'], 'a tab lists read rows too, as long as they are active')
+    }).pipe(Effect.provide(database)),
+  )
+
   it.live('markRead and markAllRead move rows to read; marking another participant’s row fails typed', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus(plugins())
