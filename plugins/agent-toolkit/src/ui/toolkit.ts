@@ -47,7 +47,14 @@ export const ToolkitMessage = UiSchema.TaggedEnum({
 
 const threadLimit = 50
 
-/** The threads the picker offers, newest first, and the one to open on: the panel's own, else the newest. */
+/**
+ * The entry the picker opens on: the thread the panel was opened on, else Defaults (`''`), what a new thread's default
+ * agent would get. A panel opened from nowhere describes no thread rather than guessing the newest one.
+ */
+const pickOf = (options: { readonly threads: ReadonlyArray<{ readonly id: string }>; readonly asked: string }): string =>
+  options.threads.some(thread => thread.id === options.asked) ? options.asked : ''
+
+/** The threads the picker offers, newest first, and the one to open on: the panel's own, else Defaults. */
 export class LoadThreads extends Command.Service<LoadThreads>()('agent-toolkit/LoadThreads', { args: {}, success: ToolkitMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -66,7 +73,7 @@ export class LoadThreads extends Command.Service<LoadThreads>()('agent-toolkit/L
                   Effect.orElseSucceed(() => []),
                 )
           const threads = [...extra, ...listed]
-          const pick = threads.some(thread => thread.id === asked) ? asked : (threads[0]?.id ?? '')
+          const pick = pickOf({ threads, asked })
           return ToolkitMessage.LoadedThreads({ threads, pick })
         }).pipe(Effect.catch(error => Effect.succeed(ToolkitMessage.Failed({ message: describeError(error) }))))
     }),
@@ -294,7 +301,7 @@ const toolsSection = ToolkitDef.fragment((h, model: ToolkitModel, report: Toolki
       sectionHead(h, model, {
         id: 'tools',
         title: `Tools (${tools.length})`,
-        note: report.threadId === null ? 'No thread yet: the agent’s tools outside any thread.' : 'As the agent of this thread sees them.',
+        note: report.threadId === null ? 'Defaults: what a new thread’s default agent gets.' : 'As the agent of this thread sees them.',
       }),
       tools.length === 0
         ? nothing(h)
@@ -535,26 +542,40 @@ const contextSection = ToolkitDef.fragment((h, model: ToolkitModel, report: Tool
     )
 })
 
+/** The picker's entries: Defaults first (what a new thread's default agent gets), then the threads, newest first. */
+/** The picker's value for Defaults: the kit's select reads an empty value as nothing picked and would draw a blank box. */
+const defaultsValue = 'defaults:'
+
+const threadOptions = (model: Pick<ToolkitModel, 'threads' | 'threadsLoaded'>) =>
+  model.threadsLoaded
+    ? [
+        { value: defaultsValue, label: 'Defaults' },
+        ...model.threads.map(thread => ({ value: thread.id, label: thread.title === '' ? thread.id : thread.title })),
+      ]
+    : [{ value: defaultsValue, label: 'Loading threads…' }]
+
 const threadPicker = ToolkitDef.fragment((h, model: ToolkitModel) =>
-  model.threadsLoaded && model.threads.length === 0
-    ? h.p.attr('data-toolkit-no-thread', '').class(panelClasses.note).children('No thread yet: showing the agent’s tools outside any thread.')
-    : h.div.class(styles.threadPick).children(
-        SelectField(h, {
-          key: 'thread',
-          props: {
-            id: 'agent-toolkit-thread',
-            label: 'Thread',
-            value: model.threadId,
-            disabled: !model.threadsLoaded,
-            wide: true,
-            options: model.threadsLoaded
-              ? model.threads.map(thread => ({ value: thread.id, label: thread.title === '' ? thread.id : thread.title }))
-              : [{ value: '', label: 'Loading threads…' }],
-          },
-          onEmit: ({ value }) => ToolkitMessage.PickedThread({ threadId: value }),
-        }),
-      ),
+  h.div.class(styles.threadPick).children(
+    SelectField(h, {
+      key: 'thread',
+      props: {
+        id: 'agent-toolkit-thread',
+        label: 'Thread',
+        value: model.threadId === '' ? defaultsValue : model.threadId,
+        disabled: !model.threadsLoaded,
+        wide: true,
+        options: threadOptions(model),
+      },
+      onEmit: ({ value }) => ToolkitMessage.PickedThread({ threadId: value === defaultsValue ? '' : value }),
+    }),
+  ),
 )
+
+/** How the picker opens and what it offers: the thread a panel was opened on, else Defaults first. */
+export class ToolkitThreads {
+  static readonly pick = pickOf
+  static readonly options = threadOptions
+}
 
 const body = ToolkitDef.fragment((h, model: ToolkitModel) => {
   const report = model.report

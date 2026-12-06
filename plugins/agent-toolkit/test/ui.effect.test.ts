@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { ToolkitReport, ToolkitTool } from '../src/contracts.ts'
 import { ToolkitFilter } from '../src/filter.ts'
-import ToolkitIsland, { Describe, LoadThreads, Toolkit, ToolkitMessage, ToolkitNoDeps, toolkitUrl } from '../src/ui/toolkit.ts'
+import ToolkitIsland, { Describe, LoadThreads, Toolkit, ToolkitMessage, ToolkitNoDeps, ToolkitThreads, toolkitUrl } from '../src/ui/toolkit.ts'
 import { toolkitPanel } from '../src/ui-metadata.ts'
 
 /**
@@ -220,6 +220,28 @@ describe('Agent toolkit panel', () => {
         .toHaveAttribute('aria-pressed', 'true')
         .expect(Locator.attr('data-toolkit-search'))
         .toHaveValue('write')
+    }),
+  )
+
+  it('opens on Defaults unless the panel was opened on a thread, and offers Defaults first', () => {
+    assert.strictEqual(ToolkitThreads.pick({ threads, asked: '' }), '', 'no focused thread: Defaults, never the newest thread')
+    assert.strictEqual(ToolkitThreads.pick({ threads, asked: 't2' }), 't2')
+    assert.strictEqual(ToolkitThreads.pick({ threads, asked: 'gone' }), '')
+    assert.deepStrictEqual(
+      ToolkitThreads.options({ threads, threadsLoaded: true }).map(option => option.label),
+      ['Defaults', 'Lead roadmap', 'Web UX'],
+    )
+  })
+
+  it.effect('scene: Defaults reads the default agent outside any thread and says so', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ToolkitNoDeps, {})
+      s.resolve(toolkitUrl.reading, toolkitUrl.defaults)
+        .resolve(LoadThreads, ToolkitMessage.LoadedThreads({ threads, pick: '' }))
+        .expectExact(Describe.make({ threadId: '' }))
+        .resolve(Describe, ToolkitMessage.Loaded({ threadId: '', report: { ...report, threadId: null } }))
+        .expect(Locator.attr('data-toolkit-note', 'tools'))
+        .toHaveText('Defaults: what a new thread’s default agent gets.')
     }),
   )
 
