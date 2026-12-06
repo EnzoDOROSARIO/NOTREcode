@@ -1,5 +1,5 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { mcpServersSettingsSection } from './ui-metadata.ts'
+import { mcpServersCommand, mcpServersPopover, mcpServersSettingsSection } from './ui-metadata.ts'
 import {
   type AnyOperation,
   contribute,
@@ -600,24 +600,8 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
         contribute(eventsPublish).impl({ name: 'hub', run: events.publish }),
         ...bindings.map(binding => binding.contribution),
       ]
-      const serversCommand = contributeUi({
-        plugin: 'mcp',
-        entries: [
-          {
-            _tag: 'ComposerCommand',
-            plugin: 'mcp',
-            id: 'mcp.servers',
-            slash: 'mcp-servers',
-            title: 'MCP servers',
-            description: 'View and control configured MCP servers.',
-            icon: 'plug',
-            section: 'mcp',
-            run: { _tag: 'Page', command: 'page.settings.section', input: { section: `plugin:${mcpServersSettingsSection.id}` } },
-          },
-          mcpServersSettingsSection,
-        ],
-      })
-      // DSH's `/mcp-servers` in the composer's menus opens the servers' Settings section.
+      const serversCommand = contributeUi({ plugin: 'mcp', entries: [mcpServersCommand, mcpServersPopover, mcpServersSettingsSection] })
+      // DSH's `/mcp-servers` in the composer's menus hangs the servers' quick panel above the draft.
       return options.callerWrites === 'guards' ? [...contributions, serversCommand] : [...contributions, callerWritesAsk(standing), serversCommand]
     }),
   }

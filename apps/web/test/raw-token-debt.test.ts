@@ -353,6 +353,10 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: 'src/web/views/timeline-component.ts', recipe: 'styles.toolBody', property: 'marginLeft', value: '3px', count: 1 },
   // Team's open tab underline sits on the tab strip's 1 px border; the scale has no negative hairline.
   { file: '../../plugins/team/src/ui/team.ts', recipe: 'styles.tab', property: 'marginBottom', value: '-1px', count: 1 },
+  // An MCP server's details line up under its name: the 32 px glyph plus the row's 12 px gap.
+  { file: '../../plugins/mcp/src/ui/servers.ts', recipe: 'styles.details', property: 'paddingLeft', value: '44px', count: 1 },
+  // The MCP servers' phone sheet sits on the home bar: its last row keeps clear of it (no token spells an env() inset).
+  { file: '../../plugins/mcp/src/ui/servers.ts', recipe: 'styles.popup.phone', property: 'paddingBottom', value: 'env(safe-area-inset-bottom)', count: 1 },
   // The wake menu is anchored under a 48 px header and hangs over the phone sheet's gutter.
 ]
 

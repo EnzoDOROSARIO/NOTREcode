@@ -6,7 +6,7 @@ import { openSession, openSettings, platform, seeText, seeVisible, settingsTab, 
 /**
  * Settings › Models and Settings › MCP servers on the real app: the model catalog a fresh home reads (no account
  * connected, so no model to offer), then the server list of the same home (no server configured, so the empty state and
- * the section's hint). Read-only sections, one island each (`models-component.ts`, `mcp-servers-component.ts`), and
+ * its Add server). One island each (`models-component.ts`, the mcp plugin's `ui/servers.ts`), and
  * screenshots under `apps/web/artifacts/` (desktop and phone) with `MAOCODE_SCREENSHOTS=1`.
  */
 
@@ -45,9 +45,9 @@ describe('web: Settings › Models and MCP servers', () => {
             yield* settingsTab(page, 'MCP servers')
             yield* seeVisible(page, '#mcp-servers-panel')
             yield* settled(page, '#mcp-servers-panel [data-mcp-loading]')
-            // A fresh home has no server configured: the empty state says so, and the hint names how to add one.
-            yield* seeText(page, '#mcp-servers-panel', 'No MCP server configured')
-            yield* seeText(page, '#mcp-servers-panel [data-mcp-hint]', 'mao mcp add')
+            // A fresh home has no server configured: the empty state says so, and Add server adds one in place.
+            yield* seeText(page, '#mcp-servers-panel [data-mcp-empty]', 'No MCP server yet')
+            yield* seeVisible(page, '#mcp-servers-panel [data-action="add"]')
             yield* paths.shoot(page, `settings-mcp-${viewport.name}-01.png`)
 
             yield* Effect.promise(() => page.close())

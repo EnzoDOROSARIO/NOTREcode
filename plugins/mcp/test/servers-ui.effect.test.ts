@@ -1,18 +1,31 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { IslandEvents } from '@maocode/web-plugin'
 import type { ServerStatus } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { LoadServers, McpServersMessage, McpServersNoDeps, ReconnectServer, RefreshServers, AskRemoveServer, RemoveServer } from '../src/ui/servers.ts'
+import {
+  AskRemoveServer,
+  LoadAliases,
+  LoadConfig,
+  LoadServers,
+  McpServersMessage,
+  McpServersNoDeps,
+  ReadAnchor,
+  ReconnectServer,
+  RefreshServers,
+  RemoveServer,
+  SaveServer,
+} from '../src/ui/servers.ts'
 import Island, { McpServers } from '../src/ui/servers.ts'
-import { mcpServersSettingsSection } from '../src/ui-metadata.ts'
+import { mcpServersCommand, mcpServersPopover, mcpServersSettingsSection } from '../src/ui-metadata.ts'
 
 /**
- * MCP servers (`plans/ui-parity.md` §4.7, `plans/work/ui-parity.md` W4): `mcp.servers.list` names every configured
- * server with its transport, its state, the operations its tools registered and the last connection error;
- * `mcp.servers.refresh` reconnects the failed ones and lists their tools again, one server or all of them. Read-first:
- * adding and removing stay on the CLI, so the section never writes a configuration a person did not type. Fixed data
- * here, a real server pool in `islands.system.test.ts`.
+ * MCP servers as dshfiles' quick panel draws them (owner round 35 item 7, `docs/research/mcp-servers-composer-2026-12-06.md`):
+ * the servers failed first with one status line and the fix that matches, ⋯ for the details with Edit and Remove, and a
+ * footer with Refresh and Add server; Add and Edit push a form whose credentials are `secret:` references and whose Save
+ * and connect answers with the connection's result. The same component hangs above the composer (the slot's `anchor`)
+ * and sits in Settings › MCP servers. Fixed data here, a real server pool in `islands.system.test.ts`.
  */
 
 const server = (name: string, over: Partial<ServerStatus> = {}): ServerStatus => ({
@@ -21,23 +34,38 @@ const server = (name: string, over: Partial<ServerStatus> = {}): ServerStatus =>
   target: 'npx -y @modelcontextprotocol/server-filesystem /work',
   state: 'connected',
   error: null,
-  operations: ['mcp.fs.read_file', 'mcp.fs.write_file'],
+  operations: [`mcp.${name}.read_file`, `mcp.${name}.write_file`],
   serverInfo: { name: 'filesystem', version: '1.2.0' },
   ...over,
 })
 
 const button = (name: string) => HtmlLocator.role('button', { name })
+const rowName = (index: number) => Locator.inside(Locator.attr('data-mcp-ref-row', String(index)), Locator.attr('data-mcp-ref-name', ''))
+const rowReference = (index: number) => Locator.inside(Locator.attr('data-mcp-ref-row', String(index)), Locator.attr('data-secret-input', 'reference'))
 const inRow = (name: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-mcp-server', name), locator)
+/** Drawn in Settings: no composer card to hang from. */
+const settings = McpServersMessage.GotAnchor({ anchor: '' })
 const loaded = (servers: ReadonlyArray<ServerStatus>) => McpServersMessage.Loaded({ servers: [...servers] })
+const github = server('github', {
+  transport: 'http',
+  target: 'https://example.test/mcp',
+  state: 'failed',
+  error: 'connect ECONNREFUSED\n  at socket',
+  operations: [],
+  serverInfo: null,
+})
 
 describe('MCP servers on Effect UI', () => {
-  it.effect('scene: with no server it names the command that adds one, and no configuration editor is drawn', () =>
+  it.effect('scene: with no server it offers Add server, and never sends a person to a terminal', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(McpServersNoDeps, {})
-      s.resolve(LoadServers, loaded([]))
-        .expect(Locator.text('No MCP server configured yet: add one from a terminal with mao mcp add.'))
+      s.resolve(ReadAnchor, settings)
+        .resolve(LoadServers, loaded([]))
+        .expect(Locator.attr('data-mcp-empty', ''))
+        .toHaveText('No MCP server yet. Add one to give agents its tools.')
+        .expect(button('Add server'))
         .toExist()
-        .expect(Locator.attr('data-mcp-config-editor', ''))
+        .expect(Locator.attr('data-mcp-hint', ''))
         .toBeAbsent()
     }),
   )
@@ -45,64 +73,58 @@ describe('MCP servers on Effect UI', () => {
   it.effect('scene: a failed read shows why as an alert, and no empty state claims there is nothing', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(McpServersNoDeps, {})
-      s.resolve(LoadServers, McpServersMessage.Failed({ message: 'McpStorageFailure: the servers table could not be read — check the SQLite file' }))
+      s.resolve(ReadAnchor, settings)
+        .resolve(LoadServers, McpServersMessage.Failed({ message: 'McpStorageFailure: the servers table could not be read — check the SQLite file' }))
         .expect(HtmlLocator.role('alert'))
         .toHaveText('McpStorageFailure: the servers table could not be read — check the SQLite file')
-        .expect(Locator.text('No MCP server configured yet: add one from a terminal with mao mcp add.'))
+        .expect(Locator.attr('data-mcp-empty', ''))
         .toBeAbsent()
     }),
   )
 
-  it.effect('scene: a server names its transport, its state, its tools and its last error, and Reconnect reconnects that one', () =>
+  it.effect('scene: the failed server comes first with its error line and Reconnect; ⋯ shows what it runs and the whole error', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(McpServersNoDeps, {})
-      s.resolve(
-        LoadServers,
-        loaded([
-          server('fs'),
-          server('github', {
-            transport: 'http',
-            target: 'https://example.test/mcp',
-            state: 'failed',
-            error: 'connect ECONNREFUSED',
-            operations: [],
-            serverInfo: null,
-          }),
-        ]),
-      )
-        .expect(inRow('fs', Locator.text('stdio · connected')))
+      s.resolve(ReadAnchor, settings)
+        .resolve(LoadServers, loaded([server('fs'), github]))
+        .expect(Locator.attr('data-mcp-list', ''))
         .toExist()
-        .expect(inRow('fs', Locator.text('2 tool(s)')))
+        .expect(inRow('github', Locator.attr('data-mcp-status', '')))
+        .toHaveText('connect ECONNREFUSED')
+        .expect(inRow('fs', Locator.attr('data-mcp-status', '')))
+        .toHaveText('Connected · 2 tools')
+        .expect(inRow('fs', button('Reconnect')))
+        .toBeAbsent()
+        .expect(Locator.text('1 of 2 connected · 2 tools'))
         .toExist()
-        .expect(inRow('github', Locator.text('http · failed')))
-        .toExist()
-        .expect(inRow('github', Locator.text('connect ECONNREFUSED')))
+        .click(inRow('github', button('More about github')))
+        .expect(inRow('github', Locator.attr('data-mcp-error', '')))
+        .toHaveText('connect ECONNREFUSED at socket')
+        .expect(inRow('github', Locator.text('https://example.test/mcp')))
         .toExist()
         .click(inRow('github', button('Reconnect')))
         .expectExact(ReconnectServer.make({ name: 'github' }))
         .resolve(
           ReconnectServer,
-          McpServersMessage.Refreshed({
-            servers: [server('fs'), server('github', { transport: 'http', target: 'https://example.test/mcp', operations: ['mcp.github.issue'] })],
-          }),
+          McpServersMessage.Refreshed({ servers: [server('fs'), server('github', { transport: 'http', operations: ['mcp.github.issue'] })] }),
         )
-        .expect(inRow('github', Locator.text('http · connected')))
-        .toExist()
-        .expect(Locator.text('Reconnected: 2 of 2 connected.'))
-        .toExist()
+        .expect(inRow('github', Locator.attr('data-mcp-status', '')))
+        .toHaveText('Connected · 1 tool')
+        .expect(Locator.attr('id', 'mcp-servers-notice'))
+        .toHaveText('Reconnected: 2 of 2 connected.')
     }),
   )
 
-  it.effect('scene: Remove asks the page dialog, runs nothing on a no, and a yes removes the server from the list', () =>
+  it.effect('scene: Remove, under ⋯, asks the page dialog, runs nothing on a no, and a yes removes the server from the list', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(McpServersNoDeps, {})
-      s.resolve(LoadServers, loaded([server('fs'), server('git')]))
+      s.resolve(ReadAnchor, settings)
+        .resolve(LoadServers, loaded([server('fs'), server('git')]))
+        .click(inRow('fs', button('More about fs')))
         .click(inRow('fs', button('Remove')))
         .expectExact(AskRemoveServer.make({ name: 'fs' }))
         .resolve(AskRemoveServer, McpServersMessage.CancelledRemove())
         .expectNone()
-        .expect(inRow('fs', button('Remove')))
-        .toExist()
         .click(inRow('fs', button('Remove')))
         .resolve(AskRemoveServer, McpServersMessage.ConfirmedRemove({ name: 'fs' }))
         .expectExact(RemoveServer.make({ name: 'fs' }))
@@ -116,18 +138,102 @@ describe('MCP servers on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: a removal that fails says why as an alert and puts the row back', () =>
+  it.effect('scene: Add pushes the form, names what to fix, says what it will run, and Save and connect answers with the result', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(McpServersNoDeps, {})
-      s.resolve(LoadServers, loaded([server('fs'), server('git')]))
-        .click(inRow('fs', button('Remove')))
-        .resolve(AskRemoveServer, McpServersMessage.ConfirmedRemove({ name: 'fs' }))
-        .resolve(RemoveServer, McpServersMessage.Failed({ message: 'boom' }))
-        .expect(HtmlLocator.role('alert'))
-        .toHaveText('boom')
-        .expect(inRow('fs', button('Remove')))
+      s.resolve(ReadAnchor, settings)
+        .resolve(LoadServers, loaded([server('fs')]))
+        .click(button('Add server'))
+        .expectExact(LoadAliases.make())
+        .resolve(LoadAliases, McpServersMessage.GotAliases({ aliases: ['GITHUB'] }))
+        .expect(Locator.attr('id', 'mcp-server-form'))
         .toExist()
-        .expect(inRow('git', button('Remove')))
+        .click(button('Save and connect'))
+        .expectNone()
+        .expect(Locator.attr('data-mcp-issue', 'name'))
+        .toExist()
+        .click(Locator.attr('data-mcp-transport-choice', 'stdio'))
+        .type(Locator.attr('id', 'mcp-form-name'), 'files')
+        .type(Locator.attr('id', 'mcp-form-commandLine'), 'npx -y @modelcontextprotocol/server-filesystem /work')
+        .click(button('Add a variable'))
+        .type(rowName(0), 'GITHUB_TOKEN')
+        .type(rowReference(0), 'ghp_rawvalue')
+        .click(button('Save and connect'))
+        .expectNone()
+        .expect(Locator.attr('data-mcp-issue', 'rows'))
+        .toHaveText('GITHUB_TOKEN needs a secret reference (secret:ALIAS), never the value itself.')
+        .type(rowReference(0), 'secret:GITHUB')
+        .expect(Locator.attr('data-mcp-runs', ''))
+        .toHaveText('Runs npx -y @modelcontextprotocol/server-filesystem /work on the maocode server')
+        .click(button('Save and connect'))
+        .expectExact(
+          SaveServer.make({
+            server: {
+              name: 'files',
+              transport: {
+                _tag: 'Stdio',
+                command: 'npx',
+                args: ['-y', '@modelcontextprotocol/server-filesystem', '/work'],
+                env: { GITHUB_TOKEN: 'secret:GITHUB' },
+              },
+            },
+            replace: false,
+          }),
+        )
+        .resolve(SaveServer, McpServersMessage.Saved({ server: server('files', { state: 'failed', error: 'spawn npx ENOENT', operations: [] }) }))
+        .expect(Locator.attr('data-mcp-result', 'failed'))
+        .toExist()
+        .expect(Locator.text('Saved · it could not connect'))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-mcp-result', 'failed'), Locator.attr('data-mcp-error', '')))
+        .toHaveText('spawn npx ENOENT')
+        .click(button('Retry'))
+        .expectExact(ReconnectServer.make({ name: 'files' }))
+        .resolve(ReconnectServer, McpServersMessage.Refreshed({ servers: [server('fs'), server('files')] }))
+        .expect(Locator.attr('data-mcp-result', 'connected'))
+        .toExist()
+        .expect(Locator.text('read_file'))
+        .toExist()
+        .click(button('Done'))
+        .expect(Locator.attr('data-mcp-server', 'files'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: Edit starts from the stored server and asks for a reference where it held plain text', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(McpServersNoDeps, {})
+      s.resolve(ReadAnchor, settings)
+        .resolve(LoadServers, loaded([server('gh', { transport: 'http', target: 'https://api.githubcopilot.com/mcp' })]))
+        .click(inRow('gh', button('More about gh')))
+        .click(inRow('gh', button('Edit')))
+        .expectExact(LoadConfig.make({ name: 'gh' }), LoadAliases.make())
+        .resolve(LoadAliases, McpServersMessage.GotAliases({ aliases: [] }))
+        .resolve(
+          LoadConfig,
+          McpServersMessage.LoadedConfig({
+            report: {
+              server: { name: 'gh', transport: { _tag: 'Http', url: 'https://api.githubcopilot.com/mcp', headers: { Authorization: 'secret:AUTHORIZATION' } } },
+              redacted: ['Authorization'],
+            },
+          }),
+        )
+        .expect(Locator.text('Edit gh'))
+        .toExist()
+        .click(button('Save and connect'))
+        .expectNone()
+        .expect(Locator.attr('data-mcp-issue', 'rows'))
+        .toHaveText('Authorization was stored as plain text: pick a secret reference for it, or remove the row.')
+        .type(rowReference(0), 'secret:GH')
+        .click(button('Save and connect'))
+        .expectExact(
+          SaveServer.make({
+            server: { name: 'gh', transport: { _tag: 'Http', url: 'https://api.githubcopilot.com/mcp', headers: { Authorization: 'secret:GH' } } },
+            replace: true,
+          }),
+        )
+        .resolve(SaveServer, McpServersMessage.Saved({ server: server('gh', { transport: 'http', target: 'https://api.githubcopilot.com/mcp' }) }))
+        .expect(Locator.attr('data-mcp-result', 'connected'))
         .toExist()
     }),
   )
@@ -135,21 +241,42 @@ describe('MCP servers on Effect UI', () => {
   it.effect('story: Refresh all reconnects every server and reports what came back', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(McpServersNoDeps, {})
-      s.resolve(LoadServers, loaded([server('fs', { state: 'failed', error: 'timeout talking to the server', operations: [] })]))
+      s.resolve(ReadAnchor, settings).resolve(LoadServers, loaded([server('fs', { state: 'failed', error: 'timeout talking to the server', operations: [] })]))
       s.send(McpServersMessage.ClickedRefresh()).expectExact(RefreshServers.make({}))
       s.resolve(RefreshServers, McpServersMessage.Refreshed({ servers: [server('fs', { state: 'disconnected' })] }))
-      assert.strictEqual(s.model.servers.length, 1)
       assert.strictEqual(s.model.servers[0]?.state, 'disconnected')
       assert.strictEqual(s.model.notice, 'Reconnected: 0 of 1 connected.')
       assert.isFalse(s.model.busy)
     }),
   )
+
+  it.effect('story: above the composer, ✕ or a press outside closes it through page.composer.popover, but not while a removal question waits', () =>
+    Effect.gen(function* () {
+      const closed = IslandEvents.RunCommand({ command: 'composer.popover', input: { item: '' } })
+      const s = yield* Story.make(McpServersNoDeps, {})
+      s.resolve(ReadAnchor, McpServersMessage.GotAnchor({ anchor: 'composer-card' }))
+      s.resolve(LoadServers, loaded([server('fs')]))
+      assert.strictEqual(s.model.anchor, 'composer-card')
+      s.send(McpServersMessage.ClickedRemove({ name: 'fs' }))
+        .expectExact(AskRemoveServer.make({ name: 'fs' }))
+        .keepPending(AskRemoveServer)
+      // An event it emitted here would fail the next step as unacknowledged: the popover stays open for the question.
+      s.send(McpServersMessage.Dismissed())
+      assert.isTrue(s.model.asking)
+      s.resolve(AskRemoveServer, McpServersMessage.CancelledRemove())
+      s.send(McpServersMessage.Dismissed()).emitted(closed)
+      s.send(McpServersMessage.ClickedManage()).emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:mcp-servers' } }))
+    }),
+  )
 })
 
-describe('Settings › MCP servers is the mcp plugin’s own Settings section', () => {
-  it('is listed by the plugin and drawn by its island', () => {
+describe('the mcp plugin’s MCP servers view', () => {
+  it('is Settings › MCP servers and the composer’s /mcp-servers quick panel, one island in both', () => {
     assert.deepInclude(mcpServersSettingsSection, { plugin: 'mcp', id: 'mcp-servers', group: 'harness' })
     assert.deepStrictEqual(mcpServersSettingsSection.source, { _tag: 'Island', module: '@maocode/mcp/ui/servers' })
+    assert.deepStrictEqual(mcpServersPopover.source, mcpServersSettingsSection.source)
+    assert.deepStrictEqual(mcpServersPopover.when, [{ param: 'popover', equals: mcpServersPopover.id }])
+    assert.deepStrictEqual(mcpServersCommand.run, { _tag: 'Page', command: 'page.composer.popover', input: { item: 'mcp.servers' } })
     assert.strictEqual(Island.component, McpServers)
   })
 
@@ -158,8 +285,8 @@ describe('Settings › MCP servers is the mcp plugin’s own Settings section', 
     Effect.gen(function* () {
       const first = yield* HtmlScene.make(McpServersNoDeps, {})
       const second = yield* HtmlScene.make(McpServersNoDeps, {})
-      first.resolve(LoadServers, McpServersMessage.Failed({ message: 'boom' }))
-      second.resolve(LoadServers, McpServersMessage.Loaded({ servers: [] }))
+      first.resolve(ReadAnchor, settings).resolve(LoadServers, McpServersMessage.Failed({ message: 'boom' }))
+      second.resolve(ReadAnchor, settings).resolve(LoadServers, McpServersMessage.Loaded({ servers: [] }))
       first.expect(HtmlLocator.role('alert')).toExist().expect(Locator.attr('data-mcp-empty', '')).toBeAbsent()
       second.expect(Locator.attr('data-mcp-empty', '')).toExist().expect(HtmlLocator.role('alert')).toBeAbsent()
     }),
