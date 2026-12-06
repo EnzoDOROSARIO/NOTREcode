@@ -206,6 +206,53 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
     }),
   )
 
+  /**
+   * Owner round 33 items 16/17 (VS Code's Feature Contributions, Chrome's extension details): what a plugin adds reads
+   * by what a person sees first, each UI item shown where it lives or opened, operations folded by area, its hooks in
+   * words, and the plugins that use it one click away.
+   */
+  it.effect('Contributions shows what it puts on screen with Show and Open, folds operations by area and links who uses it', () =>
+    Effect.gen(function* () {
+      const accounts = PluginPanelMessage.Loaded({
+        detail: detail('ai-accounts'),
+        anatomy: anatomy('ai-accounts', {
+          operations: ['accounts.list', 'accounts.add', 'harness.versions'],
+          contributions: [
+            { operation: 'models.list', phase: 'finalize' },
+            { operation: 'tools.exposed', phase: 'finalize' },
+            { operation: 'runs.start', phase: 'observe' },
+          ],
+          ui: [
+            { plugin: 'ai-accounts', kind: 'slot', id: 'accounts.status', title: 'AI accounts', slot: 'statusbar.items' },
+            { plugin: 'ai-accounts', kind: 'panel', id: 'accounts', title: 'AI accounts', slot: null },
+            { plugin: 'ai-accounts', kind: 'settings', id: 'accounts', title: 'Accounts', slot: null },
+          ],
+          dependents: { turnsOff: ['fleet'], degrades: ['usage'] },
+        }),
+      })
+      const s = yield* HtmlScene.make(PluginPanelNoDeps, {})
+      s.resolve(LoadPlugin, accounts)
+        .emitted(IslandEvents.TitleChanged({ title: 'ai-accounts' }))
+        .resolve(LoadVersions, noVersions)
+        .click(Locator.attr('data-plugin-tab', 'contributions'))
+        .expect(Locator.attr('data-reach', 'slot:accounts.status'))
+        .toHaveText('AI accountsStatus barShow')
+        .click(Locator.attr('data-reach-show', 'slot:accounts.status'))
+        .emitted(IslandEvents.RunCommand({ command: 'ui.locate', input: { slot: 'statusbar.items', item: 'accounts.status' } }))
+        .click(Locator.attr('data-reach-show', 'panel:accounts'))
+        .emitted(IslandEvents.OpenPanel({ kind: 'accounts', params: {} }))
+        .click(Locator.attr('data-reach-show', 'settings:accounts'))
+        .emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:accounts' } }))
+        // Operations fold by their first word, each area a count (VS Code's Commands table, grouped).
+        .expect(Locator.attr('data-operation-area', 'accounts'))
+        .toHaveText('accounts2')
+        .expect(Locator.attr('data-hook-phase', 'finalize'))
+        .toHaveText('Adjusts the result ofmodels.listtools.exposed')
+        .click(Locator.attr('data-used-by', 'fleet'))
+        .emitted(IslandEvents.OpenPanel({ kind: 'plugin', params: { plugin: 'fleet' } }))
+    }),
+  )
+
   it.effect('Versions lists its change notes newest first with the unread ones marked, and its file versions with a revert that asks first', () =>
     Effect.gen(function* () {
       const notes = [

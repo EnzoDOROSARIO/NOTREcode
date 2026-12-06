@@ -14,7 +14,7 @@ import { Effect, Layer, Schema } from 'effect'
 import { HistoryEntry, pluginsHistory, pluginsRevert } from '@maocode/plugin-host/contracts'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { askPerson } from '@maocode/web-plugin/ask-person'
-import { ChangeNote, PluginAnatomy, PluginDetail, pluginsAnatomy, pluginsAsset, pluginsInfo, pluginsWhatsNew } from '../contracts.ts'
+import { ChangeNote, PluginAnatomy, PluginDetail, PluginUiReach, pluginsAnatomy, pluginsAsset, pluginsInfo, pluginsWhatsNew } from '../contracts.ts'
 import { PluginVersions } from '../plugin-versions.ts'
 import { type AnatomyColumn, AnatomyCard } from './anatomy-card.ts'
 
@@ -48,6 +48,10 @@ export const PluginPanelMessage = UiSchema.TaggedEnum({
   ClickedRevert: { to: Schema.Number },
   ConfirmedRevert: { to: Schema.Number },
   DeclinedRevert: {},
+  /** Contributions' Show or Open on one UI item: outlined where it lives, or opened. */
+  PressedReach: { reach: PluginUiReach },
+  /** A plugin that uses this one, opened in its own panel. */
+  OpenedPlugin: { id: Schema.String },
 })
 export type PluginPanelMessage = typeof PluginPanelMessage.Type
 
@@ -297,6 +301,33 @@ const styles = {
   shotBar: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }),
   diagram: css.class({ display: 'block', width: '100%', height: '360px', borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg' }),
   body: css.class({ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }),
+  count: css.class({ marginInlineStart: '6px', color: 'fg-subtle', fontSize: 'xs', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
+  // One UI item a row: its name, where it lives, then Show or Open (Chrome's extension details rows, VS Code's tables).
+  reaches: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none', fontSize: 'sm' }),
+  reach: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, auto) 64px',
+    alignItems: 'center',
+    columnGap: 1.5,
+    minHeight: '32px',
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    '&:first-child': { borderTopWidth: 0 },
+    phone: { minHeight: '44px' },
+  }),
+  reachTitle: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', justifySelf: 'start' }),
+  area: css.class({ alignSelf: 'flex-start', gap: 1 }),
+  // A folded area's ▸, turned while it is open (the Settings overrides' and Finder's disclosure).
+  chevron: css.class({
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    '&::before': { content: '"▸"' },
+    transitionProperty: 'transform',
+    transitionDuration: 'fast',
+    '[aria-expanded="true"] > &': { transform: 'rotate(90deg)' },
+  }),
+  indent: css.class({ paddingInlineStart: '12px' }),
 }
 
 const PluginPanelDef = Html.component({ name: 'PluginPanel', model: PluginPanelModel, message: PluginPanelMessage, events: IslandEvents })
@@ -469,24 +500,193 @@ const settingsView = PluginPanelDef.fragment((h, _model: PluginPanelModel, detai
   h.div.class(styles.body).children(pluginSettings(h, { plugin: detail.id, key: `plugin-panel-settings:${detail.id}` })),
 )
 
-const contributionsView = PluginPanelDef.fragment((h, model: PluginPanelModel, anatomy: PluginAnatomy) =>
-  h.div.class(styles.body).children(
-    listSection(h, model, { id: 'operations', title: 'Operations it serves', rows: anatomy.operations, mono: true }),
-    listSection(h, model, {
-      id: 'contributions',
-      title: "On other plugins' operations",
-      rows: anatomy.contributions.map(each => `${each.phase} · ${each.operation}`),
-      mono: true,
-    }),
-    listSection(h, model, {
-      id: 'ui',
-      title: 'UI',
-      rows: anatomy.ui.map(each => `${each.title} · ${each.kind}${each.slot === null ? '' : ` in ${each.slot}`}`),
-    }),
-    listSection(h, model, { id: 'cli', title: 'Commands', rows: anatomy.cli.map(each => `${each.command} — ${each.summary}`) }),
+/** Where a slot sits on screen, in a person's words; a slot nobody named here reads as its own words. */
+const slotWords = {
+  'statusbar.items': 'Status bar',
+  'thread.header.actions': 'Thread header',
+  'thread.header.lead': 'Thread header, start',
+  'thread.row.badges': 'Thread list rows',
+  'thread.composer.attachments': 'Composer attachments',
+  'settings.sections': 'Settings',
+  'sidebar.sections': 'Sidebar',
+  'palette.actions': 'Command palette',
+  'shell.rail-foot': 'Rail foot',
+  'shell.notices': 'Notices',
+  'shell.overlays': 'Overlays',
+} satisfies Record<string, string>
+
+const kindWords = {
+  panel: 'Panel',
+  settings: 'Settings page',
+  'tool-view': 'Tool call view',
+  'composer-command': 'Composer command',
+  mention: 'Mention source',
+  'palette-scope': 'Palette scope',
+  'page-command': 'Page command',
+  'setting-control': 'Setting control',
+  'row-kind': 'Row kind',
+  theme: 'Theme',
+} satisfies Record<string, string>
+
+const wordsOf = (id: string) => {
+  const words = id.replaceAll(/[.:_-]+/gu, ' ').trim()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+/** One table's words for `key`, when it has some. */
+const wordIn = (table: Readonly<Record<string, string>>, key: string): string | undefined => table[key]
+
+const whereOf = (reach: PluginUiReach) =>
+  reach.slot === null ? (wordIn(kindWords, reach.kind) ?? wordsOf(reach.kind)) : (wordIn(slotWords, reach.slot) ?? wordsOf(reach.slot))
+
+/** What a person can do with a UI item from here: see where it lives, or open it. */
+const reachAction = (reach: PluginUiReach) => (reach.kind === 'slot' ? 'Show' : reach.kind === 'panel' || reach.kind === 'settings' ? 'Open' : undefined)
+
+/** What is on screen first (slot items, panels, Settings pages), then the rest, as VS Code's Feature Contributions orders its tables. */
+const reachRank = (reach: PluginUiReach) => ['slot', 'panel', 'settings'].indexOf(reach.kind) + 1 || 4
+
+/** A hook's phase as what it does to the other plugin's operation (Express's and Koa's middleware words). */
+const phaseWords = {
+  admit: 'Checks before',
+  prepare: 'Prepares the input of',
+  around: 'Wraps',
+  impl: 'Implements',
+  finalize: 'Adjusts the result of',
+  observe: 'Watches',
+} satisfies Record<string, string>
+
+const sectionHead = (h: Html.H<PluginPanelMessage>, title: string, count: number) =>
+  h.h2.class(styles.sectionTitle).children(title, h.span.class(styles.count).children(String(count)))
+
+/**
+ * What the plugin adds, by what a person meets first (owner round 33 items 16/17; VS Code's Feature Contributions,
+ * Chrome's extension details): its UI on screen, each shown where it lives or opened; the plugins that use it, one click
+ * away; its operations folded by area; its hooks on other plugins' operations in words; its commands and screens.
+ */
+const contributionsView = PluginPanelDef.fragment((h, model: PluginPanelModel, anatomy: PluginAnatomy) => {
+  const ui = anatomy.ui.toSorted((a, b) => reachRank(a) - reachRank(b))
+  const usedBy = [
+    ...anatomy.dependents.turnsOff.map(id => ({ id, why: 'Turned off with it' })),
+    ...anatomy.dependents.degrades.map(id => ({ id, why: 'Loses a feature without it' })),
+  ]
+  const areas = [...new Set(anatomy.operations.map(id => id.split('.')[0] ?? id))]
+  // Known phases in the order a call meets them; a phase this page has no words for still shows, under its own name.
+  const phaseOrder = [...new Set([...Object.keys(phaseWords), ...anatomy.contributions.map(each => each.phase)])]
+  const phases = phaseOrder.flatMap(phase => {
+    const operations = anatomy.contributions.filter(each => each.phase === phase).map(each => each.operation)
+    return operations.length === 0 ? [] : [{ phase, operations }]
+  })
+  return h.div.class(styles.body).children(
+    ui.length === 0
+      ? null
+      : h.section
+          .attr('data-plugin-section', 'ui')
+          .class(styles.section)
+          .children(
+            sectionHead(h, 'On screen', ui.length),
+            h.ul.class(styles.reaches).children(
+              ...ui.map(reach => {
+                const key = `${reach.kind}:${reach.id}`
+                const label = reachAction(reach)
+                return h.li
+                  .key(key)
+                  .class(styles.reach)
+                  .attr('data-reach', key)
+                  .children(
+                    h.span.class(styles.reachTitle).children(reach.title),
+                    h.span.class(styles.muted).children(whereOf(reach)),
+                    label === undefined
+                      ? h.span
+                      : h.button
+                          .attr('type', 'button')
+                          .attr('data-reach-show', key)
+                          .attr('aria-label', `${label} ${reach.title} (${whereOf(reach)})`)
+                          .class(buttonClasses.ghostXs)
+                          .on('click', () => PluginPanelMessage.PressedReach({ reach }))
+                          .children(label),
+                  )
+              }),
+            ),
+          ),
+    usedBy.length === 0
+      ? null
+      : h.section
+          .attr('data-plugin-section', 'used-by')
+          .class(styles.section)
+          .children(
+            sectionHead(h, 'Used by', usedBy.length),
+            h.ul.class(styles.reaches).children(
+              ...usedBy.map(each =>
+                h.li
+                  .key(each.id)
+                  .class(styles.reach)
+                  .children(
+                    h.button
+                      .attr('type', 'button')
+                      .attr('data-used-by', each.id)
+                      .class(`${buttonClasses.ghostXs} ${styles.reachTitle}`)
+                      .on('click', () => PluginPanelMessage.OpenedPlugin({ id: each.id }))
+                      .children(each.id),
+                    h.span.class(styles.muted).children(each.why),
+                  ),
+              ),
+            ),
+          ),
+    areas.length === 0
+      ? null
+      : h.section
+          .attr('data-plugin-section', 'operations')
+          .class(styles.section)
+          .children(
+            sectionHead(h, 'Operations', anatomy.operations.length),
+            ...areas.map(area => {
+              const operations = anatomy.operations.filter(id => (id.split('.')[0] ?? id) === area)
+              const group = `operations:${area}`
+              const open = areas.length === 1 || model.opened.includes(group)
+              return h.div
+                .key(group)
+                .class(styles.group)
+                .children(
+                  h.button
+                    .attr('type', 'button')
+                    .attr('data-operation-area', area)
+                    .attr('aria-expanded', String(open))
+                    .class(`${buttonClasses.ghostXs} ${styles.area}`)
+                    .on('click', () => PluginPanelMessage.ToggledGroup({ group }))
+                    .children(
+                      h.span.class(styles.chevron).attr('aria-hidden', 'true'),
+                      h.span.class(styles.mono).children(area),
+                      h.span.class(styles.count).children(String(operations.length)),
+                    ),
+                  open ? h.ul.class(`${styles.rows} ${styles.mono} ${styles.indent}`).children(...operations.map(id => h.li.key(id).children(id))) : null,
+                )
+            }),
+          ),
+    phases.length === 0
+      ? null
+      : h.section
+          .attr('data-plugin-section', 'contributions')
+          .class(styles.section)
+          .children(
+            sectionHead(h, "Hooks on other plugins' operations", anatomy.contributions.length),
+            ...phases.map(each =>
+              h.div
+                .key(each.phase)
+                .attr('data-hook-phase', each.phase)
+                .class(styles.group)
+                .children(
+                  h.p
+                    .class(styles.groupTitle)
+                    .attr('data-tip', each.phase)
+                    .children(wordIn(phaseWords, each.phase) ?? wordsOf(each.phase)),
+                  h.ul.class(`${styles.rows} ${styles.mono}`).children(...each.operations.map(id => h.li.key(id).children(id))),
+                ),
+            ),
+          ),
+    listSection(h, model, { id: 'cli', title: 'Commands', rows: anatomy.cli.map(each => `mao ${each.command} — ${each.summary}`) }),
     listSection(h, model, { id: 'tui', title: 'Terminal screens', rows: anatomy.tui.map(each => each.title) }),
-  ),
-)
+  )
+})
 
 const dependenciesView = PluginPanelDef.fragment((h, model: PluginPanelModel, anatomy: PluginAnatomy) =>
   h.div.class(styles.body).children(
@@ -641,6 +841,14 @@ export const PluginPanelNoDeps = PluginPanelDef.make({
     },
     ToggledGroup: ($, { group }) =>
       $.evolve({ opened: $.model.opened.includes(group) ? $.model.opened.filter(each => each !== group) : [...$.model.opened, group] }),
+    PressedReach: ($, { reach }) => {
+      if (reach.kind === 'slot' && reach.slot !== null)
+        return $.emit(IslandEvents.RunCommand({ command: 'ui.locate', input: { slot: reach.slot, item: reach.id } }))
+      if (reach.kind === 'panel') return $.emit(IslandEvents.OpenPanel({ kind: reach.id, params: {} }))
+      if (reach.kind === 'settings') return $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: `plugin:${reach.id}` } }))
+      return $
+    },
+    OpenedPlugin: ($, { id }) => $.emit(IslandEvents.OpenPanel({ kind: 'plugin', params: { plugin: id } })),
   },
   view: (h, model) => {
     const detail = model.detail
