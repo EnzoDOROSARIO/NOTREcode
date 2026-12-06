@@ -26,6 +26,14 @@ const dismiss = defineOperation({
   output: Schema.Struct({ removed: Schema.Boolean }),
 })
 
+const watch = defineOperation({
+  id: 'health.watch',
+  kind: 'stream',
+  description: 'the background failures as they change',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ entries: Schema.Array(Schema.Struct({ key: Schema.String })) }),
+})
+
 const listInput: typeof list.input.Type = { includeRecovered: true }
 
 const dismissInput: typeof dismiss.input.Type = { key: 'a|b' }
@@ -116,6 +124,21 @@ describe('scene fake kernel', () => {
       assert.deepStrictEqual(yield* Stream.runCollect(kernel.client.generations), [])
       assert.deepStrictEqual(yield* kernel.refusals, [])
     }))
+
+  it.effect('answers a stream the scene declares with its fixture once, and leaves it open as a live watch stays', () =>
+    Effect.gen(function* () {
+      const kernel = yield* SceneKernel.make({ scene: 'health-populated', fixtures: [fixture('health.watch', { entries: [{ key: 'a' }] })] })
+      assert.deepStrictEqual(yield* Stream.runCollect(Stream.take(kernel.client.stream(watch, {}), 1)), [{ entries: [{ key: 'a' }] }])
+      const unanswered = yield* SceneKernel.make({ scene: 'health-empty', fixtures: [] })
+      assert.deepStrictEqual(yield* Stream.runCollect(unanswered.client.stream(watch, {})), [])
+      const refused = yield* SceneKernel.make({
+        scene: 'health-error',
+        fixtures: [{ operation: 'health.watch', reply: { ok: false, error: 'database is locked' } }],
+      })
+      const failure = yield* Effect.flip(Stream.runCollect(refused.client.stream(watch, {})))
+      assert.include(failure.message, 'database is locked')
+    }),
+  )
 
   it('names the operation a caller cannot answer by contract too, through invokeById', () => {
     const kernel = kernelOf([])

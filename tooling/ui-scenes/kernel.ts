@@ -44,8 +44,9 @@ const unanswered = (operationId: string, scene: string, reason: string): InvokeE
   unresolved(operationId, scene, `${operationId} has no answer in scene ${scene}: ${reason}`)
 
 /**
- * A surface a scene has no live kernel behind: streaming, generations and the connection status belong to the connection.
- * A scene hands back an empty stream, so a caller gets no made-up event instead of a hang or invented data.
+ * A surface a scene has no live kernel behind: generations and the connection status belong to the connection, and so
+ * does a stream the scene does not answer. A scene hands back an empty stream, so a caller gets no made-up event instead
+ * of a hang or invented data.
  * SAFETY: `Stream.empty` holds no element, so it is a `Stream<A>` for every `A`: the cast adds no value.
  */
 const emptyStream = <A>(): Stream.Stream<A> => Stream.empty as Stream.Stream<A>
@@ -143,7 +144,20 @@ export class SceneKernel {
         }
         return reply.ok ? Effect.succeed(reply.output) : Effect.fail(unanswered(operation, input.scene, reply.error))
       },
-      stream: () => emptyStream(),
+      // A stream the scene answers sends its fixture once, decoded as one element, and stays open as a live watch does.
+      stream: (operation, _input) => {
+        const reply = resolve(operation.id)
+        if (reply === undefined) return emptyStream()
+        if (!reply.ok) return Stream.fail(unanswered(operation.id, input.scene, reply.error))
+        return Stream.concat(
+          Stream.fromEffect(
+            Schema.decodeUnknownEffect(operation.output)(reply.output).pipe(
+              Effect.mapError((error: Schema.SchemaError) => unanswered(operation.id, input.scene, `the fixture does not match its output: ${error.message}`)),
+            ),
+          ),
+          Stream.never,
+        )
+      },
       generations: emptyStream(),
       status: emptyStream(),
       nextAttempt: emptyStream(),

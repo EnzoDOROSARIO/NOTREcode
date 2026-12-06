@@ -12,10 +12,11 @@ import { lendComposer } from '../src/web/views/composer-loan.ts'
  * viewer: an unfinished registration, never a blank page.
  */
 
-/** What a mount is handed: the frame's element, and the scene's fake kernel as the page's connection. */
+/** What a mount is handed: the frame's element, the scene's fake kernel as the page's connection, and the state it shows. */
 interface SceneDraw {
   readonly element: Element
   readonly client: Context.Service.Shape<typeof KernelClient>
+  readonly state: string | undefined
 }
 
 /** One plugin's island, as the viewer mounts it. */

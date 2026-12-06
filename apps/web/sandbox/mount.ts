@@ -64,7 +64,9 @@ export const mountScene = async (options: MountSceneOptions): Promise<MountedSce
     // The browser host is what an island mount requires (its `Scope` and the page's renderer): one layer per mount keeps
     // a scene's replay independent of the page's own host.
     await Effect.runPromise(
-      island.draw({ element: options.element, client: kernel.client }).pipe(Effect.provide(BrowserHost.layer()), Effect.provideService(Scope.Scope, scope)),
+      island
+        .draw({ element: options.element, client: kernel.client, state })
+        .pipe(Effect.provide(BrowserHost.layer()), Effect.provideService(Scope.Scope, scope)),
     )
   } catch (error) {
     // A mount that throws is one scene's failure, never a page: the frame says so and the rest of the viewer keeps working.
