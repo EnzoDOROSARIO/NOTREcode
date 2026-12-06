@@ -9,6 +9,7 @@ import { threadsCreate, threadsGet, threadsRename } from '@maocode/threads/contr
 import { contribute, defineOperation, definePlugin, type Invocation, Kernel, type KernelShape, Verdict, withInvocation } from '@maocode/kernel'
 import {
   clientsDisconnect,
+  clientsRename,
   clientsRevoke,
   makeServerClientsPlugin,
   serverActivity,
@@ -577,6 +578,69 @@ describe('clients.disconnect and clients.revoke', () => {
       const signedOut = yield* kernel.invoke(clientsRevoke, { session: 'c3', confirm: true, self: true }).pipe(withInvocation(fromHere))
       assert.deepStrictEqual(signedOut, { session: 'c3', kind: 'login', target: 'web-mac', revoked: true })
       assert.deepStrictEqual(loginsEnded, ['web-phone', 'web-mac'])
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+})
+
+describe('clients.rename', () => {
+  const web = { kind: 'web' as const, name: 'maocode web' }
+
+  it.effect('names the caller’s own browser for its login, so its other tabs, its next connection and a restart keep it', () =>
+    Effect.gen(function* () {
+      const registry = yield* makeConnectionRegistry()
+      const kernel = yield* makeKernelWithBus([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, registry))
+      const phone = registry.open({
+        id: 'c1',
+        transport: 'websocket',
+        participant: person('alice'),
+        remoteAddress: '100.64.0.9',
+        login: 'web-phone',
+        client: web,
+      })
+      registry.open({ id: 'c2', transport: 'websocket', participant: person('alice'), remoteAddress: '100.64.0.9', login: 'web-phone', client: web })
+      registry.open({ id: 'c3', transport: 'websocket', participant: person('alice'), remoteAddress: '127.0.0.1', login: 'web-mac', client: web })
+      phone.started({ requestId: 'f1', operation: 'clients.rename', kind: 'invoke', input: {} })
+
+      const named = yield* kernel.invoke(clientsRename, { name: '  Alex’s phone ' }).pipe(withInvocation(as('alice', 'c1:f1')))
+      assert.deepStrictEqual(named, { session: 'c1', name: 'Alex’s phone', kept: true })
+      const names = (view: typeof serverClients.output.Type) => view.clients.map(each => [each.id, each.name])
+      assert.deepStrictEqual(names(yield* kernel.invoke(serverClients, {}).pipe(withInvocation(as('root')))), [
+        ['c1', 'Alex’s phone'],
+        ['c2', 'Alex’s phone'],
+        ['c3', null],
+      ])
+
+      // The phone reconnects, and later the server restarts: the login still carries its name.
+      phone.close()
+      registry.open({ id: 'c4', transport: 'websocket', participant: person('alice'), remoteAddress: '100.64.0.9', login: 'web-phone', client: web })
+      const restarted = yield* makeKernelWithBus([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, registry))
+      assert.deepStrictEqual(names(yield* restarted.invoke(serverClients, {}).pipe(withInvocation(as('root')))), [
+        ['c2', 'Alex’s phone'],
+        ['c3', null],
+        ['c4', 'Alex’s phone'],
+      ])
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('a server-token session keeps its name while it is open; null goes back to what the client reports; a caller with no session is named', () =>
+    Effect.gen(function* () {
+      const registry = yield* makeConnectionRegistry()
+      const kernel = yield* makeKernelWithBus([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, registry))
+      const terminal = registry.open({ id: 'c1', transport: 'websocket', participant: person('root'), remoteAddress: '127.0.0.1', client: web })
+      terminal.started({ requestId: 'f1', operation: 'clients.rename', kind: 'invoke', input: {} })
+      const fromTerminal = as('root', 'c1:f1')
+
+      assert.deepStrictEqual(yield* kernel.invoke(clientsRename, { name: 'Desk Mac' }).pipe(withInvocation(fromTerminal)), {
+        session: 'c1',
+        name: 'Desk Mac',
+        kept: false,
+      })
+      assert.strictEqual((yield* kernel.invoke(serverClients, {}).pipe(withInvocation(as('root')))).clients[0]?.name, 'Desk Mac')
+      assert.deepStrictEqual(yield* kernel.invoke(clientsRename, { name: null }).pipe(withInvocation(fromTerminal)), { session: 'c1', name: null, kept: false })
+      assert.strictEqual((yield* kernel.invoke(serverClients, {}).pipe(withInvocation(as('root')))).clients[0]?.name, null)
+
+      const nobody = yield* Effect.flip(kernel.invoke(clientsRename, { name: 'Ghost' }).pipe(withInvocation(as('root', 'elsewhere'))))
+      assert.deepInclude(nobody, { _tag: 'ClientActionRefused', reason: 'not-connected' })
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })

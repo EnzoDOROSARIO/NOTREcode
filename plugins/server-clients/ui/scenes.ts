@@ -17,12 +17,14 @@ const session = (options: {
   readonly via?: string
   readonly self?: boolean
   readonly login?: string
+  readonly name?: string
 }) => ({
   id: options.id,
   transport: options.transport ?? 'websocket',
   participant: { id: options.participant, kind: 'human', installation: null },
   via: options.via ?? 'token',
   client: options.client,
+  name: options.name ?? null,
   remoteAddress: options.remoteAddress,
   remote: options.remoteAddress !== '127.0.0.1',
   openedAt,
@@ -54,6 +56,8 @@ const clients = {
         client: { kind: 'web', name: 'maocode web', platform: 'iPhone' },
         remoteAddress: '100.64.0.12',
         login: 'web-iphone',
+        // Named on this server (`clients.rename`): the panel lists the device by it.
+        name: 'Alex’s iPhone',
       }),
       session({
         id: 'relay:did:laptop:web',

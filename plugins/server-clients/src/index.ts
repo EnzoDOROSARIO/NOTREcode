@@ -1,6 +1,7 @@
 export {
   type ClientSession,
   clientsDisconnect,
+  clientsRename,
   clientsRevoke,
   type HistorySession,
   type InFlightCall,

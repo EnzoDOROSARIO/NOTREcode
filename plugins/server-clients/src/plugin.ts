@@ -10,6 +10,7 @@ import {
   ClientActionRefused,
   type ClientSession,
   clientsDisconnect,
+  clientsRename,
   clientsRevoke,
   notServingHint,
   operations,
@@ -49,12 +50,25 @@ const uiRoot = Effect.gen(function* () {
   return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
 })
 
-const sessionOf = (record: SessionRecord, self: boolean): ClientSession => ({
+/** Names a session gave itself (`clients.rename`), by `keyOf`: what each live session shows instead of its client's. */
+type Names = ReadonlyMap<string, string>
+
+/**
+ * Where a session's name is kept: its browser login, else the paired device or peer it speaks for, so every tab and
+ * the next connection share it. A server-token session has neither and keeps a name of its own while it is open.
+ */
+const keptKeyOf = (record: SessionRecord) =>
+  record.login !== null ? `login:${record.login}` : record.via === 'token' ? undefined : `participant:${record.participant.id}`
+
+const keyOf = (record: SessionRecord) => keptKeyOf(record) ?? `session:${record.id}`
+
+const sessionOf = (record: SessionRecord, self: boolean, names: Names): ClientSession => ({
   id: record.id,
   transport: record.transport,
   participant: record.participant,
   via: record.via,
   client: record.client,
+  name: names.get(keyOf(record)) ?? null,
   remoteAddress: record.remoteAddress,
   remote: record.remote,
   openedAt: record.openedAt,
@@ -79,12 +93,12 @@ const sessionOf = (record: SessionRecord, self: boolean): ClientSession => ({
 const selfOf = (record: SessionRecord, correlationId: string) =>
   record.inFlight.some(call => call.requestId === correlationId || correlationId === `${record.id}:${call.requestId}`)
 
-const viewOf = (registry: ConnectionRegistry, correlationId: string) => {
+const viewOf = (registry: ConnectionRegistry, correlationId: string, names: Names) => {
   const records = registry.snapshot()
   return {
     serving: true,
     hint: null,
-    clients: records.map(record => sessionOf(record, selfOf(record, correlationId))),
+    clients: records.map(record => sessionOf(record, selfOf(record, correlationId), names)),
     remote: records.filter(record => record.remote).length,
     activeTurns: records.reduce((total, record) => total + record.inFlight.filter(call => turnOperations.has(call.operation)).length, 0),
   }
@@ -292,8 +306,39 @@ const personOnly = Effect.fn('clients caller check')(function* (options: { reado
   })
 })
 
+/**
+ * The names sessions gave themselves, read from SQLite with the first view rather than at boot (a server nobody asks
+ * keeps no table), then held in memory: every view reads it, a rename writes through.
+ */
+const makeNames = Effect.fn('clients names open')(function* (store: SessionStore) {
+  const held = yield* Ref.make<Names | null>(null)
+  const current = Effect.gen(function* () {
+    const known = yield* Ref.get(held)
+    if (known !== null) return known
+    // A name is a label: an unreadable table shows what the clients report, and the next rename says why it failed.
+    const read: Names = yield* store.names().pipe(Effect.orElseSucceed(() => new Map()))
+    return yield* Ref.modify(held, now => [now ?? read, now ?? read])
+  })
+  const set = (options: { readonly key: string; readonly name: string | null }) =>
+    Effect.flatMap(current, () =>
+      Ref.update(held, now => {
+        const next = new Map(now ?? [])
+        if (options.name === null) next.delete(options.key)
+        else next.set(options.key, options.name)
+        return next
+      }),
+    )
+  return { current, set }
+})
+
+type NamesHolder = Effect.Success<ReturnType<typeof makeNames>>
+
 /** The `clients.*` actions over this process's registry; a process that serves nothing refuses them with where to go. */
-const clientActions = (options: { readonly registry: ConnectionRegistry | undefined }) => {
+const clientActions = (options: {
+  readonly registry: ConnectionRegistry | undefined
+  readonly store: SessionStore
+  readonly names: NamesHolder | undefined
+}) => {
   const openSession = (session: string) =>
     Effect.gen(function* () {
       if (options.registry === undefined)
@@ -413,9 +458,32 @@ const clientActions = (options: { readonly registry: ConnectionRegistry | undefi
       return { ...answer, revoked: true }
     })
 
+  const rename = (input: typeof clientsRename.input.Type) =>
+    Effect.gen(function* () {
+      const correlationId = (yield* CurrentInvocation).correlationId
+      if (options.registry === undefined || options.names === undefined)
+        return yield* new ClientActionRefused({ session: '', reason: 'not-serving', message: 'no server runs in this process', hint: notServingHint })
+      const records = options.registry.snapshot()
+      const record = records.find(each => selfOf(each, correlationId))
+      if (record === undefined)
+        return yield* new ClientActionRefused({
+          session: '',
+          reason: 'not-connected',
+          message: 'this call comes from no session this server tracks',
+          hint: 'Rename from the page or the mao that is connected to this server: its clients popover, or mao clients rename <name> --remote-url <address>.',
+        })
+      const typed = input.name?.trim() ?? ''
+      const name = typed === '' ? null : typed
+      const kept = keptKeyOf(record)
+      if (kept !== undefined) yield* options.store.setName({ key: kept, name, at: yield* Clock.currentTimeMillis })
+      yield* options.names.set({ key: keyOf(record), name })
+      return { session: record.id, name, kept: kept !== undefined }
+    })
+
   return [
     contribute(clientsDisconnect).impl({ name: 'registry', strength: 'default', run: disconnect }),
     contribute(clientsRevoke).impl({ name: 'registry', strength: 'default', run: revoke }),
+    contribute(clientsRename).impl({ name: 'registry', strength: 'default', run: rename }),
   ]
 }
 
@@ -482,6 +550,19 @@ const exposures = exposeTools({
       },
     },
     {
+      _tag: 'Tool',
+      operation: clientsRename.id,
+      title: 'Rename this browser or device on this server',
+      cli: { path: ['clients', 'rename'], positional: ['name'], capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          '[[Named {session} “{name}”]]{name|no:Cleared the name of {session}}',
+          { when: '{kept|no:x}', lines: ['A server-token session keeps it until it closes.'] },
+        ],
+      },
+    },
+    {
       _tag: 'Internal',
       operation: serverActivity.id,
       reason: 'subscription: tools are unary calls; follow it with `mao ops watch server.activity`',
@@ -542,7 +623,7 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
           contribute(serverClients).impl({ name: 'registry', strength: 'default', run: () => Effect.succeed(notServingView) }),
           contribute(serverActivity).impl({ name: 'registry', strength: 'default', run: () => Stream.make(notServingView) }),
           contribute(serverHistory).impl({ name: 'registry', strength: 'default', run: history }),
-          ...clientActions({ registry: undefined }),
+          ...clientActions({ registry: undefined, store, names: undefined }),
           ...sessionActivity,
           whenLoaded(exposures),
           ...ui,
@@ -554,13 +635,14 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
       const queue = yield* Queue.sliding<SessionEvent>(queueCapacity)
       const lastPrune = yield* Ref.make(Number.NEGATIVE_INFINITY)
       yield* makeWriter({ settings, store, handle, queue, lastPrune }).subscribe(registry.value)
+      const names = yield* makeNames(store)
 
       const activity = Stream.unwrap(
         Effect.gen(function* () {
           const correlationId = (yield* CurrentInvocation).correlationId
           const known = yield* Ref.make<ReadonlyMap<string, string | null>>(new Map())
           const titled = Effect.gen(function* () {
-            const view = viewOf(registry.value, correlationId)
+            const view = viewOf(registry.value, correlationId, yield* names.current)
             return { ...view, threadTitles: yield* titlesOf({ handle, clients: view.clients, known }) }
           })
           const updates = Stream.merge(registry.value.changes, renamesOf({ handle, known })).pipe(
@@ -584,14 +666,14 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
           strength: 'default',
           run: () =>
             Effect.gen(function* () {
-              const view = viewOf(registry.value, (yield* CurrentInvocation).correlationId)
+              const view = viewOf(registry.value, (yield* CurrentInvocation).correlationId, yield* names.current)
               const known = yield* Ref.make<ReadonlyMap<string, string | null>>(new Map())
               return { ...view, threadTitles: yield* titlesOf({ handle, clients: view.clients, known }) }
             }),
         }),
         contribute(serverActivity).impl({ name: 'registry', strength: 'default', run: () => activity }),
         contribute(serverHistory).impl({ name: 'registry', strength: 'default', run: history }),
-        ...clientActions({ registry: registry.value }),
+        ...clientActions({ registry: registry.value, store, names }),
         ...sessionActivity,
         whenLoaded(exposures),
         ...ui,

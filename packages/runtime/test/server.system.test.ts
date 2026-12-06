@@ -158,6 +158,7 @@ describe('server profile over loopback', () => {
             const carveOut = [
               'artifacts.reveal',
               'clients.disconnect',
+              'clients.rename',
               'clients.revoke',
               'events.recent',
               'improve.apply',

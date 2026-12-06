@@ -321,6 +321,15 @@ describe('web: server clients', () => {
             // Keyboard only: the chip opens its list of sessions.
             yield* pressControl(page.locator('#server-clients-chip'))
             yield* seeText(page, 'ul[aria-label="Connected clients"]', 'remote-cli')
+            // Owner round 33 item 20: this page renames itself on the server it visits, in place in its own row.
+            const field = page.locator('input[data-rename-field]')
+            yield* pressControl(page.getByRole('button', { name: /^Rename .* on this server$/u }))
+            yield* Effect.promise(() => field.fill(`Desk ${viewport.name}`))
+            yield* shoot(page, `server-clients-${viewport.name}-05-rename.png`)
+            yield* Effect.promise(() => field.press('Enter'))
+            yield* seeText(page, 'ul[aria-label="Connected clients"]', `Desk ${viewport.name}`)
+            yield* assertTargets(page, viewport)
+            yield* shoot(page, `server-clients-${viewport.name}-06-renamed.png`)
             yield* pressControl(page.locator('#server-clients-chip'))
             // Owner round 22 (r22-img1): the list is the kit's popover, closed by a press outside or Escape.
             if (viewport.width >= 768) yield* seePopoverContract({ page, trigger: page.locator('#server-clients-chip'), name: 'Clients' })

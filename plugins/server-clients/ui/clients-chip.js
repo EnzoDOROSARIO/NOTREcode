@@ -36,6 +36,8 @@ const clientsOf = api => {
     participant: Schema.Struct({ id: Schema.String, kind: Schema.String, installation: Schema.NullOr(Schema.String) }),
     via: Schema.String,
     client: Schema.NullOr(ClientIdentity),
+    /** The name this browser or device gave itself on this server (`clients.rename`). */
+    name: Schema.optional(Schema.NullOr(Schema.String)),
     remoteAddress: Schema.NullOr(Schema.String),
     remote: Schema.Boolean,
     openedAt: Schema.Number,
@@ -60,6 +62,10 @@ const clientsOf = api => {
     /** This process serves no server, or the caller's token is not @admin: hidden for good, no timer running. */
     blocked: Schema.Boolean,
     open: Schema.Boolean,
+    /** What the row of this page's name field holds while it is renamed; null while it is not. */
+    renaming: Schema.NullOr(Schema.String),
+    /** Why the last rename was refused, in the server's words; '' once it saved or was cancelled. */
+    renameError: Schema.String,
   })
 
   /** A token the page never had @admin for: no point asking again. */
@@ -75,7 +81,7 @@ const clientsOf = api => {
       onFailure: error => ({ denied: isDenied(error) }),
     })
 
-  const whoOf = session => session.client?.name ?? session.client?.kind ?? session.participant.id
+  const whoOf = session => session.name ?? session.client?.name ?? session.client?.kind ?? session.participant.id
   const whereOf = session => session.client?.host ?? session.remoteAddress ?? 'unknown address'
   const sinceOf = session => {
     const seconds = Math.max(0, Math.round((Date.now() - session.openedAt) / 1000))
@@ -91,7 +97,7 @@ const clientsOf = api => {
       .join(' · ')
   const namesOf = view => view.clients.map(session => `${whoOf(session)} on ${whereOf(session)}`).join(', ')
 
-  const started = () => ({ view: null, blocked: false, open: false })
+  const started = () => ({ view: null, blocked: false, open: false, renaming: null, renameError: '' })
 
   const messageFields = {
     Seen: { view: View },
@@ -101,6 +107,13 @@ const clientsOf = api => {
     Closed: {},
     /** Open a call's thread, or the Clients panel: the island's one upward event, the shell opens the panel. */
     Opened: { kind: Schema.String, threadId: Schema.String },
+    /** The row of this page: Rename opens its name as a field, Enter saves it (`clients.rename`), Escape leaves it. */
+    RenameStarted: {},
+    RenameTyped: { value: Schema.String },
+    RenameCommitted: {},
+    RenameCancelled: {},
+    Renamed: { session: Schema.String, name: Schema.NullOr(Schema.String) },
+    RenameFailed: { message: Schema.String },
   }
 
   const transition = (state, message) => {
@@ -122,7 +135,36 @@ const clientsOf = api => {
         return { state: { ...state, open: true }, run: [] }
       case 'Closed':
       case 'Opened':
-        return { state: { ...state, open: false }, run: [] }
+        return { state: { ...state, open: false, renaming: null, renameError: '' }, run: [] }
+      case 'RenameStarted': {
+        const self = state.view?.clients.find(session => session.self)
+        return { state: self === undefined ? state : { ...state, renaming: whoOf(self), renameError: '' }, run: [] }
+      }
+      case 'RenameTyped':
+        return { state: state.renaming === null ? state : { ...state, renaming: message.value }, run: [] }
+      case 'RenameCancelled':
+        return { state: { ...state, renaming: null, renameError: '' }, run: [] }
+      case 'Renamed':
+        return {
+          state: {
+            ...state,
+            renaming: null,
+            renameError: '',
+            view:
+              state.view === null
+                ? null
+                : {
+                    ...state.view,
+                    clients: state.view.clients.map(session => (session.id === message.session ? { ...session, name: message.name } : session)),
+                  },
+          },
+          run: [],
+        }
+      case 'RenameFailed':
+        return { state: { ...state, renameError: message.message }, run: [] }
+      // Saving runs `clients.rename`: the island's update starts it, so the transition has nothing to change yet.
+      case 'RenameCommitted':
+        return { state, run: [] }
     }
   }
 
@@ -223,6 +265,22 @@ const actionStyle = {
   fontSize: '12px',
   cursor: 'pointer',
 }
+// The name as a field, the row's own height and type, so nothing moves while it is renamed (Finder, Linear).
+const renameFieldStyle = {
+  flex: '1 1 auto',
+  minWidth: '0',
+  boxSizing: 'border-box',
+  height: touchHeight(24),
+  margin: '0',
+  padding: '0 6px',
+  border: '1px solid var(--mao-color-border-strong, var(--mao-color-border))',
+  borderRadius: 'var(--mao-radius-sm, 4px)',
+  background: 'var(--mao-color-bg)',
+  color: 'var(--mao-color-fg)',
+  font: 'inherit',
+  fontWeight: '500',
+}
+const renameErrorStyle = { color: 'var(--mao-color-danger-ink)', fontSize: '12px' }
 const footStyle = {
   ...actionStyle,
   alignSelf: 'stretch',
@@ -266,12 +324,42 @@ const rowOf = (session, clients, titles) => {
 const effectUi = api => {
   const { Schema, Effect } = api
   const clients = clientsOf(api)
+  // The field opens with its name selected, so typing replaces it (Finder, VS Code, Linear).
+  const SelectAll = api.ui.Mount.make('ServerClientsRenameSelect', { args: {} }, element =>
+    Effect.sync(() => {
+      if (element instanceof HTMLInputElement) {
+        element.focus()
+        element.select()
+      }
+    }),
+  )
+  const selectAll = SelectAll({}).pipe(api.ui.Mount.map(() => api.ui.Component.noop))
   const Message = api.ui.UiSchema.TaggedEnum(clients.messageFields)
   const Events = api.ui.UiSchema.TaggedEnum({ OpenPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json) } })
 
   /** One timer, one ask: the status bar passes the chip no input, so it keeps its own period. */
   class Poll extends api.ui.Command.Service()('server-clients/Poll', { args: { delayMillis: Schema.Number }, success: Message }) {}
+  /** `clients.rename` for this page's own session: the answer's name, or the refusal in the server's words. */
+  class Rename extends api.ui.Command.Service()('server-clients/Rename', { args: { name: Schema.NullOr(Schema.String) }, success: Message }) {}
+  const RenameAnswer = Schema.decodeUnknownOption(Schema.Struct({ session: Schema.String, name: Schema.NullOr(Schema.String) }))
+  const refusalOf = error =>
+    typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string'
+      ? 'hint' in error && typeof error.hint === 'string'
+        ? `${error.message}. ${error.hint}`
+        : error.message
+      : 'The server did not take the name: try again, or run mao clients rename <name>.'
   const services = [
+    Rename.toLayer(
+      Effect.succeed(({ name }) =>
+        Effect.match(api.invoke('clients.rename', { name }), {
+          onSuccess: output => {
+            const answer = RenameAnswer(output)
+            return answer._tag === 'Some' ? Message.Renamed(answer.value) : Message.RenameFailed({ message: refusalOf(undefined) })
+          },
+          onFailure: error => Message.RenameFailed({ message: refusalOf(error) }),
+        }),
+      ),
+    ),
     Poll.toLayer(
       Effect.succeed(({ delayMillis }) =>
         Effect.andThen(
@@ -298,6 +386,15 @@ const effectUi = api => {
       Closed: step,
       Opened: ($, message) =>
         step($, message).emit(Events.OpenPanel({ kind: message.kind, params: message.threadId === '' ? {} : { threadId: message.threadId } })),
+      RenameStarted: step,
+      RenameTyped: step,
+      RenameCancelled: step,
+      Renamed: step,
+      RenameFailed: step,
+      RenameCommitted: ($, message) => {
+        const typed = ($.model.renaming ?? '').trim()
+        return $.model.renaming === null ? step($, message) : step($, message).run(Rename.make({ name: typed === '' ? null : typed }))
+      },
     },
     view: (h, state) => {
       if (state.blocked) return h.span.attr('data-server-clients', 'hidden').attr('role', 'status')
@@ -343,13 +440,49 @@ const effectUi = api => {
                     .style(rowStyle)
                     .children(
                       h.span.style(nameStyle).children(
-                        h.span.style({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }).children(row.who),
+                        ...(row.self && state.renaming !== null
+                          ? [
+                              h.input
+                                .attr('type', 'text')
+                                .attr('data-rename-field', '')
+                                .attr('maxlength', '80')
+                                .attr('aria-label', 'Name this device on this server')
+                                .attr('aria-describedby', 'server-clients-rename-keys')
+                                .value(state.renaming)
+                                .style(renameFieldStyle)
+                                .onMount(selectAll)
+                                .on('input', ({ value }) => Message.RenameTyped({ value }))
+                                .on(
+                                  'keydown',
+                                  ({ key }) => (key === 'Enter' ? Message.RenameCommitted() : key === 'Escape' ? Message.RenameCancelled() : undefined),
+                                  { preventDefault: true },
+                                ),
+                              h.span
+                                .attr('id', 'server-clients-rename-keys')
+                                .style({ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' })
+                                .children('Enter to save, Escape to cancel'),
+                            ]
+                          : [h.span.style({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }).children(row.who)]),
                         ...(row.self ? [h.span.style(badgeStyle).children('This page')] : []),
+                        ...(row.self && state.renaming === null
+                          ? [
+                              h.button
+                                .attr('type', 'button')
+                                .attr('data-rename-self', '')
+                                .attr('aria-label', `Rename ${row.who} on this server`)
+                                .on('click', Message.RenameStarted())
+                                .style({ ...actionStyle, minHeight: touchHeight(20), padding: '0 4px' })
+                                .children('Rename'),
+                            ]
+                          : []),
                         h.span
                           .style(ageStyle)
                           .attr('data-tip', `Connected ${clients.sinceOf(session)}`)
                           .children(row.age),
                       ),
+                      ...(row.self && state.renameError !== ''
+                        ? [h.span.attr('role', 'alert').attr('data-rename-error', '').style(renameErrorStyle).children(state.renameError)]
+                        : []),
                       h.span.style(metaStyle).attr('data-tip', row.where).attr('data-tip-when', 'cut').children(row.where),
                       ...(row.threads.length === 0
                         ? []

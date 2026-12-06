@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { makeKernelWithBus } from '@maocode/events-bus/testing'
-import { makeServerClientsPlugin, ServerConnections } from '@maocode/server-clients'
+import { makeServerClientsPlugin, serverClients, ServerConnections } from '@maocode/server-clients'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
@@ -396,6 +396,52 @@ describe('server clients web surface on Effect UI', () => {
       const surface = yield* surfaceOf(denied(asked))
       const shown = yield* surface.mount(panel, {})
       yield* appeared(shown, '[data-server-clients-state="error"]', 'Add "@admin" to server.expose for this token, or run mao server clients on the server.')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  // Owner round 33 item 20: rename yourself on the server you are visiting, as Figma and Google Docs rename a guest and
+  // Tailscale a machine: the row of this page edits in place (Finder, Linear), every other row stays read-only.
+  it.live('the row of this page renames this browser in place: Escape leaves it, Enter keeps the new name on the server', () =>
+    Effect.gen(function* () {
+      const registry = yield* makeConnectionRegistry()
+      const kernel = yield* kernelOn(registry)
+      openRemoteSessions(registry)
+      const page = registry.open({
+        id: 'phone',
+        transport: 'websocket',
+        participant: { id: 'alice', kind: 'human' },
+        client: { kind: 'web', name: 'maocode web' },
+        remoteAddress: '100.64.0.7',
+        login: 'web-phone',
+      })
+      page.started({ requestId: 'p1', operation: 'server.clients', kind: 'invoke', input: {} })
+      const fromPage: InvokeById = (operation, input) => kernel.invokeEncoded(operation, input).pipe(withInvocation({ ...alice, correlationId: 'phone:p1' }))
+      const surface = yield* surfaceOf(fromPage)
+      const shown = yield* surface.mount(chip, {})
+      click(yield* appeared(shown, '[data-server-clients="chip"] button', /remote clients/u))
+      yield* appeared(shown, '[data-server-client="phone"]', /This page/u)
+      assert.isNull(shown.querySelector('[data-server-client="relay-a"] [data-rename-self]'), 'only this page renames itself')
+
+      const typeInto = (field: Element, value: string, key: string) =>
+        Effect.sync(() => {
+          if (!(field instanceof HTMLInputElement)) return
+          field.value = value
+          field.dispatchEvent(new Event('input', { bubbles: true }))
+          field.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+        })
+      click(yield* appeared(shown, '[data-server-client="phone"] [data-rename-self]'))
+      yield* typeInto(yield* appeared(shown, '[data-server-client="phone"] input[data-rename-field]'), 'Typo', 'Escape')
+      yield* appeared(shown, '[data-server-client="phone"] [data-rename-self]')
+      assert.notInclude(shown.querySelector('[data-server-client="phone"]')?.textContent ?? '', 'Typo', 'Escape keeps the name it had')
+
+      click(yield* appeared(shown, '[data-server-client="phone"] [data-rename-self]'))
+      const field = yield* appeared(shown, '[data-server-client="phone"] input[data-rename-field]')
+      assert.strictEqual(field instanceof HTMLInputElement ? field.value : '', 'maocode web', 'the field opens on the name shown')
+      yield* typeInto(field, 'Alex’s phone', 'Enter')
+      yield* appeared(shown, '[data-server-client="phone"] [data-rename-self]')
+      yield* appeared(shown, '[data-server-client="phone"]', /Alex’s phone/u)
+      const live = yield* kernel.invoke(serverClients, {}).pipe(withInvocation(alice))
+      assert.strictEqual(live.clients.find(each => each.id === 'phone')?.name, 'Alex’s phone', 'the server lists the new name for every viewer')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })

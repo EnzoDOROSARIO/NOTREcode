@@ -631,6 +631,8 @@ export const adminOperations: ReadonlyArray<string> = [
   // Ending a connection or revoking the paired device behind it: owner decisions like devices.revoke.
   'clients.disconnect',
   'clients.revoke',
+  // Naming the caller's own session: @admin with the reads that show the name.
+  'clients.rename',
   // It writes an installation credential and its config entry: an owner decision, @admin like minting a browser login.
   'server.ownerToken',
   // Portal audit names other viewers' connections and refusals: @admin, like every read of other people's sessions.

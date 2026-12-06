@@ -855,7 +855,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
       tags: ['remote', 'observability'],
       area: 'advanced',
       name: 'Server clients',
-      capabilities: { operations: ['server.clients', 'server.activity', 'server.history', 'clients.disconnect', 'clients.revoke'] },
+      capabilities: { operations: ['server.clients', 'server.activity', 'server.history', 'clients.disconnect', 'clients.revoke', 'clients.rename'] },
     },
     load: async config => [(await loadPlugin('@maocode/server-clients')).makeServerClientsPlugin(config)],
   }),

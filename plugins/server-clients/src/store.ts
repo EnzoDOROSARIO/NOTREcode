@@ -61,7 +61,17 @@ const migrations: ReadonlyArray<Migration> = [
     // The device list names a browser after its platform ("maocode web on Mac"); a closed session must keep it.
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE server_client_sessions ADD COLUMN client_platform TEXT`)),
   },
+  {
+    id: '004-server-client-names',
+    // What a browser login or a paired device named itself here (`clients.rename`), keyed `login:<id>` or `participant:<id>`.
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE TABLE server_client_names (key TEXT PRIMARY KEY, name TEXT NOT NULL, named_at INTEGER NOT NULL)`),
+    ),
+  },
 ]
+
+const NameRow = Schema.Struct({ key: Schema.String, name: Schema.String })
+const decodeNames = Schema.decodeUnknownEffect(Schema.Array(NameRow))
 
 /** A session as the transport announced it, flattened for the row. */
 export interface StoredSession {
@@ -201,7 +211,20 @@ export const makeSessionStore = Effect.fn('server clients store open')(function*
   const prune = (olderThan: number) =>
     run(Effect.map(sql`DELETE FROM server_client_sessions WHERE closed_at IS NOT NULL AND opened_at < ${olderThan} RETURNING id`, rows => rows.length))
 
-  return { insertOpened, markClosed, closeDangling, history, claimPair, prune }
+  const names = () =>
+    run(Effect.flatMap(sql`SELECT key, name FROM server_client_names`, decodeNames)).pipe(Effect.map(rows => new Map(rows.map(row => [row.key, row.name]))))
+
+  const setName = (options: { readonly key: string; readonly name: string | null; readonly at: number }) =>
+    run(
+      Effect.asVoid(
+        options.name === null
+          ? sql`DELETE FROM server_client_names WHERE key = ${options.key}`
+          : sql`INSERT INTO server_client_names (key, name, named_at) VALUES (${options.key}, ${options.name}, ${options.at})
+              ON CONFLICT (key) DO UPDATE SET name = excluded.name, named_at = excluded.named_at`,
+      ),
+    )
+
+  return { insertOpened, markClosed, closeDangling, history, claimPair, prune, names, setName }
 })
 
 export type SessionStore = Effect.Success<ReturnType<typeof makeSessionStore>>

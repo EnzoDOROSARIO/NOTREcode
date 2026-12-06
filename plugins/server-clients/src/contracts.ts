@@ -54,6 +54,8 @@ export const ClientSession = Schema.Struct({
   via: SessionVia,
   /** Self-reported and untrusted, shown as given; null for a client that did not say (an old `mao`). */
   client: Schema.NullOr(ClientInfo),
+  /** The name this browser or device gave itself on this server (`clients.rename`); null shows what the client reports. */
+  name: Schema.NullOr(Text(80)),
   remoteAddress: Schema.NullOr(Text(255)),
   /** The address is not loopback (a relay channel is always remote). */
   remote: Schema.Boolean,
@@ -189,7 +191,28 @@ export const clientsRevoke = defineOperation({
   error: ClientActionRefused,
 })
 
-export const operations = [serverClients, serverHistory, serverActivity, clientsDisconnect, clientsRevoke]
+/**
+ * Rename yourself on the server you are visiting, as Tailscale names a machine and Figma a guest: the name is the
+ * caller's own, never another session's, so it needs no person check beyond the caller being connected.
+ */
+export const clientsRename = defineOperation({
+  id: 'clients.rename',
+  kind: 'mutation',
+  description:
+    'Name the browser or device making this call as this server lists it (the clients popover, the Clients panel, mao server clients), instead of what the client reports ("maocode web"). Kept for its browser login or paired device, so other tabs, a reconnect and a server restart keep it; a session on a server token keeps it until it closes (`kept: false`). `null` or an empty name goes back to what the client reports. Runs only when the user asked. @admin.',
+  input: Schema.Struct({
+    name: Schema.NullOr(Text(80)).annotate({ description: 'The new name, at most 80 characters; null or empty clears it.' }),
+  }),
+  output: Schema.Struct({
+    session: Schema.String,
+    name: Schema.NullOr(Schema.String),
+    /** The name outlives this session: it belongs to the session's browser login or paired device. */
+    kept: Schema.Boolean,
+  }),
+  error: Schema.Union([ClientActionRefused, ServerClientsStorageFailure]),
+})
+
+export const operations = [serverClients, serverHistory, serverActivity, clientsDisconnect, clientsRevoke, clientsRename]
 
 /**
  * The transport's connection registry for this process, when the process serves one. `profiles.ts` creates the registry

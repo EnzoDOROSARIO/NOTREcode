@@ -136,6 +136,47 @@
           "recordings": []
         }
       }
+    },
+    {
+      "id": "rename-self",
+      "title": "Rename this browser or device on the server it visits",
+      "summary": "The row of this page in the connected-clients popover has Rename: the name edits in place (Enter saves, Escape leaves it) and every viewer of this server sees it instead of \"maocode web\". It is kept for the browser login or paired device, so other tabs, a reconnect and a restart keep it; The panel lists the device under that name.",
+      "surfaces": ["web"],
+      "operations": ["clients.rename"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/server-clients/test/server-clients.test.ts",
+          "test": "names the caller’s own browser for its login, so its other tabs, its next connection and a restart keep it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/server-clients/test/clients-ui.test.ts",
+          "test": "the row of this page renames this browser in place: Escape leaves it, Enter keeps the new name on the server"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/server-clients.system.test.ts",
+          "test": "a remote mao shows live in the chip, the Clients panel folds its sessions into one device row, and it moves to Seen before once gone, at 1280 and 390 px"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/server-clients/artifacts/server-clients-desktop-06-renamed.png",
+          "phone": "plugins/server-clients/artifacts/server-clients-phone-06-renamed.png"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["server-clients-populated", "server-clients-phone"],
+          "screenshots": [
+            "plugins/server-clients/artifacts/server-clients-desktop-05-rename.png",
+            "plugins/server-clients/artifacts/server-clients-phone-05-rename.png",
+            "plugins/server-clients/artifacts/server-clients-desktop-06-renamed.png",
+            "plugins/server-clients/artifacts/server-clients-phone-06-renamed.png"
+          ],
+          "recordings": []
+        }
+      }
     }
   ]
 }

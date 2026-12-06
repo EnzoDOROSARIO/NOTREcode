@@ -39,6 +39,8 @@ const sessionsOf = api => {
     participant: Participant,
     via: Schema.String,
     client: Schema.NullOr(ClientIdentity),
+    /** The name it gave itself on this server (`clients.rename`), shown before what the client reports. */
+    name: Schema.optional(Schema.NullOr(Schema.String)),
     remoteAddress: Schema.NullOr(Schema.String),
     remote: Schema.Boolean,
     openedAt: Schema.Number,
@@ -345,7 +347,7 @@ const deviceText = (device, sessions) => {
   const platform = platformName(session.client?.platform)
   const host = session.client?.host
   return {
-    name: host !== undefined ? `${client} on ${host}` : platform !== '' ? `${client} on ${platform}` : client,
+    name: session.name ?? (host !== undefined ? `${client} on ${host}` : platform !== '' ? `${client} on ${platform}` : client),
     who: session.participant.id === '' ? '' : `as ${session.participant.id}`,
     address: session.remoteAddress ?? 'unknown address',
     how: `${session.transport} via ${session.via}`,
