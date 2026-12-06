@@ -350,4 +350,22 @@ Every user-visible surface owes evidence (golden rule 9). `features:check` count
 It writes `verification/features/generated.json` (what each surface points at, and the UI targets it captured) only
 when something changed. `--only cli|web|tui` narrows a run, `--list` prints the plan, `--check` fails when the index is
 stale against the catalogs and the files on disk. Heavy: run it on a remote worker (`remote-test.sh`), look at the
-captures, then commit them with the index. Plan and decisions: `plans/work/proof-automation-plan.md`.
+captures, then commit them with the index; a blank or broken capture is a generator bug, never committed.
+
+What the generator may run beyond its default is data in `src/proofs/inputs.json`: `invoke` gives safe argv for an
+operation with required input or a mutation, `skip` keeps an invocation out with its reason (it only refuses on a
+scratch home, or dumps every tool), `captureSkip` keeps a panel kind or Settings section out with its reason
+(`checkpoints`, `pull-request` and `workspaces` have no palette row on a scratch thread). Nothing undeclared is
+special-cased in code. A generated web capture is the real app on an empty scratch home (`from: panel:<kind>` in the
+index); fixture-driven states stay with the scene harness, and a migrated feature (`evidenceVersion: 1`) still owes its
+hand evidence block.
+
+Decided against (2026-12-05): counting the legacy `proof` screenshots and recordings (it hides the web features that can
+never meet the scene rule and produces nothing new), writing evidence into each hand-authored `features.json` (one
+generated index instead of churn in 108 files), and a scene per panel kind (scenes need a fixture and an island per
+plugin, with nothing to derive them from).
+
+The first run took the uncovered count from 357 to 152 (270 recordings, 43 targets × 2 captures, 4 TUI pairs). The
+surfaces left are web surfaces of plugins with neither a panel nor a Settings section, cli features whose operations are
+not exposed, and TUI features with no snapshot pair; the next step is seeded fixtures (`invoke` argv after a seeding
+step) and panel params, lowering the cap as they land.

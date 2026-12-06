@@ -14,7 +14,7 @@ import { type Catalog, type Plan, ProofInputs, ProofPlans, type RecordingPlan } 
 /**
  * `node --run proofs:generate`: evidence for every user-visible surface that has none (golden rule 9), derived from data
  * the repository already has — the exposed-operation table, the UI the plugins contribute, the TUI snapshots the tests
- * keep — on one scratch instance with the scripted model. See plans/work/proof-automation-plan.md.
+ * keep — on one scratch instance with the scripted model. See verification/README.md (Generated evidence).
  */
 
 const usage = `node verification/src/proofs/main.ts [generate] [flags]
