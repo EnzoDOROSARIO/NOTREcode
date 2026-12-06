@@ -51,6 +51,7 @@ export const defaultOperationRights = {
   'messages.watch': 'read',
   'presence.get': 'read',
   'agent.context': 'read',
+  'agents.ofThread': 'read',
   'agent.events': 'read',
   'agent.children': 'read',
   'runs.get': 'read',

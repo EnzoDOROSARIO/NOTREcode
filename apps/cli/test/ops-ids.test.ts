@@ -56,6 +56,7 @@ agents.enable
 agents.events
 agents.get
 agents.list
+agents.ofThread
 agents.remove
 agents.save
 agents.templates

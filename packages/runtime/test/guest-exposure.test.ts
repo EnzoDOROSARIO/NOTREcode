@@ -37,6 +37,7 @@ const guest = [
   'agent.steer',
   'agent.interrupt',
   'agent.context',
+  'agents.ofThread',
   'agent.queue.list',
   'agent.queue.add',
   'agent.queue.remove',

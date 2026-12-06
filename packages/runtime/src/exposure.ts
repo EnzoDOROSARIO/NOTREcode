@@ -776,6 +776,8 @@ export const uiOperations: ReadonlyArray<string> = [
   // The thread header's context meter and the composer's plan mode.
   'agent.context',
   'agent.mode',
+  // The composer's "Queue for <agent>": the thread's agent by name, for a reader who may not list the agents.
+  'agents.ofThread',
   'agent.plan.approve',
   // The Subagents panel lists a thread's children; the composer stack's subagent rows read what each still does (reads).
   'agent.children',
@@ -988,6 +990,8 @@ export const guestOperations: ReadonlyArray<string> = [
   'agent.steer',
   'agent.interrupt',
   'agent.context',
+  // Who the seat queues for: the thread's agent by name and glyph, never its prompt or tools (multiplayer M10).
+  'agents.ofThread',
   // The thread's message queue (multiplayer M9): a member's Enter queues while anyone's turn runs; the members guard
   // decides each call on the invitation's grant (read to list, queue to change, steer to send now).
   'agent.queue.list',

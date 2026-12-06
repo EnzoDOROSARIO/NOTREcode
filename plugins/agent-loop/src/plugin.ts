@@ -38,6 +38,7 @@ import {
   AgentRunNotFound,
   agentRun,
   agentsGet,
+  agentsOfThread,
   agentSteer,
   agentsList,
   agentTools,
@@ -575,6 +576,20 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           name: 'configured',
           strength: 'default',
           run: input => Effect.flatMap(settings.agent(input.id), describeAgent),
+        }),
+        contribute(agentsOfThread).impl({
+          name: 'configured',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* kernel.invoke(threadsGet, { thread: input.thread })
+              // The agent `agent.run` picks when the caller names none: the thread's own, else the installation's default,
+              // which may be another runtime's agent the loop does not hold and so names by id alone.
+              const id = Option.getOrUndefined((yield* ThreadSettings.overrides(input.thread)).agent) ?? settings.defaultAgentId
+              const held = settings.agents.find(agent => agent.id === id)
+              return held === undefined ? { id } : { id, name: held.name, glyph: held.glyph, tone: held.tone ?? null }
+            }),
         }),
         contribute(agentContext).impl({
           name: 'native',

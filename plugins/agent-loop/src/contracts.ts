@@ -254,6 +254,19 @@ export const agentsGet = defineOperation({
   error: AgentNotFound,
 })
 
+/** Who an agent is on screen, and nothing it runs with: what a reader of a thread may learn about the agent answering it. */
+const AgentIdentity = Schema.Struct({ id: AgentInfo.fields.id, name: AgentInfo.fields.name, glyph: AgentInfo.fields.glyph, tone: AgentInfo.fields.tone })
+
+export const agentsOfThread = defineOperation({
+  id: 'agents.ofThread',
+  kind: 'query',
+  description:
+    "The agent a thread's next turn runs when the caller names none (the thread's own agent, else the default), by id, name, glyph and tone only: a reader of the thread who may not list the agents (an invited guest) still names who it queues for. Read-only.",
+  input: Schema.Struct({ thread: Schema.String.annotate({ description: 'The thread whose agent to name.' }) }),
+  output: AgentIdentity,
+  error: Schema.Union([...ThreadErrors]),
+})
+
 export const CompactResult = Schema.Struct({
   compacted: Schema.Boolean,
   /** Tool-call ids whose results are now replaced by a placeholder in the prompt. */
@@ -386,4 +399,15 @@ export const agentTools = defineOperation({
  * The operations of this module. `agent.context` (`./context`) and the plan-mode operations (`./modes`) live in their own
  * modules so a client that imports these contracts (the web entry) does not carry their schemas; the plugin registers all.
  */
-export const operations = [agentRun, agentSteer, agentInterrupt, agentsList, agentsGet, agentTools, contextCompact, agentEvents, agentContextInject] as const
+export const operations = [
+  agentRun,
+  agentSteer,
+  agentInterrupt,
+  agentsList,
+  agentsGet,
+  agentsOfThread,
+  agentTools,
+  contextCompact,
+  agentEvents,
+  agentContextInject,
+] as const

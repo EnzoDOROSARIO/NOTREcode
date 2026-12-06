@@ -1016,6 +1016,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'agent.context' },
+  { _tag: 'Tool', operation: 'agents.ofThread', render: { _tag: 'Text', lines: ['{id}\t{name|default:(unnamed)}'] } },
   { _tag: 'Tool', operation: 'agent.steer' },
   { _tag: 'Tool', operation: 'agent.interrupt' },
   { _tag: 'Tool', operation: 'context.compact' },

@@ -82,6 +82,20 @@ describe('Queue for the agent while anyone’s turn runs', () => {
     // An agent with no name in the directory reads as its id.
     assert.strictEqual(ComposerBar.queueLabel({ ...step.model, agentNames: {} }), 'Queue for builder (Enter)')
   })
+
+  it('a guest’s page, which may not list the agents, queues for the thread’s own agent by name and names none on send', () => {
+    const opened = openThread(ThreadViewPart.init().model, 't1', 'Pairing', undefined)
+    const guest = send(opened, ThreadViewMessage.ReceivedContext({ me: 'guest:i1:1', agentId: '', model: '', agents: {} })).model
+    const busy = { ...guest, busy: true, runId: 'run-9', draft: 'and the docs' }
+    assert.strictEqual(ComposerBar.queueLabel(busy), 'Queue for the agent (Enter)', 'never "default"')
+    const elsewhere = send(busy, ThreadViewMessage.ReceivedThreadAgent({ thread: 't2', id: 'finch', name: 'Finch' })).model
+    assert.strictEqual(ComposerBar.queueLabel(elsewhere), 'Queue for the agent (Enter)', 'another thread’s answer draws nothing')
+    const named = send(busy, ThreadViewMessage.ReceivedThreadAgent({ thread: 't1', id: 'builder', name: 'Builder' })).model
+    assert.strictEqual(ComposerBar.queueLabel(named), 'Queue for Builder (Enter)')
+    const idle = { ...named, busy: false, runId: '' }
+    const sent = send(idle, ThreadViewMessage.Submitted({}))
+    assert.deepInclude(argsOf(sent.commands[0]), { agentId: '' }, 'the server runs the thread’s own agent')
+  })
 })
 
 describe('the inline steer guard', () => {

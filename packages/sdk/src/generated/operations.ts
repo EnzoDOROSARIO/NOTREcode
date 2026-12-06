@@ -22,6 +22,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "agents.get",
   "agents.list",
   "agents.mail",
+  "agents.ofThread",
   "agents.read",
   "agents.remove",
   "agents.save",
@@ -722,6 +723,7 @@ export interface ExposedOperations {
   readonly "agents.get": { readonly kind: "query"; readonly input: { readonly id: string }; readonly output: AgentsGetOutput }
   readonly "agents.list": { readonly kind: "query"; readonly input: { readonly includeModels?: boolean }; readonly output: ReadonlyArray<AgentsGetOutput> }
   readonly "agents.mail": { readonly kind: "query"; readonly input: { readonly id: string }; readonly output: AgentsMailOutput }
+  readonly "agents.ofThread": { readonly kind: "query"; readonly input: { readonly thread: string }; readonly output: { readonly id: string; readonly name?: string; readonly glyph?: string; readonly tone?: number | null } }
   readonly "agents.read": { readonly kind: "query"; readonly input: { readonly box?: "in" | "out" | "all"; readonly thread?: string; readonly state?: "queued" | "delivered" | "read" | "answered" | "refused" | "failed"; readonly limit?: number }; readonly output: ReadonlyArray<AgentsMailOutput> }
   readonly "agents.remove": { readonly kind: "mutation"; readonly input: { readonly handle: string; readonly confirm: true }; readonly output: { readonly handle: string; readonly removed: true } }
   readonly "agents.save": { readonly kind: "mutation"; readonly input: { readonly agent: { readonly handle: string; readonly name?: string; readonly glyph?: "" | "bot" | "search" | "compass" | "wrench" | "pen" | "flask" | "ruler" | "shield" | "book" | "bolt"; readonly tone?: number | null; readonly description?: string; readonly instructions?: string; readonly model?: string | null; readonly account?: string | null; readonly fallbacks?: ReadonlyArray<FallbacksItem>; readonly reasoningEffort?: "low" | "medium" | "high" | null; readonly preset?: string | null; readonly enabled?: boolean }; readonly create?: boolean; readonly from?: string }; readonly output: { readonly handle: string; readonly created: boolean; readonly changed: ReadonlyArray<string> } }

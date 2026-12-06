@@ -1,6 +1,6 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { type Html, HtmlFiles } from '@effect/ui/html'
-import { AgentEvent, agentEvents, agentInterrupt, agentRun, agentSteer, agentsList, isAgentProgress } from '@maocode/agent-loop/contracts'
+import { AgentEvent, agentEvents, agentInterrupt, agentRun, agentSteer, agentsList, agentsOfThread, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { runsList, runsWatch, RunStates } from '@maocode/runs/contracts'
 import {
   Message as ThreadMessageSchema,
@@ -176,6 +176,8 @@ export const ThreadViewModel = Schema.Struct({
   steers: Schema.Record(Schema.String, SteerEntry),
   /** The agents' names by id (`agents.list`): the seat says who a queued message is for. */
   agentNames: Schema.Record(Schema.String, Schema.String),
+  /** The open thread's own agent (`agents.ofThread`): who a page that names no agent (a guest's) sends and queues for. */
+  threadAgent: Schema.String,
   /**
    * The thread's shared composer draft and the revision this page's editor last saw (multiplayer M9): a send claims it.
    * `draftId` is `''` while the composer is this page's own.
@@ -354,6 +356,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ReceivedLastRun: { runId: Schema.String, active: Schema.Boolean },
   /** `threads.access` answered for the open thread: the rights it names, null on a server without the members plugin. */
   ReceivedAccess: { thread: Schema.String, rights: ThreadRights },
+  /** `agents.ofThread` answered for the open thread: its agent's id and name (`''` when it has none). */
+  ReceivedThreadAgent: { thread: Schema.String, id: Schema.String, name: Schema.String },
   /** `runs.watch` saw the followed run reach a terminal state: the turn is over whatever runtime ran it. */
   RunSettled: { runId: Schema.String },
   /** The failed run was retried (`runs.retry`): it works again under the same id. */
@@ -417,7 +421,8 @@ class LoadContext extends Command.Service<LoadContext>()('LoadContext', { args: 
             const agent = agents.find(candidate => candidate.isDefault) ?? agents[0]
             return ThreadViewMessage.ReceivedContext({
               me: client.participant.id,
-              agentId: agent?.id ?? 'default',
+              // A page that may not list the agents (an invited guest) names none, so the server runs the thread's own.
+              agentId: agent?.id ?? '',
               model: agent?.model ?? '',
               agents: Object.fromEntries(agents.flatMap(each => (each.name === undefined || each.name === '' ? [] : [[each.id, each.name] as const]))),
             })
@@ -919,7 +924,7 @@ const itemsOf = (model: ThreadViewModel) =>
     live: model.live,
     toolStatus: model.toolStatus,
     me: model.me,
-    defaultAuthor: `agent:${model.agent.id === '' ? 'default' : model.agent.id}`,
+    defaultAuthor: `agent:${model.agent.id === '' ? model.threadAgent || 'default' : model.agent.id}`,
     busy: model.busy,
     steers: model.steers,
     names: new Map(Object.entries(model.names)),
@@ -1355,6 +1360,14 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         : { model: { ...model, runId: message.runId, busy: message.active }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
     case 'ReceivedAccess':
       return message.thread === model.threadId ? only({ ...model, rights: message.rights }) : only(model)
+    case 'ReceivedThreadAgent':
+      return message.thread === model.threadId
+        ? only({
+            ...model,
+            threadAgent: message.id,
+            agentNames: message.name === '' ? model.agentNames : { ...model.agentNames, [message.id]: message.name },
+          })
+        : only(model)
     case 'ToggledTool':
       return only({
         ...model,
@@ -1460,6 +1473,15 @@ const readAccess = (threadId: string): Stream.Stream<ThreadViewMessage, never, K
     ),
   )
 
+/** Who the thread's turns run when the page names no agent; a server without the operation leaves the seat's wording. */
+const readThreadAgent = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
+  Stream.fromEffect(
+    KernelClient.use(client => client.invoke(agentsOfThread, { thread: threadId })).pipe(
+      Effect.map(agent => ThreadViewMessage.ReceivedThreadAgent({ thread: threadId, id: agent.id, name: agent.name ?? '' })),
+      Effect.catch(() => Effect.succeed(ThreadViewMessage.ReceivedThreadAgent({ thread: threadId, id: '', name: '' }))),
+    ),
+  )
+
 /**
  * An external CLI runtime publishes no `TurnFinished` on `agent.events`, so the run's own lifecycle is what ends the turn:
  * without it the composer kept Stop and Steer after the answer landed.
@@ -1545,6 +1567,7 @@ const subscriptions = <M>(
           : [
               Subscription.make(`${prefix}seen`, model.threadId, threadId => readSeen(threadId).pipe(Stream.map(wrap))),
               Subscription.make(`${prefix}access`, model.threadId, threadId => readAccess(threadId).pipe(Stream.map(wrap))),
+              Subscription.make(`${prefix}threadAgent`, model.threadId, threadId => readThreadAgent(threadId).pipe(Stream.map(wrap))),
               Subscription.make(`${prefix}visible`, model.threadId, () => returns.pipe(Stream.map(wrap))),
             ]),
       ]),
@@ -1587,6 +1610,7 @@ const emptyModel: ThreadViewModel = {
   defaultAgent: { id: '', model: '' },
   steers: {},
   agentNames: {},
+  threadAgent: '',
   shared: { draftId: '', seq: 0 },
   sentBy: null,
   others: null,
