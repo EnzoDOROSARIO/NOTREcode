@@ -284,7 +284,13 @@ const answer = (client: TransportClient, request: PaletteAction) =>
   Effect.gen(function* () {
     switch (request._tag) {
       case 'Approve': {
-        const result = yield* client.invoke(runsApprove, { runId: request.runId, approval: request.approval }, correlated(request))
+        const result = yield* client.invoke(
+          runsApprove,
+          request.request === null
+            ? { runId: request.runId, approval: request.approval }
+            : { runId: request.runId, approval: request.approval, request: request.request },
+          correlated(request),
+        )
         return answered(answerState(result))
       }
       case 'Reject': {

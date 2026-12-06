@@ -39,7 +39,7 @@ describe('a run started in `mao serve`, answered from a one-shot command', () =>
         const parked = yield* client.invoke(agentRun, { threadId: thread.id, wait: true })
         assert.strictEqual(parked.state, 'waitingApproval')
 
-        const approved = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'approve', parked.runId], env })
+        const approved = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'approve', parked.runId, '--yes'], env })
         assert.isTrue(approved.success, approved.output)
         assert.strictEqual(yield* fs.readFileString(path.join(dirs.project, 'out.txt')), 'hi\n')
         yield* server.stop
@@ -78,7 +78,7 @@ describe('a run started in `mao serve`, answered from a one-shot command', () =>
         const foreign = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
-          args: ['runs', 'approve', parked.runId],
+          args: ['runs', 'approve', parked.runId, '--yes'],
           env: { MAOCODE_SECRET_ME: 'me-token' },
         })
         assert.isFalse(foreign.success, 'the approval is refused')
@@ -90,7 +90,7 @@ describe('a run started in `mao serve`, answered from a one-shot command', () =>
         assert.isFalse(yield* fs.exists(path.join(dirs.project, 'out.txt')), 'the refused approval ran nothing')
 
         // The terminal that owns it (same plugin files) still answers it: the parked run is not stuck.
-        const approved = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'approve', parked.runId], env })
+        const approved = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'approve', parked.runId, '--yes'], env })
         assert.isTrue(approved.success, approved.failure === undefined ? approved.stderr : `${approved.failure.message}\nhint: ${approved.failure.hint}`)
         assert.strictEqual(yield* fs.readFileString(path.join(dirs.project, 'out.txt')), 'hi\n')
         yield* server.stop

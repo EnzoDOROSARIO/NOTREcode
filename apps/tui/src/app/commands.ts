@@ -202,7 +202,15 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
         emit({ _tag: 'Notice', text: 'interrupted' }),
       )
     case 'Approve':
-      return Effect.asVoid(connection.invoke(runsApprove, { runId: command.runId, approval: command.key }))
+      // Bound to the call the card showed (multiplayer M6): a call that changed since is refused, nothing recorded.
+      return Effect.asVoid(
+        connection.invoke(
+          runsApprove,
+          command.request === null
+            ? { runId: command.runId, approval: command.key }
+            : { runId: command.runId, approval: command.key, request: command.request },
+        ),
+      )
     case 'Reject':
       return Effect.asVoid(connection.invoke(runsReject, { runId: command.runId, approval: command.key, reason: 'rejected by the operator from the TUI' }))
     case 'ReadRun':

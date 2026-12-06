@@ -901,7 +901,7 @@ export interface ExposedOperations {
   readonly "participants.resolve": { readonly kind: "query"; readonly input: { readonly ids: ReadonlyArray<string> }; readonly output: ParticipantsListOutput }
   readonly "participants.set": { readonly kind: "mutation"; readonly input: { readonly name?: string | null; readonly color?: "cobalt" | "green" | "ink" | null; readonly avatar?: ParticipantsAvatarOutput | null }; readonly output: ParticipantsGetOutput }
   readonly "participants.setFor": { readonly kind: "mutation"; readonly input: { readonly participant: string; readonly name?: string | null; readonly color?: "cobalt" | "green" | "ink" | null; readonly avatar?: ParticipantsAvatarOutput | null }; readonly output: ParticipantsGetOutput }
-  readonly "plans.approve": { readonly kind: "mutation"; readonly input: { readonly id?: string; readonly threadId?: string; readonly key?: string }; readonly output: PlansApproveOutput }
+  readonly "plans.approve": { readonly kind: "mutation"; readonly input: { readonly id?: string; readonly threadId?: string; readonly key?: string; readonly request?: string }; readonly output: PlansApproveOutput }
   readonly "plans.cancel": { readonly kind: "mutation"; readonly input: GoalsPauseInput; readonly output: PlansApproveOutput }
   readonly "plans.extend": { readonly kind: "mutation"; readonly input: GoalsExtendInput; readonly output: PlansApproveOutput }
   readonly "plans.fromTodos": { readonly kind: "query"; readonly input: { readonly threadId?: string }; readonly output: PlansFromTodosOutput }

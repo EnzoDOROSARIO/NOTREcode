@@ -1,3 +1,5 @@
 $ mao runs approve <id>
-approved	waitingApproval
+fs.edit for default in <root>/project
+  The agent wants to run fs.edit — fs.edit notes.txt: - hello → + goodbye (approval mode ask)
 
+[exit 1] run <id> waits for approval (fs.edit for default in <root>/project), but nobody can be asked on a pipe

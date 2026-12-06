@@ -88,7 +88,7 @@ describe('the terminal as a frame', () => {
       ...boot(),
       overlay: { _tag: 'Palette', query: { text: '', caret: 0 }, index: 0 },
       run: { runId: 'run-1', state: 'running', step: 1 },
-      pending: { runId: 'run-1', key: 'a7', reason: 'wants to run the tests' },
+      pending: { runId: 'run-1', key: 'a7', reason: 'wants to run the tests', request: null },
       // SAFETY: the frame reads a review's id and nothing else, and this model is only ever passed to `tuiUiSnapshot`.
       review: { id: 'r1' } as NonNullable<Model['review']>,
       // SAFETY: a paste block is its marker here; the frame reads the index, and nothing else touches this model.

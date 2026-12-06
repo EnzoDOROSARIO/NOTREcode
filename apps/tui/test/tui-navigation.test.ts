@@ -193,7 +193,7 @@ describe('tui navigation', () => {
     const tui = drive(
       base({
         run: { runId: 'r1', state: 'waitingApproval', step: 2 },
-        pending: { runId: 'r1', key: 'k', reason: 'fs.edit changes the workspace and the approval mode is ask.' },
+        pending: { runId: 'r1', key: 'k', reason: 'fs.edit changes the workspace and the approval mode is ask.', request: null },
       }),
     )
     tui.press('pageup', 'pageup')
@@ -362,7 +362,7 @@ describe('tui navigation', () => {
         createdAt: 0,
         updatedAt: 0,
       },
-      pending: { runId: 'r1', key: 'k', reason: 'fs.edit changes the workspace and the approval mode is ask.' },
+      pending: { runId: 'r1', key: 'k', reason: 'fs.edit changes the workspace and the approval mode is ask.', request: null },
       focus: 'card',
     })
     const tui = drive(busy)

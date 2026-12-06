@@ -1,5 +1,5 @@
 import { defineOperation, PlanDrift } from '@maocode/kernel'
-import { JournalError, RunDetail, RunNotFound, RunEvent, RunStateConflict, StaleEpoch, UnknownRunKind } from '@maocode/runs/contracts'
+import { ApprovalChanged, JournalError, RunDetail, RunNotFound, RunEvent, RunStateConflict, StaleEpoch, UnknownRunKind } from '@maocode/runs/contracts'
 import { TriggerAction, WhereClause } from '@maocode/triggers/contracts'
 import { Schema } from 'effect'
 
@@ -421,9 +421,15 @@ export const plansApprove = defineOperation({
   input: Schema.Struct({
     ...Target,
     key: Schema.optionalKey(StepKey).annotate({ description: 'The step whose gate to answer; defaults to the step waiting now.' }),
+    request: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          'The digest of the gate the person read (`pendingApproval.request.digest` from runs.get on the plan’s run): a gate that changed since is refused with ApprovalChanged.',
+      }),
+    ),
   }),
   output: PlanSummary,
-  error: PlansError,
+  error: Schema.Union([PlansError, ApprovalChanged]),
 })
 
 export const plansReject = defineOperation({

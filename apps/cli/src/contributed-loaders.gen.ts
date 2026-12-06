@@ -100,6 +100,7 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['runs watch', () => import('@maocode/runs/cli/runs').then(module => module.runsWatchCommand)],
   ['runs follow', () => import('@maocode/runs/cli/runs').then(module => module.runsFollowCommand)],
   ['runs stop', () => import('@maocode/runs/cli/runs').then(module => module.runsStopCommand)],
+  ['runs approve', () => import('@maocode/runs/cli/runs').then(module => module.runsApproveCommand)],
   ['secrets', () => import('@maocode/secret-stores/cli/secrets').then(module => module.list)],
   ['secrets set', () => import('@maocode/secret-stores/cli/secrets').then(module => module.set)],
   ['secrets remove', () => import('@maocode/secret-stores/cli/secrets').then(module => module.remove)],

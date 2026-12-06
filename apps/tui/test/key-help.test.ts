@@ -203,7 +203,7 @@ describe('the footer hints of the context the user is in', () => {
     const parked = base({
       focus: 'card',
       run: { runId: 'r1', state: 'waitingApproval', step: 1 },
-      pending: { runId: 'r1', key: 'k', reason: 'fs.edit changes the workspace.' },
+      pending: { runId: 'r1', key: 'k', reason: 'fs.edit changes the workspace.', request: null },
     })
     assert.deepStrictEqual(texts(KeyHelp.footer(parked, 80)).slice(0, 3), ['a approve', 'r reject', 'esc later'])
     const approved = type(parked, 'a')
@@ -263,7 +263,7 @@ describe('a hint only names a key its context takes', () => {
     ['timeline', base({ focus: 'timeline' })],
     ['sidebar', base({ focus: 'sidebar' })],
     ['sidebar', base({ focus: 'sidebar', sidebar: { index: 0, searching: true, query: { text: 'inb', caret: 3 }, hits: [], archived: false, purging: null } })],
-    ['card', base({ focus: 'card', pending: { runId: 'r1', key: 'k', reason: 'r' } })],
+    ['card', base({ focus: 'card', pending: { runId: 'r1', key: 'k', reason: 'r', request: null } })],
     ['card', base({ focus: 'card', review })],
     ['card', base({ focus: 'card', question: question(['a.ts']) })],
     ['slash', base({ composer: { text: '/mo', caret: 3 } })],
@@ -356,7 +356,7 @@ describe('a hint only names a key its context takes', () => {
   })
 
   it('a help page opened while a card waits still names the card keys', () => {
-    assert.strictEqual(KeyHelp.context(base({ focus: 'card', pending: { runId: 'r1', key: 'k', reason: 'r' } })), 'card')
+    assert.strictEqual(KeyHelp.context(base({ focus: 'card', pending: { runId: 'r1', key: 'k', reason: 'r', request: null } })), 'card')
   })
 })
 

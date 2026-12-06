@@ -108,6 +108,23 @@
         "json": "{runId, state, stopped}",
         "complete": "run",
         "repl": false
+      },
+      {
+        "path": [
+          "runs",
+          "approve"
+        ],
+        "summary": "Approve what a run waits for: shows the call, the agent and its directory, asks on a terminal (--yes answers), and binds the approval to that call.",
+        "module": "./cli/runs",
+        "export": "runsApproveCommand",
+        "operations": [
+          "runs.get",
+          "runs.list",
+          "runs.approve"
+        ],
+        "json": "{recorded, run, decision}",
+        "complete": "run",
+        "repl": false
       }
     ],
     "tui": [

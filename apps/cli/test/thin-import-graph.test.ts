@@ -27,8 +27,9 @@ const forbidden: ReadonlyArray<{ readonly label: string; readonly pattern: RegEx
  * 450 KiB estimate was for a client without the REPL's command table (47 668 B), its prompt/confirm path (`Prompt.js`,
  * 52 771 B) and the generated-command plan; Effect alone is 327 443 B of the REPL (Effect 172 666, Schema 154 777).
  * What the budget guards is the invariant above, not the exact number: no project runtime, no agent loop, no providers.
+ * 701 KiB since 2026-12-06: the TUI's approval card carries the request digest it approves (thin TUI 717 266 B).
  */
-const budgetBytes = 700 * 1024
+const budgetBytes = 701 * 1024
 
 interface Bundled {
   readonly modules: ReadonlyArray<string>

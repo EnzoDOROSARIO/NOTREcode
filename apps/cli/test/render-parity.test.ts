@@ -163,6 +163,7 @@ describe('the second wave of retired commands prints what the hand-written ones 
         yield* check('runs-show-env', ['runs', 'show'], { MAO_RUN_ID: turn.runId })
         yield* check('runs-pause', ['runs', 'pause', waiting])
         yield* check('runs-reject', ['runs', 'reject', waiting, '--reason', 'not now'])
+        // Not parity: `runs approve` shows the call it binds to and asks first, so a pipe without --yes is refused (multiplayer M6).
         yield* check('runs-approve-answered', ['runs', 'approve', waiting])
         yield* check('runs-retry', ['runs', 'retry', waiting])
         yield* check('runs-cancel', ['runs', 'cancel', waiting])

@@ -169,7 +169,15 @@ const settle = (options: AcpPromptOptions, runId: string, lastToolCall: Ref.Ref<
       if (answer === 'cancelled') return { run: yield* cancelRun(options, runId), cancelled: true } satisfies Settled
       const signalled =
         answer === 'approve'
-          ? yield* options.kernel.invoke(runsApprove, { runId, approval: pending.key }).pipe(Effect.mapError(rpcErrorOf))
+          ? yield* (
+              options.kernel
+                // Bound to the call the client was asked about (multiplayer M6).
+                .invoke(
+                  runsApprove,
+                  pending.request === undefined ? { runId, approval: pending.key } : { runId, approval: pending.key, request: pending.request.digest },
+                )
+                .pipe(Effect.mapError(rpcErrorOf))
+            )
           : yield* options.kernel
               .invoke(runsReject, { runId, approval: pending.key, reason: 'rejected by the operator from the ACP client' })
               .pipe(Effect.mapError(rpcErrorOf))

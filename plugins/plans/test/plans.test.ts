@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { todosWrite } from '@maocode/agent-plan/contracts'
 import { CallerGrant, Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
-import { runsKinds, runsList, runsStart } from '@maocode/runs'
+import { runsGet, runsKinds, runsList, runsStart } from '@maocode/runs'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { runsSignal } from '@maocode/runs'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
@@ -270,6 +270,29 @@ describe('plans', () => {
 
       const granted = yield* start('granted').pipe(Effect.provideService(CallerGrant, new Set([runsStart.id, plansStart.id])))
       assert.deepInclude(granted, { kind: 'plan.run', state: 'waiting' }, 'the granted caller started a plan that parked on its first condition')
+    }),
+  )
+
+  // Multiplayer M6: a plan's gate binds like a tool call's: the approve names the digest of the gate it read.
+  scenario('a gate approval binds to the gate the person read; one naming another is refused and changes nothing', kernel =>
+    Effect.gen(function* () {
+      const thread = yield* threadOf(kernel, 'a bound gate')
+      const started = yield* kernel
+        .invoke(plansStart, {
+          threadId: thread.id,
+          plan: { title: 'Ship', steps: [{ key: 'ship', title: 'Approve', condition: { _tag: 'Approval', reason: 'production' } }] },
+        })
+        .pipe(withInvocation(alice))
+      yield* untilApproval(started.runId)
+      const request = (yield* kernel.invoke(runsGet, { runId: started.runId })).pendingApproval?.request
+      assert.strictEqual(request?.tool, 'plans.step', 'the wait names the gate it is for')
+
+      const stale = yield* Effect.flip(kernel.invoke(plansApprove, { id: started.id, request: 'another-gate' }).pipe(withInvocation(alice)))
+      assert.strictEqual(stale._tag, 'ApprovalChanged')
+      assert.strictEqual((yield* kernel.invoke(plansGet, { id: started.id }).pipe(withInvocation(alice))).steps[0]?.state, 'waiting', 'nothing was recorded')
+
+      yield* kernel.invoke(plansApprove, { id: started.id, request: request?.digest ?? '' }).pipe(withInvocation(alice))
+      yield* untilState(started.runId, 'completed')
     }),
   )
 

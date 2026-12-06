@@ -182,7 +182,7 @@ describe('mao runs follow and mao runs stop', () => {
         const first = yield* next(following, '`mao runs follow`')
         assert.include(first, 'waitingApproval', `the parked state is the first thing it prints: ${first}`)
 
-        const approved = yield* mao({ args: ['runs', 'approve', run.runId], env: dirs.env })
+        const approved = yield* mao({ args: ['runs', 'approve', run.runId, '--yes'], env: dirs.env })
         assert.isTrue(approved.stdout.startsWith('approved'), approved.stdout)
 
         assert.strictEqual(yield* ended(following, 'follow'), 0)
@@ -232,7 +232,7 @@ describe('mao runs follow and mao runs stop', () => {
         const first = yield* park(dirs)
         const following = yield* start({ args: ['runs', 'follow', first.run.runId], env: dirs.env })
         yield* next(following, '`mao runs follow`')
-        const approved = yield* mao({ args: ['runs', 'approve', first.run.runId], env: dirs.env })
+        const approved = yield* mao({ args: ['runs', 'approve', first.run.runId, '--yes'], env: dirs.env })
         yield* ended(following, 'follow')
         const followed = yield* Ref.get(following.lines)
         const second = yield* park(dirs)
@@ -245,7 +245,7 @@ describe('mao runs follow and mao runs stop', () => {
         const text = [
           recorded('MAOCODE_HOME=<scratch> mao -p "run the echo"   # the shell call parks: stdin is a pipe', first.refused),
           `$ MAOCODE_HOME=<scratch> mao runs follow <run>\n${followed.join('\n')}`,
-          recorded('MAOCODE_HOME=<scratch> mao runs approve <run>   # in another terminal', approved),
+          recorded('MAOCODE_HOME=<scratch> mao runs approve <run> --yes   # in another terminal', approved),
           recorded('MAOCODE_HOME=<scratch> mao runs stop <run>', refusedStop),
           recorded('MAOCODE_HOME=<scratch> mao runs stop <run> --yes', stopped),
         ].join('\n\n')

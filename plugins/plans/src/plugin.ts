@@ -438,7 +438,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
             workers: noWorkers,
           })
           if (gate !== null) return yield* gate
-          return { approval }
+          return { approval, request: run.pendingApproval.request?.digest }
         })
 
       const approved = (input: typeof plansApprove.input.Type) =>
@@ -446,8 +446,12 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           const kernel = yield* Kernel
           const row = yield* resolve(input)
           const gate = yield* gateOf(row, input.key)
-          // No request digest is passed, so the approval binds to nothing and ApprovalChanged cannot happen.
-          yield* kernel.invoke(runsApprove, { runId: row.runId, approval: gate.approval }).pipe(Effect.catchTag('ApprovalChanged', Effect.die))
+          // Bound to the gate the caller read (its `request`), else to the one the approvers were just checked on.
+          const request = input.request ?? gate.request
+          yield* kernel.invoke(
+            runsApprove,
+            request === undefined ? { runId: row.runId, approval: gate.approval } : { runId: row.runId, approval: gate.approval, request },
+          )
           return (yield* describe(row)).summary
         })
 

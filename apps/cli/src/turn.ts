@@ -195,7 +195,17 @@ const settle = <R>(calls: ReplCalls, runId: string, decide: Decide<R>) =>
       if (answer === 'park') return run
       const signalled =
         answer === 'approve'
-          ? yield* calls.invoke(runsApprove, { runId: run.runId, approval: pending.key }).pipe(Effect.mapError(cliErrors.renderError))
+          ? yield* (
+              calls
+                // Bound to the call `decide` was shown (multiplayer M6).
+                .invoke(
+                  runsApprove,
+                  pending.request === undefined
+                    ? { runId: run.runId, approval: pending.key }
+                    : { runId: run.runId, approval: pending.key, request: pending.request.digest },
+                )
+                .pipe(Effect.mapError(cliErrors.renderError))
+            )
           : yield* calls
               .invoke(runsReject, { runId: run.runId, approval: pending.key, reason: 'rejected by the operator from the CLI' })
               .pipe(Effect.mapError(cliErrors.renderError))

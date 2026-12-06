@@ -24,6 +24,7 @@ const maskShortIds = (text: string) =>
     .replace(/(^| {2})([0-9a-f]{8})(?= {2})/gmu, (_whole, lead: string) => `${lead}<id>`)
     .replace(/(^| {2})([0-9a-f]{8})(?= {2}\d{4}-\d{2}-\d{2}T)/gmu, (_whole, lead: string) => `${lead}<id>`)
     .replace(/(?<=· thread )[0-9a-f]{8}/gu, '<id>')
+    .replace(/(?<=\brun )[0-9a-f]{8}(?![-0-9a-f])/gu, '<id>')
 
 /**
  * A run's activity journal follows commit time, and a review decision that lands late commits after the turn's close,

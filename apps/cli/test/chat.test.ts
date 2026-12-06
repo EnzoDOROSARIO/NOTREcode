@@ -153,9 +153,14 @@ describe.concurrent('chat', () => {
         assert.notStrictEqual(runId, '', listed.output)
         const rest = dirs.file('rest.json')
         yield* dirs.writeFile(rest, JSON.stringify([{ text: ['Done after approval.'] }]))
-        const approved = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'approve', runId], env: { MAOCODE_SCRIPTED_MODEL: rest } })
+        const approved = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['runs', 'approve', runId, '--yes'],
+          env: { MAOCODE_SCRIPTED_MODEL: rest },
+        })
         assert.isTrue(approved.success, approved.output)
-        assert.include(approved.output, 'approved\tcompleted', 'no PlanDrift: the approving command boots the plugins the turn pinned')
+        assert.match(approved.output, /^approved run [0-9a-f]{8} \S+ completed$/m, 'no PlanDrift: the approving command boots the plugins the turn pinned')
         // The approved edit itself is refused in this process: read receipts are per process (tools-core never allows a
         // blind write), so the model gets FileNotRead and would re-read. The turn still reached its final answer.
         const shown = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list'] })

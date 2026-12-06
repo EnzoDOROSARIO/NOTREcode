@@ -348,14 +348,14 @@ describe('mouse (SGR 1006 reports)', () => {
       drive(
         base({
           run: { runId: 'r1', state: 'waitingApproval', step: 1 },
-          pending: { runId: 'r1', key: 'k1', reason: 'fs.edit changes the workspace.' },
+          pending: { runId: 'r1', key: 'k1', reason: 'fs.edit changes the workspace.', request: 'digest-1' },
           focus,
         }),
       )
     const tui = pending('card')
     const approve = tui.find('[a] approve')
     tui.mouse(0, approve.x + 2, approve.y)
-    assert.deepInclude(tui.commands, { _tag: 'Approve', runId: 'r1', key: 'k1' })
+    assert.deepInclude(tui.commands, { _tag: 'Approve', runId: 'r1', key: 'k1', request: 'digest-1' }, 'bound to the call the card showed (multiplayer M6)')
 
     const other = pending('composer')
     const card = other.find('Approval needed')

@@ -103,7 +103,9 @@ const approvalOutcome = (input: {
   Effect.gen(function* () {
     const scope = yield* RunScope
     const reason = input.condition.note ?? `Step "${input.step.title ?? input.step.key}" waits for a person (${input.condition.reason ?? 'gate'}).`
-    const decision = yield* scope.approval(PlanKeys.approvalKeyOf(input.plan.planId, input.step.key, input.attempt), reason, 'return')
+    // The gate binds like a tool call (multiplayer M6): an approve names the digest of the plan, step and attempt it read.
+    const request = { tool: 'plans.step', input: { plan: input.plan.planId, step: input.step.key, attempt: input.attempt, reason }, cwd: null, agent: null }
+    const decision = yield* scope.approval(PlanKeys.approvalKeyOf(input.plan.planId, input.step.key, input.attempt), reason, 'return', request)
     return decision._tag === 'Approved'
       ? ({ _tag: 'Passed', reason: `approved by ${decision.by}`, receiptId: null } satisfies ConditionOutcome)
       : ({

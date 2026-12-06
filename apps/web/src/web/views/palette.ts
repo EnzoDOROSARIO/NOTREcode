@@ -32,7 +32,13 @@ export const PaletteAction = Schema.Union([
   }),
   Schema.TaggedStruct('ChangeModel', {}),
   // `correlationId`: the WebMCP call that asked (`webmcp:page.<name>:<n>`), carried by the kernel call.
-  Schema.TaggedStruct('Approve', { runId: Schema.String, approval: Schema.String, correlationId: Schema.optionalKey(Schema.String) }),
+  Schema.TaggedStruct('Approve', {
+    runId: Schema.String,
+    approval: Schema.String,
+    /** The digest of the call the card shows (multiplayer M6): the approval binds to it. */
+    request: Schema.NullOr(Schema.String),
+    correlationId: Schema.optionalKey(Schema.String),
+  }),
   Schema.TaggedStruct('Reject', { runId: Schema.String, approval: Schema.String, correlationId: Schema.optionalKey(Schema.String) }),
   Schema.TaggedStruct('Interrupt', { runId: Schema.String, correlationId: Schema.optionalKey(Schema.String) }),
   /** An exposed operation from `tools.list`: opens its form. */

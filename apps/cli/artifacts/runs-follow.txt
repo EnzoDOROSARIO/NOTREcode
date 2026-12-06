@@ -10,8 +10,10 @@ run <run> · agent.turn · thread <thread> · ◐ waitingApproval
 <clock>  running
 <clock>  ✓ completed in <took>
 
-$ MAOCODE_HOME=<scratch> mao runs approve <run>   # in another terminal
-approved	completed
+$ MAOCODE_HOME=<scratch> mao runs approve <run> --yes   # in another terminal
+approved run <run> ✓ completed
+shell.run for default in <project>
+  The agent wants to run shell.run — shell.run runs: echo followed (approval mode ask)
 
 $ MAOCODE_HOME=<scratch> mao runs stop <run>
 error: run <run-2> is waitingApproval, and stopping it ends work another process is driving, but nobody can be asked on a pipe

@@ -275,7 +275,15 @@ const cycleFocus = (model: Model, delta: number): Model => {
 const approve = (model: Model): Next =>
   model.pending === null
     ? stay(model)
-    : run({ ...model, pending: null, focus: 'composer', notice: 'approved' }, { _tag: 'Approve', runId: model.pending.runId, key: model.pending.key })
+    : run(
+        { ...model, pending: null, focus: 'composer', notice: 'approved' },
+        {
+          _tag: 'Approve',
+          runId: model.pending.runId,
+          key: model.pending.key,
+          request: model.pending.request,
+        },
+      )
 
 const reject = (model: Model): Next =>
   model.pending === null
@@ -1769,7 +1777,15 @@ const update = (model: Model, msg: Msg): Next => {
       return stay({
         ...model,
         run: { runId: msg.run.runId, state: msg.run.state, step: model.run?.step ?? 0 },
-        pending: msg.run.pendingApproval === null ? null : { runId: msg.run.runId, key: msg.run.pendingApproval.key, reason: msg.run.pendingApproval.reason },
+        pending:
+          msg.run.pendingApproval === null
+            ? null
+            : {
+                runId: msg.run.runId,
+                key: msg.run.pendingApproval.key,
+                reason: msg.run.pendingApproval.reason,
+                request: msg.run.pendingApproval.request?.digest ?? null,
+              },
         focus: msg.run.pendingApproval === null ? model.focus : 'card',
       })
     case 'RunStarted': {
@@ -1814,7 +1830,16 @@ const update = (model: Model, msg: Msg): Next => {
       if (model.run === null || model.run.runId !== msg.run.runId) return stay(model)
       const pending = msg.run.pendingApproval
       if (pending === null) return stay(model)
-      return stay({ ...model, pending: { runId: msg.run.runId, key: pending.key, reason: pending.reason }, focus: 'card' })
+      return stay({
+        ...model,
+        pending: {
+          runId: msg.run.runId,
+          key: pending.key,
+          reason: pending.reason,
+          request: pending.request?.digest ?? null,
+        },
+        focus: 'card',
+      })
     }
     case 'ThreadCreated': {
       const threads = model.threads.some(thread => thread.id === msg.thread.id) ? model.threads : [msg.thread, ...model.threads]

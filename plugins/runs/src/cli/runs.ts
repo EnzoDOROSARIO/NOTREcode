@@ -1,7 +1,19 @@
 import { Caller, Confirm, defineCliCommand, failure, Output, render, renderElement } from '@maocode/cli-plugin'
 import { presentation, type StatusRole } from '@maocode/cli-plugin/presentation'
 import { Effect, Schema, Stream } from 'effect'
-import { type RunDetail, type RunEvent, type RunEventBody, type RunState, runsCancel, runsGet, runsWatch, RunStates } from '../contracts.ts'
+import {
+  type RunDetail,
+  type RunEvent,
+  type RunEventBody,
+  type RunState,
+  runsApprove,
+  runsCancel,
+  runsGet,
+  runsList,
+  runsWatch,
+  RunStates,
+} from '../contracts.ts'
+import type { ApprovalRequest } from '../run-schemas.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import { RunStateIcons } from '../state-icons.ts'
 
@@ -244,6 +256,81 @@ const stop = (options: { readonly runId: string; readonly yes: boolean }) =>
       out.line(`stopped run ${short} ${RunStateIcons.label(signalled.run.state)}`),
     )
   })
+
+/** The call an approval is for, as the card draws it above the answers: `fs.write for default in /work/app`. */
+const requestLine = (request: ApprovalRequest) =>
+  [request.tool, request.agent === null ? '' : ` for ${request.agent}`, request.cwd === null ? '' : ` in ${request.cwd}`].join('')
+
+/** The run to answer: the one named (a prefix resolves), else the only one waiting for approval. */
+const waitingRun = Effect.fn('runs approve resolve')(function* (runId: string | undefined) {
+  const caller = yield* Caller
+  if (runId !== undefined) return yield* caller.invoke(runsGet, { runId })
+  const waiting = yield* caller.invoke(runsList, { states: ['waitingApproval'] })
+  const only = waiting[0]
+  if (only === undefined || waiting.length > 1)
+    return yield* failure(
+      waiting.length === 0 ? 'no run waits for approval' : `${waiting.length} runs wait for approval`,
+      waiting.length === 0
+        ? 'Nothing to approve; `mao runs list --states parked` shows the runs that stopped.'
+        : `Name one: ${waiting.map(run => `mao runs approve ${run.runId.slice(0, 8)}`).join(', ')}.`,
+    )
+  return yield* caller.invoke(runsGet, { runId: only.runId })
+})
+
+/**
+ * Approves what a run waits for, after showing it (multiplayer M6): the call, the agent that asks and the directory it
+ * runs in, then the question (a person on a terminal, `--yes` otherwise). The approve carries the digest of the request
+ * shown, so a call that changed while the question was open is refused, nothing recorded, and named again.
+ */
+const approve = Effect.fn('runs approve')(function* (options: { readonly runId: string | undefined; readonly yes: boolean }) {
+  const caller = yield* Caller
+  const ask = yield* Confirm
+  const out = yield* Output
+  const detail = yield* waitingRun(options.runId)
+  const short = detail.runId.slice(0, 8)
+  const pending = detail.pendingApproval
+  if (pending === null)
+    return yield* failure(`run ${short} waits for no approval (${RunStateIcons.label(detail.state)})`, `Read it with \`mao runs get ${detail.runId}\`.`)
+  const request = pending.request
+  if (request !== undefined) yield* out.status(`${requestLine(request)}\n  ${pending.reason}`)
+  const accepted = yield* ask({
+    yes: options.yes,
+    question: request === undefined ? `Approve run ${short}: ${pending.reason}?` : `Approve ${request.tool} for run ${short}?`,
+    unattended: {
+      message: `run ${short} waits for approval (${request === undefined ? pending.reason : requestLine(request)}), but nobody can be asked on a pipe`,
+      hint: `Read the call with \`mao runs get ${detail.runId}\`, then pass --yes to approve it: mao runs approve ${detail.runId} --yes.`,
+    },
+  })
+  if (!accepted) return yield* failure(`run ${short} was not approved`, 'Nothing changed; it still waits. Reject it with `mao runs reject`.')
+  const answered = yield* caller
+    .invokeTyped(
+      runsApprove,
+      request === undefined ? { runId: detail.runId, approval: pending.key } : { runId: detail.runId, approval: pending.key, request: request.digest },
+    )
+    .pipe(
+      Effect.catchTag('ApprovalChanged', error =>
+        Effect.fail(
+          failure(
+            `the call run ${short} waits on changed since it was shown, so nothing was approved`,
+            `Run the command again to read the new call. ${error.hint}`,
+          ),
+        ),
+      ),
+    )
+  yield* render(answered, out.line(`approved run ${short} ${RunStateIcons.label(answered.run.state)}`))
+})
+
+export const runsApproveCommand = defineCliCommand({
+  args: Schema.Struct({
+    id: Schema.optionalKey(
+      Schema.String.annotate({ description: 'Run id, or the 8-character prefix `mao runs list` prints; without it, the only run waiting.' }),
+    ),
+  }),
+  flags: Schema.Struct({
+    yes: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Approve without asking (required when nobody can be asked: a pipe, --json).' }),
+  }),
+  run: ({ args, flags }) => approve({ runId: args.id, yes: flags.yes ?? false }),
+})
 
 export const runsStopCommand = defineCliCommand({
   args: Schema.Struct({

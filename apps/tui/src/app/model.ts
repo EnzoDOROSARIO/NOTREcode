@@ -231,7 +231,7 @@ export interface Model {
   readonly run: ActiveRun | null
   /** The last run's outcome, shown in the status bar once it ended. */
   readonly lastRun: { readonly state: RunState; readonly reason: string | null } | null
-  readonly pending: { readonly runId: string; readonly key: string; readonly reason: string } | null
+  readonly pending: { readonly runId: string; readonly key: string; readonly reason: string; readonly request: string | null } | null
   readonly review: ReviewSummary | null
   /** The pending question the open thread's agent waits on, with the labels picked so far. */
   readonly question: QuestionCard | null
@@ -476,7 +476,7 @@ export type Command =
   | { readonly _tag: 'SendAndRun'; readonly thread: string; readonly text: string; readonly agent: string | null; readonly model: string | null }
   | { readonly _tag: 'Steer'; readonly runId: string; readonly text: string; readonly mode: SteerMode }
   | { readonly _tag: 'Interrupt'; readonly runId: string }
-  | { readonly _tag: 'Approve'; readonly runId: string; readonly key: string }
+  | { readonly _tag: 'Approve'; readonly runId: string; readonly key: string; readonly request: string | null }
   | { readonly _tag: 'Reject'; readonly runId: string; readonly key: string }
   | { readonly _tag: 'ReadRun'; readonly runId: string }
   | { readonly _tag: 'FindRun'; readonly thread: string }

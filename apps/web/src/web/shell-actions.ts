@@ -771,7 +771,17 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       if (typeof thread === 'string') return thread
       const pending = thread.runControl.pendingApproval
       if (pending === null || thread.runControl.runId === '') return "The focused thread's run waits on no approval."
-      return [call.m.PaletteRan({ action: { _tag: 'Approve', runId: thread.runControl.runId, approval: pending.key, ...correlation(call) } })]
+      return [
+        call.m.PaletteRan({
+          action: {
+            _tag: 'Approve',
+            runId: thread.runControl.runId,
+            approval: pending.key,
+            request: pending.request?.digest ?? null,
+            ...correlation(call),
+          },
+        }),
+      ]
     },
     palette: query =>
       query.pendingApproval === null ? [] : [{ label: 'Approve pending tool call', keywords: 'allow accept', input: empty, contextual: true }],

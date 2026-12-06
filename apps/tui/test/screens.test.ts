@@ -101,7 +101,7 @@ const inThread = (width: number, height: number, change: Partial<Model> = {}): M
     messages: conversation,
     run: { runId: 'r1', state: 'waitingApproval', step: 2 },
     toolStatus: { c3: 'approval' },
-    pending: { runId: 'r1', key: 'k', reason: 'fs.edit changes the workspace and the approval mode is ask.' },
+    pending: { runId: 'r1', key: 'k', reason: 'fs.edit changes the workspace and the approval mode is ask.', request: null },
     focus: 'card',
     timeline: { view: TranscriptViewport.make(), selected: null, expanded: ['c2'] },
     inbox: { unread: 3, needsYou: 1, byKind: [] },

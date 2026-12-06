@@ -178,7 +178,7 @@ describe('the terminal action registry', () => {
     const opened = applied(base(), call('tui.palette.run', { action: 'screen:health' }))
     assert.strictEqual(opened.overlay._tag === 'Screen' ? opened.overlay.id : '', 'health')
 
-    const pending: Model = { ...base(), pending: { runId: 'r1', key: 'k1', reason: 'writes a file' } }
+    const pending: Model = { ...base(), pending: { runId: 'r1', key: 'k1', reason: 'writes a file', request: null } }
     const refused = call('tui.palette.run', { action: 'approve' }, pending)
     assert.include(String(refused), 'approve decides')
     assert.include(String(refused), 'presses it')

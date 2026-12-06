@@ -66,10 +66,10 @@ describe.concurrent('mao repl (line mode, scripted terminal)', () => {
         const approved = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
-          args: ['runs', 'approve', runId ?? ''],
+          args: ['runs', 'approve', runId ?? '', '--yes'],
           env: yield* withScript(dirs, [{ text: ['Finished elsewhere.'] }]),
         })
-        assert.include(approved.stdout, 'approved\tcompleted', approved.output)
+        assert.match(approved.stdout, /^approved run [0-9a-f]{8} \S+ completed$/m, approved.output)
       }),
     20_000,
   )
@@ -202,7 +202,7 @@ describe('mao repl approvals from another terminal', () => {
         const approved = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
-          args: ['runs', 'approve', runId ?? ''],
+          args: ['runs', 'approve', runId ?? '', '--yes'],
           env: yield* withScript(dirs, [{ text: ['Finished elsewhere.'] }]),
         })
         assert.isTrue(approved.success, approved.output)
