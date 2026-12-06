@@ -32,7 +32,8 @@ $ MAOCODE_HOME=<scratch> mao models recommend
   "usable": false,
   "reason": "no model account is configured: add an account (mao setup, or mao accounts add) and pick again",
   "agents": [],
-  "runtimesMissing": []
+  "runtimesMissing": [],
+  "starts": []
 }
 
 $ MAOCODE_HOME=<scratch> mao config set models.accounts '[{"id":"alex","provider":"opencode-go","apiKey":"secret:OPENCODE_GO_KEY"},{"id":"work","provider":"anthropic","apiKey":"secret:ANTHROPIC_API_KEY"}]'
@@ -79,7 +80,34 @@ $ MAOCODE_HOME=<scratch> MAOCODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> MAOCODE
   "usable": true,
   "reason": "opencode-go/deepseek-v4.1-flash: the cheapest available model",
   "agents": [],
-  "runtimesMissing": []
+  "runtimesMissing": [],
+  "starts": [
+    {
+      "id": "opencode-go/deepseek-v4.1-flash",
+      "name": "opencode-go/deepseek-v4.1-flash",
+      "pitch": "OpenCode Go"
+    },
+    {
+      "id": "anthropic/claude-haiku-4-5",
+      "name": "anthropic/claude-haiku-4-5",
+      "pitch": "Anthropic"
+    },
+    {
+      "id": "anthropic/claude-sonnet-4-5",
+      "name": "anthropic/claude-sonnet-4-5",
+      "pitch": "Anthropic"
+    },
+    {
+      "id": "anthropic/claude-opus-4-5",
+      "name": "anthropic/claude-opus-4-5",
+      "pitch": "Anthropic"
+    },
+    {
+      "id": "anthropic/claude-opus-4-1",
+      "name": "anthropic/claude-opus-4-1",
+      "pitch": "Anthropic"
+    }
+  ]
 }
 
 $ MAOCODE_HOME=<scratch> mao accounts add --kind api --provider opencode-go --secret secret:OPENCODE_GO_KEY --id alex
