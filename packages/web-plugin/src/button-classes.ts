@@ -6,16 +6,15 @@ import { css } from '@maocode/design/css'
  *
  * Sizes are xs 24 / sm 28 / md 32 (DSH's one control height, `--dshx-control-h`, shared with the text field, the select
  * trigger and the segmented track), and both a phone's width and a pointer that cannot hover lift every one to the 44 px
- * target: a finger presses a tablet or a touch laptop as it presses a phone. The press treatment is declared here, so the
- * classes pull no framework into a component's chunk.
+ * target: a finger presses a tablet or a touch laptop as it presses a phone. The press itself is the preset's fill shift on
+ * every button (DESIGN.md, "Motion"), so the classes pull no framework into a component's chunk.
  */
 const touchTarget = { minHeight: '44px', minWidth: '44px' } as const
 
 const press = {
-  transitionProperty: 'background-color, color, border-color, transform, opacity',
+  transitionProperty: 'background-color, color, border-color, opacity',
   transitionDuration: 'fast',
   transitionTimingFunction: 'out',
-  _active: { transform: 'scale(0.98)' },
   phone: touchTarget,
   touch: touchTarget,
 } as const
@@ -70,16 +69,52 @@ const squareHeader = {
  */
 const primaryHover = { $raw: { backgroundColor: 'color-mix(in oklab, var(--mao-color-fg) 85%, var(--mao-color-bg))' } } as const
 const accentHover = { $raw: { backgroundColor: 'color-mix(in oklab, var(--mao-color-accent) 90%, var(--mao-color-fg))' } } as const
+/**
+ * A filled button's press: its fill a step deeper than at rest and its raised edge gone, as a macOS push button sinks,
+ * without the preset's ink wash, which shows nothing on an ink fill (the raised and ghost variants keep the wash). A
+ * lighter fill read as disabled (visual council). Declared under the hover too, so a pointer's press outranks its own
+ * hover; a finger, which has no hover, gets the plain one.
+ */
+const primaryPress = {
+  backgroundImage: 'none',
+  boxShadow: 'none',
+  $raw: { backgroundColor: 'color-mix(in oklab, var(--mao-color-fg) 78%, black)' },
+} as const
+const accentPress = {
+  backgroundImage: 'none',
+  boxShadow: 'none',
+  $raw: { backgroundColor: 'color-mix(in oklab, var(--mao-color-accent) 78%, black)' },
+} as const
 
 /** The raised edge a filled or outlined button carries (DESIGN.md, "Radius and elevation": elevation `control`). */
 const raisedEdge = { boxShadow: 'control' } as const
 
 export const buttonClasses = {
   /** The main action: the page's ink as the fill, the page as the text. */
-  primary: css.class(base, press, sizeMd, raisedEdge, { backgroundColor: 'fg', color: 'bg', _hover: primaryHover }),
-  primarySm: css.class(base, press, sizeSm, raisedEdge, { backgroundColor: 'fg', color: 'bg', _hover: primaryHover }),
-  accent: css.class(base, press, sizeMd, raisedEdge, { backgroundColor: 'accent', color: 'bg', _hover: accentHover }),
-  accentSm: css.class(base, press, sizeSm, raisedEdge, { backgroundColor: 'accent', color: 'bg', _hover: accentHover }),
+  primary: css.class(base, press, sizeMd, raisedEdge, {
+    backgroundColor: 'fg',
+    color: 'bg',
+    _hover: { ...primaryHover, _active: primaryPress },
+    _active: primaryPress,
+  }),
+  primarySm: css.class(base, press, sizeSm, raisedEdge, {
+    backgroundColor: 'fg',
+    color: 'bg',
+    _hover: { ...primaryHover, _active: primaryPress },
+    _active: primaryPress,
+  }),
+  accent: css.class(base, press, sizeMd, raisedEdge, {
+    backgroundColor: 'accent',
+    color: 'bg',
+    _hover: { ...accentHover, _active: accentPress },
+    _active: accentPress,
+  }),
+  accentSm: css.class(base, press, sizeSm, raisedEdge, {
+    backgroundColor: 'accent',
+    color: 'bg',
+    _hover: { ...accentHover, _active: accentPress },
+    _active: accentPress,
+  }),
   /** The secondary action: a raised surface with a hairline. */
   secondary: css.class(base, press, sizeMd, raisedEdge, {
     backgroundColor: 'bg-raised',

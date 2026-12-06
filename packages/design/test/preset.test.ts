@@ -195,6 +195,20 @@ describe('@maocode/design preset', () => {
     expect(sheet).toMatch(/:where\(input\[type="checkbox"\]\)\{[^}]*border-radius:var\(--mao-radius-sm\)/u)
   })
 
+  // Lead decision 2026-12-06 (councils: "scale 0.98 is invisible"): a press shifts the control's fill, as Linear's,
+  // Raycast's and macOS's buttons do, over whatever fill the variant already paints.
+  it('a pressed control shifts its fill, never its scale', () => {
+    const sheet = createStylesheet(maocodePreset, { tokenVariableNames: 'authored' }).generate([css.raw({ color: 'fg' })])
+    const pressRules = [...sheet.matchAll(/([^{}]*:active[^{}]*)\{([^}]*)\}/gu)].map(match => ({ selector: match[1] ?? '', body: match[2] ?? '' }))
+    const buttonPress = pressRules.find(rule => rule.selector.includes('button'))
+    expect(buttonPress?.body).toMatch(/background-image:linear-gradient\(var\(--mao-color-bg-active\), var\(--mao-color-bg-active\)\)/u)
+    // Strong enough to read on a phone, where the press is the only feedback (visual council: one wash read 3/10).
+    expect(buttonPress?.body.match(/linear-gradient/gu)?.length).toBe(2)
+    expect(pressRules.filter(rule => rule.body.includes('scale('))).toEqual([])
+    // At a class's weight, so a filled variant's own pressed fill wins over the wash.
+    expect(buttonPress?.selector.trim().startsWith(':where(')).toBe(true)
+  })
+
   it.effect('apps/web/DESIGN.md names the colors the preset paints', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem

@@ -447,7 +447,6 @@ const segmentAction = css.class({
   cursor: 'pointer',
   boxShadow: 'control',
   _hover: { backgroundColor: 'bg-hover' },
-  _active: { transform: 'scale(0.98)' },
   phone: touchTarget,
   touch: touchTarget,
 })

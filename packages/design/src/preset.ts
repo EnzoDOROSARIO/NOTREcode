@@ -337,8 +337,14 @@ export const maocodePreset = define.preset(
         transitionDuration: 'fast',
         transitionTimingFunction: 'out',
       },
-      // Press feedback on every button (emil-design-eng): the interface heard the pointer, before the click lands.
-      'button:not(:disabled, [aria-disabled="true"]):active': { transform: 'scale(0.98)' },
+      // Press feedback on every button: the fill shifts by the active wash (Linear, Raycast, macOS), laid over whatever
+      // fill the variant paints, so a raised or ghost control reads pressed without a colour of its own. `:where` keeps
+      // it at a class's weight: a filled variant, where an ink wash on an ink fill shows nothing, steps its own fill.
+      ':where(button:not(:disabled, [aria-disabled="true"]), [role="button"]:not([aria-disabled="true"])):active': {
+        // Two washes deep (about 16 % of the ink): a phone has no hover, so the press is the only feedback a finger gets.
+        backgroundImage:
+          'linear-gradient(var(--mao-color-bg-active), var(--mao-color-bg-active)), linear-gradient(var(--mao-color-bg-active), var(--mao-color-bg-active))',
+      },
       // Foldkit Plus tabs read the app's text roles, so an unselected tab keeps 4.5:1 on the dialog in both schemes.
       '[role="tab"]': { color: 'fg-muted' },
       '[role="tab"][aria-selected="true"]': { color: 'fg' },

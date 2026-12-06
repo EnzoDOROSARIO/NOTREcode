@@ -264,6 +264,21 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'color-mix(in oklab, var(--mao-color-fg) 85%, var(--mao-color-bg))',
     count: 1,
   },
+  // The filled buttons' press: their fill a step deeper than at rest (an ink wash on an ink fill shows nothing).
+  {
+    file: '../../packages/web-plugin/src/button-classes.ts',
+    recipe: 'accentPress',
+    property: 'backgroundColor',
+    value: 'color-mix(in oklab, var(--mao-color-accent) 78%, black)',
+    count: 1,
+  },
+  {
+    file: '../../packages/web-plugin/src/button-classes.ts',
+    recipe: 'primaryPress',
+    property: 'backgroundColor',
+    value: 'color-mix(in oklab, var(--mao-color-fg) 78%, black)',
+    count: 1,
+  },
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareHeader', property: 'fontSize', value: '0', count: 1 },
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareMd', property: 'fontSize', value: '0', count: 1 },
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareSm', property: 'fontSize', value: '0', count: 1 },
