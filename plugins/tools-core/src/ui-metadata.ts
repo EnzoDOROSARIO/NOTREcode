@@ -61,8 +61,9 @@ export const filesMentionSource = {
 } satisfies UiContribution
 
 /**
- * Open the focused thread's Files panel at a file and line (a mention chip's Open in Files, an agent pointing at code):
- * a layout move that changes nothing on disk, so an agent may run it as a person does.
+ * Open a thread's Files panel at a file and line (a mention chip's Open in Files, a linked path, an agent pointing at
+ * code): a layout move that changes nothing on disk, so an agent may run it as a person does. `thread` names the thread
+ * the link sits in; without it the panel opens on the focused thread.
  */
 export const filesOpenCommand = {
   _tag: 'PageCommand',
@@ -70,12 +71,32 @@ export const filesOpenCommand = {
   id: 'page.toolscore.files.open',
   title: 'Open a file in the Files panel',
   description:
-    "Open the focused thread's Files panel at `path` (a workspace file) and `line`, or on its tree when neither is given; a panel already showing that file is focused instead.",
+    'Open the Files panel of `thread` (default: the focused thread) at `path` (a workspace file) and `line`, or on its tree when neither is given; a panel already showing that file is focused instead.',
   input: PageCommands.input(
-    Schema.Struct({ path: Schema.optionalKey(Schema.String), line: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))) }),
+    Schema.Struct({
+      thread: Schema.optionalKey(Schema.NonEmptyString),
+      path: Schema.optionalKey(Schema.String),
+      line: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+    }),
   ),
   authority: 'any',
-  run: { _tag: 'OpenPanel', kind: 'files', params: { threadId: '{threadId}', path: '{input.path}', line: '{input.line}' } },
+  needsThread: true,
+  run: { _tag: 'OpenPanel', kind: 'files', params: { threadId: '{input.thread}', path: '{input.path}', line: '{input.line}' } },
+} satisfies UiContribution
+
+/**
+ * Every workspace path the page links (an answer's `[the file](src/a.ts:42)`, the review diff head, a failing test's
+ * location, a Problems row) opens in Files, on the link's thread and line: priority 1, above host-open's editor (0),
+ * as VS Code opens a path in its own editor before an external one.
+ */
+export const filesPathOpener = {
+  _tag: 'PathOpener',
+  plugin: 'tools-core',
+  id: 'files',
+  title: 'Open in Files',
+  command: 'page.toolscore.files.open',
+  input: { thread: '{threadId}', path: '{path}', line: '{line}' },
+  priority: 1,
 } satisfies UiContribution
 
 /** A file reference's Show in Finder, as a typed page command: a person's choice, since a window opens on the server's screen. */

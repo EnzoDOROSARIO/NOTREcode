@@ -2,9 +2,11 @@ import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import FilesIsland, { Files, FilesMessage, FilesNoDeps, filesUrl, ListFolder, OpenFile, SaveFile, StartFiles } from '../src/ui/files.ts'
-import { filesMentionSource, filesOpenCommand, filesPanel } from '../src/ui-metadata.ts'
+import { filesMentionSource, filesOpenCommand, filesPanel, filesPathOpener } from '../src/ui-metadata.ts'
+import { UiContribution } from '@maocode/runtime-contracts/ui'
+import { pathOpening } from '@maocode/web-plugin/path-openers'
 
 /**
  * The Files panel (dshfiles' editor, `plans/work/dsh-gap-2026-12-04.md` row 4): the scenes drive the component one press
@@ -41,9 +43,26 @@ describe('the Files panel', () => {
     assert.deepStrictEqual(filesOpenCommand.run, {
       _tag: 'OpenPanel',
       kind: 'files',
-      params: { threadId: '{threadId}', path: '{input.path}', line: '{input.line}' },
+      params: { threadId: '{input.thread}', path: '{input.path}', line: '{input.line}' },
     })
     assert.deepInclude(filesMentionSource.chip.actions, { label: 'Open in Files', command: 'page.toolscore.files.open', input: { path: '{target}' } })
+  })
+
+  // A linked path, a review diff head, a failing test's location and a Problems row run the highest-priority opener:
+  // Files claims every path above host-open's editor (priority 0), on the thread the link sits in.
+  it('opens every path a page links, on the link\u2019s thread and line, above the editor', () => {
+    assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(filesPathOpener), filesPathOpener)
+    assert.strictEqual(filesPathOpener.command, filesOpenCommand.id)
+    const editor = {
+      _tag: 'PathOpener',
+      plugin: 'host-open',
+      id: 'editor',
+      title: 'Open in editor',
+      command: 'page.hostopen.path',
+      input: { thread: '{threadId}', path: '{path}', line: '{line}' },
+    } as const
+    const opening = pathOpening({ openers: [editor, filesPathOpener], facts: { path: 'src/a.ts', line: 42, threadId: 't2' } })
+    assert.deepStrictEqual(opening, { title: 'Open in Files', command: 'page.toolscore.files.open', input: { thread: 't2', path: 'src/a.ts', line: 42 } })
   })
 
   it.effect('lists the tree a folder at a time, opens a file with line numbers and selects a line in its URL state', () =>
