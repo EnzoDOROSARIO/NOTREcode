@@ -883,6 +883,52 @@ describe('Settings › Config on Effect UI', () => {
     }),
   )
 
+  // Blind council 2026-12-06 (themes-v2 T13): a picked theme whose plugin is off painted the default with no word.
+  it.effect('scene: a picked theme no plugin draws says so under Appearance, with Enable when the Themes plugin is off', () =>
+    Effect.gen(function* () {
+      const theme = info({ key: 'web.theme', jsonSchema: jsonOf(WebTheme) })
+      const switchInfo = info({ key: 'themes.enabled', plugin: 'themes', jsonSchema: jsonOf(Schema.Boolean) })
+      const notice = Locator.attr('id', 'config-theme-missing')
+      const off = yield* HtmlScene.make(ConfigNoDeps, every)
+      off
+        .resolve(
+          LoadConfig,
+          ConfigMessage.Loaded({
+            plugins: [{ id: 'x', description: '', settings: [theme, switchInfo] }],
+            settings: [
+              setting({ key: 'web.theme', value: { mode: 'dark', name: 'dracula' } }),
+              setting({ key: 'themes.enabled', plugin: 'themes', value: false }),
+            ],
+            themes: ThemeCards.of([]),
+          }),
+        )
+        .expect(notice)
+        .toHaveText(/dracula needs the Themes plugin, which is off: the default theme paints instead\./u)
+        .click(Locator.attr('id', 'config-enable-theme-plugin'))
+        .expectExact(SetConfigValue.make({ key: 'themes.enabled', value: true }))
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'themes.enabled', message: 'scene' }))
+      const gone = yield* HtmlScene.make(ConfigNoDeps, every)
+      gone
+        .resolve(LoadConfig, loaded({ infos: [theme], values: [setting({ key: 'web.theme', value: { mode: 'dark', name: 'dracula' } })] }))
+        .expect(notice)
+        .toHaveText('No plugin draws dracula any more: the default theme paints instead. Pick another theme below.')
+        .expect(Locator.attr('id', 'config-enable-theme-plugin'))
+        .toBeAbsent()
+      const fine = yield* HtmlScene.make(ConfigNoDeps, every)
+      fine
+        .resolve(
+          LoadConfig,
+          ConfigMessage.Loaded({
+            plugins: [{ id: 'x', description: '', settings: [theme] }],
+            settings: [setting({ key: 'web.theme', value: { mode: 'dark', name: 'warm' } })],
+            themes: ThemeCards.of([]),
+          }),
+        )
+        .expect(notice)
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('scene: choices too long to sit in one row open a select instead of wrapping (r14-img5)', () =>
     Effect.gen(function* () {
       const prefs = info({

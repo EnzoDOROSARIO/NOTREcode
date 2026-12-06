@@ -879,7 +879,6 @@ const noticeView = ConfigDef.fragment((h, model: ConfigModel) =>
         ),
 )
 
-
 /**
  * The fold the themes sit under, kept with the plugin groups' open state. Owner round 38 item 11: Appearance is Light,
  * Dark and System (DSH's three cards, macOS's Appearance); the themes are a second choice most people make once, so they
@@ -896,6 +895,9 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
   const fpsShape = shape.kind === 'object' ? shape.fields.find(field => field.name === 'fps')?.shape : undefined
   const chosenName = themeNameOf(root)
   const themesOpen = model.expanded.includes(themesFold)
+  // A picked theme no plugin draws paints the default: say so, and offer the switch when the Themes plugin is what is off.
+  const missing = !model.themes.some(card => card.id === chosenName)
+  const themesOff = model.settings.some(each => each.key === 'themes.enabled' && each.value === false)
   return h.li
     .key(info.key)
     .class(styles.topic)
@@ -936,6 +938,30 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
           h.span.class(styles.themeFoldLabel).children('Theme'),
           h.span.class(styles.themeFoldValue).children(model.themes.find(card => card.id === chosenName)?.title ?? chosenName),
         ),
+      missing
+        ? h.div
+            .class(styles.offRow)
+            .attr('id', 'config-theme-missing')
+            .attr('role', 'status')
+            .children(
+              h.span
+                .class(styles.source)
+                .children(
+                  themesOff
+                    ? `${chosenName} needs the Themes plugin, which is off: the default theme paints instead.`
+                    : `No plugin draws ${chosenName} any more: the default theme paints instead. Pick another theme below.`,
+                ),
+              themesOff
+                ? h.button
+                    .attr('type', 'button')
+                    .attr('id', 'config-enable-theme-plugin')
+                    .class(buttonClasses.secondarySm)
+                    .attr('aria-label', 'Enable Themes')
+                    .on('click', () => ConfigMessage.SetAt({ key: 'themes.enabled', path: [], value: true }))
+                    .children('Enable')
+                : [],
+            )
+        : [],
       themesOpen
         ? h.div
             .class(ThemeCardView.grid)
