@@ -13,6 +13,7 @@ export type PaletteAction =
   | { readonly _tag: 'ToggleArchived' }
   | { readonly _tag: 'Search' }
   | { readonly _tag: 'Find' }
+  | { readonly _tag: 'EditDraft' }
   | { readonly _tag: 'Inbox' }
   | { readonly _tag: 'Approve' }
   | { readonly _tag: 'Reject' }
@@ -50,6 +51,8 @@ const paletteRows = (model: Model, query: string): ReadonlyArray<Row<PaletteActi
     { key: 'search', label: 'Search threads', detail: 'ctrl+f', action: { _tag: 'Search' } },
     // Find marks the rows of the open thread and hides none of them; thread search (above) filters the sidebar.
     ...(model.selected === null ? [] : [{ key: 'find', label: 'Find in this thread', detail: '/', action: { _tag: 'Find' as const } }]),
+    // The palette names what ctrl+g does, as Codex and Claude Code list theirs: the editor is found without its key.
+    { key: 'editor', label: 'Edit draft in $EDITOR', detail: 'ctrl+g', action: { _tag: 'EditDraft' } },
     { key: 'sidebar', label: 'Toggle sidebar', detail: 'ctrl+b', action: { _tag: 'ToggleSidebar' } },
     // The sidebar's filter, on the same row whether it lists the live rows or the archived ones: `v` is its key, and
     // `tui.sidebar.archived` the typed command an agent calls, so a restore never needs a person to press it.

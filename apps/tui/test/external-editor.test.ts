@@ -1,9 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, describe, expect, it } from '@effect/vitest'
 import { localConnection } from '@maocode/sdk'
 import { Effect, FileSystem, Path } from 'effect'
 import * as Terminal from 'effect/Terminal'
+import { TuiActions } from '../src/app/actions.ts'
+import { Lists } from '../src/app/lists.ts'
 import { step } from '../src/app/loop.ts'
+import { darkTheme } from '../src/app/theme.ts'
+import { view } from '../src/app/view.ts'
+import { Canvas } from '../src/render/screen.ts'
 import { type Model, TuiModel } from '../src/app/model.ts'
 import type { PasteBlock } from '../src/app/pastes.ts'
 import { openEditor } from '../src/editor.ts'
@@ -32,14 +37,13 @@ const appendingEditor = Effect.gen(function* () {
 /** The draft a person has typed, with one paste block still collapsed behind its marker. */
 const pasted: PasteBlock = { marker: '[pasted 4 lines]', text: 'one\ntwo\nthree\nfour', expanded: false }
 
-const drafting = (change: Partial<Model> = {}): Model => ({
-  ...TuiModel.initial({ width: 80, height: 24, channel: 'local' }),
+const drafting = (size = { width: 80, height: 24 }): Model => ({
+  ...TuiModel.initial({ ...size, channel: 'local' }),
   connection: 'ready',
   me: 'local',
   focus: 'composer',
   composer: { text: 'hello [pasted 4 lines]', caret: 22 },
   pastes: [pasted],
-  ...change,
 })
 
 describe('the draft in $VISUAL or $EDITOR', () => {
@@ -90,8 +94,39 @@ describe('ctrl+g in the composer', () => {
   })
 
   it('is the composer key only: another panel keeps its own keys', () => {
-    const next = step(drafting({ focus: 'sidebar' }), { _tag: 'Input', event: { _tag: 'Key', key: { id: 'ctrl+g', text: '' } } }, [])
+    const next = step({ ...drafting(), focus: 'sidebar' }, { _tag: 'Input', event: { _tag: 'Key', key: { id: 'ctrl+g', text: '' } } }, [])
     assert.deepEqual(next.commands, [])
+  })
+
+  it('is a palette row too, so the editor is found without knowing the key', () => {
+    const keyed = (model: Model, id: string, text = '') => step(model, { _tag: 'Input', event: { _tag: 'Key', key: { id, text } } }, [])
+    let model = keyed(drafting(), 'ctrl+p').model
+    for (const char of 'editor') model = keyed(model, 'char', char).model
+    const row = Lists.palette(model, 'editor')[0]
+    assert.deepInclude(row, { key: 'editor', label: 'Edit draft in $EDITOR', detail: 'ctrl+g' })
+    const picked = keyed(model, 'return')
+    assert.deepEqual(picked.commands, [{ _tag: 'EditDraft', text: 'hello one\ntwo\nthree\nfour' }], 'the row runs what ctrl+g runs')
+    assert.strictEqual(picked.model.overlay._tag, 'None', 'the palette closes before the editor takes the terminal')
+  })
+
+  it('stays a person’s row: a paired agent cannot open someone’s editor through the palette', () => {
+    const refused = TuiActions.of('tui.palette.run')
+    assert.isDefined(refused)
+    if (refused === undefined || refused.kind !== 'dispatch') return
+    assert.include(String(refused.messages({ action: 'editor' }, drafting())), 'the person presses it')
+  })
+
+  it('draws the palette row at 80x24 and 120x40', async () => {
+    for (const size of [
+      { width: 80, height: 24 },
+      { width: 120, height: 40 },
+    ]) {
+      const model = step(drafting(size), { _tag: 'Input', event: { _tag: 'Key', key: { id: 'ctrl+p', text: '' } } }, []).model
+      const palette: Model = model.overlay._tag === 'Palette' ? { ...model, overlay: { ...model.overlay, query: { text: 'edit', caret: 4 } } } : model
+      await expect(Canvas.toPlainText(view(palette, darkTheme).screen)).toMatchFileSnapshot(
+        `./__screens__/flow-editor-palette-${size.width}x${size.height}.txt`,
+      )
+    }
   })
 
   it('takes the edit back as the whole draft, with the paste blocks gone', () => {

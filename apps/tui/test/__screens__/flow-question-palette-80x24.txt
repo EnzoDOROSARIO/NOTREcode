@@ -5,6 +5,7 @@
 │ │   Choose agent or model       ctrl+o                                     │ │
 │ │   Search threads              ctrl+f                                     │ │
 │ │   Find in this thread         /                                          │ │
+│ │   Edit draft in $EDITOR       ctrl+g                                     │ │
 │ │   Toggle sidebar              ctrl+b                                     │ │
 │ │   Show archived               v                                          │ │
 │ │   Interrupt run               ctrl+c                                     │ │
@@ -15,7 +16,6 @@
 │ │   Open Plugins                /plugins · plugins.list                    │ │
 │ │   Open Portals                /portals · portals.list                    │ │
 │ │   Open Accounts               /accounts · accounts.list                  │ │
-│ │   Open Activity               /activity · activity.list                  │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ steer · enter next step · meta+enter now ───────────┐

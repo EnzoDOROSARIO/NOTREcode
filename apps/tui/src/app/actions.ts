@@ -61,7 +61,7 @@ export type TuiAction = TuiDispatchAction | TuiReadAction
  * The palette rows a person answers with: deciding a parked call, ending the session, or saying with their own evidence
  * that a goal is done, or resuming one (`goals.resume` is human-only on the server, and this terminal calls it as its person).
  */
-const humanOnly: ReadonlySet<string> = new Set(['approve', 'reject', 'steer-now', 'interrupt', 'quit', 'pairing', 'goal.resume', 'goal.complete'])
+const humanOnly: ReadonlySet<string> = new Set(['approve', 'reject', 'steer-now', 'interrupt', 'quit', 'pairing', 'goal.resume', 'goal.complete', 'editor'])
 
 const asJson = Schema.decodeUnknownOption(Schema.Json)
 

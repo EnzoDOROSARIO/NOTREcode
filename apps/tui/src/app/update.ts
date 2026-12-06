@@ -558,6 +558,8 @@ const runPalette = (model: Model, action: PaletteAction): Next => {
       return stay(startSearch(closed))
     case 'Find':
       return openFind(closed)
+    case 'EditDraft':
+      return run(closed, { _tag: 'EditDraft', text: Pastes.expand(closed.composer.text, closed.pastes) })
     case 'Inbox':
       return openInbox(closed)
     case 'Approve':

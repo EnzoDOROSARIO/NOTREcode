@@ -5,6 +5,7 @@
 │ │ › Choose agent or model ctrl+o                                           │ │
 │ │   Search threads        ctrl+f                                           │'│
 │ │   Find in this thread   /                                                │ │
+│ │   Edit draft in $EDITOR ctrl+g                                           │ │
 │ │   Toggle sidebar        ctrl+b                                           │ │
 │ │   Show archived         v                                                │ │
 │ │   Open inbox            ctrl+t                                           │ │
@@ -15,7 +16,6 @@
 │ │   Quit                  ctrl+q                                           │ │
 │ │   Open Health           /health · health.list                            │ │
 │ │   Open Plugins          /plugins · plugins.list                          │ │
-│ │   Open Portals          /portals · portals.list                          │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
