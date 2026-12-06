@@ -1,0 +1,138 @@
+// @vitest-environment happy-dom
+import { Subscription } from '@effect/ui'
+import { HtmlCommand } from '@effect/ui/html'
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import type { ContextCardView } from '@maocode/runtime-contracts/context-cards'
+import { Effect } from 'effect'
+import {
+  ContextColumnEvents,
+  ContextColumnMessage,
+  ContextColumnNoDeps,
+  LoadCards,
+  SheetCloseButton,
+  StripButton,
+} from '../src/web/views/context-column-component.ts'
+
+/**
+ * The thread's context column (owner round 39, t3code's and Claude's right-side cards): it draws the cards
+ * `ui.contextCards` answers and decides nothing about them. What needs you comes first with why, the order holds while
+ * the panel stays open, a fold and a row's press are page commands, and a phone's strip opens a sheet with every card.
+ */
+
+const card = (id: string, patch: Partial<ContextCardView> = {}): ContextCardView => ({
+  id,
+  plugin: id.split('.')[0] ?? id,
+  title: id,
+  icon: null,
+  needs: null,
+  summary: `${id} summary`,
+  delta: null,
+  facts: [],
+  rows: [],
+  actions: [],
+  island: null,
+  strip: true,
+  ...patch,
+})
+
+const where = card('host-open.where', { title: 'Where', strip: false, facts: [{ label: 'Machine', value: 'm1-perso', icon: 'monitor' }] })
+const changes = card('workspace-jj.changes', {
+  title: 'Changes',
+  needs: 'A revision has conflicts: resolve them before landing',
+  summary: 'main · 2 to land',
+  actions: [{ id: 'land', title: 'Land', icon: null, command: 'page.workspacejj.land', input: {} }],
+})
+const subagents = card('delegation.subagents', {
+  title: 'Subagents',
+  summary: '1 running',
+  delta: '1 started since you looked',
+  rows: [
+    { label: 'Share link docs', detail: null, value: null, state: 'running', since: 1_000, open: { command: 'page.thread.open', input: { threadId: 'c1' } } },
+  ],
+})
+
+const props = { panel: 'p1', part: 'column', threadId: 't1', since: null, open: null, folded: [] } as const
+
+const loaded = (cards: ReadonlyArray<ContextCardView>, patch: { readonly open?: boolean | null; readonly folded?: ReadonlyArray<string> } = {}) =>
+  Effect.gen(function* () {
+    const scene = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, ...patch })
+    scene.subscription(Subscription.keyOf('read', ['t1', null]), ContextColumnMessage.Refresh())
+    scene.expectHas(LoadCards.make({ threadId: 't1', since: null }))
+    scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards }))
+    return scene
+  })
+
+const cardIds = (scene: { readonly root: Parameters<typeof Locator.all>[0] }) =>
+  Locator.all(scene.root, Locator.attr('data-context-card')).map(node => node.attrs?.['data-context-card'])
+
+describe('the context column', () => {
+  it.effect('says first what needs you and why, then draws each card with its facts, rows and actions', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([changes, where, subagents])
+      scene.expect(Locator.attr('data-part', 'context-attention')).toHaveText('A revision has conflicts: resolve them before landing')
+      assert.deepStrictEqual(cardIds(scene), ['workspace-jj.changes', 'host-open.where', 'delegation.subagents'])
+      scene.expect(Locator.attr('data-context-card', 'workspace-jj.changes')).toHaveAttribute('data-needs', '')
+      scene.expect(Locator.attr('data-context-card', 'host-open.where')).toHaveText(/Machine.*m1-perso/su)
+      scene.expect(Locator.attr('data-part', 'context-card-delta')).toHaveText('1 started since you looked')
+      scene.click(Locator.attr('data-context-action', 'land')).emitted(ContextColumnEvents.Ran({ command: 'workspacejj.land', input: {} }))
+      scene.click(Locator.attr('data-part', 'context-row')).emitted(ContextColumnEvents.Ran({ command: 'thread.open', input: { threadId: 'c1' } }))
+    }),
+  )
+
+  it.effect('keeps the order it opened with: a card that needs you later is marked, not moved', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([where, subagents])
+      scene.subscription(Subscription.keyOf('every'), ContextColumnMessage.Refresh())
+      scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [{ ...subagents, needs: 'A subagent asks you' }, where] }))
+      assert.deepStrictEqual(cardIds(scene), ['host-open.where', 'delegation.subagents'])
+      scene.expect(Locator.attr('data-context-card', 'delegation.subagents')).toHaveAttribute('data-needs', '')
+    }),
+  )
+
+  it.effect("folds a card to its one line and the column to its toggle through the page's commands", () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([where, subagents])
+      scene
+        .click(Locator.inside(Locator.attr('data-context-card', 'host-open.where'), Locator.attr('data-part', 'context-card-head')))
+        .emitted(ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'host-open.where', folded: true } }))
+      scene.click(Locator.attr('data-part', 'context-fold')).emitted(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: false } }))
+      const folded = yield* loaded([where], { folded: ['host-open.where'] })
+      folded.expect(Locator.attr('data-part', 'context-card-summary')).toHaveText('host-open.where summary')
+      folded.expect(Locator.attr('data-part', 'context-card-body')).toBeAbsent()
+      const closed = yield* loaded([changes, where], { open: false })
+      closed.expect(Locator.attr('data-part', 'context-badge')).toHaveText('1')
+      closed.click(Locator.attr('data-part', 'context-open')).emitted(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: true } }))
+    }),
+  )
+
+  it.effect('draws nothing for a thread no card has anything to say about', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([])
+      scene.expect(Locator.attr('data-part', 'context-column')).toHaveAttribute('data-empty', '')
+      scene.expect(Locator.attr('data-context-card')).toBeAbsent()
+    }),
+  )
+})
+
+describe("a phone's context strip", () => {
+  it.effect('says what needs you, then the next card that belongs in it, and opens a sheet with every card that Escape closes', () =>
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, part: 'strip' })
+      scene.subscription(Subscription.keyOf('cards'), ContextColumnMessage.Received({ cards: [changes, where, subagents] }))
+      // Where the thread runs stays out of the line (`strip: false`); the sheet still shows it.
+      scene.expect(Locator.attr('data-part', 'context-strip-text')).toHaveText('A revision has conflicts: resolve them before landing · 1 running')
+      // The sheet takes the focus as it opens and gives it back to the strip as it closes.
+      scene
+        .click(Locator.inside(Locator.attr('data-part', 'context-strip'), Locator.tag('button')))
+        .expectExact(HtmlCommand.Focus.make({ ref: SheetCloseButton }))
+      scene.resolve(HtmlCommand.Focus, { found: true })
+      scene.expect(Locator.attr('data-part', 'context-sheet')).toExist()
+      assert.deepStrictEqual(cardIds(scene), ['workspace-jj.changes', 'host-open.where', 'delegation.subagents'])
+      scene.keydown(Locator.attr('data-part', 'context-sheet'), 'Escape').expectExact(HtmlCommand.Focus.make({ ref: StripButton }))
+      scene.resolve(HtmlCommand.Focus, { found: true })
+      scene.expect(Locator.attr('data-part', 'context-sheet')).toBeAbsent()
+    }),
+  )
+})

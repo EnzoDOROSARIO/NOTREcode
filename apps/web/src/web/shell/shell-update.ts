@@ -18,6 +18,7 @@ import { Picker, pickerClosed, pickerInitial, pickerOpened } from '../views/pick
 import type { RowObject } from '../views/row-object.ts'
 import { ChromeParts, type IslandHostMessage, SettingsDialogMessage } from './chrome-parts.ts'
 import type { Layout, Panel } from '@maocode/docklayout/tree'
+import { foldedCard, readContextColumn, RememberContextColumn } from './context-column-state.ts'
 import { readLastThreadPanel, RememberLastThreadPanel } from './last-thread.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from './rail-offers.ts'
 import { SettingsSectionsMessage, SettingsSectionsPart } from './settings-sections-part.ts'
@@ -777,6 +778,14 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       }
       case 'ToggledStatusMenu':
         return step({ ...model, statusMenu: message.open })
+      case 'ToggledContextColumn': {
+        const contextColumn = { ...model.contextColumn, open: message.open }
+        return step({ ...model, contextColumn }, [RememberContextColumn.make({ state: contextColumn })])
+      }
+      case 'FoldedContextCard': {
+        const contextColumn = foldedCard(model.contextColumn, message)
+        return step({ ...model, contextColumn }, [RememberContextColumn.make({ state: contextColumn })])
+      }
       case 'RanStatusMenu':
         return runCommand({ ...model, statusMenu: false }, message.command)
       case 'ReceivedPanelNames':
@@ -1170,6 +1179,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       settingsExpanded: false,
       regionLayout: {},
       statusMenu: false,
+      contextColumn: readContextColumn(),
       panelNames: {},
       settingsOpensIn: 'tab',
       settingsRestoring: false,

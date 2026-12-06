@@ -590,7 +590,7 @@ describe('thread view "Since you left" line', () => {
   const fromAgent = (seq: number): ThreadMessage => ({ ...message(seq), author: { id: 'claude', kind: 'agent', installation: null } })
   const opened = (seenSeq: number, messages: ReadonlyArray<ThreadMessage>) => {
     const model = { ...threadViewInitial('t1', 'Fix login'), me: 'alice' }
-    const seen = send(model, ThreadViewMessage.ReceivedSeen({ thread: 't1', seq: seenSeq })).model
+    const seen = send(model, ThreadViewMessage.ReceivedSeen({ thread: 't1', seq: seenSeq, at: null })).model
     return send(seen, received({ _tag: 'Snapshot', thread: 't1', messages: [...messages], cursor: messages.length })).model
   }
   const arrive = (model: ThreadViewModel, next: ThreadMessage, saw: number) =>
@@ -611,7 +611,7 @@ describe('thread view "Since you left" line', () => {
   it('a place older than the loaded tail reads earlier pages until the line is loaded, and draws every row after it', () => {
     const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => fromAgent(from + at))
     const model = { ...threadViewInitial('t1', 'Fix login'), me: 'alice' }
-    const seen = send(model, ThreadViewMessage.ReceivedSeen({ thread: 't1', seq: 10 })).model
+    const seen = send(model, ThreadViewMessage.ReceivedSeen({ thread: 't1', seq: 10, at: null })).model
     const tail = send(seen, received({ _tag: 'Snapshot', thread: 't1', messages: range(101, 180), cursor: 180, earlier: 101 }))
     const first = tail.commands.find(command => command.name === 'LoadEarlier')
     assert.deepInclude(argsOf(first), { threadId: 't1', cursor: 101 })

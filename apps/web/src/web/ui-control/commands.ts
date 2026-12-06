@@ -77,6 +77,9 @@ const specs = {
   'status.menu': { affects: [Overlays] },
   'status.move': { affects: ['kernel'] },
   'status.hide': { affects: ['kernel'] },
+  // The thread's context column on this device (`contextColumn`): shown or folded, and its folded cards.
+  'context.toggle': { affects: ['context.column'] },
+  'context.fold': { affects: ['context.column'] },
   'thread.rename': { affects: [Tabs] },
   // The person's name for a kind (`web.panelNames`): the rail and the tabs draw it.
   'panel.rename': { affects: [Tabs, 'kernel'] },

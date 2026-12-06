@@ -1,0 +1,637 @@
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { Html, HtmlCommand } from '@effect/ui/html'
+import { agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
+import { ContextCardView } from '@maocode/runtime-contracts/context-cards'
+import { TextKit } from '@maocode/runtime-contracts/text'
+import { uiContextCards } from '@maocode/runtime-contracts/ui'
+import { iconMasks } from '@maocode/web-plugin/icons'
+import { Clock, Effect, Schema, Stream } from 'effect'
+import { classes, phoneTargets, srOnly, truncate } from '../design/common.ts'
+import { css } from '../design/css.ts'
+import { makePanelChannels } from '../effect-ui/panel-channel.ts'
+import { KernelClient } from '../kernel-client.ts'
+
+/**
+ * The thread's context column (owner round 39): t3code's and Claude's right-side cards beside the conversation. Every card
+ * is a plugin's `ContextCard`, evaluated by `ui.contextCards`; this view draws them and decides nothing about any of them.
+ *
+ * Two parts per thread tab: `column`, the 320 px column on a wide pane (it reads the cards and publishes them on the tab's
+ * channel), and `strip`, the one line above the composer on a narrow one (GPT Sol's and DeepSeek Flash's round 2: a 44 px
+ * button with the branch and the top signal, opening a sheet with every card, instead of tabs). The cards that need you
+ * come first (`needs`), the order is frozen while the panel stays open (Flash: a card that jumps kills muscle memory), and
+ * each card's fold and the column's own are the page's state (`page.context.fold`, `page.context.toggle`), run as commands.
+ */
+
+const Cards = Schema.Array(ContextCardView)
+type Cards = typeof Cards.Type
+
+/** The newest cards of each thread tab: the column reads, the strip draws the same. */
+const cardChannels = makePanelChannels<Cards | null>({ empty: null, same: (left, right) => left === right })
+
+const ContextColumnProps = Schema.Struct({
+  /** The layout's panel id: the channel the column publishes its cards on. */
+  panel: Schema.String,
+  part: Schema.Literals(['column', 'strip']),
+  threadId: Schema.String,
+  /** When this viewer last read the thread (`threads.seen` at open): what each card counts as new. */
+  since: Schema.NullOr(Schema.Number),
+  /** The column shown (`true`), folded (`false`), or as the pane's width says (`null`). */
+  open: Schema.NullOr(Schema.Boolean),
+  /** The cards folded to their one line, by id. */
+  folded: Schema.Array(Schema.String),
+})
+
+export const ContextColumnMessage = UiSchema.TaggedEnum({
+  Loaded: { threadId: Schema.String, cards: Cards },
+  Received: { cards: Cards },
+  Refresh: {},
+  Ticked: { now: Schema.Number },
+  PressedToggle: { open: Schema.Boolean },
+  PressedFold: { card: Schema.String, folded: Schema.Boolean },
+  PressedRow: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
+  OpenedSheet: { open: Schema.Boolean },
+  PressedKey: { key: Schema.String },
+  Focused: {},
+})
+type ContextColumnMessage = typeof ContextColumnMessage.Type
+
+/** What the column asks the page for: one of its commands (`page.*`), as the palette runs it. */
+export const ContextColumnEvents = UiSchema.TaggedEnum({ Ran: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) } })
+
+const ContextColumnModel = Schema.Struct({
+  cards: Cards,
+  /** Whether a read answered yet: before it the column draws nothing rather than an empty frame. */
+  loaded: Schema.Boolean,
+  /** Card ids in the order first seen: a card that needs you later is marked, never moved, until the panel opens again. */
+  order: Schema.Array(Schema.String),
+  now: Schema.Number,
+  sheet: Schema.Boolean,
+})
+type ContextColumnModel = typeof ContextColumnModel.Type
+
+/** The sheet takes the focus as it opens (its Close), and gives it back to the strip as it closes (Sol, round 2). */
+export const StripButton = Html.ref('ContextColumnStrip', 'button')
+export const SheetCloseButton = Html.ref('ContextColumnSheetClose', 'button')
+
+export class LoadCards extends Command.Service<LoadCards>()('context-column/LoadCards', {
+  args: { threadId: Schema.String, since: Schema.NullOr(Schema.Number) },
+  success: ContextColumnMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId, since }) =>
+        client.invoke(uiContextCards, since === null ? { threadId } : { threadId, since }).pipe(
+          Effect.map(cards => ContextColumnMessage.Loaded({ threadId, cards })),
+          // A server without the layout's read draws no column: it is never worth an error line beside the thread.
+          Effect.orElseSucceed(() => ContextColumnMessage.Loaded({ threadId, cards: [] })),
+        )
+    }),
+  )
+}
+
+/** A tool call that ended or a turn that finished may change any card: read again, at most every half second. */
+const changes = (threadId: string) =>
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
+    Stream.filter(delivery => isAgentProgress(delivery) && (delivery.event._tag === 'ToolFinished' || delivery.event._tag === 'TurnFinished')),
+    Stream.debounce('500 millis'),
+    Stream.map(() => ContextColumnMessage.Refresh()),
+    Stream.catch(() => Stream.empty),
+  )
+
+/** What another plugin changed without a tool call (a subagent's run, a check another page ran): every 30 s. */
+const every30s = Stream.tick('30 seconds').pipe(
+  Stream.drop(1),
+  Stream.map(() => ContextColumnMessage.Refresh()),
+)
+
+/** Escape closes the open sheet wherever the focus is: it may still be on the strip, before the sheet takes it a frame later. */
+const escapes = Stream.suspend(() =>
+  Stream.fromEventListener<KeyboardEvent>(globalThis.document, 'keydown').pipe(
+    Stream.filter(event => event.key === 'Escape'),
+    Stream.map(event => {
+      event.preventDefault()
+      return ContextColumnMessage.PressedKey({ key: event.key })
+    }),
+  ),
+)
+
+const ticks = Stream.tick('1 second').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => ContextColumnMessage.Ticked({ now }))))
+
+/** The new order: the ids already shown keep their place, new ones join in the answer's order (needs first). */
+const orderOf = (order: ReadonlyArray<string>, cards: Cards): ReadonlyArray<string> => {
+  const ids = new Set(cards.map(card => card.id))
+  const kept = order.filter(id => ids.has(id))
+  return [...kept, ...cards.map(card => card.id).filter(id => !kept.includes(id))]
+}
+
+const ordered = (model: ContextColumnModel): Cards => model.order.flatMap(id => model.cards.filter(card => card.id === id))
+
+const commandName = (command: string) => command.replace(/^page\./u, '')
+
+/** A card's icon by its name, when the page knows one; an unknown name draws none. */
+const iconOf = (name: string | null): string | undefined => (name === null ? undefined : Object.entries(iconMasks).find(([key]) => key === name)?.[1])
+
+const markTone = (state: string | null): 'running' | 'done' | 'failed' | 'waiting' | 'idle' => {
+  if (state === null) return 'idle'
+  if (['running', 'in_progress', 'queued', 'started'].includes(state)) return 'running'
+  if (['passed', 'completed', 'done', 'succeeded'].includes(state)) return 'done'
+  if (['failed', 'error', 'timed-out', 'cancelled'].includes(state)) return 'failed'
+  if (['waitingApproval', 'waiting', 'blocked'].includes(state)) return 'waiting'
+  return 'idle'
+}
+
+const markBase = { flex: 'none', width: '6px', height: '6px', borderRadius: 'round' } as const
+const marks = {
+  running: css.class(markBase, { backgroundColor: 'accent', animation: 'pulse 1.4s ease-in-out infinite' }),
+  done: css.class(markBase, { backgroundColor: 'success' }),
+  failed: css.class(markBase, { backgroundColor: 'danger' }),
+  waiting: css.class(markBase, { backgroundColor: 'warning' }),
+  idle: css.class(markBase, { borderWidth: '1px', borderStyle: 'solid', borderColor: 'border-strong' }),
+}
+
+const iconBox = { flex: 'none', width: '14px', height: '14px', color: 'fg-subtle' } as const
+
+const styles = {
+  column: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.5,
+    boxSizing: 'border-box',
+    width: '100%',
+    height: '100%',
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    paddingTop: 1,
+    paddingBottom: 2,
+    paddingInline: 1.5,
+  }),
+  head: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '28px', color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
+  headTitle: css.class({ flex: 1, minWidth: 0 }),
+  iconButton: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: 'none',
+    width: '24px',
+    height: '24px',
+    padding: 0,
+    border: 'none',
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+  }),
+  attention: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.5,
+    margin: 0,
+    padding: 1,
+    listStyle: 'none',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'warning',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+  }),
+  attentionRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '24px', fontSize: 'xs', color: 'fg' }),
+  card: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    '&[data-needs]': { borderColor: 'warning' },
+  }),
+  cardHead: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    width: '100%',
+    minHeight: '32px',
+    paddingBlock: 0.5,
+    paddingInline: 1,
+    border: 'none',
+    borderRadius: 'lg',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    fontSize: 'sm',
+    fontWeight: 'medium',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '-2px' },
+  }),
+  chevron: css.class(iconBox, { transition: 'transform 120ms ease-out', '[aria-expanded="false"] > &': { transform: 'rotate(-90deg)' } }),
+  icon: css.class(iconBox),
+  cardTitle: css.class({ flex: 'none' }),
+  cardSummary: css.class({ flex: 1, minWidth: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'normal' }),
+  delta: css.class({ flex: 'none', color: 'accent', fontSize: 'xs', fontWeight: 'normal' }),
+  body: css.class({ display: 'flex', flexDirection: 'column', paddingBottom: 1 }),
+  fact: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '26px', paddingInline: 1, fontSize: 'xs' }),
+  factLabel: css.class({ flex: 'none', width: '68px', color: 'fg-muted' }),
+  factValue: css.class({ flex: 1, minWidth: 0, color: 'fg', fontFamily: 'mono' }),
+  rule: css.class({ height: '1px', marginBlock: 0.5, marginInline: 1, backgroundColor: 'border' }),
+  rows: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none' }),
+  row: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    width: '100%',
+    minHeight: '28px',
+    paddingInline: 1,
+    border: 'none',
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    fontSize: 'xs',
+    textAlign: 'left',
+    '&:is(button)': { cursor: 'pointer', _hover: { backgroundColor: 'bg-hover' } },
+    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '-2px' },
+  }),
+  rowText: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }),
+  rowDetail: css.class({ color: 'fg-subtle' }),
+  rowValue: css.class({ flex: 'none', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  more: css.class({ paddingInline: 1, color: 'fg-subtle', fontSize: 'xs' }),
+  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.5, paddingTop: 0.5, paddingInline: 1 }),
+  action: css.class({
+    minHeight: '24px',
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    backgroundColor: 'bg',
+    color: 'fg',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+  }),
+  folded: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 1,
+    paddingTop: 1,
+  }),
+  badge: css.class({
+    minWidth: '16px',
+    paddingInline: 0.5,
+    borderRadius: 'sm',
+    backgroundColor: 'warning',
+    color: 'bg',
+    fontSize: 'xs',
+    textAlign: 'center',
+  }),
+  strip: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    width: '100%',
+    minHeight: '44px',
+    paddingInline: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    fontSize: 'sm',
+    textAlign: 'left',
+    cursor: 'pointer',
+    '&[data-needs]': { borderColor: 'warning' },
+    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+  }),
+  stripText: css.class({ flex: 1, minWidth: 0 }),
+  scrim: css.class({ position: 'fixed', inset: 0, zIndex: 40, backgroundColor: 'backdrop' }),
+  sheet: css.class({
+    position: 'fixed',
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 41,
+    display: 'flex',
+    flexDirection: 'column',
+    maxHeight: '80dvh',
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    borderTopLeftRadius: 'lg',
+    borderTopRightRadius: 'lg',
+    backgroundColor: 'bg',
+    boxShadow: 'raised',
+    $raw: { paddingBottom: 'max(12px, env(safe-area-inset-bottom))' },
+  }),
+  sheetHead: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '44px', paddingInline: 2, fontSize: 'sm', fontWeight: 'semibold' }),
+}
+
+const ContextColumnDef = Html.component({
+  name: 'ContextColumn',
+  props: ContextColumnProps,
+  model: ContextColumnModel,
+  message: ContextColumnMessage,
+  events: ContextColumnEvents,
+})
+
+type H = Html.H<ContextColumnMessage>
+type Props = typeof ContextColumnProps.Type
+
+const timerOf = (since: number | null, now: number) => (since === null || now === 0 || now < since ? null : TextKit.duration({ millis: now - since }))
+
+/** One row of a card: its mark, its words, a live timer or its value, and a press when the card names one. */
+const rowView = (h: H, row: Cards[number]['rows'][number], now: number) => {
+  const tone = markTone(row.state)
+  const children = [
+    h.span.class(marks[tone]).attr('aria-hidden', 'true'),
+    ...(row.state === null ? [] : [h.span.class(srOnly).children(row.state)]),
+    h.span
+      .class(styles.rowText)
+      .children(
+        h.span.class(truncate).attr('data-tip', row.label).attr('data-tip-when', 'cut').children(row.label),
+        row.detail === null
+          ? null
+          : h.span.class(classes(styles.rowDetail, truncate)).attr('data-tip', row.detail).attr('data-tip-when', 'cut').children(row.detail),
+      ),
+    h.span
+      .class(styles.rowValue)
+      .attr('data-part', 'context-row-value')
+      .children(timerOf(row.since, now) ?? row.value ?? ''),
+  ]
+  const open = row.open
+  return h.li.children(
+    open === null
+      ? h.div.class(styles.row).children(...children)
+      : h.button
+          .attr('type', 'button')
+          .class(classes(styles.row, phoneTargets))
+          .attr('data-part', 'context-row')
+          .on('click', ContextColumnMessage.PressedRow({ command: open.command, input: open.input }))
+          .children(...children),
+  )
+}
+
+/** A card's rows beyond this many fold into "N more": a 50-step plan stays a card, not a page. */
+const rowsShown = 8
+
+const cardView = (h: H, card: Cards[number], options: { readonly folded: boolean; readonly now: number; readonly id: string }) => {
+  const icon = iconOf(card.icon)
+  return h.section
+    .key(card.id)
+    .attr('id', `${options.id}-${card.id.replace(/[^a-z0-9-]/giu, '-')}`)
+    .class(styles.card)
+    .attr('data-context-card', card.id)
+    .attr('data-needs', card.needs === null ? undefined : '')
+    .attr('aria-label', card.title)
+    .children(
+      h.button
+        .attr('type', 'button')
+        .class(classes(styles.cardHead, phoneTargets))
+        .attr('aria-expanded', options.folded ? 'false' : 'true')
+        .attr('data-part', 'context-card-head')
+        .on('click', ContextColumnMessage.PressedFold({ card: card.id, folded: !options.folded }))
+        .children(
+          h.span.class(classes(styles.chevron, iconMasks.chevronDown)).attr('aria-hidden', 'true'),
+          icon === undefined ? null : h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'),
+          h.span.class(styles.cardTitle).children(card.title),
+          h.span
+            .class(classes(styles.cardSummary, truncate))
+            .attr('data-part', 'context-card-summary')
+            // A folded card is its line; an open one says it only over rows ("Step 2 of 3"), never over its own facts.
+            .children(options.folded || card.rows.length > 0 ? (card.summary ?? '') : ''),
+          card.delta === null ? null : h.span.class(styles.delta).attr('data-part', 'context-card-delta').children(card.delta),
+        ),
+      options.folded ? null : bodyView(h, card, options.now),
+    )
+}
+
+const bodyView = (h: H, card: Cards[number], now: number) => {
+  const shown = card.rows.slice(0, rowsShown)
+  return h.div
+    .class(styles.body)
+    .attr('data-part', 'context-card-body')
+    .children(
+      ...card.facts.map(fact => {
+        const icon = iconOf(fact.icon)
+        return h.div
+          .class(styles.fact)
+          .children(
+            icon === undefined ? h.span.class(styles.icon) : h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'),
+            h.span.class(styles.factLabel).children(fact.label),
+            h.span.class(classes(styles.factValue, truncate)).attr('data-tip', fact.value).attr('data-tip-when', 'cut').children(fact.value),
+          )
+      }),
+      card.facts.length > 0 && shown.length > 0 ? h.div.class(styles.rule).attr('aria-hidden', 'true') : null,
+      shown.length === 0 ? null : h.ul.class(styles.rows).children(...shown.map(row => rowView(h, row, now))),
+      card.rows.length > rowsShown ? h.span.class(styles.more).children(`${card.rows.length - rowsShown} more`) : null,
+      card.actions.length === 0
+        ? null
+        : h.div.class(styles.actions).children(
+            ...card.actions.map(action =>
+              h.button
+                .attr('type', 'button')
+                .class(classes(styles.action, phoneTargets))
+                .attr('data-context-action', action.id)
+                .on('click', ContextColumnMessage.PressedRow({ command: action.command, input: action.input }))
+                .children(action.title),
+            ),
+          ),
+    )
+}
+
+/** Linear's inbox, at the top: what needs you, why, each line jumping to its card. */
+const attentionView = (h: H, cards: Cards, id: string) => {
+  const needing = cards.filter(card => card.needs !== null)
+  if (needing.length === 0) return null
+  return h.ul
+    .class(styles.attention)
+    .attr('data-part', 'context-attention')
+    .attr('aria-label', 'Needs you')
+    .children(
+      ...needing.map(card =>
+        h.li.children(
+          h.a
+            .attr('href', `#${id}-${card.id.replace(/[^a-z0-9-]/giu, '-')}`)
+            .class(classes(styles.attentionRow, phoneTargets))
+            .children(h.span.class(marks.waiting).attr('aria-hidden', 'true'), h.span.class(truncate).children(card.needs ?? '')),
+        ),
+      ),
+    )
+}
+
+/** The one line a phone shows above the composer: what needs you first, then the first card's line. */
+const stripText = (cards: Cards): string => {
+  const needing = cards.filter(card => card.needs !== null).map(card => card.needs ?? '')
+  const lines = cards.filter(card => card.needs === null && card.strip && card.summary !== null).map(card => card.summary ?? '')
+  return [...needing, ...lines].slice(0, 2).join(' · ')
+}
+
+const cardsView = (h: H, model: ContextColumnModel, options: { readonly id: string; readonly folded: ReadonlyArray<string> }) => {
+  const cards = ordered(model)
+  return [
+    attentionView(h, cards, options.id),
+    ...cards.map(card => cardView(h, card, { folded: options.folded.includes(card.id), now: model.now, id: options.id })),
+  ]
+}
+
+const columnView = (h: H, model: ContextColumnModel, props: Props) => {
+  const id = `context-${props.panel}`
+  const cards = ordered(model)
+  if (!model.loaded || cards.length === 0) return h.aside.attr('data-part', 'context-column').attr('data-empty', '').attr('aria-label', 'Thread context')
+  const needing = cards.filter(card => card.needs !== null).length
+  if (props.open === false)
+    return h.aside
+      .attr('data-part', 'context-column')
+      .attr('data-folded', '')
+      .attr('aria-label', 'Thread context')
+      .class(styles.folded)
+      .children(
+        h.button
+          .attr('type', 'button')
+          .class(styles.iconButton)
+          .attr('data-part', 'context-open')
+          .attr('aria-label', needing === 0 ? 'Show the context column' : `Show the context column (${String(needing)} need you)`)
+          .attr('data-tip', 'Show the context column')
+          .attr('data-tip-side', 'left')
+          .on('click', ContextColumnMessage.PressedToggle({ open: true }))
+          .children(h.span.class(classes(styles.icon, iconMasks.sidebar)).attr('aria-hidden', 'true')),
+        needing === 0 ? null : h.span.class(styles.badge).attr('data-part', 'context-badge').children(String(needing)),
+      )
+  return h.aside
+    .attr('data-part', 'context-column')
+    .attr('aria-label', 'Thread context')
+    .class(styles.column)
+    .children(
+      h.div.class(styles.head).children(
+        h.span.class(styles.headTitle).children('Context'),
+        h.button
+          .attr('type', 'button')
+          .class(styles.iconButton)
+          .attr('data-part', 'context-fold')
+          .attr('aria-label', 'Fold the context column')
+          .attr('data-tip', 'Fold the context column')
+          .attr('data-tip-side', 'left')
+          .on('click', ContextColumnMessage.PressedToggle({ open: false }))
+          .children(h.span.class(classes(styles.icon, iconMasks.sidebar)).attr('aria-hidden', 'true')),
+      ),
+      ...cardsView(h, model, { id, folded: props.folded }),
+    )
+}
+
+const stripView = (h: H, model: ContextColumnModel, props: Props) => {
+  const cards = ordered(model)
+  if (cards.length === 0) return h.div.attr('data-part', 'context-strip').attr('data-empty', '')
+  const needs = cards.some(card => card.needs !== null)
+  const text = stripText(cards)
+  return h.div.attr('data-part', 'context-strip').children(
+    h.button
+      .attr('type', 'button')
+      .class(styles.strip)
+      .attr('data-needs', needs ? '' : undefined)
+      .attr('aria-haspopup', 'dialog')
+      .attr('aria-expanded', model.sheet ? 'true' : 'false')
+      .attr('aria-label', `Thread context: ${text}`)
+      .attr('data-context-strip', props.panel)
+      .ref(StripButton)
+      .on('click', ContextColumnMessage.OpenedSheet({ open: true }))
+      .children(
+        h.span.class(needs ? marks.waiting : marks.idle).attr('aria-hidden', 'true'),
+        h.span.class(classes(styles.stripText, truncate)).attr('data-part', 'context-strip-text').children(text),
+        h.span.class(classes(styles.icon, iconMasks.chevronDown)).style({ transform: 'rotate(180deg)' }).attr('aria-hidden', 'true'),
+      ),
+    model.sheet
+      ? h.div.children(
+          h.div
+            .class(styles.scrim)
+            .attr('aria-hidden', 'true')
+            .on('click', ContextColumnMessage.OpenedSheet({ open: false })),
+          h.div
+            .class(styles.sheet)
+            .attr('role', 'dialog')
+            .attr('aria-modal', 'true')
+            .attr('aria-label', 'Thread context')
+            .attr('data-part', 'context-sheet')
+            .attr('data-context-sheet', props.panel)
+            .on('keydown', ({ key }: { readonly key: string }) => (key === 'Escape' ? ContextColumnMessage.PressedKey({ key }) : undefined))
+            .children(
+              h.div.class(styles.sheetHead).children(
+                h.span.class(styles.headTitle).children('Context'),
+                h.button
+                  .attr('type', 'button')
+                  .class(classes(styles.iconButton, phoneTargets))
+                  .attr('data-part', 'context-sheet-close')
+                  .attr('aria-label', 'Close')
+                  .ref(SheetCloseButton)
+                  .on('click', ContextColumnMessage.OpenedSheet({ open: false }))
+                  .children(h.span.class(classes(styles.icon, iconMasks.close)).attr('aria-hidden', 'true')),
+              ),
+              h.div.class(styles.column).children(...cardsView(h, model, { id: `context-sheet-${props.panel}`, folded: props.folded })),
+            ),
+        )
+      : null,
+  )
+}
+
+const focusSheet = (open: boolean) => HtmlCommand.focus(open ? SheetCloseButton : StripButton, () => ContextColumnMessage.Focused())
+
+const withCards = (model: ContextColumnModel, cards: Cards): ContextColumnModel => ({ ...model, cards, loaded: true, order: orderOf(model.order, cards) })
+
+export const ContextColumnNoDeps = ContextColumnDef.make({
+  init: $ => {
+    const empty = { cards: [], loaded: false, order: [], now: 0, sheet: false }
+    if ($.props.part === 'strip') {
+      const known = cardChannels.of($.props.panel).current()
+      return $.set(known === null ? empty : withCards(empty, known))
+    }
+    return $.set(empty)
+  },
+  subscriptions: $ => {
+    const timed = $.model.cards.some(card => card.rows.some(row => row.since !== null))
+    return [
+      // The first read, and again once the viewer's last read arrives (`threads.seen`): what each card counts as new.
+      $.props.part === 'column'
+        ? Subscription.make('read', [$.props.threadId, $.props.since] as const, () => Stream.make(ContextColumnMessage.Refresh()))
+        : false,
+      $.props.part === 'column' ? Subscription.make('changes', $.props.threadId, changes) : false,
+      $.props.part === 'column' ? Subscription.make('every', every30s) : false,
+      $.props.part === 'strip'
+        ? Subscription.make(
+            'cards',
+            cardChannels.of($.props.panel).changes.pipe(
+              Stream.filter(cards => cards !== null),
+              Stream.map(cards => ContextColumnMessage.Received({ cards })),
+            ),
+          )
+        : false,
+      timed ? Subscription.make('tick', ticks) : false,
+      $.model.sheet ? Subscription.make('escape', escapes) : false,
+    ]
+  },
+  update: {
+    Loaded: ($, { threadId, cards }) => {
+      if (threadId !== $.props.threadId) return $
+      cardChannels.of($.props.panel).publish(cards)
+      return $.set(withCards($.model, cards))
+    },
+    Received: ($, { cards }) => $.set(withCards($.model, cards)),
+    Refresh: $ => $.run(LoadCards.make({ threadId: $.props.threadId, since: $.props.since })),
+    Ticked: ($, { now }) => $.evolve({ now }),
+    PressedToggle: ($, { open }) => $.emit(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open } })),
+    PressedFold: ($, { card, folded }) => $.emit(ContextColumnEvents.Ran({ command: 'context.fold', input: { card, folded } })),
+    // A row's or an action's command: the sheet makes way for what it opens.
+    PressedRow: ($, { command, input }) => $.evolve({ sheet: false }).emit(ContextColumnEvents.Ran({ command: commandName(command), input })),
+    OpenedSheet: ($, { open }) => $.evolve({ sheet: open }).run(focusSheet(open)),
+    PressedKey: $ => $.evolve({ sheet: false }).run(focusSheet(false)),
+    Focused: $ => $,
+  },
+  view: (h, model) => (h.props.part === 'strip' ? stripView(h, model, h.props) : columnView(h, model, h.props)),
+})
+
+/** The context column on Effect UI: its reads go through the page's connection, provided by the panel at mount. */
+export const ContextColumn = ContextColumnNoDeps.pipe(Component.provide(LoadCards.layer))

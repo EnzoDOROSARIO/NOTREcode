@@ -41,6 +41,11 @@ export const ThreadRegions = {
   rail: 'thread.rail',
   /** Replay mode's dock, in the composer's place while the thread replays: the scrubber. */
   replay: 'thread.replay',
+  /**
+   * The context column beside the conversation on a wide pane (owner round 39, t3code's and Claude's right-side cards):
+   * the cards plugins declare (`ContextCard`), drawn by its core item; a plugin may stand in for it or add beside it.
+   */
+  context: 'thread.context',
 } as const
 export type ThreadRegions = typeof ThreadRegions
 
@@ -107,10 +112,13 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.composerDock, 'core:live', 100),
   coreItem(ThreadRegions.composerDock, 'core:reminders', 300),
   coreItem(ThreadRegions.composerDock, 'core:queue', 400),
+  // A narrow pane's one line of the context column, right above the card (DeepSeek Flash's round 2 status strip).
+  coreItem(ThreadRegions.composerDock, 'core:context', 500),
   coreItem(ThreadRegions.composerMeter, 'core:meter', 100),
   coreItem(ThreadRegions.start, 'core:project', 100),
   // Where it works (in the folder or a new workspace from a base) and the machine it runs on.
   coreItem(ThreadRegions.start, 'core:where', 200),
   coreItem(ThreadRegions.rail, 'core:rail', 100),
   coreItem(ThreadRegions.replay, 'core:scrubber', 100),
+  coreItem(ThreadRegions.context, 'core:context', 100),
 ]

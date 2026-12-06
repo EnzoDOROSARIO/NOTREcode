@@ -209,9 +209,15 @@ export const ThreadViewModel = Schema.Struct({
   /**
    * Where the reader had read this thread when it opened (`threads.seen`): the "Since you left" line stays there.
    * `line` is decided at the first report: `hold` keeps the place (the thread opened on a line, or replies came while the
-   * page was hidden), `follow` moves it with what the page showed, so a reply read as it arrives draws no line.
+   * page was hidden), `follow` moves it with what the page showed, so a reply read as it arrives draws no line. `at` is
+   * when the reader had last read it (null: never), kept for the panel's life: what the context column counts as new.
    */
-  seen: Schema.Struct({ thread: Schema.String, seq: Schema.Number, line: Schema.Literals(['pending', 'follow', 'hold']) }),
+  seen: Schema.Struct({
+    thread: Schema.String,
+    seq: Schema.Number,
+    at: Schema.NullOr(Schema.Number),
+    line: Schema.Literals(['pending', 'follow', 'hold']),
+  }),
   /** The newest seq this page told the server it showed (`threads.see`). */
   reported: Schema.Number,
   /** Who wrote what the timeline draws, by participant id: the label a message carries instead of a transport id. */
@@ -367,7 +373,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   QueuedMessage: {},
   /** `web.toolCalls`, `web.busyEnter` and `web.fontSize` now, and after every settings change from any client. */
   ReceivedPreferences: { foldsOpen: Schema.Boolean, busyEnter: Schema.Literals(['queue', 'steer']), fontSize: Schema.Number },
-  ReceivedSeen: { thread: Schema.String, seq: Schema.Number },
+  ReceivedSeen: { thread: Schema.String, seq: Schema.Number, at: Schema.NullOr(Schema.Number) },
   /** The gallery: an image opened (a thumbnail, `page.thread.image.open`), the next or previous one, or closed. */
   OpenedImage: { uri: Schema.String },
   SteppedImage: { delta: Schema.Number },
@@ -1509,7 +1515,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       }
     }
     case 'ReceivedSeen':
-      return reachLine(reportSeen({ ...model, seen: { thread: message.thread, seq: message.seq, line: 'pending' }, reported: message.seq }))
+      return reachLine(reportSeen({ ...model, seen: { thread: message.thread, seq: message.seq, at: message.at, line: 'pending' }, reported: message.seq }))
     case 'Returned':
       return reportSeen(model)
     case 'Saw':
@@ -1710,8 +1716,8 @@ const readSeen = (threadId: string): Stream.Stream<ThreadViewMessage, never, Ker
   Stream.fromEffect(
     seenContracts.pipe(
       Effect.flatMap(contracts => KernelClient.use(client => client.invoke(contracts.threadsSeen, { thread: threadId }))),
-      Effect.map(seen => ThreadViewMessage.ReceivedSeen({ thread: threadId, seq: seen.seq })),
-      Effect.catch(() => Effect.succeed(ThreadViewMessage.ReceivedSeen({ thread: threadId, seq: 0 }))),
+      Effect.map(seen => ThreadViewMessage.ReceivedSeen({ thread: threadId, seq: seen.seq, at: seen.at })),
+      Effect.catch(() => Effect.succeed(ThreadViewMessage.ReceivedSeen({ thread: threadId, seq: 0, at: null }))),
     ),
   )
 
@@ -1870,7 +1876,7 @@ const emptyModel: ThreadViewModel = {
   foldsOpen: false,
   busyEnter: 'queue',
   fontSize: defaultFontSize,
-  seen: { thread: '', seq: 0, line: 'pending' },
+  seen: { thread: '', seq: 0, at: null, line: 'pending' },
   reported: 0,
   gallery: '',
   imageMenu: null,

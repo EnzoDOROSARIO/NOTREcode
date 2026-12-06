@@ -24,6 +24,7 @@ import {
   ShortcutsMessage,
   ShortcutsModel,
 } from './chrome-parts.ts'
+import { ContextColumnState } from './context-column-state.ts'
 import { SettingsSectionsMessage, SettingsSectionsModel } from './settings-sections-part.ts'
 import { ThemeMessage, ThemeModel } from './theme-part.ts'
 import { ThreadPanelMessage, ThreadPanelModel } from './thread/thread-panel-part.ts'
@@ -104,6 +105,8 @@ export const ShellModel = Schema.Struct({
   regionLayout: RegionLayout,
   /** The status bar's items menu is open (`page.status.menu`). */
   statusMenu: Schema.Boolean,
+  /** The thread's context column on this device: shown or folded, and its folded cards (`page.context.toggle`, `page.context.fold`). */
+  contextColumn: ContextColumnState,
   /** The person's names for panel kinds (`web.panelNames`), which the registry draws everywhere a kind is named. */
   panelNames: Schema.Record(Schema.String, Schema.String),
   /** Where Settings opens (`web.settingsOpensIn`): a tab (the default) or the dialog over the page. */
@@ -257,6 +260,10 @@ export const ShellMessage = UiSchema.TaggedEnum({
   HidStatusItem: { item: Schema.String, hidden: Schema.Boolean },
   /** `page.status.menu`: the status bar's items menu opens or closes. */
   ToggledStatusMenu: { open: Schema.Boolean },
+  /** `page.context.toggle`: the context column is shown or folded on this device. */
+  ToggledContextColumn: { open: Schema.Boolean },
+  /** `page.context.fold`: one card of the context column folds to its one line, or opens. */
+  FoldedContextCard: { card: Schema.String, folded: Schema.Boolean },
   /** An entry of that menu: the page command it stands for, run as a palette row runs one. */
   RanStatusMenu: { command: PaletteCommand },
   ReceivedPanelNames: { names: Schema.Record(Schema.String, Schema.String) },

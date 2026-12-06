@@ -74,6 +74,7 @@ const WebMcpStripChild = Component.lazy('WebMcpStrip', () => import('./webmcp-st
  */
 const PageDialogChild = Component.lazy('PageDialog', () => import('./page-dialog-view.ts').then(module => module.PageDialogView))
 const TipsHostChild = Component.lazy('TipsHost', () => import('./tips-host.ts').then(module => module.TipsHost))
+const ContextColumnChild = Component.lazy('ContextColumn', () => import('../views/context-column-component.ts').then(module => module.ContextColumn))
 const RailUndo = Component.lazy('RailUndo', () => import('../views/rail-undo-toast.ts').then(module => module.RailUndo))
 const FollowBar = Component.lazy('FollowBar', () => import('../views/follow-bar.ts').then(module => module.FollowBar))
 const SettingsDialogChild = Component.lazy('SettingsDialog', () => import('./settings-dialog.ts').then(module => module.SettingsDialog))
@@ -295,6 +296,22 @@ export const makeShellView = (options: ShellViewOptions) => {
           : slot(h, model, { name: shellSlots.threadHeader, input: { threadId }, key: `${panel}:${threadId}`, part: 'shown', pinnedShown: item.headerFit }),
       headerLead: (): Content | null =>
         threadId === '' ? null : slot(h, model, { name: shellSlots.threadHeaderLead, input: { threadId }, key: `${panel}:${threadId}`, part: 'shown' }),
+      // The context column and its phone strip: what a card asks (its fold, a row's command) runs as the palette runs it.
+      context: (part: 'column' | 'strip'): Content | null =>
+        threadId === ''
+          ? null
+          : ContextColumnChild(h, {
+              key: `context:${part}:${panel}:${threadId}`,
+              props: {
+                panel,
+                part,
+                threadId,
+                since: threadView.seen.thread === threadId ? threadView.seen.at : null,
+                open: model.contextColumn.open,
+                folded: model.contextColumn.folded,
+              },
+              onEmit: event => ShellMessage.PressedCommand({ command: { id: pageCommandId(event.command), input: event.input } }),
+            }),
       // The first-run checklist sits on the empty page of the current New thread tab only; another machine's browser
       // gets the one line naming the command only the host can run, and only while the installation has work left.
       onboarding: (): Content | null => {

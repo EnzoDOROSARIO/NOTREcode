@@ -1968,6 +1968,32 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => [call.m.HidStatusItem({ item: call.input.item, hidden: call.input.hidden })],
   }),
   action({
+    name: 'context.toggle',
+    webmcpLocal: true,
+    title: 'Show or fold the context column',
+    description:
+      "Shows the thread's context column (`open: true`) or folds it to its toggle (`false`; left out, it flips), as its fold button does: the cards plugins declare beside the conversation (where it runs, its changes, subagents, plan, checks; ui.contextCards lists them). Kept on this device.",
+    input: Schema.Struct({ open: Schema.optionalKey(Schema.Boolean) }),
+    run: call => [call.m.ToggledContextColumn({ open: call.input.open ?? call.model.contextColumn.open === false })],
+    palette: () => [
+      {
+        label: 'Show or fold the context column',
+        keywords: 'context column cards side panel changes subagents plan checks where machine',
+        input: empty,
+        onQuery: true,
+      },
+    ],
+  }),
+  action({
+    name: 'context.fold',
+    webmcpLocal: true,
+    title: 'Fold or open a context card',
+    description:
+      'Folds one card of the context column to its one line (`folded: true`) or opens it (`false`), as its title does: `card` is its id (`workspace-jj.changes`; ui.contextCards lists them). Kept on this device.',
+    input: Schema.Struct({ card: Schema.NonEmptyString, folded: Schema.Boolean }),
+    run: call => [call.m.FoldedContextCard({ card: call.input.card, folded: call.input.folded })],
+  }),
+  action({
     name: 'thread.rename',
     webmcpLocal: true,
     title: 'Rename a thread',

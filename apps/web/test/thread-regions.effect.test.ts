@@ -29,11 +29,12 @@ const regions = {
   'thread.composer.start': ['core:attach', 'core:plan', 'core:folder'],
   'thread.composer.end': ['core:more', 'core:model', 'core:running', 'core:context', 'core:send'],
   'thread.composer.attachments': ['core:files'],
-  'thread.composer.dock': ['core:live', 'core:reminders', 'core:queue'],
+  'thread.composer.dock': ['core:live', 'core:reminders', 'core:queue', 'core:context'],
   'thread.composer.meter': ['core:meter'],
   'thread.start': ['core:project', 'core:where'],
   'thread.rail': ['core:rail'],
   'thread.replay': ['core:scrubber'],
+  'thread.context': ['core:context'],
 } as const
 
 /** One of the panel's regions, as this file names them. */
@@ -211,7 +212,7 @@ describe('the thread panel’s region items as data', () => {
     // The dock leaves 200 to the goals plugin's row (`goals.row`), between the Working row and the reminders.
     // The header leaves 400 to the budgets plugin's chip (`budgets.chip`), between the title and the actions.
     const ranks = new Map([
-      ['thread.composer.dock', [100, 300, 400]],
+      ['thread.composer.dock', [100, 300, 400, 500]],
       // Replay sits between the run state and the trail.
       ['thread.header', [100, 200, 300, 500, 600, 650, 700]],
     ])

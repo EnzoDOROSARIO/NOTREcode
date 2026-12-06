@@ -149,6 +149,9 @@ describe('the web command catalog', () => {
       'composer.where',
       // The reconnect bar's Retry now: it dials again or reloads, and sends nothing.
       'connection.retry',
+      // The thread's context column (owner round 39): shown or folded, and one card folded, on this device.
+      'context.fold',
+      'context.toggle',
       // An agent answers the page dialog only where the question lets anyone answer; page.dialog.answer stays a person's.
       'dialog.choose',
       // DSH's sidebar head: Back and Forward through the page's own history.
