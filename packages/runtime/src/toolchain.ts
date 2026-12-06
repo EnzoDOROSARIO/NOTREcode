@@ -3,6 +3,7 @@ import { Duration, Effect, FileSystem, Option, Path, Schema, type PlatformError,
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { RuntimeConfig } from './config.ts'
 import type { DoctorFinding } from './doctor-contracts.ts'
+import type { ToolchainRequirements } from './toolchain-contracts.ts'
 
 /**
  * One tool the harness needs on the machine it runs on, and the oldest release that still works. `Toolchain.requirements`
@@ -37,9 +38,12 @@ export interface ToolRow extends ToolRequirement {
 interface RaisedFloor {
   /** The oldest release the project works with, `major.minor.patch`. */
   readonly floor: string
-  /** The field that asks for it: `engines.node` or `packageManager`. */
-  readonly field: string
+  /** The field that asks for it. */
+  readonly field: FloorField
 }
+
+/** The two `package.json` fields that can raise a floor. */
+type FloorField = 'engines.node' | 'packageManager'
 
 /** A `package.json` range this check cannot order, named with the shape that would read instead of guessed at. */
 interface UnreadableRange {
@@ -140,7 +144,7 @@ const floorsIn = (deps: { readonly file: string; readonly manifest: unknown }): 
   if (manifest === undefined) return Option.none()
   const raised: Record<string, RaisedFloor> = {}
   const unreadable: Array<UnreadableRange> = []
-  const ask = (tool: string, field: string, value: string | undefined, pattern: RegExp): void => {
+  const ask = (tool: string, field: FloorField, value: string | undefined, pattern: RegExp): void => {
     if (value === undefined) return
     const floor = pattern.exec(value)?.[1]
     if (floor === undefined) {
@@ -206,7 +210,7 @@ const withProjectFloors = (requirements: ReadonlyArray<ToolRequirement>, floors:
  * How a finding names the floor a project raised for one row: `package.json engines.node`, short enough for a one-line
  * summary, with the file's full path going in the hint. `null` when this row's floor is the manifest's own.
  */
-const raisedFor = (row: ToolRow, project: ProjectFloors | undefined): RaisedFloor | null => {
+const raisedFor = (row: ToolRequirement, project: ProjectFloors | undefined): RaisedFloor | null => {
   if (project === undefined) return null
   const raised = project.raised[row.tool]
   return raised !== undefined && raised.floor === row.minimum ? raised : null
@@ -358,6 +362,39 @@ export class Toolchain {
   static readonly projectFloors = (deps: { readonly file: string; readonly manifest: unknown }): Option.Option<ProjectFloors> => floorsIn(deps)
 
   /**
+   * The rows this host is held to: the manifest, relaxed off a checkout, with the floors the project this runtime acts on
+   * raises. Reads one `package.json` and spawns nothing, so `toolchain.requirements` and the `tools` check read the same
+   * table.
+   */
+  static readonly effective = (deps: {
+    readonly requirements?: ReadonlyArray<ToolRequirement> | undefined
+    readonly checkout?: boolean | undefined
+  }): Effect.Effect<{ readonly floors: Option.Option<ProjectFloors>; readonly requirements: ReadonlyArray<ToolRequirement> }> =>
+    Effect.gen(function* () {
+      const floors = yield* currentProjectFloors
+      const checkout = deps.checkout ?? (yield* runsFromCheckout)
+      const requirements = withProjectFloors(Toolchain.forInstallation({ requirements: deps.requirements ?? Toolchain.requirements, checkout }), floors)
+      return { floors, requirements }
+    })
+
+  /** `toolchain.requirements`: the effective rows, each naming the `package.json` field that raised it. */
+  static readonly table: Effect.Effect<ToolchainRequirements> = Effect.map(Toolchain.effective({}), effective => {
+    const project = Option.getOrUndefined(effective.floors)
+    return {
+      projectFile: project?.file ?? null,
+      requirements: effective.requirements.map(requirement => ({
+        tool: requirement.tool,
+        minimum: requirement.minimum,
+        required: requirement.required,
+        why: requirement.why,
+        upgrade: requirement.upgrade,
+        raisedBy: raisedFor(requirement, project)?.field ?? null,
+      })),
+      unreadable: (project?.unreadable ?? []).map(range => ({ field: range.field, value: range.value, hint: range.hint })),
+    }
+  })
+
+  /**
    * The `tools` finding of a report, from the rows a machine answered: `ok` when every tool that matters meets its
    * floor, `fail` when one this build needs is missing or old, `warn` for an optional one. Each problem's hint names the
    * reason the floor exists and the upgrade path, because a version warning with no next step is a dead end (AGENTS.md
@@ -422,16 +459,9 @@ export class Toolchain {
         Effect.scoped(
           Effect.gen(function* () {
             const cwd = yield* scratchDirectory
-            const floors = yield* currentProjectFloors
-            const checkout = deps.checkout ?? (yield* runsFromCheckout)
-            const rows = yield* Effect.forEach(
-              withProjectFloors(Toolchain.forInstallation({ requirements: deps.requirements ?? Toolchain.requirements, checkout }), floors),
-              requirement => probe(spawner, requirement, cwd),
-              {
-                concurrency: 4,
-              },
-            )
-            return Toolchain.finding(rows, Option.getOrUndefined(floors))
+            const effective = yield* Toolchain.effective(deps)
+            const rows = yield* Effect.forEach(effective.requirements, requirement => probe(spawner, requirement, cwd), { concurrency: 4 })
+            return Toolchain.finding(rows, Option.getOrUndefined(effective.floors))
           }),
         ),
     })

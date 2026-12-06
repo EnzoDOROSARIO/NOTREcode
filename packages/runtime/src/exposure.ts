@@ -21,6 +21,8 @@ export const clientOperations: ReadonlyArray<string> = [
   // Effective settings for a thread (references and variable names only, never a secret value).
   'config.resolve',
   'installation.doctor',
+  // The floors `mao doctor` holds this host's tools to: one package.json read, nothing spawned.
+  'toolchain.requirements',
   'threads.create',
   'threads.get',
   'threads.list',
