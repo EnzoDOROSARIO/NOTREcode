@@ -78,6 +78,26 @@ const installedConfigs = (where: { readonly home: string; readonly project: stri
     )
   })
 
+/**
+ * One built-in entry of this build as the pre-boot guard reads it, written by `node --run regen` beside the exposed
+ * snapshot (`builtinPlacements` in `./builtin-operations.gen.ts`): the runtime's catalogue is about a hundred chunks of
+ * contracts and settings, and a guard that only asks "is this word a plugin that is off?" must not load them.
+ */
+export interface BuiltinPlacement {
+  readonly id: string
+  /** `isBuiltinEnabled` with nothing recorded for it: its default, or what its `enabledWhen` answers for an empty config. */
+  readonly enabled: boolean
+  /** It declares an `enabledWhen`: a recorded config can switch it on, which only the catalogue can decide. */
+  readonly conditional: boolean
+  /** Its manifest's `capabilities.operations` prefixes (`traces.*`, `hooks.*`). */
+  readonly operations: ReadonlyArray<string>
+}
+
+const builtinPlacements = Effect.promise(() => import('./builtin-operations.gen.ts')).pipe(
+  Effect.map(module => module.builtinPlacements),
+  Effect.orElseSucceed((): ReadonlyArray<BuiltinPlacement> => []),
+)
+
 /** The switches this installation records for one built-in, both config layers and the profile's, project last. */
 const builtinSettings = (id: string, layers: ReadonlyArray<Option.Option<typeof InstalledConfig.Type>>): typeof PluginEntry.Type => {
   let settings: typeof PluginEntry.Type = {}
@@ -92,8 +112,9 @@ const builtinSettings = (id: string, layers: ReadonlyArray<Option.Option<typeof 
 /**
  * Whether `id` is a built-in of this build that is off: a switch this installation records for it first, else the default
  * of the entry this build declares (`isBuiltinEnabled`, the boot's own decision). A recorded switch answers alone, which is
- * how a built-in the CLI profile composes is named without loading it; the rest is the runtime's catalogue, read as data.
- * An entry that is on, or an id nothing declares, answers `absent`, so the caller keeps its generic line.
+ * how a built-in the CLI profile composes is named without loading it; the rest is the generated placements, and only a
+ * conditional entry with a recorded config asks the runtime's catalogue (`./builtin-condition.ts`). An entry that is on,
+ * or an id nothing declares, answers `absent`, so the caller keeps its generic line.
  */
 const builtinPluginState = (options: {
   readonly id: string
@@ -103,10 +124,17 @@ const builtinPluginState = (options: {
     // A recorded switch is the whole answer: on means a missing command is a load failure, off is this build's entry
     // turned off, which no reinstall fixes.
     if (options.settings.enabled !== undefined) return options.settings.enabled ? ('enabled' as const) : ('builtin-off' as const)
-    const runtime = yield* Effect.promise(() => import('@maocode/runtime'))
-    const entry = runtime.builtinPlugins.find(each => each.id === options.id)
-    if (entry === undefined) return 'absent' as const
-    return runtime.isBuiltinEnabled(entry, { plugins: { builtin: { [options.id]: options.settings } } }) ? ('absent' as const) : ('builtin-off' as const)
+    const placement = (yield* builtinPlacements).find(each => each.id === options.id)
+    if (placement === undefined) return 'absent' as const
+    const config = options.settings.config
+    const enabled =
+      placement.conditional && config !== undefined
+        ? yield* Effect.flatMap(
+            Effect.promise(() => import('./builtin-condition.ts')),
+            module => module.enabledUnderConfig({ id: options.id, config }),
+          )
+        : placement.enabled
+    return enabled === false ? ('builtin-off' as const) : ('absent' as const)
   })
 
 /**
@@ -174,21 +202,20 @@ const spells = (placement: ReadonlyArray<string>, words: ReadonlyArray<string>):
   placement.length > 0 && placement.length <= words.length && placement.every((word, index) => words[index] === word)
 
 /**
- * Every command placement this build declares, read as data: the runtime's own built-in entries (`traces.*` is the tracing
+ * Every command placement this build declares, read as data: the generated built-in placements (`traces.*` is the tracing
  * plugin's, `hooks.*` the external-hooks one), the operations a default installation exposes (`accounts.list` is
  * `ai-accounts`'s), and the dormants above. Nothing here is a list of words: a group word is a plugin's because that
  * plugin's manifest or exposure spells it.
  */
 const placements = Effect.gen(function* () {
-  const runtime = yield* Effect.promise(() => import('@maocode/runtime'))
-  const exposed = yield* Effect.promise(() => import('./builtin-operations.gen.ts')).pipe(Effect.orElseSucceed(() => ({ builtinOperations: [] })))
-  const declared = runtime.builtinPlugins.flatMap(entry =>
-    (entry.manifest?.capabilities?.operations ?? []).map(prefix => ({ plugin: entry.id, words: wordsOfPrefix(prefix), offWhenUnrecorded: false })),
+  const exposed = yield* Effect.promise(() => import('./builtin-operations.gen.ts')).pipe(Effect.orElseSucceed(() => undefined))
+  const declared = (exposed?.builtinPlacements ?? []).flatMap(entry =>
+    entry.operations.map(prefix => ({ plugin: entry.id, words: wordsOfPrefix(prefix), offWhenUnrecorded: false })),
   ) satisfies ReadonlyArray<Placement>
   // One placement per group an exposed operation names (`accounts.list` → the `accounts` group of `ai-accounts`): the word a
   // person types when the plugin is off is the group, and the operation ids of a default installation are the declaration
   // that says whose group it is.
-  const exposedBy = exposed.builtinOperations.flatMap(operation =>
+  const exposedBy = (exposed?.builtinOperations ?? []).flatMap(operation =>
     operation.origin?.kind === 'builtin'
       ? [{ plugin: operation.origin.plugin, words: operation.operation.split('.').slice(0, 1).map(kebab), offWhenUnrecorded: false }]
       : [],

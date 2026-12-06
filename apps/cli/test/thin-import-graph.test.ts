@@ -121,4 +121,36 @@ describe('the thin clients’ import graph', () => {
     // One rolldown build of the CLI's start.
     60_000,
   )
+
+  /**
+   * The off-plugin guard runs before `mao help <group>`, `mao server status` and every hand-written command a plugin's
+   * operations stand behind. It used to import `@maocode/runtime` to read the built-in catalogue: about a hundred chunks
+   * (every built-in's contracts and settings), 1 877 → 1 082 M instructions for `mao server status` once it reads the
+   * generated placements instead (Apple M4, 2026-12-06). Dynamic imports count here, since the guard awaits them on the
+   * way to its answer; the one edge left is the configured-condition fallback (`builtin-condition.ts`), which only a
+   * built-in with an `enabledWhen` and a recorded config reaches.
+   */
+  it.effect(
+    'the off-plugin guard reads the built-in catalogue as data, without a project runtime',
+    () =>
+      Effect.gen(function* () {
+        const modules = yield* Effect.acquireUseRelease(
+          Effect.promise(() =>
+            rolldown({
+              input: `${import.meta.dirname}/../src/exposed/plugin-state.ts`,
+              platform: 'node',
+              logLevel: 'silent',
+              external: [/^bun:sqlite$/u, /^@number0\/iroh(?:-[a-z0-9-]+)?$/u, /exposed\/builtin-condition\.ts$/u],
+            }),
+          ),
+          built => Effect.promise(() => built.generate({ format: 'esm' })),
+          built => Effect.promise(() => built.close()),
+        ).pipe(Effect.map(built => built.output.flatMap(file => (file.type === 'chunk' ? Object.keys(file.modules) : []))))
+        assert.isAbove(modules.length, 0, 'plugin-state.ts bundled no module')
+        const pulled = modules.filter(id => /packages\/runtime\/src\/(?:index|builtins|profiles)\.ts$/u.test(id))
+        assert.deepStrictEqual(pulled, [], 'the off-plugin guard pulls the runtime catalogue: read builtinPlacements instead')
+      }),
+    // One rolldown build of the guard, its dynamic chunks included.
+    60_000,
+  )
 })
