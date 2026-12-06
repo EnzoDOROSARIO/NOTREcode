@@ -1,3 +1,4 @@
+import { ContentHash } from '@maocode/kernel/hash'
 import type { Migration } from '@maocode/storage'
 import { Effect, Result, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -103,11 +104,7 @@ export const migrations: ReadonlyArray<Migration> = [
 const claimRetentionMillis = 10 * 60 * 1000
 
 /** A short fingerprint of the claimed text (FNV-1a and the length): a revision is its position and its text. */
-const digestOf = (text: string) => {
-  let hash = 0x811c9dc5
-  for (let index = 0; index < text.length; index++) hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193) >>> 0
-  return `${String(text.length)}:${hash.toString(16)}`
-}
+const digestOf = (text: string) => `${String(text.length)}:${ContentHash.short(text)}`
 
 const ClaimRow = Schema.Struct({ claimed_by: Schema.String, at: Schema.Number })
 const decodeClaims = Schema.decodeUnknownEffect(Schema.Array(ClaimRow))
