@@ -1,6 +1,8 @@
 # @maocode/webmcp
 
-Agents control the maocode web UI through [WebMCP](https://webmachinelearning.github.io/webmcp/): a paired browser tab registers one tool per exposed operation and per page action on `document.modelContext`, and `page.tools` / `page.call` (the agent tool, the MCP tool, `mao page tools` / `mao page call`) reach the same tools the same way. Built-in, on by default; a browser without WebMCP pays one check.
+Agents control the maocode web UI through [WebMCP](https://webmachinelearning.github.io/webmcp/)-shaped page tools: a paired browser tab answers one tool per exposed operation and per page action over its own authenticated connection, and `page.tools` / `page.call` (the agent tool, the MCP tool, `mao page tools` / `mao page call`) list and run them. Built-in, on by default; a browser without WebMCP pays one check.
+
+**What a browser-side agent sees (measured 2026-11-29, [webmcp-bridges](../../plans/work/webmcp-bridges.md)).** A default page registers nothing on `document.modelContext`, native API or not, so Chrome's built-in agent or Chrome DevTools MCP's `list_webmcp_tools` finds no tool. Only the MCP-B polyfill switch (`localStorage['maocode.webmcp.polyfill'] = 'mcp-b'`) registers the paired tab's tools there, after a `page.tools` list, and each of those callbacks refuses: a native callback cannot carry the caller's session. `mao page` is the bridge that executes.
 
 ## WebMCP today (checked 2026-11-25)
 

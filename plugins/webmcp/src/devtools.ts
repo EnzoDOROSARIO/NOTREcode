@@ -5,13 +5,12 @@ import { PageUnavailable, type PageTarget } from './contracts.ts'
 import type { Evaluates } from './driver.ts'
 
 /**
- * The page channel's browser side: a Chrome DevTools Protocol client, so `mao page`, an agent tool or an MCP client drives
- * a page that is already open, and `--launch` opens one. Only `Runtime.evaluate` is used, with the functions
- * `@maocode/webmcp/driver` already sends a Playwright page, so the driver runs unchanged over CDP.
+ * A diagnostic Chrome DevTools Protocol client for dev scripts and tests: no operation, CLI flag or setting reaches it.
+ * Only `Runtime.evaluate` is used, with the functions `@maocode/webmcp/driver` already sends a Playwright page, so the
+ * driver runs unchanged over CDP.
  *
- * Chrome must be started with `--remote-debugging-port=<port>` (Playwright's Chromium adds
- * `--enable-blink-features=WebMCP`, which `--launch` does). The endpoint is `http://127.0.0.1:<port>`; its `/json/list`
- * names the open pages.
+ * Chrome must be started with `--remote-debugging-port=<port>` and, for native WebMCP, `--enable-blink-features=WebMCP`.
+ * The endpoint is `http://127.0.0.1:<port>`; its `/json/list` names the open pages.
  */
 
 /** One open page as `/json/list` reports it. */
