@@ -517,8 +517,10 @@ export const makeShellView = (options: ShellViewOptions) => {
    * The tab's WebMCP binding, a strip of its own (`webmcp-strip.ts`): loaded with its first draw, so the entry does not
    * carry it. `folded` draws it as the status bar's icon, otherwise it is the row above the layout.
    */
+  // A tab pairing itself folded on load draws no "Pairing this tab…" row: it would push the layout down, then fold away.
+  const webmcpPairingFolded = (model: ShellModel) => model.webmcpRequested && model.webmcpPairing === null && model.webmcpHidden && model.webmcpError === ''
   const webmcpStrip = (h: H, model: ShellModel, folded: boolean) =>
-    (model.webmcpRequested || model.webmcpError !== '') && webmcpFolded(model) === folded
+    (model.webmcpRequested || model.webmcpError !== '') && !webmcpPairingFolded(model) && webmcpFolded(model) === folded
       ? WebMcpStripChild(h, {
           key: folded ? 'webmcp-status' : 'webmcp-strip',
           props: {
