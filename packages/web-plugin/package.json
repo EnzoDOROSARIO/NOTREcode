@@ -60,7 +60,9 @@
     "./settings-form": "./src/settings-form.ts",
     "./dialog-chrome": "./src/dialog-chrome.ts",
     "./qr": "./src/qr.ts",
-    "./qr-encode": "./src/qr-encode.ts"
+    "./qr-encode": "./src/qr-encode.ts",
+    "./kit": "./src/kit.ts",
+    "./kit-entries": "./src/kit-entries.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
