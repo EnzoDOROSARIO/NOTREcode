@@ -141,6 +141,29 @@ describe('Update maocode: the checkout it runs from', () => {
     30_000,
   )
 
+  /**
+   * Panel audit 2026-12-05: a test host ran maocode from an unpacked directory, and the panel's headline was git's raw
+   * `rev-parse` failure. A directory that is not a checkout answers as `unavailable`, with the setting that names one.
+   */
+  it.effect(
+    'answers a directory that is not a git checkout as unavailable with the next step, never as a git failure',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-update-plain-' })
+        const update = yield* make(directory)
+        const status = yield* update.status()
+        assert.isNull(status.checkout)
+        assert.isFalse(status.canApply)
+        assert.include(status.unavailable ?? '', 'is not a git checkout')
+        assert.include(status.unavailable ?? '', 'mao config set plugin-manager.updates')
+        assert.notInclude(status.unavailable ?? '', 'rev-parse')
+        const fetched = yield* update.fetch()
+        assert.strictEqual(fetched.unavailable, status.unavailable)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
   /** Owner r26 #5: Settings › General names the version, the commit (linked) and when it was made, from one operation. */
   it.effect(
     'names the version, the checkout commit with its GitHub page and its time, or unknown with no checkout',

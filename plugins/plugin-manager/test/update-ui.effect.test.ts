@@ -5,11 +5,12 @@ import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { Kernel } from '@maocode/kernel'
 import { IslandEvents } from '@maocode/web-plugin'
-import { Effect } from 'effect'
-import type { IncomingRevision, UpdateStatus } from '../src/contracts.ts'
+import { Effect, Schema } from 'effect'
+import { InstallationVersion, UpdateStatus, type IncomingRevision } from '../src/contracts.ts'
 import { AskApply, CheckSummary, LoadBehind, LoadSummary, UpdateChipMessage, UpdateChipNoDeps } from '../src/ui/update-chip.ts'
-import { ApplyUpdate, AskUpdate, FetchUpdates, LoadStatus, UpdateMaocodeNoDeps, UpdateMessage } from '../src/ui/update.ts'
+import { ApplyUpdate, AskUpdate, FetchUpdates, LoadStatus, LoadVersion, UpdateMaocodeNoDeps, UpdateMessage } from '../src/ui/update.ts'
 import { scratch, session } from './harness.ts'
+import scenes from '../ui/scenes.ts'
 
 /**
  * Update maocode (owner round 9, dshfiles' Update DSH): the status bar's `Update · N` while the checkout is behind, and
@@ -53,6 +54,17 @@ const behind = status({
 })
 
 const chip = Locator.attr('data-maocode-update', 'chip')
+
+const installed: InstallationVersion = {
+  version: '0.3.0',
+  commit: `a1b2c3d4${'0'.repeat(32)}`,
+  commitUrl: `https://github.com/astahmer/maocode/commit/a1b2c3d4${'0'.repeat(32)}`,
+  releasedAt: '2025-12-01T10:00:00Z',
+  source: 'checkout',
+}
+
+/** The panel as it opens: the version read answered, so a scene starts from what the installation runs. */
+const panel = () => Effect.map(HtmlScene.make(UpdateMaocodeNoDeps, {}), s => s.resolve(LoadVersion, UpdateMessage.LoadedVersion({ version: installed })))
 
 describe('Update maocode', () => {
   it.effect(
@@ -123,7 +135,7 @@ describe('Update maocode', () => {
 
   it.effect('panel: lists the waiting revisions with what they change, and Update asks the page dialog before it runs', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(UpdateMaocodeNoDeps, {})
+      const s = yield* panel()
       s.resolve(LoadStatus, UpdateMessage.Loaded({ status: behind, now }))
         .expect(Locator.attr('id', 'update-headline'))
         .toHaveText('2 new revisions for maocode: review them, then Update')
@@ -157,7 +169,7 @@ describe('Update maocode', () => {
 
   it.effect('panel: Check for updates fetches on the press; a cancelled Update and a blocked checkout change nothing', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(UpdateMaocodeNoDeps, {})
+      const s = yield* panel()
       s.resolve(LoadStatus, UpdateMessage.Loaded({ status: status({ fetchedAt: null }), now }))
         .expect(Locator.attr('id', 'update-facts'))
         .toHaveText('/srv/maocode· origin/main · at a1b2c3d4· never fetched here')
@@ -185,7 +197,7 @@ describe('Update maocode', () => {
 
   it.effect('panel: an installation that runs from no checkout says what updates it, and offers nothing to press', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(UpdateMaocodeNoDeps, {})
+      const s = yield* panel()
       s.resolve(
         LoadStatus,
         UpdateMessage.Loaded({
@@ -205,6 +217,56 @@ describe('Update maocode', () => {
         .toExist()
         .expect(Locator.attr('id', 'update-facts'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('panel: the installed version leads, and a checkout it cannot read is one line under it with Retry, not a raw error headline', () =>
+    Effect.gen(function* () {
+      const s = yield* panel()
+      s.resolve(
+        LoadStatus,
+        UpdateMessage.Failed({ message: 'PluginOperationFailed: git rev-parse --short=8 HEAD exited with 128: fatal: not a git repository' }),
+      )
+        .expect(Locator.attr('id', 'update-version'))
+        .toHaveText(/^maocode 0\.3\.0/)
+        .expect(Locator.inside(Locator.attr('id', 'update-version'), HtmlLocator.role('link', { name: 'a1b2c3d4' })))
+        .toHaveAttribute('href', installed.commitUrl ?? '')
+        .expect(Locator.attr('id', 'update-unreadable'))
+        .toExist()
+        .expect(HtmlLocator.role('alert'))
+        .toBeAbsent()
+        .expect(Locator.text('Reading the maocode checkout'))
+        .toBeAbsent()
+        // The raw failure stays one disclosure away: what a bug report needs, never what the panel leads with.
+        .expect(Locator.inside(Locator.attr('id', 'update-unreadable-detail'), Locator.text('not a git repository', { exact: false })))
+        .toExist()
+        .click(HtmlLocator.role('button', { name: 'Retry' }))
+        .expectExact(LoadStatus.make())
+        .resolve(LoadStatus, UpdateMessage.Loaded({ status: status(), now }))
+        .expect(Locator.attr('id', 'update-unreadable'))
+        .toBeAbsent()
+        .expect(Locator.attr('id', 'update-headline'))
+        .toHaveText('maocode is up to date with origin/main')
+    }),
+  )
+
+  /** The scenes the viewer photographs decode as the operations' own outputs and draw through the panel's messages. */
+  it.effect('scene fixtures: the populated scene leads with its version and lists its four revisions', () =>
+    Effect.gen(function* () {
+      const output = (operation: string) => {
+        const reply = scenes.scenes.find(each => each.id === 'plugin-manager-update-populated')?.fixtures.find(each => each.operation === operation)?.reply
+        assert.isTrue(reply?.ok === true, `${operation} answers in the populated scene`)
+        return reply?.ok === true ? reply.output : undefined
+      }
+      const version = Schema.decodeUnknownSync(InstallationVersion)(output('installation.version'))
+      const waiting = Schema.decodeUnknownSync(UpdateStatus)(output('installation.updates'))
+      const s = yield* HtmlScene.make(UpdateMaocodeNoDeps, {})
+      s.resolve(LoadVersion, UpdateMessage.LoadedVersion({ version }))
+        .resolve(LoadStatus, UpdateMessage.Loaded({ status: waiting, now }))
+        .expect(Locator.attr('id', 'update-version'))
+        .toHaveText(/^maocode 0\.3\.0/)
+        .expect(Locator.inside(Locator.attr('id', 'update-incoming'), Locator.tag('li')))
+        .toHaveCount(4)
     }),
   )
 })

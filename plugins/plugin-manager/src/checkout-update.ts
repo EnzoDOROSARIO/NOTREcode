@@ -199,13 +199,23 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       } satisfies UpdateStatus
     })
 
+  const pointAt = `point Update maocode at the checkout with \`mao config set plugin-manager.updates '{"checkout":"<directory>"}'\``
+
+  /** Whether git sees a work tree there: an unpacked release or a copied directory is not one, and git's error is no answer. */
+  const isWorkTree = (directory: string) =>
+    provide(run({ command: 'git', args: ['rev-parse', '--is-inside-work-tree'], cwd: directory })).pipe(
+      Effect.map(result => result.exitCode === 0),
+      Effect.orElseSucceed(() => false),
+    )
+
   /** Why the configured checkout cannot be read at all, with the setting that names it; `null` when it can. */
   const missingOf = (directory: string) =>
-    Effect.map(fs.exists(directory).pipe(Effect.orElseSucceed(() => false)), exists =>
-      exists
-        ? null
-        : `${directory} does not exist: point Update maocode at the checkout with \`mao config set plugin-manager.updates '{"checkout":"<directory>"}'\`.`,
-    )
+    Effect.gen(function* () {
+      if (!(yield* fs.exists(directory).pipe(Effect.orElseSucceed(() => false)))) return `${directory} does not exist: ${pointAt}.`
+      if (!(yield* isWorkTree(directory)))
+        return `${directory} is not a git checkout, so there is nothing to fetch there: ${pointAt}, or run \`mao upgrade\` for this kind of install.`
+      return null
+    })
 
   const status = Effect.fn('checkout updates read')(function* () {
     if (options.checkout === null) return unavailableStatus(notCheckout)

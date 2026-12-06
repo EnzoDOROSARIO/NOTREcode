@@ -10,7 +10,7 @@ import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Clock, Effect, Layer, Schema } from 'effect'
-import { UpdateApplied, UpdateStatus } from '../contracts.ts'
+import { InstallationVersion, installationVersion, UpdateApplied, UpdateStatus } from '../contracts.ts'
 import { UpdateCalls } from './update-calls.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
@@ -19,13 +19,21 @@ import { TextKit } from '@maocode/runtime-contracts/text'
  * from is behind its remote branch (`installation.updates`), Check for updates (`installation.fetchUpdates`, a person's
  * press), and Update… (`installation.update`, after the page dialog's confirmation). Nothing restarts or is pushed by
  * itself: once updated, the panel names the install and restart that finish the update.
+ *
+ * Laid out after VS Code's and Raycast's update panes (docs/research/panels-n8-2026-12-06.md): what this installation
+ * runs leads (`installation.version`: the version, the commit linked, its age), then whether it is up to date. A checkout
+ * the panel cannot read is one line under that with Retry, and git's own words stay behind a Details disclosure.
  */
 
 export const UpdateMessage = UiSchema.TaggedEnum({
+  /** `installation.version`, or `null` when that read failed: the panel then leads with the status alone. */
+  LoadedVersion: { version: Schema.NullOr(InstallationVersion) },
   /** `now` is the clock at the answer, so "fetched 3 h ago" reads against the same moment in every render. */
   Loaded: { status: UpdateStatus, now: Schema.Int },
   Failed: { message: Schema.String },
   ClickedCheck: {},
+  /** Read the checkout again after a read that failed. */
+  ClickedRetry: {},
   ClickedUpdate: {},
   ConfirmedUpdate: {},
   CancelledUpdate: {},
@@ -49,6 +57,23 @@ export class LoadStatus extends Command.Service<LoadStatus>()('update-island/Loa
         UpdateCalls.read(client).pipe(
           Effect.flatMap(answer),
           Effect.catch(error => Effect.succeed(UpdateMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/** `installation.version`: what this installation runs, read once when the panel opens. */
+export class LoadVersion extends Command.Service<LoadVersion>()('update-island/LoadVersion', {
+  args: {},
+  success: UpdateMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        client.invoke(installationVersion, {}).pipe(
+          Effect.map(version => UpdateMessage.LoadedVersion({ version })),
+          Effect.orElseSucceed(() => UpdateMessage.LoadedVersion({ version: null })),
         )
     }),
   )
@@ -123,6 +148,11 @@ const styles = {
     backgroundColor: 'bg-raised',
   }),
   head: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
+  version: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 1, margin: 0 }),
+  versionName: css.class({ fontSize: 'md', fontWeight: 'semibold', color: 'fg' }),
+  versionFact: css.class({ fontSize: 'xs', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  commit: css.class({ fontFamily: 'mono', fontSize: 'xs', color: 'accent-ink' }),
+  unreadable: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, margin: 0, fontSize: 'sm', color: 'fg-muted' }),
   headline: css.class({ flex: '1 1 16rem', minWidth: 0, margin: 0, fontSize: 'sm', fontWeight: 'medium' }),
   done: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium' }),
   facts: css.class({
@@ -181,6 +211,7 @@ const styles = {
 }
 
 const UpdateModel = Schema.Struct({
+  version: Schema.NullOr(InstallationVersion),
   status: Schema.NullOr(UpdateStatus),
   now: Schema.Int,
   /** What the panel is waiting on: `''` at rest. */
@@ -254,6 +285,49 @@ const incomingView = UpdateDef.fragment((h, _model: UpdateModel, status: UpdateS
   ),
 )
 
+/** What this installation runs, VS Code's About line: the version, the commit it was built from (linked), and its age. */
+const versionView = UpdateDef.fragment((h, model: UpdateModel, version: InstallationVersion) =>
+  h.p
+    .class(styles.version)
+    .attr('id', 'update-version')
+    .children(
+      h.span.class(styles.versionName).children(`maocode ${version.version}`),
+      version.commit === null
+        ? []
+        : version.commitUrl === null
+          ? h.span.class(styles.commit).children(version.commit.slice(0, 8))
+          : h.a
+              .attr('href', version.commitUrl)
+              .attr('target', '_blank')
+              .attr('rel', 'noreferrer noopener')
+              .class(styles.commit)
+              .children(version.commit.slice(0, 8)),
+      version.releasedAt === null || model.now === 0
+        ? []
+        : h.span.class(styles.versionFact).children(TextKit.age({ now: model.now, at: Date.parse(version.releasedAt), style: 'detail' })),
+    ),
+)
+
+/** A checkout the panel could not read: one line and Retry, with git's own words behind Details. */
+const unreadableView = UpdateDef.fragment((h, model: UpdateModel) =>
+  h.div
+    .class(styles.section)
+    .attr('id', 'update-unreadable')
+    .children(
+      h.p.class(styles.unreadable).children(
+        'The checkout could not be read, so updates are not checked here.',
+        Button(h, { props: { type: 'button', disabled: model.busy !== '' }, onPress: UpdateMessage.ClickedRetry() })
+          .attr('data-update-action', 'retry')
+          .class(buttonClasses.secondarySm)
+          .children('Retry'),
+      ),
+      h.details
+        .class(styles.hand)
+        .attr('id', 'update-unreadable-detail')
+        .children(h.summary.children('Details'), h.pre.class(styles.commands).children(model.error)),
+    ),
+)
+
 const checkView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateStatus) => {
   const busy = model.busy !== ''
   return h.div.class(styles.card).children(
@@ -297,9 +371,11 @@ const appliedView = UpdateDef.fragment((h, _model: UpdateModel, applied: UpdateA
 )
 
 export const UpdateMaocodeNoDeps = UpdateDef.make({
-  init: $ => $.set({ status: null, now: 0, busy: 'read', error: '', applied: null }).run(LoadStatus.make()),
+  init: $ => $.set({ version: null, status: null, now: 0, busy: 'read', error: '', applied: null }).run(LoadVersion.make(), LoadStatus.make()),
   update: {
+    LoadedVersion: ($, { version }) => $.evolve({ version }),
     Loaded: ($, { status, now }) => $.evolve({ status, now, busy: '', error: '' }),
+    ClickedRetry: $ => $.evolve({ busy: 'read', error: '' }).run(LoadStatus.make()),
     Failed: ($, { message }) => $.evolve({ busy: '', error: message }),
     ClickedCheck: $ => $.evolve({ busy: 'fetch', error: '' }).run(FetchUpdates.make()),
     ClickedUpdate: $ => {
@@ -321,9 +397,12 @@ export const UpdateMaocodeNoDeps = UpdateDef.make({
         .attr('data-panel-page', '')
         .class(panelClasses.pageLane)
         .children(
-          PanelParts.header(h, { title: 'Update maocode', subtitle: 'This checkout against its upstream: check, then update in one step.' }),
-          model.error === '' ? [] : PanelParts.error(h, { message: model.error, id: 'update-error' }),
-          model.status === null ? h.p.class(panelClasses.note).children(headlineOf(null)) : checkView(h, model, model.status),
+          PanelParts.header(h, { title: 'Update maocode' }),
+          model.version === null ? [] : h.div.class(styles.card).children(versionView(h, model, model.version)),
+          // A read that never answered is a state of the checkout, not a failure of a press: it sits under the version.
+          model.status === null ? (model.error === '' ? PanelParts.loading(h, { label: headlineOf(null), rows: 2 }) : unreadableView(h, model)) : [],
+          model.status === null || model.error === '' ? [] : PanelParts.error(h, { message: model.error, id: 'update-error' }),
+          model.status === null ? [] : checkView(h, model, model.status),
           model.applied === null ? [] : appliedView(h, model, model.applied),
         ),
     ),
@@ -331,7 +410,7 @@ export const UpdateMaocodeNoDeps = UpdateDef.make({
 
 /** Update maocode on Effect UI: its reads and writes go through the page's connection, its question through the page dialog. */
 export const UpdateMaocode = UpdateMaocodeNoDeps.pipe(
-  Component.provide([LoadStatus.layer, FetchUpdates.layer, ApplyUpdate.layer, AskUpdate.layer.pipe(Layer.provide(PageDialog.layer))]),
+  Component.provide([LoadVersion.layer, LoadStatus.layer, FetchUpdates.layer, ApplyUpdate.layer, AskUpdate.layer.pipe(Layer.provide(PageDialog.layer))]),
 )
 
 export default { component: UpdateMaocode, events: IslandEvents } satisfies IslandModule
