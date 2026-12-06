@@ -24,6 +24,8 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { ThreadId, islandParams } from '@maocode/web-plugin/island-params'
 import { describeError } from '@maocode/web-plugin/errors'
+import { PluginNeeds } from '@maocode/web-plugin/plugin-needs'
+import { PluginNeed } from '@maocode/runtime-contracts/plugin-needs'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 
@@ -107,7 +109,12 @@ export const PortalsMessage = UiSchema.TaggedEnum({
   AuditFailed: { message: Schema.String },
   /** The panel was opened without its `threadId` param: its one line is the hint that names it. */
   Refused: { hint: Schema.String },
-  Failed: { message: Schema.String },
+  /** `needs`: the plugins (and settings) the failure waits on, drawn as Enable and Set up… under it. */
+  Failed: { message: Schema.String, needs: Schema.optionalKey(Schema.Array(PluginNeed)) },
+  /** Enable under an error: turns the plugin on, then opens its setting when it needs one. */
+  ClickedEnable: { need: PluginNeed },
+  EnabledNeed: { need: PluginNeed },
+  ClickedSetUp: { setting: Schema.String },
 })
 
 /** The parameters this panel reads: the thread whose portals they are. */
@@ -354,7 +361,26 @@ export class CopyLink extends Command.Service<CopyLink>()('portals-island/CopyLi
           Effect.flatMap(({ link }) => Effect.map(copyText(link), copied => PortalsMessage.Linked({ id, link, copied }))),
           Effect.match({
             onSuccess: message => message,
-            onFailure: error => PortalsMessage.Failed({ message: describeError(error) }),
+            onFailure: error => PortalsMessage.Failed({ message: describeError(error), needs: PluginNeeds.of(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** Enable under an error: the plugin the error waits on, through the operation Discover's switch calls. */
+export class EnableNeed extends Command.Service<EnableNeed>()('portals-island/EnableNeed', {
+  args: { need: PluginNeed },
+  success: PortalsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ need }: { readonly need: PluginNeed }) =>
+        PluginNeeds.enable(client, need.plugin).pipe(
+          Effect.match({
+            onSuccess: () => PortalsMessage.EnabledNeed({ need }),
+            onFailure: error => PortalsMessage.Failed({ message: describeError(error), needs: PluginNeeds.of(error) }),
           }),
         )
     }),
@@ -428,6 +454,9 @@ const PortalsModel = Schema.Struct({
   /** The hint of the refusal a panel opened without its `threadId` param draws, `''` while it has one. */
   refusal: Schema.String,
   error: Schema.String,
+  /** What the shown error waits on, and the plugins this panel already turned on for it. */
+  needs: Schema.Array(PluginNeed),
+  enabledNeeds: Schema.Array(Schema.String),
   busy: Schema.Boolean,
 })
 
@@ -811,6 +840,8 @@ export const PortalsNoDeps = PortalsDef.make({
       link: '',
       refusal: '',
       error: '',
+      needs: [],
+      enabledNeeds: [],
       busy: true,
     }).run(LoadPortals.make(), LoadProcesses.make()),
   update: {
@@ -873,7 +904,18 @@ export const PortalsNoDeps = PortalsDef.make({
     ClickedLink: ($, { id }) => $.evolve({ busy: true, notice: '', error: '', link: '' }).run(CopyLink.make({ id })),
     Linked: ($, { link, copied }) =>
       $.evolve({ busy: false, link, notice: copied ? 'Link copied for a teammate.' : 'The clipboard was unavailable: copy the link below.' }),
-    Failed: ($, { message }) => $.evolve({ busy: false, pending: '', error: message }),
+    Failed: ($, { message, needs }) => $.evolve({ busy: false, pending: '', error: message, needs: needs ?? [] }),
+    ClickedEnable: ($, { need }) => $.evolve({ busy: true, notice: '' }).run(EnableNeed.make({ need })),
+    // A plugin that needs a setting leads straight into it: Settings opens on that one setting (round 36, item 4).
+    EnabledNeed: ($, { need }) => {
+      const next = $.evolve({
+        busy: false,
+        enabledNeeds: [...$.model.enabledNeeds, need.plugin],
+        notice: need.setting === undefined ? `${need.plugin} is on: try again.` : `${need.plugin} is on: set ${need.setting} to finish, then try again.`,
+      })
+      return need.setting === undefined ? next : next.emit(PluginNeeds.setUp(need.setting))
+    },
+    ClickedSetUp: ($, { setting }) => $.emit(PluginNeeds.setUp(setting)),
   },
   subscriptions: ({ model }) => [
     // The time left is a model value: a tick re-reads the list and the read's clock, and an expiry needs no sweeper.
@@ -925,6 +967,15 @@ export const PortalsNoDeps = PortalsDef.make({
         model.error === ''
           ? h.p.attrs({ 'data-portals-error': '' })
           : h.p.attrs({ 'data-portals-error': '' }).attr('role', 'alert').class(panelClasses.error).children(model.error),
+        model.error === ''
+          ? []
+          : PluginNeeds.actions(h, {
+              needs: model.needs,
+              enabled: model.enabledNeeds,
+              busy: model.busy,
+              onEnable: need => PortalsMessage.ClickedEnable({ need }),
+              onSetUp: setting => PortalsMessage.ClickedSetUp({ setting }),
+            }),
         model.notice === '' ? [] : h.p.attrs({ 'data-portals-notice': '' }).attr('role', 'status').class(panelClasses.note).children(model.notice),
         model.link === '' ? [] : h.code.attrs({ 'data-portals-link': '' }).class(styles.link).children(model.link),
         model.tab === 'audit' ? auditView(h, model) : listView(h, model),
@@ -947,6 +998,7 @@ export const Portals = PortalsNoDeps.pipe(
       ClosePortal.layer,
       MintTicket.layer,
       CopyLink.layer,
+      EnableNeed.layer,
       AskConfirm.layer.pipe(Layer.provide(PageDialog.layer)),
     ],
     { local: true },

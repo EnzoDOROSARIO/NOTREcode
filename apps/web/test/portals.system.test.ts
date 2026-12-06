@@ -99,7 +99,7 @@ describe('web: portals', () => {
         Effect.gen(function* () {
           const { port } = yield* fixtureServer
           const { paths, open, pageErrors } = yield* openSession(script, { env: { MAOCODE_WEB_ENABLE: 'portals,processes' } })
-          const data = { thread: '' }
+          const data = { thread: '', server: '', token: '' }
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
@@ -145,7 +145,18 @@ describe('web: portals', () => {
             yield* clickSelector(page, '[data-portal-action="link"]')
             yield* seeText(page, '[data-portals-error]', 'the relay plugin is not loaded')
             yield* seeText(page, '[data-portals-error]', 'mao portals ticket')
+            // The refusal names the relay as data: Enable turns it on in place, then Settings opens on relay.url.
+            yield* seeAttached(page, '[data-plugin-need="relay"] [data-need-action="enable"]')
+            yield* seeAttached(page, '[data-plugin-need="relay"] [data-need-action="set-up"]')
             yield* shoot('portals-03-link')
+            if (phone(viewport)) yield* seeTouchTarget(page, '[data-plugin-need="relay"] [data-need-action="enable"]')
+            yield* clickSelector(page, '[data-plugin-need="relay"] [data-need-action="enable"]')
+            yield* seeAttached(page, 'li[data-key="relay.url"]')
+            yield* seeText(page, '[data-portals-notice]', 'relay is on: set relay.url to finish')
+            yield* shoot('portals-03b-relay-setup')
+            yield* pressKey(page, 'Escape')
+            // The next viewport starts from the same refusal: the relay goes off again.
+            yield* invokeOperation({ server: data.server, token: data.token, operation: 'plugins.disable', input: { id: 'relay' } })
 
             // Extend asks first, then pushes the expiry out; the row still shows the same portal.
             yield* clickSelector(page, '[data-lifetime="3600"]')

@@ -92,6 +92,9 @@ const base32 = (bytes: Uint8Array): string => {
 
 const refused = (reason: PortalRefusedReason, message: string, hint: string) => new PortalRefused({ reason, message, hint })
 
+/** What a link to another installation waits on: the relay, dialing the address `relay.url` names. */
+const relayNeed = { plugin: 'relay', setting: 'relay.url' } as const
+
 const ATTACH_HINT = 'Retry `mao portals attach <link>`; if it keeps failing, open the portal again on the owner installation.'
 
 /** The installation key and the crypto its loader needs, built once per generation for `portals.attach`. */
@@ -607,11 +610,12 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           yield* requireRight(kernel, portal.thread, 'read')
           const loaded = yield* kernel.operations
           if (!loaded.some(operation => operation.id === relayStatus.id))
-            return yield* refused(
-              'invalid',
-              'another installation cannot reach this one: the relay plugin is not loaded',
-              'Run `mao plugins enable relay` and set `relay.url`, then mint the link again. A browser viewer can use `mao portals ticket` instead.',
-            )
+            return yield* new PortalRefused({
+              reason: 'invalid',
+              message: 'another installation cannot reach this one: the relay plugin is not loaded',
+              hint: 'Run `mao plugins enable relay` and set `relay.url`, then mint the link again. A browser viewer can use `mao portals ticket` instead.',
+              needs: [relayNeed],
+            })
           const status = yield* kernel
             .invokeEncoded(relayStatus.id, {})
             .pipe(
@@ -625,11 +629,12 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
             )
           const peerUrl = typeof status === 'object' && status !== null && 'peerUrl' in status ? status.peerUrl : null
           if (typeof peerUrl !== 'string' || peerUrl.length === 0)
-            return yield* refused(
-              'invalid',
-              'another installation cannot reach this one: relay.url is not set',
-              'Set `relay.url` in the plugin config (`mao plugins configure relay`) and hold the connection with `mao serve`, then mint the link again.',
-            )
+            return yield* new PortalRefused({
+              reason: 'invalid',
+              message: 'another installation cannot reach this one: relay.url is not set',
+              hint: 'Set `relay.url` in the plugin config (`mao plugins configure relay`) and hold the connection with `mao serve`, then mint the link again.',
+              needs: [relayNeed],
+            })
           return {
             link: PortalLinks.format({
               portal: portal.id,

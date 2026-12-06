@@ -125,6 +125,26 @@ const attachRefusal = (kernel: KernelShape, link: string) =>
   )
 
 describe('portals attach', () => {
+  // Item 2 of the owner's round 36: the refusal names the plugin it waits on as data, so the panel offers Enable.
+  it.live('a link without the relay plugin is refused with the relay and relay.url as its needs', () =>
+    provided(
+      Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus([
+          threadsPlugin,
+          makeMembersPlugin({ owners: [alice.participant.id] }),
+          portalsPlugin({ owner: alice.participant, gateway: false }),
+        ])
+        yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(alice))
+        const port = yield* fixturePort
+        const thread = yield* createThread(kernel)
+        const portal = yield* kernel.invoke(portalsOpen, { thread: thread.id, port }).pipe(withInvocation(alice))
+        const refusal = yield* Effect.flip(kernel.invoke(portalsLink, { id: portal.id }).pipe(withInvocation(alice)))
+        assert.strictEqual(refusal._tag, 'PortalRefused')
+        assert.deepStrictEqual(refusal._tag === 'PortalRefused' ? refusal.needs : undefined, [{ plugin: 'relay', setting: 'relay.url' }])
+      }),
+    ),
+  )
+
   it.live(
     'serves the owner’s local app over the relay, then stops when the portal closes',
     () =>

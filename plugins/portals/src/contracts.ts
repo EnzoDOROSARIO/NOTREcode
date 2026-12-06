@@ -1,4 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
+import { PluginNeeds } from '@maocode/runtime-contracts/plugin-needs'
 import { Schema } from 'effect'
 
 /**
@@ -108,6 +109,8 @@ export class PortalRefused extends Schema.TaggedError<PortalRefused>()('PortalRe
   reason: PortalRefusedReason,
   message: Schema.String,
   hint: Schema.String,
+  /** The plugin (and setting) the refusal waits on, so a client offers Enable and Set up… in place. */
+  needs: Schema.optionalKey(PluginNeeds),
 }) {}
 
 /** No portal has that id (or the thread it names is not readable). */

@@ -19,6 +19,7 @@
     "./provider-icon": "./src/provider-icon.ts",
     "./module": "./src/module.ts",
     "./errors": "./src/errors.ts",
+    "./plugin-needs": "./src/plugin-needs.ts",
     "./chunk-load": "./src/chunk-load.ts",
     "./diagram-frame": "./src/diagram-frame.ts",
     "./dialog": "./src/dialog.ts",
