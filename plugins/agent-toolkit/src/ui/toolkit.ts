@@ -43,6 +43,8 @@ export const ToolkitMessage = UiSchema.TaggedEnum({
   PickedTab: { tab: Tab },
   TypedQuery: { value: Schema.String },
   ClickedRefresh: {},
+  /** A section's or a Tools group's header was pressed: it folds, or opens again. */
+  ToggledSection: { id: Schema.String },
 })
 
 const threadLimit = 50
@@ -110,6 +112,8 @@ const ToolkitModel = Schema.Struct({
   query: Schema.String,
   busy: Schema.Boolean,
   error: Schema.String,
+  /** The sections and Tools groups this panel folded (`tools`, `group:<owner>`): each panel keeps its own. */
+  collapsed: Schema.Array(Schema.String),
 })
 type ToolkitModel = typeof ToolkitModel.Type
 
@@ -214,18 +218,78 @@ const styles = {
   chipOutline: css.class(outlineChip, { borderColor: 'border-strong', color: 'fg' }),
   chipDangerOutline: css.class(outlineChip, { borderColor: 'danger', color: 'danger-ink' }),
   files: css.class({ margin: 0, paddingLeft: 2.5, display: 'flex', flexDirection: 'column', gap: 0.5 }),
+  /** A header that folds its rows: the heading's own type, a chevron, a 44 px target on a phone. */
+  fold: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '24px',
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    font: 'inherit',
+    cursor: 'pointer',
+    borderRadius: 'sm',
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+    '&[aria-expanded="false"] > span': { transform: 'rotate(-45deg)' },
+    phone: { minHeight: '44px' },
+  }),
+  /** Down when open, right when folded: two borders of a square, turned. */
+  chevron: css.class({
+    flex: 'none',
+    width: '6px',
+    height: '6px',
+    borderRightWidth: '1.5px',
+    borderBottomWidth: '1.5px',
+    borderRightStyle: 'solid',
+    borderBottomStyle: 'solid',
+    borderRightColor: 'fg-muted',
+    borderBottomColor: 'fg-muted',
+    transform: 'rotate(45deg)',
+  }),
+  /** One Tools group's header row: its owner and how many of its tools are listed. */
+  groupRow: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    paddingBlock: 0.75,
+    paddingInline: 2,
+    backgroundColor: 'bg-muted',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    fontWeight: 'medium',
+    '& + &, * + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    paneCompact: { paddingInline: 1.5 },
+  }),
   file: css.class({ fontFamily: 'mono', fontSize: 'xs', color: 'fg-muted', overflowWrap: 'anywhere' }),
 }
 
 const ToolkitDef = Html.component({ name: 'AgentToolkit', model: ToolkitModel, message: ToolkitMessage, events: IslandEvents })
 
-const sectionHead = ToolkitDef.fragment((h, _model: ToolkitModel, options: { readonly id: string; readonly title: string; readonly note?: string }) =>
-  h.div
-    .class(styles.stack)
-    .children(
-      h.h2.attr('data-toolkit-heading', options.id).class(panelClasses.sectionTitle).children(options.title),
-      options.note === undefined ? [] : h.p.attr('data-toolkit-note', options.id).class(panelClasses.sectionNote).children(options.note),
-    ),
+/** Whether this panel shows a section's or a Tools group's rows: a press on its header folds them (VS Code's views). */
+const isOpen = (model: ToolkitModel, id: string) => !model.collapsed.includes(id)
+
+/** A header that folds what follows it: the words and their count, a chevron that turns, and `aria-expanded`. */
+const foldButton = ToolkitDef.fragment((h, model: ToolkitModel, options: { readonly id: string; readonly title: string }) =>
+  h.button
+    .attr('type', 'button')
+    .attr('data-toolkit-fold', options.id)
+    .attr('aria-expanded', String(isOpen(model, options.id)))
+    .class(styles.fold)
+    .on('click', ToolkitMessage.ToggledSection({ id: options.id }))
+    .children(h.span.attr('aria-hidden', 'true').class(styles.chevron), options.title),
+)
+
+const sectionHead = ToolkitDef.fragment((h, model: ToolkitModel, options: { readonly id: string; readonly title: string; readonly note?: string }) =>
+  h.div.class(styles.stack).children(
+    h.h2
+      .attr('data-toolkit-heading', options.id)
+      .class(panelClasses.sectionTitle)
+      .children(foldButton(h, model, options)),
+    options.note === undefined || !isOpen(model, options.id)
+      ? []
+      : h.p.attr('data-toolkit-note', options.id).class(panelClasses.sectionNote).children(options.note),
+  ),
 )
 
 const gapNote = ToolkitDef.fragment((h, model: ToolkitModel, part: string) => {
@@ -292,8 +356,19 @@ const toolRow = ToolkitDef.fragment((h, _model: ToolkitModel, tool: ToolkitTool)
     ),
 )
 
+/** The tools by the plugin (or MCP server) that answers them, groups A to Z, each keeping the read's order. */
+const groupsOf = (tools: ReadonlyArray<ToolkitTool>): ReadonlyArray<{ readonly key: string; readonly tools: ReadonlyArray<ToolkitTool> }> => {
+  const groups = new Map<string, Array<ToolkitTool>>()
+  for (const tool of tools) {
+    const key = tool.ownerName ?? tool.source
+    groups.set(key, [...(groups.get(key) ?? []), tool])
+  }
+  return [...groups.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([key, grouped]) => ({ key, tools: grouped }))
+}
+
 const toolsSection = ToolkitDef.fragment((h, model: ToolkitModel, report: ToolkitReport) => {
   const tools = ToolkitFilter.narrow({ report, tab: model.tab, query: model.query }).tools
+  const open = isOpen(model, 'tools')
   return h.section
     .attr('data-toolkit-section', 'tools')
     .class(panelClasses.section)
@@ -303,24 +378,38 @@ const toolsSection = ToolkitDef.fragment((h, model: ToolkitModel, report: Toolki
         title: `Tools (${tools.length})`,
         note: report.threadId === null ? 'Defaults: what a new thread’s default agent gets.' : 'As the agent of this thread sees them.',
       }),
-      tools.length === 0
-        ? nothing(h)
-        : h.div
-            .attr('role', 'table')
-            .attr('aria-label', 'Tools')
-            .attr('data-toolkit-tools', '')
-            .class(styles.table)
-            .children(
-              h.div
-                .attr('role', 'row')
-                .class(`${styles.toolRow} ${styles.headRow}`)
-                .children(
-                  h.span.attr('role', 'columnheader').class(styles.headCell).children('Name'),
-                  h.span.attr('role', 'columnheader').class(styles.headCell).children('Source'),
-                  h.span.attr('role', 'columnheader').class(styles.headCell).children('Description'),
-                ),
-              ...tools.map(tool => toolRow(h, model, tool)),
-            ),
+      !open
+        ? []
+        : tools.length === 0
+          ? nothing(h)
+          : h.div
+              .attr('role', 'table')
+              .attr('aria-label', 'Tools')
+              .attr('data-toolkit-tools', '')
+              .class(styles.table)
+              .children(
+                h.div
+                  .attr('role', 'row')
+                  .class(`${styles.toolRow} ${styles.headRow}`)
+                  .children(
+                    h.span.attr('role', 'columnheader').class(styles.headCell).children('Name'),
+                    h.span.attr('role', 'columnheader').class(styles.headCell).children('Source'),
+                    h.span.attr('role', 'columnheader').class(styles.headCell).children('Description'),
+                  ),
+                ...groupsOf(tools).flatMap(group => [
+                  h.div
+                    .key(`group:${group.key}`)
+                    .attr('role', 'row')
+                    .attr('data-toolkit-group', group.key)
+                    .class(styles.groupRow)
+                    .children(
+                      h.span
+                        .attr('role', 'rowheader')
+                        .children(foldButton(h, model, { id: `group:${group.key}`, title: `${group.key} (${group.tools.length})` })),
+                    ),
+                  ...(isOpen(model, `group:${group.key}`) ? group.tools.map(tool => toolRow(h, model, tool)) : []),
+                ]),
+              ),
     )
 })
 
@@ -375,7 +464,7 @@ const pluginsSection = ToolkitDef.fragment((h, model: ToolkitModel, report: Tool
     .children(
       sectionHead(h, model, { id: 'plugins', title: plugins === null ? 'Plugins' : `Plugins (${plugins.length})` }),
       gapNote(h, model, 'plugins'),
-      plugins !== null && plugins.length === 0 ? nothing(h) : rows,
+      !isOpen(model, 'plugins') ? [] : plugins !== null && plugins.length === 0 ? nothing(h) : rows,
     )
 })
 
@@ -418,7 +507,7 @@ const mcpSection = ToolkitDef.fragment((h, model: ToolkitModel, report: ToolkitR
     .children(
       sectionHead(h, model, { id: 'mcp', title: servers === null ? 'MCP servers' : `MCP servers (${servers.length})` }),
       gapNote(h, model, 'mcp'),
-      servers === null ? [] : mcpCards(h, model, servers),
+      servers === null || !isOpen(model, 'mcp') ? [] : mcpCards(h, model, servers),
     )
 })
 
@@ -468,7 +557,7 @@ const skillsSection = ToolkitDef.fragment((h, model: ToolkitModel, report: Toolk
     .children(
       sectionHead(h, model, { id: 'skills', title: skills === null ? 'Skills' : `Skills (${skills.length})` }),
       gapNote(h, model, 'skills'),
-      skills === null ? [] : skillRows(h, model, skills),
+      skills === null || !isOpen(model, 'skills') ? [] : skillRows(h, model, skills),
     )
 })
 
@@ -488,9 +577,12 @@ const memorySection = ToolkitDef.fragment((h, model: ToolkitModel, report: Toolk
     .attr('data-toolkit-section', 'memory')
     .class(panelClasses.section)
     .children(
-      sectionHead(h, model, { id: 'memory', title: 'Memory' }),
+      sectionHead(h, model, {
+        id: 'memory',
+        title: memory === null ? 'Memory' : `Memory (${memory.byKind.reduce((total, entry) => total + entry.count, 0)})`,
+      }),
       gapNote(h, model, 'memory'),
-      memory === null
+      memory === null || !isOpen(model, 'memory')
         ? []
         : h.div
             .class(panelClasses.card)
@@ -538,7 +630,7 @@ const contextSection = ToolkitDef.fragment((h, model: ToolkitModel, report: Tool
     .children(
       sectionHead(h, model, { id: 'context', title: 'Next turn', note: 'The instruction files and prompt its next turn loads.' }),
       gapNote(h, model, 'context'),
-      body,
+      isOpen(model, 'context') ? body : [],
     )
 })
 
@@ -593,7 +685,7 @@ const body = ToolkitDef.fragment((h, model: ToolkitModel) => {
 
 export const ToolkitNoDeps = ToolkitDef.make({
   init: $ =>
-    $.set({ threads: [], threadsLoaded: false, threadId: '', report: null, tab: 'all', query: '', busy: true, error: '' }).run(
+    $.set({ threads: [], threadsLoaded: false, threadId: '', report: null, tab: 'all', query: '', busy: true, error: '', collapsed: [] }).run(
       LoadThreads.make({}),
       toolkitUrl.load(values => ToolkitMessage.ReadUrl(values)),
     ),
@@ -609,6 +701,8 @@ export const ToolkitNoDeps = ToolkitDef.make({
     PickedTab: ($, { tab }) => $.evolve({ tab }).run(toolkitUrl.save({ tab }, 'push')),
     TypedQuery: ($, { value }) => $.evolve({ query: value }).run(toolkitUrl.save({ q: value })),
     ClickedRefresh: $ => $.evolve({ busy: true, error: '' }).run(Describe.make({ threadId: $.model.threadId })),
+    ToggledSection: ($, { id }) =>
+      $.evolve({ collapsed: $.model.collapsed.includes(id) ? $.model.collapsed.filter(each => each !== id) : [...$.model.collapsed, id] }),
   },
   subscriptions: () => [Subscription.make('toolkitUrl', toolkitUrl.changes.pipe(Stream.map(values => ToolkitMessage.ReadUrl(values))))],
   view: (h, model) =>

@@ -223,6 +223,30 @@ describe('Agent toolkit panel', () => {
     }),
   )
 
+  it.effect('scene: a section and a Tools group fold from their header, with their count, and the other panel keeps its own', () =>
+    Effect.gen(function* () {
+      const first = yield* HtmlScene.make(ToolkitNoDeps, {})
+      const second = yield* HtmlScene.make(ToolkitNoDeps, {})
+      opened(first)
+        .expect(Locator.attr('data-toolkit-fold', 'group:Tools core'))
+        .toHaveText('Tools core (2)')
+        .click(Locator.attr('data-toolkit-fold', 'group:Tools core'))
+        .expect(Locator.attr('data-toolkit-fold', 'group:Tools core'))
+        .toHaveAttribute('aria-expanded', 'false')
+        .expect(Locator.attr('data-toolkit-tool'))
+        .toHaveCount(2)
+        .click(Locator.attr('data-toolkit-fold', 'skills'))
+        .expect(Locator.attr('data-toolkit-skill', 'review'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-toolkit-heading', 'skills'))
+        .toHaveText('Skills (1)')
+        .expect(Locator.attr('data-toolkit-heading', 'memory'))
+        .toHaveText('Memory (2)')
+      opened(second).expect(Locator.attr('data-toolkit-tool')).toHaveCount(4).expect(Locator.attr('data-toolkit-skill', 'review')).toExist()
+      first.click(Locator.attr('data-toolkit-fold', 'group:Tools core')).expect(Locator.attr('data-toolkit-tool')).toHaveCount(4)
+    }),
+  )
+
   it('opens on Defaults unless the panel was opened on a thread, and offers Defaults first', () => {
     assert.strictEqual(ToolkitThreads.pick({ threads, asked: '' }), '', 'no focused thread: Defaults, never the newest thread')
     assert.strictEqual(ToolkitThreads.pick({ threads, asked: 't2' }), 't2')
