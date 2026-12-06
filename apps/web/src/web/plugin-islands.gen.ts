@@ -55,6 +55,7 @@ export const pluginIslands = {
   '@maocode/instructions/ui/instructions': () => import('@maocode/instructions/ui/instructions'),
   '@maocode/integration-queue/ui/queue': () => import('@maocode/integration-queue/ui/queue'),
   '@maocode/invites/ui/invite': () => import('@maocode/invites/ui/invite'),
+  '@maocode/invites/ui/share': () => import('@maocode/invites/ui/share'),
   '@maocode/keep-awake/ui/chip': () => import('@maocode/keep-awake/ui/chip'),
   '@maocode/launcher/ui/launcher': () => import('@maocode/launcher/ui/launcher'),
   '@maocode/leftovers/ui/leftovers': () => import('@maocode/leftovers/ui/leftovers'),

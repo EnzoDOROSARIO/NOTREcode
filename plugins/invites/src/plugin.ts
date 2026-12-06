@@ -1,6 +1,6 @@
 import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { invitePanel } from './ui-metadata.ts'
+import { invitePanel, shareButton } from './ui-metadata.ts'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { Clock, Context, Effect, Layer, Option, Schema } from 'effect'
 import { SecureRandom } from 'effect/crypto'
@@ -686,7 +686,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         })
 
       return [
-        contributeUi({ plugin: 'invites', entries: [invitePanel] }),
+        contributeUi({ plugin: 'invites', entries: [invitePanel, shareButton] }),
         contribute(invitesCreate).impl({ name: 'invites', strength: 'default', run: create }),
         contribute(invitesList).impl({ name: 'invites', strength: 'default', run: list }),
         contribute(invitesRevoke).impl({ name: 'invites', strength: 'default', run: revoke }),

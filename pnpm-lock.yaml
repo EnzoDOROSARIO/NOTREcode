@@ -5440,6 +5440,12 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/members':
+        specifier: workspace:*
+        version: link:../members
+      '@maocode/participants':
+        specifier: workspace:*
+        version: link:../participants
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -5462,12 +5468,6 @@ importers:
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
-      '@maocode/members':
-        specifier: workspace:*
-        version: link:../members
-      '@maocode/participants':
-        specifier: workspace:*
-        version: link:../participants
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
