@@ -487,7 +487,7 @@
     {
       "id": "marketplace",
       "title": "Discover: the marketplace",
-      "summary": "Discover lists every plugin with its pitch, feature count, category and a one-click switch, filters by search, category and state (on, off, not installed) kept in the URL, and opens a plugin's page with its screenshots, what it adds (panels, commands, CLI, agent tools, settings), its features, use cases and setup steps; turning an enabled plugin off first says what goes with it. The build carries the catalog (`plugins.catalog`), so it never waits on a docs build.",
+      "summary": "Discover is a store: every plugin is a card led by its first screenshot, with its pitch, its state and Enable or Disable; the whole card opens its page. A search, a category or badge chip (Core, a signature verdict) and the state segment narrow it, each counting what the others leave; a grid or a list, ungrouped or grouped by category or state; all of it kept in the URL. A plugin's page leads with its summary, a screenshot strip that opens full screen, its key features as bullets and its setup steps, with what it adds, each feature in detail and its use cases folded under Technical details. Enable keeps saying Enabling… until the plugins have reloaded, then a toast names what it added, with Undo. The build carries the catalog (`plugins.catalog`), so it never waits on a docs build.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["plugins.catalog", "plugins.asset", "plugins.anatomy", "plugins.impact"],
       "settings": [],
@@ -504,22 +504,22 @@
         {
           "kind": "unit",
           "file": "apps/web/test/discover.test.ts",
-          "test": "a card turns a plugin on in one click, says it is working, then reports what the operation wrote"
+          "test": "a card enables a plugin in one click and keeps saying Enabling… until the catalog shows it enabled, then a toast names what it added with Undo (owner round 34 item 5, round 36)"
         },
         {
           "kind": "unit",
           "file": "apps/web/test/discover.test.ts",
-          "test": "a plugin page shows its screenshots, what it adds, its features and use cases"
+          "test": "a plugin page reads like a store page: summary, screenshot strip, key features, the long parts folded (owner round 34 item 1)"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/discover-desktop-01-marketplace.png",
-          "phone": "apps/web/artifacts/discover-phone-01-marketplace.png"
+          "desktop": "apps/web/artifacts/discover-desktop-01-list.png",
+          "phone": "apps/web/artifacts/discover-phone-01-list.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/discover-desktop-02-plugin.png",
-          "phone": "apps/web/artifacts/discover-phone-02-plugin.png"
+          "desktop": "apps/web/artifacts/discover-desktop-02-detail.png",
+          "phone": "apps/web/artifacts/discover-phone-02-detail.png"
         },
         {
           "kind": "cli",
