@@ -413,12 +413,13 @@ export const makeShellView = (options: ShellViewOptions) => {
   }
 
   /** Settings' sections: the same in the dialog and in the Settings panel (only one of them is ever drawn). */
-  const settingsSections = (h: H, model: ShellModel) =>
+  const settingsSections = (h: H, model: ShellModel, panel: string) =>
     SettingsSectionsPart.view(h, model.settingsSections, {
       selected: model.settingsTab,
       phone: model.panels.phone,
       registry,
       index: model.settingsIndex,
+      panel,
       enabled: model.pluginsLoaded ? model.enabledPlugins : undefined,
       listReady: model.pluginsLoaded || model.status !== 'connected',
       draw: value => settingsSectionPanel(h, model, value),
@@ -447,7 +448,10 @@ export const makeShellView = (options: ShellViewOptions) => {
       })
     // The dialog is closed while Settings is a tab (`OpenedSettingsTab`), so its sections are drawn once.
     if (panel.kind === shellKinds.settings)
-      return h.div.class(classes(shellStyles.settingsTab, phoneTargets)).attr('data-settings-panel', '').children(settingsSections(h, model))
+      return h.div
+        .class(classes(shellStyles.settingsTab, phoneTargets))
+        .attr('data-settings-panel', '')
+        .children(settingsSections(h, model, panel.id))
     if (panel.kind === shellKinds.settingsSection) {
       const section = typeof panel.params['section'] === 'string' && panel.params['section'] !== '' ? panel.params['section'] : 'general'
       return h.div
@@ -799,7 +803,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                   ? SettingsDialogChild(h, {
                       key: 'settings-dialog',
                       props: { id: model.settings.id, open: model.settings.isOpen, expanded: model.settingsExpanded },
-                      slots: { sections: settingsSections(h, model) },
+                      slots: { sections: settingsSections(h, model, '') },
                       onEmit: event => {
                         switch (event._tag) {
                           case 'RequestedOpen':
