@@ -437,7 +437,10 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       readonly device?: string | undefined
       readonly project?: string | null | undefined
     }) {
-      for (const plugin of input.plugins ?? []) yield* pluginKnown(plugin)
+      const listed = input.includePlugins === false ? null : yield* options.installedPlugins
+      // An installed plugin has no settings in the registry; its export is its row, config and grant.
+      const installedIds = new Set(pluginIdsOf(listed))
+      for (const plugin of input.plugins ?? []) if (!installedIds.has(plugin)) yield* pluginKnown(plugin)
       for (const key of input.keys ?? []) yield* definitionOf(key)
       const full = input.full === true
       const everything = input.plugins === undefined && input.keys === undefined
@@ -456,9 +459,11 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
             value: SecretReferences.redact(layer.value, `${layer.source}:${definition.info.key}`, redacted),
           })),
       )
-      const listed = input.includePlugins === false ? null : yield* options.installedPlugins
       const grants = input.includePlugins === false ? null : yield* options.installedGrants ?? Effect.succeed(null)
-      const selectedRows = full ? listed : nonBuiltinRows(listed)
+      const chosen = (id: Schema.Json | undefined) => everything || (typeof id === 'string' && pluginSet.has(id))
+      const kept = full ? listed : nonBuiltinRows(listed)
+      // A plugin export is exact: the other plugins' rows, configs and grants stay out.
+      const selectedRows = kept === null ? null : rowsOf(kept).filter(row => chosen(isObject(row) ? row['id'] : undefined))
       const installed =
         selectedRows === null
           ? null
@@ -484,8 +489,9 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
                   const enabled = effectiveValue(layers, `${entry.id}.enabled`)
                   return { id: entry.id, enabled: typeof enabled === 'boolean' ? enabled : entry.enabledByDefault, enabledByDefault: entry.enabledByDefault }
                 })
-                .filter(entry => full || entry.enabled !== entry.enabledByDefault),
+                .filter(entry => chosen(entry.id) && (full || entry.enabled !== entry.enabledByDefault)),
               directories: (() => {
+                if (!everything) return []
                 const directories = effectiveValue(layers, 'plugins.directories')
                 return Array.isArray(directories) ? directories.filter(item => typeof item === 'string') : []
               })(),

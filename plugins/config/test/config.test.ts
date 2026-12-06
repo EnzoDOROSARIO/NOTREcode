@@ -351,6 +351,41 @@ describe('export and import', () => {
     }),
   )
 
+  // Blind council 2026-12-06 #9: `--plugin x` still carried every installed plugin's row, config and grant.
+  live('a plugin export is exact: built-in switches, installed rows and grants of the other plugins stay out', () =>
+    Effect.gen(function* () {
+      const source = yield* setup({
+        installation: {
+          plugins: {
+            builtin: { tracing: { enabled: true }, runs: { config: { pollIntervalMillis: 250 } } },
+            installed: { 'acme-tools': { config: { greeting: 'hello' } }, other: { config: { colour: 'red' } } },
+          },
+        },
+        grants: [
+          { id: 'acme-tools', granted: ['fs.read'] },
+          { id: 'other', granted: ['net'] },
+        ],
+        installed: [
+          { id: 'acme-tools', kind: 'installed', status: 'enabled' },
+          { id: 'other', kind: 'installed', status: 'enabled' },
+        ],
+      })
+      const runs = yield* source.service.export({ plugins: ['runs'] })
+      assert.deepStrictEqual(
+        runs.document.settings.map(setting => setting.key),
+        ['runs.pollIntervalMillis'],
+      )
+      assert.deepStrictEqual(runs.document.plugins?.builtin, [])
+      assert.deepStrictEqual(runs.document.plugins?.installed, [])
+      const acme = yield* source.service.export({ plugins: ['acme-tools'] })
+      assert.deepStrictEqual(acme.document.settings, [])
+      assert.deepStrictEqual(acme.document.plugins?.installed, [
+        { id: 'acme-tools', kind: 'installed', status: 'enabled', config: { greeting: 'hello' }, grant: ['fs.read'] },
+      ])
+      assert.notInclude(JSON.stringify(acme.document), 'red')
+    }),
+  )
+
   live('a default export names only what differs and non-built-in plugins; full: true lists everything', () =>
     Effect.gen(function* () {
       const installed = [
