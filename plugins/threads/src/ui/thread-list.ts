@@ -35,6 +35,7 @@ import { ListUrl, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
 import { UrlSearch } from './search-writer.ts'
 import { viewer } from '@maocode/web-plugin/viewer'
 import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
+import { projectNames } from './project-names.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** t3code's Add project: the folder picker over the server's folders (lazy: a list nobody adds to never loads it). */
@@ -978,6 +979,8 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   menuLabel: css.class({ flex: 1, minWidth: 0 }),
+  /** The folder that tells two projects of the same name apart, muted after the name (VS Code's `index.ts · src/a`). */
+  menuSuffix: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
   menuKey: css.class({
     flex: 'none',
     minWidth: '20px',
@@ -2015,7 +2018,10 @@ const makeThreadList = (compact: boolean) =>
       const projectPicker = () => {
         const label = model.project === '' ? 'All projects' : model.project === noProject ? 'No project' : ThreadRow.projectLabel(model.project)
         const query = model.projectQuery.trim().toLowerCase()
-        const projects = model.projects.map(project => ({ value: project, label: ThreadRow.projectLabel(project) }))
+        // Two projects may read just `project`: each namesake grows the folder that tells it apart, drawn muted after the name.
+        const names = projectNames(model.projects)
+        const projects = model.projects.map(project => ({ value: project, label: names.get(project)?.name ?? ThreadRow.projectLabel(project) }))
+        const suffixOf = (project: string) => names.get(project)?.suffix ?? ''
         const fixed = [
           { value: allProjects, label: 'All projects' },
           { value: noProject, label: 'No project' },
@@ -2091,7 +2097,12 @@ const makeThreadList = (compact: boolean) =>
                           .attr('data-tip', item.value === allProjects || item.value === noProject ? undefined : item.value)
                           .children(
                             ...avatar(item.value),
-                            h.span.class(classes(styles.menuLabel, truncate)).children(item.label),
+                            h.span
+                              .class(classes(styles.menuLabel, truncate))
+                              .children(
+                                item.label,
+                                suffixOf(item.value) === '' ? null : h.span.class(styles.menuSuffix).children(` · ${suffixOf(item.value)}`),
+                              ),
                             h.span
                               .class(styles.menuCheck)
                               .children(combobox.itemIndicator({ element: h.span.class(iconMasks.check), value: item.value }) ?? []),

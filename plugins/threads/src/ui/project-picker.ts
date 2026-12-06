@@ -12,6 +12,7 @@ import { iconMasks } from '@maocode/web-plugin/icons'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { HostCall } from '@maocode/web-plugin/host-call'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { projectName, projectNames } from './project-names.ts'
 
 /**
  * t3code's project picker, as a combobox over the server's folders: an empty search lists the recent projects, a typed
@@ -102,12 +103,6 @@ const tilde = (path: string, home: string) => {
   if (path === home) return '~'
   return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path
 }
-
-const nameOf = (path: string) =>
-  path
-    .split('/')
-    .filter(segment => segment !== '')
-    .at(-1) ?? path
 
 /** What `runtime.info` says of the server's own folder, the one field the picker reads. */
 const decodeInfo = Schema.decodeUnknownOption(Schema.Struct({ project: Schema.NullOr(Schema.String) }))
@@ -288,6 +283,8 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   label: css.class({ flex: 1, minWidth: 0 }),
+  /** The folder that tells two projects of the same name apart, muted after the name (VS Code's `index.ts · src/a`). */
+  suffix: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs' }),
   path: css.class({ flex: 'none', maxWidth: '45%', color: 'fg-subtle', fontSize: 'xs' }),
   icon: css.class({ flex: 'none', color: 'fg-muted' }),
   note: css.class({ margin: 0, paddingInline: 1.25, paddingBlock: 0.75, color: 'fg-subtle', fontSize: 'sm' }),
@@ -319,17 +316,22 @@ interface Row {
   readonly detail: string
   readonly icon: string
   readonly section: string
+  /** The folder that tells two projects of the same name apart, drawn muted after the label (VS Code's `a · src/a`). */
+  readonly suffix: string
 }
 
 const rowsOf = (model: PickerModel, mode: typeof PickerMode.Type, forThread: boolean): ReadonlyArray<Row> => {
   const query = model.query.trim()
   const useLabel = mode === 'add' ? 'Add' : 'Use'
+  // Several folders may be called `project`: each namesake grows the shortest parent run that tells it apart.
+  const names = projectNames(model.projects.map(project => project.path))
   const known = model.projects.map(project => ({
     value: pick(project.path),
-    label: project.name,
+    label: names.get(project.path)?.name ?? project.name,
     detail: tilde(project.path, model.home),
     icon: iconMasks.folder,
     section: 'Recent projects',
+    suffix: names.get(project.path)?.suffix ?? '',
   }))
   // The last listing stays until the next one lands: the rows never blank between keystrokes, and the highlight keeps
   // its row across the read. A typed path's name filters the folder's rows here.
@@ -342,32 +344,60 @@ const rowsOf = (model: PickerModel, mode: typeof PickerMode.Type, forThread: boo
     detail: folder.repository ? 'repository' : '',
     icon: iconMasks.folder,
     section: browse === null ? '' : tilde(browse.directory, model.home),
+    suffix: '',
   }))
   if (query === '') {
     // A new thread may run in no folder (a plain chat); the server's own folder is one folder among the others.
     const none =
-      mode === 'choose' && !forThread ? [{ value: noFolderValue, label: 'No folder', detail: '', icon: iconMasks.chat, section: 'Recent projects' }] : []
+      mode === 'choose' && !forThread
+        ? [{ value: noFolderValue, label: 'No folder', detail: '', icon: iconMasks.chat, section: 'Recent projects', suffix: '' }]
+        : []
     const server =
       mode === 'choose' && model.server !== '' && !model.projects.some(project => project.path === model.server)
-        ? [{ value: pick(model.server), label: nameOf(model.server), detail: 'server folder', icon: iconMasks.folder, section: 'Recent projects' }]
+        ? [
+            {
+              value: pick(model.server),
+              label: projectName(model.server).name,
+              detail: 'server folder',
+              icon: iconMasks.folder,
+              section: 'Recent projects',
+              suffix: '',
+            },
+          ]
         : []
     // Only the new-thread page clones: the dialog is the page's, and a thread that exists never moves.
     const clone =
-      mode === 'choose' && !forThread ? [{ value: cloneValue, label: 'Clone a repository…', detail: '', icon: iconMasks.branch, section: 'Browse' }] : []
+      mode === 'choose' && !forThread
+        ? [{ value: cloneValue, label: 'Clone a repository…', detail: '', icon: iconMasks.branch, section: 'Browse', suffix: '' }]
+        : []
     return [
       ...none,
       ...known,
       ...server,
-      { value: open(model.home === '' ? '~' : model.home), label: 'Browse folders…', detail: '~', icon: iconMasks.search, section: 'Browse' },
+      {
+        value: open(model.home === '' ? '~' : model.home),
+        label: 'Browse folders…',
+        detail: '~',
+        icon: iconMasks.search,
+        section: 'Browse',
+        suffix: '',
+      },
       ...clone,
     ]
   }
   if (mode === 'choose' && !forThread && isCloneAddress(query))
-    return [{ value: cloneValue, label: `Clone ${query}`, detail: '', icon: iconMasks.branch, section: 'Clone a repository' }]
+    return [{ value: cloneValue, label: `Clone ${query}`, detail: '', icon: iconMasks.branch, section: 'Clone a repository', suffix: '' }]
   if (isTypedPath(query) && browse !== null) {
     // The open folder's own row keeps the value of the row that opened it: the highlight stays on it, so Enter, Enter
     // opens a folder and then takes it.
-    const use = { value: open(browse.directory), label: `${useLabel} ${tilde(browse.directory, model.home)}`, detail: '', icon: iconMasks.check, section: '' }
+    const use = {
+      value: open(browse.directory),
+      label: `${useLabel} ${tilde(browse.directory, model.home)}`,
+      detail: '',
+      icon: iconMasks.check,
+      section: '',
+      suffix: '',
+    }
     // A typed name ranks its folders first: `~/dev/mao` then Enter opens maocode; a bare folder offers itself first.
     return leaf === '' ? [use, ...folders] : [...folders, use]
   }
@@ -459,12 +489,12 @@ export const ProjectPickerNoDeps = PickerDef.make({
         .attr('data-tip', project)
         .attr('data-tip-side', 'top')
         .class(classes(styles.chip, styles.quiet))
-        .children(h.span.class(iconMasks.folder).attr('aria-hidden', 'true'), h.span.class(truncate).children(nameOf(project)))
+        .children(h.span.class(iconMasks.folder).attr('aria-hidden', 'true'), h.span.class(truncate).children(projectName(project).name))
     }
     const rows = rowsOf(model, props.mode, forThread)
     const items = rows.map(row => ({ value: row.value, label: row.label }))
     const chosen = props.project
-    const triggerLabel = forThread ? 'Pick a folder' : chosen === '' ? 'No folder' : nameOf(chosen)
+    const triggerLabel = forThread ? 'Pick a folder' : chosen === '' ? 'No folder' : projectName(chosen).name
     const placeholder = props.mode === 'add' ? 'Type a path: ~/dev/…' : 'Search projects or type a path…'
     const rowView = (combobox: Component.Headless.Parts<typeof Combobox>, row: Row, index: number) => {
       const heading =
@@ -479,6 +509,7 @@ export const ProjectPickerNoDeps = PickerDef.make({
           .children(
             h.span.class(classes(row.icon, styles.icon)).attr('aria-hidden', 'true'),
             h.span.class(classes(styles.label, truncate)).children(row.label),
+            row.suffix === '' ? null : h.span.class(styles.suffix).children(`· ${row.suffix}`),
             row.detail === '' ? null : h.span.class(classes(styles.path, truncate)).children(row.detail),
           ),
       ]

@@ -43,6 +43,22 @@ describe('thread list project groups', () => {
     )
   })
 
+  it('heads two folders of the same name with the parent that tells them apart', () => {
+    const groups = ThreadRow.projectGroups(
+      [thread('a', '/home/me/a/project', 5), thread('b', '/home/me/b/project', 4), thread('c', '/home/me/dev/maocode', 3)],
+      [],
+    )
+    assert.deepStrictEqual(
+      groups.map(group => [group.key, group.label]),
+      [
+        ['/home/me/a/project', 'a/project'],
+        ['/home/me/b/project', 'b/project'],
+        ['/home/me/dev/maocode', 'maocode'],
+      ],
+      'only the namesakes grow a parent',
+    )
+  })
+
   it('collapses a group without touching the others', () => {
     const threads = [thread('a', '/work/maocode', 5), thread('b', null, 9)]
     const groups = ThreadRow.projectGroups(threads, [''])
