@@ -14,6 +14,7 @@ import {
   LoadImpact,
   LoadShot,
   LoadSteps,
+  ConfirmCatalog,
   ExpireToast,
   Toggle,
 } from '../src/web/views/discover-component.ts'
@@ -154,44 +155,77 @@ describe('Discover marketplace', () => {
     }),
   )
 
-  it.effect('a card enables a plugin in one click, says it is working, then a toast names what it added with Undo, never a path (owner round 34 item 5)', () =>
+  it.effect(
+    'a card enables a plugin in one click and keeps saying Enabling… until the catalog shows it enabled, then a toast names what it added with Undo (owner round 34 item 5, round 36)',
+    () =>
+      Effect.gen(function* () {
+        const s = yield* scene()
+        s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+          .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+          .resolve(LoadShot, thumb)
+          .click(HtmlLocator.role('button', { name: 'Enable Backlog' }))
+          .expectHas(Toggle)
+          .expect(HtmlLocator.role('button', { name: 'Enabling… Backlog' }))
+          .toExist()
+          .resolve(Toggle, DiscoverMessage.Toggled({ id: 'backlog', result: changed('backlog'), enable: true, adds: ['Board', '2 commands'], undo: false }))
+          // The write answered, the plugins have not reloaded yet: the button still says it is working, no toast yet.
+          .expect(HtmlLocator.role('button', { name: 'Enabling… Backlog' }))
+          .toExist()
+          .expect(Locator.attr('id', 'discover-toast'))
+          .toBeAbsent()
+          // A catalog read during the generation swap still lists it disabled: it never flips back to Enable.
+          .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+          .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+          .expect(HtmlLocator.role('button', { name: 'Enabling… Backlog' }))
+          .toExist()
+          .expect(HtmlLocator.role('button', { name: 'Enable Backlog' }))
+          .toBeAbsent()
+          .resolve(ConfirmCatalog, DiscoverMessage.CatalogLoaded({ entries: [{ ...backlog, status: 'enabled' }, goals, threads] }))
+          .expect(HtmlLocator.role('button', { name: 'Disable Backlog' }))
+          .toExist()
+          .expect(Locator.attr('id', 'discover-toast'))
+          .toHaveText(/^Backlog enabledAdds Board, 2 commandsUndo$/)
+          .expect(Locator.text('installation/config.json', { exact: false }))
+          .toBeAbsent()
+          .expect(Locator.text('generation', { exact: false }))
+          .toBeAbsent()
+          .keepPending(ExpireToast)
+          // Undo is the same switch the other way; its own toast offers no second Undo.
+          .click(HtmlLocator.role('button', { name: 'Undo' }))
+          .expectHas(Toggle.make({ id: 'backlog', enable: false, undo: true }))
+          .resolve(Toggle, DiscoverMessage.Toggled({ id: 'backlog', result: changed('backlog'), enable: false, adds: [], undo: true }))
+          .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+          .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+          .expect(Locator.attr('id', 'discover-toast'))
+          .toHaveText('Backlog disabled')
+          // The first toast's timer, ending late, leaves the newer toast standing; the newer one's own timer takes it.
+          .resolve(ExpireToast.make({ id: 1 }), DiscoverMessage.ToastExpired({ id: 1 }))
+          .expect(Locator.attr('id', 'discover-toast'))
+          .toExist()
+          .resolve(ExpireToast.make({ id: 2 }), DiscoverMessage.ToastExpired({ id: 2 }))
+          .expect(Locator.attr('id', 'discover-toast'))
+          .toBeAbsent()
+      }),
+  )
+
+  it.effect('a plugin that never shows enabled stops saying Enabling… and says what to do', () =>
     Effect.gen(function* () {
       const s = yield* scene()
       s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
         .resolve(LoadShot, thumb)
         .click(HtmlLocator.role('button', { name: 'Enable Backlog' }))
-        .expectHas(Toggle)
-        .expect(HtmlLocator.role('button', { name: 'Enabling… Backlog' }))
-        .toExist()
-        .resolve(Toggle, DiscoverMessage.Toggled({ id: 'backlog', result: changed('backlog'), enable: true, adds: ['Board', '2 commands'], undo: false }))
-        .expect(Locator.attr('id', 'discover-toast'))
-        .toHaveText(/^Backlog enabledAdds Board, 2 commandsUndo$/)
-        .expect(Locator.text('installation/config.json', { exact: false }))
-        .toBeAbsent()
-        .expect(Locator.text('generation', { exact: false }))
-        .toBeAbsent()
-        .keepPending(ExpireToast)
-        // The write reloaded the installation: the catalog is read again, and the card now says the plugin is enabled.
-        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [{ ...backlog, status: 'enabled' }, goals, threads] }))
-        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
-        .expect(HtmlLocator.role('button', { name: 'Disable Backlog' }))
-        .toExist()
-        // Undo is the same switch the other way; its own toast offers no second Undo.
-        .click(HtmlLocator.role('button', { name: 'Undo' }))
-        .expectHas(Toggle.make({ id: 'backlog', enable: false, undo: true }))
-        .resolve(Toggle, DiscoverMessage.Toggled({ id: 'backlog', result: changed('backlog'), enable: false, adds: [], undo: true }))
-        .expect(Locator.attr('id', 'discover-toast'))
-        .toHaveText('Backlog disabled')
-        // The first toast's timer, ending late, leaves the newer toast standing; the newer one's own timer takes it.
-        .resolve(ExpireToast.make({ id: 1 }), DiscoverMessage.ToastExpired({ id: 1 }))
-        .expect(Locator.attr('id', 'discover-toast'))
-        .toExist()
-        .resolve(ExpireToast.make({ id: 2 }), DiscoverMessage.ToastExpired({ id: 2 }))
-        .expect(Locator.attr('id', 'discover-toast'))
-        .toBeAbsent()
+        .resolve(Toggle, DiscoverMessage.Toggled({ id: 'backlog', result: changed('backlog'), enable: true, adds: [], undo: false }))
         .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(ConfirmCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .resolve(ConfirmCatalog, DiscoverMessage.CatalogLoaded({ entries: [{ ...backlog, status: 'failed' }, goals, threads] }))
+        .expect(HtmlLocator.role('button', { name: 'Enable Backlog' }))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('id', 'discover-notice'), Locator.attr('data-tone', 'error')))
+        .toHaveText(/Backlog did not enable: it failed to load\. Open Settings › Plugins to see why\./)
+        .expect(Locator.attr('id', 'discover-toast'))
+        .toBeAbsent()
     }),
   )
 
@@ -409,11 +443,11 @@ describe('Discover marketplace', () => {
         .resolve(InstallFromIndex, DiscoverMessage.Toggled({ id: 'linear-sync', result: changed('linear-sync'), enable: true, adds: [], undo: false }))
         .expect(Locator.attr('id', 'discover-grant'))
         .toBeAbsent()
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [...catalog, { ...linear, kind: 'installed', status: 'enabled', install: null }] }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
         .expect(Locator.attr('id', 'discover-toast'))
         .toHaveText('Linear sync installed')
         .resolve(ExpireToast, DiscoverMessage.ToastExpired({ id: 1 }))
-        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
-        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
     }),
   )
 

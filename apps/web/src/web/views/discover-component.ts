@@ -118,6 +118,33 @@ export class LoadCatalog extends Command.Service<LoadCatalog>()('discover/LoadCa
   )
 }
 
+/** How many catalog reads wait for a switched plugin to show its new state before the page says it did not. */
+const confirmReads = 3
+
+/**
+ * The catalog read again a moment later, while a switched plugin still shows its old state: the write answered before
+ * the plugins' new generation finished loading (owner round 36: the button flipped back to Enable for a second).
+ */
+export class ConfirmCatalog extends Command.Service<ConfirmCatalog>()('discover/ConfirmCatalog', {
+  args: { attempt: Schema.Number },
+  success: DiscoverMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        Effect.sleep('400 millis').pipe(
+          Effect.andThen(client.invoke(pluginsCatalog, {})),
+          Effect.match({
+            onSuccess: catalog => DiscoverMessage.CatalogLoaded({ entries: catalog.entries, catalog: catalog.catalog }),
+            onFailure: error => DiscoverMessage.CatalogFailed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
 /** The setup steps of every plugin, read once: `onboarding.status` already answers them for the whole installation. */
 export class LoadSteps extends Command.Service<LoadSteps>()('discover/LoadSteps', { args: {}, success: DiscoverMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
@@ -297,6 +324,20 @@ const DiscoverModel = Schema.Struct({
   gallery: Schema.NullOr(Schema.Number),
   /** The plugin a switch is in flight for: its button says so and does not take a second press. */
   pending: Schema.NullOr(Schema.String),
+  /**
+   * A switch the write accepted, waiting for the catalog to show the plugin in its new state: the button keeps saying
+   * Enabling… and the toast waits, so neither claims a state the plugins have not reached.
+   */
+  settling: Schema.NullOr(
+    Schema.Struct({
+      id: Schema.String,
+      enable: Schema.Boolean,
+      installed: Schema.Boolean,
+      adds: Schema.Array(Schema.String),
+      undo: Schema.Boolean,
+      reads: Schema.Number,
+    }),
+  ),
   /** The last write's refusal, in the operation's own words. */
   notice: Schema.NullOr(Schema.Struct({ tone: Schema.Literals(['error']), message: Schema.String })),
   /** What the last write did, as the toast says it; `undo` offers the switch back. */
@@ -1255,6 +1296,49 @@ const bodyView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
  */
 const toTop = () => globalThis.document?.getElementById('discover')?.scrollIntoView?.({ block: 'start' })
 
+/** Whether the catalog shows a switched plugin in the state the switch asked for. */
+const reached = (entry: MarketEntry | undefined, settling: NonNullable<DiscoverModel['settling']>) => {
+  if (entry === undefined) return false
+  if (settling.installed) return entry.kind !== 'index'
+  return settling.enable ? isOn(entry) : !isOn(entry) && entry.status !== 'pending'
+}
+
+/**
+ * A catalog read while a switch settles: the plugin in its new state ends it with the toast; a plugin still in its old
+ * state is read again, `confirmReads` times; one that never gets there, or failed to load, says so and how to find out why.
+ */
+const settled = <R, L>($: Component.Step<DiscoverModel, DiscoverMessage, typeof IslandEvents.Type, R, L>) => {
+  const settling = $.model.settling
+  if (settling === null) return $
+  const entry = $.model.entries.find(each => each.id === settling.id)
+  const name = entry?.name ?? settling.id
+  if (reached(entry, settling)) {
+    const toastId = $.model.toastSeq + 1
+    const next = $.evolve({
+      pending: null,
+      settling: null,
+      toastSeq: toastId,
+      toast: {
+        id: toastId,
+        plugin: settling.id,
+        text: `${name} ${settling.installed ? 'installed' : settling.enable ? 'enabled' : 'disabled'}`,
+        adds: settling.adds.length === 0 ? '' : `Adds ${settling.adds.join(', ')}`,
+        undo: settling.undo || settling.installed ? null : !settling.enable,
+      },
+    }).run(ExpireToast.make({ id: toastId }))
+    return settling.id === $.model.selected ? next.run(LoadImpact.make({ id: settling.id })) : next
+  }
+  if (entry?.status !== 'failed' && settling.reads < confirmReads)
+    return $.evolve({ settling: { ...settling, reads: settling.reads + 1 } }).run(ConfirmCatalog.make({ attempt: settling.reads + 1 }))
+  const verb = settling.installed ? 'install' : settling.enable ? 'enable' : 'disable'
+  const state = entry?.status === 'failed' ? 'it failed to load' : `it is still ${entry === undefined ? 'missing' : stateWord(entry).toLowerCase()}`
+  return $.evolve({
+    pending: null,
+    settling: null,
+    notice: { tone: 'error', message: `${name} did not ${verb}: ${state}. Open Settings › Plugins to see why.` },
+  })
+}
+
 const DiscoverDef = Html.component({ name: 'Discover', model: DiscoverModel, message: DiscoverMessage, events })
 
 const stateOf = (value: string): DiscoverModel['state'] => (value === 'on' || value === 'off' || value === 'available' ? value : 'all')
@@ -1284,6 +1368,7 @@ export const DiscoverNoDeps = DiscoverDef.make({
       shots: {},
       gallery: null,
       pending: null,
+      settling: null,
       notice: null,
       toast: null,
       toastSeq: 0,
@@ -1291,7 +1376,7 @@ export const DiscoverNoDeps = DiscoverDef.make({
   update: {
     CatalogLoaded: ($, { entries, catalog }) => {
       const first = !$.model.loaded
-      const next = withThumbs($.evolve({ entries, loaded: true, error: '', index: catalog ?? null }))
+      const next = settled(withThumbs($.evolve({ entries, loaded: true, error: '', index: catalog ?? null })))
       return first && $.model.selected !== null
         ? next.run(
             ...openReads(
@@ -1301,7 +1386,7 @@ export const DiscoverNoDeps = DiscoverDef.make({
           )
         : next
     },
-    CatalogFailed: ($, { message }) => $.evolve({ loaded: true, error: message }),
+    CatalogFailed: ($, { message }) => $.evolve({ loaded: true, error: message, pending: null, settling: null }),
     Retried: $ => $.evolve({ loaded: false, error: '' }).run(LoadCatalog.make({ refresh: false })),
     Refreshed: $ => $.run(LoadCatalog.make({ refresh: true })),
     LoadedSteps: ($, { steps }) => $.evolve({ steps, stepsLoaded: true, stepsError: '' }),
@@ -1371,24 +1456,12 @@ export const DiscoverNoDeps = DiscoverDef.make({
     Toggle: ($, { id, enable, undo }) =>
       $.model.pending === null ? $.evolve({ pending: id, notice: null, toast: null }).run(Toggle.make({ id, enable, undo: undo ?? false })) : $,
     // Linear's and Gmail's toast: what happened and Undo, never the file and generation the write produced.
-    Toggled: ($, { id, enable, adds, undo }) => {
-      const entry = $.model.entries.find(each => each.id === id)
-      const installed = entry?.kind === 'index'
-      const toastId = $.model.toastSeq + 1
-      const next = $.evolve({
-        pending: null,
+    // The write answered; the plugins may still be loading their new generation. The catalog read decides (`settled`).
+    Toggled: ($, { id, enable, adds, undo }) =>
+      $.evolve({
         grant: null,
-        toastSeq: toastId,
-        toast: {
-          id: toastId,
-          plugin: id,
-          text: `${entry?.name ?? id} ${installed ? 'installed' : enable ? 'enabled' : 'disabled'}`,
-          adds: adds.length === 0 ? '' : `Adds ${adds.join(', ')}`,
-          undo: undo || installed ? null : !enable,
-        },
-      }).run(LoadCatalog.make({ refresh: false }), LoadSteps.make(), ExpireToast.make({ id: toastId }))
-      return id === $.model.selected ? next.run(LoadImpact.make({ id })) : next
-    },
+        settling: { id, enable, installed: $.model.entries.find(each => each.id === id)?.kind === 'index', adds: [...adds], undo, reads: 0 },
+      }).run(LoadCatalog.make({ refresh: false }), LoadSteps.make()),
     ShotOpened: ($, { index }) => $.evolve({ gallery: index }),
     GalleryStepped: ($, { delta }) => {
       const entry = $.model.entries.find(each => each.id === $.model.selected)
@@ -1402,7 +1475,7 @@ export const DiscoverNoDeps = DiscoverDef.make({
       return withThumbs($.evolve({ selected: null, gallery: null, notice: null, tag: facet, query: '', state: 'all' }))
     },
     ToastExpired: ($, { id }) => ($.model.toast?.id === id ? $.evolve({ toast: null }) : $),
-    FailedWrite: ($, { message }) => $.evolve({ pending: null, grant: null, notice: { tone: 'error', message } }),
+    FailedWrite: ($, { message }) => $.evolve({ pending: null, settling: null, grant: null, notice: { tone: 'error', message } }),
     Install: ($, args) => ($.model.pending === null ? $.evolve({ pending: args.id, grant: null, notice: null }).run(InstallFromIndex.make(args)) : $),
     AskedGrant: ($, grant) => $.evolve({ pending: null, grant }),
     GrantCancelled: $ => $.evolve({ grant: null }),
@@ -1454,5 +1527,6 @@ export const component = DiscoverNoDeps.pipe(
     Toggle.layer,
     InstallFromIndex.layer,
     ExpireToast.layer,
+    ConfirmCatalog.layer,
   ]),
 )
