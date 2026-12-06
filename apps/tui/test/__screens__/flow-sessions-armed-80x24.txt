@@ -2,16 +2,16 @@
 │/ search              ││                                                      │
 │ no threads yet       ││                                                      │
 │                      ││                                                      │
-│ ┌─ Sessions · 5 ───────────────────────────────────────────────────────────┐ │
+│ ┌─ Sessions · 6 ───────────────────────────────────────────────────────────┐ │
 │ │ / filter                                                                 │ │
 │ │   ○ Claude Code     off · 0 sessions · e enables it                      │ │
 │ │ › ○ Codex           off · 0 sessions · e enables it                      │ │
 │ │   ○ opencode        off · 0 sessions · e enables it                      │ │
 │ │   ○ pi              off · 0 sessions · e enables it                      │ │
+│ │   ○ dsh             off · 0 sessions · e enables it                      │ │
 │ │   ● maocode threads on · 0 sessions · never indexed: r reads it          │ │
 │ │ press e again to run it · any other key cancels                          │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
-│                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │

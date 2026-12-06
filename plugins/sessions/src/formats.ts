@@ -384,8 +384,48 @@ const parseOpencode = (files: OpencodeFiles, fallbackId: string): ParsedSession 
   }
 }
 
+/** A DSH projection row's value: `rows.<name>.val`. */
+const rowValue = (rows: Schema.Json | undefined, name: string) => field(field(rows, name), 'val')
+
+/**
+ * DSH: `~/.dsh/storages/session_projcache/sessions/session-<id>.json`, the session's projection cache. `identity` holds
+ * the folder it started in and its creation time; `rows.<name>.val` holds one projection each: `title`, the current
+ * `workingDirectory`, `timeContext.lastMessageTime`, and `turnOutline.turns` — each turn's prompt and answer, the text
+ * the archive searches. The full event log stays DSH's own: an outline is not imported as a thread.
+ */
+const parseDsh = (raw: string, fallbackId: string): ParsedSession | undefined => {
+  const record = field(Option.getOrUndefined(decodeLine(raw)), 'record')
+  const identity = field(record, 'identity')
+  const rows = field(record, 'rows')
+  const outline = field(rowValue(rows, 'turnOutline'), 'turns')
+  const messages: Array<ParsedMessage> = []
+  const turns: Array<ImportTurn & { readonly order: number }> = []
+  for (const turn of outline !== undefined && isArray(outline) ? outline : []) {
+    for (const [role, key] of [
+      ['user', 'prompt'],
+      ['assistant', 'response'],
+    ] as const) {
+      const said = text(field(turn, key))
+      if (said === undefined || said.trim() === '') continue
+      messages.push({ role, text: said, at: undefined })
+      pushTurn(turns, role, undefined, textPart(said))
+    }
+  }
+  if (messages.length === 0) return undefined
+  return {
+    nativeId: fallbackId.replace(/^session-/u, ''),
+    title: text(rowValue(rows, 'title')) ?? firstUserLine(messages),
+    cwd: text(rowValue(rows, 'workingDirectory')) ?? text(field(identity, 'cwd')),
+    startedAt: time(field(identity, 'createdAt')),
+    updatedAt: time(field(rowValue(rows, 'timeContext'), 'lastMessageTime')) ?? time(field(identity, 'createdAt')),
+    messages,
+    turns: orderedTurns(turns),
+  }
+}
+
 /** The parsers, one per tool: each reads that tool's raw session text into a `ParsedSession`. */
 export class SessionFormats {
+  static readonly dsh = parseDsh
   static readonly claude = parseClaude
   static readonly codex = parseCodex
   static readonly pi = parsePi

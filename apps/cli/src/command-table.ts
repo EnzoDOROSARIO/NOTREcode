@@ -134,7 +134,7 @@ export const commandGroups: CommandGroupDescriptions = {
   'accounts provision': 'Hand one account to another enrolled machine: plan it, approve the plan, send it, list and revoke what was sent.',
   artifacts: 'Stored files and images: attachments, tool screenshots; put, get, list, remove and prune them.',
   watchtower: 'Watch related harnesses (t3code, OpenCode, DSH, pi, Claude Code, Codex, dshfiles) and keep the comparison current.',
-  sessions: 'Search archive of Claude Code, Codex, opencode and pi sessions and maocode threads: local, read only, redacted.',
+  sessions: 'Search archive of Claude Code, Codex, opencode, pi and DSH sessions and maocode threads: local, read only, redacted.',
   lkg: 'Last known good build: a pinned, health-gated copy of the CLI that `mao-lkg` runs when the main build is broken.',
   compositions: 'Compositions: how operations compose, as versioned data; history, diff, rollback, proposals a person approves, building blocks.',
   hooks: 'Claude Code / Codex hooks (hooks.json, .claude/settings.json) running as contributions: list, approve, revoke, history.',

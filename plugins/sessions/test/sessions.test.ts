@@ -10,7 +10,7 @@ import { Deferred, Effect, Fiber, FileSystem, Logger, Path, Ref } from 'effect'
 import { sessionsEnable, sessionsImport, sessionsImportRecent, sessionsIndex, sessionsSearch, sessionsShow, sessionsSources } from '../src/contracts.ts'
 import type { ImportTurn } from '../src/formats.ts'
 import { makeLanes, rankSessions, SessionFormats, sessionsPlugin } from '../src/index.ts'
-import { claudeSubagentTranscript, claudeTranscript, codexRollout, piSession, writeClaudeSession, writeFixtureHome } from './fixtures.ts'
+import { claudeSubagentTranscript, claudeTranscript, codexRollout, dshSession, piSession, writeClaudeSession, writeFixtureHome } from './fixtures.ts'
 
 /** A turn's shape as a short string: role, then its parts with their call ids. */
 const partLabel = (part: MessagePart): string =>
@@ -84,6 +84,26 @@ describe('session file formats', () => {
       'messages are ordered by creation time',
     )
     assert.strictEqual(SessionFormats.claude('not json\n{"type":"queue-operation"}\n', 'x'), undefined, 'no conversation, no session')
+
+    const dsh = SessionFormats.dsh(dshSession, 'session-dsh-1')
+    assert.deepInclude(dsh, {
+      nativeId: 'dsh-1',
+      title: 'Name who stopped the run',
+      cwd: '/work/harness-moved',
+      startedAt: 1_764_000_000_000,
+      updatedAt: 1_764_000_600_000,
+    })
+    assert.deepStrictEqual(
+      dsh?.messages.map(message => message.role),
+      ['user', 'assistant', 'user'],
+      'each turn is its prompt then its answer; an empty answer is no message',
+    )
+    assert.strictEqual(
+      SessionFormats.dsh(JSON.stringify({ version: 1, record: { lastPromptSeq: 3 } }), 'session-x'),
+      undefined,
+      'a record with no turns is no session',
+    )
+    assert.strictEqual(SessionFormats.dsh('not json', 'session-x'), undefined)
   })
 
   it('reads import turns: one per line, text before calls, each tool part with its call id', () => {
@@ -147,7 +167,7 @@ describe('session archive', () => {
         assert.strictEqual(before.enabledExternal, 0)
         assert.deepStrictEqual(
           before.sources.map(source => `${source.source}:${source.enabled}`),
-          ['claude:false', 'codex:false', 'opencode:false', 'pi:false', 'maocode:true'],
+          ['claude:false', 'codex:false', 'opencode:false', 'pi:false', 'dsh:false', 'maocode:true'],
         )
         assert.include(before.sources[0]?.hint ?? '', 'mao sessions enable claude')
 
@@ -227,11 +247,35 @@ describe('session archive', () => {
         const status = yield* kernel.invoke(sessionsSources, {})
         assert.deepStrictEqual(
           status.sources.map(source => `${source.source}:${source.sessions}`),
-          ['claude:1', 'codex:1', 'opencode:1', 'pi:0', 'maocode:0'],
+          ['claude:1', 'codex:1', 'opencode:1', 'pi:0', 'dsh:0', 'maocode:0'],
         )
 
         yield* kernel.invoke(sessionsEnable, { source: 'claude', enabled: false })
         assert.deepStrictEqual((yield* kernel.invoke(sessionsSearch, { query: 'flaky' })).hits, [], 'disabling a source forgets it')
+      }),
+    ),
+  )
+
+  it.live('indexes DSH sessions from its projection cache once enabled, searches their turns, and refuses to import an outline', () =>
+    archive(({ kernel, files }) =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual((yield* kernel.invoke(sessionsSearch, { query: 'terminal' })).hits, [], 'off by default: DSH is never read')
+        yield* kernel.invoke(sessionsEnable, { source: 'dsh', enabled: true })
+        assert.deepInclude(yield* kernel.invoke(sessionsIndex, { source: 'dsh' }), { scanned: 1, indexed: 1, failed: [] })
+        const found = yield* kernel.invoke(sessionsSearch, { query: 'terminal' })
+        assert.deepStrictEqual(
+          found.hits.map(hit => hit.session.id),
+          ['dsh:dsh-1'],
+        )
+        assert.deepInclude(found.hits[0]?.session, { title: 'Name who stopped the run', cwd: '/work/harness-moved', source: 'dsh', path: files.dsh })
+        const shown = yield* kernel.invoke(sessionsShow, { id: 'dsh:dsh-1' })
+        assert.deepStrictEqual(
+          shown.messages.map(message => message.role),
+          ['user', 'assistant', 'user'],
+        )
+        assert.deepInclude(yield* kernel.invoke(sessionsIndex, { source: 'dsh' }), { scanned: 1, indexed: 0, unchanged: 1 }, 'unchanged by mtime and size')
+        const refused = yield* Effect.flip(kernel.invoke(sessionsImport, { id: 'dsh:dsh-1' }))
+        assert.strictEqual(refused._tag, 'SessionImportUnsupported')
       }),
     ),
   )

@@ -89,6 +89,7 @@ const sourceNames = {
   codex: 'Codex',
   opencode: 'opencode',
   pi: 'pi',
+  dsh: 'DSH',
   maocode: 'maocode threads',
 } satisfies Readonly<Record<SessionSource, string>>
 

@@ -460,13 +460,13 @@ const codemodeEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   })
 
 /**
- * The searchable archive of Claude Code, Codex, opencode and pi sessions plus maocode threads. Imported only when
+ * The searchable archive of Claude Code, Codex, opencode, pi and DSH sessions plus maocode threads. Imported only when
  * enabled; other tools' directories are read only once the user enables their source (the onboarding step).
  */
 const sessionsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   builtin({
     id: 'sessions',
-    description: 'Search archive of Claude Code, Codex, opencode and pi sessions and maocode threads (sessions.*), local only.',
+    description: 'Search archive of Claude Code, Codex, opencode, pi and DSH sessions and maocode threads (sessions.*), local only.',
     enabledByDefault: options.enabled.has('sessions'),
     config: SessionsSettings,
     manifest: {

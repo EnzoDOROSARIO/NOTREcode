@@ -12,6 +12,9 @@ opencode	enabled	0 sessions	never indexed
 pi	enabled	0 sessions	never indexed
 	<home>/.pi/agent/sessions
   Enabled, not indexed yet: run `mao sessions index --source pi` (sessions.index).
+dsh	disabled	0 sessions	never indexed
+	<home>/.dsh/storages/session_projcache/sessions
+  Disabled: DSH sessions are not read. Enable with `mao sessions enable dsh` (sessions.enable), then `mao sessions index`.
 maocode	enabled	0 sessions	never indexed
   Enabled, not indexed yet: run `mao sessions index --source maocode` (sessions.index).
 

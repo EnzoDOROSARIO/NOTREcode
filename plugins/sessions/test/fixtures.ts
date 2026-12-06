@@ -119,6 +119,34 @@ export const piSession = lines(
   },
 )
 
+/**
+ * A DSH session's projection cache (`~/.dsh/storages/session_projcache/sessions/session-<id>.json`): an identity with
+ * the folder and creation time, then one row per projection; the turn outline holds each turn's prompt and answer.
+ */
+export const dshSession = JSON.stringify({
+  version: 1,
+  record: {
+    identity: { formatVersion: 1, createdAt: 1_764_000_000_000, cwd: '/work/harness', isSeeded: false, inheritedEventCount: 0 },
+    rows: {
+      title: { ver: 1, seq: 9, val: 'Name who stopped the run' },
+      workingDirectory: { ver: 1, seq: 2, val: '/work/harness-moved' },
+      sessionStats: { ver: 1, seq: 9, val: { turns: 2, steps: 5 } },
+      turnOutline: {
+        ver: 1,
+        seq: 9,
+        val: {
+          turns: [
+            { turn: 1, seq: 3, prompt: 'The stop notice says you stopped it', response: 'The notice reads the stopper from the run record now.' },
+            { turn: 2, seq: 7, prompt: 'Also from the terminal', response: '' },
+          ],
+          draft: '',
+        },
+      },
+      timeContext: { ver: 1, seq: 9, val: { lastMessageTime: 1_764_000_600_000, lastInjectionTime: 0 } },
+    },
+  },
+})
+
 const opencodeFiles = {
   'session/proj1/ses_1.json': {
     id: 'ses_1',
@@ -153,9 +181,13 @@ export const writeFixtureHome = (home: string) =>
     yield* write(codex, codexRollout)
     yield* write(path.join(home, '.codex', 'sessions', '2026', '11', '21', 'rollout-2026-11-21T08-00-00-old.jsonl.zst'), 'compressed')
     yield* write(pi, piSession)
+    const dsh = path.join(home, '.dsh', 'storages', 'session_projcache', 'sessions', 'session-dsh-1.json')
+    yield* write(dsh, dshSession)
+    // Another DSH storage keeps per-session records that are not conversations: never read.
+    yield* write(path.join(home, '.dsh', 'storages', 'thread_attention', 'sessions', 'session-dsh-1.json'), JSON.stringify({ version: 1, record: {} }))
     const storage = path.join(home, '.local', 'share', 'opencode', 'storage')
     yield* Effect.forEach(Object.entries(opencodeFiles), ([file, content]) => write(path.join(storage, file), JSON.stringify(content)), { discard: true })
-    return { claude, codex, pi, opencode: path.join(storage, 'session', 'proj1', 'ses_1.json') }
+    return { claude, codex, pi, dsh, opencode: path.join(storage, 'session', 'proj1', 'ses_1.json') }
   })
 
 /**

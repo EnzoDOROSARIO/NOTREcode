@@ -6,10 +6,10 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const Millis = Count.annotate({ description: 'Epoch milliseconds.' })
 
 /**
- * Where sessions come from: other tools' local session files (`claude` = Claude Code, `codex`, `opencode`, `pi`) and
+ * Where sessions come from: other tools' local session files (`claude` = Claude Code, `codex`, `opencode`, `pi`, `dsh`) and
  * maocode's own threads (`maocode`). Other tools' directories are read only after the user enables their source.
  */
-export const sessionSources = ['claude', 'codex', 'opencode', 'pi', 'maocode'] as const
+export const sessionSources = ['claude', 'codex', 'opencode', 'pi', 'dsh', 'maocode'] as const
 export const SessionSource = Schema.Literals(sessionSources)
 export type SessionSource = typeof SessionSource.Type
 
@@ -21,15 +21,16 @@ const SourceSettings = Schema.Struct({
 })
 
 export const SessionsSettings = Schema.Struct({
-  /** Per source (Claude Code, Codex, opencode, pi, maocode threads): whether it is indexed, and extra directories to read. */
+  /** Per source (Claude Code, Codex, opencode, pi, DSH, maocode threads): whether it is indexed, and extra directories to read. */
   sources: Schema.optionalKey(
     Schema.Struct({
       claude: Schema.optionalKey(SourceSettings),
       codex: Schema.optionalKey(SourceSettings),
       opencode: Schema.optionalKey(SourceSettings),
       pi: Schema.optionalKey(SourceSettings),
+      dsh: Schema.optionalKey(SourceSettings),
       maocode: Schema.optionalKey(SourceSettings),
-    }).annotate({ description: 'Per source (Claude Code, Codex, opencode, pi, maocode threads): whether it is indexed, and extra directories to read.' }),
+    }).annotate({ description: 'Per source (Claude Code, Codex, opencode, pi, DSH, maocode threads): whether it is indexed, and extra directories to read.' }),
   ),
   /** The user home the default directories are under. Default `HOME`. */
   home: Schema.optionalKey(Schema.String).annotate({ description: 'The user home the default directories are under. Default `HOME`.' }),
@@ -114,7 +115,7 @@ export const sessionsSources = defineOperation({
   id: 'sessions.sources',
   kind: 'query',
   description:
-    'The session archive sources (Claude Code, Codex, opencode, pi and maocode threads): whether each is enabled, the directories it reads, and how many sessions are indexed. Reads nothing outside the index.',
+    'The session archive sources (Claude Code, Codex, opencode, pi, DSH and maocode threads): whether each is enabled, the directories it reads, and how many sessions are indexed. Reads nothing outside the index.',
   input: Schema.Struct({}),
   output: Schema.Struct({
     sources: Schema.Array(SourceStatus),
@@ -162,7 +163,7 @@ export const sessionsSearch = defineOperation({
   id: 'sessions.search',
   kind: 'query',
   description:
-    'Full-text search over archived sessions of Claude Code, Codex, opencode, pi and maocode threads: sessions matching more query words first, then by relevance (BM25), then newest. Snippets are redacted. `indexing` says a bulk index is still running.',
+    'Full-text search over archived sessions of Claude Code, Codex, opencode, pi, DSH and maocode threads: sessions matching more query words first, then by relevance (BM25), then newest. Snippets are redacted. `indexing` says a bulk index is still running.',
   input: Schema.Struct({
     query: Schema.NonEmptyString,
     source: Schema.optionalKey(SessionSource),

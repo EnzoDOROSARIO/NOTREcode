@@ -39,7 +39,7 @@ import { rankSessions, snippetOf } from './rank.ts'
 import { type Candidate, defaultRoots, type FileSource, makeDiscovery, profileRoots } from './sources.ts'
 import { type IndexedSession, makeStore, migrations, queryWords } from './store.ts'
 
-const labels = { claude: 'Claude Code', codex: 'Codex', opencode: 'opencode', pi: 'pi', maocode: 'maocode threads' } satisfies Readonly<
+const labels = { claude: 'Claude Code', codex: 'Codex', opencode: 'opencode', pi: 'pi', dsh: 'DSH', maocode: 'maocode threads' } satisfies Readonly<
   Record<SessionSource, string>
 >
 
@@ -375,6 +375,10 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           const { summary, parsed } = yield* loadSession(input.id)
           if (summary.source === 'maocode')
             return yield* new SessionImportUnsupported({ id: input.id, hint: 'It is already a maocode thread: open it, or fork it with threads.fork.' })
+          // DSH's projection cache holds an outline of each turn, not the conversation: importing it would make a thread
+          // that looks complete and is not.
+          if (summary.source === 'dsh')
+            return yield* new SessionImportUnsupported({ id: input.id, hint: 'DSH keeps the full conversation itself: open the session in DSH.' })
           // The same session imports once: a second call returns the thread the first one made, unless `again`. A thread
           // the user deleted falls through, as `threads.get` reports it missing.
           const previous = input.again === true ? undefined : yield* store.importOf(summary.id)

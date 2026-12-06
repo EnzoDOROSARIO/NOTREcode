@@ -36,7 +36,8 @@ const isSubagentSidechain = (path: Path.Path) => (file: string) => file.split(pa
 
 /**
  * The directories each source reads under a user home (or an AI-account profile home), as the tools lay them out:
- * Claude Code `projects/`, Codex `sessions/` and `archived_sessions/`, opencode `storage/` (XDG data), pi `sessions/`.
+ * Claude Code `projects/`, Codex `sessions/` and `archived_sessions/`, opencode `storage/` (XDG data), pi `sessions/`,
+ * DSH's session projection cache (its other storages keep per-session records that are not conversations).
  */
 export const defaultRoots = (input: { readonly home: string; readonly dataHome: string | undefined; readonly path: Path.Path }) =>
   ({
@@ -44,6 +45,7 @@ export const defaultRoots = (input: { readonly home: string; readonly dataHome: 
     codex: [input.path.join(input.home, '.codex', 'sessions'), input.path.join(input.home, '.codex', 'archived_sessions')],
     opencode: [input.path.join(input.dataHome ?? input.path.join(input.home, '.local', 'share'), 'opencode', 'storage')],
     pi: [input.path.join(input.home, '.pi', 'agent', 'sessions')],
+    dsh: [input.path.join(input.home, '.dsh', 'storages', 'session_projcache', 'sessions')],
   }) satisfies Readonly<Record<FileSource, ReadonlyArray<string>>>
 
 /** Where an AI account's own profile keeps the sessions of its CLI (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, XDG dirs). */
@@ -92,17 +94,18 @@ export const makeDiscovery = Effect.gen(function* () {
     roots: ReadonlyArray<string>,
     parse: (raw: string, fallbackId: string) => ParsedSession | undefined,
     skip: (file: string) => boolean = () => false,
+    extension = '.jsonl',
   ) =>
     Effect.gen(function* () {
       const files = (yield* Effect.forEach(roots, walk, { concurrency: 4 })).flat()
       const unsupported = files.filter(file => file.endsWith('.jsonl.zst')).length
       const found = yield* Effect.forEach(
-        files.filter(file => file.endsWith('.jsonl') && !skip(file)),
+        files.filter(file => file.endsWith(extension) && !skip(file)),
         file =>
           Effect.map(statOf(file), (info): ReadonlyArray<Candidate> => {
             if (Option.isNone(info) || info.value.directory) return []
             const stat = info.value
-            const fallbackId = path.basename(file, '.jsonl')
+            const fallbackId = path.basename(file, extension)
             return [
               {
                 path: file,
@@ -172,6 +175,9 @@ export const makeDiscovery = Effect.gen(function* () {
         return lineFiles(roots, SessionFormats.codex)
       case 'pi':
         return lineFiles(roots, SessionFormats.pi)
+      case 'dsh':
+        // One JSON document per session, `session-<id>.json`.
+        return lineFiles(roots, SessionFormats.dsh, file => !path.basename(file).startsWith('session-'), '.json')
       case 'opencode':
         return opencode(roots)
     }
@@ -189,6 +195,7 @@ export const makeDiscovery = Effect.gen(function* () {
       const info = yield* statOf(file)
       if (Option.isNone(info)) return yield* Effect.fail({ message: `${file} is gone` })
       const raw = yield* readText(file, info.value.size)
+      if (source === 'dsh') return SessionFormats.dsh(raw, path.basename(file, '.json'))
       const fallbackId = path.basename(file, '.jsonl')
       return source === 'claude'
         ? SessionFormats.claude(raw, fallbackId)
