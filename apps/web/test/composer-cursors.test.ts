@@ -161,6 +161,64 @@ describe('the shared composer decides when to bind', () => {
     dom.form.remove()
   })
 
+  it('glides a moved caret from its last place to the new one, and draws it at once under reduced motion', () => {
+    const dom = composerDom()
+    dom.field.value = 'hello world'
+    // The composer's editor measures its own caret: eight pixels per letter on one line.
+    Object.assign(dom.field, { caretRect: (index: number) => new DOMRect(100 + index * 8, 40, 2, 16) })
+    let time = 0
+    const frames = new Map<number, () => void>()
+    let nextId = 1
+    const tick = (ms: number) => {
+      time += ms
+      const due = [...frames.values()]
+      frames.clear()
+      for (const step of due) step()
+    }
+    const caretAt = (index: number) => [{ participant: { id: 'bob', kind: 'human' }, session: 'tab-1', at: 1, index }] as const
+    const overlay = createCursorOverlay({
+      field: dom.field,
+      container: dom.container,
+      motion: {
+        now: () => time,
+        frame: step => {
+          const id = nextId++
+          frames.set(id, step)
+          return id
+        },
+        cancelFrame: id => void frames.delete(id),
+        reduce: false,
+      },
+    })
+    overlay.render(caretAt(0))
+    const caret = dom.container.querySelector<HTMLElement>('[data-cursor-participant="bob"]')
+    assert.strictEqual(caret?.style.left, '100px')
+    assert.strictEqual(caret?.style.transform, '', 'the first place is drawn where it is')
+
+    time += 120
+    overlay.render(caretAt(10))
+    assert.strictEqual(caret?.style.left, '180px', 'left is where the caret is now')
+    tick(60)
+    const offset = Number(/translate\((-?[\d.]+)px/u.exec(caret?.style.transform ?? '')?.[1])
+    assert.isTrue(offset < 0 && offset > -80, `half way it is drawn between the two places, got ${caret?.style.transform}`)
+    for (let frame = 0; frame < 6; frame++) tick(16)
+    assert.strictEqual(caret?.style.transform, '', 'it lands on the new place')
+    overlay.destroy()
+
+    const still = createCursorOverlay({
+      field: dom.field,
+      container: dom.container,
+      motion: { now: () => 0, frame: () => 0, cancelFrame: () => undefined, reduce: true },
+    })
+    still.render(caretAt(0))
+    still.render(caretAt(10))
+    const moved = dom.container.querySelector<HTMLElement>('[data-cursor-participant="bob"]')
+    assert.strictEqual(moved?.style.left, '180px')
+    assert.strictEqual(moved?.style.transform, '', 'reduced motion: no glide')
+    still.destroy()
+    dom.form.remove()
+  })
+
   it.layer(database, { excludeTestServices: true })(it => {
     it.effect(
       'two browsers type into one thread, converge, see each other’s caret, and Send clears both fields',

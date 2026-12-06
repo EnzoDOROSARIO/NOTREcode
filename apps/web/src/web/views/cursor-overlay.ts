@@ -3,6 +3,7 @@ import { Effect, Schema } from 'effect'
 import { css } from '../design/css.ts'
 import type { Caret, CursorProfile } from './composer-cursors.ts'
 import type { DraftField } from './composer-field.ts'
+import { makePerfectCursor, type PerfectCursor, type PerfectCursorOptions } from './perfect-cursor.ts'
 
 /**
  * The carets of a shared draft, drawn over its field (plan invite-collab C7). The overlay is plain DOM: the composer
@@ -183,11 +184,26 @@ const makeProfiles = (options: {
   }
 }
 
+/**
+ * The clock and frames a caret glides on (`perfect-cursor.ts`): a remote caret is heard every ~120 ms, and drawn where
+ * each update lands it would hop letter by letter. `reduce` (the system's reduced-motion setting) draws every move at once.
+ */
+type CaretMotion = Omit<PerfectCursorOptions, 'draw'> & { readonly reduce: boolean }
+
+const pageMotion = (): CaretMotion => ({
+  now: () => globalThis.performance.now(),
+  frame: step => globalThis.requestAnimationFrame(step),
+  cancelFrame: id => globalThis.cancelAnimationFrame(id),
+  reduce: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
+})
+
 export interface CursorOverlayOptions {
   readonly field: DraftField
   /** The element the shell draws for the overlay (the composer's `[data-part="composer-cursors"]`); one is created when omitted. */
   readonly container?: HTMLElement | null | undefined
   readonly profileOf?: (participant: string) => CursorProfile | undefined
+  /** The page's own clock and frames unless a test passes its own. */
+  readonly motion?: CaretMotion
 }
 
 export interface CursorOverlay {
@@ -212,15 +228,40 @@ export const createCursorOverlay = (options: CursorOverlayOptions): CursorOverla
   if (container.dataset.part === undefined) container.dataset.part = 'composer-cursors'
   if (created) document.body.append(container)
 
+  const motion = options.motion ?? pageMotion()
   const carets = new Map<string, HTMLElement>()
+  const glides = new Map<string, PerfectCursor>()
   let shown: ReadonlyArray<Caret> = []
 
+  /**
+   * `left` and `top` are always where the caret is (what a test or the accessibility tree reads); the glide is a
+   * `transform` offset from there back to where it is drawn on the way, so a frame moves the compositor's layer only.
+   */
   const position = (element: HTMLElement, caret: Caret): void => {
     if (caret.index === null) return
     const point = caretPoint(options.field, caret.index)
     element.style.left = `${point.left}px`
     element.style.top = `${point.top}px`
     element.style.height = `${point.height}px`
+    if (motion.reduce) return
+    const key = caretKeyOf(caret)
+    const glide =
+      glides.get(key) ??
+      makePerfectCursor({
+        ...motion,
+        draw: at => {
+          const dx = at.x - Number.parseFloat(element.style.left)
+          const dy = at.y - Number.parseFloat(element.style.top)
+          element.style.transform = Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 ? '' : `translate(${dx}px, ${dy}px)`
+        },
+      })
+    glides.set(key, glide)
+    glide.addPoint({ x: point.left, y: point.top })
+  }
+
+  const forget = (key: string): void => {
+    glides.get(key)?.dispose()
+    glides.delete(key)
   }
 
   const paint = (caret: Caret): HTMLElement => {
@@ -265,6 +306,7 @@ export const createCursorOverlay = (options: CursorOverlayOptions): CursorOverla
       if (present.has(key)) continue
       element.remove()
       carets.delete(key)
+      forget(key)
     }
   }
 
@@ -274,6 +316,7 @@ export const createCursorOverlay = (options: CursorOverlayOptions): CursorOverla
     destroy: () => {
       for (const element of carets.values()) element.remove()
       carets.clear()
+      for (const key of glides.keys()) forget(key)
       if (created) container.remove()
     },
   }
