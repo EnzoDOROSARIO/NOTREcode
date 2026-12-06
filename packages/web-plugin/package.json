@@ -30,6 +30,7 @@
     "./page-focus": "./src/page-focus.ts",
     "./count-badge": "./src/count-badge.ts",
     "./clipboard": "./src/clipboard.ts",
+    "./page-address": "./src/page-address.ts",
     "./panel": "./src/panel.ts",
     "./quote-marks": "./src/quote-marks.ts",
     "./icons": "./src/icons.ts",

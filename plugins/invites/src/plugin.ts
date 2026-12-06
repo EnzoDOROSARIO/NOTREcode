@@ -687,7 +687,12 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           if (row.revoked_at !== null || row.expires_at <= at) return { id: row.id, link: null }
           // A used-up link signs nobody in: one person's after its one use, a link for anyone after its cap.
           if ((yield* guestSessions(row.id)).length >= row.max_uses) return { id: row.id, link: null }
-          return { id: row.id, link: yield* store.linkOf(row.id) }
+          const kept = yield* store.linkOf(row.id)
+          // Kept on the origin it was made on; while the server has a public one (a tunnel started since), that one.
+          const origin = reachableOrigin(yield* publicOrigin.pipe(Effect.orElseSucceed(() => undefined)))
+          const url = kept === null ? undefined : urlOf(kept)
+          if (url === undefined || origin === undefined) return { id: row.id, link: kept }
+          return { id: row.id, link: new URL(`${url.pathname}${url.search}${url.hash}`, `${origin.replace(/\/+$/u, '')}/`).href }
         })
 
       /**

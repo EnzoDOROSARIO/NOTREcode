@@ -271,6 +271,11 @@ describe('invites: who may', () => {
       const thread = yield* createThread(kernel, root, 'Public')
       const created = yield* createInvite(kernel, root, { thread: thread.id, target: 'anyone' }, false)
       assert.isTrue(created.link.startsWith(`${publicUrl}/?thread=${thread.id}#login=`), created.link)
+      // A link made on the tailnet before the tunnel started is handed out again on the public URL, code unchanged.
+      const earlier = yield* createInvite(kernel, root, { thread: thread.id, target: 'person', name: 'Bea' })
+      assert.isTrue(earlier.link.startsWith(origin), earlier.link)
+      const kept = yield* kernel.invoke(invitesLink, { id: earlier.invite.id }).pipe(withInvocation(root))
+      assert.strictEqual(kept.link, earlier.link.replace(origin, publicUrl))
     }).pipe(Effect.provide(database)),
   )
 

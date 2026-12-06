@@ -2,6 +2,7 @@ import { threadsMark } from '@maocode/threads/facts'
 import { threadsRename } from '@maocode/threads/contracts'
 import { Clock, Effect } from 'effect'
 import { copyText } from '@maocode/web-plugin/clipboard'
+import { loadChunk } from '@maocode/web-plugin/chunk-load'
 import { describeError } from '../errors.ts'
 import type { KernelClient } from '../kernel-client.ts'
 import { toasts } from '@maocode/web-plugin/toast'
@@ -29,10 +30,22 @@ const markInput = (mark: Extract<ThreadAct, { readonly _tag: 'Mark' }>['mark'], 
 /** A line for the person: a failure with the way to try again, or what a copy put on the clipboard. */
 const told = (message: string) => Effect.sync(() => toasts.show({ message }))
 
-const copied = Effect.fn('thread copy')(function* (threadId: string, what: 'id' | 'link') {
-  const text = what === 'id' ? threadId : new URL(`/?view=thread&thread=${threadId}`, location.origin).toString()
-  const done = yield* copyText(text).pipe(Effect.orElseSucceed(() => false))
-  yield* told(done ? `Copied the thread ${what === 'id' ? 'ID' : 'link'}.` : 'Could not copy: select the text and copy it by hand.')
+const copied = Effect.fn('thread copy')(function* (options: {
+  readonly client: KernelClient['Service']
+  readonly threadId: string
+  readonly what: 'id' | 'link'
+}) {
+  const text =
+    options.what === 'id'
+      ? options.threadId
+      : yield* loadChunk(() => import('@maocode/web-plugin/page-address')).pipe(
+          // The public URL a running tunnel opened, read now: a link copied here must open on a friend's machine.
+          Effect.tap(address => address.PageAddress.refresh(options.client)),
+          Effect.map(address => address.PageAddress.of(`/?view=thread&thread=${options.threadId}`)),
+          Effect.orElseSucceed(() => null),
+        )
+  const done = text === null ? false : yield* copyText(text).pipe(Effect.orElseSucceed(() => false))
+  yield* told(done ? `Copied the thread ${options.what === 'id' ? 'ID' : 'link'}.` : 'Could not copy: select the text and copy it by hand.')
 })
 
 /** Runs one act on a thread; a failure becomes a toast that names the way to try again, never a defect. */
@@ -55,6 +68,6 @@ export const runThreadAct = (options: {
         Effect.catch(error => told(`Could not change the thread's status: ${describeError(error)}. Try again from the tab's menu.`)),
       )
     case 'Copy':
-      return copied(options.threadId, act.what)
+      return copied({ client: options.client, threadId: options.threadId, what: act.what })
   }
 }

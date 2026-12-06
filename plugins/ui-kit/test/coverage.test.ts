@@ -28,6 +28,7 @@ const notComponents = new Map<string, string>(
     '@maocode/web-plugin/page-panels': 'a service',
     '@maocode/web-plugin/focused-thread': 'a service',
     '@maocode/web-plugin/page-focus': 'a DOM attribute name',
+    '@maocode/web-plugin/page-address': 'the origin a copied link names',
     '@maocode/web-plugin/clipboard': 'copying',
     '@maocode/web-plugin/theme-scene-resolution': 'a backdrop canvas size calculation; the theme scene draws',
     '@maocode/web-plugin/quote-marks': 'quote parsing',

@@ -29,6 +29,7 @@ import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { copyText } from '@maocode/web-plugin/clipboard'
+import { PageAddress } from '@maocode/web-plugin/page-address'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
 
 /**
@@ -91,10 +92,10 @@ const parseLink = (text: string): { readonly url: string; readonly code: string 
 export const teamUrl = PanelUrl.make({ plugin: 'team', fields: { picked: Schema.String, owner: Schema.String }, defaults: { picked: '', owner: '' } })
 
 /**
- * The address this page is served from (`https://host:7340`), without a path: what a teammate calls this installation at,
- * so an invite link can name it. `''` outside a browser, where there is no page to reach.
+ * The address a teammate calls this installation at (`https://host:7340`), without a path, so an invite link can name it:
+ * the public origin while one runs, else the page's own. `''` outside a browser, where there is no page to reach.
  */
-const served = (): string => (typeof globalThis.location === 'undefined' ? '' : globalThis.location.origin)
+const served = (): string => PageAddress.origin()
 
 /**
  * The invite link a teammate pastes into "Join with a link": the team's id, the address this installation answers at

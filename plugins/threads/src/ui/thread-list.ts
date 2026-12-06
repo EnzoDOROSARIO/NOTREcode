@@ -30,6 +30,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { toasts } from '@maocode/web-plugin/toast'
 import { copyText } from '@maocode/web-plugin/clipboard'
+import { PageAddress } from '@maocode/web-plugin/page-address'
 import { ListUrl, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
 import { UrlSearch } from './search-writer.ts'
 import { viewer } from '@maocode/web-plugin/viewer'
@@ -413,9 +414,15 @@ export class MarkThread extends Command.Service<MarkThread>()('thread-list-islan
 /** Copy link: the thread's address on this page, onto the clipboard (DSH's Copy thread link). */
 export class CopyLink extends Command.Service<CopyLink>()('thread-list-island/CopyLink', { args: { threadId: Schema.String }, success: ThreadListMessage }) {
   static readonly layer = this.toLayer(
-    Effect.succeed(({ threadId }) =>
-      Effect.map(copyText(new URL(`/?view=thread&thread=${threadId}`, location.origin).toString()), copied => ThreadListMessage.CopiedLink({ copied })),
-    ),
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      // The public URL a running tunnel opened, read now: a link copied here must open on a friend's machine.
+      return ({ threadId }: { readonly threadId: string }) =>
+        PageAddress.refresh(client).pipe(
+          Effect.andThen(copyText(PageAddress.of(`/?view=thread&thread=${threadId}`))),
+          Effect.map(copied => ThreadListMessage.CopiedLink({ copied })),
+        )
+    }),
   )
 }
 
