@@ -113,6 +113,8 @@ export const writeGreeter = (options: {
   readonly version?: string
   readonly greeting?: string
   readonly requiresGreeting?: boolean
+  /** `false`: the greeting step is the plugin's own setup, never the first run's. */
+  readonly firstRun?: boolean
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -134,6 +136,8 @@ export const writeGreeter = (options: {
             {
               id: 'greeting',
               title: 'Choose a greeting',
+              // Undefined is left out of the JSON: the step then says nothing, as a manifest without the key does.
+              firstRun: options.firstRun,
               hint: 'Set the greeting: mao plugins configure greeter \'{"greeting":"hi"}\'',
               check: { operation: 'plugins.info', input: { id: 'greeter' }, path: 'config.greeting' },
               action: {

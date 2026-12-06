@@ -23,7 +23,8 @@ export const relayBuiltin = (): BuiltinPlugin =>
       area: 'advanced',
       name: 'Relay',
       capabilities: { operations: ['devices.*', 'relay.*', 'pairing.*'], permissions: ['net'] },
-      // Turned on, it still reaches nobody until it knows which relay to dial: Enable leads straight here.
+      // Turned on, it still reaches nobody until it knows which relay to dial: Enable leads straight here. Never the first
+      // run's question (owner round 37): a new installation has no relay deployed, and pairing a phone is where it matters.
       onboarding: [
         {
           id: 'relay-url',
@@ -38,6 +39,7 @@ export const relayBuiltin = (): BuiltinPlugin =>
           },
           command: 'mao config set relay.url wss://<relay host>',
           unattended: 'leave',
+          firstRun: false,
         },
       ],
     },

@@ -1247,7 +1247,11 @@ export const makeManager = (options: ManagerOptions) =>
           { plugin: 'harness', steps: harnessSteps.tail },
         ]
         if (input.plugin !== undefined && input.plugin !== 'harness') yield* find(collected, input.plugin)
-        const selected = input.plugin === undefined ? groups : groups.filter(group => group.plugin === input.plugin)
+        // The first run asks only what a new installation can answer; a plugin's own setup asks all of its steps.
+        const selected =
+          input.plugin === undefined
+            ? groups.map(group => ({ ...group, steps: group.steps.filter(step => step.firstRun !== false) }))
+            : groups.filter(group => group.plugin === input.plugin)
         const steps: ReadonlyArray<OnboardingStepStatus> = Onboarding.essentialFirst(
           (yield* Effect.forEach(selected, group => evaluate(collected, group.plugin, group.steps))).flat(),
         )
@@ -1256,7 +1260,7 @@ export const makeManager = (options: ManagerOptions) =>
 
     const skipStep = (input: { readonly plugin: string; readonly id: string; readonly skipped?: boolean | undefined }) =>
       Effect.gen(function* () {
-        const known = (yield* onboarding({})).steps.some(step => step.plugin === input.plugin && step.id === input.id)
+        const known = (yield* onboarding({ plugin: input.plugin })).steps.some(step => step.plugin === input.plugin && step.id === input.id)
         if (!known)
           return yield* Store.failed(
             `there is no setup step ${input.plugin}/${input.id}`,

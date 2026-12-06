@@ -253,6 +253,37 @@ describe('plugin manager', () => {
   )
 
   it.live(
+    'a step marked firstRun: false is its plugin’s own setup: the first run never lists it, the plugin’s status does (owner round 37)',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const source = path.join(dirs.sources, 'greeter')
+        yield* writeGreeter({ directory: source, firstRun: false })
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* installFixture(source)
+            const firstRun = yield* kernel.invoke(onboardingStatus, {})
+            assert.notInclude(
+              firstRun.steps.map(step => `${step.plugin}/${step.id}`),
+              'greeter/greeting',
+            )
+            const own = yield* kernel.invoke(onboardingStatus, { plugin: 'greeter' })
+            assert.deepStrictEqual(
+              own.steps.map(step => [step.id, step.status]),
+              [['greeting', 'todo']],
+            )
+            // It can still be skipped from where it is shown.
+            assert.isTrue((yield* kernel.invoke(onboardingSkip, { plugin: 'greeter', id: 'greeting' })).skipped)
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
     'a plugin whose defaults are not a valid config needs one before it can be enabled',
     () =>
       Effect.gen(function* () {

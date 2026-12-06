@@ -80,6 +80,12 @@ export const OnboardingStep = Schema.Struct({
   /** An optional step never blocks `onboarding.status.complete`. */
   optional: Schema.optionalKey(Schema.Boolean),
   /**
+   * `false`: the plugin's own setup (Discover's Enable, `mao plugins add`, `onboarding.status { plugin }`), never the
+   * first run (`mao setup`, the setup page): the step needs something a new installation does not have yet, like a relay
+   * to deploy. Default `true`.
+   */
+  firstRun: Schema.optionalKey(Schema.Boolean),
+  /**
    * What an unattended setup (`mao setup --yes`) does with this step: `run` its action with the prompt defaults
    * (default), or `leave` it for the user (it reads another tool's data, or widens what code may do).
    */
