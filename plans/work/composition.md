@@ -33,7 +33,58 @@ Today dependency declarations serve multiple purposes and must be classified, no
 Maintain lazy import boundaries and the version fast path. Forge records manifest fingerprint, selected profile, dependency closure, command-to-plugin metadata and artifact hashes. F5 per-command sets select the complete transitive dependency closure, while help, unknown commands, config-selected plugins and lifecycle hooks retain correct discovery semantics; fall back to full profile when closure is unknown, never silently omit plugins. Don't import every module merely to learn command metadata. Binary size, loaded bytes, cold/warm startup, RSS and command correctness must all be compared against current release on emi; graph size alone is not a performance proof.
 
 ## Measurement status
-No current-vs-prototype graph measurement is claimed: emi-wsl is reachable and `apps/cli/node_modules/.bin/rolldown` exists, but a comparable prototype and its bundle graph were not produced in this run. Do not infer a saving from manifest dependency counts. On emi only, pin both source trees to the same main revision, use identical rolldown settings, platform and externals, generate metafiles for the existing entry and a prototype manifest-injected entry; report total input modules/bytes, entry chunk bytes and lazy chunk bytes separately, including shared dependencies. Record commands, tool versions, commit and raw metafiles. Then benchmark identical command workloads and peak RSS. A graph-only prototype must preserve entry semantics and avoid falsely treating externalized dependencies as eliminated.
+Measured 2026-12-06 on **cachyos** (Ryzen 5 2600, Node 24.21.0, rolldown 1.3.4), not emi: emi runs one suite at a time,
+so the plan's "on emi only" became "on one named Linux host, both trees there". Base and head were pinned to `main@origin`
+`e0fab7c38b08`, built with identical settings (`apps/cli/build.ts --no-binaries --no-web`), and compared file by file by
+`apps/cli/bench/forge-graph.ts`; method, raw tables and caveats (load average 10–18) are in
+[apps/cli/bench/forge-graph.md](../../apps/cli/bench/forge-graph.md).
+
+| measure | base | head (forge) |
+| --- | ---: | ---: |
+| entry chunk | 1 639 B, 6 modules | 1 639 B, 6 modules |
+| entry + static imports | 1 chunk | 1 chunk |
+| lazy chunks | 606 chunks, 2 477 modules | 606 chunks, 2 477 modules, 12 320.0 KiB |
+| emitted bytes | 12 321.6 KiB | 12 321.6 KiB |
+| `--version` / `--help` / `threads list --json` | 63.6 / 422.4 / 793.7 ms | 60.3 / 322.6 / 816.8 ms |
+| peak RSS, same three | 75 / 116 / 167 MB | 73 / 117 / 167 MB |
+| build, hyperfine 8 runs | 2.86 ± 0.43 s | 2.55 ± 0.26 s |
+
+605 of 607 emitted files are identical in content (the other two differ between any two builds of one source), so the
+forge changes no module of the bundle and the boot and RSS rows differ by host noise only. Per-command closures from
+`forge.json`: median 19 chunks, 1 017 KiB and 2 plugin packages; p90 31 chunks, 5 packages; the largest is
+`mao get-help` (128 chunks, 74 packages). No saving is claimed: nothing loads by closure yet.
+
+The inventory numbers below (437 chunks, 1 875 modules, 8.8 MiB) are from 2026-11-28; the release has since grown to 607
+chunks and 2 483 modules. Rerun `node tooling/composition/inventory.ts` rather than quoting either.
+
+## Chunk status
+
+| chunk | status | evidence |
+| --- | --- | --- |
+| 1. Inventory and guard | `DECIDED`, landed | `tooling/composition/imports.ts`, `test/boundary.test.ts` |
+| 2. Manifest and resolver | `DECIDED`, landed as the distribution file | `packages/runtime/distribution.json`, `tooling/composition/distribution.ts` |
+| 3. Composition migration | partly landed | distribution layering and loader tables; 19 static CLI edges remain (`allow.json`) |
+| 4. Forge/F5 | partly landed | F5 boot sets earlier ([bench/forge](../../bench/forge/README.md)); `dist/forge.json` (`tooling/composition/forge.ts`, change `suttqqzm`); graph measured above |
+| 5. Pilot adapter | `OPEN` | waits on acceptance 4 (the owner's first alternative provider) |
+
+Chunk 4, what landed: the distribution manifest already rides in the bundle (`packages/runtime/src/config.ts` imports
+`distribution.json`); `apps/cli/build.ts` now writes `dist/forge.json` beside it: distribution hash, profile name and
+built-in ids, entry and static closure, every chunk with sha256 and plugin packages, a per-command closure for each row
+of `apps/cli/src/contributed-loaders.gen.ts` (resolved by the bundler itself, `unknown` when it cannot be, never a short
+list), and a fingerprint over all of it. Tests: `tooling/composition/test/forge.test.ts`,
+`apps/cli/test/forge-manifest.test.ts` (a real build). Chunk 4, what is left:
+
+1. `OPEN` check F5 against the forge. The per-command boot sets landed before this chunk: the runtime boots the built-ins
+   a command's generated manifest names (`config get` 4 of 53, [bench/forge/README.md](../../bench/forge/README.md)).
+   They are chosen from the CLI manifest, not from `forge.json`. Left: a check that every boot set is covered by its
+   command's forge closure plus the runtime loader table, and that help, `plugins`, a custom profile, dynamic discovery
+   and an `unknown` closure (full profile) keep their behaviour.
+2. `OPEN` the compiled binary carries `forge.json` (Bun compiles `mao.mjs` only; the manifest sits beside it in `dist/`).
+3. `OPEN` forge a custom distribution end to end (`--distribution <file>` through regen and build).
+4. `OPEN` the regression gate: `forge-graph.ts` reports, it does not fail. The budget it would enforce is the owner's
+   (acceptance 4); the table above is the recorded baseline to compare against.
+
+Resume here: item 1 (the F5-against-forge check); item 4 waits for the owner's budget.
 
 ## Ordered implementation chunks
 Each chunk owns distinct files; establish exact paths in the initial inventory and coordinate generated files before implementation.
