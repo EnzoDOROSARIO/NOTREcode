@@ -31,8 +31,9 @@ const forbidden: ReadonlyArray<{ readonly label: string; readonly pattern: RegEx
  * 718 000 B since 2026-12-06: the MCP server's on/off and the agent-loop contract fields (thin TUI 717 890 B, same modules).
  * 718 600 B since 2026-12-06: the TUI titles a new thread with the shared `ThreadTitles` rule (thin TUI 718 432 B).
  * 719 200 B since 2026-12-06: the TUI's mid-draft @ completion, $EDITOR palette row and history Esc (thin TUI 719 030 B).
+ * 722 500 B since 2026-12-06: fs.list/readText contracts and the notification-rules screen (thin TUI 721 025 B, same 322 modules).
  */
-const budgetBytes = 719_200
+const budgetBytes = 722_500
 
 interface Bundled {
   readonly modules: ReadonlyArray<string>
