@@ -7,9 +7,8 @@ import type { DropStore } from './store.ts'
 /**
  * Where a drop may go, and why. Every target kind is authorized through an existing policy, never a new one: a paired
  * relay device comes from the owner's own device list, a person in a thread is `threads.access` right there (the caller
- * needs `queue`, the recipient `read`), and a peer is another installation named by its did. Nothing here mentions a
- * tailnet: the same rules hold for a phone over the relay, a laptop on the LAN, a federated peer or a browser on the
- * served UI.
+ * needs `queue`, the recipient `read`), and a peer is another installation named by its did. The same rules hold for a
+ * phone over the relay, a laptop on the LAN, a federated peer or a browser on the served UI.
  */
 
 export interface Caller {
@@ -376,7 +375,7 @@ export const resolveTarget = (options: {
       )
 
     // A peer installation: another machine, a teammate or a federated participant. The outbox drains it (D5); the row and
-    // its authorization live here, so the core never depends on one transport and never on a tailnet.
+    // its authorization live here, so the core never depends on one transport.
     if (caller.kind === 'agent')
       return yield* failure(
         'forbidden',

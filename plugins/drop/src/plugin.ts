@@ -47,8 +47,8 @@ import { dropsPanel } from './ui-metadata.ts'
  * Setup resolves the store, the bus, the runtime's `Secrets` and one crypto context; nothing is written until a call.
  * Sends are authorized by the target's existing policy (`devices.list`, `threads.access`), a secret is sealed to the
  * recipient's key and never stored in the clear, a one-time open is one `DELETE … RETURNING`, and expired rows are swept
- * with a bound. No part of this plugin knows what Tailscale is: the same code serves a phone over the relay, a laptop on
- * the LAN, a federation peer and a browser on the served UI.
+ * with a bound. The same code serves a phone over the relay, a laptop on the LAN, a federation peer and a browser on the
+ * served UI.
  */
 
 const defaultPreview = false

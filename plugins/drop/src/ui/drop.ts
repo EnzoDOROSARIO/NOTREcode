@@ -1,13 +1,14 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlFiles } from '@effect/ui/html'
-import { Button } from '@effect/ui-kit'
+import { type AlertDialogParts, Button, Dialog } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
+import { IslandEvents, IslandInstance, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
+import { srOnly } from '@maocode/web-plugin/design'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Option, Queue, Schema, Stream } from 'effect'
 import { KeyAgreement } from 'effect/crypto'
 import { Base64, Base64Url } from 'effect/encoding'
 import {
@@ -35,6 +36,11 @@ import { DropCryptoLayer, openEnvelope } from '../seal.ts'
  * keeps a sealed secret off the page until the person asks for it; Accept puts a secret in this installation's secret
  * store, and Decline or Revoke clears a row.
  *
+ * A picture is first class, the way AirDrop makes one: its row carries a thumbnail read from the stored file, the
+ * thumbnail and the opened item both open it in the viewer, and an image dropped on the panel, picked, or pasted is
+ * offered with its own preview. The risk flag stays: a type that must never open by itself is warned about, and gets no
+ * thumbnail.
+ *
  * An Effect UI island (`effect-ui/island.ts`): it reads through the page's own connection, and the shell gives it a
  * palette row and a panel kind (`ui-metadata.ts`, loaded only when the panel first opens).
  *
@@ -54,6 +60,9 @@ const keyStorage = 'maocode.drop.key'
 /** How many rows one read returns: `drop.list`'s own window, without a pager nobody asked for. */
 const listLimit = 50
 
+/** Pictures read for their thumbnails at a time: a page of rows, so a long list reads its pictures in batches. */
+const thumbBatch = 12
+
 /** A browser `File` in a message: only checked, never encoded, as the composer's own (`apps/web` `attachments.ts`). */
 const PickedFile = Schema.declare((value: unknown): value is globalThis.File => typeof globalThis.File !== 'undefined' && value instanceof globalThis.File)
 
@@ -62,7 +71,7 @@ const SendableFile = Schema.Struct({ name: Schema.String, size: Schema.Number, m
 type SendableFile = typeof SendableFile.Type
 
 export const DropMessage = UiSchema.TaggedEnum({
-  Loaded: { box: Schema.Literals(['inbox', 'outbox']), drops: Schema.Array(Drop) },
+  Loaded: { instance: Schema.String, box: Schema.Literals(['inbox', 'outbox']), drops: Schema.Array(Drop) },
   Switched: { box: Schema.Literals(['inbox', 'outbox']) },
   Watched: { event: dropWatchEvent },
   ClickedOpen: { id: Schema.String },
@@ -81,9 +90,14 @@ export const DropMessage = UiSchema.TaggedEnum({
   Downloaded: { name: Schema.String, href: Schema.String },
   KeyReady: { key: Schema.String },
   Failed: { message: Schema.String },
+  /** The pictures of the rows, as data URLs, and why one could not be read. */
+  Thumbs: { read: Schema.Record(Schema.String, Schema.String), failed: Schema.Record(Schema.String, Schema.String) },
+  /** A picture pressed: the viewer opens it full size. */
+  ClickedImage: { id: Schema.String },
+  ClickedCloseImage: {},
   /** Send file: the picker, for one file from the disk. */
   ClickedSendFile: {},
-  /** Files dropped on the panel or picked: the first one is read for sending. */
+  /** Files dropped, picked or pasted on the panel: the first one is read for sending. */
   GotSendFiles: { files: Schema.Array(PickedFile) },
   SendFileReady: SendableFile.fields,
   TargetsLoaded: { targets: Schema.Array(TargetCandidate) },
@@ -104,10 +118,14 @@ export class LoadDrops extends Command.Service<LoadDrops>()('drop-island/LoadDro
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      const instance = Option.match(yield* Effect.serviceOption(IslandInstance), {
+        onNone: () => 'drop',
+        onSome: found => found.id.replace(/[^\w-]/gu, '-'),
+      })
       return ({ box }: { readonly box: 'inbox' | 'outbox' }) =>
         client.invoke(dropList, { box, limit: listLimit }).pipe(
           Effect.match({
-            onSuccess: answer => DropMessage.Loaded({ box, drops: answer.drops }),
+            onSuccess: answer => DropMessage.Loaded({ instance, box, drops: answer.drops }),
             onFailure: error => DropMessage.Failed({ message: describeError(error) }),
           }),
         )
@@ -278,12 +296,52 @@ export class DownloadFile extends Command.Service<DownloadFile>()('drop-island/D
   )
 }
 
-/** A dropped or picked file, read for `drop.send`. A folder has no bytes to read: the person is told to send what is inside. */
-export class ReadSendFile extends Command.Service<ReadSendFile>()('drop-island/ReadSendFile', {
-  args: { file: PickedFile },
+/**
+ * The pictures of the rows, as data URLs: `artifacts.get` on the artifact each row names, so a thumbnail costs one read
+ * of the bytes the drop already stores and never an `open` that would mark a one-time drop as read.
+ */
+export class LoadThumbs extends Command.Service<LoadThumbs>()('drop-island/LoadThumbs', {
+  args: { wanted: Schema.Array(Schema.Struct({ id: Schema.String, artifact: Schema.String })) },
   success: DropMessage,
   mode: 'switch',
 }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ wanted }: { readonly wanted: ReadonlyArray<{ readonly id: string; readonly artifact: string }> }) =>
+        Effect.forEach(
+          wanted,
+          want =>
+            client.invokeById('artifacts.get', { id: want.artifact, include: 'base64' }).pipe(
+              Effect.map(answered => {
+                const stored = Stored(answered)
+                return stored._tag === 'None' || stored.value.base64 === null
+                  ? { id: want.id, src: '', why: 'The store holds no bytes for this picture: open the drop to download it.' }
+                  : { id: want.id, src: `data:${stored.value.artifact.mediaType};base64,${stored.value.base64}`, why: '' }
+              }),
+              Effect.catch(error => Effect.succeed({ id: want.id, src: '', why: describeError(error) })),
+            ),
+          { concurrency: 4 },
+        ).pipe(
+          Effect.map(read =>
+            DropMessage.Thumbs({
+              read: Object.fromEntries(read.filter(entry => entry.src !== '').map(entry => [entry.id, entry.src])),
+              failed: Object.fromEntries(read.filter(entry => entry.src === '').map(entry => [entry.id, entry.why])),
+            }),
+          ),
+        )
+    }),
+  )
+}
+
+/** A dropped, picked or pasted file, read for `drop.send`. A folder has no bytes to read: the person is told to send what is inside. */ export class ReadSendFile extends Command.Service<ReadSendFile>()(
+  'drop-island/ReadSendFile',
+  {
+    args: { file: PickedFile },
+    success: DropMessage,
+    mode: 'switch',
+  },
+) {
   static readonly layer = this.toLayer(
     Effect.succeed(({ file }: { readonly file: globalThis.File }) =>
       HtmlFiles.readAsBytes(file).pipe(
@@ -375,8 +433,105 @@ const styles = {
     paddingInline: 1.75,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
-  head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
-  title: css.class({ margin: 0, fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
+  head: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
+  title: css.class({ margin: 0, flex: 1, fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
+  // A picture's thumbnail in its row: the size of a chat's attachment chip, so a row still reads as one line of text.
+  thumbButton: css.class({
+    display: 'inline-grid',
+    flex: 'none',
+    placeItems: 'center',
+    width: '48px',
+    height: '48px',
+    padding: 0,
+    overflow: 'hidden',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    backgroundColor: 'bg-muted',
+    cursor: 'pointer',
+    _hover: { borderColor: 'border-strong' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+  }),
+  thumb: css.class({ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }),
+  // The picture itself in the detail or the send sheet, pressed to see it full size.
+  pictureButton: css.class({
+    display: 'block',
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    padding: 0,
+    overflow: 'hidden',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-muted',
+    cursor: 'pointer',
+    _hover: { borderColor: 'border-strong' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+  }),
+  picture: css.class({ display: 'block', maxWidth: '100%', maxHeight: '320px', objectFit: 'contain' }),
+  sendPreview: css.class({ display: 'block', alignSelf: 'flex-start', maxWidth: '160px', maxHeight: '160px', borderRadius: 'sm', objectFit: 'contain' }),
+  // The viewer: the whole page, in the inverse surface in light and the page itself in dark, as every photo viewer is.
+  backdrop: css.class({ position: 'fixed', inset: 0, backgroundColor: 'bg-inverse', _dark: { backgroundColor: 'bg' }, _osDark: { backgroundColor: 'bg' } }),
+  viewport: css.class({ position: 'fixed', inset: 0, display: 'flex' }),
+  popup: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0 }),
+  viewerTop: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 1,
+    paddingBlock: 1,
+    paddingInline: 2,
+    color: 'fg-inverse',
+    _dark: { color: 'fg-muted' },
+    _osDark: { color: 'fg-muted' },
+    fontSize: 'sm',
+    phone: { paddingInline: 1 },
+  }),
+  iconButton: css.class({
+    display: 'inline-grid',
+    placeItems: 'center',
+    width: '44px',
+    height: '44px',
+    padding: 0,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-inverse',
+    _dark: { color: 'fg' },
+    _osDark: { color: 'fg' },
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    textDecoration: 'none',
+    _hover: { opacity: 0.75 },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+  }),
+  stage: css.class({
+    display: 'flex',
+    flex: 1,
+    minHeight: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingBlock: 2,
+    paddingInline: 4,
+    overflow: 'auto',
+    boxSizing: 'border-box',
+    phone: { paddingInline: 1 },
+  }),
+  full: css.class({ display: 'block', maxWidth: '100%', maxHeight: 'calc(100dvh - 120px)', objectFit: 'contain' }),
+  viewerName: css.class({
+    flex: 1,
+    minWidth: 0,
+    fontWeight: 'medium',
+    color: 'fg-inverse',
+    _dark: { color: 'fg' },
+    _osDark: { color: 'fg' },
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  }),
   facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
   warning: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm' }),
@@ -407,6 +562,8 @@ const styles = {
 }
 
 const DropModel = Schema.Struct({
+  /** This panel's own instance, so a paste lands in the panel it happened in and two panels stay independent. */
+  instance: Schema.String,
   box: Schema.Literals(['inbox', 'outbox']),
   rows: Schema.Array(Drop),
   /** The drop whose detail is drawn; `''` when none is open. */
@@ -416,6 +573,13 @@ const DropModel = Schema.Struct({
   /** The plaintext a Reveal produced, drawn until Hide; `''` otherwise. */
   revealed: Schema.String,
   download: Schema.NullOr(Schema.Struct({ name: Schema.String, href: Schema.String })),
+  /** The pictures of the rows, as data URLs, keyed by drop id; `unreadable` keeps why one could not be read. */
+  thumbs: Schema.Record(Schema.String, Schema.String),
+  unreadable: Schema.Record(Schema.String, Schema.String),
+  /** Picture reads asked for and not answered yet. */
+  asked: Schema.Array(Schema.String),
+  /** The picture the viewer shows; `''` while it is closed. */
+  viewing: Schema.String,
   /** This browser's registered drop public key, `''` until it answered. */
   key: Schema.String,
   busy: Schema.Boolean,
@@ -430,6 +594,27 @@ const DropModel = Schema.Struct({
 
 type DropModel = typeof DropModel.Type
 type DropRow = typeof Drop.Type
+
+/**
+ * A picture: a stored file whose media type says a browser can draw it. A risky type keeps its warning and gets no
+ * thumbnail, since its whole point is that it is opened nowhere by itself.
+ */
+const isPicture = (row: DropRow): boolean => row.kind === 'file' && !row.risky && row.mediaType !== null && row.mediaType.startsWith('image/')
+
+/** The pictures nobody read or asked for yet, at most one batch: what a list draws before a person opens anything. */
+const wantedPictures = (model: DropModel) =>
+  model.rows
+    .filter(isPicture)
+    .filter(row => row.artifact !== null)
+    .filter(row => model.thumbs[row.id] === undefined && model.unreadable[row.id] === undefined && !model.asked.includes(row.id))
+    .slice(0, thumbBatch)
+    .map(row => ({ id: row.id, artifact: row.artifact ?? '' }))
+
+/** The model and the read its pictures need, if any: every loaded or opened row runs through this once. */
+const withThumbs = (next: DropModel) => {
+  const wanted = wantedPictures(next)
+  return { next: { ...next, asked: [...next.asked, ...wanted.map(want => want.id)] }, wanted }
+}
 
 /** `2026-11-29 09:04` in UTC: the same moment in every reader's browser. */
 const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
@@ -464,6 +649,27 @@ const riskyWarning = DropsDef.fragment((h, what: string) =>
     .children(`${what} this type never opens by itself: download it, check where it came from, then open it there.`),
 )
 
+/**
+ * A picture, pressed to see it full size: its thumbnail in a row, or the picture itself in the detail and the send
+ * sheet. `data-drop-thumb` names the small one and `data-drop-image` the large one, which is what the viewer opens.
+ */
+const pictureView = DropsDef.fragment((h, options: { readonly src: string; readonly id: string; readonly name: string; readonly detail: boolean }) =>
+  h.button
+    .attr('type', 'button')
+    .attr('data-drop-action', 'view')
+    .attr('aria-label', `View ${options.name}`)
+    .class(options.detail ? styles.pictureButton : styles.thumbButton)
+    .on('click', DropMessage.ClickedImage({ id: options.id }))
+    .children(
+      h.img
+        .attr(options.detail ? 'data-drop-image' : 'data-drop-thumb', options.id)
+        .class(options.detail ? styles.picture : styles.thumb)
+        .attr('src', options.src)
+        .attr('alt', options.name)
+        .attr('draggable', 'false'),
+    ),
+)
+
 /** One drop in the list: what it is, who sent it, its expiry, and the actions its box and status allow. */
 const rowView = DropsDef.fragment((h, model: DropModel, row: DropRow) =>
   h.li
@@ -471,6 +677,10 @@ const rowView = DropsDef.fragment((h, model: DropModel, row: DropRow) =>
     .class(styles.row)
     .children(
       h.div.class(styles.head).children(
+        // An image drop looks like an image before anybody opens it, once its bytes are read.
+        isPicture(row) && model.thumbs[row.id] !== undefined
+          ? pictureView(h, { src: model.thumbs[row.id] ?? '', id: row.id, name: row.name ?? 'the picture', detail: false })
+          : [],
         h.span
           .attr('data-drop-kind', row.kind)
           .class(styles.title)
@@ -509,6 +719,10 @@ const payloadView = DropsDef.fragment((h, model: DropModel) => {
   if (payload.kind === 'text') return h.pre.attr('data-drop-text', '').class(styles.body).children(payload.text)
   if (payload.kind === 'file')
     return h.div.class(styles.detail).children(
+      // The picture itself, above its download: what arrived, not only its name.
+      model.opened !== null && model.thumbs[model.opened.id] !== undefined
+        ? pictureView(h, { src: model.thumbs[model.opened.id] ?? '', id: model.opened.id, name: payload.name, detail: true })
+        : [],
       h.p.class(panelClasses.note).children(`${payload.name} · ${payload.mediaType} · ${bytes(payload.size)}`),
       payload.risky ? riskyWarning(h, 'A file:') : [],
       h.div.class(styles.actions).children(
@@ -601,6 +815,14 @@ const sendView = DropsDef.fragment((h, model: DropModel) => {
     .class(styles.detail)
     .children(
       h.p.class(styles.title).children(`Send ${sending.name} · ${bytes(sending.size)}`),
+      // AirDrop shows the thing itself while it asks where it goes: a picture on its way looks like one here too.
+      sending.mediaType.startsWith('image/')
+        ? h.img
+            .attr('data-drop-send-preview', '')
+            .class(styles.sendPreview)
+            .attr('src', `data:${sending.mediaType};base64,${sending.base64}`)
+            .attr('alt', sending.name)
+        : [],
       targets === null
         ? h.p.class(panelClasses.note).children('Looking for devices and installations…')
         : targets.length === 0
@@ -656,9 +878,93 @@ const boxView = DropsDef.fragment((h, model: DropModel) =>
     ),
 )
 
+/**
+ * The image viewer: the whole picture on the page's own stage, with the name it arrived under and the way to save it. It
+ * is AirDrop's Quick Look, so a drop never sends the person to another panel to see what arrived.
+ */
+const imageView = DropsDef.fragment((h, model: DropModel) => {
+  const src = model.thumbs[model.viewing] ?? ''
+  const name = model.rows.find(each => each.id === model.viewing)?.name ?? model.opened?.name ?? 'the picture'
+  return Dialog(h, {
+    key: `drop-image-${model.instance}`,
+    props: { open: src !== '', id: `drop-image-${model.instance}` },
+    onEmit: { RequestedOpen: () => undefined, RequestedClose: () => DropMessage.ClickedCloseImage(), Settled: () => undefined },
+    view: (dialog: AlertDialogParts) =>
+      h.div
+        .attr('data-drop-image-view', src === '' ? '' : model.viewing)
+        .children(
+          dialog
+            .portal(h.dialog)
+            ?.children(
+              dialog.backdrop(h.div.class(styles.backdrop)),
+              dialog
+                .viewport(h.div.class(styles.viewport))
+                .children(
+                  dialog
+                    .popup(h.div.class(styles.popup))
+                    .children(
+                      dialog.title(h.h2.class(srOnly)).children(name),
+                      h.div
+                        .class(styles.viewerTop)
+                        .children(
+                          dialog
+                            .initialFocus(h.button)
+                            .attr('type', 'button')
+                            .attr('aria-label', 'Close')
+                            .attr('data-drop-action', 'close-image')
+                            .class(styles.iconButton)
+                            .on('click', DropMessage.ClickedCloseImage())
+                            .children('Close'),
+                          h.span.class(styles.viewerName).children(name),
+                          h.a.attr('href', src).attr('download', name).attr('data-drop-download', '').class(styles.iconButton).children('Save'),
+                        ),
+                      h.div.class(styles.stage).children(h.img.attr('data-drop-image', model.viewing).class(styles.full).attr('src', src).attr('alt', name)),
+                    ),
+                ),
+            ),
+        ),
+  })
+})
+
+/**
+ * The pictures a paste offers this panel: an `image/*` file from the clipboard, and only for the panel it was pasted in,
+ * so two Drops panels never both start sending one paste. Anything else, a text paste included, is left to the page.
+ */
+export const pastedImages = (pasted: { readonly files: ReadonlyArray<globalThis.File>; readonly inside: boolean }): ReadonlyArray<globalThis.File> =>
+  pasted.inside ? pasted.files.filter(file => file.type.startsWith('image/')) : []
+
+/** Whether a paste landed in this panel: a section a click focuses, so `tabindex="0"` makes ⌘V land here. */
+const pastedInside = (event: ClipboardEvent, instance: string): boolean => {
+  const target = event.target
+  const element = target instanceof Element ? target : globalThis.document?.activeElement
+  return element instanceof Element && element.closest(`[data-drop-instance="${instance}"]`) !== null
+}
+
+/**
+ * The browser's `paste` on this panel, read inside the listener: a real paste's `clipboardData` is emptied when the
+ * event's dispatch ends, so a screenshot read one task later is an empty list and the paste is lost.
+ */
+const pasteStream = (instance: string): Stream.Stream<typeof DropMessage.Type> =>
+  typeof globalThis.document === 'undefined'
+    ? Stream.empty
+    : Stream.callback<typeof DropMessage.Type>(queue =>
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            const listener = (event: ClipboardEvent) => {
+              const files = pastedImages({ files: [...(event.clipboardData?.files ?? [])], inside: pastedInside(event, instance) })
+              if (files.length > 0) Queue.offerUnsafe(queue, DropMessage.GotSendFiles({ files }))
+            }
+            globalThis.document.addEventListener('paste', listener)
+            return listener
+          }),
+          listener => Effect.sync(() => globalThis.document?.removeEventListener('paste', listener)),
+        ),
+      )
+
 export const DropsNoDeps = DropsDef.make({
   init: $ =>
     $.set({
+      instance: 'drop',
       box: defaultBox,
       rows: [],
       openId: '',
@@ -666,6 +972,10 @@ export const DropsNoDeps = DropsDef.make({
       payload: null,
       revealed: '',
       download: null,
+      thumbs: {},
+      unreadable: {},
+      asked: [],
+      viewing: '',
       key: '',
       busy: false,
       notice: '',
@@ -677,20 +987,49 @@ export const DropsNoDeps = DropsDef.make({
       .run(LoadDrops.make({ box: defaultBox }))
       .run(RegisterDropKey.make()),
   update: {
-    Loaded: ($, { box, drops }) => $.evolve({ box, rows: [...drops], busy: false, error: '' }),
+    Loaded: ($, { instance, box, drops }) => {
+      const { next, wanted } = withThumbs({ ...$.model, instance, box, rows: [...drops], busy: false, error: '' })
+      return wanted.length === 0 ? $.set(next) : $.set(next).run(LoadThumbs.make({ wanted }))
+    },
     Switched: ($, { box }) =>
-      $.evolve({ box, rows: [], openId: '', opened: null, payload: null, revealed: '', download: null, error: '' }).run(LoadDrops.make({ box })),
+      $.evolve({ box, rows: [], openId: '', opened: null, payload: null, revealed: '', download: null, viewing: '', error: '' }).run(LoadDrops.make({ box })),
     // An arrival is an inbox event: the sent box never changes under the person reading it.
     Watched: ($, { event }) => {
       if ($.model.box !== 'inbox') return $.evolve({})
-      if (event.kind === 'snapshot') return $.evolve({ rows: [...event.drops] })
-      const arriving = event.drops.filter(drop => !$.model.rows.some(row => row.id === drop.id))
-      return $.evolve({ rows: [...arriving, ...$.model.rows] })
+      const rows =
+        event.kind === 'snapshot' ? [...event.drops] : [...event.drops.filter(drop => !$.model.rows.some(row => row.id === drop.id)), ...$.model.rows]
+      const { next, wanted } = withThumbs({ ...$.model, rows })
+      return wanted.length === 0 ? $.set(next) : $.set(next).run(LoadThumbs.make({ wanted }))
     },
     ClickedOpen: ($, { id }) => $.evolve({ busy: true, notice: '', error: '' }).run(OpenDrop.make({ id })),
     // Opening another drop drops the one before it: a revealed secret never outlives its own detail.
-    Opened: ($, { drop, payload }) => $.evolve({ busy: false, openId: drop.id, opened: drop, payload, revealed: '', download: null, error: '' }),
-    Closed: $ => $.evolve({ openId: '', opened: null, payload: null, revealed: '', download: null }),
+    Opened: ($, { drop, payload }) => {
+      const { next, wanted } = withThumbs({
+        ...$.model,
+        busy: false,
+        openId: drop.id,
+        opened: drop,
+        payload,
+        revealed: '',
+        download: null,
+        viewing: '',
+        error: '',
+      })
+      return wanted.length === 0 ? $.set(next) : $.set(next).run(LoadThumbs.make({ wanted }))
+    },
+    Closed: $ => $.evolve({ openId: '', opened: null, payload: null, revealed: '', download: null, viewing: '' }),
+    Thumbs: ($, { read, failed }) => {
+      const answered = new Set([...Object.keys(read), ...Object.keys(failed)])
+      const { next, wanted } = withThumbs({
+        ...$.model,
+        thumbs: { ...$.model.thumbs, ...read },
+        unreadable: { ...$.model.unreadable, ...failed },
+        asked: $.model.asked.filter(id => !answered.has(id)),
+      })
+      return wanted.length === 0 ? $.set(next) : $.set(next).run(LoadThumbs.make({ wanted }))
+    },
+    ClickedImage: ($, { id }) => $.evolve({ viewing: id }),
+    ClickedCloseImage: $ => $.evolve({ viewing: '' }),
     ClickedHide: $ => $.evolve({ revealed: '' }),
     ClickedReveal: $ => {
       const payload = $.model.payload
@@ -778,10 +1117,15 @@ export const DropsNoDeps = DropsDef.make({
           ),
         )
       : false,
+    // A pasted screenshot is a drop like a dragged one, and the panel it landed in is the one that takes it.
+    Subscription.make('drop-paste', model.instance, instance => pasteStream(instance)),
   ],
   view: (h, model) =>
     h.section
       .attr('id', 'drop-panel')
+      .attr('data-drop-instance', model.instance)
+      // A lane a click focuses: a section is not focusable otherwise, and a paste lands on whatever holds the focus.
+      .attr('tabindex', '0')
       .attr('aria-busy', String(model.busy))
       .attr('data-panel-page', '')
       .attr('data-dropping', model.dropping ? '' : undefined)
@@ -828,6 +1172,7 @@ export const DropsNoDeps = DropsDef.make({
               .class(panelClasses.list)
               .children(...model.rows.map(row => rowView(h, model, row))),
         detailView(h, model),
+        imageView(h, model),
       ),
 })
 
@@ -842,6 +1187,7 @@ export const Drops = DropsNoDeps.pipe(
     DeclineDrop.layer,
     RevokeDrop.layer,
     DownloadFile.layer,
+    LoadThumbs.layer,
     ReadSendFile.layer,
     LoadTargets.layer,
     SendFile.layer,

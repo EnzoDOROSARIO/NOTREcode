@@ -4,10 +4,9 @@ import { minTtlSeconds, maxTtlSeconds } from './settings.ts'
 
 /**
  * Drop: one directed item — text, a file or a sealed secret — sent to one device, one person in a thread, or another
- * installation. Every kind is authorized by an existing policy (paired devices, members, the team roster), and nothing
- * here knows what Tailscale is: the core works over the relay, a LAN address, a federation peer or the served UI, and a
- * channel plugin may add an extra transport later. Secrets are sealed to the recipient's X25519 key, so the server and
- * every agent see only an envelope.
+ * installation. Every kind is authorized by an existing policy (paired devices, members, the team roster), and the core
+ * works over the relay, a LAN address, a federation peer or the served UI; a channel plugin may add an extra transport
+ * later. Secrets are sealed to the recipient's X25519 key, so the server and every agent see only an envelope.
  */
 
 /** The HKDF `info` prefix in `seal.ts`: changing it makes every pending secret unreadable, so it is versioned. */
@@ -131,6 +130,16 @@ export const Drop = Schema.Struct({
   size: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** A file type that should never open by itself (an executable, a script, an archive…). */
   risky: Schema.Boolean,
+  /**
+   * The media type the artifact store sniffed for a file, `null` for a text or a secret: what tells a panel a picture
+   * arrived, without opening the drop to find out.
+   */
+  mediaType: Schema.NullOr(Schema.String),
+  /**
+   * The stored file, so a panel can draw a picture's thumbnail from the bytes it already holds; `null` for a text, a
+   * secret, and a `viewOnce` drop, whose bytes stay behind the one `drop.open` that consumes it.
+   */
+  artifact: Schema.NullOr(Schema.String),
   note: Schema.NullOr(Schema.String),
   thread: Schema.NullOr(Schema.String),
   status: DropStatus,

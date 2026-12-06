@@ -5,7 +5,7 @@ readme: plugins/drop/README.md
 Send one thing — a text, a file, or a sealed secret — to one recipient: one of the owner's paired devices, a person in a
 thread, or another installation. Every recipient kind is authorized by a policy that already exists (relay devices,
 thread access, federation peers), so the same operations reach a phone over the relay, a laptop on the LAN address, a
-federated installation and a browser on the served UI, and nothing depends on Tailscale.
+federated installation and a browser on the served UI.
 
 In the client, a send resolves the target by name through `mao drop targets`, reads the file or the text on the sender's
 side, seals a secret against the recipient's registered public key before it leaves the machine, and records one row the

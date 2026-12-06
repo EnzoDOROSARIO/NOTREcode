@@ -188,6 +188,9 @@ export const viewOf = (stored: StoredDrop): Drop => ({
   name: stored.name,
   size: stored.size,
   risky: stored.risky,
+  mediaType: stored.mediaType,
+  // A one-time drop's bytes stay behind the open that consumes it; any other file is readable to the row's own reader.
+  artifact: stored.viewOnce ? null : stored.artifact,
   note: stored.note,
   thread: stored.thread,
   status: stored.status,

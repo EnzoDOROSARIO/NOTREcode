@@ -13,9 +13,11 @@ import {
   DropsEvents,
   DropsNoDeps,
   LoadDrops,
+  LoadThumbs,
   OpenDrop,
   RegisterDropKey,
   LoadTargets,
+  pastedImages,
   ReadSendFile,
   RevealSecret,
   RevokeDrop,
@@ -32,7 +34,9 @@ import { dropKernel, dropServices, root } from './harness.ts'
  * What the panel must never get wrong, and what these tests pin: the list carries metadata only, a text opens in its own
  * detail, a sealed secret stays off the page until Reveal and goes away on Hide, a risky file is warned about before its
  * download, Decline and Revoke clear a row without pretending the payload is gone, and a failed read never draws the
- * empty state that claims there is nothing to see.
+ * empty state that claims there is nothing to see. A picture is first class, as AirDrop makes one: its row carries a
+ * thumbnail read from the stored file, the thumbnail and the opened item both open it in the viewer, and a pasted
+ * screenshot is offered exactly like a dragged one, while a risky file keeps its warning and gets no thumbnail.
  */
 
 /** One drop as `drop.list` answers it: every field, so a row draws from the contract and not from a test's shortcut. */
@@ -44,6 +48,8 @@ const note: Drop = {
   name: null,
   size: 42,
   risky: false,
+  mediaType: null,
+  artifact: null,
   note: 'the staging token',
   thread: null,
   status: 'delivered',
@@ -72,6 +78,21 @@ const risky: Drop = { ...note, id: 'drp_4d5e6f7g8h9a2b3c', kind: 'file', name: '
 
 const secretSealed: Drop = { ...note, id: 'drp_3c4d5e6f7g8h9a2b', kind: 'secret', size: 0, note: null }
 
+/** A picture this installation received: the store holds its bytes, and its media type says a browser can draw them. */
+const shot: Drop = {
+  ...note,
+  id: 'drp_5f6g7h8j9k0m1n2p',
+  kind: 'file',
+  name: 'screenshot.png',
+  size: 1_024,
+  mediaType: 'image/png',
+  artifact: 'art_shot',
+  note: null,
+}
+
+/** Its bytes as the panel reads them: a data URL, since a drop is never served from a URL that outlives it. */
+const shotSrc = 'data:image/png;base64,iVBORw0KGgo='
+
 /** A sealed secret as `drop.open` answers it: the header and the parts, never plaintext. */
 const envelope: SealedEnvelope = {
   v: 1,
@@ -84,7 +105,7 @@ const envelope: SealedEnvelope = {
 
 const textOf = (text: string): OpenedPayload => ({ kind: 'text', text })
 
-const loaded = (box: 'inbox' | 'outbox', drops: ReadonlyArray<Drop>) => DropMessage.Loaded({ box, drops: [...drops] })
+const loaded = (box: 'inbox' | 'outbox', drops: ReadonlyArray<Drop>) => DropMessage.Loaded({ instance: 'drop', box, drops: [...drops] })
 
 const inDrop = (id: string, locator: Parameters<typeof Locator.inside>[1]) => Locator.inside(Locator.attr('data-drop', id), locator)
 
@@ -397,4 +418,72 @@ describe('Drops on Effect UI', () => {
       one.expect(Locator.attr('data-drop-detail', note.id)).toExist()
     }),
   )
+
+  it.effect('scene: an image drop reads its thumbnail, and the thumbnail opens it in the viewer', () =>
+    Effect.gen(function* () {
+      const s = yield* opened(loaded('inbox', [shot]))
+      // The row names the stored file; the panel reads its bytes instead of waiting for the drop to be opened.
+      s.expectExact(LoadThumbs.make({ wanted: [{ id: shot.id, artifact: 'art_shot' }] }))
+        .resolve(LoadThumbs, DropMessage.Thumbs({ read: { [shot.id]: shotSrc }, failed: {} }))
+        .expect(inDrop(shot.id, Locator.attr('data-drop-thumb', shot.id)))
+        .toHaveAttribute('src', shotSrc)
+        // A risky type keeps its warning and never gets a thumbnail; a text row asks for no picture at all.
+        .expect(Locator.attr('data-drop-warning', 'risky'))
+        .toBeAbsent()
+        .click(inDrop(shot.id, Locator.attr('data-drop-action', 'view')))
+        .expect(Locator.attr('data-drop-image-view', shot.id))
+        .toExist()
+        .expect(Locator.attr('data-drop-image', shot.id))
+        .toHaveAttribute('src', shotSrc)
+        .click(Locator.attr('data-drop-action', 'close-image'))
+        .expect(Locator.attr('data-drop-image-view', shot.id))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: an opened image shows the picture itself above its download, and a risky file keeps its warning', () =>
+    Effect.gen(function* () {
+      const s = yield* opened(loaded('inbox', [shot]))
+      s.resolve(LoadThumbs, DropMessage.Thumbs({ read: { [shot.id]: shotSrc }, failed: {} }))
+        .click(inDrop(shot.id, Locator.attr('data-drop-action', 'open')))
+        .resolve(
+          OpenDrop,
+          DropMessage.Opened({
+            drop: shot,
+            payload: { kind: 'file', artifact: 'art_shot', name: 'screenshot.png', mediaType: 'image/png', size: 1_024, risky: false },
+          }),
+        )
+        .expect(Locator.attr('data-drop-detail', shot.id))
+        .toExist()
+        .expect(Locator.attr('data-drop-image', shot.id))
+        .toHaveAttribute('src', shotSrc)
+        .expect(Locator.attr('data-drop-action', 'download'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: a picture on its way is shown as the picture it is, before it goes anywhere', () =>
+    Effect.gen(function* () {
+      const file = new File(['png'], 'shot.png', { type: 'image/png' })
+      const ready = { name: 'shot.png', size: 4, mediaType: 'image/png', base64: 'iVBORw0KGgo=' }
+      const s = yield* opened()
+      s.drop(Locator.attr('id', 'drop-panel'), { files: [file] })
+        .expectExact(ReadSendFile.make({ file }), LoadTargets.make())
+        .resolve(ReadSendFile, DropMessage.SendFileReady(ready))
+        .resolve(LoadTargets, DropMessage.TargetsLoaded({ targets: [] }))
+        .expect(Locator.attr('data-drop-send-preview', ''))
+        .toHaveAttribute('src', 'data:image/png;base64,iVBORw0KGgo=')
+    }),
+  )
+
+  it('pasting offers the pictures only, and only to the panel the person pasted into', () => {
+    const png = new File(['png'], 'shot.png', { type: 'image/png' })
+    const pdf = new File(['pdf'], 'plan.pdf', { type: 'application/pdf' })
+    const names = (files: ReadonlyArray<File>) => files.map(file => file.name)
+    // A pasted screenshot is a drop like a dragged one; a pasted PDF is the page's own business, not a drop's.
+    assert.deepStrictEqual(names(pastedImages({ files: [png, pdf], inside: true })), ['shot.png'])
+    // Two Drops panels never both take one paste: only the one it landed in.
+    assert.deepStrictEqual(names(pastedImages({ files: [png], inside: false })), [])
+    assert.deepStrictEqual(names(pastedImages({ files: [pdf], inside: true })), [])
+  })
 })

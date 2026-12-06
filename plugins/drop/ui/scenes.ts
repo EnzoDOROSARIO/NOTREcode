@@ -19,6 +19,8 @@ const drop = (fields: {
   ...fields,
   to: 'owner',
   risky: false,
+  mediaType: null,
+  artifact: null,
   note: null,
   thread: null,
   status: 'delivered',

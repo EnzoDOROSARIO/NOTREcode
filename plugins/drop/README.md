@@ -1,9 +1,8 @@
 # drop
 
 Send one thing — a text, a file, or a sealed secret — to one recipient: the owner's paired device, a person in a
-thread, or another installation. Every target kind is authorized by an existing policy, and nothing in the core depends
-on Tailscale: the same code serves a phone over the relay, a laptop on a LAN address, a federation peer and a browser on
-the served UI.
+thread, or another installation. Every target kind is authorized by an existing policy, and the same code serves a phone
+over the relay, a laptop on a LAN address, a federation peer and a browser on the served UI.
 
 Chunks D1 and D3–D6 of the retired share-drop plan: the core, runtime wiring and exposure groups (D3), the CLI (D4), the
 outbox and the peer-facing hand-over (D5) and the Drops panel (D6). The plugin ships **off by default** until the
@@ -123,10 +122,13 @@ production code.
 
 ## The Drops panel (`src/ui/drop.ts`)
 
-What arrived and what was sent, live from `drop.watch`; Open, Decline, Revoke, Reveal and Accept on a row. A file dropped
-anywhere on the panel, or picked with Send file, is read in the browser and offered to every place `drop.targets` lists
-(LocalSend's send sheet: the file, then one row per receiver, online or not); a press sends it with `drop.send` and the
-panel shows it in Sent. One file per send; a folder is refused by name. Scenes: `ui/scenes.ts`.
+What arrived and what was sent, live from `drop.watch`; Open, Decline, Revoke, Reveal and Accept on a row. A picture is
+first class, as AirDrop makes one: its row carries a thumbnail read from the stored file, the thumbnail and the opened
+item both open it in the panel's own viewer, and an image on its way — dropped on the panel, picked with Send file, or
+pasted with ⌘V — is offered with its own preview. A file dropped anywhere on the panel, or picked with Send file, is
+read in the browser and offered to every place `drop.targets` lists (LocalSend's send sheet: the file, then one row per
+receiver, online or not); a press sends it with `drop.send` and the panel shows it in Sent. One file per send; a folder
+is refused by name. Scenes: `ui/scenes.ts`.
 
 The page's own composer is the other web entry: a file dragged over a thread joins that thread's next message as an
 attachment, which is not a drop.
@@ -136,4 +138,4 @@ attachment, which is not a drop.
 Installation key generation (the runtime expects `secret:DROP_KEY` to be set), the activity scan and audit rendering
 (D7), two-installation proof with a phone (D8), saving a dropped file into a thread's workspace, a folder's contents,
 several files in one send, and Workers delivery. `drop-taildrop` is D2 and is strictly optional: this plugin never
-imports it and no setting assumes a tailnet.
+imports it.
