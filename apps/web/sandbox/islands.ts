@@ -321,6 +321,27 @@ const drawn = {
         if (state !== 'loading' && state !== 'error') yield* pressWhenDrawn(box, '[data-comments="open"]')
       }),
   },
+  'tools-core': {
+    draw: ({ element, client, state }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/tools-core/ui/files'))
+        yield* mountIsland({
+          component: module.default.component,
+          events: module.default.events,
+          props: {},
+          element: panelBox(element, state === 'phone' ? '100dvh' : '640px'),
+          // Files reads its thread, and the file and line its opener named, from `IslandParams`: only a listed workspace opens one.
+          layer: Layer.merge(
+            kernelLayer(client),
+            Layer.succeed(
+              IslandParams,
+              state === 'populated' || state === 'phone' ? { threadId: sceneThread, path: 'retry.ts', line: '5' } : { threadId: sceneThread },
+            ),
+          ),
+          onEvent: () => {},
+        })
+      }),
+  },
   runs: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {

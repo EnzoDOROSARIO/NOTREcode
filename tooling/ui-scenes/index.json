@@ -9456,6 +9456,180 @@
     ]
   },
   {
+    "plugin": "tools-core",
+    "file": "plugins/tools-core/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "tools-core-files-empty",
+        "label": "A workspace with no files yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "fs.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": ".",
+                "entries": [],
+                "total": 0,
+                "truncated": false
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "tools-core-files-loading",
+        "label": "Listing the workspace",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "tools-core-files-error",
+        "label": "The listing was refused",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "fs.list",
+            "reply": {
+              "ok": false,
+              "error": "FsError: the workspace folder is gone: /home/pat/maocode-threads/t1"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tools-core-files-populated",
+        "label": "The workspace tree with retry.ts open at line 5",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "fs.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": ".",
+                "entries": [
+                  {
+                    "name": "node_modules",
+                    "kind": "directory",
+                    "ignored": true
+                  },
+                  {
+                    "name": "src",
+                    "kind": "directory",
+                    "ignored": false
+                  },
+                  {
+                    "name": "test",
+                    "kind": "directory",
+                    "ignored": false
+                  },
+                  {
+                    "name": "README.md",
+                    "kind": "file",
+                    "ignored": false
+                  },
+                  {
+                    "name": "package.json",
+                    "kind": "file",
+                    "ignored": false
+                  },
+                  {
+                    "name": "retry.ts",
+                    "kind": "file",
+                    "ignored": false
+                  }
+                ],
+                "total": 6,
+                "truncated": false
+              }
+            }
+          },
+          {
+            "operation": "fs.readText",
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": "retry.ts",
+                "text": "import { Effect, Schedule } from 'effect'\nimport { upload } from './src/upload.ts'\n\n/** How long a dropped upload waits before its next try, doubling up to a minute. */\nconst backoff = Schedule.exponential('500 millis').pipe(Schedule.upTo('1 minute'))\n\n/**\n * Uploads one file, retrying a dropped connection: the queue keeps the path, the workspace\n * keeps the file, so a retry never reads a half-written copy.\n */\nexport const uploadWithRetry = (path: string) =>\n  upload(path).pipe(\n    Effect.retry({ schedule: backoff, while: error => error._tag === 'ConnectionDropped' }),\n    Effect.withSpan('upload retry', { attributes: { path } }),\n  )\n",
+                "bytes": 646,
+                "modifiedAt": 1796489400000
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "tools-core-files-phone",
+        "label": "The same file on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "fs.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": ".",
+                "entries": [
+                  {
+                    "name": "node_modules",
+                    "kind": "directory",
+                    "ignored": true
+                  },
+                  {
+                    "name": "src",
+                    "kind": "directory",
+                    "ignored": false
+                  },
+                  {
+                    "name": "test",
+                    "kind": "directory",
+                    "ignored": false
+                  },
+                  {
+                    "name": "README.md",
+                    "kind": "file",
+                    "ignored": false
+                  },
+                  {
+                    "name": "package.json",
+                    "kind": "file",
+                    "ignored": false
+                  },
+                  {
+                    "name": "retry.ts",
+                    "kind": "file",
+                    "ignored": false
+                  }
+                ],
+                "total": 6,
+                "truncated": false
+              }
+            }
+          },
+          {
+            "operation": "fs.readText",
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": "retry.ts",
+                "text": "import { Effect, Schedule } from 'effect'\nimport { upload } from './src/upload.ts'\n\n/** How long a dropped upload waits before its next try, doubling up to a minute. */\nconst backoff = Schedule.exponential('500 millis').pipe(Schedule.upTo('1 minute'))\n\n/**\n * Uploads one file, retrying a dropped connection: the queue keeps the path, the workspace\n * keeps the file, so a retry never reads a half-written copy.\n */\nexport const uploadWithRetry = (path: string) =>\n  upload(path).pipe(\n    Effect.retry({ schedule: backoff, while: error => error._tag === 'ConnectionDropped' }),\n    Effect.withSpan('upload retry', { attributes: { path } }),\n  )\n",
+                "bytes": 646,
+                "modifiedAt": 1796489400000
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "triggers",
     "file": "plugins/triggers/ui/scenes.ts",
     "scenes": [
