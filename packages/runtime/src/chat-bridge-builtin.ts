@@ -2,7 +2,6 @@ import { ChatBridgeConfig, unconfiguredHint } from '@maocode/chat-bridge/config'
 import { Host } from '@maocode/host'
 import { definePlugin } from '@maocode/kernel'
 import { Effect } from 'effect'
-import { FetchHttpClient } from 'effect/http'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { PluginControl } from './plugin-control.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
@@ -53,7 +52,12 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
       },
     },
     load: async config => {
-      const [bridge, discord] = await Promise.all([loadPlugin('@maocode/chat-bridge'), loadPlugin('@maocode/chat-discord')])
+      // The fetch client loads with the bridge: a static import put it in the boot closure of every command.
+      const [bridge, discord, fetchClient] = await Promise.all([
+        loadPlugin('@maocode/chat-bridge'),
+        loadPlugin('@maocode/chat-discord'),
+        import('effect/http/FetchHttpClient'),
+      ])
       const { chatBridgePlugin, unconfiguredAdapter } = bridge
       const declared = chatBridgePlugin({
         adapter: unconfiguredAdapter({ problem: 'no Discord server and channel are set', hint: unconfiguredHint }),
@@ -91,7 +95,7 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
                 baseUrl: config.discordApi,
                 relay: relay._tag === 'Relay' ? relay.transport : undefined,
               })
-              .pipe(Effect.provide(FetchHttpClient.layer))
+              .pipe(Effect.provide(fetchClient.layer))
             return yield* chatBridgePlugin({
               adapter,
               prompters: config.prompters ?? 'owner',
