@@ -1,13 +1,15 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@maocode/kernel-test/child'
 import type { Page } from '@playwright/test'
-import { Effect, Schema } from 'effect'
+import { Effect, Schedule, Schema } from 'effect'
 import { fill, openSession, platform, pressKey, seeVisible, type Viewport, waitStep } from './dev-session.ts'
 
 /**
  * The terminal panel on the real dev app, at 1280 and 390 px: Open a terminal (palette) opens a login shell for the
  * focused thread in the layout's bottom dock; typed keys reach the shell and its output is drawn; a reload finds the same
- * shell with its screen; selecting output offers Add … to chat, which leaves an annotation draft on the thread.
+ * shell with its screen; selecting output offers Add … to chat, which leaves an annotation draft on the thread. Closing the
+ * panel ends its shell (VS Code's Kill Terminal, iTerm's closed tab; a reload is tmux's detach), so opening another
+ * leaves exactly one shell running instead of a pile of forgotten ones (owner r33 item 14).
  *
  * Screenshots under `apps/web/artifacts/` (desktop and phone) with `MAOCODE_SCREENSHOTS=1`.
  */
@@ -20,6 +22,7 @@ const viewports: ReadonlyArray<Viewport> = [
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 const Created = Schema.Struct({ id: Schema.String })
+const Terminals = Schema.Array(Schema.Struct({ name: Schema.String, status: Schema.String }))
 const Drafts = Schema.Struct({ annotations: Schema.Array(Schema.Struct({ text: Schema.String })) })
 
 const door = (page: Page) =>
@@ -130,6 +133,24 @@ describe('Terminal panel', () => {
               `the selection is a draft of the thread (${JSON.stringify(drafts)})`,
             )
             yield* paths.shoot(page, `${viewport.name}-terminal-03-sent.png`)
+
+            const running = Effect.map(call('terminal.list', { thread: thread.id }), text =>
+              Schema.decodeUnknownSync(Schema.fromJsonString(Terminals))(text).filter(each => each.status === 'running'),
+            )
+            /** Reads the thread's running shells until `count` run: each read is the supervisor's own table. */
+            const runningReach = (count: number) =>
+              running.pipe(Effect.repeat({ until: shells => shells.length === count, schedule: Schedule.spaced('250 millis'), times: 120 }))
+            const before = yield* runningReach(1)
+            // The visible one: the layout also keeps a Close Terminal for the panel in a strip that is not drawn now.
+            yield* Effect.promise(() => page.locator('button[aria-label="Close Terminal"]:visible').first().click())
+            assert.deepStrictEqual(yield* runningReach(0), [], `closing the panel ends ${before[0]?.name ?? 'its shell'}`)
+
+            yield* openTerminal(page)
+            yield* seeVisible(page, `${screen} .xterm-screen`, 60_000)
+            const reopened = yield* runningReach(1)
+            assert.lengthOf(reopened, 1, 'a terminal opened again runs one shell')
+            assert.notStrictEqual(reopened[0]?.name, before[0]?.name, 'the new panel has a shell of its own')
+            yield* paths.shoot(page, `${viewport.name}-terminal-04-reopened.png`)
             yield* Effect.promise(() => page.close())
           }
 

@@ -7,8 +7,8 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { describeError } from '@maocode/web-plugin/errors'
 import { FocusedThread } from '@maocode/web-plugin/focused-thread'
-import { Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
-import { terminalFollow, terminalInput, terminalOpen, terminalResize } from '../contracts.ts'
+import { Clock, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
+import { terminalClose, terminalFollow, terminalInput, terminalList, terminalOpen, terminalResize } from '../contracts.ts'
 import { excerptLabel } from './excerpt.ts'
 
 /**
@@ -16,10 +16,16 @@ import { excerptLabel } from './excerpt.ts'
  * xterm.js, which loads only once this panel mounts. The shell belongs to the processes supervisor, so a reload finds it
  * again by this panel's id and replays its screen. Selecting output offers Add to chat (⌘⇧E / Ctrl+Shift+E), which
  * quotes it into the thread's next message as an annotation, as dshfiles' sidebar terminal does.
+ *
+ * A panel owns one shell, as a VS Code terminal tab or an iTerm tab does: closing the panel ends it, while a reload, a
+ * collapsed dock or a move only detaches from it, as tmux does (owner r33 item 14). The shell is pinned in the panel's
+ * params (`key`, `thread`) the first time it opens, so a reload reaches the same one whatever thread is focused then, and
+ * two browsers whose layouts reuse a panel id never share or close each other's shell.
  */
 
 export const TerminalMessage = UiSchema.TaggedEnum({
-  Opened: { name: Schema.String, thread: Schema.String },
+  /** `pin`: the key and thread to keep in the panel's params, `null` when they already hold them. */
+  Opened: { name: Schema.String, thread: Schema.String, pin: Schema.NullOr(Schema.Struct({ key: Schema.String, thread: Schema.String })) },
   Failed: { message: Schema.String },
   Selected: { text: Schema.String, label: Schema.String },
   RequestedSend: {},
@@ -46,7 +52,10 @@ type TerminalModel = typeof TerminalModel.Type
 /** The first size a shell gets before the panel measures itself; the mount resizes it right after. */
 const initialSize = { cols: 80, rows: 24 }
 
-/** Opens (or finds again) this panel's shell: the panel id names it, so a reload reaches the same process. */
+/**
+ * Opens (or finds again) this panel's shell by the key its params pin. A panel without one gets a key of its own, unless
+ * the shell an earlier build keyed by the bare panel id still runs for this thread: that one is adopted, not orphaned.
+ */
 export class OpenTerminal extends Command.Service<OpenTerminal>()('terminal-island/OpenTerminal', {
   args: {},
   success: TerminalMessage,
@@ -58,16 +67,30 @@ export class OpenTerminal extends Command.Service<OpenTerminal>()('terminal-isla
       const params = yield* IslandParams
       const focused = yield* FocusedThread
       const instance = yield* Effect.serviceOption(IslandInstance)
+      const keyFor = (panel: string, thread: string) =>
+        Effect.gen(function* () {
+          const adopted = `terminal:${thread === '' ? 'here' : thread}:${panel}`
+          const running = yield* client.invoke(terminalList, thread === '' ? {} : { thread }).pipe(Effect.orElseSucceed(() => []))
+          if (running.some(each => each.name === adopted && each.status === 'running')) return panel
+          return `${panel}-${(yield* Clock.currentTimeMillis).toString(36)}`
+        })
       return () =>
         Effect.gen(function* () {
           const thread = params.thread ?? focused.current()
-          const request = { size: initialSize, ...Option.match(instance, { onNone: () => ({}), onSome: panel => ({ key: panel.id }) }) }
+          const panel = Option.getOrUndefined(instance)
+          const key = params.key ?? (panel === undefined ? undefined : yield* keyFor(panel.id, thread))
+          const request = key === undefined ? { size: initialSize } : { size: initialSize, key }
           const opened = yield* client.invoke(terminalOpen, thread === '' ? request : { ...request, thread })
-          return TerminalMessage.Opened({ name: opened.name, thread: opened.thread ?? '' })
+          const pinned = key === undefined || (params.key !== undefined && params.thread !== undefined)
+          return TerminalMessage.Opened({ name: opened.name, thread: opened.thread ?? '', pin: pinned ? null : { key, thread } })
         }).pipe(Effect.catch(error => Effect.succeed(TerminalMessage.Failed({ message: describeError(error) }))))
     }),
   )
 }
+
+/** The layout no longer holds this panel: it was closed, not reloaded, collapsed or moved. */
+const panelClosed = (instance: Option.Option<{ readonly id: string; readonly live?: ((panel: string) => boolean) | undefined }>) =>
+  Option.match(instance, { onNone: () => false, onSome: panel => panel.live?.(panel.id) === false })
 
 /** Quotes the selection into the thread's next message: an annotation draft, the chip the composer shows. */
 export class SendSelection extends Command.Service<SendSelection>()('terminal-island/SendSelection', {
@@ -92,10 +115,13 @@ export class SendSelection extends Command.Service<SendSelection>()('terminal-is
  * call), sizes to `terminal.resize`, and `terminal.follow` writes the screen. What the person selects and asks to send
  * comes back as messages.
  */
-const AttachTerminal = Mount.makeStream('TerminalAttach', { args: { name: Schema.String, run: Schema.Int } }, (node: HTMLElement, { name }) =>
+export const AttachTerminal = Mount.makeStream('TerminalAttach', { args: { name: Schema.String, run: Schema.Int } }, (node: HTMLElement, { name }) =>
   Stream.unwrap(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      const instance = yield* Effect.serviceOption(IslandInstance)
+      // Closing the panel is the person ending its shell; anything else that unmounts the screen leaves it running.
+      yield* Effect.addFinalizer(() => (panelClosed(instance) ? client.invoke(terminalClose, { name }).pipe(Effect.ignore) : Effect.void))
       const messages = yield* Queue.unbounded<TerminalMessage>()
       const keys = yield* Queue.unbounded<string>()
       const sizes = yield* Queue.sliding<{ readonly cols: number; readonly rows: number }>(1)
@@ -173,7 +199,10 @@ const TerminalDef = Html.component({ name: 'Terminal', model: TerminalModel, mes
 export const TerminalNoDeps = TerminalDef.make({
   init: $ => $.set({ name: '', thread: '', error: '', ended: '', selection: '', label: '', notice: '', run: 0 }).run(OpenTerminal.make()),
   update: {
-    Opened: ($, { name, thread }) => $.evolve({ name, thread, error: '', ended: '' }),
+    Opened: ($, { name, thread, pin }) => {
+      const opened = $.evolve({ name, thread, error: '', ended: '' })
+      return pin === null ? opened : opened.emit(IslandEvents.ParamsChanged({ params: pin }))
+    },
     Failed: ($, { message }) => $.evolve({ error: message }),
     Selected: ($, { text, label }) => (text === '' ? $.evolve({ selection: text, label }) : $.evolve({ selection: text, label, notice: '' })),
     RequestedSend: $ =>

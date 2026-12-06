@@ -1,0 +1,34 @@
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { describe, it } from '@effect/vitest'
+import { IslandEvents } from '@maocode/web-plugin'
+import { Effect } from 'effect'
+import { AttachTerminal, OpenTerminal, TerminalMessage, TerminalNoDeps } from '../src/ui/terminal.ts'
+
+/**
+ * A terminal panel owns one shell (owner r33 item 14): the first open pins that shell's key and thread in the panel's
+ * params, so a reload reaches the same shell whatever thread is focused then; a panel whose params already pin it keeps
+ * them as they are. Closing the panel ends the shell: `terminal-panel.system.test.ts` proves it on the real app.
+ */
+describe('the terminal panel', () => {
+  it.effect('pins its new shell in the panel params on the first open', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TerminalNoDeps, {})
+      s.resolve(OpenTerminal, TerminalMessage.Opened({ name: 'terminal:t1:p3-mfx2', thread: 't1', pin: { key: 'p3-mfx2', thread: 't1' } }))
+        .emitted(IslandEvents.ParamsChanged({ params: { key: 'p3-mfx2', thread: 't1' } }))
+        .expectMount(AttachTerminal({ name: 'terminal:t1:p3-mfx2', run: 0 }))
+        .expect(Locator.attr('data-terminal', 'terminal:t1:p3-mfx2'))
+        .toExist()
+    }),
+  )
+
+  it.effect('reopens a pinned shell without touching the params again', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TerminalNoDeps, {})
+      s.resolve(OpenTerminal, TerminalMessage.Opened({ name: 'terminal:t1:p3-mfx2', thread: 't1', pin: null }))
+        .expectMount(AttachTerminal({ name: 'terminal:t1:p3-mfx2', run: 0 }))
+        .expect(Locator.attr('data-terminal', 'terminal:t1:p3-mfx2'))
+        .toExist()
+    }),
+  )
+})
