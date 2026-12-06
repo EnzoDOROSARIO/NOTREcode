@@ -166,6 +166,9 @@ const processReaders = [
   'bench/schema-compilers/run.ts',
   'bench/schema-compilers/worker.ts',
   'bench/schema-compilers/zod-worker.ts',
+  // The web frame bench spawns `mao` with this Node's own `execPath` and sets the exit code for a failed run: the
+  // process it runs in is what it starts from, not a service it forgot to use.
+  'bench/web-frame/frame.ts',
 ]
 
 /**

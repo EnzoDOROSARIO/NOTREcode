@@ -42,13 +42,28 @@ export type BuiltFile = BuiltAsset | BuiltChunk
  * staging directory nobody else reads, so a cached build and the shared `dist/` never race. The path is resolved by Vite
  * against the app's root, like `dist` is.
  */
-export const buildWeb = Effect.fn('web build')(function* (options: { readonly write: boolean; readonly outDir?: string | undefined }) {
+export const buildWeb = Effect.fn('web build')(function* (options: {
+  readonly write: boolean
+  readonly outDir?: string | undefined
+  /** `false` keeps names, for a CPU profile of the built page (`bench/web-frame`); the shipped build is minified. */
+  readonly minify?: boolean
+}) {
   const config = webViteConfig({ root: packageDirectory })
   const result = yield* Effect.promise(async () => {
     const previous = globalThis.process.env['NODE_ENV']
     globalThis.process.env['NODE_ENV'] = 'production'
     try {
-      return await build({ ...config, build: { ...config.build, outDir: options.outDir ?? 'dist', emptyOutDir: true, write: options.write } })
+      return await build({
+        ...config,
+        build: {
+          ...config.build,
+          outDir: options.outDir ?? 'dist',
+          emptyOutDir: true,
+          write: options.write,
+          // `true` is Vite's default minifier (`oxc`).
+          minify: options.minify ?? true,
+        },
+      })
     } finally {
       if (previous === undefined) delete globalThis.process.env['NODE_ENV']
       else globalThis.process.env['NODE_ENV'] = previous
