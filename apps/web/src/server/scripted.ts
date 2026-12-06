@@ -2,9 +2,9 @@ import { type ScriptedStep, ScriptFile, SerializedTurn, toTurn } from '@maocode/
 import { Config, Effect, FileSystem, Option, Schema } from 'effect'
 
 /** The environment variable that points at a JSON script of model turns, as `mao` uses it. */
-export const scriptedModelVariable = 'MAOCODE_SCRIPTED_MODEL'
+const scriptedModelVariable = 'MAOCODE_SCRIPTED_MODEL'
 
-export class ScriptedScriptInvalid extends Schema.TaggedError<ScriptedScriptInvalid>()('ScriptedScriptInvalid', {
+class ScriptedScriptInvalid extends Schema.TaggedError<ScriptedScriptInvalid>()('ScriptedScriptInvalid', {
   file: Schema.String,
   message: Schema.String,
   hint: Schema.String,

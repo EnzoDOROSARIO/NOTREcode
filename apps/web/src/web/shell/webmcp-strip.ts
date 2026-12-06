@@ -54,7 +54,7 @@ export const WebMcpStripMessage = UiSchema.TaggedEnum({
 })
 export type WebMcpStripMessage = typeof WebMcpStripMessage.Type
 
-export const WebMcpStripEvents = UiSchema.TaggedEnum({
+const WebMcpStripEvents = UiSchema.TaggedEnum({
   /** The person ended the pairing, or dismissed the failure it reported. */
   Ended: { error: Schema.String },
   /** The person folded the strip into a chip: the pairing continues, the row is out of the way. */
@@ -66,7 +66,6 @@ export const WebMcpStripEvents = UiSchema.TaggedEnum({
   /** The person turned auto-pair off: the pairing ends and no tab pairs itself on load until it is back on. */
   AutoPairOff: {},
 })
-export type WebMcpStripEvents = typeof WebMcpStripEvents.Type
 
 /** Copying the exact id the strip holds: it writes the pairing it shows, and a refusal reveals the id instead. */
 const CopyId = Command.make('WebMcpStrip/CopyPairingId', { args: { id: Schema.String } }, ({ id }) =>
