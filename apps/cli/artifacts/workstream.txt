@@ -1,0 +1,28 @@
+$ mao plugins enable workstream
+enabled workstream
+  <scratch>/home/config.json: plugins.builtin.workstream.enabled = true
+  generation 3: +workstream
+
+$ mao workstream check --root <repo>
+no workstream issue in 3 files.
+
+$ mao workstream recap --root <repo> --from base --to main
+done Highlighted lines — Web parity › Files panel
+partial Edit in place — Web parity › Files panel
+
+$ mao workstream changelog --root <repo> --from base --to main
+Web parity › Files panel: Highlighted lines
+
+$ mao workstream link --thread t1 --root <repo> --nodes '["pn000001","ph000001","aaaa0002"]'
+plan Files panel
+phase Phase 1
+item Edit in place
+
+$ mao workstream thread --thread t1
+plan Files panel (plans/files.md)
+phase Phase 1 (plans/web-1.md)
+item Edit in place (plans/files.md)
+
+$ mao workstream unlink --thread t1 --nodes '["aaaa0002"]'
+plan Files panel
+phase Phase 1

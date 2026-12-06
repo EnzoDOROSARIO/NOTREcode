@@ -1,0 +1,148 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+import { Audience, WorkId, WorkKind } from './markdown.ts'
+
+/**
+ * The workstream operations (plans/work/work-hierarchy.md §4): the recap and the changelog computed from what landed,
+ * the check the lander and `plans:check` share, and which workstreams, phases, plans and items a thread works on. Every
+ * one is exposed on every channel from `plugin.ts` (agent tool, MCP, `mao workstream …`, palette).
+ */
+
+export const WorkstreamOptions = Schema.Struct({
+  roots: Schema.optionalKey(Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1), Schema.isMaxLength(20))).annotate({
+    description: 'Folders, relative to the repository root, whose markdown files may be work files. Default ["plans"].',
+  }),
+})
+export type WorkstreamOptions = typeof WorkstreamOptions.Type
+
+const Root = Schema.optionalKey(
+  Schema.Trimmed.check(Schema.isNonEmpty()).annotate({ description: 'Absolute path of the jj repository; defaults to the project maocode runs in.' }),
+)
+const Revision = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
+const ThreadId = Schema.optionalKey(
+  Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({ description: 'The thread; defaults to the calling agent’s thread.' }),
+)
+
+const ItemState = Schema.Literals(['done', 'partial', 'open', 'claimed', 'reverted', 'removed'])
+
+export const RecapItem = Schema.Struct({
+  id: WorkId,
+  text: Schema.String,
+  workstream: WorkId,
+  workstreamTitle: Schema.String,
+  plan: Schema.NullOr(WorkId),
+  planTitle: Schema.NullOr(Schema.String),
+  phases: Schema.Array(WorkId),
+  audience: Audience,
+  state: ItemState,
+  movedFrom: Schema.NullOr(WorkId),
+  revisions: Schema.Array(Schema.String),
+})
+export type RecapItem = typeof RecapItem.Type
+
+const Window = {
+  /** The commits read at each tip, so the same answer can be asked for again. */
+  from: Schema.String,
+  to: Schema.String,
+}
+
+const RecapView = Schema.Struct({
+  ...Window,
+  items: Schema.Array(RecapItem),
+  unattributed: Schema.Array(Schema.String),
+  unknown: Schema.Array(Schema.Struct({ id: Schema.String, revisions: Schema.Array(Schema.String) })),
+})
+
+const ChangelogView = Schema.Struct({ ...Window, lines: Schema.Array(RecapItem) })
+
+const CheckIssue = Schema.Struct({
+  rule: Schema.Literals(['malformed', 'duplicate-id', 'dangling-workstream', 'dangling-phase', 'phase-in-another-workstream', 'unknown-id']),
+  path: Schema.String,
+  line: Schema.Int,
+  message: Schema.String,
+})
+
+const CheckView = Schema.Struct({ files: Schema.Int, revisions: Schema.Int, issues: Schema.Array(CheckIssue) })
+
+export const ThreadNode = Schema.Struct({
+  id: WorkId,
+  kind: Schema.Literals([...WorkKind.literals, 'item']),
+  title: Schema.String,
+  path: Schema.String,
+  linkedAt: Schema.Int,
+})
+
+export const ThreadWork = Schema.Struct({ threadId: Schema.String, nodes: Schema.Array(ThreadNode) })
+export type ThreadWork = typeof ThreadWork.Type
+
+export class WorkstreamFailure extends Schema.TaggedError<WorkstreamFailure>()('WorkstreamFailure', { message: Schema.String, hint: Schema.String }) {}
+
+const RecapInput = Schema.Struct({
+  root: Root,
+  from: Revision.annotate({ description: 'The older tip: a tag, a revision or a revset naming one commit on the line of `to`.' }),
+  to: Schema.optionalKey(Revision.annotate({ description: 'The newer tip; default `trunk()`, the main line.' })),
+})
+
+export const workstreamRecap = defineOperation({
+  id: 'workstream.recap',
+  kind: 'query',
+  description:
+    'What landed between two tips, computed from the Work-Item / Work-Done / Work-Revert trailers of landed revisions and the work files read at both tips: each changed item with its state (done, partial, claimed, reverted, removed, open after a move), its workstream, plan and phases and the revisions that advanced it, plus revisions that name no item. The same tips always give the same answer. Read-only.',
+  input: RecapInput,
+  output: RecapView,
+  error: WorkstreamFailure,
+})
+
+export const workstreamChangelog = defineOperation({
+  id: 'workstream.changelog',
+  kind: 'query',
+  description:
+    'The changelog of a window: the items `workstream.recap` reports done whose audience is the user (`audience: user` on the file or ` #user` on the line), grouped by workstream then plan, from the same data. Turn the lines into prose with the changelog skill. Read-only.',
+  input: RecapInput,
+  output: ChangelogView,
+  error: WorkstreamFailure,
+})
+
+export const workstreamCheck = defineOperation({
+  id: 'workstream.check',
+  kind: 'query',
+  description:
+    'Check the work files of the repository (front matter and checklist lines against their schema, unique ids, workstream and phase references) and the revisions not yet on the main line (trailers naming unknown ids). The rules `node --run plans:check` applies. Read-only.',
+  input: Schema.Struct({ root: Root }),
+  output: CheckView,
+  error: WorkstreamFailure,
+})
+
+const Nodes = Schema.NonEmptyArray(WorkId)
+  .check(Schema.isMaxLength(50))
+  .annotate({ description: 'Ids of workstreams, phases, plans or checklist items (`^id`).' })
+
+export const workstreamLink = defineOperation({
+  id: 'workstream.link',
+  kind: 'mutation',
+  description:
+    'Record that a thread works on these workstreams, phases, plans or items (a thread may work on several at once). Each id must be held by a work file of the repository; an id already linked keeps its first time. It changes nothing but these links. Runs only when the user asked, or when the agent starts work it was given on these nodes.',
+  input: Schema.Struct({ threadId: ThreadId, nodes: Nodes, root: Root }),
+  output: ThreadWork,
+  error: WorkstreamFailure,
+})
+
+export const workstreamUnlink = defineOperation({
+  id: 'workstream.unlink',
+  kind: 'mutation',
+  description: 'Remove links between a thread and work nodes; an id not linked is ignored. Runs only when the user asked.',
+  input: Schema.Struct({ threadId: ThreadId, nodes: Nodes }),
+  output: ThreadWork,
+  error: WorkstreamFailure,
+})
+
+export const workstreamThread = defineOperation({
+  id: 'workstream.thread',
+  kind: 'query',
+  description: 'The workstreams, phases, plans and items a thread works on, in the order they were linked. Read-only.',
+  input: Schema.Struct({ threadId: ThreadId }),
+  output: ThreadWork,
+  error: WorkstreamFailure,
+})
+
+export const operations = [workstreamRecap, workstreamChangelog, workstreamCheck, workstreamLink, workstreamUnlink, workstreamThread] as const

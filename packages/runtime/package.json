@@ -133,6 +133,7 @@
     "@maocode/webmcp": "workspace:*",
     "@maocode/whiteboard": "workspace:*",
     "@maocode/workflows": "workspace:*",
+    "@maocode/workstream": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

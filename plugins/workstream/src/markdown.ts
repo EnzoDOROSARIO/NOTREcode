@@ -12,7 +12,7 @@ import { Result, Schema } from 'effect'
 export const WorkId = Schema.String.check(Schema.isPattern(/^[0-9a-hjkmnp-tv-z]{8}$/u, { message: 'a work id is 8 characters of Crockford base32' }))
 export type WorkId = typeof WorkId.Type
 
-const WorkKind = Schema.Literals(['workstream', 'phase', 'plan'])
+export const WorkKind = Schema.Literals(['workstream', 'phase', 'plan'])
 type WorkKind = typeof WorkKind.Type
 
 export const Audience = Schema.Literals(['user', 'internal'])

@@ -1,15 +1,47 @@
 # @maocode/workstream
 
-The work hierarchy (one workstream › any number of phases and plans › items) and a recap computed from what landed, decided in
-[plans/work/work-hierarchy.md](../../plans/work/work-hierarchy.md). Slice 1: the pure core, no operations yet.
+Work as markdown, with a recap and a changelog computed from what landed ([plans/work/work-hierarchy.md](../../plans/work/work-hierarchy.md)).
+One **workstream** per piece of work is the only mandatory layer; phases and plans are optional and many (a plan sits in
+zero, one or many phases); checklist lines are the items. Off by default: `mao plugins enable workstream`.
 
-1. `WorkMarkdown.parse({ path, text })` reads a work file: front matter `work: workstream | phase | plan`, `id`,
-   `workstream` (the one mandatory layer), a plan's `phases` (zero, one or many), `audience`, and the checklist lines with their ` ^<id>` and ` #user` / ` #internal` marks.
-2. `WorkTrailers.parse(description)` reads a landed revision's `Work-Item`, `Work-Done`, `Work-Revert` and
-   `Work-Projection` trailers and a "This reverts commit" line.
-3. `WorkRecap.compute({ history, before, after })` folds every landed revision reachable from `to` against the work
-   files at both tips: done, partial, claimed, reverted, removed and moved items, unattributed revisions and unknown
-   ids, in a fixed order; `WorkRecap.changelog` keeps the finished items whose audience is the user.
+## Work files
 
-Next (slice 2): the `work.tree`, `work.get`, `work.check`, `work.recap` and `work.changelog` operations over `vcs.log`
-and `vcs.show`, which make this a loaded plugin on every channel.
+```md
+---
+work: plan # workstream | phase | plan
+id: pn000001 # 8 characters of Crockford base32
+workstream: ws000001 # every phase and plan names its one workstream
+phases: [ph000001] # a plan only: zero, one or many
+audience: user # optional; items inherit it, ` #internal` on a line overrides
+---
+
+# Files panel
+
+- [ ] Highlighted lines ^aaaa0001
+```
+
+Front matter decodes through a per-kind Schema that refuses unknown keys; a checklist line carries at most one `^id`
+and one `#user` / `#internal`. `node --run plans:check` runs `WorkstreamCheck.run` over `plans/` and the revisions in
+`trunk()..@`: malformed files, duplicated ids, dangling `workstream:` / `phases:`, a phase of another workstream, and
+trailers naming ids no file holds.
+
+## Evidence
+
+A landed revision names items in trailers: `Work-Item: <id>` advances, `Work-Done: <id>` finishes, `Work-Revert: <id>`
+cancels one item, a `This reverts commit <hash>` line cancels a whole revision, and `Work-Projection: ticks` marks the
+lander's tick revision, which the recap skips. A ticked box with no trailer is reported as claimed, never as done.
+
+## Operations
+
+| Operation              | Kind     | What                                                                                            |
+| ---------------------- | -------- | ----------------------------------------------------------------------------------------------- |
+| `workstream.recap`     | query    | `{ from, to?, root? }`: every changed item with its state and revisions, unattributed revisions |
+| `workstream.changelog` | query    | the same data, done items whose audience is the user, grouped by workstream then plan           |
+| `workstream.check`     | query    | the `plans:check` rules over the working copy and `trunk()..@`                                  |
+| `workstream.link`      | mutation | a thread works on these workstreams, phases, plans or items (several at once)                   |
+| `workstream.unlink`    | mutation | removes links                                                                                   |
+| `workstream.thread`    | query    | a thread's links; the context column's **Work** card reads it                                   |
+
+Each is an agent tool, an MCP tool, a `mao workstream …` command and a palette row. The recap reads jj directly
+(`src/repo.ts`, read-only): `vcs.log` and `vcs.show` give first lines and changed paths, not whole descriptions of many
+revisions or file contents at a revision.

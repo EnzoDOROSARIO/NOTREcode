@@ -1,3 +1,4 @@
+import type { RecapItem } from './contracts.ts'
 import type { Audience, WorkFile, WorkId, WorkItem } from './markdown.ts'
 import { type RevisionLinks, WorkstreamTrailers } from './trailers.ts'
 
@@ -16,24 +17,7 @@ export interface LandedRevision {
   readonly inWindow: boolean
 }
 
-type ItemState = 'done' | 'partial' | 'open' | 'claimed' | 'reverted' | 'removed'
-
-interface RecapItem {
-  readonly id: WorkId
-  readonly text: string
-  /** The one workstream it belongs to: the only layer every item has. */
-  readonly workstream: WorkId
-  /** The plan file holding it; null for a checklist kept straight in a workstream or phase file. */
-  readonly plan: WorkId | null
-  /** The phases its plan sits in (zero, one or many), or the phase file holding it. */
-  readonly phases: ReadonlyArray<WorkId>
-  readonly audience: Audience
-  readonly state: ItemState
-  /** The file that held the item at `from`, when another one holds it at `to`. */
-  readonly movedFrom: WorkId | null
-  /** Revisions in the window whose links to this item still hold, in landing order. */
-  readonly revisions: ReadonlyArray<string>
-}
+type ItemState = RecapItem['state']
 
 interface Recap {
   readonly items: ReadonlyArray<RecapItem>
@@ -169,7 +153,9 @@ const compute = (input: {
       id,
       text: placed.item.text,
       workstream: placed.file.workstream,
+      workstreamTitle: placed.workstream?.title ?? placed.file.workstream,
       plan: placed.file.kind === 'plan' ? placed.file.id : null,
+      planTitle: placed.file.kind === 'plan' ? placed.file.title : null,
       phases: phasesOf(placed.file),
       audience: audienceOf(placed),
       state,

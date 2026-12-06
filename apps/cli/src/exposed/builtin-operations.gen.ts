@@ -596,6 +596,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"agent-mail","enabled":true,"conditional":false,"operations":["agents.send","agents.read","agents.mail","agents.mail.watch"]},
   {"id":"thread-notify","enabled":true,"conditional":false,"operations":["threads.subscribe","threads.unsubscribe"]},
   {"id":"thread-titles","enabled":false,"conditional":false,"operations":["threads.suggestTitle"]},
+  {"id":"workstream","enabled":false,"conditional":false,"operations":["workstream.*"]},
   {"id":"task-collab","enabled":false,"conditional":false,"operations":["tasks.*"]},
   {"id":"skills","enabled":true,"conditional":false,"operations":["skills.*"]},
   {"id":"prompt-stash","enabled":false,"conditional":false,"operations":["prompts.*"]},

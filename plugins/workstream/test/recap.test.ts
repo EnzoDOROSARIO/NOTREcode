@@ -86,7 +86,9 @@ describe('WorkstreamRecap.compute', () => {
         id: 'aaaa0001',
         text: 'New thing',
         workstream: 'ws000001',
+        workstreamTitle: 'Web parity',
         plan: 'pn000001',
+        planTitle: 'Plan pn000001',
         phases: ['ph000001'],
         audience: 'user',
         state: 'done',
@@ -197,9 +199,9 @@ describe('WorkstreamRecap.compute', () => {
     assert.strictEqual(
       forward,
       '{"items":[' +
-        '{"id":"aaaa0001","text":"A","workstream":"ws000001","plan":"pn000001","phases":["ph000001"],"audience":"user","state":"done","movedFrom":null,"revisions":["c2"]},' +
-        '{"id":"aaaa0002","text":"B","workstream":"ws000001","plan":"pn000001","phases":["ph000001"],"audience":"user","state":"done","movedFrom":null,"revisions":["c1"]},' +
-        '{"id":"aaaa0003","text":"C","workstream":"ws000001","plan":"pn000002","phases":["ph000001"],"audience":"internal","state":"partial","movedFrom":null,"revisions":["c1"]}' +
+        '{"id":"aaaa0001","text":"A","workstream":"ws000001","workstreamTitle":"Web parity","plan":"pn000001","planTitle":"Plan pn000001","phases":["ph000001"],"audience":"user","state":"done","movedFrom":null,"revisions":["c2"]},' +
+        '{"id":"aaaa0002","text":"B","workstream":"ws000001","workstreamTitle":"Web parity","plan":"pn000001","planTitle":"Plan pn000001","phases":["ph000001"],"audience":"user","state":"done","movedFrom":null,"revisions":["c1"]},' +
+        '{"id":"aaaa0003","text":"C","workstream":"ws000001","workstreamTitle":"Web parity","plan":"pn000002","planTitle":"Plan pn000002","phases":["ph000001"],"audience":"internal","state":"partial","movedFrom":null,"revisions":["c1"]}' +
         '],"unattributed":[],"unknown":[]}',
     )
   })

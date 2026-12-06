@@ -1,5 +1,6 @@
-import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { WorkstreamFailure } from './contracts.ts'
 import type { LandedRevision } from './recap.ts'
 
 /**
@@ -7,11 +8,6 @@ import type { LandedRevision } from './recap.ts'
  * working copy, and the descriptions of landed revisions. `vcs.log` and `vcs.show` give first lines and changed paths,
  * not whole descriptions of many revisions nor file contents at a revision, so this reads jj itself, read-only.
  */
-
-class WorkstreamRepoFailure extends Schema.TaggedError<WorkstreamRepoFailure>()('WorkstreamRepoFailure', {
-  message: Schema.String,
-  hint: Schema.String,
-}) {}
 
 interface MarkdownSource {
   readonly path: string
@@ -37,16 +33,14 @@ const jj = (input: { readonly root: string; readonly args: ReadonlyArray<string>
       )
       const exitCode = Number(yield* handle.exitCode)
       if (exitCode !== 0)
-        return yield* new WorkstreamRepoFailure({
+        return yield* new WorkstreamFailure({
           message: `jj ${input.args[0] ?? ''} failed: ${stderr.trim().split('\n')[0] ?? ''}`,
           hint: hintFor(input.root),
         })
       return stdout
     }),
   ).pipe(
-    Effect.catchTag('PlatformError', error =>
-      Effect.fail(new WorkstreamRepoFailure({ message: `jj could not run: ${error.message}`, hint: hintFor(input.root) })),
-    ),
+    Effect.catchTag('PlatformError', error => Effect.fail(new WorkstreamFailure({ message: `jj could not run: ${error.message}`, hint: hintFor(input.root) }))),
     Effect.withSpan('workstream jj', { attributes: { command: input.args[0] ?? '' } }),
   )
 
@@ -89,7 +83,7 @@ const workingFiles = Effect.fn('workstream working files read')(
     return found.sort((left, right) => (left.path < right.path ? -1 : 1))
   },
   (effect, input) =>
-    Effect.mapError(effect, error => new WorkstreamRepoFailure({ message: `the work files could not be read: ${error.message}`, hint: hintFor(input.root) })),
+    Effect.mapError(effect, error => new WorkstreamFailure({ message: `the work files could not be read: ${error.message}`, hint: hintFor(input.root) })),
 )
 
 const revisionsOf = (output: string, window: ReadonlySet<string>): ReadonlyArray<LandedRevision> =>
@@ -110,7 +104,7 @@ const template = `change_id ++ "\\x1f" ++ commit_id ++ "\\x1f" ++ description ++
 const history = Effect.fn('workstream history read')(function* (input: { readonly root: string; readonly from: string; readonly to: string }) {
   const ancestor = yield* jj({ root: input.root, args: ['log', '--no-graph', '-r', `(${input.from}) & ::(${input.to})`, '-T', 'commit_id ++ "\\n"'] })
   if (ancestor.trim().length === 0)
-    return yield* new WorkstreamRepoFailure({
+    return yield* new WorkstreamFailure({
       message: `${input.from} is not an ancestor of ${input.to}`,
       hint: 'Pass a `from` revision on the line of `to` (an older tag or main commit).',
     })

@@ -2094,6 +2094,9 @@ importers:
       '@maocode/workflows':
         specifier: workspace:*
         version: link:../../plugins/workflows
+      '@maocode/workstream':
+        specifier: workspace:*
+        version: link:../../plugins/workstream
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -8925,15 +8928,45 @@ importers:
 
   plugins/workstream:
     dependencies:
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.1.7
 
   plugins/workstream/test:
     devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/docklayout':
+        specifier: workspace:*
+        version: link:../../../packages/docklayout
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../../mcp
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
       '@maocode/workstream':
         specifier: workspace:*
         version: link:..

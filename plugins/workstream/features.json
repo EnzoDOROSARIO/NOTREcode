@@ -1,0 +1,95 @@
+{
+  "plugin": "workstream",
+  "features": [
+    {
+      "id": "recap",
+      "title": "Recap and changelog computed from what landed",
+      "summary": "workstream.recap folds the Work-Item, Work-Done and Work-Revert trailers of landed revisions against the work files at both tips: done, partial, claimed, reverted, removed and moved items, and revisions that name no item, the same bytes for the same tips. workstream.changelog is the same data filtered to items whose audience is the user. Run `mao workstream recap --from <rev>` or `mao workstream changelog --from <tag>`.",
+      "surfaces": ["cli", "agent"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/workstream.txt"]
+        }
+      },
+      "evidenceVersion": 1,
+      "operations": ["workstream.recap", "workstream.changelog"],
+      "settings": ["workstream.roots"],
+      "proof": [
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/workstream.txt"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workstream/test/recap.system.test.ts",
+          "test": "computes the recap and the changelog of a window from trailers, and the check names an unknown id about to land"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workstream/test/recap.test.ts",
+          "test": "gives byte-identical output whatever order the work files arrive in"
+        }
+      ]
+    },
+    {
+      "id": "check",
+      "title": "Typed work files, checked before they land",
+      "summary": "Front matter and checklist lines decode through Effect Schema; workstream.check and `node --run plans:check` (in `pnpm run lint`) fail on a malformed file, a duplicated id, a dangling workstream or phase reference and a trailer naming an unknown id.",
+      "surfaces": ["cli", "agent"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/workstream.txt"]
+        }
+      },
+      "evidenceVersion": 1,
+      "operations": ["workstream.check"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/workstream.txt"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workstream/test/check.test.ts",
+          "test": "fails on duplicated ids, dangling references, a phase of another workstream and a malformed file, in a fixed order"
+        }
+      ]
+    },
+    {
+      "id": "thread-work",
+      "title": "See which plans and phases a thread works on",
+      "summary": "workstream.link records the workstreams, phases, plans and items a thread works on, several at once; workstream.thread lists them and the thread's context column shows them as the Work card. Run `mao workstream link --thread <id> --nodes '[\"pn000001\"]'`.",
+      "surfaces": ["cli", "agent"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/workstream.txt"]
+        }
+      },
+      "evidenceVersion": 1,
+      "operations": ["workstream.link", "workstream.unlink", "workstream.thread"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/workstream.txt"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workstream/test/plugin.test.ts",
+          "test": "links a thread to two plans, two phases and an item, shows them as a card, and unlinks one"
+        },
+        {
+          "kind": "debt",
+          "id": "WS1"
+        }
+      ]
+    }
+  ]
+}

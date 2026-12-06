@@ -5,9 +5,25 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/storage": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "workstream",
+    "name": "Workstreams",
+    "description": "Workstreams, phases, plans and checklist items in markdown: a recap and a changelog computed from what landed, the check plans:check runs, and the work each thread is on.",
+    "capabilities": {
+      "operations": [
+        "workstream.*"
+      ]
+    }
   }
 }
