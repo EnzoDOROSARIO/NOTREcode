@@ -852,6 +852,19 @@ describe('Settings › Config on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: Motion reads on with nothing saved, as the page moves an animated theme, and turning it off saves false', () =>
+    Effect.gen(function* () {
+      const theme = info({ key: 'web.theme', jsonSchema: jsonOf(WebTheme) })
+      const motion = Locator.attr('id', fieldId('web.theme', ['motion']))
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
+      s.resolve(LoadConfig, loaded({ infos: [theme], values: [setting({ key: 'web.theme', value: { mode: 'dark', name: 'night-reef' } })] }))
+        .expect(motion)
+        .toHaveAttribute('aria-checked', 'true')
+        .click(motion)
+        .emitted(ConfigEvents.ThemeChose({ motion: false }))
+    }),
+  )
+
   it.effect('scene: choices too long to sit in one row open a select instead of wrapping (r14-img5)', () =>
     Effect.gen(function* () {
       const prefs = info({

@@ -13,7 +13,7 @@ const WebTheme = Schema.Struct({
   motion: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        "Let a theme's decoration move (Koi Pond's water, a scene's drift, Dracula's stars). Off by default; a system that asks for reduced motion keeps it still.",
+        "Let a theme's decoration move (Koi Pond's water, a scene's drift, Dracula's stars). On unless set to false: picking an animated theme is the choice; a system that asks for reduced motion keeps it still.",
     }),
   ),
   fps: Schema.optionalKey(

@@ -1,8 +1,8 @@
 /**
  * A theme's decoration (dshfiles' backdrop: a scene, the koi pond, Dracula's night sky): the default export of the
  * `./theme/*` module a `Theme` contribution names. The page hands it an empty element filling the area behind the
- * conversation; it draws the picture `name` names there and returns how to take it down. `moving` is false unless the
- * person turned motion on and the system does not ask for reduced motion: the decoration then draws its resting
+ * conversation; it draws the picture `name` names there and returns how to take it down. `moving` is false when the
+ * person turned motion off or the system asks for reduced motion: the decoration then draws its resting
  * picture and runs no timer, worker or animation. `frameRate` is the cap the person picked beside Motion
  * (`web.theme.fps`); `undefined` leaves the decoration its own.
  */

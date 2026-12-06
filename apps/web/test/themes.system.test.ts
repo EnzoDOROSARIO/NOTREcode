@@ -114,8 +114,8 @@ describe('Settings › Appearance themes', () => {
           yield* Effect.promise(() => page.locator('[role="tab"]:has-text("Settings")').first().click())
           yield* seeVisible(page, `${panel} [role="radiogroup"][aria-label="Theme"]`, 20_000)
 
-          // Motion on, while the system asks for reduced motion: the scene still rests.
-          yield* Effect.promise(() => page.locator(`${panel} #setting-web-theme--motion`).click())
+          // Motion is on with nothing saved (picking an animated theme is the choice), while the system asks for reduced
+          // motion: the scene still rests.
           yield* seeAttached(page, `${panel} #setting-web-theme--motion[aria-checked="true"]`)
           // The frame cap sits beside Motion and is saved with the theme.
           yield* Effect.promise(() => page.locator(`${panel} #setting-web-theme--fps [data-setting-option="15"]`).click())
@@ -127,7 +127,6 @@ describe('Settings › Appearance themes', () => {
 
           // A system with no such request: once the choice is saved, a reload paints the scene moving, on a canvas a worker
           // draws over the resting picture (dshfiles' scene stage), and the picture under it stops painting.
-          yield* Effect.promise(() => page.waitForFunction(() => localStorage.getItem('maocode.theme')?.includes('"motion":true') === true))
           yield* seeAttached(page, '#theme-switch[data-theme-saved="true"]')
           yield* Effect.promise(() => page.emulateMedia({ reducedMotion: 'no-preference' }))
           yield* Effect.promise(() => page.reload())

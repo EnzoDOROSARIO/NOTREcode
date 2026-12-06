@@ -769,6 +769,13 @@ const themeModeOf = (value: Schema.Json): string =>
 const themeNameOf = (value: Schema.Json): string =>
   Option.match(Schema.decodeUnknownOption(ThemeValue)(value), { onNone: () => 'default', onSome: theme => theme.name ?? 'default' })
 
+/** Motion is on unless saved as false (the page moves an animated theme then), so the switch shows on with nothing saved. */
+const motionShown = (value: Schema.Json): Schema.Json =>
+  Option.match(Schema.decodeUnknownOption(ThemeValue)(value), {
+    onNone: () => value,
+    onSome: theme => (theme.motion === undefined ? { ...theme, motion: true } : value),
+  })
+
 /** `web.theme` as the form shows it once a choice lands on what it read: the value the page's theme command saves. */
 const themeAfter = (
   model: ConfigModel,
@@ -1139,7 +1146,7 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
               shapeControl({
                 h,
                 shape: motionShape,
-                root,
+                root: motionShown(root),
                 path: ['motion'],
                 key: info.key,
                 label: `${info.key} motion`,

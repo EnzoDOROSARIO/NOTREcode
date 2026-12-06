@@ -95,8 +95,8 @@ const showDecoration = Effect.fn('theme decoration show')(function* (request: {
 const reducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
 
 /**
- * Paints `theme`: a contributed one's rules and decoration for the scheme painted (moving only with motion on and no
- * reduced-motion request); a built-in one, or one no plugin contributes any more, takes the decoration down. A paint
+ * Paints `theme`: a contributed one's rules and decoration for the scheme painted (moving unless the person turned
+ * motion off or the system asks for reduced motion: picking an animated theme is the opt-in); a built-in one, or one no plugin contributes any more, takes the decoration down. A paint
  * no longer `current` (a newer one started while it read the contributions) paints nothing. Answers whether a
  * decoration is up.
  */
@@ -123,7 +123,7 @@ export const paintTheme = Effect.fn('theme paint')(function* (request: {
   return yield* showDecoration({
     decoration,
     scheme,
-    moving: decoration?.moves === true && theme.motion === true && !reducedMotion(),
+    moving: decoration?.moves === true && theme.motion !== false && !reducedMotion(),
     frameRate: theme.fps,
     current: request.current,
     decorations: request.decorations ?? generatedDecorations,
