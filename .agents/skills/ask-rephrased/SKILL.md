@@ -55,3 +55,11 @@ From that, a short product description, as if for a product that does not exist 
 2. Record the decision, who agreed and who disagreed, in the research doc or the plan.
 3. The owner's word wins over any lead's or agent's. If answers conflict and he is reachable, ask him with both
    options and their references.
+
+## Without subagents
+
+When no subagent can start, ask fresh models through their official CLIs from bash, with the same commands as
+[ask-council](../ask-council/SKILL.md#without-subagents-seats-through-the-official-clis) (Sol through `codex exec -s
+read-only`, Opus through `claude -p` with the prompt on stdin, Flash through `opencode run`). The prompt starts with
+"Answer from knowledge only; do not run commands or edit files.", carries only the neutral description, and runs from a
+folder outside the repository so no seat reads our version. Save each answer verbatim in `docs/research` before round 2.

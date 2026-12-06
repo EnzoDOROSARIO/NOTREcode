@@ -60,3 +60,22 @@ Rounds: 2
 
 Then the useful findings, the disagreements between seats, what was changed and the next steps. A seat that gave no
 score reads `no score`; never invent one. Record the decision in the plan or research doc it belongs to.
+
+## Without subagents: seats through the official CLIs
+
+When subagents are unavailable (no slot left, a depth limit, a provider not allowed for the session), run the seats
+yourself from bash instead of waiting. Same seats, read-only, prompt saved to a file first, answers saved verbatim:
+
+```bash
+codex exec --skip-git-repo-check -s read-only -m gpt-6.2-sol "$(cat prompt.txt)" > sol.out 2>&1 &
+claude -p --model claude-opus-5-5 --allowedTools "Read,Grep,Glob" < prompt.txt > opus.out 2>&1 &
+opencode run -m opencode/deepseek-v4.1-flash-free "$(cat prompt.txt)" > flash.out 2>&1 &
+wait
+```
+
+1. Opus reads the prompt from stdin, never as an argument.
+2. Start the prompt with "Read-only: read and grep only; no edits, builds or tests." (or "Answer from knowledge only; do
+   not run commands or edit files." when the seat needs no code), and keep the asked answer short (≤ 350 words).
+3. Check the newest model ids before a run; the ones above are 2026-12-06's.
+4. An empty or preamble-only answer is a failed seat: retry once, then report it as failed. For an outside read of the
+   whole repository, use [blind-council](../blind-council/SKILL.md), which snapshots it first.
