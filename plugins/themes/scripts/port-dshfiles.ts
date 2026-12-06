@@ -116,7 +116,7 @@ const program = Effect.gen(function* () {
   // (each CSS step it samples is slow), the night sky's twinkle is compositor opacity, so its cap never binds.
   const decorationOf = (definition: typeof Definition.Type, scheme: typeof SchemeTheme.Type) => {
     if (scheme.backdrop?.scene === 'koi-pond') return { module: '@maocode/themes/theme/koi-pond', name: 'koi-pond', animation: { fps: 60 } }
-    if (scheme.backdrop?.scene !== undefined) return { module: '@maocode/themes/theme/scene', name: scheme.backdrop.scene, animation: { fps: 30 } }
+    if (scheme.backdrop?.scene !== undefined) return { module: '@maocode/themes/theme/scene', name: scheme.backdrop.scene, animation: { fps: 60 } }
     if (scheme.backdrop?.layers !== undefined) return { module: '@maocode/themes/theme/night-sky', name: definition.id, animation: { fps: 60 } }
     return undefined
   }

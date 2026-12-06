@@ -12,7 +12,7 @@ import { Option, Schema } from 'effect'
 export const themeModes = ['system', 'light', 'dark'] as const
 export const themeNames = ['default', 'warm', 'contrast'] as const
 
-/** The frame caps a moving decoration can draw at; none picked, each decoration uses its own (24 for WebGL, 30 for sprites). */
+/** The frame caps a moving decoration can draw at; none picked, each decoration uses its own (60 for the themes plugin's). */
 const frameRates = [15, 24, 30, 60] as const
 export const FrameRate = Schema.Literals(frameRates)
 

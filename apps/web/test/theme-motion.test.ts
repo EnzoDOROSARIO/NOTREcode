@@ -68,7 +68,8 @@ describe('An animated theme', () => {
     Effect.gen(function* () {
       assert.strictEqual((yield* paint({ mode: 'light', name: 'koi-pond' }))?.frameRate, 60)
       assert.strictEqual((yield* paint({ mode: 'light', name: 'koi-pond', fps: 15 }))?.frameRate, 15)
-      assert.strictEqual((yield* paint({ mode: 'dark', name: 'night-reef', fps: 60 }))?.frameRate, 30)
+      assert.strictEqual((yield* paint({ mode: 'dark', name: 'night-reef' }))?.frameRate, 60, 'a gallery scene draws at 60 too')
+      assert.strictEqual((yield* paint({ mode: 'dark', name: 'night-reef', fps: 24 }))?.frameRate, 24)
     }),
   )
 

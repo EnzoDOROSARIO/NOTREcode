@@ -2,12 +2,13 @@ import { describe, expect, it } from '@effect/vitest'
 import { themeCatalog } from '../src/index.ts'
 
 /**
- * The frame budget each animated theme declares (`animation.fps`): Koi Pond's WebGL water at the display's 60, as DSH
- * draws it (owner round 37: it swam at 24 and looked like a slideshow next to DSH), a scene of placed sprites at 30
- * (each CSS step it samples is slow). The person's frame rate beside Motion can only lower it.
+ * The frame budget each animated theme declares (`animation.fps`): the display's 60 for every one, as DSH draws Koi Pond
+ * (owner round 37: it swam at 24 and looked like a slideshow next to DSH; round 40: every animated theme at 60). A scene
+ * whose CSS steps draws only when a step changes, so its budget costs nothing between steps. The person's frame rate
+ * beside Motion can only lower it.
  */
 describe('an animated theme frame budget', () => {
-  it('is 60 for Koi Pond and 30 for every sprite scene', () => {
+  it('is 60 for Koi Pond, Koi Mosaic, Glyph Reef and every sprite scene', () => {
     const budgets = new Map(
       themeCatalog.flatMap(theme =>
         (['light', 'dark'] as const).flatMap(scheme => {
@@ -16,7 +17,7 @@ describe('an animated theme frame budget', () => {
         }),
       ),
     )
-    expect(budgets.get('@maocode/themes/theme/koi-pond#koi-pond')).toBe(60)
-    expect([...budgets].filter(([key]) => key.startsWith('@maocode/themes/theme/scene#')).every(([, fps]) => fps === 30)).toBe(true)
+    expect(budgets.size).toBeGreaterThan(20)
+    expect([...budgets].filter(([, fps]) => fps !== 60)).toEqual([])
   })
 })

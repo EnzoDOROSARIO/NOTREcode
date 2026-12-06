@@ -33,7 +33,7 @@ Moving, the resting picture shows first and a lazy chunk takes over, as dshfiles
    drawn with three.js by a worker (`vendor/dshfiles-stage/pond-worker.ts`, 151 kB gz) on a canvas bounded to ~0.9
    megapixels. Without hardware WebGL2 the still picture stays.
 
-Each theme declares its frame budget (`animation.fps`): Koi Pond 60, the sprite scenes 30. Settings › Appearance ›
+Each theme declares its frame budget (`animation.fps`): every one 60 (a scene whose CSS steps draws only when a step changes). Settings › Appearance ›
 Motion's frame rate (`web.theme.fps`: 15, 24, 30 or 60) can lower it, never raise it; none draws while the tab is hidden
 or unfocused or the system asks for reduced motion. The page's main thread only compiles a scene once; entry and initial
 chunks carry none of it.
