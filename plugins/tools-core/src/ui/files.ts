@@ -2,6 +2,8 @@ import { Command, Component, Subscription, UiSchema, type View } from '@effect/u
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
+import { type MarkdownRefs, markdownNodes } from '@maocode/web-plugin/markdown'
+import { prose } from '@maocode/web-plugin/markdown-blocks'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, phoneTargets, truncate } from '@maocode/web-plugin/design'
@@ -12,6 +14,7 @@ import { PanelParts } from '@maocode/web-plugin/panel'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { Effect, Schema, Stream } from 'effect'
 import { FsEntry, fsList, fsMentions, fsReadImage, fsReadText, FsWatchEvent, fsWatch, fsWrite } from '../contracts.ts'
+import { FilesPackage } from './files-package.ts'
 import { type DeletedLine, FilesText, type Match } from './files-text.ts'
 
 /**
@@ -28,9 +31,23 @@ import { type DeletedLine, FilesText, type Match } from './files-text.ts'
 /** This panel's shareable state: the open file and the selected line (`p.tools-core.<panel>.file`). */
 export const filesUrl = PanelUrl.make({
   plugin: 'tools-core',
-  fields: { file: Schema.String, line: Schema.String, diff: Schema.String },
-  defaults: { file: '', line: '', diff: '' },
+  fields: { file: Schema.String, line: Schema.String, diff: Schema.String, view: Schema.String },
+  defaults: { file: '', line: '', diff: '', view: '' },
 })
+
+/**
+ * The files the viewer can draw as a document as well as source (GitHub's Preview and Code for a README, VS Code's
+ * Markdown preview, WebStorm's package.json scripts): a Markdown file, and a `package.json` as its scripts and
+ * dependencies. Every other file is source only.
+ */
+const renderedKind = (path: string): 'markdown' | 'package' | null => {
+  const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase()
+  if (name === 'package.json') return 'package'
+  return /\.(?:md|mdx|markdown)$/u.test(name) ? 'markdown' : null
+}
+
+/** Which of the two a renderable file shows: `source` when the URL says so or names a line (GitHub's `#L42` shows code). */
+const viewOf = (url: { readonly view: string; readonly line: number }) => (url.view === 'source' || url.line > 0 ? 'source' : 'preview')
 
 /**
  * One file of the thread's change against its base, as `reviews.threadDiff` answers: the fields this panel draws. The
@@ -88,6 +105,8 @@ type DirState = typeof DirState.Type
 
 const DocStatus = Schema.Literals(['none', 'loading', 'text', 'image', 'binary', 'failed'])
 
+const FileView = Schema.Literals(['preview', 'source'])
+
 /** The open file's text as the one highlighter coloured it: lines of tokens (`@maocode/web-plugin/highlight`). */
 const HighlightedLines = Schema.Array(Schema.Array(Schema.Struct({ text: Schema.String, tone: Schema.NullOr(Schema.Literals(Highlight.tones)) })))
 
@@ -108,11 +127,17 @@ const isFindKey = Schema.is(FindKey)
 
 export const FilesMessage = UiSchema.TaggedEnum({
   /** The panel's thread, file and line as it opened: params first, then its URL state. */
-  Started: { thread: Schema.String, file: Schema.String, line: Schema.Int, diff: Schema.Boolean },
+  Started: { thread: Schema.String, file: Schema.String, line: Schema.Int, diff: Schema.Boolean, view: FileView },
   /** The panel was opened without a thread: its one line is the hint that names it. */
   Refused: { hint: Schema.String },
   /** Back or Forward moved this panel's URL state. */
-  ReadUrl: { file: Schema.String, line: Schema.String, diff: Schema.String },
+  ReadUrl: { file: Schema.String, line: Schema.String, diff: Schema.String, view: Schema.String },
+  /** The file bar's Preview or Source, for a file the viewer can draw as a document (GitHub's Preview and Code). */
+  ClickedView: { view: FileView },
+  /** A relative link in a rendered Markdown file: the file it names opens here, at its line when it names one. */
+  ClickedLink: { path: Schema.String, line: Schema.Int },
+  /** A package.json script's Run: a new terminal on the thread types `command` (`page.terminal.run`). */
+  ClickedRun: { command: Schema.String },
   /** The thread's change against its base (`reviews.threadDiff`), or why it could not be read. */
   LoadedChanges: { files: Schema.Array(ChangedFile), note: Schema.String },
   ChangesFailed: { message: Schema.String },
@@ -212,6 +237,8 @@ const FilesModel = Schema.Struct({
   /** The open file's change drawn inline: this panel's URL state, so a shared link shows it too. */
   diff: Schema.Boolean,
   treeMode: Schema.Literals(['all', 'changed']),
+  /** A Markdown file or a package.json drawn as a document, or as its source: this panel's URL state. */
+  view: FileView,
 })
 type FilesModel = typeof FilesModel.Type
 
@@ -243,7 +270,8 @@ export class StartFiles extends Command.Service<StartFiles>()('files-island/Star
           const thread = params['threadId'] ?? ''
           if (thread === '') return FilesMessage.Refused({ hint: 'Open Files from a thread: it shows that thread’s workspace.' })
           const file = url.file === '' ? (params['path'] ?? '') : url.file
-          return FilesMessage.Started({ thread, file, line: lineOf(url.file === '' ? (params['line'] ?? '') : url.line), diff: url.diff === '1' })
+          const line = lineOf(url.file === '' ? (params['line'] ?? '') : url.line)
+          return FilesMessage.Started({ thread, file, line, diff: url.diff === '1', view: viewOf({ view: url.view, line }) })
         })
     }),
   )
@@ -483,7 +511,7 @@ const stepMatch = ($: Step, step: 1 | -1): Step => {
 
 /** `:42` in Go to file: that line of the open file, selected and scrolled to the middle. */
 const goToLine = ($: Step, line: number): Step =>
-  $.evolve({ ...clearedQuery, line, pane: 'file' }).run(
+  $.evolve({ ...clearedQuery, line, pane: 'file', view: 'source' }).run(
     filesUrl.save({ line: String(line) }),
     HtmlCommand.scrollIntoView(lineRef, () => FilesMessage.Scrolled(), { block: 'center' }),
   )
@@ -499,8 +527,8 @@ const pickPath = ($: Step, pick: { readonly path: string; readonly line: number;
     const here = $.evolve({ diff: pick.diff }).run(filesUrl.save({ diff }))
     return pick.line > 0 ? goToLine(here, pick.line) : here.evolve({ ...clearedQuery, pane: 'file' })
   }
-  const saved = $.evolve({ ...clearedQuery, cursor: pick.path, pane: 'file', diff: pick.diff }).run(
-    filesUrl.save({ file: pick.path, line: pick.line > 0 ? String(pick.line) : '', diff }, 'push'),
+  const saved = $.evolve({ ...clearedQuery, cursor: pick.path, pane: 'file', diff: pick.diff, view: viewOf({ view: '', line: pick.line }) }).run(
+    filesUrl.save({ file: pick.path, line: pick.line > 0 ? String(pick.line) : '', diff, view: '' }, 'push'),
   )
   return openFile(saved, pick.path, pick.line)
 }
@@ -516,6 +544,12 @@ const toggleFolder = ($: Step, path: string): Step => {
 }
 
 const dirty = (model: FilesModel) => model.editing && model.draft !== model.text
+
+/** Whether the open file is drawn as a document now: a renderable text file, in Preview, not being edited. */
+const showsDocument = (model: FilesModel) => model.doc === 'text' && !model.editing && model.view === 'preview' && renderedKind(model.file) !== null
+
+/** Source, for what only source shows (a line, find, the change inline): the URL keeps it, so Back returns to Preview. */
+const toSource = ($: Step): Step => (showsDocument($.model) ? $.evolve({ view: 'source' }).run(filesUrl.save({ view: 'source' })) : $)
 
 const formatBytes = (bytes: number) =>
   bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
@@ -863,6 +897,38 @@ const styles = {
   resultName: css.class({ flex: 'none', maxWidth: '70%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   resultFolder: css.class({ flex: '1 1 0px', minWidth: 0, fontSize: 'sm', color: 'fg-subtle' }),
   meta: css.class({ flex: 'none', fontSize: 'xs', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums', paneNarrow: { display: 'none' } }),
+  /**
+   * GitHub's rendered README: a readable measure (880 px), 14 px prose at a relaxed leading, h1 and h2 over a hairline,
+   * the shared Markdown renderer's blocks (highlighted code, tables, safe links) inside.
+   */
+  markdown: css.class({
+    boxSizing: 'border-box',
+    maxWidth: '880px',
+    padding: 3,
+    paddingBottom: 4,
+    fontSize: 'base',
+    lineHeight: 'base',
+    _focusVisible: { outline: '2px solid', outlineColor: 'accent', outlineOffset: '-2px' },
+    phone: { padding: 2 },
+    '& [data-markdown-heading]': { marginTop: 3, marginBottom: 1.5, fontWeight: 'semibold', lineHeight: 'snug' },
+    '& [data-markdown-heading]:first-child': { marginTop: 0 },
+    '& [data-markdown-heading="1"]': { fontSize: 'xl', paddingBottom: 1, borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'border' },
+    '& [data-markdown-heading="2"]': { fontSize: 'lg', paddingBottom: 0.75, borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'border' },
+    '& [data-markdown-heading="3"]': { fontSize: 'base' },
+  }),
+  /** A link to a workspace file inside a rendered document: the document's link colour, opened in this panel. */
+  docLink: css.class({
+    display: 'inline',
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'accent-ink',
+    font: 'inherit',
+    textDecoration: 'underline',
+    textUnderlineOffset: '2px',
+    cursor: 'pointer',
+    _focusVisible: { outline: '2px solid', outlineColor: 'accent', outlineOffset: '1px', borderRadius: 'xs' },
+  }),
 }
 
 const FilesDef = Html.component({ name: 'Files', model: FilesModel, message: FilesMessage, events: IslandEvents })
@@ -1115,8 +1181,44 @@ const content = (h: H, model: FilesModel) => {
         .class(styles.preview)
         .children(h.img.attr('data-files-image', model.file).attr('alt', model.file).attr('src', model.image).class(styles.image))
     case 'text':
-      return viewer(h, model)
+      return (showsDocument(model) ? documentView(h, model) : null) ?? viewer(h, model)
   }
+}
+
+/** What a rendered Markdown file links to: workspace files open in this panel; images and refs stay what they say. */
+const markdownRefs = (h: H, model: FilesModel): MarkdownRefs<FilesMessage> => ({
+  token: () => null,
+  image: (_, label) => label,
+  path: (target, label) => {
+    const path = FilesText.resolveLink({ from: model.file, target: target.path })
+    return [
+      h.button
+        .attr('type', 'button')
+        .attr('data-files-link', path)
+        .attr('data-tip', path)
+        .class(styles.docLink)
+        .on('click', FilesMessage.ClickedLink({ path, line: target.line ?? 0 }))
+        .children(...label),
+    ]
+  },
+})
+
+/** The open file as a document: a Markdown file rendered as GitHub renders a README, a package.json as its project page. */
+const documentView = (h: H, model: FilesModel) => {
+  if (renderedKind(model.file) === 'package')
+    return FilesPackage.view(h, {
+      text: model.text,
+      folder: folderOf(model.file),
+      siblings: (model.dirs[folderOf(model.file)]?.entries ?? []).map(entry => entry.name),
+      run: command => FilesMessage.ClickedRun({ command }),
+    })
+  return h.article
+    .attr('data-files-markdown', model.file)
+    .attr('aria-label', model.file)
+    .attr('tabindex', '0')
+    .class(classes(prose, styles.markdown))
+    .on('keydown', panelKey, { preventDefault: true })
+    .children(...markdownNodes(h, model.text, markdownRefs(h, model)))
 }
 
 const actions = (h: H, model: FilesModel) => {
@@ -1376,9 +1478,25 @@ const fileBar = (h: H, model: FilesModel) =>
     ),
     crumbs(h, model),
     h.span.attr('role', 'status').attr('data-files-state', '').class(styles.meta).children(statusOf(model)),
+    viewToggle(h, model),
     diffButton(h, model),
     ...actions(h, model),
   )
+
+/** GitHub's Preview and Code switch above a README: a renderable file drawn as a document or as its lines. */
+const viewToggle = (h: H, model: FilesModel) =>
+  model.doc !== 'text' || model.editing || renderedKind(model.file) === null
+    ? null
+    : PanelParts.segmented(h, {
+        label: 'Show the file as',
+        value: model.view,
+        options: [
+          { value: 'preview', label: 'Preview' },
+          { value: 'source', label: 'Source' },
+        ],
+        onPick: value => FilesMessage.ClickedView({ view: value === 'source' ? 'source' : 'preview' }),
+        marker: 'data-files-view',
+      })
 
 /** GitHub's `+12 −3` beside a changed file, pressed to draw its change inline (Zed's expand all hunks). */
 const diffButton = (h: H, model: FilesModel) => {
@@ -1520,24 +1638,36 @@ export const FilesNoDeps = FilesDef.make({
       changes: { status: 'unknown', files: [], note: '' },
       diff: false,
       treeMode: 'all',
+      view: 'preview',
     }).run(StartFiles.make()),
   update: {
-    Started: ($, { thread, file, line, diff }) => {
-      const started = $.evolve({ thread, diff, dirs: { '': loadingDir }, changes: { status: 'loading', files: [], note: '' } }).run(
+    Started: ($, { thread, file, line, diff, view }) => {
+      const started = $.evolve({ thread, diff, view, dirs: { '': loadingDir }, changes: { status: 'loading', files: [], note: '' } }).run(
         ListFolder.make({ thread, path: '' }),
         LoadChanges.make({ thread }),
       )
       return file === '' ? started : openFile(started.evolve({ pane: 'file' }), file, line)
     },
     Refused: ($, { hint }) => $.evolve({ refusal: hint }),
-    ReadUrl: ($, { file, line, diff }) => {
+    ReadUrl: ($, { file, line, diff, view }) => {
       if ($.model.thread === '' || dirty($.model)) return $
-      if (file === $.model.file) return $.evolve({ line: lineOf(line), diff: diff === '1' })
-      return openFile($.evolve({ diff: diff === '1' }), file, lineOf(line))
+      const read = $.evolve({ diff: diff === '1', view: viewOf({ view, line: lineOf(line) }) })
+      if (file === $.model.file) return read.evolve({ line: lineOf(line) })
+      return openFile(read, file, lineOf(line))
     },
+    // Preview drops the selected line: a line is a place in the source, and the link would open the source again.
+    ClickedView: ($, { view }) =>
+      view === 'source'
+        ? $.evolve({ view }).run(filesUrl.save({ view: 'source' }))
+        : $.evolve({ view, line: 0, findOpen: false, diff: false }).run(filesUrl.save({ view: '', line: '', diff: '' })),
+    ClickedLink: ($, { path, line }) => pickPath($, { path, line, diff: false }),
+    ClickedRun: ($, { command }) => $.emit(IslandEvents.RunCommand({ command: 'terminal.run', input: { thread: $.model.thread, text: command } })),
     LoadedChanges: ($, { files, note }) => $.evolve({ changes: { status: 'loaded', files: [...files], note } }),
     ChangesFailed: ($, { message }) => $.evolve({ changes: { status: 'failed', files: [], note: message } }),
-    ClickedDiff: $ => $.evolve({ diff: !$.model.diff }).run(filesUrl.save({ diff: $.model.diff ? '' : '1' })),
+    ClickedDiff: $ => {
+      const toggled = $.evolve({ diff: !$.model.diff }).run(filesUrl.save({ diff: $.model.diff ? '' : '1' }))
+      return $.model.diff ? toggled : toSource(toggled)
+    },
     ClickedTreeMode: ($, { mode }) => $.evolve({ treeMode: mode }),
     PickedChange: ($, { path }) => pickPath($, { path, line: 0, diff: true }),
     Listed: ($, { path, entries, truncated }) =>
@@ -1575,7 +1705,7 @@ export const FilesNoDeps = FilesDef.make({
     FocusedRow: $ => $,
     PressedPanelKey: ($, { key }) =>
       key === 'find'
-        ? $.evolve({ findOpen: true, pane: 'file' }).run(
+        ? toSource($.evolve({ findOpen: true, pane: 'file' })).run(
             HtmlCommand.focus(findRef, () => FilesMessage.FocusedQuery()),
             HtmlCommand.select(findRef, () => FilesMessage.FocusedQuery()),
           )
@@ -1622,7 +1752,11 @@ export const FilesNoDeps = FilesDef.make({
     ClickedFile: ($, { path }) => {
       if (dirty($.model)) return $.evolve({ notice: 'Save or cancel the edit first.' })
       if (path === $.model.file && $.model.doc !== 'failed') return $.evolve({ cursor: path, pane: 'file' })
-      return openFile($.evolve({ cursor: path, pane: 'file', diff: false }).run(filesUrl.save({ file: path, line: '', diff: '' }, 'push')), path, 0)
+      return openFile(
+        $.evolve({ cursor: path, pane: 'file', diff: false, view: 'preview' }).run(filesUrl.save({ file: path, line: '', diff: '', view: '' }, 'push')),
+        path,
+        0,
+      )
     },
     ClickedCrumb: ($, { path }) => {
       const folders = path === '' ? [''] : [...ancestorsOf(`${path}/`)]

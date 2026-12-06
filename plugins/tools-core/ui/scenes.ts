@@ -90,8 +90,14 @@ const threadDiff = {
           viewed: false,
           hunks: [],
         },
+        ...[
+          { path: 'src/queue/drain.ts', status: 'modified', additions: 6, deletions: 3 },
+          { path: 'src/queue/limits.ts', status: 'modified', additions: 2, deletions: 2 },
+          { path: 'test/upload.test.ts', status: 'added', additions: 41, deletions: 0 },
+          { path: 'docs/old-notes.md', status: 'deleted', additions: 0, deletions: 18 },
+        ].map((file, index) => ({ ...file, oldPath: null, binary: false, fingerprint: `f${index + 3}`, viewed: false, hunks: [] })),
       ],
-      stats: { files: 2, additions: 14, deletions: 1, binary: 0 },
+      stats: { files: 6, additions: 63, deletions: 24, binary: 0 },
       repos: [],
       comments: [],
       truncated: false,
@@ -106,12 +112,59 @@ const mentions = {
   reply: { ok: true as const, output: { paths: ['src/upload.ts', 'test/upload.test.ts', 'src/upload-queue.ts'], total: 3, truncated: false } },
 }
 
-const opened = [
-  list(root),
-  mentions,
-  { operation: 'fs.readText', reply: { ok: true as const, output: { path: 'retry.ts', text, bytes: text.length, modifiedAt: 1_796_489_400_000 } } },
-  threadDiff,
-]
+const readText = (path: string, body: string) => ({
+  operation: 'fs.readText',
+  reply: { ok: true as const, output: { path, text: body, bytes: body.length, modifiedAt: 1_796_489_400_000 } },
+})
+
+const opened = [list(root), mentions, readText('retry.ts', text), threadDiff]
+
+/** The workspace's README: headings, a list, a table, a fenced block and links, as a person's project writes one. */
+const readme = [
+  '# upload-retry',
+  '',
+  'Uploads files to the team bucket and retries a dropped connection with an exponential backoff, so a flaky network never loses a file. See [the design notes](docs/design.md) or the [Effect docs](https://effect.website).',
+  '',
+  '## Usage',
+  '',
+  '```ts',
+  "import { uploadWithRetry } from './retry.ts'",
+  '',
+  "await Effect.runPromise(uploadWithRetry('report.pdf'))",
+  '```',
+  '',
+  '## Options',
+  '',
+  '| Option | Default | What it does |',
+  '| --- | --- | --- |',
+  '| `base` | `500 millis` | The first wait after a dropped connection |',
+  '| `cap` | `1 minute` | The longest wait between two tries |',
+  '| `while` | `ConnectionDropped` | Which errors are retried |',
+  '',
+  '## Development',
+  '',
+  '1. `pnpm install`',
+  '2. `pnpm test` runs the suite once; `pnpm run dev` watches.',
+  '3. Open a pull request: **one change per revision**, with a test that fails before it.',
+  '',
+  '> The queue keeps the path and the workspace keeps the file, so a retry never reads a half-written copy.',
+  '',
+].join('\n')
+
+const packageJson = `${JSON.stringify(
+  {
+    name: '@team/upload-retry',
+    version: '1.4.0',
+    description: 'Uploads with an exponential backoff on dropped connections',
+    type: 'module',
+    license: 'MIT',
+    scripts: { dev: 'vitest', test: 'vitest run', build: 'tsc -b', lint: 'oxlint .', release: 'pnpm build && changeset publish' },
+    dependencies: { effect: '4.1.7', '@effect/platform-node': '4.1.7' },
+    devDependencies: { typescript: '7.0.2', vitest: '5.1.2', oxlint: '1.86.0', '@changesets/cli': '2.29.1' },
+  },
+  null,
+  2,
+)}\n`
 
 export default defineScenes({
   plugin: 'tools-core',
@@ -139,5 +192,33 @@ export default defineScenes({
       fixtures: opened,
     },
     { id: 'tools-core-files-phone', label: 'The same file on a phone', state: 'phone', viewport: 'phone', fixtures: opened },
+    {
+      id: 'tools-core-files-markdown',
+      label: 'README.md open, rendered',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [list(root), mentions, readText('README.md', readme), threadDiff],
+    },
+    {
+      id: 'tools-core-files-markdown-phone',
+      label: 'README.md rendered on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [list(root), mentions, readText('README.md', readme), threadDiff],
+    },
+    {
+      id: 'tools-core-files-package',
+      label: 'package.json open: its scripts and dependencies',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [list(root), mentions, readText('package.json', packageJson), threadDiff],
+    },
+    {
+      id: 'tools-core-files-package-phone',
+      label: 'package.json on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [list(root), mentions, readText('package.json', packageJson), threadDiff],
+    },
   ],
 })

@@ -287,7 +287,10 @@ const block = <Msg>(h: Html.H<Msg>, item: Block, refs: MarkdownRefs<Msg> | undef
     case 'Paragraph':
       return h.p.children(...inline(h, item.text, refs))
     case 'Heading':
-      return h.p.class(item.level === 1 ? topHeadingStyle : headingStyle).children(...inline(h, item.text, refs))
+      return h.p
+        .class(item.level === 1 ? topHeadingStyle : headingStyle)
+        .attr('data-markdown-heading', String(item.level))
+        .children(...inline(h, item.text, refs))
     case 'List':
       return (item.ordered ? h.ol : h.ul).children(...item.items.map(entry => h.li.children(...inline(h, entry, refs))))
     case 'Code':

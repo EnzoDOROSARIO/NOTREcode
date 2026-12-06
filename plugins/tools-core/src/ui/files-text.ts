@@ -117,8 +117,19 @@ const splitPieces = <T>(input: {
   return pieces
 }
 
+/** A path a Markdown link names, from the file it sits in: `../a.md` and `./b.md` resolve, `/c.md` is the workspace root's. */
+const resolveLink = (input: { readonly from: string; readonly target: string }) => {
+  const segments = input.target.startsWith('/') ? [] : input.from.split('/').slice(0, -1)
+  for (const segment of input.target.split('/')) {
+    if (segment === '..') segments.pop()
+    else if (segment !== '.' && segment !== '') segments.push(segment)
+  }
+  return segments.join('/')
+}
+
 /** The Files panel's pure text helpers, one namespace: find, the token split around matches, a change's line marks. */
 export class FilesText {
+  static readonly resolveLink = resolveLink
   static readonly findMatches = findMatches
   static readonly splitPieces = splitPieces
   static readonly lineChanges = lineChanges

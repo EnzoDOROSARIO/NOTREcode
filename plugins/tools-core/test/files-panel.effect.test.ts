@@ -18,7 +18,11 @@ import FilesIsland, {
   SearchFiles,
   StartFiles,
 } from '../src/ui/files.ts'
+import { CodeHighlight } from '@maocode/web-plugin/markdown'
+import { FilesPackage } from '../src/ui/files-package.ts'
+import { FilesText } from '../src/ui/files-text.ts'
 import { filesMentionSource, filesOpenCommand, filesPanel, filesPathOpener } from '../src/ui-metadata.ts'
+import { IslandEvents } from '@maocode/web-plugin'
 import { UiContribution } from '@maocode/runtime-contracts/ui'
 import { pathOpening } from '@maocode/web-plugin/path-openers'
 
@@ -30,7 +34,7 @@ import { pathOpening } from '@maocode/web-plugin/path-openers'
 const root = [
   { name: 'src', kind: 'directory', ignored: false },
   { name: 'dist', kind: 'directory', ignored: true },
-  { name: 'README.md', kind: 'file', ignored: false },
+  { name: 'notes.yaml', kind: 'file', ignored: false },
 ] as const
 
 const src = [{ name: 'index.ts', kind: 'file', ignored: false }] as const
@@ -38,13 +42,21 @@ const src = [{ name: 'index.ts', kind: 'file', ignored: false }] as const
 /** A thread with nothing changed against its base yet. */
 const unchanged = FilesMessage.LoadedChanges({ files: [], note: '' })
 
+/** A project root with the files the viewer draws as documents: a README, a package.json and its pnpm lock file. */
+const project = [
+  { name: 'docs', kind: 'directory', ignored: false },
+  { name: 'README.md', kind: 'file', ignored: false },
+  { name: 'package.json', kind: 'file', ignored: false },
+  { name: 'pnpm-lock.yaml', kind: 'file', ignored: false },
+] as const
+
 /** A panel of thread `t1` with its root folder listed. */
-const opened = (thread = 't1') =>
+const opened = (thread = 't1', entries: ReadonlyArray<(typeof root)[number] | (typeof project)[number]> = root) =>
   Effect.map(HtmlScene.make(FilesNoDeps, {}), s =>
     s
-      .resolve(StartFiles, FilesMessage.Started({ thread, file: '', line: 0, diff: false }))
+      .resolve(StartFiles, FilesMessage.Started({ thread, file: '', line: 0, diff: false, view: 'preview' }))
       .resolve(LoadChanges, unchanged)
-      .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false })),
+      .resolve(ListFolder, FilesMessage.Listed({ path: '', entries, truncated: false })),
   )
 
 describe('the Files panel', () => {
@@ -88,13 +100,13 @@ describe('the Files panel', () => {
       const s = yield* opened()
       s.expect(Locator.attr('data-files-folder', 'src'))
         .toExist()
-        .expect(Locator.attr('data-files-file', 'README.md'))
+        .expect(Locator.attr('data-files-file', 'notes.yaml'))
         .toExist()
         .click(Locator.attr('data-files-folder', 'src'))
         .expectExact(ListFolder.make({ thread: 't1', path: 'src' }))
         .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
         .click(Locator.attr('data-files-file', 'src/index.ts'))
-        .expectExact(filesUrl.save({ file: 'src/index.ts', line: '', diff: '' }, 'push'), OpenFile.make({ thread: 't1', path: 'src/index.ts' }))
+        .expectExact(filesUrl.save({ file: 'src/index.ts', line: '', diff: '', view: '' }, 'push'), OpenFile.make({ thread: 't1', path: 'src/index.ts' }))
         .resolve(filesUrl.writing, undefined)
         .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text: 'const a = 1\nconst b = 2\n', bytes: 24 }))
         .expect(Locator.attr('data-files-line'))
@@ -137,10 +149,10 @@ describe('the Files panel', () => {
       const s = yield* opened()
       s.expect(Locator.attr('data-files-panel', 't1'))
         .toHaveAttribute('data-files-pane', 'tree')
-        .click(Locator.attr('data-files-file', 'README.md'))
+        .click(Locator.attr('data-files-file', 'notes.yaml'))
         .resolve(filesUrl.writing, undefined)
-        .resolve(OpenFile, FilesMessage.Opened({ path: 'README.md', text: '# Hello\n', bytes: 8 }))
-        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'README.md', text: '# Hello\n', lines: null }))
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'notes.yaml', text: 'Hello\n', bytes: 8 }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'notes.yaml', text: 'Hello\n', lines: null }))
         .expect(Locator.attr('data-files-panel', 't1'))
         .toHaveAttribute('data-files-pane', 'file')
         .expect(Locator.attr('data-files-tree-column'))
@@ -175,7 +187,7 @@ describe('the Files panel', () => {
         .keydown(query, 'ArrowUp')
         .keydown(query, 'Enter')
         .expectExact(
-          filesUrl.save({ file: 'src/index.ts', line: '2', diff: '' }, 'push'),
+          filesUrl.save({ file: 'src/index.ts', line: '2', diff: '', view: '' }, 'push'),
           OpenFile.make({ thread: 't1', path: 'src/index.ts' }),
           ListFolder.make({ thread: 't1', path: 'src' }),
         )
@@ -203,11 +215,11 @@ describe('the Files panel', () => {
       const text = 'retry once\nno match\nRetry twice\n'
       const s = yield* opened()
       const find = Locator.attr('data-files-find-input')
-      s.click(Locator.attr('data-files-file', 'README.md'))
+      s.click(Locator.attr('data-files-file', 'notes.yaml'))
         .resolve(filesUrl.writing, undefined)
-        .resolve(OpenFile, FilesMessage.Opened({ path: 'README.md', text, bytes: text.length }))
-        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'README.md', text, lines: null }))
-        .keydown(Locator.attr('data-files-viewer', 'README.md'), 'f', { ctrl: true })
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'notes.yaml', text, bytes: text.length }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'notes.yaml', text, lines: null }))
+        .keydown(Locator.attr('data-files-viewer', 'notes.yaml'), 'f', { ctrl: true })
         .expectDefaultPrevented()
         .resolve(HtmlCommand.Focus, { found: true })
         .resolve(HtmlCommand.Select, { found: true })
@@ -265,7 +277,7 @@ describe('the Files panel', () => {
         ],
       } as const
       const s = yield* HtmlScene.make(FilesNoDeps, {})
-      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: '', line: 0, diff: false }))
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: '', line: 0, diff: false, view: 'preview' }))
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
         .resolve(LoadChanges, FilesMessage.LoadedChanges({ files: [change], note: '' }))
         .expect(Locator.attr('data-files-holds-changes'))
@@ -275,7 +287,7 @@ describe('the Files panel', () => {
         .toBeAbsent()
         .click(Locator.attr('data-files-change', 'src/index.ts'))
         .expectExact(
-          filesUrl.save({ file: 'src/index.ts', line: '', diff: '1' }, 'push'),
+          filesUrl.save({ file: 'src/index.ts', line: '', diff: '1', view: '' }, 'push'),
           OpenFile.make({ thread: 't1', path: 'src/index.ts' }),
           ListFolder.make({ thread: 't1', path: 'src' }),
         )
@@ -309,12 +321,12 @@ describe('the Files panel', () => {
   it.effect('without the reviews plugin it draws no change marks and keeps working', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(FilesNoDeps, {})
-      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: '', line: 0, diff: false }))
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: '', line: 0, diff: false, view: 'preview' }))
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
         .resolve(LoadChanges, FilesMessage.ChangesFailed({ message: 'reviews.threadDiff: no such operation' }))
         .expect(Locator.attr('data-files-action', 'changed'))
         .toBeAbsent()
-        .expect(Locator.attr('data-files-file', 'README.md'))
+        .expect(Locator.attr('data-files-file', 'notes.yaml'))
         .toExist()
     }),
   )
@@ -323,7 +335,7 @@ describe('the Files panel', () => {
   it.effect('names the open file by its path, one button per folder that reveals the folder in the tree', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(FilesNoDeps, {})
-      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 0, diff: false }))
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 0, diff: false, view: 'preview' }))
         .resolve(LoadChanges, unchanged)
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
         .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
@@ -351,13 +363,13 @@ describe('the Files panel', () => {
       const first = yield* opened('t1')
       const second = yield* opened('t1')
       first
-        .click(Locator.attr('data-files-file', 'README.md'))
+        .click(Locator.attr('data-files-file', 'notes.yaml'))
         .resolve(filesUrl.writing, undefined)
-        .resolve(OpenFile, FilesMessage.Opened({ path: 'README.md', text: '# Hello\n', bytes: 8 }))
-        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'README.md', text: '# Hello\n', lines: null }))
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'notes.yaml', text: 'Hello\n', bytes: 8 }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'notes.yaml', text: 'Hello\n', lines: null }))
         .click(Locator.attr('data-files-folder', 'src'))
         .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
-      first.expect(Locator.attr('data-files-viewer', 'README.md')).toExist()
+      first.expect(Locator.attr('data-files-viewer', 'notes.yaml')).toExist()
       first.expect(Locator.attr('data-files-file', 'src/index.ts')).toExist()
       second.expect(Locator.attr('data-files-viewer')).toBeAbsent()
       second.expect(Locator.attr('data-files-file', 'src/index.ts')).toBeAbsent()
@@ -368,7 +380,7 @@ describe('the Files panel', () => {
   it.effect('opens the file its opener named with its folders revealed, and scrolls to the line', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(FilesNoDeps, {})
-      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 2, diff: false }))
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 2, diff: false, view: 'preview' }))
         .resolve(LoadChanges, unchanged)
         .expectHas(OpenFile)
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
@@ -390,7 +402,7 @@ describe('the Files panel', () => {
       const fileKey = Subscription.keyOf('files-watch', ['t1', 'src/index.ts'])
       const changed = (path: string) => FilesMessage.Watched({ path, event: { _tag: 'Changed' } })
       const s = yield* HtmlScene.make(FilesNoDeps, {})
-      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 2, diff: false }))
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 2, diff: false, view: 'preview' }))
         .resolve(LoadChanges, unchanged)
         .expectHas(OpenFile)
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
@@ -426,17 +438,17 @@ describe('the Files panel', () => {
   it.effect('edits in place over the drawn lines, saves with ⌘S, and offers Reload or Overwrite when an agent changed the file since', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      const editor = Locator.attr('data-files-editor', 'README.md')
-      s.click(Locator.attr('data-files-file', 'README.md'))
+      const editor = Locator.attr('data-files-editor', 'notes.yaml')
+      s.click(Locator.attr('data-files-file', 'notes.yaml'))
         .resolve(filesUrl.writing, undefined)
-        .resolve(OpenFile, FilesMessage.Opened({ path: 'README.md', text: '# Hello\n', bytes: 8 }))
-        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'README.md', text: '# Hello\n', lines: null }))
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'notes.yaml', text: 'Hello\n', bytes: 8 }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'notes.yaml', text: 'Hello\n', lines: null }))
         .click(Locator.attr('data-files-action', 'edit'))
         .resolve(HtmlCommand.Focus, { found: true })
-        .expect(Locator.inside(Locator.attr('data-files-viewer', 'README.md'), editor))
+        .expect(Locator.inside(Locator.attr('data-files-viewer', 'notes.yaml'), editor))
         .toExist()
         .expect(Locator.attr('data-files-line', '1'))
-        .toHaveText(/# Hello/u)
+        .toHaveText(/Hello/u)
         .keydown(editor, 'Escape')
         .expect(editor)
         .toBeAbsent()
@@ -444,23 +456,23 @@ describe('the Files panel', () => {
         .resolve(HtmlCommand.Focus, { found: true })
         .expect(Locator.attr('data-files-action', 'save'))
         .toBeDisabled()
-        .type(editor, '# Hello, world\n')
-        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'README.md', text: '# Hello, world\n', lines: null }))
+        .type(editor, 'Hello, world\n')
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'notes.yaml', text: 'Hello, world\n', lines: null }))
         .expect(Locator.attr('data-files-state'))
         .toHaveText('Unsaved')
         .expect(Locator.attr('data-files-line', '1'))
-        .toHaveText(/# Hello, world/u)
-        .keydown(Locator.attr('data-files-editor', 'README.md'), 's', { meta: true })
-        .expectExact(SaveFile.make({ thread: 't1', path: 'README.md', text: '# Hello, world\n', overwrite: false }))
+        .toHaveText(/Hello, world/u)
+        .keydown(Locator.attr('data-files-editor', 'notes.yaml'), 's', { meta: true })
+        .expectExact(SaveFile.make({ thread: 't1', path: 'notes.yaml', text: 'Hello, world\n', overwrite: false }))
         .resolve(SaveFile, FilesMessage.SaveConflict())
         .expect(Locator.attr('data-files-conflict'))
         .toExist()
         .click(Locator.attr('data-files-action', 'overwrite'))
-        .expectExact(SaveFile.make({ thread: 't1', path: 'README.md', text: '# Hello, world\n', overwrite: true }))
-        .resolve(SaveFile, FilesMessage.Saved({ path: 'README.md', text: '# Hello, world\n' }))
+        .expectExact(SaveFile.make({ thread: 't1', path: 'notes.yaml', text: 'Hello, world\n', overwrite: true }))
+        .resolve(SaveFile, FilesMessage.Saved({ path: 'notes.yaml', text: 'Hello, world\n' }))
         .resolve(LoadChanges, unchanged)
-        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'README.md', text: '# Hello, world\n', lines: null }))
-        .expect(Locator.attr('data-files-viewer', 'README.md'))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'notes.yaml', text: 'Hello, world\n', lines: null }))
+        .expect(Locator.attr('data-files-viewer', 'notes.yaml'))
         .toHaveText(/Hello, world/u)
         .expect(Locator.attr('data-files-state'))
         .toHaveText('Saved')
@@ -483,7 +495,7 @@ describe('the Files panel', () => {
         .toHaveAttribute('tabindex', '0')
         .keydown(tree, 'End')
         .resolve(HtmlCommand.Focus, { found: true })
-        .expect(Locator.attr('data-files-file', 'README.md'))
+        .expect(Locator.attr('data-files-file', 'notes.yaml'))
         .toHaveAttribute('tabindex', '0')
         .keydown(tree, 'Home')
         .resolve(HtmlCommand.Focus, { found: true })
@@ -507,6 +519,127 @@ describe('the Files panel', () => {
         .expect(Locator.attr('data-files-folder', 'src'))
         .toHaveAttribute('tabindex', '0')
         .expectNone()
+    }),
+  )
+
+  // GitHub's README view: Preview by default, Source one press away (and for a line, find or the change inline); the
+  // shared Markdown renderer draws tables and fenced blocks; a relative link opens its file in this panel.
+  it.effect('draws a Markdown file as a document, with Preview and Source, and opens its relative links here', () =>
+    Effect.gen(function* () {
+      const readme = '# Demo\n\nRead [the notes](docs/notes.md#L3).\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n```ts\nconst a = 1\n```\n'
+      const s = yield* opened('t1', project)
+      const markdown = Locator.attr('data-files-markdown', 'README.md')
+      s.click(Locator.attr('data-files-file', 'README.md'))
+        .expectExact(filesUrl.save({ file: 'README.md', line: '', diff: '', view: '' }, 'push'), OpenFile.make({ thread: 't1', path: 'README.md' }))
+        .resolve(filesUrl.writing, undefined)
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'README.md', text: readme, bytes: readme.length }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'README.md', text: readme, lines: null }))
+        .expect(markdown)
+        .toExist()
+        .expect(Locator.attr('data-files-viewer'))
+        .toBeAbsent()
+        .expect(Locator.inside(markdown, Locator.attr('data-markdown-heading', '1')))
+        .toHaveText('Demo')
+        .expect(Locator.inside(markdown, Locator.tag('table')))
+        .toExist()
+        .expect(Locator.inside(markdown, Locator.attr('data-language', 'ts')))
+        .toHaveText('const a = 1')
+        .expectMount(CodeHighlight({ code: 'const a = 1', language: 'ts' }))
+        .expect(Locator.attr('data-files-view', 'preview'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .click(Locator.attr('data-files-view', 'source'))
+        .expectExact(filesUrl.save({ view: 'source' }))
+        .resolve(filesUrl.writing, undefined)
+        .expect(Locator.attr('data-files-viewer', 'README.md'))
+        .toExist()
+        .expect(Locator.attr('data-files-line', '1'))
+        .toHaveText(/# Demo/u)
+        .click(Locator.attr('data-files-view', 'preview'))
+        .expectExact(filesUrl.save({ view: '', line: '', diff: '' }))
+        .resolve(filesUrl.writing, undefined)
+        .expectMount(CodeHighlight({ code: 'const a = 1', language: 'ts' }))
+        // Find reads lines: ⌘F from the document turns to the source first, as GitHub's find does.
+        .keydown(markdown, 'f', { meta: true })
+        .expectDefaultPrevented()
+        .expectHas(filesUrl.save({ view: 'source' }))
+        .resolve(filesUrl.writing, undefined)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .resolve(HtmlCommand.Select, { found: true })
+        .expect(Locator.attr('data-files-find'))
+        .toExist()
+        .click(Locator.attr('data-files-view', 'preview'))
+        .resolve(filesUrl.writing, undefined)
+        .expectMount(CodeHighlight({ code: 'const a = 1', language: 'ts' }))
+        // A relative link opens its file in this panel, at the line it names (GitHub's `#L3`), in Source.
+        .click(Locator.attr('data-files-link', 'docs/notes.md'))
+        .expectExact(
+          filesUrl.save({ file: 'docs/notes.md', line: '3', diff: '', view: '' }, 'push'),
+          OpenFile.make({ thread: 't1', path: 'docs/notes.md' }),
+          ListFolder.make({ thread: 't1', path: 'docs' }),
+        )
+        .resolve(filesUrl.writing, undefined)
+        .resolve(ListFolder, FilesMessage.Listed({ path: 'docs', entries: [{ name: 'notes.md', kind: 'file', ignored: false }], truncated: false }))
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'docs/notes.md', text: 'a\nb\nc\n', bytes: 6 }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'docs/notes.md', text: 'a\nb\nc\n', lines: null }))
+        .resolve(HtmlCommand.ScrollIntoView, { found: true })
+        .expect(Locator.attr('data-files-viewer', 'docs/notes.md'))
+        .toHaveAttribute('data-files-selected-line', '3')
+      assert.strictEqual(FilesText.resolveLink({ from: 'docs/guide/README.md', target: '../design.md' }), 'docs/design.md')
+      assert.strictEqual(FilesText.resolveLink({ from: 'docs/guide/README.md', target: './img/a.png' }), 'docs/guide/img/a.png')
+      assert.strictEqual(FilesText.resolveLink({ from: 'docs/guide/README.md', target: '/LICENSE' }), 'LICENSE')
+    }),
+  )
+
+  // VS Code's NPM Scripts view and WebStorm's package.json: each script a row with Run, which opens a terminal on the
+  // thread typing it with the project's package manager; the dependencies as name and version rows.
+  it.effect('draws a package.json as its scripts and dependencies; Run opens a terminal that runs the script', () =>
+    Effect.gen(function* () {
+      const manifest = JSON.stringify({
+        name: 'demo',
+        version: '1.2.3',
+        scripts: { test: 'vitest run', build: 'tsc -b' },
+        dependencies: { effect: '4.1.7' },
+        devDependencies: { vitest: '5.1.2' },
+      })
+      const s = yield* opened('t1', project)
+      s.click(Locator.attr('data-files-file', 'package.json'))
+        .resolve(filesUrl.writing, undefined)
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'package.json', text: manifest, bytes: manifest.length }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'package.json', text: manifest, lines: null }))
+        .expect(Locator.attr('data-files-package', 'demo'))
+        .toExist()
+        .expect(Locator.attr('data-files-package-version'))
+        .toHaveText('1.2.3')
+        .expect(Locator.attr('data-files-script'))
+        .toHaveCount(2)
+        .expect(Locator.attr('data-files-script', 'test'))
+        .toHaveText(/vitest run/u)
+        .expect(Locator.inside(Locator.attr('data-files-dependencies', 'dependencies'), Locator.attr('data-files-dependency', 'effect')))
+        .toHaveText(/4\.1\.7/u)
+        .expect(Locator.inside(Locator.attr('data-files-dependencies', 'devDependencies'), Locator.attr('data-files-dependency', 'vitest')))
+        .toExist()
+        .click(Locator.attr('data-files-run', 'test'))
+        .emitted(IslandEvents.RunCommand({ command: 'terminal.run', input: { thread: 't1', text: 'pnpm run test' } }))
+        .click(Locator.attr('data-files-view', 'source'))
+        .resolve(filesUrl.writing, undefined)
+        .expect(Locator.attr('data-files-line', '1'))
+        .toHaveText(/"name":"demo"/u)
+      assert.strictEqual(FilesPackage.scriptCommand({ manager: 'npm', folder: 'packages/my app', script: 'dev' }), "cd 'packages/my app' && npm run dev")
+      assert.strictEqual(FilesPackage.manifestOf('{ "name": '), undefined)
+    }),
+  )
+
+  it.effect('draws a package.json that does not parse as its source, with nothing to run', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t1', project)
+      s.click(Locator.attr('data-files-file', 'package.json'))
+        .resolve(filesUrl.writing, undefined)
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'package.json', text: '{ "name": \n', bytes: 11 }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'package.json', text: '{ "name": \n', lines: null }))
+        .expect(Locator.attr('data-files-package'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-files-viewer', 'package.json'))
+        .toExist()
     }),
   )
 

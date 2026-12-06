@@ -57,6 +57,14 @@ export const loading = <Module>(load: () => Promise<Module>): Effect.Effect<Modu
 /** The thread the Portals, Checkpoints and Thread browser panels read: a panel is one thread's rows, and a scene declares them for one thread. */
 const sceneThread = 't1'
 
+/** The file a Files scene opens when it is not `retry.ts`: the rendered views (Markdown, package.json) open their own file. */
+const filesOpened = new Map([
+  ['tools-core-files-markdown', { threadId: sceneThread, path: 'README.md' }],
+  ['tools-core-files-markdown-phone', { threadId: sceneThread, path: 'README.md' }],
+  ['tools-core-files-package', { threadId: sceneThread, path: 'package.json' }],
+  ['tools-core-files-package-phone', { threadId: sceneThread, path: 'package.json' }],
+])
+
 /** The thread the Review panel reads: its scenes declare one thread's diff (`plugins/reviews/ui/scenes.ts`). */
 const reviewThread = 'thread-review-scene'
 
@@ -476,7 +484,7 @@ const drawn = {
       }),
   },
   'tools-core': {
-    draw: ({ element, client, state }: SceneDraw) =>
+    draw: ({ element, client, state, scene }: SceneDraw) =>
       Effect.gen(function* () {
         const module = yield* loading(() => import('@maocode/tools-core/ui/files'))
         yield* mountIsland({
@@ -489,7 +497,8 @@ const drawn = {
             kernelLayer(client),
             Layer.succeed(
               IslandParams,
-              state === 'populated' || state === 'phone' ? { threadId: sceneThread, path: 'retry.ts', line: '5' } : { threadId: sceneThread },
+              filesOpened.get(scene) ??
+                (state === 'populated' || state === 'phone' ? { threadId: sceneThread, path: 'retry.ts', line: '5' } : { threadId: sceneThread }),
             ),
           ),
           onEvent: () => {},

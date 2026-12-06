@@ -18,6 +18,10 @@ describe('the Files panel scenes', () => {
       'tools-core-files-empty',
       'tools-core-files-error',
       'tools-core-files-loading',
+      'tools-core-files-markdown',
+      'tools-core-files-markdown-phone',
+      'tools-core-files-package',
+      'tools-core-files-package-phone',
       'tools-core-files-phone',
       'tools-core-files-populated',
     ])
