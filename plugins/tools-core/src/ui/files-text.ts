@@ -4,7 +4,7 @@
  */
 
 /** One line of a hunk, as `reviews.threadDiff` reports it: its kind and its number on each side. */
-export interface HunkLine {
+interface HunkLine {
   readonly kind: 'context' | 'add' | 'delete'
   readonly text: string
   readonly oldLine: number | null
@@ -18,7 +18,7 @@ export interface DeletedLine {
 }
 
 /** What a file's change against its base did to the file as it is now (Zed's and VS Code's gutter). */
-export interface LineChanges {
+interface LineChanges {
   /** The current file's lines the change added. */
   readonly added: ReadonlySet<number>
   /** The base's lines the change removed, by the current line they sat above (the line after the last one for the end). */
@@ -29,9 +29,7 @@ export interface LineChanges {
  * Where each hunk's added and deleted lines fall in the file as it is now: an added line by its new number, a deleted run
  * above the next line the hunk keeps or adds (or the line after the hunk when it ends with the deletion).
  */
-export const lineChanges = (
-  hunks: ReadonlyArray<{ readonly newStart: number; readonly newLines: number; readonly lines: ReadonlyArray<HunkLine> }>,
-): LineChanges => {
+const lineChanges = (hunks: ReadonlyArray<{ readonly newStart: number; readonly newLines: number; readonly lines: ReadonlyArray<HunkLine> }>): LineChanges => {
   const added = new Set<number>()
   const deletedBefore = new Map<number, Array<DeletedLine>>()
   for (const hunk of hunks) {
@@ -64,11 +62,11 @@ export interface Match {
   readonly end: number
 }
 
-/** Matches a find counts at most; past that it says so, as VS Code's "1 of 9999+" does. */
-export const matchLimit = 5000
+/** Matches a find counts at most, so a one-letter query in a huge file stays fast. */
+const matchLimit = 5000
 
 /** Every case-insensitive occurrence of `query` in `text`, line by line, in reading order; none for an empty query. */
-export const findMatches = (input: { readonly text: string; readonly query: string }): ReadonlyArray<Match> => {
+const findMatches = (input: { readonly text: string; readonly query: string }): ReadonlyArray<Match> => {
   const needle = input.query.toLowerCase()
   if (needle === '') return []
   const found: Array<Match> = []
@@ -86,7 +84,7 @@ export const findMatches = (input: { readonly text: string; readonly query: stri
 }
 
 /** A run of one line's text: its highlighter tone (null for plain) and, when a match covers it, which match. */
-export interface Piece<T> {
+interface Piece<T> {
   readonly text: string
   readonly tone: T | null
   /** The index of the match (in the file's match list) this run belongs to; null outside every match. */
@@ -97,7 +95,7 @@ export interface Piece<T> {
  * One line's tokens cut at the edges of the matches on it, so a match draws as a mark over the colours without losing
  * them. `ranges` are this line's matches with their index in the whole file's list.
  */
-export const splitPieces = <T>(input: {
+const splitPieces = <T>(input: {
   readonly tokens: ReadonlyArray<{ readonly text: string; readonly tone: T | null }>
   readonly ranges: ReadonlyArray<{ readonly start: number; readonly end: number; readonly index: number }>
 }): ReadonlyArray<Piece<T>> => {
@@ -117,4 +115,11 @@ export const splitPieces = <T>(input: {
     offset = end
   }
   return pieces
+}
+
+/** The Files panel's pure text helpers, one namespace: find, the token split around matches, a change's line marks. */
+export class FilesText {
+  static readonly findMatches = findMatches
+  static readonly splitPieces = splitPieces
+  static readonly lineChanges = lineChanges
 }

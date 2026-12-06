@@ -1,24 +1,24 @@
 import { assert, describe, it } from '@effect/vitest'
-import { findMatches, lineChanges, splitPieces } from '../src/ui/files-text.ts'
+import { FilesText } from '../src/ui/files-text.ts'
 
 /** The Files panel's find (VS Code's ⌘F box): where a query matches, and how a coloured line splits around a match. */
 describe('the Files panel text', () => {
   it('finds every case-insensitive occurrence, line by line, in reading order', () => {
-    assert.deepStrictEqual(findMatches({ text: 'Retry retry\nnone\nRETRY', query: 'retry' }), [
+    assert.deepStrictEqual(FilesText.findMatches({ text: 'Retry retry\nnone\nRETRY', query: 'retry' }), [
       { line: 1, start: 0, end: 5 },
       { line: 1, start: 6, end: 11 },
       { line: 3, start: 0, end: 5 },
     ])
-    assert.deepStrictEqual(findMatches({ text: 'aaaa', query: 'aa' }), [
+    assert.deepStrictEqual(FilesText.findMatches({ text: 'aaaa', query: 'aa' }), [
       { line: 1, start: 0, end: 2 },
       { line: 1, start: 2, end: 4 },
     ])
-    assert.deepStrictEqual(findMatches({ text: 'anything', query: '' }), [])
+    assert.deepStrictEqual(FilesText.findMatches({ text: 'anything', query: '' }), [])
   })
 
   // Zed's gutter: an added line by its number now, a deleted run above the next line the hunk keeps or adds.
   it('places a change’s added lines and deleted runs on the file as it is now', () => {
-    const changes = lineChanges([
+    const changes = FilesText.lineChanges([
       {
         newStart: 3,
         newLines: 4,
@@ -57,7 +57,7 @@ describe('the Files panel text', () => {
   })
 
   it('cuts a line’s coloured tokens at the edges of its matches and keeps each token’s colour', () => {
-    const pieces = splitPieces({
+    const pieces = FilesText.splitPieces({
       tokens: [
         { text: 'const', tone: 'keyword' },
         { text: ' retry = 1', tone: null },

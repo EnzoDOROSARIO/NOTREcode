@@ -12,7 +12,7 @@ import { PanelParts } from '@maocode/web-plugin/panel'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { Effect, Schema, Stream } from 'effect'
 import { FsEntry, fsList, fsMentions, fsReadImage, fsReadText, FsWatchEvent, fsWatch, fsWrite } from '../contracts.ts'
-import { type DeletedLine, findMatches, lineChanges, type Match, splitPieces } from './files-text.ts'
+import { type DeletedLine, FilesText, type Match } from './files-text.ts'
 
 /**
  * The Files panel (`plans/work/dsh-gap-2026-12-04.md` row 4), ported from dshfiles' `editor` panel and laid out like it:
@@ -226,7 +226,7 @@ const lineOf = (text: string) => {
 }
 
 /** Go to file's text as VS Code's Quick Open reads it: `src/a.ts:42` is a path and a line, `:42` a line of the open file. */
-export const parseQuery = (query: string): { readonly path: string; readonly line: number } => {
+export const parseQuery = (query: string) => {
   const match = /^(.*?)(?::(\d*))?$/u.exec(query.trim())
   return { path: match?.[1] ?? '', line: lineOf(match?.[2] ?? '') }
 }
@@ -470,13 +470,13 @@ const scrollToMatch = HtmlCommand.scrollIntoView(matchRef, () => FilesMessage.Sc
 
 /** The first match at or after the selected line, as VS Code's find starts from the cursor; the first one otherwise. */
 const firstMatchFrom = (model: FilesModel, query: string) => {
-  const index = findMatches({ text: shownText(model), query }).findIndex(match => match.line >= model.line)
+  const index = FilesText.findMatches({ text: shownText(model), query }).findIndex(match => match.line >= model.line)
   return Math.max(0, index)
 }
 
 /** The next (`1`) or previous (`-1`) match, wrapping at both ends. */
 const stepMatch = ($: Step, step: 1 | -1): Step => {
-  const count = findMatches({ text: shownText($.model), query: $.model.findQuery }).length
+  const count = FilesText.findMatches({ text: shownText($.model), query: $.model.findQuery }).length
   if (count === 0) return $
   return $.evolve({ findIndex: ($.model.findIndex + step + count) % count }).run(scrollToMatch)
 }
@@ -961,7 +961,7 @@ const lineText = (
 ): View.Children<FilesMessage> => {
   if (text === '') return [' ']
   const coloured = tokens !== undefined && tokens.map(token => token.text).join('') === text ? tokens : [{ text, tone: null }]
-  return splitPieces({ tokens: coloured, ranges: find.ranges }).map(piece => {
+  return FilesText.splitPieces({ tokens: coloured, ranges: find.ranges }).map(piece => {
     const tone = piece.tone ?? undefined
     const toned = tone === undefined ? false : Highlight.toneClasses[tone]
     if (piece.match === null) return toned === false ? piece.text : h.span.attr('data-tone', tone).class(toned).children(piece.text)
@@ -1030,10 +1030,10 @@ const viewer = (h: H, model: FilesModel) => {
   const shown = shownText(model)
   const lines = shown.split('\n')
   if (lines.at(-1) === '' && lines.length > 1) lines.pop()
-  const found = model.findOpen ? matchesByLine(findMatches({ text: shown, query: model.findQuery })) : new Map()
+  const found = model.findOpen ? matchesByLine(FilesText.findMatches({ text: shown, query: model.findQuery })) : new Map()
   // A draft's lines have moved since the base was compared: the marks come back with the saved file.
   const change = model.editing ? undefined : changeOf(model)
-  const marks = change === undefined ? undefined : lineChanges(change.hunks)
+  const marks = change === undefined ? undefined : FilesText.lineChanges(change.hunks)
   const inline = model.diff && marks !== undefined
   const drawn = lines.slice(0, drawnLines)
   return (
@@ -1411,7 +1411,7 @@ const conflictBanner = (h: H) =>
 
 /** VS Code's find box: docked at the code's top right, `3 of 12`, ↑ ↓ and close; a full-width row in a narrow pane. */
 const findBox = (h: H, model: FilesModel) => {
-  const count = findMatches({ text: shownText(model), query: model.findQuery }).length
+  const count = FilesText.findMatches({ text: shownText(model), query: model.findQuery }).length
   const label = model.findQuery === '' ? '' : count === 0 ? 'No results' : `${Math.min(model.findIndex, count - 1) + 1} of ${count}`
   return h.div
     .attr('role', 'search')
@@ -1574,7 +1574,7 @@ export const FilesNoDeps = FilesDef.make({
           ),
     TypedFind: ($, { value }) => {
       const typed = $.evolve({ findQuery: value, findIndex: firstMatchFrom($.model, value) })
-      return findMatches({ text: shownText($.model), query: value }).length === 0 ? typed : typed.run(scrollToMatch)
+      return FilesText.findMatches({ text: shownText($.model), query: value }).length === 0 ? typed : typed.run(scrollToMatch)
     },
     PressedFindKey: ($, { key, shift }) => (key === 'Escape' ? $.evolve({ findOpen: false }) : stepMatch($, shift ? -1 : 1)),
     ClickedFindStep: ($, { step }) => stepMatch($, step === 'next' ? 1 : -1),
