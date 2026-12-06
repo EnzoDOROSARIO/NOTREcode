@@ -12,6 +12,7 @@
   "dependencies": {
     "@maocode/docklayout": "workspace:*",
     "@maocode/events-bus": "workspace:*",
+    "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",

@@ -1,5 +1,6 @@
 import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Host } from '@maocode/host'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
@@ -31,6 +32,7 @@ const as = (id: string): Invocation => ({ participant: { id, kind: 'human' }, sc
 const root = as('root')
 const alice = as('alice')
 const bob = as('bob')
+const alex = as('alex')
 
 const database = Layer.unwrap(
   Effect.gen(function* () {
@@ -122,6 +124,26 @@ const agentDirectory = definePlugin({
       strength: 'default',
       run: input =>
         input.id === 'didi' ? Effect.succeed({ id: 'didi', name: 'Didi', glyph: 'flask', tone: 2 }) : Effect.fail(new AgentNotFound({ id: input.id })),
+    }),
+  ]),
+})
+
+/** One active agent run, answerable with its record: the agent it runs as and the person whose turn it is. */
+const oneRunWithRecord = definePlugin({
+  id: 'runs-record-fixture',
+  version: '1.0.0',
+  operations: [runsList, runsGet],
+  setup: Effect.succeed([
+    contribute(runsList).impl({
+      name: 'fixture',
+      strength: 'default',
+      run: () => Effect.succeed([{ runId: 'r1', kind: 'agent.turn', threadId: 't-origin', state: 'running', createdAt: 1_000, updatedAt: 4_000 }]),
+    }),
+    contribute(runsGet).impl({
+      name: 'fixture',
+      strength: 'default',
+      run: input =>
+        Effect.succeed({ runId: input.runId, threadId: 't-origin', input: { agent: 'maocode', user: { id: 'alex', kind: 'human' }, threadId: 't-origin' } }),
     }),
   ]),
 })
@@ -268,6 +290,7 @@ describe('presence leases', () => {
           stale: false,
           activity: 'running',
           following: null,
+          origin: null,
         },
       ])
       // Owner round 40 council: an agent in presence says what it is doing, so a person sees one waiting on them.
@@ -736,6 +759,49 @@ describe('who follows whom (owner round 40 council: "tell people Bea is followin
       yield* kernel.invoke(presenceWatch, { thread: 't1', session: 'b', following: null }).pipe(withInvocation(bob))
       assert.deepInclude(yield* Queue.take(views), ['bob', null])
     }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+})
+
+describe('an agent says which machine and whose installation it runs on (owner round 41)', () => {
+  it.effect('a run’s agent carries the machine that runs it and the person whose installation it works for', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(5_000)
+      const kernel = yield* makeKernelWithBus([oneRunWithRecord, makeParticipantsPlugin(), makePresencePlugin()])
+      const machine = (yield* (yield* Host).hostname) ?? null
+      // The person is named by their profile, never printed as the id the run recorded.
+      yield* kernel.invoke(participantsSetFor, { participant: 'alex', name: 'Alex' }).pipe(withInvocation(root))
+      const seen = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(bob))
+      assert.deepStrictEqual(
+        seen.watchers.map(watcher => [watcher.participant, watcher.origin]),
+        [['run:r1', { machine, owner: 'Alex' }]],
+        'an agent names its machine and the person it works for',
+      )
+      // The person whose own installation and machine run it reads “you”, not their own name.
+      const mine = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(alex))
+      assert.deepStrictEqual(mine.watchers[0]?.origin, { machine, owner: 'you' })
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('an agent’s own heartbeat records the machine it beats on and the person it acts for; a person’s lease carries none', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const kernel = yield* makeKernelWithBus([makeParticipantsPlugin(), makePresencePlugin()])
+      const machine = (yield* (yield* Host).hostname) ?? null
+      yield* kernel.invoke(participantsSetFor, { participant: 'alex', name: 'Alex' }).pipe(withInvocation(root))
+      const coder = agentCaller('agent:maocode', { scope: { thread: 't-origin' }, onBehalfOf: { id: 'alex', kind: 'human' } })
+      yield* kernel.invoke(presenceWatch, { thread: 't-origin', via: 'agent', session: 's', runId: 'r9' }).pipe(withInvocation(coder))
+      const seen = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(bob))
+      assert.deepStrictEqual(
+        seen.watchers.map(watcher => [watcher.participant, watcher.origin]),
+        [['agent:maocode', { machine, owner: 'Alex' }]],
+      )
+      const mine = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(alex))
+      assert.deepStrictEqual(mine.watchers[0]?.origin, { machine, owner: 'you' })
+      // An origin is what an agent says about where it runs: a person watching is named by their own lease.
+      yield* kernel.invoke(presenceWatch, { thread: 't-origin', via: 'web' }).pipe(withInvocation(bob))
+      const both = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(alice))
+      assert.isNull(both.watchers.find(watcher => watcher.participant === 'bob')?.origin ?? null)
+    }).pipe(Effect.provide(database)),
   )
 })
 

@@ -56,6 +56,16 @@ const migrations: ReadonlyArray<Migration> = [
     id: '004-presence-following',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE presence_leases ADD COLUMN following TEXT`)),
   },
+  {
+    // Where an agent comes from (owner round 41): the machine that recorded the beat, and the person it acts for.
+    id: '005-presence-origin',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.gen(function* () {
+        yield* sql`ALTER TABLE presence_leases ADD COLUMN host TEXT`
+        yield* sql`ALTER TABLE presence_leases ADD COLUMN owner TEXT`
+      }),
+    ),
+  },
 ]
 
 const LeaseRow = Schema.Struct({
@@ -68,6 +78,8 @@ const LeaseRow = Schema.Struct({
   focus_panel: Schema.NullOr(Schema.String),
   focus_anchor: Schema.NullOr(Schema.String),
   following: Schema.NullOr(Schema.String),
+  host: Schema.NullOr(Schema.String),
+  owner: Schema.NullOr(Schema.String),
   since: Schema.Number,
   seen_at: Schema.Number,
 })
@@ -110,6 +122,10 @@ export interface Heartbeat {
   readonly focus: { readonly panel: string; readonly anchor: string | null } | null | undefined
   /** Omit to keep who the tab follows, null for nobody. */
   readonly following: string | null | undefined
+  /** The machine this heartbeat runs on, from the host facts (`null` when unknown). */
+  readonly host: string | null
+  /** The person the caller acts for: itself, or the person whose turn an agent runs. */
+  readonly owner: string | null
   readonly now: number
   readonly expiresAt: number
 }
@@ -161,14 +177,15 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
           if (renewed) {
             yield* sql`UPDATE presence_leases
               SET kind = ${heartbeat.kind}, via = ${heartbeat.via}, name = ${heartbeat.name}, run_id = ${heartbeat.runId},
-                  focus_panel = ${panel}, focus_anchor = ${anchor}, focus_at = CASE WHEN ${changed ? 1 : 0} = 1 THEN ${heartbeat.now} ELSE focus_at END, following = ${following}, seen_at = ${heartbeat.now}, expires_at = ${heartbeat.expiresAt}
+                  focus_panel = ${panel}, focus_anchor = ${anchor}, focus_at = CASE WHEN ${changed ? 1 : 0} = 1 THEN ${heartbeat.now} ELSE focus_at END, following = ${following},
+                  host = ${heartbeat.host}, owner = ${heartbeat.owner}, seen_at = ${heartbeat.now}, expires_at = ${heartbeat.expiresAt}
               WHERE thread = ${heartbeat.thread} AND participant = ${heartbeat.participant} AND session = ${heartbeat.session}
                 AND expires_at > ${heartbeat.now}`
             return { joined: false, focusChanged: changed || followChanged }
           }
 
-          yield* sql`INSERT OR REPLACE INTO presence_leases (thread, participant, session, kind, via, name, run_id, focus_panel, focus_anchor, focus_at, following, since, seen_at, expires_at)
-            VALUES (${heartbeat.thread}, ${heartbeat.participant}, ${heartbeat.session}, ${heartbeat.kind}, ${heartbeat.via}, ${heartbeat.name}, ${heartbeat.runId}, ${panel}, ${anchor}, ${heartbeat.now}, ${following}, ${heartbeat.now}, ${heartbeat.now}, ${heartbeat.expiresAt})`
+          yield* sql`INSERT OR REPLACE INTO presence_leases (thread, participant, session, kind, via, name, run_id, focus_panel, focus_anchor, focus_at, following, host, owner, since, seen_at, expires_at)
+            VALUES (${heartbeat.thread}, ${heartbeat.participant}, ${heartbeat.session}, ${heartbeat.kind}, ${heartbeat.via}, ${heartbeat.name}, ${heartbeat.runId}, ${panel}, ${anchor}, ${heartbeat.now}, ${following}, ${heartbeat.host}, ${heartbeat.owner}, ${heartbeat.now}, ${heartbeat.now}, ${heartbeat.expiresAt})`
           return { joined: true, focusChanged: false }
         }),
       ),
@@ -178,7 +195,7 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
   const live = (options: { readonly thread: string; readonly now: number; readonly limit: number }) =>
     run(
       Effect.flatMap(
-        sql`SELECT participant, session, kind, via, name, run_id, focus_panel, focus_anchor, following, since, seen_at FROM presence_leases
+        sql`SELECT participant, session, kind, via, name, run_id, focus_panel, focus_anchor, following, host, owner, since, seen_at FROM presence_leases
           WHERE thread = ${options.thread} AND expires_at > ${options.now} ORDER BY seen_at DESC LIMIT ${options.limit}`,
         decodeLeases,
       ),

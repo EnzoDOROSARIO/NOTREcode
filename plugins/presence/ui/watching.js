@@ -23,6 +23,22 @@ const followIdOf = watcher => (isAgent(watcher) && typeof watcher.runId === 'str
 const activityWords = { running: 'running', 'waiting-approval': 'waiting for approval' }
 const activityOf = watcher => (isAgent(watcher) && watcher.activity !== null && watcher.activity !== undefined ? watcher.activity : null)
 const withActivity = (text, watcher) => (activityOf(watcher) === null ? text : `${text} · ${activityWords[activityOf(watcher)] ?? activityOf(watcher)}`)
+/**
+ * Where an agent comes from (owner round 41), as presence answered it: the machine that runs it and the person whose
+ * installation it works for (`you` for the reader's own). Both are words the server resolved, never an id; a part it
+ * could not read is left out rather than guessed (`Unknown is not absent`).
+ */
+const originWords = watcher => {
+  const origin = watcher.origin
+  if (origin === null || origin === undefined) return ''
+  const machine = typeof origin.machine === 'string' && origin.machine !== '' ? `on ${origin.machine}` : ''
+  return [machine, typeof origin.owner === 'string' ? origin.owner : ''].filter(Boolean).join(' · ')
+}
+/** `maocode` becomes `maocode · on mac-1 · alex`: an agent’s name carries where it runs wherever presence names it. */
+const withOrigin = (text, watcher) => {
+  const words = originWords(watcher)
+  return words === '' ? text : `${text} · ${words}`
+}
 const initials = watcher => {
   const words = labelOf(watcher)
     .split(/[^\p{L}\p{N}]+/u)
@@ -159,6 +175,8 @@ const presence = api => {
     stale: Schema.Boolean,
     activity: Schema.optionalKey(Schema.NullOr(Schema.String)),
     following: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    /** The machine that runs an agent and the person whose installation it works for, as presence resolved them. */
+    origin: Schema.optionalKey(Schema.NullOr(Schema.Struct({ machine: Schema.NullOr(Schema.String), owner: Schema.NullOr(Schema.String) }))),
   })
   /** The thread's watchers, as `presence.changed` sends them and every heartbeat answers them. */
   const Listed = Schema.Struct({ watching: Schema.Number, watchers: Schema.Array(Watcher), heartbeatMillis: Schema.Number })
@@ -543,7 +561,9 @@ const effectUi = api => {
       if (others.length === 0) return h.span.attr('data-presence', 'alone')
       const people = distinct(others)
       const count = `${state.view.watching} watching`
-      const placed = watcher => (whereOf(watcher) === '' ? labelOf(watcher) : `${labelOf(watcher)} · ${whereOf(watcher)}`)
+      // An agent is named with where it comes from (`maocode · on mac-1 · alex`), then where it is in the thread.
+      const named = watcher => withOrigin(labelOf(watcher), watcher)
+      const placed = watcher => (whereOf(watcher) === '' ? named(watcher) : `${named(watcher)} · ${whereOf(watcher)}`)
       // The title names where each person is (Figma and Linear avatars on the object), so the list button says what they see.
       const names = people.map(placed).join(', ')
       const colorOf = watcher => state.colors[watcher.participant] ?? null
@@ -593,10 +613,10 @@ const effectUi = api => {
           .attr('data-follow-avatar', followIdOf(watcher))
           .attr('data-follow-control', '')
           .attr('aria-pressed', followed(watcher) ? 'true' : 'false')
-          .attr('aria-label', withActivity(followed(watcher) ? `Stop following ${labelOf(watcher)}` : `Follow ${labelOf(watcher)}`, watcher))
+          .attr('aria-label', withActivity(followed(watcher) ? `Stop following ${named(watcher)}` : `Follow ${named(watcher)}`, watcher))
           .attr('data-tip', `${withActivity(placed(watcher), watcher)} · ${followed(watcher) ? 'press to stop following' : 'press to follow'}`)
           .attr('data-tip-side', 'bottom')
-          .on('click', Message.PressedFollow({ participant: followIdOf(watcher), name: labelOf(watcher) }))
+          .on('click', Message.PressedFollow({ participant: followIdOf(watcher), name: named(watcher) }))
       const list = () =>
         h.div.style(listStyle).children(
           h.ul
@@ -613,9 +633,9 @@ const effectUi = api => {
                       .attr('data-follow', followIdOf(watcher))
                       .attr('data-follow-control', '')
                       .attr('aria-pressed', followed(watcher) ? 'true' : 'false')
-                      .attr('aria-label', withActivity(followed(watcher) ? `Stop following ${labelOf(watcher)}` : `Follow ${labelOf(watcher)}`, watcher))
+                      .attr('aria-label', withActivity(followed(watcher) ? `Stop following ${named(watcher)}` : `Follow ${named(watcher)}`, watcher))
                       .style({ ...rowStyle(watcher.stale), ...followStyle })
-                      .on('click', Message.PressedFollow({ participant: followIdOf(watcher), name: labelOf(watcher) }))
+                      .on('click', Message.PressedFollow({ participant: followIdOf(watcher), name: named(watcher) }))
                       .children(
                         h.span
                           .attr('aria-hidden', 'true')

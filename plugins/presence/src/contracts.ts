@@ -29,6 +29,19 @@ const Session = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(100)
 const DisplayName = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(80))
 
 /**
+ * Where an agent comes from (owner round 41): the machine that runs it and the person whose installation it works for.
+ * Both are facts presence already holds — the host facts of the process that recorded the watcher, and the participant
+ * whose chain the agent acts in (`onBehalfOf`, or the run's own `user`) — and both are words, never an id: a person
+ * nobody could name leaves `owner` null rather than printing a raw id.
+ */
+const WatcherOrigin = Schema.Struct({
+  /** The machine's own name as the OS reports it (`mac-1`), or the fleet worker a run was bound to; null when unknown. */
+  machine: Schema.NullOr(Schema.String),
+  /** The person whose installation it runs on, by name; `you` when that person is the one reading presence. */
+  owner: Schema.NullOr(Schema.String),
+})
+
+/**
  * Where a watcher is inside the thread its lease watches: the panel kind and the message or tool call it is on. Scoped
  * to that thread, so the thread's read right is the one gate (D1); non-thread panels publish nothing in M1.
  */
@@ -84,6 +97,8 @@ export const Watcher = Schema.Struct({
   activity: Schema.NullOr(Schema.Literals(['running', 'waiting-approval'])),
   /** Who this watcher's tab follows (a participant, or `run:<id>`), so the person followed can be told; null for nobody. */
   following: Schema.NullOr(Schema.String),
+  /** Which machine and whose installation an agent runs on; null for people, and for an agent nothing could name. */
+  origin: Schema.NullOr(WatcherOrigin),
 })
 export type Watcher = typeof Watcher.Type
 

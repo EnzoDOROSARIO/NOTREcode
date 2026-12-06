@@ -1,7 +1,8 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { EventBus, type EventBusShape, EventTopic } from '@maocode/events-bus'
-import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
+import { Host } from '@maocode/host'
+import { contribute, CurrentInvocation, definePlugin, Kernel, type Participant, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { Clock, Effect, Option, Path, Ref, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -43,12 +44,29 @@ const ActiveRuns = Schema.Array(
 )
 const decodeRuns = Schema.decodeUnknownOption(ActiveRuns)
 const activeStates = ['running', 'waitingApproval', 'waiting']
+/** One row of a `runs.list` answer. */
+type ActiveRun = (typeof ActiveRuns.Type)[number]
 
 /** The field of a `runs.get` answer this plugin reads: the thread an agent run works in. */
 const decodeRunThread = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.NullOr(Schema.String) }))
 
-/** The field of a `runs.get` answer that names the agent an agent turn runs as (`agent-loop`'s `TurnInput.agent`). */
-const decodeRunAgent = Schema.decodeUnknownOption(Schema.Struct({ input: Schema.Struct({ agent: Schema.String }) }))
+/**
+ * The fields of a `runs.get` answer this plugin reads: the agent an agent turn runs as (`agent-loop`'s
+ * `TurnInput.agent`), and where it comes from (owner round 41) — the person whose turn it is (`user`) and the fleet
+ * worker a bound turn names.
+ */
+const decodeRunRecord = Schema.decodeUnknownOption(
+  Schema.Struct({
+    input: Schema.Struct({
+      agent: Schema.optionalKey(Schema.String),
+      user: Schema.optionalKey(Schema.NullOr(Schema.Struct({ id: Schema.String }))),
+      execution: Schema.optionalKey(Schema.NullOr(Schema.Struct({ workerId: Schema.String }))),
+    }),
+  }),
+)
+
+/** What one `runs.get` says about a run's agent: who it runs as, for whom, and on which fleet worker; null unreadable. */
+type RunFacts = { readonly agent: string | null; readonly owner: string | null; readonly worker: string | null } | null
 
 /** The fields of an `agents.get` answer this plugin reads: who the agent is on screen, nothing it runs with. */
 const decodeAgentFace = Schema.decodeUnknownOption(
@@ -84,6 +102,15 @@ const peopleKinds: ReadonlySet<WatcherKind> = new Set(['human', 'device', 'peer'
 
 /** The fields of a `participants.resolve` answer this plugin reads: the name to show for a participant. */
 const decodeProfiles = Schema.decodeUnknownOption(Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, name: Schema.String })) }))
+
+/** The person a caller acts for: itself, or the person whose turn it runs, however many hops away. */
+const personOf = (who: Participant): string => (who.onBehalfOf === undefined ? who.id : personOf(who.onBehalfOf))
+
+/** What an agent's origin needs before its owner can be named: the machine, and the person's participant id. */
+interface OriginFacts {
+  readonly machine: string | null
+  readonly owner: string | null
+}
 
 /** What a watcher is, from the identity the kernel resolved for the call. */
 const kindOf = (who: { readonly id: string; readonly kind: string; readonly installation?: string | null | undefined }): WatcherKind => {
@@ -182,6 +209,7 @@ const leaseWatcher = (row: LeaseRow, options: { readonly now: number; readonly s
     stale: ageMillis >= options.staleAfterMillis,
     activity: null,
     following: row.following,
+    origin: null,
   }
 }
 
@@ -196,6 +224,12 @@ const makePresence = (options: {
 }) => {
   const { settings, store, bus } = options
   const announce = (thread: string) => bus.publish(presenceTopic, { thread })
+
+  /** This machine's name, from the host facts: where this installation's runs live and where its heartbeats land. */
+  const thisMachine = Effect.map(
+    Effect.flatMap(Effect.service(Host), host => host.hostname),
+    name => name ?? null,
+  )
 
   const threadOf = (thread: string | undefined) =>
     Effect.gen(function* () {
@@ -293,16 +327,30 @@ const makePresence = (options: {
   const expireThread = (thread: string, now: number) => Effect.flatMap(store.expire({ thread, now }), removed => (removed > 0 ? announce(thread) : Effect.void))
 
   /**
-   * The display names of the watchers whose lease carries none. A guest is `guest:<invite>:<n>` in the transport and
-   * `Bea` to the people in the thread, so the chip and every caret label read the name here instead of showing a
-   * credential. The read decorates a lease that already exists: a server without the participants plugin, or a caller
-   * that may not read profiles, keeps the raw id — the same fallback a caret has without a profile
-   * (`apps/web/src/web/views/cursor-overlay.ts`). Presence itself never fails over a name.
+   * The display names presence shows, in one `participants.resolve` for every id a view needs: a watcher whose lease
+   * carries none, and the person an agent runs for. A guest is `guest:<invite>:<n>` in the transport and `Bea` to the
+   * people in the thread, so the chip and every caret label read the name here instead of showing a credential. The read
+   * decorates a lease that already exists: a server without the participants plugin, or a caller that may not read
+   * profiles, keeps the raw id on the watcher and drops the origin's owner — the same fallback a caret has without a
+   * profile (`apps/web/src/web/views/cursor-overlay.ts`). Presence itself never fails over a name.
    */
-  const withNames = (watchers: ReadonlyArray<Watcher>) =>
+  const withNames = (watchers: ReadonlyArray<Watcher>, people: ReadonlyArray<string>) =>
     Effect.gen(function* () {
-      const ids = [...new Set(watchers.flatMap(watcher => (watcher.name === null ? [watcher.participant] : [])))]
-      if (ids.length === 0) return watchers
+      const ids = [...new Set([...watchers.flatMap(watcher => (watcher.name === null ? [watcher.participant] : [])), ...people])]
+      const names = yield* profilesOf(ids)
+      return {
+        names,
+        watchers: watchers.map(watcher => {
+          const name = watcher.name === null ? names.get(watcher.participant) : undefined
+          return name === undefined ? watcher : { ...watcher, name }
+        }),
+      }
+    })
+
+  /** The display names of these participants, as one `participants.resolve` answers them; none when it cannot answer. */
+  const profilesOf = (ids: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      if (ids.length === 0) return new Map<string, string>()
       const kernel = yield* Effect.service(Kernel)
       const decoded = yield* kernel.invokeEncoded('participants.resolve', { ids }).pipe(
         Effect.flatMap(answer => Effect.fromOption(decodeProfiles(answer))),
@@ -311,29 +359,42 @@ const makePresence = (options: {
           onSuccess: answer => Option.some(answer.profiles),
         }),
       )
-      if (Option.isNone(decoded)) return watchers
-      const names = new Map(decoded.value.map(profile => [profile.participant, profile.name] as const))
-      return watchers.map(watcher => {
-        const name = watcher.name === null ? names.get(watcher.participant) : undefined
-        return name === undefined ? watcher : { ...watcher, name }
-      })
+      return Option.isNone(decoded) ? new Map<string, string>() : new Map(decoded.value.map(profile => [profile.participant, profile.name] as const))
     })
 
-  /** The agent each run turns as, asked once per run (`runs.get`): a run never changes agent. */
-  const agentOfRun = new Map<string, string | null>()
-  const runAgent = (runId: string) =>
+  /** What each run's record says about its agent, asked once per run (`runs.get`): a run never changes agent or owner. */
+  const factsOfRun = new Map<string, RunFacts>()
+  const runFacts = (runId: string) =>
     Effect.gen(function* () {
-      const known = agentOfRun.get(runId)
+      const known = factsOfRun.get(runId)
       if (known !== undefined) return known
       const kernel = yield* Effect.service(Kernel)
-      const agent = yield* kernel.invokeEncoded('runs.get', { runId }).pipe(
-        Effect.map(answer => Option.getOrNull(Option.map(decodeRunAgent(answer), run => run.input.agent))),
-        Effect.catch(() => Effect.succeed(null)),
+      const facts = yield* kernel.invokeEncoded('runs.get', { runId }).pipe(
+        Effect.map(answer =>
+          Option.match(decodeRunRecord(answer), {
+            onNone: (): RunFacts => null,
+            onSome: run => ({ agent: run.input.agent ?? null, owner: run.input.user?.id ?? null, worker: run.input.execution?.workerId ?? null }),
+          }),
+        ),
+        Effect.catch(() => Effect.succeed<RunFacts>(null)),
       )
-      if (agentOfRun.size >= rememberedRuns) agentOfRun.clear()
-      agentOfRun.set(runId, agent)
-      return agent
+      if (factsOfRun.size >= rememberedRuns) factsOfRun.clear()
+      factsOfRun.set(runId, facts)
+      return facts
     })
+
+  /** The agent a run turns as; a run whose record names none reads as nobody. */
+  const runAgent = (runId: string) => Effect.map(runFacts(runId), facts => facts?.agent ?? null)
+
+  /**
+   * Where an agent run comes from (owner round 41), from its own record: the person whose turn it is (`input.user`) and
+   * the fleet worker a bound turn names. The machine a run lives on with no binding is this one, which holds the runs.
+   * A record this caller may not read, or a runs plugin without `runs.get`, leaves the facts out: presence never guesses.
+   */
+  const runOrigin = (runId: string, machine: string | null) =>
+    Effect.map(runFacts(runId), (facts): OriginFacts =>
+      facts === null ? { machine: null, owner: null } : { machine: facts.worker ?? machine, owner: facts.owner },
+    )
 
   /** Who an agent is on screen (`agents.get`, as the caller); an agent the directory cannot answer keeps its id. */
   const faceOf = (id: string) =>
@@ -397,26 +458,39 @@ const makePresence = (options: {
         return lease.runId === null ? lease : { ...lease, activity: states.get(lease.runId) ?? null }
       })
       const announced = new Set(leases.flatMap(lease => (lease.runId === null ? [] : [lease.runId])))
-      const fromRuns = runs
-        .filter(run => !announced.has(run.runId))
-        .map((run): Watcher => ({
-          participant: `run:${run.runId}`,
-          kind: 'agent',
-          via: 'agent',
-          session: run.runId,
-          // A run whose agent nobody names (a workflow, a missing runs.get) reads as its kind in words, never "Agent".
-          name: run.kind.replaceAll('.', ' '),
-          agent: null,
-          runId: run.runId,
-          focus: null,
-          source: 'run',
-          since: run.createdAt,
-          seenAt: run.updatedAt,
-          ageMillis: Math.max(0, now - run.updatedAt),
-          stale: false,
-          activity: activityOf(run.state),
-          following: null,
-        }))
+      const activeAgents = rows.filter(row => row.kind === 'agent')
+      const unannounced = runs.filter(run => !announced.has(run.runId))
+      // Where an agent comes from: a lease recorded the machine and the person at beat time; a run says it in its record.
+      // A view with no agent in it asks the host nothing.
+      const machine = activeAgents.length === 0 && unannounced.length === 0 ? null : yield* thisMachine
+      const facts = new Map<string, OriginFacts>(activeAgents.map(row => [row.participant, { machine: row.host, owner: row.owner }] as const))
+      const fromRuns = yield* Effect.forEach(
+        unannounced,
+        (run: ActiveRun) =>
+          Effect.map(runOrigin(run.runId, machine), origin => {
+            facts.set(`run:${run.runId}`, origin)
+            return {
+              participant: `run:${run.runId}`,
+              kind: 'agent',
+              via: 'agent',
+              session: run.runId,
+              // A run whose agent nobody names (a workflow, a missing runs.get) reads as its kind in words, never "Agent".
+              name: run.kind.replaceAll('.', ' '),
+              agent: null,
+              runId: run.runId,
+              focus: null,
+              source: 'run',
+              since: run.createdAt,
+              seenAt: run.updatedAt,
+              ageMillis: Math.max(0, now - run.updatedAt),
+              stale: false,
+              activity: activityOf(run.state),
+              following: null,
+              origin: null,
+            } satisfies Watcher
+          }),
+        { concurrency: 3 },
+      )
       const subscribedIds = new Set(subscribed.map(ref => ref.id))
       // Only a fresh lease outranks a subscription: a stale one is a view that stopped heartbeating, not a view that left.
       const leased = new Set(leases.filter(lease => !lease.stale).map(lease => lease.participant))
@@ -437,10 +511,24 @@ const makePresence = (options: {
         stale: false,
         activity: null,
         following: null,
+        origin: null,
       }))
       // A stale lease whose holder still has the view open is shown once, as that subscription.
       const shownLeases = leases.filter(lease => !lease.stale || !subscribedIds.has(lease.participant))
-      const all = yield* withNames(yield* withAgents([...shownLeases, ...fromSubscriptions, ...fromRuns]))
+      // One resolve names every watcher that has none and every person an agent runs for; presence never prints an id.
+      const me = personOf((yield* CurrentInvocation).participant)
+      const { watchers, names } = yield* withNames(
+        yield* withAgents([...shownLeases, ...fromSubscriptions, ...fromRuns]),
+        [...facts.values()].flatMap(origin => (origin.owner === null ? [] : [origin.owner])),
+      )
+      /** An agent's origin in words: its machine, and the person whose installation it works for, or `you` for the reader. */
+      const originOf = (owner: string | null) => (owner === null ? null : owner === me ? 'you' : (names.get(owner) ?? null))
+      const all = watchers.map(watcher => {
+        const found = facts.get(watcher.participant)
+        if (found === undefined) return watcher
+        const owner = originOf(found.owner)
+        return found.machine === null && owner === null ? watcher : { ...watcher, origin: { machine: found.machine, owner } }
+      })
       // Hiding where is per participant and per server, and it never hides who: the lease and its kind stay listed.
       const hidden = yield* store.hidden([...new Set(all.map(watcher => watcher.participant))])
       // Hiding where also hides whom one follows: following someone is where one is.
@@ -485,6 +573,9 @@ const makePresence = (options: {
         runId: input.runId ?? null,
         focus: input.focus,
         following: input.following,
+        // Where it comes from (owner round 41): the machine this heartbeat runs on, and the person it acts for.
+        host: yield* thisMachine,
+        owner: personOf(participant),
         now,
         expiresAt: now + settings.ttlMillis,
       })

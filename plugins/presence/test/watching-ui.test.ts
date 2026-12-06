@@ -176,6 +176,64 @@ describe('the watching chip on Effect UI', () => {
   )
 })
 
+describe('an agent says which machine and whose installation it runs on (owner round 41)', () => {
+  const maocode = (origin: { readonly machine: string | null; readonly owner: string | null }) => ({
+    ...watcher('run:r1'),
+    runId: 'r1',
+    name: 'maocode',
+    origin,
+  })
+  const here = (origin: { readonly machine: string | null; readonly owner: string | null }) => ({
+    ...fakeView,
+    watching: 2,
+    watchers: [watcher('alice'), maocode(origin)],
+  })
+
+  it.live('an avatar’s hover card and its people-list row read the agent, its machine and whose installation it runs on', () =>
+    Effect.gen(function* () {
+      const chip = yield* chipOf(() => Effect.succeed(here({ machine: 'mac-1', owner: 'alex' })))
+      const shown = yield* chip.mount(watching, { threadId: 't1' })
+      const agent = yield* appeared(shown, 'button[data-follow-avatar="run:r1"]')
+      assert.strictEqual(agent.getAttribute('data-tip'), 'maocode · on mac-1 · alex · press to follow')
+      press(yield* appeared(shown, '#presence-chip'))
+      const row = yield* appeared(shown, '[aria-label="Watching this thread"] button[data-follow="run:r1"]')
+      assert.include(row.textContent ?? '', 'maocode · on mac-1 · alex', 'the people list names the same origin')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.live('the follow tag reads the same: pressing the avatar says who it follows, not just its name', () =>
+    Effect.gen(function* () {
+      const chip = yield* chipOf(() => Effect.succeed(here({ machine: 'mac-1', owner: 'alex' })))
+      const shown = yield* chip.mount(watching, { threadId: 't1' })
+      press(yield* appeared(shown, 'button[data-follow-avatar="run:r1"]'))
+      const asked = yield* Effect.sync(() => chip.events.length).pipe(
+        Effect.repeat({ until: length => length > 0, schedule: Schedule.spaced(Duration.millis(10)) }),
+        Effect.timeout(Duration.seconds(5)),
+        Effect.map(() => chip.events.at(-1)),
+      )
+      assert.deepStrictEqual(asked, { _tag: 'RunCommand', command: 'presence.follow', input: { participant: 'run:r1', name: 'maocode · on mac-1 · alex' } })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.live('an agent the reader’s own installation runs for that person reads “you”, as presence answered it', () =>
+    Effect.gen(function* () {
+      const chip = yield* chipOf(() => Effect.succeed(here({ machine: 'mac-1', owner: 'you' })))
+      const shown = yield* chip.mount(watching, { threadId: 't1' })
+      const agent = yield* appeared(shown, 'button[data-follow-avatar="run:r1"]')
+      assert.strictEqual(agent.getAttribute('data-tip'), 'maocode · on mac-1 · you · press to follow')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.live('an origin presence could not read says nothing rather than an id', () =>
+    Effect.gen(function* () {
+      const chip = yield* chipOf(() => Effect.succeed(here({ machine: null, owner: null })))
+      const shown = yield* chip.mount(watching, { threadId: 't1' })
+      const agent = yield* appeared(shown, 'button[data-follow-avatar="run:r1"]')
+      assert.strictEqual(agent.getAttribute('data-tip'), 'maocode · press to follow')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+})
+
 /** A click as a person makes it: `appeared` answers an `Element`, and only an `HTMLElement` can be clicked. */
 const press = (element: Element) => {
   if (element instanceof HTMLElement) element.click()

@@ -8,6 +8,7 @@
     "@effect/platform-node": "catalog:",
     "@maocode/docklayout": "workspace:*",
     "@maocode/events-bus": "workspace:*",
+    "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
     "@maocode/mcp": "workspace:*",
