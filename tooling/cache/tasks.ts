@@ -38,6 +38,13 @@ export const tasks: ReadonlyArray<Task> = [
   { name: 'typecheck', command: ['node', '--run', 'typecheck'], roots: codeTrees, env: nodeEnv },
   { name: 'lint', command: ['node', '--run', 'lint'], roots: codeTrees, env: nodeEnv },
   {
+    // What `oxfmt --check` formats; the top-level files (README.md, AGENTS.md, .oxfmtrc.json) are inputs of every task.
+    name: 'fmt-check',
+    command: ['node', '--run', 'fmt:check'],
+    roots: ['packages', 'plugins', 'apps', 'evals', 'verification', 'poc', 'tooling', 'plans', 'deploy'],
+    env: nodeEnv,
+  },
+  {
     name: 'regen-check',
     command: ['node', '--run', 'regen', '--', '--check'],
     roots: ['packages', 'apps', 'plugins', 'docs', 'verification', 'tooling', ...generatedPaths],

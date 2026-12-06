@@ -25,7 +25,7 @@ import { tasks } from './tasks.ts'
 
 const usage = `node tooling/cache/main.ts <command>
 
-  run <task>...                 run typecheck | lint | regen-check unless a result for these exact inputs exists
+  run <task>...                 run typecheck | lint | fmt-check | regen-check unless a result for these exact inputs exists
   vitest [--project <p>]... [filter]...
                                 run the test files that have no cached pass for their current imports
   audit [--since <24h|instant>] [--drop]
