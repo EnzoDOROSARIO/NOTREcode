@@ -25,7 +25,7 @@ import {
   operations,
 } from './contracts.ts'
 import { firstModelResponse, makeStagger, type StaggerOptions } from './stagger.ts'
-import { resultsNoticeItem, subagentRowsItem, subagentsPanel } from './ui-metadata.ts'
+import { resultsNoticeItem, subagentRowsItem, subagentsCard, subagentsPanel } from './ui-metadata.ts'
 import { RunStates } from '@maocode/runs/contracts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
@@ -133,7 +133,7 @@ const describeFailure = (what: string, error: { readonly _tag: string; readonly 
  */
 const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
   const items = [subagentRowsItem, resultsNoticeItem]
-  if (input.slot === undefined) return [...input.entries, subagentsPanel, ...items]
+  if (input.slot === undefined) return [...input.entries, subagentsPanel, subagentsCard, ...items]
   return [...input.entries, ...items.filter(item => item.slot === input.slot)]
 }
 

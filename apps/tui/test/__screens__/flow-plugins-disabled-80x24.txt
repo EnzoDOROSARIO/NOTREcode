@@ -16,7 +16,7 @@
 │ │   ● decide               builtin · 0.1.0 · 2 ops                         │ │
 │ │   ● plans                builtin · 0.1.0 · 12 ops                        │ │
 │ │   ● handoff              builtin · 0.1.0 · 3 ops                         │ │
-│ │   ● Open in editor       builtin · 0.1.0 · 2 ops                         │ │
+│ │   ● Open in editor       builtin · 0.1.0 · 3 ops                         │ │
 │ │   ● Project scripts      builtin · 0.1.0 · 3 ops                         │─┘
 │ │ [i] Info  [e] Enable twice  [x] Disable twice  [c] Config  [esc] close   │─┐
 │ └──────────────────────────────────────────────────────────────────────────┘ │

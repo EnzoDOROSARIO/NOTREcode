@@ -29,3 +29,22 @@ export const planProgressChip = {
   title: 'Plan progress',
   source: { _tag: 'Island', module: '@maocode/agent-plan/ui/plan-progress' },
 } satisfies UiContribution
+
+/**
+ * The context column's Plan card (owner round 39; the round 38 header decision moves the plan step out of the header):
+ * "Step 2 of 5" and every step with its mark, shown while a step is still to do. Steps done since the viewer last read
+ * the thread are counted beside the title.
+ */
+export const planCard = {
+  _tag: 'ContextCard',
+  plugin: 'agent-plan',
+  id: 'plan',
+  title: 'Plan',
+  icon: 'list',
+  rank: 400,
+  query: { operation: 'todos.get', input: { threadId: '{threadId}' } },
+  has: { field: 'current' },
+  summary: ['{label}'],
+  delta: { list: 'steps', at: 'completedAt', label: ['{count} done since you looked'] },
+  rows: { list: 'steps', label: ['{content}'], state: 'status' },
+} satisfies UiContribution

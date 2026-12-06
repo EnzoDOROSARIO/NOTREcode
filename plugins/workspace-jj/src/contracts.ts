@@ -350,6 +350,25 @@ export const workspacesStatus = defineOperation({
   error: CommandError,
 })
 
+export const workspacesChanges = defineOperation({
+  id: 'workspaces.changes',
+  kind: 'query',
+  description:
+    "What a thread workspace holds, in figures: its name, the base it branched from, its bookmark (null when none or several), the revisions it has to land (non-empty ones above its base), the files it changed against its base and whether any revision is conflicted. What the context column's Changes card shows. Read-only: it never changes the repository.",
+  input: Schema.Struct({ thread: ThreadId }),
+  output: Schema.Struct({
+    workspace: Schema.String,
+    base: Schema.String,
+    branch: Schema.NullOr(Schema.String),
+    /** Revisions above the base with a content change: what Land integrates. */
+    ahead: Schema.Int,
+    /** Files changed against the base, working copy included. */
+    files: Schema.Int,
+    conflicted: Schema.Boolean,
+  }),
+  error: CommandError,
+})
+
 /** One repository's revision inside a workspace. */
 export const WorkspaceRepoRevision = Schema.Struct({ name: Schema.String, vcs: RepoVcs, changeId: Schema.String, commitId: Schema.String })
 export type WorkspaceRepoRevision = typeof WorkspaceRepoRevision.Type
@@ -792,6 +811,7 @@ export const workspaceOperations = [
   workspacesGet,
   workspacesList,
   workspacesStatus,
+  workspacesChanges,
   workspacesForgeInspection,
   workspacesRevision,
   workspacesDiff,

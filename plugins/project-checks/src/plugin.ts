@@ -43,7 +43,7 @@ import { selectChecks } from './paths.ts'
 import { defaultTimeoutMs, runCheck } from './runner.ts'
 import { select } from './test-select.ts'
 import { makeRunStore, migrations } from './store.ts'
-import { checksResultsCard } from './ui-metadata.ts'
+import { checksCard, checksResultsCard } from './ui-metadata.ts'
 
 const resultLine =
   '  {status|map:passed=✓,failed=✗,timed-out=⏱,error=!} {label}[[ (exit {exitCode|unless:0})]] {durationMs}ms[[ · tests {tests.tests.passed}/{tests.tests.total} passed]]'
@@ -451,7 +451,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
 
       // An island from this package's own `./ui/results-card` export: the page loads the card's code when it draws the
       // row, and the v1 module (`ui/results-card.js`) and its served folder are gone with it.
-      const ui = [contributeUi({ plugin: 'project-checks', entries: [checksResultsCard] })]
+      const ui = [contributeUi({ plugin: 'project-checks', entries: [checksResultsCard, checksCard] })]
 
       return [
         contribute(checksRun).impl({ name: 'process', strength: 'default', run: input => run(input, 'manual') }),

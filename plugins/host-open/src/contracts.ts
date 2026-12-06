@@ -63,3 +63,21 @@ export const hostOpen = defineOperation({
   }),
   error: Schema.Union([OpenRefused, EditorNotFound, PathOutsideWorkspace, FsFailure]),
 })
+
+export const hostWhere = defineOperation({
+  id: 'host.where',
+  kind: 'query',
+  description:
+    "Where a thread works: the machine maocode runs on (its name as the OS reports it, null when unknown), the thread's folder (its JJ workspace, else its project) with its last segment, and the editor Open in editor would use. What the context column's Where card shows. Read-only: it starts nothing.",
+  input: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id, as `mao threads list` prints it.' }) }),
+  output: Schema.Struct({
+    machine: Schema.NullOr(Schema.String),
+    /** The absolute folder every file and shell tool of the thread resolves against. */
+    folder: Schema.String,
+    /** The folder's last segment. */
+    name: Schema.String,
+    /** The label of the editor a bare Open in editor uses; null when this machine has none. */
+    editor: Schema.NullOr(Schema.String),
+  }),
+  error: Schema.Union([PathOutsideWorkspace, FsFailure]),
+})

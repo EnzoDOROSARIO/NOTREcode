@@ -15,3 +15,24 @@ export const checksResultsCard = {
   title: 'Check results',
   source: { _tag: 'Island', module: '@maocode/project-checks/ui/results-card' },
 } satisfies UiContribution
+
+/**
+ * The context column's Checks card (owner round 39, GitHub's checks box on a pull request): the newest receipt's summary
+ * and one mark per check. It needs the person when that receipt failed, and says when a run arrived after the viewer
+ * last read the thread.
+ */
+export const checksCard = {
+  _tag: 'ContextCard',
+  plugin: 'project-checks',
+  id: 'checks',
+  title: 'Checks',
+  icon: 'check',
+  rank: 500,
+  query: { operation: 'checks.done', input: { threadId: '{threadId}' } },
+  has: { field: 'run' },
+  needs: { field: 'run.status', equals: 'failed', reason: ['Checks failed: {run.summary}'] },
+  summary: ['{run.summary}'],
+  delta: { at: 'run.startedAt', label: ['New run'] },
+  facts: [{ label: 'Verdict', value: ['{reason}'] }],
+  rows: { list: 'run.results', label: ['{label}'], state: 'status' },
+} satisfies UiContribution

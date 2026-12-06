@@ -6,10 +6,10 @@ import { ChildProcessSpawner } from 'effect/process'
 import { Host } from '@maocode/host'
 import { editorById, editorLabels, EditorId } from './editors.ts'
 import { detectEditors, type FoundEditor } from './detect.ts'
-import { EditorNotFound, hostEditors, hostOpen, OpenRefused } from './contracts.ts'
+import { EditorNotFound, hostEditors, hostOpen, hostWhere, OpenRefused } from './contracts.ts'
 import { launchEditor } from './open.ts'
 import { HostOpenOptions } from './settings.ts'
-import { openFileMenuItem, openInEditorCommand, openInEditorPicker, openPathCommand, openPathOpener } from './ui-metadata.ts'
+import { openFileMenuItem, openInEditorCommand, openInEditorPicker, openPathCommand, openPathOpener, whereCard } from './ui-metadata.ts'
 
 /**
  * `host-open`: the thread header's Open split button, server side. `host.editors` lists the editors this machine has
@@ -60,12 +60,13 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
   definePlugin({
     id: 'host-open',
     version: '0.1.0',
-    operations: [hostEditors, hostOpen],
+    operations: [hostEditors, hostOpen, hostWhere],
     setup: Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const platform = (yield* Host).platform
+      const host = yield* Host
+      const platform = host.platform
       const configuredHome = yield* Config.option(Config.String('MAOCODE_HOME'))
       const userHome = Option.getOrElse(yield* Config.option(Config.String('HOME')), () => path.sep)
       const home = options.home ?? Option.getOrElse(configuredHome, () => path.join(userHome, '.maocode'))
@@ -162,7 +163,28 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
               return { editor: chosen, target: target.absolute }
             }).pipe(Effect.withSpan('editor open')),
         }),
-        contributeUi({ plugin: 'host-open', entries: [openInEditorPicker, openInEditorCommand, openPathCommand, openPathOpener, openFileMenuItem] }),
+        contribute(hostWhere).impl({
+          name: 'host-where',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const resolve = yield* makeResolver.pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
+              const target = yield* resolve('.').pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread: input.thread } }))
+              const found = yield* detect
+              const chosen = (yield* preferredOf(found)) ?? found.find(editor => editor.id !== 'file-manager')?.id
+              return {
+                machine: (yield* host.hostname) ?? null,
+                folder: target.absolute,
+                name: path.basename(target.absolute),
+                editor: chosen === undefined ? null : (editorById(chosen)?.label ?? chosen),
+              }
+            }).pipe(Effect.withSpan('host where')),
+        }),
+        contributeUi({
+          plugin: 'host-open',
+          entries: [openInEditorPicker, openInEditorCommand, openPathCommand, openPathOpener, openFileMenuItem, whereCard],
+        }),
       ]
     }),
   })

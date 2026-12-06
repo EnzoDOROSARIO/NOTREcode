@@ -50,3 +50,27 @@ export const resultsNoticeItem = {
   title: 'Subagent results',
   source: { _tag: 'Island', module: '@maocode/delegation/ui/results-notice' },
 } satisfies UiContribution
+
+/**
+ * The context column's Subagents card (owner round 39, t3code's "Lineage · 4 running"): each child still working with a
+ * live timer from when its run started, its latest words, and a press that opens its thread; the panel lists every child.
+ */
+export const subagentsCard = {
+  _tag: 'ContextCard',
+  plugin: 'delegation',
+  id: 'subagents',
+  title: 'Subagents',
+  icon: 'users',
+  rank: 300,
+  query: { operation: 'delegation.activity', input: { threadId: '{threadId}' } },
+  summary: ['{count} running'],
+  delta: { at: 'startedAt', label: ['{count} started since you looked'] },
+  rows: {
+    label: ['{title}'],
+    detail: ['{lastMessage}', '{task}'],
+    state: 'state',
+    since: 'startedAt',
+    open: { command: 'page.thread.open', input: { threadId: '{threadId}' } },
+  },
+  actions: [{ id: 'all', title: 'All subagents', icon: 'users', command: 'page.panel.open', input: { kind: 'subagents', params: { threadId: '{threadId}' } } }],
+} satisfies UiContribution

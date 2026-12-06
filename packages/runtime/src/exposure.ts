@@ -351,6 +351,7 @@ export const clientOperations: ReadonlyArray<string> = [
   // one writes a repository, so those stay @admin.
   'workspaces.list',
   'workspaces.status',
+  'workspaces.changes',
   // The new-thread start bar: what a folder can start from (its bookmarks or branches) and the pick remembered for it, a
   // preference like adding a project. Starting a thread in a new workspace writes the repository, so it is @admin.
   'workspaces.startOptions',

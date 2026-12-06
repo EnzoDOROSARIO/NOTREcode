@@ -492,6 +492,7 @@ whiteboard.remove
 whiteboard.restore
 whiteboard.update
 workspace.root
+workspaces.changes
 workspaces.create
 workspaces.diff
 workspaces.forgeInspection

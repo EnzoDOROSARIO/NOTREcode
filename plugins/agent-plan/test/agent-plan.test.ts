@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
+import { uiContextCards, uiContributions } from '@maocode/runtime-contracts/ui'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { contribute, definePlugin, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
@@ -159,7 +159,7 @@ describe('pinned step (Effect UI island in the thread header, drawn in apps/web/
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
       assert.deepStrictEqual(
         off.filter(entry => entry.plugin === 'agent-plan').map(entry => entry.id),
-        ['agent-plan.progress', 'agent-plan.view.todos.write'],
+        ['agent-plan.progress', 'agent-plan.view.todos.write', 'plan'],
         'pinnedStep: false contributes no pinned step (the top bar keeps its progress, the plan tool its timeline row)',
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -182,9 +182,38 @@ describe('pinned step (Effect UI island in the thread header, drawn in apps/web/
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
       assert.deepStrictEqual(
         off.filter(entry => entry.plugin === 'agent-plan').map(entry => entry._tag),
-        ['ToolView'],
+        ['ToolView', 'ContextCard'],
         'both chips off: the plan tool keeps its timeline row, and the operations still answer',
       )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('the context column (owner round 39)', () => {
+  it.effect("shows the plan's current step as a card while a step is to do, and counts the steps done since the viewer last looked", () =>
+    Effect.gen(function* () {
+      const filename = yield* databaseFile
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([exposureBase, layoutPlugin(), agentPlanPlugin()])
+        assert.deepStrictEqual(yield* kernel.invoke(uiContextCards, { threadId: 't1' }), [], 'no plan: no card')
+        yield* TestClock.setTime(10_000)
+        yield* kernel.invoke(todosWrite, { threadId: 't1', todos: [item('Read the code', 'in_progress'), item('Fix the bug', 'pending')] })
+        yield* TestClock.setTime(20_000)
+        yield* kernel.invoke(todosWrite, { threadId: 't1', todos: [item('Read the code', 'completed'), item('Fix the bug', 'in_progress')] })
+        const [card] = yield* kernel.invoke(uiContextCards, { threadId: 't1', since: 15_000 })
+        assert.strictEqual(card?.id, 'agent-plan.plan')
+        assert.strictEqual(card?.summary, 'Step 2 of 2')
+        assert.strictEqual(card?.delta, '1 done since you looked')
+        assert.deepStrictEqual(
+          card?.rows.map(row => [row.label, row.state]),
+          [
+            ['Read the code', 'completed'],
+            ['Fix the bug', 'in_progress'],
+          ],
+        )
+        yield* kernel.invoke(todosWrite, { threadId: 't1', todos: [item('Read the code', 'completed'), item('Fix the bug', 'completed')] })
+        assert.deepStrictEqual(yield* kernel.invoke(uiContextCards, { threadId: 't1' }), [], 'a finished plan leaves the column')
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

@@ -22,6 +22,7 @@ import {
   type WorkspaceRepoSnapshot,
   type WorkspaceRepoStatus,
   type WorkspaceStackUnit,
+  workspacesChanges,
   workspacesCreate,
   workspacesDiff,
   workspacesGet,
@@ -902,6 +903,29 @@ export const workspaceContributions = ({
             repos: multi ? perRepo : [],
           }
         }),
+    }),
+
+    contribute(workspacesChanges).impl({
+      name: 'workspace',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const workspace = yield* load(input.thread)
+          yield* requireDirectory(workspace)
+          const repos = workspaceRepos(workspace)
+          const revisions = (yield* Effect.forEach(repos, revisionsOf, { concurrency: 1 })).flat()
+          const files = (yield* Effect.forEach(repos, changedFiles, { concurrency: 1 })).flat()
+          // A bookmark is a forge's notion: a multi-repo workspace or one with several has none to name.
+          const forge = yield* inspectForge(input.thread).pipe(Effect.option)
+          return {
+            workspace: workspace.name,
+            base: workspace.base,
+            branch: Option.getOrNull(Option.flatMapNullishOr(forge, inspection => inspection.branch)),
+            ahead: revisions.filter(revision => !revision.empty).length,
+            files: files.length,
+            conflicted: revisions.some(revision => revision.conflicted),
+          }
+        }).pipe(Effect.withSpan('workspace changes')),
     }),
 
     contribute(workspacesRevision).impl({

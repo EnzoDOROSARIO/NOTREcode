@@ -34,7 +34,7 @@ export const openInEditorCommand = {
     "Open the focused thread's workspace folder in an editor installed on the machine maocode runs on (`host.open`), optionally on a file and line. Only on that machine; runs only when the user asked.",
   input: PageCommands.input(
     Schema.Struct({
-      editor: EditorId,
+      editor: Schema.optionalKey(EditorId),
       path: Schema.optionalKey(Schema.NonEmptyString),
       line: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
     }),
@@ -95,4 +95,26 @@ export const openFileMenuItem = {
   group: 'open',
   command: 'page.hostopen.path',
   input: { thread: '{threadId}', path: '{path}' },
+} satisfies UiContribution
+
+/**
+ * The context column's first card (owner round 39, t3code's machine row and Open in editor): the machine the thread runs
+ * on, its folder, and Open in editor with the editor it would use. It never needs the person.
+ */
+export const whereCard = {
+  _tag: 'ContextCard',
+  plugin: 'host-open',
+  id: 'where',
+  title: 'Where',
+  icon: 'folder',
+  rank: 100,
+  query: { operation: 'host.where', input: { thread: '{threadId}' } },
+  has: { field: 'folder' },
+  summary: ['{machine} · {name}', '{name}'],
+  facts: [
+    { label: 'Machine', value: ['{machine}'], icon: 'monitor' },
+    { label: 'Folder', value: ['{name}'], icon: 'folder' },
+  ],
+  strip: false,
+  actions: [{ id: 'open', title: 'Open in editor', icon: 'externalLink', command: 'page.hostopen.open', input: {}, when: { field: 'editor' } }],
 } satisfies UiContribution

@@ -124,3 +124,39 @@ export const vcsHistoryPanel = {
   rail: true,
   source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/vcs-history' },
 } satisfies UiContribution
+
+/**
+ * The context column's Changes card (owner round 39: t3code's branch, Commit and Changes rows; the header decision of
+ * round 38 moves the workspace and what it has to land here): the bookmark, the base, the revisions to land and the files
+ * changed, with Land and Review. It needs the person while a revision is conflicted: Land refuses until it is resolved.
+ */
+export const changesCard = {
+  _tag: 'ContextCard',
+  plugin: 'workspace-jj',
+  id: 'changes',
+  title: 'Changes',
+  icon: 'branch',
+  rank: 200,
+  query: { operation: 'workspaces.changes', input: { thread: '{threadId}' } },
+  has: { field: 'workspace' },
+  needs: { field: 'conflicted', reason: ['A revision has conflicts: resolve them before landing'] },
+  summary: ['{branch} · {ahead} to land', '{ahead} to land'],
+  facts: [
+    { label: 'Branch', value: ['{branch}'], icon: 'branch' },
+    { label: 'Workspace', value: ['{workspace} from {base}'], icon: 'folder' },
+    { label: 'To land', value: ['{ahead}'], icon: 'merge' },
+    { label: 'Files', value: ['{files}'], icon: 'file' },
+  ],
+  actions: [
+    { id: 'land', title: 'Land', icon: 'arrowUp', command: 'page.workspacejj.land', input: {}, when: { field: 'ahead' } },
+    {
+      id: 'review',
+      title: 'Review',
+      icon: 'diff',
+      command: 'page.panel.open',
+      input: { kind: 'review', params: { threadId: '{threadId}' } },
+      when: { field: 'files' },
+    },
+    { id: 'graph', title: 'VCS graph', icon: 'branch', command: 'page.panel.open', input: { kind: 'vcs-history', params: { threadId: '{threadId}' } } },
+  ],
+} satisfies UiContribution

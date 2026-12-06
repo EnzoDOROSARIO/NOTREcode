@@ -1,5 +1,5 @@
 /**
- * What `host.editors` and `host.open` offer each channel, as data: the exposure entries the runtime built-in turns into a
+ * What `host.editors`, `host.open` and `host.where` offer each channel, as data: the exposure entries the runtime built-in turns into a
  * contribution when the mcp built-in is active. They live next to the operations they describe, so this package never
  * imports mcp or the CLI (the runtime built-in already depends on both).
  */
@@ -43,5 +43,13 @@ export const hostOpenExposureEntries = [
     readOnly: false,
     cli: { path: ['host', 'open'], positional: ['thread', 'editor'] },
     render: { _tag: 'Text', lines: ['opened {target} in {editor}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'host.where',
+    title: 'Where a thread works',
+    readOnly: true,
+    cli: { path: ['host', 'where'], positional: ['thread'] },
+    render: { _tag: 'Text', lines: ['[[{machine}  ]]{folder}', '[[editor: {editor}]]'] },
   },
 ] as const satisfies ReadonlyArray<HostOpenExposureEntry>

@@ -11,7 +11,7 @@
 │ │   ○ Tailscale            builtin · no version · 1 op                     │ │
 │ │   ● Plugin manager       builtin · 0.1.0 · 40 ops                        │ │
 │ │   ● models               builtin · 1.0.0 · 6 ops                         │ │
-│ │   ● agent-loop           builtin · 0.2.0 · 24 ops                        │ │
+│ │   ● agent-loop           builtin · 0.2.0 · 26 ops                        │ │
 │ │   ○ instructions         builtin · no version · 0 ops                    │ │
 │ │   ○ memory               builtin · no version · 0 ops                    │ │
 │ │   ● hello                hot · 1.0.0+34fdf8606f96 · 1 op                 │ │
