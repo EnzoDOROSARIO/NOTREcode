@@ -20,7 +20,8 @@ import { ChromeParts } from './chrome-parts.ts'
 import { PanelBadgeCounts } from './panel-badges.ts'
 import type { ShellRegistry } from './shell-layout.ts'
 import { ownsAltArrows } from './alt-arrows.ts'
-import { editable, sequenceIdle, sequenceStep } from './key-sequence.ts'
+import { editable, sequenceIdle, sequenceKeys, sequenceStep } from './key-sequence.ts'
+import { WebKeys } from '../ui-control/key-bindings.ts'
 import { RegionLayout, ShellMessage, type ShellMessages, type ShellModel } from './shell-model.ts'
 import { type Place, ShellRead } from './shell-read.ts'
 import type { ShellActions, ShellUpdate } from './shell-update.ts'
@@ -187,6 +188,12 @@ const keys = (open: { readonly palette: boolean; readonly picker: boolean; reado
         event.preventDefault()
         return Stream.make(ShellMessage.PressedShortcut({ keys: `Alt+${event.key}`, from: '' }))
       }
+      // A plugin page command's own key (`PageCommand.keys`): only one the page does not keep and no other plugin claims.
+      const chord = WebKeys.chordOf(event)
+      if (chord !== undefined && !event.defaultPrevented && WebKeys.contributed(registry.pageCommands()).bindings.some(binding => binding.keys === chord)) {
+        event.preventDefault()
+        return Stream.make(ShellMessage.PressedShortcut({ keys: chord, from: event.target instanceof HTMLElement ? event.target.id : '' }))
+      }
       return Stream.empty
     }),
   )
@@ -196,24 +203,29 @@ const keys = (open: { readonly palette: boolean; readonly picker: boolean; reado
  * timestamps, then answered as the key it is -- `PressedShortcut` runs whatever `WebCommands.keys` binds `G N` to. Only
  * the second key is the page's, so the first `G` stays a key the focused field or list may still want.
  */
-const sequences: Stream.Stream<ShellMessage> = Stream.fromEventListener<KeyboardEvent>(document, 'keydown').pipe(
-  Stream.mapAccum(
-    () => sequenceIdle,
-    (state, event) => {
-      const next = sequenceStep({
-        state,
-        key: event.key,
-        at: event.timeStamp,
-        plain: !event.metaKey && !event.ctrlKey && !event.altKey && !editable(event.target),
-      })
-      if (next.keys === undefined) return [next.state, []] as const
-      // The key that completes a sequence is the page's: no caret, no list cursor, no browser shortcut.
-      event.preventDefault()
-      return [next.state, [next.keys]] as const
-    },
-  ),
-  Stream.map(keys => ShellMessage.PressedShortcut({ keys, from: '' })),
-)
+const sequences = (registry: ShellRegistry): Stream.Stream<ShellMessage> =>
+  Stream.fromEventListener<KeyboardEvent>(document, 'keydown').pipe(
+    Stream.mapAccum(
+      () => sequenceIdle,
+      (state, event) => {
+        const next = sequenceStep({
+          state,
+          key: event.key,
+          at: event.timeStamp,
+          plain: !event.metaKey && !event.ctrlKey && !event.altKey && !editable(event.target),
+          seconds: [
+            ...sequenceKeys,
+            ...WebKeys.contributed(registry.pageCommands()).bindings.flatMap(binding => (binding.keys.startsWith('G ') ? [binding.keys.slice(2)] : [])),
+          ],
+        })
+        if (next.keys === undefined) return [next.state, []] as const
+        // The key that completes a sequence is the page's: no caret, no list cursor, no browser shortcut.
+        event.preventDefault()
+        return [next.state, [next.keys]] as const
+      },
+    ),
+    Stream.map(keys => ShellMessage.PressedShortcut({ keys, from: '' })),
+  )
 
 /** An internal link the person followed: same origin, a plain click, no new tab or download. */
 const internalLink = (event: MouseEvent): URL | undefined => {
@@ -472,7 +484,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('panel-badges', JSON.stringify(badgeSources), () =>
         PanelBadgeCounts.counts(badgeSources).pipe(Stream.map(count => ShellMessage.ReceivedBadge(count))),
       ),
-      Subscription.make('key-sequences', sequences),
+      Subscription.make('key-sequences', sequences(options.registry)),
       Subscription.make('long-press', longPress(options.registry)),
       // Plugin UI registers once connected, after a reconnect and with every generation (a plugin turned on or off).
       Subscription.make('plugin-ui', connected, on =>

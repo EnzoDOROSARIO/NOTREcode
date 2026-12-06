@@ -42,13 +42,15 @@ export const sequenceStep = (options: {
   readonly key: string
   readonly at: number
   readonly plain: boolean
+  /** The second keys answered: the page's own and the ones plugins' page commands bind (`G B`). Default the page's. */
+  readonly seconds?: ReadonlyArray<string>
 }): SequenceResult => {
   if (!options.plain) return { state: sequenceIdle, keys: undefined }
   // `g` starts a sequence, or restarts one that went stale: the same key twice is one prefix, not a completed sequence.
   if (options.key === 'g' || options.key === 'G') return { state: { prefix: 'G', at: options.at }, keys: undefined }
   if (options.state.prefix === 'G' && options.at - options.state.at <= sequenceWindowMs) {
     const key = options.key.toUpperCase()
-    if (sequenceKeys.includes(key)) return { state: sequenceIdle, keys: `G ${key}` }
+    if ((options.seconds ?? sequenceKeys).includes(key)) return { state: sequenceIdle, keys: `G ${key}` }
   }
   return { state: sequenceIdle, keys: undefined }
 }

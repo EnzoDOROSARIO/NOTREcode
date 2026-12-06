@@ -1,4 +1,6 @@
 /* oxlint-disable antislop/no-export-bag -- the sheet's one seam: the rows, the binding one row prints and the two checks over them are read together by `shortcuts-component.ts` and by the two sheet tests, and folding a data list into a class would nest every reader one level deeper for no gain. */
+import { pageRegistry } from '../shell/page-registry.ts'
+import { WebKeys } from '../ui-control/key-bindings.ts'
 /**
  * The keyboard shortcuts the shell answers (`plans/onboarding.md`, chunk G), as data: the sheet lists these, and
  * `test/shortcuts.effect.test.ts` reads `main.ts`, the composer and the palette and fails when a real binding is missing
@@ -95,6 +97,23 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
 ]
 
 /**
+ * The sheet's groups with one more per plugin whose page commands carry keys (`PageCommand.keys`), under the plugin's id:
+ * what the page answers right now, read from the registry each time the sheet or the palette draws.
+ */
+export const pageShortcutGroups = (): ReadonlyArray<ShortcutGroup> => {
+  const byPlugin = new Map<string, Array<Shortcut>>()
+  for (const binding of WebKeys.contributed(pageRegistry.pageCommands()).bindings) {
+    const sequence = binding.keys.includes(' ')
+    const keys = binding.keys.split(sequence ? ' ' : '+')
+    const shortcut: Shortcut = sequence
+      ? { keys, sequence: true, action: binding.title, commands: [binding.command] }
+      : { keys, action: binding.title, commands: [binding.command] }
+    byPlugin.set(binding.plugin, [...(byPlugin.get(binding.plugin) ?? []), shortcut])
+  }
+  return [...shortcutGroups, ...[...byPlugin].map(([title, shortcuts]) => ({ title, pageWide: true as const, shortcuts }))]
+}
+
+/**
  * One row's binding in the shell's grammar: `Mod+K` for keys held together, `G N` for a sequence, whose keys are pressed
  * one after the other. The shell sends exactly this string, so the sheet and the key table compare equal.
  */
@@ -116,7 +135,7 @@ export const keyLabel = (key: string, apple: boolean): string => {
  * that acts inside a list or the composer (⌘Enter opens a thread row in a new tab) is not what the palette's row does.
  */
 export const shortcutFor = (command: string): Shortcut | undefined =>
-  shortcutGroups
+  pageShortcutGroups()
     .filter(group => group.pageWide === true)
     .flatMap(group => group.shortcuts)
     .find(shortcut => shortcut.commands.length === 1 && shortcut.commands[0] === command)

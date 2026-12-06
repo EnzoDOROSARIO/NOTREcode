@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { UiSnapshot } from '@maocode/ui-control'
 import { WebCommands } from '../src/web/ui-control/commands.ts'
+import { WebKeys } from '../src/web/ui-control/key-bindings.ts'
 import { type SequenceState, sequenceIdle, sequenceKeys, sequenceStep, sequenceWindowMs } from '../src/web/shell/key-sequence.ts'
 
 /**
@@ -65,5 +66,31 @@ describe('the go-to key sequences', () => {
     // Every sequence the module can complete has a binding: a fold that can produce `G X` with nothing bound is a key
     // the person presses and nothing answers.
     for (const key of sequenceKeys) assert.isDefined(WebCommands.key(frame(), `G ${key}`), `G ${key} is bound to a command`)
+  })
+})
+
+/** A plugin page command's keys (additions A3): a chord read from the physical key, a `G` sequence the plugin adds. */
+describe("a plugin's keys", () => {
+  const press = (over: Partial<Parameters<typeof WebKeys.chordOf>[0]>) => ({
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+    code: 'KeyD',
+    ...over,
+  })
+
+  it('names a chord holding Mod or Alt in the shell grammar, from the physical key', () => {
+    assert.strictEqual(WebKeys.chordOf(press({ metaKey: true, shiftKey: true })), 'Mod+Shift+D')
+    assert.strictEqual(WebKeys.chordOf(press({ ctrlKey: true })), 'Mod+D')
+    assert.strictEqual(WebKeys.chordOf(press({ altKey: true, code: 'Digit1' })), 'Alt+1')
+    assert.isUndefined(WebKeys.chordOf(press({ shiftKey: true })), 'Shift alone types a capital')
+    assert.isUndefined(WebKeys.chordOf(press({ metaKey: true, code: 'Enter' })))
+  })
+
+  it('completes a G sequence on a second key a plugin adds', () => {
+    const started = sequenceStep({ state: sequenceIdle, key: 'g', at: 0, plain: true })
+    assert.strictEqual(sequenceStep({ state: started.state, key: 'b', at: 10, plain: true }).keys, undefined)
+    assert.strictEqual(sequenceStep({ state: started.state, key: 'b', at: 10, plain: true, seconds: [...sequenceKeys, 'B'] }).keys, 'G B')
   })
 })

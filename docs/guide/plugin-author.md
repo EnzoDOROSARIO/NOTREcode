@@ -295,6 +295,11 @@ The members settings tab (`plugins/members/ui/settings.html`) is the worked exam
    both read) and `{threadId}` filled, the `extensions` it claims (without the dot; none: any file) and a `priority`.
    The highest priority opener that claims a path draws it as a button; with none the path stays code.
    `plugins/host-open/src/ui-metadata.ts` (`openPathOpener`) is the worked example.
+10. **A page command can carry a default key**: `keys: ['Mod+Shift+D']` on a `PageCommand` (a chord holding `Mod` or
+    `Alt`, or a go-to sequence `G B`, at most two) runs it with `{}` from anywhere on the page, after the page's own keys.
+    The `?` sheet lists it under your plugin and the palette prints it beside the command's row. A key the page keeps
+    (its own, the composer's, the browser's copy, find, reload or close-tab chords) or one two plugins claim binds
+    nothing, and the sheet says which: load order never picks. Remapping a key is not offered yet.
 
 Try it in the dev app: `MAOCODE_WEB_PLUGINS=docs/guide/hello-panel/src/plugin.ts pnpm --filter @maocode/web run dev`
 (`MAOCODE_WEB_ENABLE=members` also turns on a built-in that is off by default).

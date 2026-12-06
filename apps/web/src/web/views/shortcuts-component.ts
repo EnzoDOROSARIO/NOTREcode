@@ -7,7 +7,8 @@ import { css } from '../design/css.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { overlayStyles } from './overlay-styles.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
-import { bindingOf, shortcutGroups, type Shortcut, type ShortcutGroup } from './shortcuts-list.ts'
+import { pageRegistry } from '../shell/page-registry.ts'
+import { bindingOf, pageShortcutGroups, type Shortcut, type ShortcutGroup } from './shortcuts-list.ts'
 
 /**
  * The keyboard shortcut sheet (`plans/onboarding.md`, chunk G) as an Effect UI component: the bindings the shell really
@@ -46,7 +47,7 @@ const matches = (shortcut: Shortcut, query: string, apple: boolean): boolean => 
 }
 
 const visibleGroups = (query: string, apple: boolean): ReadonlyArray<ShortcutGroup> =>
-  shortcutGroups.flatMap(group => {
+  pageShortcutGroups().flatMap(group => {
     const shortcuts = group.shortcuts.filter(shortcut => matches(shortcut, query, apple))
     return shortcuts.length === 0 ? [] : [{ title: group.title, shortcuts }]
   })
@@ -111,6 +112,7 @@ const styles = {
   // Selected whole on a click, so the id is ready to copy into a script.
   command: css.class({ color: 'fg-muted', fontFamily: 'mono', fontSize: 'xs', userSelect: 'all', overflowWrap: 'anywhere' }),
   commandSeparator: css.class({ color: 'fg-subtle', fontFamily: 'mono', fontSize: 'xs' }),
+  dropped: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs' }),
   // A focus guard: a Tab stop with no size, so Tab off either end of the sheet lands on it and wraps, never on the page.
   guard: css.class({ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', opacity: 0, outline: 'none' }),
   keys: css.class({
@@ -209,6 +211,8 @@ export const Shortcuts = ShortcutsDef.make({
   view: (h, model) => {
     const apple = WebKeys.appleKeyboard()
     const groups = visibleGroups(model.query, apple)
+    // A plugin's key the page keeps, or two plugins claim, binds nothing: the sheet says which, so nobody presses it in vain.
+    const dropped = WebKeys.contributed(pageRegistry.pageCommands()).clashes
     return h.div
       .attr('id', 'shortcuts-layer')
       .class(overlayStyles.layer)
@@ -258,6 +262,7 @@ export const Shortcuts = ShortcutsDef.make({
                   .attr('id', 'shortcuts-groups')
                   .class(styles.groups)
                   .children(...groups.map(group => groupView(h, group, apple))),
+            ...dropped.map(clash => h.p.key(clash.keys).attr('data-shortcut-dropped', clash.keys).class(styles.dropped).children(clash.message)),
             h.span
               .attr('tabindex', '0')
               .attr('data-focus-guard', 'end')

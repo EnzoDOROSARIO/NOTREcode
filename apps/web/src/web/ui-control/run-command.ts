@@ -1,7 +1,9 @@
 import { Effect } from 'effect'
 import type { ShellAction } from '../shell-actions.ts'
 import type { ShellMessage, ShellMessages, ShellModel } from '../shell/shell-model.ts'
+import { pageRegistry } from '../shell/page-registry.ts'
 import { WebCommands } from './commands.ts'
+import { WebKeys } from './key-bindings.ts'
 import { makeWebUiController } from './controller.ts'
 import type { PaletteCommand } from './palette-command.ts'
 import { webPlaceOf, webUiSnapshot } from './snapshot.ts'
@@ -40,8 +42,13 @@ export const runPageCommand = (options: {
     ),
   )
 
-/** The command a key press runs on this frame (`WebCommands.key`), read from the frame a driver reads; `undefined` for none. */
+/**
+ * The command a key press runs on this frame (`WebCommands.key`), read from the frame a driver reads, then a plugin page
+ * command's own key (`PageCommand.keys`, never one the page keeps); `undefined` for none.
+ */
 export const keyCommand = (options: { readonly model: ShellModel; readonly keys: string }): PaletteCommand | undefined => {
-  const binding = WebCommands.key(webUiSnapshot(options.model, webPlaceOf(globalThis.location.href), 0), options.keys)
+  const binding =
+    WebCommands.key(webUiSnapshot(options.model, webPlaceOf(globalThis.location.href), 0), options.keys) ??
+    WebKeys.contributed(pageRegistry.pageCommands()).bindings.find(each => each.keys === options.keys)
   return binding === undefined ? undefined : { id: binding.command, input: {} }
 }

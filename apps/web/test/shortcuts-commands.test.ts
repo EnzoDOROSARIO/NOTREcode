@@ -3,11 +3,22 @@ import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
+import { type PageCommand, UiContribution } from '@maocode/runtime-contracts/ui'
+import { pageRegistry } from '../src/web/shell/page-registry.ts'
+import { WebKeys } from '../src/web/ui-control/key-bindings.ts'
 import { WebCommands } from '../src/web/ui-control/commands.ts'
 import { loadShellActions } from '../src/web/views/palette.ts'
 import { Shortcuts } from '../src/web/views/shortcuts-component.ts'
-import { bindingOf, type Shortcut, type ShortcutGroup, shortcutClashes, shortcutGroups } from '../src/web/views/shortcuts-list.ts'
+import {
+  bindingOf,
+  pageShortcutGroups,
+  type Shortcut,
+  type ShortcutGroup,
+  shortcutClashes,
+  shortcutFor,
+  shortcutGroups,
+} from '../src/web/views/shortcuts-list.ts'
 
 /**
  * The shortcut sheet's rows are bindings to commands (golden rule 12): every key the sheet lists names a command id the
@@ -153,4 +164,58 @@ describe('the shortcut sheet’s bindings', () => {
       s.expect(Locator.attr('data-command-row', 'Anywhere/Mod+K')).toHaveText('page.palette.open')
     }),
   )
+})
+
+/**
+ * A plugin's page command may carry a default key (additions A3, opencode's `Command.bind`, VS Code's `keybindings`): the
+ * shell answers it after its own, lists it on the sheet under the plugin and beside the palette row, and drops a key the
+ * page keeps or two plugins claim, saying so, instead of letting load order pick (architecture rule 3).
+ */
+describe("a plugin page command's default key", () => {
+  const command = (over: Partial<PageCommand>): PageCommand => ({
+    _tag: 'PageCommand',
+    plugin: 'scratchpad',
+    id: 'page.scratchpad.note',
+    title: 'New note',
+    description: 'Open a new note.',
+    input: { type: 'object', properties: {} },
+    authority: 'any',
+    run: { _tag: 'OpenPanel', kind: 'scratchpad.note' },
+    keys: ['Mod+Shift+D'],
+    ...over,
+  })
+
+  it('decodes in the shell grammar: a chord with Mod or Alt, or a G sequence', () => {
+    const decode = Schema.decodeUnknownResult(UiContribution)
+    assert.isTrue(decode(command({}))._tag === 'Success')
+    assert.isTrue(decode(command({ keys: ['G B'] }))._tag === 'Success')
+    assert.isTrue(decode(command({ keys: ['D'] }))._tag === 'Failure', 'a bare letter is text in a field and a list key')
+    assert.isTrue(decode(command({ keys: ['Shift+D'] }))._tag === 'Failure')
+  })
+
+  it('runs its command, and is listed under its plugin and beside its palette row', () =>
+    Effect.sync(() => {
+      const dispose = pageRegistry.registerPageCommand(command({}))
+      try {
+        assert.deepEqual(WebKeys.contributed(pageRegistry.pageCommands()).bindings, [
+          { keys: 'Mod+Shift+D', command: 'page.scratchpad.note', plugin: 'scratchpad', title: 'New note' },
+        ])
+        const group = pageShortcutGroups().find(each => each.title === 'scratchpad')
+        assert.deepEqual(group?.shortcuts, [{ keys: ['Mod', 'Shift', 'D'], action: 'New note', commands: ['page.scratchpad.note'] }])
+        assert.deepEqual(shortcutFor('page.scratchpad.note')?.keys, ['Mod', 'Shift', 'D'])
+      } finally {
+        dispose()
+      }
+    }).pipe(Effect.runSync))
+
+  it('drops a key the page keeps and one two plugins claim, naming the rows, so load order never picks', () => {
+    const taken = WebKeys.contributed([command({ keys: ['Mod+K'] })])
+    assert.deepEqual(taken.bindings, [])
+    assert.include(taken.clashes[0]?.message ?? '', 'Mod+K')
+    assert.include(taken.clashes[0]?.message ?? '', 'New note')
+    const twice = WebKeys.contributed([command({}), command({ plugin: 'other', id: 'page.other.go', title: 'Go' })])
+    assert.deepEqual(twice.bindings, [])
+    assert.include(twice.clashes[0]?.message ?? '', 'New note')
+    assert.include(twice.clashes[0]?.message ?? '', 'Go')
+  })
 })

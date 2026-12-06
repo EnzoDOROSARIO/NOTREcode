@@ -762,6 +762,16 @@ export const UiContribution = Schema.Union([
     destructive: Schema.optionalKey(Schema.Boolean),
     /** `true`: it acts on the focused thread; its rows are listed and it runs only while a thread tab is focused. */
     needsThread: Schema.optionalKey(Schema.Boolean),
+    /**
+     * Default keys that run it with `{}` (opencode's `Command.bind`), in the shell's grammar: a chord holding `Mod` or
+     * `Alt` (`Mod+Shift+D`, `Alt+1`), or a go-to sequence (`G B`: G, then B). The shell answers them after its own and
+     * lists them on its shortcut sheet; a key the page keeps, or that two plugins claim, is dropped and the sheet says so.
+     */
+    keys: Schema.optionalKey(
+      Schema.Array(Schema.String.check(Schema.isPattern(/^(?:(?:Mod\+(?:Alt\+)?(?:Shift\+)?|Alt\+(?:Shift\+)?)[A-Z0-9]|G [A-Z])$/u))).check(
+        Schema.isMaxLength(2),
+      ),
+    ),
     run: PageCommandRun,
     palette: Schema.optionalKey(Schema.Array(PageCommandRow)),
     rows: Schema.optionalKey(PageCommandRows),

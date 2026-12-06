@@ -30,6 +30,69 @@ const bindings: ReadonlyArray<PlainBinding> = [
   { keys: 'Alt+ArrowDown', command: pageCommandId('thread.next') },
 ]
 
+/**
+ * The keys a plugin's page command may not take (`PageCommand.keys`): the page's own, the composer's, and the browser's
+ * everyday chords, which a page that took them would break (copy, find, reload, close the tab).
+ */
+const reserved: ReadonlySet<string> = new Set([
+  ...bindings.map(binding => binding.keys),
+  'Escape',
+  'Mod+.',
+  'Mod+Enter',
+  'Alt+Enter',
+  'Shift+Enter',
+  ...['A', 'C', 'F', 'L', 'N', 'P', 'Q', 'R', 'T', 'V', 'W', 'X', 'Z'].map(key => `Mod+${key}`),
+])
+
+/** A plugin's key, as the shell answers it: the binding, the page command it runs, and whose it is. */
+interface ContributedKey {
+  readonly keys: string
+  readonly command: string
+  readonly plugin: string
+  readonly title: string
+}
+
+/**
+ * The keys plugins' page commands declare, and the ones dropped: a key the page keeps, or one two commands claim, binds
+ * none of them (never the first loaded, architecture rule 3), with a line saying who claimed it and what to change.
+ */
+const contributed = (
+  commands: ReadonlyArray<{ readonly id: string; readonly plugin: string; readonly title: string; readonly keys?: ReadonlyArray<string> | undefined }>,
+) => {
+  const claims = new Map<string, Array<ContributedKey>>()
+  for (const command of commands)
+    for (const keys of command.keys ?? [])
+      claims.set(keys, [...(claims.get(keys) ?? []), { keys, command: command.id, plugin: command.plugin, title: command.title }])
+  const bindings: Array<ContributedKey> = []
+  const clashes: Array<{ readonly keys: string; readonly message: string }> = []
+  for (const [keys, claimants] of claims) {
+    const named = claimants.map(claimant => `${claimant.title} (${claimant.plugin})`).join(' and ')
+    if (reserved.has(keys))
+      clashes.push({ keys, message: `${named} asks for ${keys}, which the page keeps for itself: the key is dropped. Give the command another key.` })
+    else if (claimants.length > 1) clashes.push({ keys, message: `${named} both ask for ${keys}: neither gets it. Give one of them another key.` })
+    else bindings.push(...claimants)
+  }
+  return { bindings, clashes }
+}
+
+/**
+ * A press as a chord in the shell's grammar, when it holds `Mod` or `Alt` (`Mod+Shift+D`, `Alt+1`): what a plugin's page
+ * command key (`PageCommand.keys`) is matched against. Read from the physical key, so Alt on a Mac (which types `∂` for
+ * D) still names D. Undefined for a press with neither, or a key that is not a letter or a digit.
+ */
+const chordOf = (event: {
+  readonly metaKey: boolean
+  readonly ctrlKey: boolean
+  readonly altKey: boolean
+  readonly shiftKey: boolean
+  readonly code: string
+}): string | undefined => {
+  const key = /^(?:Key([A-Z])|Digit([0-9]))$/u.exec(event.code)
+  const mod = event.metaKey || event.ctrlKey
+  if (key === null || (!mod && !event.altKey)) return undefined
+  return [mod ? 'Mod' : '', event.altKey ? 'Alt' : '', event.shiftKey ? 'Shift' : '', key[1] ?? key[2] ?? ''].filter(part => part !== '').join('+')
+}
+
 /** One key, as the user's keyboard prints it: `Mod` resolves to ⌘ or Ctrl, the arrows to their glyphs. */
 const keyLabel = (key: string, apple: boolean): string => {
   if (key === 'Mod') return apple ? '⌘' : 'Ctrl'
@@ -51,6 +114,10 @@ const keyCaps = (binding: string, apple: boolean) => {
 /** The page's key bindings and how to print them: the sheet, the palette's key column and the chrome's tips. */
 export class WebKeys {
   static readonly bindings = bindings
+
+  static readonly contributed = contributed
+
+  static readonly chordOf = chordOf
 
   /** The keys that always run a command, for the palette row and the tip that print them (Linear's tooltips). */
   static readonly keysOf = (command: string): ReadonlyArray<string> => bindings.filter(binding => binding.command === command).map(binding => binding.keys)
