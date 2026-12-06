@@ -60,6 +60,8 @@ interface WebThreadTab {
     readonly start: { readonly mode: string; readonly base: string; readonly host: string }
     /** Clone a repository… or Add a machine…, while open: the `adding` row of the new-thread page. */
     readonly adding: { readonly flow: string } | null
+    /** Replay mode, while open: the `replay` row, named by the playhead's marker, selected while it plays. */
+    readonly scrub: { readonly at: string; readonly playing: boolean } | null
   }
   readonly reviewCard: { readonly review: { readonly id: string; readonly status: string } | null }
   readonly runControl: { readonly runId: string; readonly pendingApproval: { readonly key: string } | null }
@@ -109,6 +111,8 @@ export class WebItems {
   static readonly gallery = 'gallery'
   /** The new-thread page's add flow: one row, `clone` or `machine`, while it is open (`page.composer.clone`, `.addMachine`). */
   static readonly adding = 'adding'
+  /** Replay mode: one row named by the playhead's marker id, selected while it plays (`page.replay.*`). */
+  static readonly replay = 'replay'
 }
 
 /** The timeline row that reads the page before the loaded ones (`page.timeline.earlier`). */
@@ -176,6 +180,7 @@ const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> =>
     ...(threadView.earlier === null ? [] : rows(WebItems.timeline, [earlierRow])),
     // The holds part: one row while it is open, which is what `page.thread.holds` moves.
     ...(holds.open ? rows(WebItems.holds, ['holds']) : []),
+    ...(threadView.scrub === null ? [] : [marked(WebItems.replay, threadView.scrub.at, threadView.scrub.playing)]),
     // Where the new thread will run: one row, `server` for the server's own folder.
     ...(threadView.threadId === ''
       ? [

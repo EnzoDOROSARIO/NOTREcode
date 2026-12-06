@@ -61,6 +61,7 @@ describe('command palette rows', () => {
         ['Actions', 'action:picker.open'],
         ['Actions', 'action:picker.effort:page'],
         ['Actions', 'action:settings.open'],
+        ['Actions', 'action:thread.replay'],
         ['Actions', 'action:thread.width:page'],
         ['Actions', 'action:theme.choose:page'],
         ['Actions', 'action:thread.holds'],
@@ -214,6 +215,7 @@ describe('command palette rows', () => {
         'action:settings.tab',
         'action:island.health',
         'action:island.backup',
+        'action:thread.replay',
       ],
     )
     // A registered Settings island is listed for a query naming it, and never at rest: the strip has enough tabs.

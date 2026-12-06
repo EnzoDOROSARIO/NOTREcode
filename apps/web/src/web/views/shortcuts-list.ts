@@ -66,6 +66,15 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
     ],
   },
   {
+    // A thread's Replay mode (NLE and YouTube frame-step keys), while its scrubber shows.
+    title: 'Replay',
+    shortcuts: [
+      { keys: [','], action: 'Previous event', commands: ['page.replay.previous'] },
+      { keys: ['.'], action: 'Next event', commands: ['page.replay.next'] },
+      { keys: ['Escape'], action: 'Back to the live thread', commands: ['page.replay.close'] },
+    ],
+  },
+  {
     title: 'Palette and pickers',
     shortcuts: [
       { keys: ['ArrowUp'], action: 'Move up through the rows', commands: [] },

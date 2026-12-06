@@ -10,10 +10,11 @@ import {
   messagesSend,
   messagesWatch,
   threadsCreate,
+  threadsReplay,
   ThreadTitles,
 } from '@maocode/threads/contracts'
 import { loadChunk } from '@maocode/web-plugin/chunk-load'
-import { Clock, Effect, Layer, Option, Queue, Schema, Stream, type Types } from 'effect'
+import { Clock, Duration, Effect, Layer, Option, Queue, Schema, Stream, type Types } from 'effect'
 import { classes, inlineError } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { describeError, explainError } from '../../errors.ts'
@@ -40,6 +41,8 @@ import { RecentThread, remember } from '../../views/recent-threads.ts'
 import type { TimelineEvents } from '../../views/timeline-component.ts'
 import { type TimelineFacts, timelineChannels } from '../../views/timeline-facts.ts'
 import { followWebSettings } from '../../web-settings.ts'
+import { PageUrl } from '../../url-state.ts'
+import { replayPageSize, ThreadReplayEvent, ThreadReplays, ThreadReplayState } from '../../replay/thread-replay.ts'
 import { onServerMachine } from '@maocode/web-plugin/viewer'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
@@ -276,6 +279,11 @@ export const ThreadViewModel = Schema.Struct({
   hostMenuOpened: Schema.Number,
   /** What this page's person may do on the thread (`thread-rights.ts`); null offers every action. */
   rights: ThreadRights,
+  /**
+   * Replay mode (`replay/thread-replay.ts`): the thread as it was at a playhead, read-only, with the scrubber in the
+   * composer's place; null for the live thread.
+   */
+  scrub: Schema.NullOr(ThreadReplayState),
 })
 export type ThreadViewModel = typeof ThreadViewModel.Type
 
@@ -400,6 +408,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   RevealedTool: { callId: Schema.String, root: Schema.String },
   /** The revealed row was drawn, or it never was (the call left the window). */
   RevealSettled: { found: Schema.Boolean },
+  /** Replay mode: open, load, seek, play, follow, close (`replay/thread-replay.ts`). */
+  Replay: { event: ThreadReplayEvent },
   Interrupt: {},
   Interrupted: {},
   SteerFailed: { message: Schema.String },
@@ -504,6 +514,50 @@ class LoadEarlier extends Command.Service<LoadEarlier>()('LoadEarlier', {
     }),
   )
 }
+
+/**
+ * Replay mode's read: the thread's markers (`threads.replay`, as this reader) and the page of messages ending at the
+ * marker it opens on. A failure is the mode's own line, never the thread's error notice.
+ */
+class LoadReplay extends Command.Service<LoadReplay>()('LoadReplay', { args: { threadId: Schema.String, at: Schema.String }, success: ThreadViewMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId, at }) =>
+        Effect.gen(function* () {
+          const replay = yield* client.invoke(threadsReplay, { thread: threadId })
+          const seq = (replay.markers.find(marker => marker.id === at) ?? replay.markers.at(-1))?.seq ?? replay.through
+          const page = yield* client.invoke(messagesList, { thread: threadId, order: 'desc', cursor: seq + 1, limit: replayPageSize })
+          return ThreadViewMessage.Replay({ event: ThreadReplayEvent.Loaded({ replay, messages: page.messages.toReversed() }) })
+        }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.Replay({ event: ThreadReplayEvent.Failed({ reason: describeError(error) }) }))))
+    }),
+  )
+}
+
+/** The page of messages that ends at a playhead outside the one loaded. */
+class LoadReplayPage extends Command.Service<LoadReplayPage>()('LoadReplayPage', {
+  args: { threadId: Schema.String, seq: Schema.Number },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId, seq }) =>
+        client.invoke(messagesList, { thread: threadId, order: 'desc', cursor: seq + 1, limit: replayPageSize }).pipe(
+          Effect.map(page => ThreadViewMessage.Replay({ event: ThreadReplayEvent.Paged({ messages: page.messages.toReversed() }) })),
+          Effect.catch(error => Effect.succeed(ThreadViewMessage.Replay({ event: ThreadReplayEvent.Failed({ reason: describeError(error) }) }))),
+        )
+    }),
+  )
+}
+
+/** The playhead in the address bar (`?at=`), so a link opens the replay where its sender was; `null` clears it. */
+const WriteReplayUrl = Command.make('WriteReplayUrl', { args: { at: Schema.NullOr(Schema.String) } }, ({ at }) =>
+  Effect.sync(() => {
+    PageUrl.write({ at })
+    return ThreadViewMessage.Replay({ event: ThreadReplayEvent.Settled() })
+  }),
+)
 
 /** A group's line or `page.timeline.tool.reveal`: the opened row scrolled into view and washed (`call-reveal.ts`, lazy). */
 const RevealCall = Command.make('RevealCall', { args: { root: Schema.String, callId: Schema.String } }, input =>
@@ -870,6 +924,8 @@ const layer = Layer.mergeAll(
   LoadContext.layer,
   ResolveNames.layer,
   LoadEarlier.layer,
+  LoadReplay.layer,
+  LoadReplayPage.layer,
   LoadThumb.layer,
   CreateThread.layer,
   SetThreadFolder.layer,
@@ -885,6 +941,8 @@ const layer = Layer.mergeAll(
 
 type ThreadViewServices =
   | LoadContext
+  | LoadReplay
+  | LoadReplayPage
   | ResolveNames
   | LoadEarlier
   | LoadThumb
@@ -996,7 +1054,13 @@ const onAgentEvent = (model: ThreadViewModel, event: AgentEvent): ThreadViewMode
   }
 }
 
-const itemsOf = (model: ThreadViewModel) =>
+/** A replay draws the thread as it was at the playhead: no live step, no running call, nothing posted after it. */
+const itemsOf = (model: ThreadViewModel) => (model.scrub !== null && model.scrub.status === 'ready' ? replayItemsOf(model, model.scrub) : liveItemsOf(model))
+
+const replayItemsOf = (model: ThreadViewModel, scrub: ThreadReplayState) =>
+  liveItemsOf({ ...model, messages: ThreadReplays.transcript(scrub), live: idleStep, toolStatus: {}, busy: false, steers: {} })
+
+const liveItemsOf = (model: ThreadViewModel) =>
   timelineItems({
     messages: model.messages,
     live: model.live,
@@ -1172,6 +1236,29 @@ const sawUpTo = (model: ThreadViewModel, seq: number): ThreadViewModel['seen'] =
   if (seq === 0) return { ...seen, seq: Math.min(seen.seq, model.reported), line: 'hold' }
   const opensOnLine = seen.line === 'pending' && model.messages.some(item => item.seq > seen.seq && item.author.id !== model.me)
   return opensOnLine ? { ...seen, line: 'hold' } : { ...seen, seq: Math.max(seen.seq, seq), line: 'follow' }
+}
+
+/** Replay mode's step, its effects turned into this view's Commands; an edit or a tool call opens its row as a reveal does. */
+const replayed = (model: ThreadViewModel, event: ThreadReplayEvent): ThreadViewStep => {
+  if (model.threadId === '' || model.replay) return only(model)
+  const stepped = ThreadReplays.step(model.scrub, event)
+  return stepped.effects.reduce<ThreadViewStep>(
+    (done, effect) => {
+      switch (effect._tag) {
+        case 'Load':
+          return { ...done, commands: [...done.commands, LoadReplay.make({ threadId: model.threadId, at: effect.at })] }
+        case 'Page':
+          return { ...done, commands: [...done.commands, LoadReplayPage.make({ threadId: model.threadId, seq: effect.seq })] }
+        case 'Url':
+          return { ...done, commands: [...done.commands, WriteReplayUrl.make({ at: effect.at })] }
+        case 'Reveal': {
+          const revealed = update(done.model, ThreadViewMessage.RevealedTool({ callId: effect.callId, root: 'thread-scroll' }))
+          return { ...done, model: revealed.model, commands: [...done.commands, ...revealed.commands] }
+        }
+      }
+    },
+    { model: { ...model, scrub: stepped.state }, commands: [] },
+  )
 }
 
 const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
@@ -1502,6 +1589,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       }
     case 'RevealSettled':
       return only(model)
+    case 'Replay':
+      return replayed(model, message.event)
     case 'Interrupt':
       return model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId })] }
     case 'RunSettled':
@@ -1663,6 +1752,52 @@ const preferences: Stream.Stream<ThreadViewMessage, never, KernelClient> = follo
   Stream.map(([toolCalls, busyEnter, fontSize]) => preferencesOf({ toolCalls, busyEnter, fontSize })),
 )
 
+/** The delay between two markers while a replay plays at 1x. */
+const replayTickMillis = 800
+
+/**
+ * Replay mode's clocks and sources: a `?at=` in the address bar (a shared link, Back and Forward) opens it on that
+ * marker, a playing replay ticks marker to marker, and a followed presenter's playhead moves this one (lazy).
+ */
+const replaySubscriptions = <M>(
+  model: ThreadViewModel,
+  wrap: (message: ThreadViewMessage) => M,
+  prefix: string,
+): ReadonlyArray<Subscription.Subscription<M, KernelClient>> => {
+  if (model.threadId === '' || model.replay) return []
+  const replay = (event: ThreadReplayEvent) => wrap(ThreadViewMessage.Replay({ event }))
+  const scrub = model.scrub
+  const follow = scrub?.follow ?? null
+  return [
+    Subscription.make(`${prefix}replayUrl`, [model.threadId, model.opened], ([threadId]) =>
+      Stream.concat(Stream.make(undefined), PageUrl.changes).pipe(
+        Stream.map(() => PageUrl.read()),
+        Stream.filter(url => url.thread === threadId && url.at !== ''),
+        Stream.map(url => replay(ThreadReplayEvent.Opened({ at: url.at }))),
+      ),
+    ),
+    ...(scrub !== null && scrub.playing
+      ? [
+          Subscription.make(`${prefix}replayTick`, String(scrub.speed), speed =>
+            Stream.tick(Duration.millis(Math.round(replayTickMillis / Number(speed)))).pipe(
+              Stream.drop(1),
+              Stream.map(() => replay(ThreadReplayEvent.Ticked())),
+            ),
+          ),
+        ]
+      : []),
+    ...(follow === null
+      ? []
+      : [
+          Subscription.make(`${prefix}replayPresenter`, [model.threadId, follow.participant, follow.name], ([threadId, participant, name]) =>
+            Stream.unwrap(
+              Effect.promise(() => import('../../replay/presenter.ts')).pipe(Effect.map(module => module.presenterMoves({ participant, threadId }))),
+            ).pipe(Stream.map(at => replay(ThreadReplayEvent.Presented({ participant, name, at })))),
+          ),
+        ]),
+  ]
+}
+
 const subscriptions = <M>(
   model: ThreadViewModel,
   wrap: (message: ThreadViewMessage) => M,
@@ -1686,6 +1821,7 @@ const subscriptions = <M>(
               Subscription.make(`${prefix}visible`, model.threadId, () => returns.pipe(Stream.map(wrap))),
             ]),
       ]),
+  ...replaySubscriptions(model, wrap, prefix),
   ...(model.busy && model.runId !== ''
     ? [Subscription.make(`${prefix}run`, [model.runId, model.replay], ([runId, replay]) => watchRun(runId, replay).pipe(Stream.map(wrap)))]
     : []),
@@ -1763,6 +1899,7 @@ const emptyModel: ThreadViewModel = {
   reopenHost: false,
   hostMenuOpened: 0,
   rights: null,
+  scrub: null,
 }
 
 /** A fresh view with the New thread page's kept draft, and its open-time read of who this page is and the default agent. */
@@ -1822,6 +1959,7 @@ const rowsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
   // The registry's version: a plugin's card registered after the rows were drawn pins its tool out of the fold.
   const inputs = [
     model.messages,
+    model.scrub,
     model.live,
     model.toolStatus,
     model.me,

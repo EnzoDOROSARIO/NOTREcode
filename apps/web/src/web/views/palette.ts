@@ -92,6 +92,8 @@ export const PaletteContext = Schema.Struct({
   busy: Schema.Boolean,
   /** The thread's last turn failed: Retry runs it again. */
   runFailed: Schema.Boolean,
+  /** The thread on screen is in Replay mode: its rows step and leave it instead of opening it. */
+  replaying: Schema.optionalKey(Schema.Boolean),
   pendingApproval: Schema.NullOr(Schema.Struct({ runId: Schema.String, approval: Schema.String })),
   /** The thread's review waiting for a decision. */
   pendingReview: Schema.NullOr(Schema.Struct({ reviewId: Schema.String })),

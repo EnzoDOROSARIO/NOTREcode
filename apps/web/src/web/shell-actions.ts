@@ -20,6 +20,8 @@ import { ReviewCardMessage as ReviewMessage } from './shell/thread/review-card-p
 import { RunControlMessage } from './shell/thread/run-control-part.ts'
 import { ThreadPanelMessage, type ThreadPanelModel } from './shell/thread/thread-panel-part.ts'
 import { ThreadViewMessage } from './shell/thread/thread-view-part.ts'
+import { ScrubberEvents } from './replay/scrub.ts'
+import { ThreadReplayEvent } from './replay/thread-replay.ts'
 import { FrameRate, themeModes, themeNames, WebTheme } from './theme.ts'
 import { MessageLines } from './timeline.ts'
 import type { PaletteContext } from './views/palette.ts'
@@ -167,6 +169,14 @@ const pairedOnly = (call: ActionCall, message: ShellMessage): ReadonlyArray<Shel
 
 const toThreadView = (call: ActionCall, messages: ReadonlyArray<ThreadViewMessage>): ReadonlyArray<ShellMessage> =>
   messages.map(message => call.m.GotThreadsMessage({ key: call.model.currentPanel, message: ThreadPanelMessage.GotThreadViewMessage({ message }) }))
+
+/** A scrubber event for the focused thread's open replay, or why there is none. */
+const replayTo = (call: ActionCall, event: typeof ScrubberEvents.Type): ReadonlyArray<ShellMessage> | string => {
+  const thread = currentThread(call.model)
+  if (typeof thread === 'string') return thread
+  if (thread.threadView.scrub === null) return 'The focused thread is not replaying: page.thread.replay opens it.'
+  return toThreadView(call, [ThreadViewMessage.Replay({ event: ThreadReplayEvent.Scrubbed({ event }) })])
+}
 
 const correlation = (call: ActionCall) => (call.correlationId === '' ? {} : { correlationId: call.correlationId })
 
@@ -1228,6 +1238,101 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     }),
   ),
   action({
+    name: 'thread.replay',
+    webmcpLocal: true,
+    title: 'Replay this thread',
+    description:
+      "Opens the focused thread's Replay mode at the marker `at` (a `threads.replay` marker id; the end when omitted), or moves an open one there: the transcript as it was there, read-only, with a scrubber in the composer's place. Nothing is sent.",
+    input: Schema.Struct({ at: Schema.optionalKey(Schema.String) }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (thread.threadView.threadId === '') return 'The new-thread page has nothing to replay: open a thread first (page.thread.open).'
+      return toThreadView(call, [ThreadViewMessage.Replay({ event: ThreadReplayEvent.Opened({ at: call.input.at ?? '' }) })])
+    },
+    palette: query =>
+      query.threadId === '' ? [] : query.replaying === true ? [] : [{ label: 'Replay this thread', keywords: 'replay history timeline', input: {} }],
+  }),
+  action({
+    name: 'replay.seek',
+    webmcpLocal: true,
+    title: 'Move the replay to a marker',
+    description:
+      "Moves the open replay's playhead to the marker `at` (a `threads.replay` marker id), as a press on the scrubber does; following someone, it leaves their playhead until Rejoin.",
+    input: Schema.Struct({ at: Schema.String.check(Schema.isNonEmpty()) }),
+    run: call => replayTo(call, ScrubberEvents.Sought({ at: call.input.at })),
+  }),
+  ...(
+    [
+      ['next', 1, 'Replay: next event', 'Moves the open replay to the next marker its filter shows, as `.` does.'],
+      ['previous', -1, 'Replay: previous event', 'Moves the open replay to the previous marker its filter shows, as `,` does.'],
+    ] as const
+  ).map(([verb, by, title, description]) =>
+    action({
+      name: `replay.${verb}`,
+      webmcpLocal: true,
+      title,
+      description,
+      input: noInput,
+      run: call => replayTo(call, ScrubberEvents.Stepped({ by })),
+      palette: query => (query.replaying === true ? [{ label: title, keywords: `replay step ${verb}`, input: empty }] : []),
+    }),
+  ),
+  action({
+    name: 'replay.close',
+    webmcpLocal: true,
+    title: 'Back to live',
+    description: "Leaves the focused thread's Replay mode: the live thread and its message box come back, as Escape and Back to live do.",
+    input: noInput,
+    run: call => replayTo(call, ScrubberEvents.Closed()),
+    palette: query => (query.replaying === true ? [{ label: 'Back to live', keywords: 'replay live exit leave stop', input: empty }] : []),
+  }),
+  action({
+    name: 'replay.play',
+    webmcpLocal: true,
+    title: 'Play or pause the replay',
+    description: 'Plays the open replay marker by marker at its speed (`playing: true`), or pauses it.',
+    input: Schema.Struct({ playing: Schema.Boolean }),
+    run: call => replayTo(call, ScrubberEvents.Played({ playing: call.input.playing })),
+  }),
+  action({
+    name: 'replay.rejoin',
+    webmcpLocal: true,
+    title: 'Rejoin the presenter',
+    description: 'Following someone who replays the thread, moves this replay back to their playhead after a local seek, and follows it again.',
+    input: noInput,
+    run: call => replayTo(call, ScrubberEvents.Rejoined()),
+  }),
+  action({
+    name: 'replay.filter',
+    webmcpLocal: true,
+    title: 'Filter the replay',
+    description:
+      "Narrows the markers the replay shows and steps through to one participant (`actor`) and one file (`file`); `''` keeps everyone or every file.",
+    input: Schema.Struct({ actor: Schema.String, file: Schema.String }),
+    run: call => replayTo(call, ScrubberEvents.Filtered({ actor: call.input.actor, file: call.input.file })),
+  }),
+  action({
+    name: 'replay.zoom',
+    webmcpLocal: true,
+    title: 'Zoom the replay',
+    description: "Shows the part of the replay's rail from `from` to `to` (shares of the whole, 0 to 1); `{ from: 0, to: 1 }` fits it all.",
+    input: Schema.Struct({
+      from: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+      to: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+    }),
+    run: call =>
+      call.input.to <= call.input.from ? '`to` must be after `from`.' : replayTo(call, ScrubberEvents.Zoomed({ from: call.input.from, to: call.input.to })),
+  }),
+  action({
+    name: 'replay.skipidle',
+    webmcpLocal: true,
+    title: 'Skip idle time in the replay',
+    description: "Collapses the replay's gaps longer than two minutes with nothing running into short bands (`on: true`), or draws the rail in real time.",
+    input: Schema.Struct({ on: Schema.Boolean }),
+    run: call => replayTo(call, ScrubberEvents.SkippedIdle({ on: call.input.on })),
+  }),
+  action({
     name: 'timeline.earlier',
     webmcpLocal: true,
     title: 'Show earlier messages',
@@ -2198,6 +2303,12 @@ export const paletteless = {
   'timeline.calls.toggle': 'each group of tool calls has its own head',
   'timeline.tool.reveal': 'each line of an open group of tool calls is the reveal',
   'timeline.earlier': 'the timeline lists its own Show earlier messages row',
+  'replay.seek': 'it needs a marker id: the scrubber’s rail and its ticks run it',
+  'replay.play': 'the scrubber has its own Play and Pause button',
+  'replay.rejoin': 'the scrubber shows its own Rejoin button while you left the presenter’s playhead',
+  'replay.filter': 'the scrubber has its own Who and File pickers',
+  'replay.zoom': 'the scrubber has its own −, Fit and + buttons',
+  'replay.skipidle': 'the scrubber has its own Skip idle switch',
   'thread.image.open': 'each sent image’s thumbnail opens it',
   'thread.image.step': 'the gallery has its own previous and next buttons, and ← and →',
   'thread.image.close': 'the gallery has its own Close button, and Escape',

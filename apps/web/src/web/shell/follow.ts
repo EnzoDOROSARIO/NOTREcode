@@ -12,7 +12,9 @@ import { KernelClient } from '../kernel-client.ts'
  * What follow mode hears, as data the shell turns into its own messages: this module imports nothing of the shell, so
  * loading it lazily splits no shared chunk out of the page's entry.
  */
-export type FollowHeard = { readonly _tag: 'Moved'; readonly thread: string | null; readonly anchor: string | null } | { readonly _tag: 'Stopped' }
+export type FollowHeard =
+  | { readonly _tag: 'Moved'; readonly thread: string | null; readonly panel: string | null; readonly anchor: string | null }
+  | { readonly _tag: 'Stopped' }
 
 const stopped: FollowHeard = { _tag: 'Stopped' }
 
@@ -42,7 +44,12 @@ export const followStream = (participant: string) =>
       Effect.succeed(
         Stream.merge(
           client.stream(presenceWhereabouts, { participant }).pipe(
-            Stream.map((where): FollowHeard => ({ _tag: 'Moved', thread: where.thread, anchor: where.focus?.anchor ?? null })),
+            Stream.map((where): FollowHeard => ({
+              _tag: 'Moved',
+              thread: where.thread,
+              panel: where.focus?.panel ?? null,
+              anchor: where.focus?.anchor ?? null,
+            })),
             // A follow the server refuses or drops ends like an own input: the bar offers Resume.
             Stream.catch(() => Stream.make(stopped)),
           ),

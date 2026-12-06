@@ -897,7 +897,11 @@ import { type BuiltChunk, buildWeb } from './build.ts'
 // on the header it draws) and `api.stream` for plugin modules: 71 543 / 338 400 on this Mac against main's 71 417 /
 // 337 556 (already over). `api.Stream` is a curated set: the whole namespace measured 352 056 initial.
 // Owner round 37 (Add a machine background connect, animated themes, setup rebuild) on top: see the Budget-Raise trailer.
-export const webBudgets = { entryGzipBytes: 71_200, initialGzipBytes: 340_200 } as const
+// Entry 71 200 → 71 400 and initial 340 200 → 344 400 for a thread's Replay mode: its state and pure step
+// (`replay/thread-replay.ts`, `replay/scrub.ts`), its two reads and its URL, palette and key commands ride the thread view
+// because the transcript at the playhead is drawn synchronously; the scrubber and the presenter's stream are lazy
+// chunks. 71 307 / 344 298 on this Mac (thread-view-part +1 776, scrub +1 031, thread-tab-act +644 B gz against main).
+export const webBudgets = { entryGzipBytes: 71_400, initialGzipBytes: 344_400 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

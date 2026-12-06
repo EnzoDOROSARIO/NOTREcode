@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
+import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
 import { CopyReplay, ReplayMessage, ReplayPageNoDeps, ShowWaypoint } from '../src/web/replay/replay-page.ts'
+import { ScrubberEvents } from '../src/web/replay/scrub.ts'
+import { Scrubber } from '../src/web/replay/scrubber.ts'
 import { Timeline, TimelineEvents } from '../src/web/views/timeline-component.ts'
 import type { TimelineFacts } from '../src/web/views/timeline-facts.ts'
 
@@ -12,7 +13,8 @@ import type { TimelineFacts } from '../src/web/views/timeline-facts.ts'
  * The replay page's player drawn by Effect UI: the banner that says the page is a replay, the controls over the
  * recording's waypoints and the real timeline under them. `replay.system.test.ts` and `replay-phone.system.test.ts` drive
  * the same ids over a recorded archive in a browser; here each waypoint is the timeline's facts and the scene answers
- * the player's Commands.
+ * the player's Commands. The controls are the shared scrubber (`scrubber.effect.test.ts` draws them); this page turns
+ * what it asks for into waypoint moves.
  */
 
 const factsOf = (text: string): TimelineFacts => ({
@@ -50,8 +52,6 @@ const waypoints = [
 const props = { name: 'thread-turn.maoreplay', archive: '{"maoreplay":1}\n', waypoints }
 
 const control = (id: string) => Locator.attr('id', id)
-const position = control('replay-position')
-
 /** A step moves the player and shows that waypoint's rows in the timeline. */
 const shown = (index: number) => ShowWaypoint.make({ facts: waypoints[index]?.facts ?? factsOf('') })
 
@@ -65,13 +65,6 @@ describe('the replay page on Effect UI', () => {
       s.expect(control('replay-controls')).toExist()
       s.expect(control('replay-thread')).toExist()
       s.childEmit(Timeline, TimelineEvents.ToggledTool({ callId: 'c1' })).expectNone()
-      s.expect(position).toHaveText('1/3 · Typed')
-      s.expect(control('replay-play')).toHaveText('Play')
-      s.expect(control('replay-play')).toHaveAttribute('aria-pressed', 'false')
-      s.expect(control('replay-step-back')).toHaveAttribute('disabled')
-      s.expect(control('replay-step-forward')).toHaveAttribute('disabled', false)
-      s.expect(control('replay-seek')).toHaveAttribute('max', '2')
-      s.expect(HtmlLocator.label('Waypoint')).toExist()
       s.expect(control('replay-copy')).toHaveText('Copy')
       s.expect(control('replay-copy')).toHaveAttribute('title', 'Copy this replay, to attach it to a bug report')
     }),
@@ -80,20 +73,16 @@ describe('the replay page on Effect UI', () => {
   it.effect('steps and seeks through the waypoints, each one shown in the timeline', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReplayPageNoDeps, props)
-      s.click(control('replay-step-forward'))
+      s.childEmit(Scrubber, 'scrubber', ScrubberEvents.Stepped({ by: 1 }))
       s.expectExact(shown(1))
       s.resolve(ShowWaypoint, ReplayMessage.Shown())
-      s.expect(position).toHaveText('2/3 · Submitted')
-      s.click(control('replay-step-back'))
+      s.childEmit(Scrubber, 'scrubber', ScrubberEvents.Stepped({ by: -1 }))
       s.expectExact(shown(0))
       s.resolve(ShowWaypoint, ReplayMessage.Shown())
-      s.expect(position).toHaveText('1/3 · Typed')
-      s.type(control('replay-seek'), '2')
+      s.childEmit(Scrubber, 'scrubber', ScrubberEvents.Sought({ at: '2' }))
       s.expectExact(shown(2))
       s.resolve(ShowWaypoint, ReplayMessage.Shown())
-      s.expect(position).toHaveText('3/3 · end')
-      s.expect(control('replay-step-forward')).toHaveAttribute('disabled')
-      s.expect(control('replay-play')).toHaveAttribute('disabled')
+      s.childEmit(Scrubber, 'scrubber', ScrubberEvents.Stepped({ by: 1 })).expectNone()
     }),
   )
 
@@ -101,31 +90,24 @@ describe('the replay page on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReplayPageNoDeps, props)
       assert.deepStrictEqual(s.subscriptions, [])
-      s.childEmit(SelectField, 'speed', SelectFieldEvents.Changed({ value: '0.5' }))
-      s.click(control('replay-play'))
-      s.expect(control('replay-play')).toHaveText('Pause')
-      s.expect(control('replay-play')).toHaveAttribute('aria-pressed', 'true')
+      s.childEmit(Scrubber, 'scrubber', ScrubberEvents.Sped({ speed: 0.5 }))
+      s.childEmit(Scrubber, 'scrubber', ScrubberEvents.Played({ playing: true }))
       const [tick] = s.subscriptions
       assert.isDefined(tick)
       assert.include(tick, '0.5')
       s.subscription(tick, ReplayMessage.Ticked())
       s.expectExact(shown(1))
       s.resolve(ShowWaypoint, ReplayMessage.Shown())
-      s.expect(position).toHaveText('2/3 · Submitted')
-      s.click(control('replay-play'))
-      s.expect(control('replay-play')).toHaveText('Play')
-      s.expect(control('replay-play')).toHaveAttribute('aria-pressed', 'false')
+      s.childEmit(Scrubber, 'scrubber', ScrubberEvents.Played({ playing: false }))
       assert.deepStrictEqual(s.subscriptions, [])
-      s.click(control('replay-play'))
+      s.childEmit(Scrubber, 'scrubber', ScrubberEvents.Played({ playing: true }))
       const [again] = s.subscriptions
       assert.isDefined(again)
       s.subscription(again, ReplayMessage.Ticked())
       s.expectExact(shown(2))
       s.resolve(ShowWaypoint, ReplayMessage.Shown())
       s.subscription(again, ReplayMessage.Ticked())
-      s.expect(position).toHaveText('3/3 · end')
-      s.expect(control('replay-play')).toHaveText('Play')
-      assert.deepStrictEqual(s.subscriptions, [])
+      assert.deepStrictEqual(s.subscriptions, [], 'the last waypoint stops playing')
     }),
   )
 

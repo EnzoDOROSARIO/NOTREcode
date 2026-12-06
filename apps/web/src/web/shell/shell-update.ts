@@ -30,6 +30,8 @@ import { StatusItems } from './status-items.ts'
 import { TabMenu } from './tab-menu.ts'
 import { ThemePart } from './theme-part.ts'
 import { showThread, type ThreadPanelMessage, type ThreadPanelOut, ThreadPanelPart } from './thread/thread-panel-part.ts'
+import { ThreadViewMessage } from './thread/thread-view-part.ts'
+import { ThreadReplayEvent } from '../replay/thread-replay.ts'
 
 /**
  * The Effect UI shell root's update (`plans/30-effect-ui.md` §6), translated from `main.ts`: every message
@@ -205,6 +207,13 @@ const RevealFollowed = Command.make('RevealFollowed', { args: { messageId: Schem
     Effect.andThen(follow => follow.revealFollowed(messageId)),
     Effect.as(ShellMessage.MovedFocus()),
   ),
+)
+
+/** A followed presenter's playhead, handed to the focused tab after the switch to their thread has drawn it. */
+const PresentReplay = Command.make(
+  'PresentReplay',
+  { args: { participant: Schema.String, name: Schema.String, at: Schema.String } },
+  ({ participant, name, at }) => Effect.succeed(ShellMessage.FollowReplayed({ participant, name, at })),
 )
 
 /** Outlines a plugin's UI item where it lives (`locate-ui.ts`, lazy, with what to open when it is not on screen). */
@@ -629,11 +638,25 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step(model.follow?.participant === message.participant && !model.follow.live ? { ...model, follow: null } : model)
       // D2: the thread and the scroll follow, the layout never does; a thread the follower cannot read never arrives.
       case 'FollowMoved': {
-        if (model.follow?.live !== true || message.thread === null) return step(model)
+        const follow = model.follow
+        if (follow?.live !== true || message.thread === null) return step(model)
+        const switched =
+          message.thread === ShellRead.currentThreadId(model)
+            ? step(model)
+            : update(model, ShellMessage.PaletteRan({ action: { _tag: 'SwitchThread', threadId: message.thread, title: '' } }))
+        // Someone who replays shares a playhead, not a scroll: the focused tab replays with them once it shows the thread.
+        if (message.panel === 'replay' && message.anchor !== null)
+          return step(switched.model, [...switched.commands, PresentReplay.make({ participant: follow.participant, name: follow.name, at: message.anchor })])
         const revealed = message.anchor === null ? [] : [RevealFollowed.make({ messageId: message.anchor })]
-        if (message.thread === ShellRead.currentThreadId(model)) return step(model, revealed)
-        const switched = update(model, ShellMessage.PaletteRan({ action: { _tag: 'SwitchThread', threadId: message.thread, title: '' } }))
         return step(switched.model, [...switched.commands, ...revealed])
+      }
+      // The presenter's playhead, for the tab that follows them: it opens the replay there, or moves it (thread-replay.ts).
+      case 'FollowReplayed': {
+        if (model.follow?.live !== true || model.threads[model.currentPanel] === undefined) return step(model)
+        const presented = ThreadViewMessage.Replay({
+          event: ThreadReplayEvent.Presented({ participant: message.participant, name: message.name, at: message.at }),
+        })
+        return update(model, toThreads(model.currentPanel)({ _tag: 'GotThreadViewMessage', message: presented }))
       }
       case 'ReceivedThreadTitles':
         return step({ ...model, threadTitles: message.threads })

@@ -248,6 +248,8 @@ describe('shell actions: one list for the palette and WebMCP', () => {
       ),
       // The new-thread page's own rows (where it works) show only there.
       ...shellActions.filter(action => action.palette({ ...everything, threadId: '', busy: false, runId: '' }).length > 0).map(action => action.name),
+      // A replaying thread's own rows (step, back to live) show only while it replays.
+      ...shellActions.filter(action => action.palette({ ...everything, replaying: true, query: 'replay' }).length > 0).map(action => action.name),
     ])
     const names = shellActions.map(action => action.name)
     assert.deepStrictEqual(new Set(names).size, names.length, 'names are unique')

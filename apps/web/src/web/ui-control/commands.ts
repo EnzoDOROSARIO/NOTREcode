@@ -145,6 +145,17 @@ const specs = {
   'thread.image.copy': { affects: ['clipboard'], when: focused },
   'thread.image.download': { affects: ['download'], when: focused },
   'thread.image.reveal': { affects: ['files'], when: focused },
+  // Replay mode: opening needs a thread; the rest move the open replay's `replay` row (its playhead and play state).
+  'thread.replay': { affects: [`items.${WebItems.replay}`, Composer], when: focused },
+  'replay.seek': { affects: [`items.${WebItems.replay}`], when: listed(WebItems.replay) },
+  'replay.next': { affects: [`items.${WebItems.replay}`], when: listed(WebItems.replay) },
+  'replay.previous': { affects: [`items.${WebItems.replay}`], when: listed(WebItems.replay) },
+  'replay.close': { affects: [`items.${WebItems.replay}`, Composer], when: listed(WebItems.replay) },
+  'replay.play': { affects: [`items.${WebItems.replay}`], when: listed(WebItems.replay) },
+  'replay.rejoin': { affects: [`items.${WebItems.replay}`], when: listed(WebItems.replay) },
+  'replay.filter': { affects: [`items.${WebItems.replay}`], when: listed(WebItems.replay) },
+  'replay.zoom': { affects: [`items.${WebItems.replay}`], when: listed(WebItems.replay) },
+  'replay.skipidle': { affects: [`items.${WebItems.replay}`], when: listed(WebItems.replay) },
   'timeline.earlier': { affects: [`items.${WebItems.timeline}`], when: shows(WebItems.timeline, earlierRow) },
   'thread.width': { affects: [`items.${WebItems.column}`], when: focused },
   // A queued message's row: the dock's queue part reads the queue again, and an edit fills the message box.
@@ -332,6 +343,10 @@ export class WebCommands {
       command: pageCommandId('overlays.dismiss'),
     },
     { keys: 'Escape', when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.drawer), command: pageCommandId('menu.toggle') },
+    // Replay mode (NLE and YouTube frame-step keys): `,` and `.` step, Escape goes back to live once no overlay is open.
+    { keys: ',', when: listed(WebItems.replay), command: pageCommandId('replay.previous') },
+    { keys: '.', when: listed(WebItems.replay), command: pageCommandId('replay.next') },
+    { keys: 'Escape', when: snapshot => listed(WebItems.replay)(snapshot) && snapshot.overlays.length === 0, command: pageCommandId('replay.close') },
     ...WebKeys.bindings,
   ]
 

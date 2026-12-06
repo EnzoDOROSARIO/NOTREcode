@@ -52,6 +52,8 @@ export type DiscoverGroup = typeof DiscoverGroup.Type
 /** The page's URL state with every default filled in: what a view reads, and what a link is written from. */
 export interface PageUrlState {
   readonly thread: string
+  /** The thread's Replay mode playhead, a `threads.replay` marker id; `''` is the live thread. */
+  readonly at: string
   readonly panel: string
   /** The panel's kind: a panel id is minted per device, so a link from another device carries the kind it lands on. */
   readonly view: string
@@ -85,6 +87,7 @@ export interface PageUrlState {
 /** The state of a page whose URL names nothing: the new-thread page with the default list. */
 const initial: PageUrlState = {
   thread: '',
+  at: '',
   panel: '',
   view: '',
   settings: '',
@@ -158,6 +161,7 @@ export class PageUrl {
     const params = new URLSearchParams(search)
     return {
       thread: raw(params, 'thread'),
+      at: raw(params, 'at'),
       panel: raw(params, 'panel'),
       view: raw(params, 'view'),
       settings: decoded(SettingsSection, raw(params, 'settings'), ''),

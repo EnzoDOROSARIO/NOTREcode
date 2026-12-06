@@ -23,7 +23,7 @@ import { bootShell, shellRegistry, until } from './fixtures/shell-root.ts'
 
 /** The regions, in the panel's own words: each region's built-in items, in the order they are drawn. */
 const regions = {
-  'thread.header': ['core:lead', 'core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:trail'],
+  'thread.header': ['core:lead', 'core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:replay', 'core:trail'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control', 'core:review', 'core:holds'],
   'thread.composer': ['core:notices', 'core:composer', 'core:reader'],
   'thread.composer.start': ['core:attach', 'core:plan', 'core:folder'],
@@ -33,6 +33,7 @@ const regions = {
   'thread.composer.meter': ['core:meter'],
   'thread.start': ['core:project', 'core:where'],
   'thread.rail': ['core:rail'],
+  'thread.replay': ['core:scrubber'],
 } as const
 
 /** One of the panel's regions, as this file names them. */
@@ -41,8 +42,11 @@ type Region = keyof typeof regions
 // SAFETY: the keys of `regions` are its `Region`s by construction.
 const names = Object.keys(regions) as ReadonlyArray<Region>
 
+/** Replay mode's dock is drawn only while the thread replays, in the composer's place (`thread-view-replay.test.ts`). */
+const drawnAlways = names.filter(name => name !== 'thread.replay')
+
 /** The panel's regions no fixture touches: their items stay the panel's own, in every tab. */
-const untouched: ReadonlyArray<Region> = names.filter(name => name !== 'thread.header')
+const untouched: ReadonlyArray<Region> = drawnAlways.filter(name => name !== 'thread.header')
 
 /** The panel a thread tab draws: `''` is the new-thread page. */
 const panelOf = (root: Element, threadId: string): Element | null => root.querySelector(`[data-thread-panel="${threadId}"]`)
@@ -60,7 +64,7 @@ const conform = (root: Element, threadId: string) => {
   const panel = panelOf(root, threadId)
   assert.isNotNull(panel, `the panel of ${threadId} is drawn`)
   if (panel === null) return
-  for (const name of names) {
+  for (const name of drawnAlways) {
     const drawn = panel.querySelectorAll(`[data-ui-region="${name}"]`)
     assert.strictEqual(drawn.length, 1, `${name} is drawn once in the panel of ${threadId}`)
     for (const region of drawn) {
@@ -208,7 +212,8 @@ describe('the thread panel’s region items as data', () => {
     // The header leaves 400 to the budgets plugin's chip (`budgets.chip`), between the title and the actions.
     const ranks = new Map([
       ['thread.composer.dock', [100, 300, 400]],
-      ['thread.header', [100, 200, 300, 500, 600, 700]],
+      // Replay sits between the run state and the trail.
+      ['thread.header', [100, 200, 300, 500, 600, 650, 700]],
     ])
     const expected = Object.entries(regions).flatMap(([slot, ids]) =>
       ids.map((id, index) => ({ slot, id, rank: ranks.get(slot)?.[index] ?? 100 * (index + 1) })),

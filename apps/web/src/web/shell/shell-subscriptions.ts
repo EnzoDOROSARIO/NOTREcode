@@ -74,13 +74,16 @@ export const makePlaceWriter = () => {
   return (state: Place, followedUrl: string, scope: PlaceScope = { owners: [], showing: [] }): void => {
     const browserMoved = movedFrom(PageUrl.read(), written)
     if (wrote && browserMoved && (!movedFrom(state, written) || followedUrl !== PageUrl.search())) return
-    const placeMoved = state.thread !== written.thread || state.panel !== written.panel
+    const threadMoved = state.thread !== written.thread
+    const placeMoved = threadMoved || state.panel !== written.panel
     const settingsDropped = state.settings === '' && written.settings !== ''
     const mode = !wrote || browserMoved || !movedFrom(state, written) || (settingsDropped && !placeMoved) ? 'replace' : 'push'
     wrote = true
     written = { thread: state.thread, panel: state.panel, view: state.view, settings: state.settings }
     const current = PageUrl.search()
-    const placed = PageUrl.patch(current, {
+    // A replay's playhead names a marker of the thread it was on: another thread starts live.
+    const left = threadMoved ? PageUrl.patch(current, { at: null }) : current
+    const placed = PageUrl.patch(left, {
       thread: state.thread === '' ? null : state.thread,
       panel: state.panel === '' ? null : state.panel,
       view: state.view === '' ? null : state.view,
@@ -441,7 +444,9 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
           ? Stream.empty
           : Stream.unwrap(Effect.promise(() => import('./follow.ts')).pipe(Effect.map(follow => follow.followStream(participant)))).pipe(
               Stream.map(heard =>
-                heard._tag === 'Moved' ? ShellMessage.FollowMoved({ thread: heard.thread, anchor: heard.anchor }) : ShellMessage.InterruptedFollow(),
+                heard._tag === 'Moved'
+                  ? ShellMessage.FollowMoved({ thread: heard.thread, panel: heard.panel, anchor: heard.anchor })
+                  : ShellMessage.InterruptedFollow(),
               ),
             ),
       ),

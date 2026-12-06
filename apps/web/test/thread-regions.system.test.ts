@@ -31,7 +31,7 @@ const looks: ReadonlyArray<{ readonly id: string; readonly viewport: Viewport; r
 const script = JSON.stringify(looks.map(look => ({ text: [`Answered (${look.id}).`] })))
 
 const regions = {
-  'thread.header': ['core:lead', 'core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:trail'],
+  'thread.header': ['core:lead', 'core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:replay', 'core:trail'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control', 'core:review', 'core:holds'],
   'thread.composer': ['core:notices', 'core:composer', 'core:reader'],
   'thread.composer.start': ['core:attach', 'core:plan', 'core:folder'],
@@ -65,13 +65,17 @@ const conform = (page: Page, { start }: { readonly start: boolean }) =>
         panelHeight: panel.getBoundingClientRect().height,
         chip: panel.querySelector('[data-part="composer-card"] [data-ui-item="core:model"] button')?.getBoundingClientRect() ?? null,
         runState: panel.querySelector('[data-ui-item="core:run-state"] > *')?.getBoundingClientRect() ?? null,
+        replay: panel.querySelector('[data-ui-item="core:replay"] > *')?.getBoundingClientRect() ?? null,
         trail: panel.querySelector('[data-ui-item="core:trail"] [id^="thread-menu"]')?.getBoundingClientRect() ?? null,
         composer: panel.querySelector('[data-ui-region="thread.composer"] [data-composer-island]')?.getBoundingClientRect() ?? null,
       }
     }, start)
     assert.isNotNull(state, start ? 'the new-thread page draws its panel' : 'a thread tab is open')
     if (state === null) return state
-    const expected: ReadonlyArray<string> = Object.values(ThreadRegions).filter(name => start || name !== ThreadRegions.start)
+    // Replay mode's dock is drawn only while a thread replays (`thread-view-replay.test.ts`, `multiplayer.system.test.ts`).
+    const expected: ReadonlyArray<string> = Object.values(ThreadRegions).filter(
+      name => (start || name !== ThreadRegions.start) && name !== ThreadRegions.replay,
+    )
     assert.deepStrictEqual(
       // A phone's new-thread page also holds the shell's landing region (the threads plugin's list): not a thread region.
       state.drawn.filter(name => name !== ShellRegions.phoneLanding).toSorted(),
@@ -141,12 +145,14 @@ describe('the thread panel’s regions on the real page', () => {
             assert.isNotNull(state.runState, 'the run state drew')
             if (state.header === null || state.chip === null || state.runState === null) continue
             assert.isAtLeast(Math.round(state.header.height), look.phone ? 52 : 44, 'the header keeps its height')
-            // DSH's layout: the model chip sits in the composer card under the header; the run state sits at the header
-            // row's end, right before DSH's trail (the thread's ⋯ and the right panel's toggle, owner round 4).
+            // DSH's layout: the model chip sits in the composer card under the header; the run state and Replay sit at the
+            // header row's end, right before DSH's trail (the thread's ⋯ and the right panel's toggle, owner round 4).
             assert.isAbove(Math.round(state.chip.top), Math.round(state.header.bottom), 'the chip is below the header, in the composer')
             if (!look.phone && state.trail !== null) {
-              assert.isAtMost(Math.round(state.runState.right), Math.round(state.trail.left), 'the run state comes before the trail')
-              assert.isBelow(Math.round(state.trail.left - state.runState.right), 24, 'the run state sits at the row’s end, before the trail')
+              const last = state.replay ?? state.runState
+              assert.isAtMost(Math.round(state.runState.right), Math.round(last.left + 1), 'the run state comes before Replay')
+              assert.isAtMost(Math.round(last.right), Math.round(state.trail.left), 'Replay comes before the trail')
+              assert.isBelow(Math.round(state.trail.left - last.right), 24, 'the run state and Replay sit at the row’s end, before the trail')
             }
             if (!look.phone) assert.isNotNull(state.trail, 'the header ends with the trail')
             yield* paths.shoot(page, `${look.id}.png`)

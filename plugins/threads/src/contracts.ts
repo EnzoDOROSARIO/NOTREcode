@@ -679,8 +679,7 @@ export const presenceGet = defineOperation({
  * it names (a mutation whose input or output names a `path`). `model`: the model the thread runs on changed.
  * `approval`: a run waited for a person to approve a call, until they decided.
  */
-export const ReplayMarkerKind = Schema.Literals(['turn', 'tool', 'edit', 'model', 'approval'])
-export type ReplayMarkerKind = typeof ReplayMarkerKind.Type
+const ReplayMarkerKind = Schema.Literals(['turn', 'tool', 'edit', 'model', 'approval'])
 
 export const ReplayMarker = Schema.Struct({
   /** Stable and opaque: the playhead a URL, a follower and a step carry. */

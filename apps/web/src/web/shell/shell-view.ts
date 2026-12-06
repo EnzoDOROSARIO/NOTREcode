@@ -476,6 +476,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       runId,
       busy: item?.threadView.busy ?? false,
       runFailed: item?.runControl.state === 'failed' && runId !== '',
+      replaying: (item?.threadView.scrub ?? null) !== null,
       pendingApproval: pending === null || runId === '' ? null : { runId, approval: pending.key },
       pendingReview: review?.status === 'pending' ? { reviewId: review.id } : null,
       composerOpen: item !== undefined,

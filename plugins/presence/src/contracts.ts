@@ -33,7 +33,9 @@ const DisplayName = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength
  * to that thread, so the thread's read right is the one gate (D1); non-thread panels publish nothing in M1.
  */
 const Focus = Schema.Struct({
-  panel: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(40)).annotate({ description: 'The panel kind: `thread`, `plans`, `files`.' }),
+  panel: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(40)).annotate({
+    description: "The panel kind: `thread`, `plans`, `files`, or `replay` while the thread replays (the anchor is the playhead's marker).",
+  }),
   anchor: Schema.NullOr(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))).annotate({
     description: 'The message or tool-call id the watcher is on; null when it is only in the panel.',
   }),

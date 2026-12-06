@@ -2543,6 +2543,25 @@
         ]
       }
     },
+    "threads/replay": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/threads.replay.txt"
+        ],
+        "from": [
+          "op:threads.replay"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-threads-desktop.png",
+          "apps/web/artifacts/generated/panel-threads-phone.png"
+        ],
+        "from": [
+          "panel:threads"
+        ]
+      }
+    },
     "threads/search": {
       "cli": {
         "files": [

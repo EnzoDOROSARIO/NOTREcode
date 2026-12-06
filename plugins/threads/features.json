@@ -378,6 +378,48 @@
           "kind": "unit",
           "file": "plugins/runs/test/replay-approvals.test.ts",
           "test": "a run of the thread that waited for an approval is a marker, open until the person decided"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/thread-replay.test.ts",
+          "test": "follows a presenter, detaches on a local seek, and rejoins where the presenter is now"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/thread-view-replay.test.ts",
+          "test": "draws the transcript as it was at the playhead, and the live thread again once it closes"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/replay-scrub.test.ts",
+          "test": "collapses an idle gap with nothing running into one band labelled with its real length, and keeps gaps a span covers"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/follow.test.ts",
+          "test": "following someone who replays opens the same replay at their playhead, never a scroll"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/multiplayer.system.test.ts",
+          "test": "a teammate who follows someone replaying sees the same playhead, looks around on their own and rejoins, at 1280 and 390 px"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/thread-replay-desktop-01-edit.png",
+          "phone": "apps/web/artifacts/thread-replay-phone-01-dock.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/thread-replay-desktop-02-following.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/thread-replay-desktop-03-detached.png"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/generated/threads.replay.txt"
         }
       ]
     },

@@ -1,12 +1,13 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { SelectField } from '@maocode/web-plugin/select-field'
+import type { ReplayMarker } from '@maocode/threads/contracts'
 import { Duration, Effect, Schema, Stream } from 'effect'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import { classes, phoneTargets } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { Timeline } from '../views/timeline-component.ts'
+import { Scrubber } from './scrubber.ts'
 import { TimelineFacts, timelineChannels } from '../views/timeline-facts.ts'
 
 /**
@@ -18,9 +19,6 @@ import { TimelineFacts, timelineChannels } from '../views/timeline-facts.ts'
  * The banner is not decoration: the timeline draws exactly as it does live, so a replay that did not announce itself
  * would be a screenshot nobody could tell from a session.
  */
-
-/** How fast the player steps, slowest to fastest: one waypoint per tick, so a four-way speed is a quarter of the delay. */
-const replaySpeeds = [0.5, 1, 2, 4] as const
 
 /** The delay between two waypoints at 1x. */
 const tickMillis = 800
@@ -140,14 +138,28 @@ const styles = {
     fontSize: 'sm',
     cursor: 'pointer',
   }),
-  seek: css.class({ flex: 1, minWidth: '8rem', accentColor: 'accent', phone: { flexBasis: '100%' } }),
-  frame: css.class({ color: 'fg-muted', fontFamily: 'mono', fontSize: 'sm', whiteSpace: 'nowrap' }),
   body: css.class({ flex: 1, display: 'flex', flexDirection: 'column', paddingInline: 1.5, phone: { paddingInline: 0 }, paddingBlock: 1, minHeight: 0 }),
 }
 
 const lastIndex = (props: ReplayProps) => props.waypoints.length - 1
 
 const clamp = (props: ReplayProps, index: number) => Math.min(Math.max(index, 0), lastIndex(props))
+
+/** The waypoints as the scrubber's markers: one per recorded input, in order, named by the Message that moved the view. */
+const markersOf = (props: ReplayProps): ReadonlyArray<ReplayMarker> =>
+  props.waypoints.map((waypoint, index) => ({
+    id: String(index),
+    kind: 'turn',
+    seq: waypoint.seq,
+    at: index,
+    endAt: null,
+    actor: '',
+    actorKind: 'human',
+    label: waypoint.tag,
+    files: [],
+    failed: false,
+    callId: null,
+  }))
 
 const ReplayDef = Html.component({ name: 'ReplayPage', props: ReplayProps, model: Model, message: ReplayMessage })
 
@@ -184,9 +196,7 @@ export const ReplayPageNoDeps = ReplayDef.make({
       ),
   ],
   view: (h, model) => {
-    const total = h.props.waypoints.length
     const waypoint = h.props.waypoints[clamp(h.props, model.index)]
-    const atEnd = model.index >= lastIndex(h.props)
     return h.div
       .attr('id', 'replay-page')
       .class(styles.page)
@@ -202,48 +212,36 @@ export const ReplayPageNoDeps = ReplayDef.make({
           .attr('id', 'replay-controls')
           .class(classes(styles.controls, phoneTargets))
           .children(
-            // Nothing left to play at the recording's end: Play would be a control that does nothing.
-            Button(h, {
-              props: { type: 'button', disabled: !model.playing && atEnd },
-              onPress: model.playing ? ReplayMessage.Paused() : ReplayMessage.Played(),
-            })
-              .attrs({ id: 'replay-play', 'aria-pressed': model.playing ? 'true' : 'false' })
-              .class(styles.button)
-              .children(model.playing ? 'Pause' : 'Play'),
-            Button(h, { props: { type: 'button', disabled: model.index <= 0 }, onPress: ReplayMessage.Stepped({ by: -1 }) })
-              .attr('id', 'replay-step-back')
-              .class(styles.button)
-              .children('Previous'),
-            Button(h, { props: { type: 'button', disabled: atEnd }, onPress: ReplayMessage.Stepped({ by: 1 }) })
-              .attr('id', 'replay-step-forward')
-              .class(styles.button)
-              .children('Next'),
-            h.input
-              .attrs({
-                type: 'range',
-                id: 'replay-seek',
-                min: '0',
-                max: String(Math.max(total - 1, 0)),
-                'aria-label': 'Waypoint',
-                'aria-valuetext': `${model.index + 1} of ${total}${waypoint === undefined ? '' : `, ${waypoint.tag}`}`,
-              })
-              .class(styles.seek)
-              .value(String(model.index))
-              .on('input', ({ value }) => ReplayMessage.Sought({ index: Number.parseInt(value, 10) })),
-            SelectField(h, {
-              key: 'speed',
+            // The one player (`scrubber.ts`): a recording's waypoints are its markers, one step each, with no clock.
+            Scrubber(h, {
+              key: 'scrubber',
               props: {
-                id: 'replay-speed',
-                label: 'Speed',
-                value: String(model.speed),
-                options: replaySpeeds.map(speed => ({ value: String(speed), label: `${speed}x` })),
+                scope: '',
+                markers: markersOf(h.props),
+                at: String(clamp(h.props, model.index)),
+                playing: model.playing,
+                speed: model.speed,
+                skipIdle: false,
+                zoom: { from: 0, to: 1 },
+                filter: { actor: '', file: '' },
+                timeline: false,
+                follow: null,
               },
-              onEmit: ({ value }) => ReplayMessage.Sped({ speed: Number(value) }),
+              onEmit: event => {
+                switch (event._tag) {
+                  case 'Sought':
+                    return ReplayMessage.Sought({ index: Number.parseInt(event.at, 10) })
+                  case 'Stepped':
+                    return ReplayMessage.Stepped({ by: event.by })
+                  case 'Played':
+                    return event.playing ? ReplayMessage.Played() : ReplayMessage.Paused()
+                  case 'Sped':
+                    return ReplayMessage.Sped({ speed: event.speed })
+                  default:
+                    return undefined
+                }
+              },
             }),
-            h.span
-              .attr('id', 'replay-position')
-              .class(styles.frame)
-              .children(`${model.index + 1}/${total}${waypoint === undefined ? '' : ` · ${waypoint.tag}`}`),
             Button(h, { props: { type: 'button' }, onPress: ReplayMessage.CopyAsked() })
               .attrs({ id: 'replay-copy', title: 'Copy this replay, to attach it to a bug report' })
               .class(styles.button)

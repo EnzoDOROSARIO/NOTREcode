@@ -1,0 +1,94 @@
+// @vitest-environment happy-dom
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { describe, it } from '@effect/vitest'
+import type { ReplayMarker } from '@maocode/threads/contracts'
+import { Effect } from 'effect'
+import { ScrubberEvents } from '../src/web/replay/scrub.ts'
+import { Scrubber, type ScrubberProps } from '../src/web/replay/scrubber.ts'
+
+/** The one replay player (`scrubber.ts`), for a recording's waypoints and for a thread's markers. */
+
+const marker = (id: string, index: number, fields: Partial<ReplayMarker> = {}): ReplayMarker => ({
+  id,
+  kind: 'turn',
+  seq: index + 1,
+  at: index,
+  endAt: null,
+  actor: '',
+  actorKind: 'human',
+  label: id,
+  files: [],
+  failed: false,
+  callId: null,
+  ...fields,
+})
+
+const base: ScrubberProps = {
+  scope: '',
+  markers: [marker('Typed', 0), marker('Submitted', 1), marker('end', 2)],
+  at: 'Typed',
+  playing: false,
+  speed: 1,
+  skipIdle: false,
+  zoom: { from: 0, to: 1 },
+  filter: { actor: '', file: '' },
+  timeline: false,
+  follow: null,
+}
+
+const control = (id: string) => Locator.attr('id', id)
+
+describe('the replay scrubber', () => {
+  it.effect('steps a recording one waypoint at a time, its slider text matching the readout', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(Scrubber, base)
+      s.expect(control('replay-seek')).toHaveAttribute('aria-valuetext', '1 of 3, Typed')
+      s.expect(control('replay-seek')).toHaveAttribute('max', '2')
+      s.expect(HtmlLocator.label('Waypoint')).toExist()
+      s.expect(control('replay-position')).toHaveText('1/3 · Typed')
+      s.expect(control('replay-step-back')).toHaveAttribute('disabled')
+      s.expect(control('replay-zoom-in')).toBeAbsent()
+      s.type(control('replay-seek'), '1').emitted(ScrubberEvents.Sought({ at: 'Submitted' }))
+      s.click(control('replay-step-forward')).emitted(ScrubberEvents.Stepped({ by: 1 }))
+      s.click(control('replay-play')).emitted(ScrubberEvents.Played({ playing: true }))
+    }),
+  )
+
+  it.effect('at the end, Next and Play have nothing left to do', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(Scrubber, { ...base, at: 'end' })
+      s.expect(control('replay-position')).toHaveText('3/3 · end')
+      s.expect(control('replay-step-forward')).toHaveAttribute('disabled')
+      s.expect(control('replay-play')).toHaveAttribute('disabled')
+    }),
+  )
+
+  it.effect('a thread replay draws its marks, skips idle, zooms, filters and goes back to live', () =>
+    Effect.gen(function* () {
+      const minute = 60_000
+      const markers = [
+        marker('ask', 0, { at: 0, actor: 'alice' }),
+        marker('edit', 1, { at: minute, kind: 'edit', actor: 'claude', actorKind: 'agent', files: ['src/a.ts'], callId: 'c1', endAt: 2 * minute }),
+        marker('later', 2, { at: 120 * minute, actor: 'alice' }),
+      ]
+      const s = yield* HtmlScene.make(Scrubber, { ...base, markers, at: 'edit', timeline: true, skipIdle: true })
+      s.expect(Locator.attr('data-replay-kind', 'edit')).toExist()
+      s.expect(Locator.attr('data-replay-band', String(118 * minute))).toExist()
+      s.expect(Locator.attr('data-replay-marker', 'edit')).toExist()
+      s.expect(control('replay-playhead')).toExist()
+      s.click(control('replay-skip-idle')).emitted(ScrubberEvents.SkippedIdle({ on: false }))
+      s.expect(control('replay-zoom-fit')).toHaveAttribute('disabled')
+      s.click(control('replay-close')).emitted(ScrubberEvents.Closed())
+    }),
+  )
+
+  it.effect('following a presenter says so, and offers Rejoin once this reader looked elsewhere', () =>
+    Effect.gen(function* () {
+      const following = yield* HtmlScene.make(Scrubber, { ...base, timeline: true, follow: { name: 'Bea', detached: false } })
+      following.expect(control('replay-following')).toHaveText('Following Bea')
+      const detached = yield* HtmlScene.make(Scrubber, { ...base, timeline: true, follow: { name: 'Bea', detached: true } })
+      detached.click(control('replay-rejoin')).emitted(ScrubberEvents.Rejoined())
+    }),
+  )
+})

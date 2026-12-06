@@ -133,6 +133,9 @@ const presence = api => {
     if (page === undefined || page.visibilityState !== 'visible') return { panel: 'thread', anchor: null }
     const scroller = [...page.querySelectorAll('[id^="thread-scroll"]')].find(element => element.getClientRects().length > 0)
     if (scroller === undefined) return { panel: 'thread', anchor: null }
+    // A thread in Replay mode is where its playhead is: a follower's replay moves there (the thread panel's `data-replay-at`).
+    const playhead = scroller.closest('[data-thread-panel]')?.querySelector('[data-replay-at]')?.getAttribute('data-replay-at') ?? ''
+    if (playhead !== '') return { panel: 'replay', anchor: playhead }
     const top = scroller.getBoundingClientRect().top
     const row = [...scroller.querySelectorAll('[data-message-id]')].find(element => element.getBoundingClientRect().bottom > top + 1)
     const anchor = row?.getAttribute('data-message-id') ?? null
@@ -286,6 +289,7 @@ const whereOf = watcher => {
   const focus = watcher.focus
   if (focus === null || focus === undefined) return ''
   if (focus.panel === 'thread') return focus.anchor === null ? '' : messagePlace(focus.anchor)
+  if (focus.panel === 'replay') return 'replaying'
   return focus.anchor === null ? focus.panel : `${focus.panel} · ${focus.anchor}`
 }
 

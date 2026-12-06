@@ -39,6 +39,8 @@ export const ThreadRegions = {
   start: 'thread.start',
   /** The turn rail on the panel's right edge (DSH's minimap): one mark per message a person sent. */
   rail: 'thread.rail',
+  /** Replay mode's dock, in the composer's place while the thread replays: the scrubber. */
+  replay: 'thread.replay',
 } as const
 export type ThreadRegions = typeof ThreadRegions
 
@@ -77,6 +79,8 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.header, 'core:title', 300),
   coreItem(ThreadRegions.header, 'core:actions', 500),
   coreItem(ThreadRegions.header, 'core:run-state', 600),
+  // Replay this thread (`page.thread.replay`): the history as a timeline, pressed while it replays.
+  coreItem(ThreadRegions.header, 'core:replay', 650),
   // DSH's top bar ends with the right panel's toggle (owner round 4, r4-img8).
   coreItem(ThreadRegions.header, 'core:trail', 700),
   coreItem(ThreadRegions.body, 'core:landing', 100),
@@ -108,4 +112,5 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   // Where it works (in the folder or a new workspace from a base) and the machine it runs on.
   coreItem(ThreadRegions.start, 'core:where', 200),
   coreItem(ThreadRegions.rail, 'core:rail', 100),
+  coreItem(ThreadRegions.replay, 'core:scrubber', 100),
 ]
