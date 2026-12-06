@@ -136,7 +136,6 @@ describe('local profile', () => {
               'annotations',
               'comments',
               'keep-awake',
-              'starters',
               'side-chat',
               'leftovers',
               'activity',

@@ -211,8 +211,8 @@ describe('the team screen', () => {
         yield* frameMatching(frames, seen => (seen.model.tools ?? []).some(entry => entry.operation === 'team.feed'), 'the exposed team operations')
         yield* term.type('team')
         yield* term.press('return')
-        // The starter tasks under the composer load on their own; the recorded frame holds them, so wait for them too.
-        const opened = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('starter tasks'), 'the team rows')
+        // The title carries the roster's count once `team.feed` answered: the recorded frame holds both rows, so wait for it.
+        const opened = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('Team · roster · 2'), 'the team rows')
         assert.include(opened.text, 'Team · roster · 2', 'the title names the section Tab is in and the row count')
         assert.include(opened.text, '★ local')
         assert.include(opened.text, 'admin · github.com/acme/app')

@@ -12,11 +12,11 @@
 │ │   · unavailable Serve this installatio… harness · optional · mao serve   │ │
 │ │                                                                          │ │
 │ │ [⏎] Run the step twice  [s] Skip  [o] Offer again  [esc] close           │ │
-│ └──────────────────────────────────────────────────────────────────────────┘─┘
-│                      │┌─ starter tasks ──────────────────────────────────────┐
-│                      ││ ctrl+1 Map the project                               │
-│                      ││ ctrl+2 Fix one real bug                              │
-│                      ││ ctrl+3 Write how to verify a change                  │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││                                                      │

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { presentation } from '@maocode/cli-plugin/presentation'
-import { ConfigProvider, Effect, Layer, Schema, type Scope, Stdio, Stream } from 'effect'
+import { ConfigProvider, Effect, Layer, Path, Schema, type Scope, Stdio, Stream } from 'effect'
 import { exposedManifest } from '../src/exposed/manifest.ts'
 import { bufferedOutput } from '../src/output.ts'
 import { withCliRuntime } from '../src/runtime.ts'
@@ -134,6 +134,9 @@ describe('the preview groups draw a screen, not a dump', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        const path = yield* Path.Path
+        // The starters are off by default, and this is the plugin's own screen: the home turns the plugin on.
+        yield* dirs.writeFile(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { builtin: { starters: { enabled: true } } } }))
         yield* seedManifest(dirs)
         const tasks = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['starters'] })
         assert.isTrue(tasks.success, tasks.output)

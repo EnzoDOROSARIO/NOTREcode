@@ -12,8 +12,8 @@
 │ │   config.get is not loaded: enable the plugin that serves it (mao        │ │
 │ │ plugins list), then check again.                                         │ │
 │ │   next: mao config set approvals.mode ask                                │ │
-│ │                                                                          │─┘
-│ │ ! needs setup Recommended plugins                                        │─┐
+│ │                                                                          │ │
+│ │ ! needs setup Recommended plugins                                        │ │
 │ │   Off by default and worth having. Discover lists every other plugin.    │ │
 │ │   next: Enable with ⏎                                                    │ │
 │ │   plugins.recommended decided is false                                   │ │

@@ -53,8 +53,11 @@ const said = (seen: Seen) => (seen.model.overlay._tag === 'Screen' ? seen.model.
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
-/** Every built-in the TUI boots but the one this session never needs. */
-const config = { plugins: { builtin: { inbox: { enabled: false } } } }
+/**
+ * Every built-in the TUI boots but the one this session never needs, plus starters: off by default, and the plugin this
+ * screen belongs to.
+ */
+const config = { plugins: { builtin: { inbox: { enabled: false }, starters: { enabled: true } } } }
 
 describe('the starters screen', () => {
   live(

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { startersList } from '@maocode/starters/contracts'
-import { Effect, Layer } from 'effect'
+import { Effect, Layer, Option } from 'effect'
 import { local, type ProfileOptions, type Runtime } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
@@ -16,10 +16,37 @@ const session = <A, E>(options: { readonly home: string; readonly profile?: Prof
  */
 describe('the starters built-in', () => {
   it.live(
-    'is on by default, answers three tasks for the project, and exposes the read on every channel',
+    'is off by default: no starters.list to call, and no row above a new thread’s composer',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        const present = Effect.gen(function* () {
+          const kernel = yield* Kernel
+          return Option.isSome(yield* Effect.option(kernel.operation('starters.list')))
+        })
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.map(present, listed => assert.isFalse(listed, 'off until the owner enables it')),
+        })
+        // Still installable and switchable on: the same home with the plugin enabled defines the read.
+        yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { starters: { enabled: true } } } })
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.map(present, listed => assert.isTrue(listed, 'enabling it defines starters.list again')),
+        })
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    // Two boots of the runtime on one home.
+    20_000,
+  )
+
+  it.live(
+    'answers three tasks for the project, and exposes the read on every channel, once enabled',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { starters: { enabled: true } } } })
         yield* session({
           home: dirs.home,
           profile: { project: dirs.project, pluginLoad: 'off' },
@@ -47,6 +74,7 @@ describe('the starters built-in', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { starters: { enabled: true } } } })
         yield* session({
           home: dirs.home,
           profile: { project: null, pluginLoad: 'off' },

@@ -139,7 +139,6 @@ describe('built-in plugins', () => {
               'annotations',
               'comments',
               'keep-awake',
-              'starters',
               'side-chat',
               'leftovers',
               'activity',

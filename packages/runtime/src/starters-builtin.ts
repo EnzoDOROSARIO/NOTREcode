@@ -10,15 +10,15 @@ const StartersConfig = Schema.Struct({})
 
 /**
  * Three starter tasks for an empty thread (VISION §2.14), from the project the installation runs for: its README,
- * package scripts, test files and open TODOs. On by default: the read is bounded, starts nothing and is only made when
- * a client opens an empty thread.
+ * package scripts, test files and open TODOs. Off by default: a new thread's composer draws no suggestion row above it,
+ * and an owner who wants the rows turns the plugin on (`plugins.builtin.starters.enabled`).
  */
 export const startersBuiltin = (): BuiltinPlugin =>
   builtin({
     id: 'starters',
     description:
       'Three starter tasks for an empty thread, derived from the project this installation runs for: its README, package scripts, test files and open TODOs. Each task is a title and the prompt picking it puts in the composer; nothing is sent.',
-    enabledByDefault: true,
+    enabledByDefault: false,
     config: StartersConfig,
     manifest: { tags: ['ui', 'agents'], area: 'general', capabilities: { operations: ['starters.list'], permissions: ['fs'] } },
     load: async () => {

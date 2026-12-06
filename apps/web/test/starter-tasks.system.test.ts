@@ -62,6 +62,9 @@ describe('an empty thread', () => {
               OPENCODE_CONFIG_DIR: path.join(home, '.config', 'opencode'),
               XDG_DATA_HOME: path.join(home, '.local', 'share'),
               PATH: process.env.PATH ?? '',
+              // The starters are off by default (no suggestion row above a new composer): this session turns the plugin
+              // on, which is how an owner gets the rows back.
+              MAOCODE_WEB_ENABLE: 'starters',
             },
           })
 
