@@ -126,6 +126,9 @@ const processReaders = [
   'bench/perf-budgets-2026-11-25/rss.ts',
   // The thread-open bench takes its seed size and page from `argv`; it runs through the SDK's own Effect services.
   'bench/thread-open/open.ts',
+  // The theme frames bench takes its URL, window and profile from `argv` and asks the GPU on the host's platform; it only
+  // drives Playwright and reads a Chromium trace.
+  'bench/theme-frames/frames.ts',
   // The payload bench reads its own `argv`, spawns one child per candidate with the interpreter that runs it, and samples
   // its own peak RSS: the process it measures is the one it lives in, which Effect does not model.
   'bench/payload/node.ts',

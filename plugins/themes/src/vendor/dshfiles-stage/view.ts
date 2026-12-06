@@ -7,12 +7,13 @@ interface Size {
 }
 
 /**
- * Where the scene picture lies, in the canvas's device pixels: covering the viewport, centred, as `background-size:
- * cover` with `background-attachment: fixed` placed it, so it lines up with the scene's stills in the reading veil.
+ * Where the scene picture lies, in the canvas's device pixels: covering the viewport, centred top to bottom and held to
+ * its right edge, as the resting picture's `object-position: right center` places it (maocode: the gallery scenes draw
+ * their art in the right gutter, which a centred crop left off a phone).
  */
 function viewOf(viewBox: Rect, viewport: Size, host: { readonly left: number; readonly top: number }, dpr: number): Matrix {
   const cover = Math.max(viewport.width / viewBox[2], viewport.height / viewBox[3])
-  const x = (viewport.width - viewBox[2] * cover) / 2 - host.left - viewBox[0] * cover
+  const x = viewport.width - viewBox[2] * cover - host.left - viewBox[0] * cover
   const y = (viewport.height - viewBox[3] * cover) / 2 - host.top - viewBox[1] * cover
   return [dpr * cover, 0, 0, dpr * cover, dpr * x, dpr * y]
 }

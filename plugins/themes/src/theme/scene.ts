@@ -68,6 +68,8 @@ export default defineThemeDecoration(({ host, name, moving, frameRate }) => {
   picture.dataset['themeScene'] = name
   fill(picture)
   picture.style.objectFit = 'cover'
+  // The art lives in the right gutter: a window narrower than the scene crops its left (`SceneView.view` matches).
+  picture.style.objectPosition = 'right center'
   const glass = glassLayer(scene.glass[0], scene.glass[1])
   // A chunk gone after a rebuild (the scene's builder or its motion) leaves what is drawn so far: never a dead page.
   const missing = (part: string) => (error: unknown) =>

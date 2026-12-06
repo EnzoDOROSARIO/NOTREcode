@@ -1,4 +1,5 @@
 import { watchMotion } from '@maocode/web-plugin/theme-scene'
+import { sceneResolution } from '@maocode/web-plugin/theme-scene-resolution'
 import { planScene, rasterizePlan, SceneCompileError } from '../vendor/dshfiles-stage/compile.ts'
 import type { WorkerMessage } from '../vendor/dshfiles-stage/model.ts'
 import { SceneView } from '../vendor/dshfiles-stage/view.ts'
@@ -7,7 +8,19 @@ import { SceneView } from '../vendor/dshfiles-stage/view.ts'
 const rescale = 1.15
 
 const viewport = () => ({ width: globalThis.innerWidth, height: globalThis.innerHeight })
-const pixelRatio = () => globalThis.devicePixelRatio || 1
+
+/**
+ * The canvas's pixels for the window and the device pixels per CSS pixel they give: the animated theme contract's
+ * ~1.5 megapixel bound, not the full device ratio. Drawn at 2560×1600 and more, every frame composited full-window layers
+ * on the CPU wherever Chrome rasterises 2D canvases in software (Linux, a blocklisted GPU): Snow Pines drew 11 frames a
+ * second there and 32 at this bound (`bench/theme-frames`).
+ */
+export const sceneCanvas = (window: { readonly width: number; readonly height: number; readonly pixelRatio: number }) => {
+  const size = { width: window.width, height: window.height }
+  const [width, height] = sceneResolution(window)
+  return { size, width, height, ratio: width / Math.max(1, size.width) }
+}
+const canvasOf = () => sceneCanvas({ ...viewport(), pixelRatio: globalThis.devicePixelRatio || 1 })
 
 /**
  * A scene moving on a canvas a worker draws, ported from dshfiles `ui-styles/src/scene-stage.ts` (MIT): drawn as an
@@ -60,15 +73,12 @@ export const animateScene = async (options: {
   }
   let frame = ''
   const place = () => {
-    const size = viewport()
-    const dpr = pixelRatio()
-    const width = Math.max(1, Math.round(size.width * dpr))
-    const height = Math.max(1, Math.round(size.height * dpr))
-    const next = `${width}:${height}:${dpr}`
+    const { size, width, height, ratio } = canvasOf()
+    const next = `${width}:${height}:${size.width}`
     if (next === frame) return
     frame = next
-    post({ type: 'view', width, height, matrix: SceneView.view(plan.model.viewBox, size, { left: 0, top: 0 }, dpr) })
-    const scale = SceneView.scale(plan.model.viewBox, size, dpr)
+    post({ type: 'view', width, height, matrix: SceneView.view(plan.model.viewBox, size, { left: 0, top: 0 }, ratio) })
+    const scale = SceneView.scale(plan.model.viewBox, size, ratio)
     if (rastered > 0 && (scale > rastered * rescale || scale < rastered / rescale)) void raster(scale)
   }
   place()
@@ -80,7 +90,8 @@ export const animateScene = async (options: {
     worker.terminate()
     canvas.remove()
   }
-  if (!(await raster(SceneView.scale(plan.model.viewBox, viewport(), pixelRatio())))) {
+  const first = canvasOf()
+  if (!(await raster(SceneView.scale(plan.model.viewBox, first.size, first.ratio)))) {
     stop()
     return undefined
   }

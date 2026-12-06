@@ -1,5 +1,6 @@
 import { defineThemeDecoration, type ThemeDecoration, type ThemeDecorationOptions } from './theme-decoration.ts'
 import type { ThemeSceneMessage, ThemeSceneStatus } from './theme-scene-protocol.ts'
+import { sceneResolution } from './theme-scene-resolution.ts'
 
 /**
  * The page half of an animated theme (`docs/guide/animated-themes.md`), ported from dshfiles' scene and pond stages
@@ -22,12 +23,6 @@ interface ThemeStill {
   readonly picture: HTMLElement
   readonly glass?: HTMLElement
   readonly stop?: () => void
-}
-
-/** A backdrop's canvas need not be sharper than ~1.5 megapixels: it sits behind glass and text. */
-const defaultResolution = (viewport: { readonly width: number; readonly height: number; readonly pixelRatio: number }) => {
-  const scale = Math.min(viewport.pixelRatio, Math.sqrt(1_500_000 / Math.max(1, viewport.width * viewport.height)))
-  return [Math.max(1, Math.round(viewport.width * scale)), Math.max(1, Math.round(viewport.height * scale))] as const
 }
 
 /**
@@ -71,7 +66,7 @@ const playThemeScene = (options: {
   Object.assign(canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', display: 'none' })
   const offscreen = canvas.transferControlToOffscreen()
   const worker = options.scene.worker()
-  const resolution = options.scene.resolution ?? defaultResolution
+  const resolution = options.scene.resolution ?? sceneResolution
   let live = true
   const post = (message: ThemeSceneMessage, transfer: Transferable[] = []) => {
     if (live) worker.postMessage(message, transfer)
