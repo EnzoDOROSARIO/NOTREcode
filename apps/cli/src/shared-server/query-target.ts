@@ -4,7 +4,7 @@ import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { projectPath } from '../project.ts'
 import { buildKey } from './build-id.ts'
 import { envKey } from './environment.ts'
-import { installationHome, sharedServerMode } from './setting.ts'
+import { asksOtherBoot, installationHome, sharedServerMode } from './setting.ts'
 import { decodeServerFile, slotPaths, writeAtomic } from './slot.ts'
 
 const ConfigFile = Schema.fromJsonString(Schema.Struct({ cli: Schema.optionalKey(CliFileSettings) }))
@@ -53,10 +53,7 @@ export const queryRoute: Effect.Effect<QueryRoute, never, FileSystem.FileSystem 
     Option.fromNullishOr(Option.getOrUndefined(Schema.decodeUnknownOption(ConfigFile)(text))?.cli),
   )
   if (Option.exists(settings, cli => cli.queriesViaDaemon === false)) return inProcess('setting-off')
-  const otherBoot = yield* Effect.forEach(['MAOCODE_SAFE', 'MAOCODE_PROFILE', 'MAOCODE_LKG_ID'], name =>
-    Config.option(Config.String(name)).pipe(Effect.map(value => Option.exists(value, text => text.trim().length > 0))),
-  )
-  if (otherBoot.some(Boolean)) return inProcess('other-boot')
+  if (yield* asksOtherBoot) return inProcess('other-boot')
   const mode = sharedServerMode({
     env: Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_SHARED_SERVER'))),
     file: Option.getOrUndefined(settings)?.sharedServer,

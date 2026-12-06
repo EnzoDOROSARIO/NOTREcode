@@ -10,7 +10,7 @@ import type { CliRequirements } from '../runtime.ts'
 import { buildKey } from './build-id.ts'
 import { sharedServer, sharedServerSlots } from './attach.ts'
 import { serverSession } from './server-plugin.ts'
-import { readSharedServerSetting } from './setting.ts'
+import { asksOtherBoot, readSharedServerSetting } from './setting.ts'
 
 /**
  * `mao tui` as a thin client (plans/03-harness.md "Shared kernel for terminal sessions", §2.11, chunk D3): connect to the
@@ -246,9 +246,13 @@ export const runLocalTui = (
     }),
   )
 
-/** The slot this project may attach to: `auto` starts one, `attach` only joins, `off` means the in-process TUI. */
+/**
+ * The slot this project may attach to: `auto` starts one, `attach` only joins, `off` means the in-process TUI, and so does
+ * a terminal that asks for another boot than the daemon runs (a profile switch, `--safe`, an LKG rollback).
+ */
 const slotTarget = (env: Readonly<Record<string, string | undefined>>) =>
   Effect.gen(function* () {
+    if (yield* asksOtherBoot) return Option.none<TuiTarget>()
     // An unreadable config means `auto`, exactly as `readSharedServerSetting` documents: the runtime reports it at boot.
     const mode = yield* readSharedServerSetting({ env }).pipe(Effect.orElseSucceed(() => 'auto' as const))
     if (mode === 'off') return Option.none<TuiTarget>()

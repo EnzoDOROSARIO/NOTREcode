@@ -1,6 +1,6 @@
 /* oxlint-disable antislop/no-export-bag -- the settings seam a pre-boot surface reads: `commands/repl.ts` resolves the installation home before the runtime exists, and the mode beside it is read by the same entry points; one rule for the home, no class to nest through. */
 import { CliFileSettings } from '@maocode/runtime-contracts/cli-settings'
-import { Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
+import { Config, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 
 type SharedServerMode = 'off' | 'attach' | 'auto'
 
@@ -12,6 +12,21 @@ const modeFrom = (value: string | undefined): SharedServerMode | undefined => (v
  */
 export const sharedServerMode = (options: { readonly env?: string | undefined; readonly file?: string | undefined }): SharedServerMode =>
   modeFrom(options.env) ?? modeFrom(options.file) ?? 'auto'
+
+/**
+ * Whether this terminal asks for another boot than the shared daemon runs: `--safe`, a profile switch or an LKG rollback
+ * (`MAOCODE_SAFE`, `MAOCODE_PROFILE`, `MAOCODE_LKG_ID`, read through the Config service so a provided one wins). Such a
+ * terminal stays in-process (§2.1): the REPL, the TUI and the query path read this one rule.
+ */
+export const asksOtherBoot: Effect.Effect<boolean> = Effect.forEach(
+  ['MAOCODE_SAFE', 'MAOCODE_PROFILE', 'MAOCODE_LKG_ID'],
+  name =>
+    Config.option(Config.String(name)).pipe(
+      Effect.map(value => Option.exists(value, text => text.trim().length > 0)),
+      Effect.orElseSucceed(() => false),
+    ),
+  { concurrency: 'unbounded' },
+).pipe(Effect.map(asks => asks.some(Boolean)))
 
 /**
  * The installation home, resolved without importing the runtime: `MAOCODE_HOME`, else `$HOME/.maocode`. Exported for the

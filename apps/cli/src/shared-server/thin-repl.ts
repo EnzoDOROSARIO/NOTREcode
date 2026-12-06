@@ -6,7 +6,7 @@ import { projectPath } from '../project.ts'
 import { type ReplOptions, replLoop } from '../repl-loop.ts'
 import type { CliRequirements } from '../runtime.ts'
 import type { ReplCalls } from '../turn.ts'
-import { installationHome, readSharedServerSetting, sharedServerMode } from './setting.ts'
+import { asksOtherBoot, installationHome, readSharedServerSetting, sharedServerMode } from './setting.ts'
 import type { ReplBackend } from './thin-repl-attach.ts'
 
 /**
@@ -50,18 +50,7 @@ export const runThinRepl = (options: {
     const env = { ...hostEnvironment }
     if (Option.isSome(configuredHome)) env.MAOCODE_HOME = configuredHome.value
     if (Option.isSome(configuredUserHome)) env.HOME = configuredUserHome.value
-    // Never under `--safe`, a profile switch or an LKG rollback: each asks for a different boot than the one the daemon
-    // runs, so those terminals stay in-process (§2.1).
-    const inProcessOnly = yield* Effect.forEach(
-      ['MAOCODE_SAFE', 'MAOCODE_PROFILE', 'MAOCODE_LKG_ID'],
-      name =>
-        Config.option(Config.String(name)).pipe(
-          Effect.map(value => Option.exists(value, text => text.trim().length > 0)),
-          Effect.orElseSucceed(() => false),
-        ),
-      { concurrency: 'unbounded' },
-    )
-    if (inProcessOnly.some(Boolean)) return false
+    if (yield* asksOtherBoot) return false
     // `MAOCODE_SHARED_SERVER` (from the Config service, so a provided one wins), then `cli.sharedServer` from the
     // installation's config.json, then `auto` (§2.1).
     const fromFile = yield* readSharedServerSetting({ env }).pipe(Effect.orElseSucceed(() => 'auto' as const))
