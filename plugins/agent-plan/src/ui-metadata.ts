@@ -40,7 +40,7 @@ export const planCard = {
   plugin: 'agent-plan',
   id: 'plan',
   title: 'Plan',
-  icon: 'list',
+  icon: 'plan',
   rank: 400,
   query: { operation: 'todos.get', input: { threadId: '{threadId}' } },
   has: { field: 'current' },
