@@ -194,6 +194,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "notifications.setPreference",
   "notifications.setQuietHours",
   "notifications.unmute",
+  "onboarding.explainRepo",
   "onboarding.skip",
   "onboarding.status",
   "operations.configure",
@@ -897,6 +898,7 @@ export interface ExposedOperations {
   readonly "notifications.setPreference": { readonly kind: "mutation"; readonly input: { readonly kind: string; readonly channel: string; readonly decision: "enabled" | "muted" | "unavailable"; readonly subject?: { readonly kind: string; readonly id: string }; readonly device?: string }; readonly output: NotificationsMuteOutput }
   readonly "notifications.setQuietHours": { readonly kind: "mutation"; readonly input: { readonly quiet: Quiet | null; readonly device?: string }; readonly output: NotificationsMuteOutput }
   readonly "notifications.unmute": { readonly kind: "mutation"; readonly input: NotificationsMuteInput; readonly output: NotificationsMuteOutput }
+  readonly "onboarding.explainRepo": { readonly kind: "mutation"; readonly input: { readonly route?: string; readonly project?: string; readonly wait?: boolean }; readonly output: { readonly id: string; readonly title: string; readonly runId: string } }
   readonly "onboarding.skip": { readonly kind: "mutation"; readonly input: { readonly plugin: string; readonly id: string; readonly skipped?: boolean }; readonly output: { readonly plugin: string; readonly id: string; readonly skipped: boolean } }
   readonly "onboarding.status": { readonly kind: "query"; readonly input: { readonly plugin?: string }; readonly output: { readonly complete: boolean; readonly steps: ReadonlyArray<StepsItem2> } }
   readonly "operations.configure": { readonly kind: "mutation"; readonly input: { readonly changes: ReadonlyArray<ChangesItem>; readonly message?: string; readonly dryRun?: boolean }; readonly output: { readonly version: number | null; readonly generation: number | null; readonly document: Document; readonly operations: ReadonlyArray<PreviewItem>; readonly changes: ReadonlyArray<DiffItem> } }

@@ -230,6 +230,7 @@ notifications.terminal
 notify.act
 notify.publish
 notify.resolve
+onboarding.explainRepo
 onboarding.skip
 onboarding.status
 operations.contracts

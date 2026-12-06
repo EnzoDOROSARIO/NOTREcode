@@ -21,12 +21,12 @@ const stepOf = (steps: ReadonlyArray<typeof StepRow.Type>, key: string) => steps
 /**
  * Quality session (setup, Linux, vibe-linux): `mao setup` reported `ai-accounts/agent-runtimes` ✓ while printing the
  * prose that asks the user to turn runtimes on, as if they had just done it. On a machine with nothing signed in the check
- * answers an empty list, so the row must say that no subscription work is owed, and a first thread says what to create.
+ * answers an empty list, so the row must say that no subscription work is owed, and the first task is Explain this repo.
  * Both boots on the same pinned environment: the report may not flip between two runs that read the same logins.
  */
 describe('mao setup: a subscription check that found nothing reports no action', () => {
   live(
-    'the done subscription row says no action is needed, and the first thread says to start empty',
+    'the done subscription row says no action is needed, and the first task explains the repo',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -65,16 +65,9 @@ describe('mao setup: a subscription check that found nothing reports no action',
         // The same environment twice, the same answer: nothing about the report depends on which boot read it.
         assert.strictEqual(runtimes.second?.hint, runtimes.first?.hint, 'two boots on the same pinned logins report the same no-action row')
 
-        // The first thread starts empty: the step's action is still `threads.create`, and its hint says how the agent
-        // gets asked about the project — one message after the thread exists, not a prompt baked into the step. The hint
-        // also names how to find the thread setup made (b30bb716a: its command is `mao threads list`, not a chat turn).
+        // The first task (owner round 37): Explain this repo, read-only, on the account the person picks.
         const firstThread = stepOf(first, 'harness/first-thread')
-        assert.strictEqual(
-          firstThread?.hint,
-          'Create an empty thread. Find it with mao threads list, then open it and send the first message.',
-          'the first thread starts empty and is asked in a message',
-        )
-        assert.strictEqual(firstThread?.action?.operation, 'threads.create', 'the step still creates the thread')
+        assert.strictEqual(firstThread?.action?.operation, 'onboarding.explainRepo', 'one call opens the thread and asks the account')
       }),
     // Two full CLI boots (SQLite, every built-in) on a scratch home: seconds, not milliseconds.
     60_000,

@@ -713,7 +713,7 @@ const manyView = (h: H, options: { readonly id: string; readonly key: string; re
 type StepPrompt = NonNullable<Step['action']>['prompts'][number]
 
 /**
- * A prompt whose choices carry names (the model new threads start with): one row per choice with its name and who pays
+ * A prompt whose choices carry names (the account the first task runs on): one row per choice with its name and who pays
  * for it, the answer picked, as the recommended plugins' rows read. A bare id list stays a select.
  */
 const oneView = (h: H, options: { readonly id: string; readonly key: string; readonly value: string; readonly prompt: StepPrompt }) => {
@@ -1147,11 +1147,15 @@ const tickedPlugins = (model: Model, step: Step) => {
   return value.split(',').filter(each => each !== '').length
 }
 
+/**
+ * The first task (owner round 37): the chosen account explains the folder the project screen picked, in plan mode, so
+ * its first answer proves the account works and nothing changes. Skip leaves no thread.
+ */
 const threadScreen = (h: H, model: Model, step: Step | undefined) => {
-  if (model.thread !== '') return [doneLine(h, 'Your thread is ready')]
+  if (model.thread !== '') return [doneLine(h, 'Your account is answering')]
   if (step === undefined) return []
-  // The step's own hint names the CLI's way back to the thread; here the closing screen opens it.
-  return [h.p.class(page.lead).children('Name it; it opens once setup ends, ready for your first message.'), ...stepScreen(h, model, step, true).slice(1)]
+  const folder = model.project === '' ? 'this project' : (model.project.split('/').filter(Boolean).at(-1) ?? model.project)
+  return [h.p.class(page.lead).children(`The agent reads ${folder} and explains it. Nothing is changed.`), ...stepScreen(h, model, step, true).slice(1)]
 }
 
 const summaryMark = { done: glyph.done, skipped: glyph.skipped, todo: '', none: glyph.done } as const
@@ -1194,7 +1198,7 @@ const screenBody = (h: H, model: Model, screens: ReadonlyArray<SetupScreen>, scr
   switch (screen.kind) {
     case 'welcome':
       return [
-        h.p.class(page.lead).children('Connect your accounts, pick a project and start a first thread. Every step can be skipped and found again in Settings.'),
+        h.p.class(page.lead).children('Connect your accounts, pick a project and try a first task. Every step can be skipped and found again in Settings.'),
       ]
     case 'theme':
       return [themeScreen(h, model)]
@@ -1273,7 +1277,7 @@ const pageView = (h: H, model: Model) => {
             .attr('id', 'setup-continue')
             .attr('data-setup-primary', own ? undefined : '')
             .class(own ? buttonClasses.secondary : buttonClasses.primary)
-            .children(screen.kind === 'welcome' ? 'Get started' : last ? 'Open maocode' : 'Continue')
+            .children(screen.kind === 'welcome' ? 'Get started' : last ? (model.thread === '' ? 'Open maocode' : 'See the answer') : 'Continue')
   return h.div
     .attr('id', 'setup-page')
     .attr('data-setup-screen', screen.id)

@@ -1,6 +1,6 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ tools.call ─────────────────────────────────────────────────────────────┐ │
-│ │ 7 steps left                                                             │ │
+│ │ 6 steps left                                                             │ │
 │ │                                                                          │ │
 │ │ ! needs setup Connect a model                                            │ │
 │ │   Adopt a Claude Code or Codex login (mao accounts adopt) or add an API  │ │
@@ -8,15 +8,15 @@
 │ │   next: mao accounts adopt                                               │ │
 │ │   models.recommend usable is false                                       │ │
 │ │                                                                          │ │
-│ │ · unavailable Pick a default model                                       │ │
+│ │ · unavailable Choose what agents may do unasked                          │ │
 │ │   config.get is not loaded: enable the plugin that serves it (mao        │ │
 │ │ plugins list), then check again.                                         │ │
-│ │                                                                          │ │
-│ │ · unavailable Choose what agents may do unasked                          │─┘
-│ │   config.get is not loaded: enable the plugin that serves it (mao        │─┐
-│ │ plugins list), then check again.                                         │ │
 │ │   next: mao config set approvals.mode ask                                │ │
-│ │                                                                          │ │
+│ │                                                                          │─┘
+│ │ ! needs setup Recommended plugins                                        │─┐
+│ │   Off by default and worth having. Discover lists every other plugin.    │ │
+│ │   next: Enable with ⏎                                                    │ │
+│ │   plugins.recommended decided is false                                   │ │
 │ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
 │ └──────────────────────────────────────────────────────────────────────────┘─┐
 │                      ││                                                      │

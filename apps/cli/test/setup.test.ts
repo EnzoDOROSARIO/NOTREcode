@@ -31,7 +31,7 @@ const boots = 60_000
 
 describe('mao setup: a real first run', () => {
   live(
-    'detects the CLI logins in a fresh HOME, runs every safe step with --yes, resumes, skips, and the first thread answers',
+    'detects the CLI logins in a fresh HOME, runs every safe step with --yes, resumes and skips, and asks no account anything',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -96,13 +96,10 @@ describe('mao setup: a real first run', () => {
         assert.strictEqual(modelSource?.optional, false, 'required: nothing answers a turn without a model (the offline demo is a test model)')
         const serveWeb = fresh.steps.find((step: Step) => step.id === 'serve-web')
         assert.strictEqual(serveWeb?.action?.operation, 'server.ownerToken', 'the serve step mints the same owner token as `mao serve`')
-        // The first-thread step points at the thread it creates: its `or:` line used to be a chat turn, which opened a
-        // second thread and left the one setup had just made empty (setup #8 residual).
+        // The first task (owner round 37): Explain this repo, one command that opens the thread and asks the account.
         const firstThread = fresh.steps.find((step: Step) => step.id === 'first-thread')
-        assert.match(firstThread?.hint ?? '', /\bempty\b/u, 'the step says the thread it creates is empty')
-        assert.include(firstThread?.hint ?? '', 'send the first message', 'and that a message is what asks the agent')
-        assert.strictEqual(firstThread?.command, 'mao threads list', 'the command finds the thread it creates')
-        assert.notInclude(firstThread?.command ?? '', 'chat new', 'a chat turn would create a second thread instead')
+        assert.strictEqual(firstThread?.action?.operation, 'onboarding.explainRepo')
+        assert.strictEqual(firstThread?.command, 'mao onboarding explain-repo', 'no account to name yet: the command asks what new threads start with')
         assert.notInclude(listed.stdout, '<codex|claude-code>', 'the retired agent placeholder is gone from the text too')
         assert.isFalse(fresh.complete)
 
@@ -117,7 +114,8 @@ describe('mao setup: a real first run', () => {
           'ai-accounts/adopt-logins': 'done',
           'ai-accounts/agent-runtimes': 'done',
           'harness/approvals': 'done',
-          'harness/first-thread': 'done',
+          // It spends the account's tokens: an unattended run leaves the first task for the person.
+          'harness/first-thread': 'left',
           'harness/serve-web': 'left',
           'sessions/session-sources': 'left',
           'sessions/import-recent': 'left',
@@ -132,22 +130,14 @@ describe('mao setup: a real first run', () => {
         // Dogfooding F12: each line says what was adopted, which model and which thread, not only the action's label.
         const messages = Object.fromEntries(unattended.outcomes.map((each: { step: string; message: string }) => [each.step, each.message]))
         assert.strictEqual(messages['ai-accounts/adopt-logins'], 'Adopt logins: claude-default, codex-default, opencode-default')
-        assert.match(messages['harness/first-thread'], /^Create thread: "First thread" \(\S+\)$/u)
         assert.include(messages['harness/serve-web'] ?? '', 'left for you', 'minting a credential is the owner’s decision')
         // Turning the runtimes on loads the opencode agent, so the check that named it passes: the step is done, not
         // "ran without taking effect".
         assert.strictEqual(messages['ai-accounts/agent-runtimes'], 'Turn on the runtimes')
-        // The thread the walk reports is the one `mao threads list` prints, and it is the only one: setup opened the
-        // thread and stopped there, so the first message is the person's (no model answered above).
-        const createdId = /^Create thread: "First thread" \((\S+)\)$/u.exec(messages['harness/first-thread'] ?? '')?.[1] ?? ''
-        // SAFETY: `threads list --json` prints `threads.list`'s own output, `{ threads, next }`, and each thread carries
-        // the id `threads.create` answered and its title.
-        const page = JSON.parse((yield* mao('threads', 'list', '--json')).stdout) as { threads: ReadonlyArray<{ id: string; title: string }> }
-        assert.deepStrictEqual(
-          page.threads.map(thread => [thread.id, thread.title]),
-          [[createdId, 'First thread']],
-          'the walk created the thread it reported, and no chat turn made another',
-        )
+        // No turn ran: the unattended run spent no tokens, so there is no thread yet.
+        // SAFETY: `threads list --json` prints `threads.list`'s own output, `{ threads, next }`.
+        const page = JSON.parse((yield* mao('threads', 'list', '--json')).stdout) as { threads: ReadonlyArray<unknown> }
+        assert.deepStrictEqual(page.threads, [], 'an unattended run asks no account anything')
         const text = yield* mao('setup', '--yes')
         assert.include(text.stdout, 'setup complete', 'the last line says it is complete')
         assert.include(text.stdout, 'recommended step', 'and how many are left to improve it, the model account among them')

@@ -966,6 +966,26 @@ export const onboardingSkip = defineOperation({
   error: PluginManagerError,
 })
 
+/**
+ * Setup's first task (owner round 37, council: a read-only task is the smoke test): one thread in the picked folder that
+ * asks the account to explain the project in plan mode, so its first answer proves the account works and nothing changes.
+ */
+export const onboardingExplainRepo = defineOperation({
+  id: 'onboarding.explainRepo',
+  kind: 'mutation',
+  description:
+    "Setup's first task: opens a thread titled Explain this repo in `project` (default: the server's own), switches it to plan mode so nothing is changed, posts a request to explain the project and starts the turn on `route` (an agent id such as codex or claude-code, or a model id, as models.recommend lists under `starts`; omitted or empty: what a new thread starts with). Spends that account's tokens: runs only when the user asked.",
+  input: Schema.Struct({
+    route: Schema.optionalKey(
+      Schema.String.annotate({ description: 'The agent or model that answers, from models.recommend `starts`; empty: what a new thread starts with.' }),
+    ),
+    project: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The folder the thread works in: an absolute path on the server.' })),
+    wait: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Return once the answer is in; default false returns as the turn starts.' })),
+  }),
+  output: Schema.Struct({ id: Schema.String, title: Schema.String, runId: Schema.String }),
+  error: PluginManagerError,
+})
+
 export const IsolationStatus = Schema.Struct({
   /** `available`: plugins not granted `net` run without the network. */
   sandbox: Schema.Literals(['available', 'unavailable']),
@@ -1285,6 +1305,7 @@ export const operations = [
   presetsInstall,
   onboardingStatus,
   onboardingSkip,
+  onboardingExplainRepo,
   pluginsIsolation,
   pluginsAllowNetwork,
   pluginsCreate,

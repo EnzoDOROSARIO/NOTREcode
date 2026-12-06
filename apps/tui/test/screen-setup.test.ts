@@ -9,7 +9,7 @@ import { frameMatching } from './screen-frames.ts'
 
 /**
  * The Setup screen (the TUI half of the first-run checklist): `/setup` lists what `onboarding.status` answers — the
- * installation's own steps (trust the project, connect a model, start a first thread) and each enabled plugin's — with
+ * installation's own steps (trust the project, connect a model, explain the repo) and each enabled plugin's — with
  * the shared status words, the command that finishes a step, Enter to run the step's own fixing operation where it is a
  * plain call, and `s`/`o` to leave a step alone or offer it again. Nothing is mocked: the real plugin-manager answers,
  * and the real trust operation is what the trust step runs.
@@ -97,7 +97,7 @@ describe('the setup screen', () => {
         // The installation's own steps come first, each with the shared status words and its next move.
         assert.include(shown.text, 'Setup ·', 'the header counts the steps this checklist holds')
         assert.include(shown.text, '! needs setup Trust this project', 'an untrusted project is the first step it asks')
-        assert.include(shown.text, 'Start a first thread', 'the checklist ends with a first thread')
+        assert.include(shown.text, 'Explain this repo', 'the checklist ends with the first task')
         assert.include(shown.text, '! needs setup Add an API-key model a', 'the model account it could add')
         assert.include(shown.text, 'harness · mao trust', "a row names the step's own plugin and the command that finishes it")
         assert.include(shown.text, '[⏎] Run the step twice  [s] Skip  [o] Offer again  [esc] close', 'every key the screen answers is in the footer')
@@ -120,7 +120,7 @@ describe('the setup screen', () => {
         yield* frameMatching(frames, seen => seen.model.overlay._tag === 'None' && settled(seen), 'the composer')
         const afterTrust = yield* open
         assert.include(afterTrust.text, '✓ done Trust this project', 'the step it ran is done')
-        assert.include(afterTrust.text, '! needs setup Start a first thread')
+        assert.include(afterTrust.text, '! needs setup Explain this repo')
 
         // `s` leaves a step alone: one press, and the row says so; `onboarding.skip` is what recorded it.
         yield* select('harness/model-account')
@@ -141,9 +141,9 @@ describe('the setup screen', () => {
         yield* snapshot(dirs.root, 'setup-left', left)
         // The picked step's own command is in that list: `first-thread` is the sixth of eight, so read to the end.
         yield* term.press('end')
-        // The step creates the thread itself, so its command finds that thread instead of starting a second one.
-        const end = yield* frameMatching(frames, seen => seen.text.includes('next: mao threads list'), "the picked step's command")
-        assert.include(end.text, 'send the first message', 'the hint says the thread stays empty until the person writes to it')
+        // The first task's command runs it from a terminal: Explain this repo (owner round 37).
+        const end = yield* frameMatching(frames, seen => seen.text.includes('next: mao onboarding explain-repo'), "the picked step's command")
+        assert.include(end.text, 'changes nothing', 'the hint says the first task is read-only')
 
         // The same checklist at a wider terminal: both sizes are the recorded evidence.
         yield* term.press('escape')

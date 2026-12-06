@@ -56,13 +56,25 @@ const given: OnboardingReport = {
     step({
       plugin: 'harness',
       id: 'first-thread',
-      title: 'Start a first thread',
+      title: 'Explain this repo',
       optional: true,
       action: {
-        operation: 'threads.create',
-        input: { title: '{{title}}' },
-        label: 'Create thread',
-        prompts: [{ key: 'title', label: 'Title', default: 'First thread', choices: [], multiple: false, labels: [] }],
+        operation: 'onboarding.explainRepo',
+        input: { route: '{{account}}' },
+        label: 'Explain this repo',
+        prompts: [
+          {
+            key: 'account',
+            label: 'Answered by',
+            default: 'claude-code',
+            choices: ['claude-code', 'codex'],
+            multiple: false,
+            labels: [
+              { value: 'claude-code', label: 'Claude Code', detail: "Work · its CLI's own model, no cost per call" },
+              { value: 'codex', label: 'Codex', detail: "Perso · its CLI's own model, no cost per call" },
+            ],
+          },
+        ],
       },
     }),
   ],
@@ -81,7 +93,7 @@ describe('the setup page', () => {
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
         .expect(title)
         .toHaveText('Welcome to maocode')
-        // One segment per screen: welcome, theme, accounts, project, approvals, first thread, done.
+        // One segment per screen: welcome, theme, accounts, project, approvals, the first task, done.
         .expect(Locator.attr('data-setup-segment'))
         .toHaveCount(7)
         .expect(Locator.attr('id', 'setup-position'))
@@ -154,19 +166,24 @@ describe('the setup page', () => {
     }),
   )
 
-  it.effect('scene: the first thread is created, and the closing screen opens it', () =>
+  it.effect('scene: Explain this repo runs on the account picked, and the closing screen opens its answer (owner round 37)', () =>
     Effect.gen(function* () {
       const s = yield* opened('thread')
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
-        .click(button('Create thread'))
-        .expectExact(RunOnboardingAction.make({ operation: 'threads.create', input: { title: 'First thread' } }))
-        .resolve(RunOnboardingAction, OnboardingMessage.ActionDone({ output: { id: 'thread-1', title: 'First thread' } }))
+        .expect(title)
+        .toHaveText('Explain this repo')
+        .expect(Locator.attr('data-choice', 'codex'))
+        .toExist()
+        .click(Locator.attr('id', 'onboarding-harness-first-thread-account-codex'))
+        .click(button('Explain this repo'))
+        .expectExact(RunOnboardingAction.make({ operation: 'onboarding.explainRepo', input: { route: 'codex' } }))
+        .resolve(RunOnboardingAction, OnboardingMessage.ActionDone({ output: { id: 'thread-1', title: 'Explain this repo', runId: 'run-1' } }))
         .expectExact(LoadOnboarding.make(), PlaceSetupScreen.make({ screen: 'done' }))
         .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
         .resolve(PlaceSetupScreen, OnboardingMessage.Placed())
         .expect(title)
         .toHaveText('You’re all set')
-        .click(button('Open maocode'))
+        .click(button('See the answer'))
         .expectExact(LeaveSetup.make({ thread: 'thread-1' }))
         .resolve(LeaveSetup, OnboardingMessage.Placed())
     }),
@@ -223,7 +240,7 @@ describe('the setup page', () => {
         .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: withPlugins }))
         .resolve(PlaceSetupScreen, OnboardingMessage.Placed())
         .expect(title)
-        .toHaveText('Start your first thread')
+        .toHaveText('Explain this repo')
     }),
   )
 

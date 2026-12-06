@@ -11,6 +11,7 @@ import * as SecureRandom from 'effect/crypto/SecureRandom'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
 import {
+  onboardingExplainRepo,
   onboardingSkip,
   onboardingStatus,
   operations,
@@ -63,6 +64,7 @@ import { matchesMarketQuery } from './market-match.ts'
 import { PluginIndex } from './plugin-index.ts'
 import { Recommended } from './recommended.ts'
 import { Publish } from './publish.ts'
+import { FirstTask } from './first-task.ts'
 import { Grants } from './grants.ts'
 import { Sources } from './sources.ts'
 import { packsPanel, pluginPanel, pluginRowKind, updateChip, updatePanel, whatsNewPanel } from './ui-metadata.ts'
@@ -207,6 +209,7 @@ const exposures = exposeTools({
       presetsApply,
       presetsInstall,
       onboardingSkip,
+      onboardingExplainRepo,
       pluginsAllowNetwork,
     ].map(operation => ({
       _tag: 'Tool' as const,
@@ -482,6 +485,7 @@ export const makePluginManagerPlugin = (options: {
         contribute(presetsInstall).impl({ name: 'manager', run: input => run(manager.presetsInstall(input)) }),
         contribute(onboardingStatus).impl({ name: 'manager', run: input => run(manager.onboarding(input)) }),
         contribute(onboardingSkip).impl({ name: 'manager', run: input => run(manager.skipStep(input)) }),
+        contribute(onboardingExplainRepo).impl({ name: 'manager', run: input => FirstTask.explainRepo(input) }),
         contribute(pluginsIsolation).impl({ name: 'manager', run: () => run(manager.isolation) }),
         contribute(pluginsAllowNetwork).impl({ name: 'manager', run: input => run(manager.allowNetwork(input)) }),
         contribute(pluginsConformance).impl({ name: 'manager', run: input => run(manager.conformance(input)) }),

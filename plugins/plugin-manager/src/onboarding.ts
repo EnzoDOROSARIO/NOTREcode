@@ -98,21 +98,22 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
     unattended: 'leave',
   },
   {
+    // Owner round 37 (council 2/2): the first task is the smoke test. Once a folder is picked, setup offers Explain this
+    // repo: a thread in plan mode that asks the chosen account to explain the project, so the first answer proves the
+    // account works and nothing changes. Skipping it leaves no thread; the composer starts one any time.
     id: 'first-thread',
-    title: 'Start a first thread',
-    // The step opens the thread; it does not ask anything. Its command used to be a `mao chat new "<prompt>"` turn, which
-    // made a second thread and left the one the step had just created empty (setup #8 residual): the command now finds
-    // the thread it created, and the first message is the person's.
-    hint: 'Create an empty thread. Find it with mao threads list, then open it and send the first message.',
+    title: 'Explain this repo',
+    hint: 'A first task that changes nothing: the agent reads the project and explains it, so you see your account answer.',
     check: { operation: 'threads.list', input: { limit: 1 }, path: 'threads' },
     action: {
-      operation: 'threads.create',
-      input: { title: '{{title}}' },
-      label: 'Create thread',
-      prompts: [{ key: 'title', label: 'Title', default: 'First thread' }],
+      operation: 'onboarding.explainRepo',
+      input: { route: '{{account}}' },
+      label: 'Explain this repo',
+      prompts: [{ key: 'account', label: 'Answered by', choicesFrom: { operation: 'models.recommend', path: 'starts' } }],
     },
-    command: 'mao threads list',
     optional: true,
+    // It spends the account's tokens: an unattended run leaves it for the person.
+    unattended: 'leave',
   },
   {
     // The step that makes `mao serve` work from instinct: the same minting the CLI does on loopback, with the web UI.
@@ -268,6 +269,13 @@ const derivedCommands: ReadonlyMap<string, (prompts: ReadonlyMap<string, Resolve
     prompts => {
       const picked = prompts.get('plugins')?.default ?? null
       return picked === null || !commandValue.test(picked) ? null : `mao plugins apply-recommended ${picked}`
+    },
+  ],
+  [
+    'harness/first-thread',
+    prompts => {
+      const route = answerOf(prompts, 'account')
+      return route === null ? 'mao onboarding explain-repo' : `mao onboarding explain-repo --route ${route}`
     },
   ],
   [
