@@ -196,6 +196,10 @@ export, a hand-written 20 px chip class, and the eight-field `SlotItem` literal 
 3. S9 `DECIDED`: one "ago" helper app-wide, DSH's `5m ago` / `just now`. Built as `TextKit.age`
    (`@maocode/runtime-contracts/text`, browser-safe, shared by CLI, TUI and web) rather than a web-only module; the
    timestamps plugin's own `Stamp.relative` was the last second helper and is gone (2026-12-05).
+4. S11 `DECIDED` (lead for the owner, 2026-12-06): the UI kit panel (`qnoltkkl`) shows no live dock example: loading
+   the dock view from any lazy chunk folded the thread view into the web entry (71 → 111 kB gz, measured); the page
+   itself is the dock's example. `/?gallery` converges into the UI kit panel once its shell-only parts
+   (`apps/web/src/web/ui/parts.ts`) move to `@maocode/web-plugin` (plans/31).
 
 ## 6. Do not touch
 

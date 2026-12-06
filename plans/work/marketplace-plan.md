@@ -19,6 +19,7 @@ Status tags as in [plans/README.md](../README.md). Rows marked `OPEN` wait for t
 | D10 | Onboarding order (`mao setup` and the web first run): import accounts from DSH → first project → first thread → the plugins' own steps; every step skippable; done drops you into the thread.                                                                                                                  | DECIDED   |
 | D11 | The first run offers a "Recommended plugins" step (Raycast): the off-by-default built-ins and index entries marked `recommended`, each with a toggle, one screen, skippable; `mao setup` asks the same question. Owner accepted the lead's default, 2026-12-05. | DECIDED   |
 | D12 | Signatures are optional but shown: an index entry may carry an Ed25519 did:key signature over its release (id, version, source, integrity); Discover shows Verified, Unsigned or Signature mismatch on the card and the page, and never blocks an install on it. Owner accepted the lead's default, 2026-12-05. | DECIDED   |
+| D13 | Discover's details page goes back with an icon arrow at the start of its title row (App Store, Raycast store), not a text button; the MCP popover's "Mentioned in draft" ordering is deferred (plans/31). Lead for the owner, 2026-12-06. | `DECIDED` |
 
 ## Chunks
 

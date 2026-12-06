@@ -99,9 +99,13 @@ New claims only, checked on main `wntxnksu`.
 | T13 | **A theme that cannot paint says so.** A picked theme whose plugin is off or missing paints the default and shows one notice with the recovery ("Turn on <plugin>" / "Pick another theme"). | `PREFERRED` |
 | T14 | **Third-party scenes run in the worker only.** Main-thread `decorate` stays for first-party (bundled) themes; a `Module` decoration (T6) may only use the worker scene contract. | `PREFERRED` |
 | T15 | `info` is painted (link and info notices) or removed from the role list; no required role that paints nothing. | `PREFERRED` |
+| T16 | **The Animated mark only for a scene that moves continuously.** A theme card carries the mark when its scene animates every frame (Koi Pond, Glyph Reef, Koi Mosaic), not when it only declares an `animation` it barely uses; the contract says which (`continuous: true` beside `fps`, or the scene's own declared kind). Today `apps/web/src/web/views/theme-cards.ts:70` marks any declared `animation`. | `DECIDED` (lead for the owner, 2026-12-06) |
+| T17 | **Adaptive resolution first.** An animated theme's canvas shrinks itself (a lower backing-store scale, then back up with headroom) when frames run past their budget, inside `serveThemeScene`, before any deeper renderer work (dirty rectangles per layer stay deferred). Closes the CPU-path shortfall of `docs/research/theme-render-audit-2026-12-06.md` §4 (Dither Dunes 12, Braille Stars 15, Snow Pines 32 fps). | `DECIDED` (lead for the owner, 2026-12-06) |
 
 | Slice | What | Fails first | Depends | State |
 | ----- | ---- | ----------- | ------- | ----- |
 | T15 | `info` role wired | `packages/design/test/preset.test.ts`: changing `info` changes `--mao-color-info` | — | open |
 | T13 | Missing-theme notice | `apps/web/test/theme-painter.test.ts`: a theme id with no contribution emits the notice | — | open |
+| T16 | Animated mark for continuous scenes only | `apps/web/test/theme-cards.test.ts`: a theme declaring `animation` without `continuous` gets no mark; Koi Pond keeps it | — | open |
+| T17 | Adaptive canvas scale in `serveThemeScene` | `packages/web-plugin/test/theme-scene.test.ts`: frames reported over budget under `TestClock` lower the scale one step; frames back under budget raise it after the hold; reduced motion unaffected | — | open |
 | T12 | Built-ins as contributions | `packages/design/test/preset.test.ts`: the preset holds no `_warm`/`_contrast` condition; byte-identical CSS for `default` | T1b | open |

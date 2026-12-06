@@ -58,6 +58,8 @@ Ranks 1–5 extend that kit; nothing here defines components the kit already own
 | Q5  | **One list row** in the kit (leading icon box, title, subtitle, accessory, Kbd, selected and focus states); palette and picker use it. | `PREFERRED` |
 | Q6  | **Type rules as a test**: no `textTransform: 'uppercase'`, weight above 500 only through `viewTitle`. | `PREFERRED` |
 | Q7  | **Review split diff** on two pinned lanes with file-level horizontal scroll and the shared highlighter. | `PREFERRED` |
+| Q9  | **Press feedback is a fill or colour shift, never a scale.** `:active` darkens the fill one step; the `scale(0.98)` / `0.96` / `0.99` presses go. DESIGN.md "Motion" 2 says so. | `DECIDED` (lead for the owner, 2026-12-06) |
+| Q10 | **Thread header on a phone**: the title stays readable; the diff (Review) action lives in the header's ⋯ with Replay. A per-row token cost is deferred ([31](../31-deferred.md)). | `DECIDED` (lead for the owner, 2026-12-06; plans/09) |
 | Q8  | **Visual gate.** A UI slice from this plan lands only after the visual council of replicate-best scores our 1280/390 captures against the reference captures with a median ≥ 8. | `DECIDED` (owner and lead, 2026-12-06) |
 
 ## 5. Slices (failing-first)
@@ -69,6 +71,7 @@ Ranks 1–5 extend that kit; nothing here defines components the kit already own
 | U3 | Review split lanes and highlight (Q7) | `plugins/reviews/test/review-split.test.ts`: an added line in split mode sits in the new column | — | open |
 | U4 | Type rules test and fixes (Q6) | `apps/web/test/styles.test.ts`: the uppercase list above fails | — | open |
 | U5 | Thread column defaults and composer overflow menu (rank 10) | a web scene at 1280 and 390 px; the visual council median ≥ 8 | U2 | open |
+| U7 | Press as a fill shift (Q9): `packages/design/src/preset.ts:339`, `packages/web-plugin/src/button-classes.ts:18`, `packages/web-plugin/src/panel.ts:450`, `apps/web/src/web/shell/thread/composer-bar.ts:34`, `apps/web/src/web/views/discover-component.ts:385` | `packages/design/test/preset.test.ts`: no `:active` rule sets `transform`; the active button's background differs from its hover | — | open |
 | U6 | DESIGN.md:218 corrected (rank 12) | doc only | — | built (2026-12-06 review) |
 
 Resume here (checked on main `ruxnxxtu`, 2026-12-06): U6 built; U1, U3 and U4 are independent; U2 may start (the r40

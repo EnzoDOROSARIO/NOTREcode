@@ -8,6 +8,9 @@ maocode's own plans. The earlier attempt to drive the overnight executor fleet w
 remote turns killed after 2 minutes and a cold 130 MB sync. This plan is the local, single-helper version: no fleet, no
 worker, the same repository. Status tags as in [plans/README.md](../README.md).
 
+Status: `DECIDED` (lead for the owner, 2026-12-06): the fleet moves onto maocode one helper at a time beside DSH,
+starting with the web-ux lead's helpers.
+
 ## 1. The run
 
 1. A scratch `MAOCODE_HOME` (golden rule 18), `mao serve --port 0`, the CLI built with
@@ -34,8 +37,8 @@ worker, the same repository. Status tags as in [plans/README.md](../README.md).
 
 | #   | Decision | Status |
 | --- | -------- | ------ |
-| DF1 | One helper at a time, beside DSH, on a scratch home; the lead stays in DSH until rows 1–4 work. | `PREFERRED` |
-| DF2 | Each friction becomes a row here with the failing command, then a slice in the plan that owns the feature. | `PREFERRED` |
+| DF1 | One helper at a time, beside DSH, on a scratch home; the lead stays in DSH until rows 1–4 work. | `DECIDED` (lead for the owner, 2026-12-06) |
+| DF2 | Each friction becomes a row here with the failing command, then a slice in the plan that owns the feature. | `DECIDED` (lead for the owner, 2026-12-06) |
 | DF3 | A DSH ↔ maocode result bridge (row 2) through `dsh-compat` or MCP rather than a new channel. | `CANDIDATE` |
 
 ## 4. Slices
@@ -46,4 +49,5 @@ worker, the same repository. Status tags as in [plans/README.md](../README.md).
 | DF-b | Close rows 1 and 4 (workspace + thread in one call, live-helper listing) | a CLI recording of `mao threads create --workspace` and `mao threads list --running` | open |
 | DF-c | Row 2's result bridge | a DSH session receives the thread's final answer | open |
 
-Resume here: nothing run; DF-a first, with the next docs-only helper brief.
+Resume here (2026-12-06): decided, nothing run; DF-a first, with the next docs-only helper brief. Owner: the web-ux
+lead.

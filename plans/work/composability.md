@@ -153,16 +153,17 @@ repeated. Checked on main `wntxnksu` (2026-12-06).
 
 | #   | Decision | Status |
 | --- | -------- | ------ |
-| D11 | **On/off defaults move into the distribution profile.** `enabledByDefault` stays the plugin's suggestion; the distribution (and the `minimal` profile of [solo-and-team](solo-and-team.md) M1) decides what a fresh install runs. `core` and `full` distributions both build in CI (P10). | `CANDIDATE` (needs owner: changes who owns a default) |
+| D11 | **On/off defaults move into the distribution profile.** `enabledByDefault` stays the plugin's suggestion; the distribution (and the `minimal` profile of [solo-and-team](solo-and-team.md) M1) decides what a fresh install runs. `core` and `full` distributions both build in CI (P10). Built through P1 (the manifest's per-package `enabled` default), read before solo-and-team M4. | `DECIDED` (lead for the owner, 2026-12-06: the distribution, not each plugin, decides what is on by default) |
 | D12 | **Registry sources (owner D17 above), shape.** `plugins.catalog.sources[]` with `{ id, url, trust }`; the baked default is pinned to a release tag, not `main`; one cache per source with last-copy fallback for every source; entries are qualified `source/id` so two sources never collide; a user source's releases need a valid signature unless the person marked it `trusted`; nothing fetches at boot, only when Discover opens. | `PREFERRED` |
 | D13 | **The command snapshot splits per command group.** `builtin-operations.gen.ts` becomes a small index plus one chunk per group, so a narrowed query parses its group only. | `PREFERRED` |
 | D14 | **Web assets decode per request.** The embedded build keeps a path → offset table and decodes one asset on its first request (cached by hash); precompressed bytes are served as they are. | `PREFERRED` |
 | D15 | **The local SDK boots through the runtime's selected loaders** instead of importing implementations statically. | `PREFERRED` |
-| D16 | Self-improve and WebMCP default-off on a fresh install: decided by measurement under AGENTS.md "Writing plugins" 1 (does it spend tokens or machine time on its own?) | `OPEN` (⚠ unmeasured) |
+| D16 | Self-improve and WebMCP are off on a fresh install (an existing installation keeps its setting); each turns on with one switch from Settings, the palette or `mao plugins enable`. Code today: `packages/runtime/src/self-improve-builtin.ts:16`, `plugins/webmcp/src/builtin.ts:20` still `true`; slice P15. | `DECIDED` (lead for the owner, 2026-12-06) |
 
 | Slice | What | Fails first | Gates | Depends | State |
 | ----- | ---- | ----------- | ----- | ------- | ----- |
 | P11 | Per-group command snapshot (D13) | `apps/cli/test/command-boot.test.ts`: narrowing `threads list` loads no chunk of another group | `threads list` RSS, `--help` | — | open |
 | P12 | Lazy web asset decode (D14) | `plugins/web-app/test/assets-source.test.ts`: serving `/index.html` decodes one asset, not all | first paint, server RSS | — | open |
 | P13 | Registry sources (D12) | `plugins/plugin-manager/test/plugin-index.test.ts`: two sources with the same id list as `a/x` and `b/x`; an unreachable user source falls back to its own last copy; an unsigned release from an untrusted source is refused at install | Discover open time | — | open |
+| P15 | Self-improve and WebMCP off on a fresh install (D16) | `packages/runtime/test/builtins.test.ts`: a fresh home's default profile has neither on; turning one on through `plugins.enable` works and survives a restart | WebMCP's +259 B feature check gone from a fresh page | — | open |
 | P14 | SDK local through loaders (D15) | `packages/sdk/test/local-closure.test.ts`: creating a local client with agent-loop off evaluates no agent-loop module | SDK bundle budget | P1 | open |

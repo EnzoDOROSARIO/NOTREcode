@@ -153,3 +153,6 @@ A read-only audit by the strongest model over the landed range (`<base>::main@or
    resumed helper with a deleted workspace loses its uncommitted work and writes into nothing.
 4. **Land from change ids, never bookmarks.** Name the revisions by change id in the landing order and the land
    command; bookmarks move under you (editor extensions, other workspaces) and point at the wrong commit.
+5. **The relay never moves a landing branch.** The lander relay and its auto-fixer never push to, rebase or add to an
+   `l-*` branch; on a refusal they message the lead with the failing assertion and stop. The lead fixes the stack and
+   re-queues by change id (plans/09, 2026-12-06).
