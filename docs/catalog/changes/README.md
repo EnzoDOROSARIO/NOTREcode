@@ -5,8 +5,22 @@ new panel (`@maocode/plugin-manager/ui/whats-new`) draws the ones this user has 
 `plugins.whatsNewAck` marks them read. `mao plugins whats-new` answers the same list on the command line, and an agent
 calls the same operation.
 
-Notes are written by hand when a release lands: what changed **for a person**, in their words. A host generation event
-says which plugin versions loaded in this process, which is not a release note and not something a user can act on.
+Notes say what changed **for a person**, in their words. A host generation event says which plugin versions loaded in
+this process, which is not a release note and not something a user can act on.
+
+A change a person would notice says so in its revision description, one trailer per line of note (the author's call,
+as a changeset is; a fix nobody sees, a refactor or a test writes nothing, so the panel never holds one entry per tiny
+change):
+
+```text
+feat(keep-awake): name the run that holds the machine awake
+
+Whats-New: keep-awake: The status chip names the run holding the machine awake.
+```
+
+`node tooling/whats-new/main.ts` writes every such trailer on `::@` into its plugin's file (a `## <version> — <day>`
+section, the plugin's package version and the day it landed; a second run changes nothing), and `--check` fails naming
+the files a run would change. Hand-written sections stay as they are.
 
 ```markdown
 ---

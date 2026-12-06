@@ -38,6 +38,8 @@
         "tooling/toolchain-pin/main.ts",
         // `node tooling/cli-exposed-snapshot/main.ts` regenerates the exposed operations `mao --help` lists before a boot.
         "tooling/cli-exposed-snapshot/main.ts",
+        // `node tooling/whats-new/main.ts` writes the What's new notes from landed `Whats-New:` trailers (docs/catalog/changes).
+        "tooling/whats-new/main.ts",
         // `node tooling/plugin-contracts/main.ts` regenerates the contract table `mao ops` lists.
         "tooling/plugin-contracts/main.ts",
         // `node tooling/composition/inventory.ts` prints the CLI's @maocode imports by kind, and its bundle's graph.
