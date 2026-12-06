@@ -3,6 +3,7 @@ import { Html } from '@effect/ui/html'
 import { Dialog } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { copyText } from '@maocode/web-plugin/clipboard'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
@@ -17,6 +18,11 @@ import { Effect, Schema } from 'effect'
  * Machines a plugin knows (`servers.suggest`, a tailnet's computers when tailscale is on) are rows above the address:
  * picking one fills the address and the name and tests it, as the VS Code Tailscale explorer lists machines (name, OS,
  * online) and t3code's Add environment fills the host on pick, at Raycast's list-row density.
+ *
+ * Owner round 35 #1 rebuilt it list first, as VS Code Remote-SSH opens on its recent hosts and Tailscale's admin on its
+ * machines: Your machines (the ones `web.servers` already pairs, each with a live dot from `servers.check`, a press
+ * picks it), then the tailnet's others, then Add by address, tested the moment an address is pasted, with each check
+ * on its own line and the other machine's `mao web login` one copy away.
  */
 
 const Checked = Schema.Struct({ url: Schema.String, code: Schema.Boolean, name: Schema.String })
@@ -29,6 +35,13 @@ const Suggestions = Schema.Struct({
   notes: Schema.Array(Schema.Struct({ source: Schema.String, message: Schema.String })),
 })
 const decodeSuggestions = Schema.decodeUnknownEffect(Suggestions)
+
+const Paired = Schema.Struct({ name: Schema.String, url: Schema.String })
+const decodePairedList = Schema.decodeUnknownEffect(Schema.Struct({ servers: Schema.Array(Paired) }))
+const Reach = Schema.Literals(['checking', 'ok', 'down'])
+
+/** What the other machine runs to print its one-use pairing link. */
+const loginCommand = 'mao web login'
 
 /** `address`: opened on a machine already (`page.composer.machine.add { url }`), which is tested at once. */
 const AddMachineProps = Schema.Struct({ id: Schema.String, address: Schema.String })
@@ -47,6 +60,14 @@ export const AddMachineMessage = UiSchema.TaggedEnum({
   PressedClose: {},
   Suggested: { machines: Schema.Array(Suggestion), notes: Schema.Array(Schema.Struct({ source: Schema.String, message: Schema.String })) },
   PickedSuggestion: { url: Schema.String, name: Schema.String },
+  /** `web.servers` answered: the machines this installation already pairs. */
+  Listed: { servers: Schema.Array(Paired) },
+  Probed: { reached: Schema.Array(Schema.Struct({ url: Schema.String, ok: Schema.Boolean })) },
+  PickedPaired: { name: Schema.String },
+  /** A paste into the address: tested at once, as t3code's Add environment reads a pasted pairing URL. */
+  PastedAddress: { value: Schema.String },
+  PressedCopyCommand: {},
+  CopiedCommand: { ok: Schema.Boolean },
 })
 
 const AddMachineModel = Schema.Struct({
@@ -60,6 +81,10 @@ const AddMachineModel = Schema.Struct({
   /** What `servers.suggest` offered, online machines first; the notes of the sources that could not answer. */
   suggestions: Schema.Array(Suggestion),
   notes: Schema.Array(Schema.String),
+  /** The machines already paired, and what their `/health` answered. */
+  paired: Schema.Array(Paired),
+  reach: Schema.Record(Schema.String, Reach),
+  copied: Schema.Boolean,
 })
 
 export class Suggest extends Command.Service<Suggest>()('add-machine/Suggest', { args: {}, success: AddMachineMessage }) {
@@ -75,6 +100,44 @@ export class Suggest extends Command.Service<Suggest>()('add-machine/Suggest', {
         )
     }),
   )
+}
+
+export class ListPaired extends Command.Service<ListPaired>()('add-machine/ListPaired', { args: {}, success: AddMachineMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      KernelClient,
+      client => () =>
+        client.invokeById('web.servers', {}).pipe(
+          Effect.flatMap(decodePairedList),
+          Effect.map(answer => AddMachineMessage.Listed(answer)),
+          Effect.orElseSucceed(() => AddMachineMessage.Listed({ servers: [] })),
+        ),
+    ),
+  )
+}
+
+/** Each paired machine's `/health` (`servers.check`, nothing sent): the dot beside its name. */
+export class Probe extends Command.Service<Probe>()('add-machine/Probe', { args: { urls: Schema.Array(Schema.String) }, success: AddMachineMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      KernelClient,
+      client =>
+        ({ urls }) =>
+          Effect.forEach(
+            urls,
+            url =>
+              client.invokeById('servers.check', { url }).pipe(
+                Effect.as({ url, ok: true }),
+                Effect.orElseSucceed(() => ({ url, ok: false })),
+              ),
+            { concurrency: 4 },
+          ).pipe(Effect.map(reached => AddMachineMessage.Probed({ reached }))),
+    ),
+  )
+}
+
+export class CopyCommand extends Command.Service<CopyCommand>()('add-machine/CopyCommand', { args: { text: Schema.String }, success: AddMachineMessage }) {
+  static readonly layer = this.toLayer(Effect.succeed(({ text }) => Effect.map(copyText(text), ok => AddMachineMessage.CopiedCommand({ ok }))))
 }
 
 export class Test extends Command.Service<Test>()('add-machine/Test', { args: { url: Schema.String }, success: AddMachineMessage, mode: 'switch' }) {
@@ -108,6 +171,29 @@ export class Pair extends Command.Service<Pair>()('add-machine/Pair', {
   )
 }
 
+const rowBase = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 1,
+  boxSizing: 'border-box',
+  width: '100%',
+  minHeight: '36px',
+  paddingInline: 1,
+  border: 0,
+  borderRadius: 'sm',
+  backgroundColor: 'transparent',
+  color: 'fg',
+  fontFamily: 'sans',
+  fontSize: 'sm',
+  textAlign: 'left',
+  cursor: 'pointer',
+  _hover: { backgroundColor: 'bg-hover' },
+  _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-1px' },
+  '&[aria-pressed="true"]': { backgroundColor: 'bg-active' },
+  '&:disabled': { cursor: 'default', opacity: 0.6 },
+  phone: { minHeight: '44px' },
+} as const
+
 const styles = {
   viewport: css.class({ position: 'fixed', inset: 0, display: 'grid', placeItems: 'center', padding: 2, phone: { padding: 0, alignItems: 'end' } }),
   backdrop: css.class({ position: 'fixed', inset: 0, backgroundColor: 'scrim' }),
@@ -116,7 +202,7 @@ const styles = {
     flexDirection: 'column',
     gap: 2,
     boxSizing: 'border-box',
-    width: 'min(28rem, calc(100vw - 2rem))',
+    width: 'min(32rem, calc(100vw - 2rem))',
     maxHeight: 'calc(100dvh - 2rem)',
     overflowY: 'auto',
     padding: 3,
@@ -138,8 +224,28 @@ const styles = {
     },
   }),
   title: css.class({ margin: 0, fontSize: 'lg', fontWeight: 'semibold', color: 'fg' }),
+  /** One group of the list: its small heading, then its rows (Raycast's and Linear's section headings). */
+  section: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
+  heading: css.class({ margin: 0, paddingInline: 1, paddingBottom: 0.5, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
+  row: css.class(rowBase),
+  rowName: css.class({ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 'medium' }),
+  rowMeta: css.class({
+    flex: '1 1 auto',
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    fontFamily: 'mono',
+  }),
+  rowAction: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs' }),
+  dot: css.class({ flex: 'none', width: '8px', height: '8px', borderRadius: 'full' }),
+  online: css.class({ backgroundColor: 'success' }),
+  offline: css.class({ backgroundColor: 'border-strong' }),
+  checking: css.class({ backgroundColor: 'warning' }),
   field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'sm', color: 'fg-muted' }),
-  row: css.class({ display: 'flex', gap: 1, alignItems: 'center', phone: { flexDirection: 'column', alignItems: 'stretch' } }),
+  row2: css.class({ display: 'flex', gap: 1, alignItems: 'center' }),
   input: css.class({
     boxSizing: 'border-box',
     flex: '1 1 auto',
@@ -158,37 +264,29 @@ const styles = {
     phone: { minHeight: '44px', fontSize: 'lg' },
   }),
   test: css.class({ flex: 'none' }),
-  reached: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  /** The test's checks, one per line (JetBrains Gateway's connection steps): a mark, then what it found. */
+  checks: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, margin: 0, padding: 0, listStyle: 'none', fontSize: 'sm', color: 'fg-muted' }),
+  check: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, overflowWrap: 'anywhere' }),
   ok: css.class({ flex: 'none', color: 'success' }),
-  footer: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 1, phone: { flexDirection: 'column-reverse', '& > button': { width: '100%' } } }),
-  suggestions: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
-  suggestion: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 1,
-    minHeight: '32px',
-    paddingInline: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'transparent',
+  pending: css.class({ flex: 'none', color: 'warning' }),
+  /** The other machine's command: the words, the command in mono, its copy button. */
+  hint: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', lineHeight: 'base' }),
+  copy: css.class({ verticalAlign: 'middle', marginLeft: 0.25 }),
+  command: css.class({
+    paddingInline: 0.75,
+    paddingBlock: 0.25,
     borderRadius: 'sm',
-    backgroundColor: 'transparent',
+    backgroundColor: 'bg-muted',
     color: 'fg',
-    fontSize: 'sm',
-    textAlign: 'left',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-1px' },
-    '&[aria-pressed="true"]': { borderColor: 'border', backgroundColor: 'bg-active' },
-    '&[data-online="false"]': { color: 'fg-muted' },
-    phone: { minHeight: '44px' },
+    fontFamily: 'mono',
+    fontSize: 'xs',
   }),
-  suggestionName: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
-  suggestionOs: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs' }),
-  dot: css.class({ flex: 'none', width: '8px', height: '8px', borderRadius: 'full' }),
-  online: css.class({ backgroundColor: 'success' }),
-  offline: css.class({ backgroundColor: 'border-strong' }),
+  footer: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 1, phone: { flexDirection: 'column-reverse', '& > button': { width: '100%' } } }),
 }
+
+/** A machine already paired is listed once, under Your machines: the tailnet's rows leave it out. */
+const unpaired = (machines: ReadonlyArray<typeof Suggestion.Type>, paired: ReadonlyArray<typeof Paired.Type>) =>
+  machines.filter(machine => !paired.some(server => server.url === machine.url || server.name === machine.name))
 
 const AddMachineDef = Html.component({
   name: 'AddMachineDialog',
@@ -201,9 +299,21 @@ const AddMachineDef = Html.component({
 export const AddMachineDialogNoDeps = AddMachineDef.make({
   init: $ => {
     const address = $.props.address.trim()
-    const opened = $.set({ address, code: '', name: '', checked: null, busy: address === '' ? '' : 'testing', error: '', suggestions: [], notes: [] }).run(
-      Suggest.make({}),
-    )
+    const opened = $.set({
+      address,
+      code: '',
+      name: '',
+      checked: null,
+      busy: address === '' ? '' : 'testing',
+      error: '',
+      suggestions: [],
+      notes: [],
+      paired: [],
+      reach: {},
+      copied: false,
+    })
+      .run(Suggest.make({}))
+      .run(ListPaired.make({}))
     return address === '' ? opened : opened.run(Test.make({ url: address }))
   },
   update: {
@@ -231,9 +341,28 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
     PressedClose: $ => $.emit(AddMachineEvents.Closed({ name: '' })),
     Suggested: ($, { machines, notes }) =>
       $.evolve({
-        suggestions: [...machines.filter(machine => machine.online), ...machines.filter(machine => !machine.online)],
+        suggestions: unpaired([...machines.filter(machine => machine.online), ...machines.filter(machine => !machine.online)], $.model.paired),
         notes: notes.map(note => note.message),
       }),
+    Listed: ($, { servers }) => {
+      const listed = $.evolve({
+        paired: servers,
+        reach: Object.fromEntries(servers.map(server => [server.url, 'checking' as const])),
+        suggestions: unpaired($.model.suggestions, servers),
+      })
+      return servers.length === 0 ? listed : listed.run(Probe.make({ urls: servers.map(server => server.url) }))
+    },
+    Probed: ($, { reached }) => $.evolve({ reach: Object.fromEntries(reached.map(each => [each.url, each.ok ? ('ok' as const) : ('down' as const)])) }),
+    PickedPaired: ($, { name }) => $.emit(AddMachineEvents.Closed({ name })),
+    // Into an empty field only: a paste inside a typed address is an edit, tested on Enter or Test. The input event that
+    // follows writes the same text.
+    PastedAddress: ($, { value }) => {
+      const address = value.trim()
+      if (address === '' || $.model.address.trim() !== '' || $.model.busy === 'pairing') return $
+      return $.evolve({ address, checked: null, busy: 'testing', error: '' }).run(Test.make({ url: address }))
+    },
+    PressedCopyCommand: $ => $.run(CopyCommand.make({ text: loginCommand })),
+    CopiedCommand: ($, { ok }) => $.evolve({ copied: ok }),
     PickedSuggestion: ($, { url, name }) => {
       if ($.model.busy === 'pairing') return $
       return $.evolve({ address: url, name, checked: null, busy: 'testing', error: '' }).run(Test.make({ url }))
@@ -255,6 +384,63 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
         .attr(`data-machine-${name}`, '')
         .class(styles.input)
         .value(value)
+    const dot = (state: 'ok' | 'down' | 'checking', label: string) =>
+      h.span
+        .class(classes(styles.dot, state === 'ok' ? styles.online : state === 'checking' ? styles.checking : styles.offline))
+        .attr('aria-label', label)
+        .attr('role', 'img')
+    // Raycast's and Linear's section headings: a group named by its small heading.
+    const group = (name: string) => h.div.attr('role', 'group').attr('aria-labelledby', id(name)).attr(`data-machine-${name}`, '').class(styles.section)
+    const heading = (name: string, title: string) => h.h3.attr('id', id(name)).class(styles.heading).children(title)
+    const paired = model.paired.map(server => {
+      const reach = model.reach[server.url] ?? 'checking'
+      return h.button
+        .attr('type', 'button')
+        .attr('data-machine-paired-row', server.name)
+        .attr('data-reach', reach)
+        .class(styles.row)
+        .on('click', AddMachineMessage.PickedPaired({ name: server.name }))
+        .children(
+          dot(reach, reach === 'ok' ? 'reachable' : reach === 'checking' ? 'checking' : 'not answering'),
+          h.span.class(styles.rowName).children(server.name),
+          h.span.class(styles.rowMeta).children(server.url),
+          h.span.class(styles.rowAction).children(reach === 'down' ? 'Not answering' : 'Use'),
+        )
+    })
+    const tailnet = model.suggestions.map(machine =>
+      h.button
+        .attr('type', 'button')
+        .attr('data-machine-suggestion', machine.url)
+        .attr('data-online', machine.online ? 'true' : 'false')
+        .attr('aria-pressed', model.address === machine.url ? 'true' : 'false')
+        .attr('disabled', model.busy === 'pairing' ? '' : undefined)
+        .class(styles.row)
+        .on('click', AddMachineMessage.PickedSuggestion({ url: machine.url, name: machine.name }))
+        .children(
+          dot(machine.online ? 'ok' : 'down', machine.online ? 'online' : 'offline'),
+          h.span.class(styles.rowName).children(machine.name),
+          h.span.class(styles.rowMeta).children(machine.os ?? ''),
+          h.span.class(styles.rowAction).children('Add'),
+        ),
+    )
+    const checks =
+      checked === null
+        ? model.busy === 'testing'
+          ? [h.li.class(styles.check).children(h.span.class(classes(iconMasks.clock, styles.pending)).attr('aria-hidden', 'true'), 'Testing the connection…')]
+          : []
+        : [
+            h.li
+              .class(styles.check)
+              .attr('data-machine-reached', checked.url)
+              .children(h.span.class(classes(iconMasks.check, styles.ok)).attr('aria-hidden', 'true'), `maocode answers at ${checked.url}`),
+            h.li
+              .class(styles.check)
+              .attr('data-machine-code-check', checked.code ? 'in-link' : 'needed')
+              .children(
+                h.span.class(classes(checked.code ? iconMasks.check : iconMasks.key, checked.code ? styles.ok : styles.pending)).attr('aria-hidden', 'true'),
+                checked.code ? 'The link carries its one-time code' : 'It needs a one-time code',
+              ),
+          ]
     return Dialog(h, {
       props: { open: true, id: id('dialog') },
       onEmit: { RequestedOpen: () => undefined, RequestedClose: () => AddMachineMessage.PressedClose(), Settled: () => undefined },
@@ -268,42 +454,17 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
                 .attr('data-machine-step', checked === null ? 'address' : 'name')
                 .children(
                   dialog.title(h.h2.class(styles.title)).children('Add a machine'),
-                  model.suggestions.length === 0
-                    ? null
-                    : h.div
-                        .attr('role', 'group')
-                        .attr('aria-labelledby', id('suggested'))
-                        .attr('data-machine-suggestions', '')
-                        .class(styles.suggestions)
-                        .children(
-                          h.span.attr('id', id('suggested')).class(styles.field).children('Suggested'),
-                          ...model.suggestions.map(machine =>
-                            h.button
-                              .attr('type', 'button')
-                              .attr('data-machine-suggestion', machine.url)
-                              .attr('data-online', machine.online ? 'true' : 'false')
-                              .attr('aria-pressed', model.address === machine.url ? 'true' : 'false')
-                              .attr('disabled', model.busy === 'pairing' ? '' : undefined)
-                              .class(styles.suggestion)
-                              .on('click', AddMachineMessage.PickedSuggestion({ url: machine.url, name: machine.name }))
-                              .children(
-                                h.span
-                                  .class(classes(styles.dot, machine.online ? styles.online : styles.offline))
-                                  .attr('aria-label', machine.online ? 'online' : 'offline')
-                                  .attr('role', 'img'),
-                                h.span.class(styles.suggestionName).children(machine.name),
-                                machine.os === null ? null : h.span.class(styles.suggestionOs).children(machine.os),
-                              ),
-                          ),
-                        ),
+                  paired.length === 0 ? null : group('paired').children(heading('paired', 'Your machines'), ...paired),
+                  tailnet.length === 0 ? null : group('suggestions').children(heading('suggestions', 'On your tailnet'), ...tailnet),
                   ...model.notes.map(note => h.p.attr('data-machine-note', '').class(inlineError).children(note)),
-                  h.label.class(styles.field).children(
-                    'Address or pairing link',
-                    h.div.class(styles.row).children(
+                  h.div.class(styles.section).children(
+                    h.label.class(styles.field).attr('for', id('address')).children('Add by address or pairing link'),
+                    h.div.class(styles.row2).children(
                       input('address', model.address)
                         .attr('placeholder', 'http://box.tail1234.ts.net:7340')
                         .attr('autofocus', '')
                         .on('input', ({ value }) => AddMachineMessage.TypedAddress({ value }))
+                        .on('paste', ({ text }) => AddMachineMessage.PastedAddress({ value: text }))
                         .on('keydown', onEnter(checked === null ? AddMachineMessage.PressedTest() : AddMachineMessage.PressedPair())),
                       h.button
                         .attr('type', 'button')
@@ -311,16 +472,16 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
                         .attr('disabled', model.busy !== '' ? '' : undefined)
                         .class(classes(buttonClasses.secondary, styles.test))
                         .on('click', AddMachineMessage.PressedTest())
-                        .children(model.busy === 'testing' ? 'Testing…' : 'Test connection'),
+                        .children(model.busy === 'testing' ? 'Testing…' : 'Test'),
                     ),
                   ),
-                  checked === null
+                  checks.length === 0
                     ? null
-                    : h.p
-                        .class(styles.reached)
+                    : h.ul
                         .attr('role', 'status')
-                        .attr('data-machine-reached', checked.url)
-                        .children(h.span.class(classes(iconMasks.check, styles.ok)).attr('aria-hidden', 'true'), `maocode answers at ${checked.url}`),
+                        .attr('data-machine-checks', '')
+                        .class(styles.checks)
+                        .children(...checks),
                   checked === null || checked.code
                     ? null
                     : h.label.class(styles.field).children(
@@ -339,6 +500,24 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
                           .on('input', ({ value }) => AddMachineMessage.TypedName({ value }))
                           .on('keydown', onEnter(AddMachineMessage.PressedPair())),
                       ),
+                  h.p
+                    .class(styles.hint)
+                    .attr('data-machine-hint', '')
+                    .children(
+                      'Run ',
+                      h.code.class(styles.command).children(loginCommand),
+                      ' on the other machine for its pairing link',
+                      h.button
+                        .attr('type', 'button')
+                        .attr('data-machine-copy-command', model.copied ? 'copied' : '')
+                        .attr('aria-label', model.copied ? 'Copied' : `Copy ${loginCommand}`)
+                        .attr('data-tip', model.copied ? 'Copied' : 'Copy')
+                        .class(classes(buttonClasses.iconSm, styles.copy))
+                        .on('click', AddMachineMessage.PressedCopyCommand())
+                        .children(
+                          h.span.class(classes(model.copied ? iconMasks.check : iconMasks.copy, model.copied ? styles.ok : '')).attr('aria-hidden', 'true'),
+                        ),
+                    ),
                   model.error === '' ? null : h.p.attr('role', 'alert').attr('data-machine-error', '').class(inlineError).children(model.error),
                   h.div.class(styles.footer).children(
                     h.button
@@ -363,4 +542,6 @@ export const AddMachineDialogNoDeps = AddMachineDef.make({
   },
 })
 
-export const AddMachineDialog = AddMachineDialogNoDeps.pipe(Component.provide([Test.layer, Pair.layer, Suggest.layer], { local: true }))
+export const AddMachineDialog = AddMachineDialogNoDeps.pipe(
+  Component.provide([Test.layer, Pair.layer, Suggest.layer, ListPaired.layer, Probe.layer, CopyCommand.layer], { local: true }),
+)

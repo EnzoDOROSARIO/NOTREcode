@@ -72,6 +72,17 @@ describe('web: Add a machine… suggestions', () => {
             // Nothing serves box-b in this run: the pick ran Test connection, which is either still trying or has said so.
             yield* seeAttached(page, '[data-machine-error], [data-machine-test][disabled]')
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-machine-address]').inputValue()), 'http://box-b.tail0000.ts.net:7340')
+            // Owner round 35 #1: the test's checks, one per line. This run's own kernel is a `mao serve` that answers.
+            const kernel = yield* Effect.promise(() =>
+              page.evaluate(() => `http://${new URL(document.querySelector('meta[name="maocode-ws"]')?.getAttribute('content') ?? '').host}`),
+            )
+            yield* Effect.promise(() => page.locator('[data-machine-address]').fill(kernel))
+            // Enter tests the address typed now, replacing the box-b test still trying.
+            yield* Effect.promise(() => page.locator('[data-machine-address]').press('Enter'))
+            yield* seeAttached(page, '[data-machine-code-check="needed"], [data-machine-error]')
+            const failed = yield* Effect.promise(() => page.locator('[data-machine-error]').allTextContents())
+            assert.deepStrictEqual(failed, [], kernel)
+            yield* paths.shoot(page, `add-machine-checks-${viewport.name}.png`)
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])
