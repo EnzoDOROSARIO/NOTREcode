@@ -41,6 +41,7 @@ not a decision: decisions go to a status-tagged row in `plans/*.md`, adopt / ada
 | [panel-sweep-2026-12-06.md](panel-sweep-2026-12-06.md)                           | Every web view scored at 1280 and 390 from fresh captures, ranked worst first, the patterns behind the low scores, and the capture freshness check                                                        |
 | [dock-r33-2026-12-06.md](dock-r33-2026-12-06.md)                                 | Round 33's dock items: closing a sidebar view, menu placement, status chips, the bottom panel's minimise, right-sidebar semantics, menu shortcuts, named layouts (JetBrains Layouts, Arc spaces, VS Code) |
 | [multiplayer-web-2026-12-06.md](multiplayer-web-2026-12-06.md)                   | What each person sees when people and agents share a thread: today's capture, two outside rounds, the council's slices and what was built                                                                 |
+| [settings-r35-2026-12-06.md](settings-r35-2026-12-06.md)                         | Which settings, agent, plugin-page, profile and traces UIs (dshfiles, VS Code, Raycast, Honeycomb, Jaeger) owner rounds 35/36 copied, and what was left                                                   |
 
 The distilled checklist agents apply while building UI is the `ux-patterns` skill
 ([.agents/skills/ux-patterns/SKILL.md](../../.agents/skills/ux-patterns/SKILL.md)); the multiplayer research feeds
