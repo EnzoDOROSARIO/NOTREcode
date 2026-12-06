@@ -23,8 +23,7 @@ const usage = {
   outputTokens: 3_879_465,
 }
 
-const loaded = (overrides: Partial<typeof usage> = {}) =>
-  ThreadMeterMessage.Loaded({ thread: 't1', anchor: 'composer-card', usage: { ...usage, ...overrides } })
+const loaded = (overrides: Partial<typeof usage> = {}) => ThreadMeterMessage.Loaded({ thread: 't1', usage: { ...usage, ...overrides } })
 
 describe('the thread meter on the composer’s meter line', () => {
   it.effect('reads turns and steps, then tokens, cache hit and cost, as dshfiles’ two pills', () =>
@@ -72,7 +71,7 @@ describe('the thread meter on the composer’s meter line', () => {
   it.effect('draws no pill before a step ran, or when the totals could not be read', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ThreadMeterNoDeps, {})
-      s.expectHas(LoadUsage.make()).resolve(LoadUsage, ThreadMeterMessage.Loaded({ thread: 't1', anchor: '', usage: null }))
+      s.expectHas(LoadUsage.make()).resolve(LoadUsage, ThreadMeterMessage.Loaded({ thread: 't1', usage: null }))
       s.expect(Locator.attr('data-meter', 'stats')).toBeAbsent()
       const fresh = yield* HtmlScene.make(ThreadMeterNoDeps, {})
       fresh

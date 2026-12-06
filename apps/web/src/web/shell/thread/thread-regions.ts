@@ -32,8 +32,7 @@ export const ThreadRegions = {
   composerDock: 'thread.composer.dock',
   /**
    * DSH's meter line under the composer card: what the thread has run and cost so far (the usage plugin's Thread statistics
-   * and Token usage). It has no core item: every reading on it is a plugin's, and `anchor` names the card its popovers
-   * open above.
+   * and Token usage). It has no core item: every reading on it is a plugin's.
    */
   composerMeter: 'thread.composer.meter',
   /**

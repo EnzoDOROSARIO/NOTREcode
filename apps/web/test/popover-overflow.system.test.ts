@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, openSession, platform, press, seeAttached, seeText } from './dev-session.ts'
+import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**
  * A popover anchored above the composer never pans a phone's page sideways while it opens (the lander's redesign walk,
@@ -82,6 +82,95 @@ describe("a phone's composer popovers", () => {
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev server boot, Chromium, one scripted turn, and two popovers opened with the CPU slowed 4×.
+      120_000,
+    )
+  })
+
+  // Owner 2026-12-06: the meter line's popovers floated up and left over the composer, detached from what opened them.
+  // Each opens upward from its own chip, starting at the chip's edge, and stays inside the page.
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'each meter popover opens above its own chip, aligned to its edge and inside the page, at 1280 and 390 px',
+      () =>
+        Effect.gen(function* () {
+          const viewports: ReadonlyArray<Viewport> = [
+            { name: 'desktop', width: 1280, height: 800 },
+            { name: 'phone', width: 390, height: 844, touch: true },
+          ]
+          const { open, paths, pageErrors } = yield* openSession(
+            JSON.stringify([1, 2].map(() => ({ text: ['Here is a helper.'], usage: { inputTokens: 2_400, outputTokens: 300 } }))),
+          )
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            yield* fill(page, '#message-draft', `Write a helper at ${viewport.name}`)
+            yield* press(page, '#message-draft', 'Enter')
+            yield* seeText(page, '#messages', 'Here is a helper.')
+            for (const popover of ['stats', 'tokens'] as const) {
+              const trigger = `[data-meter="${popover}"]:visible`
+              const popup = `[data-meter-popover="${popover}"]`
+              yield* seeAttached(page, trigger)
+              yield* Effect.promise(() => page.locator(trigger).first().click())
+              yield* settled(page, popup)
+              // The kit places the popup again once it has its size: wait for that placement, then read it.
+              yield* Effect.promise(() =>
+                page
+                  .waitForFunction(
+                    ({ trigger, popup }) => {
+                      const chip = [...document.querySelectorAll(trigger)].find(node => node.getBoundingClientRect().width > 0)
+                      const sheet = document.querySelector(popup)?.getBoundingClientRect()
+                      return chip !== undefined && sheet !== undefined && sheet.bottom <= chip.getBoundingClientRect().top
+                    },
+                    { trigger: trigger.replace(':visible', ''), popup },
+                    { timeout: 10_000 },
+                  )
+                  .catch(() => undefined),
+              )
+              const boxes = yield* Effect.promise(() =>
+                page.evaluate(
+                  ({ trigger, popup }) => {
+                    const chip = [...document.querySelectorAll(trigger.replace(':visible', ''))].find(node => node.getBoundingClientRect().width > 0)
+                    const sheet = document.querySelector(popup)
+                    const a = chip?.getBoundingClientRect()
+                    const b = sheet?.getBoundingClientRect()
+                    return a === undefined || b === undefined
+                      ? null
+                      : {
+                          chipLeft: a.left,
+                          chipRight: a.right,
+                          chipTop: a.top,
+                          left: b.left,
+                          right: b.right,
+                          bottom: b.bottom,
+                          top: b.top,
+                          width: window.innerWidth,
+                        }
+                  },
+                  { trigger, popup },
+                ),
+              )
+              assert.isNotNull(boxes, `${viewport.name} ${popover}: the chip and its popover are drawn`)
+              if (boxes === null) continue
+              assert.isAtMost(boxes.bottom, boxes.chipTop, `${viewport.name} ${popover}: it opens above its chip`)
+              assert.isAtMost(boxes.chipTop - boxes.bottom, 16, `${viewport.name} ${popover}: it sits on its chip, not detached above it`)
+              assert.isAtLeast(boxes.top, 0, `${viewport.name} ${popover}: inside the page`)
+              assert.isAtLeast(boxes.left, 0, `${viewport.name} ${popover}: inside the page`)
+              assert.isAtMost(boxes.right, boxes.width, `${viewport.name} ${popover}: inside the page`)
+              // At one of its chip's edges (its start, or its end once the page's edge would cut it), or held 12 px inside the
+              // page when neither edge fits, as on a phone.
+              assert.isTrue(
+                Math.abs(boxes.left - boxes.chipLeft) <= 1 ||
+                  Math.abs(boxes.right - boxes.chipRight) <= 1 ||
+                  Math.abs(boxes.left - 12) <= 1 ||
+                  Math.abs(boxes.right - (boxes.width - 12)) <= 1,
+                `${viewport.name} ${popover}: aligned to an edge of its chip (${JSON.stringify(boxes)})`,
+              )
+              yield* paths.shoot(page, `thread-meter/${viewport.name}-${popover}.png`)
+              yield* press(page, trigger.replace(':visible', ''), 'Escape')
+            }
+          }
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Justified: one dev server boot, Chromium at two sizes, two scripted turns and four popovers.
       120_000,
     )
   })

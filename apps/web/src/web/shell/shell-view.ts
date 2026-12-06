@@ -224,8 +224,6 @@ export const makeShellView = (options: ShellViewOptions) => {
     // Where the context column stands (one home per fact): the header and the dock draw what it shows only where it does not.
     const context = contextPlace({ shown: item.contextShown, open: model.contextColumn.open })
     const regionExtra = (name: ThreadRegionName) => {
-      // The meter line's popovers open above the card, as the model picker and the context ring's do.
-      if (name === ThreadRegions.composerMeter) return { anchor: scopedId('composer-card') }
       // The plan's step line gives way to the column's Plan card while it is on screen.
       if (name === ThreadRegions.composerDock) return { context }
       return {}

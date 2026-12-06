@@ -23,10 +23,10 @@ export type MeterPopover = 'stats' | 'tokens'
 
 export const ThreadMeterMessage = UiSchema.TaggedEnum({
   /**
-   * The thread and the card the popovers open above (the region's input), and its totals: `null` for a read this page
+   * The thread (the region's input) and its totals: `null` for a read this page
    * may not make, or a server without the usage plugin, and the line draws nothing.
    */
-  Loaded: { thread: Schema.String, anchor: Schema.String, usage: Schema.NullOr(ThreadUsage) },
+  Loaded: { thread: Schema.String, usage: Schema.NullOr(ThreadUsage) },
   TimingLoaded: { timing: ThreadTiming },
   TimingFailed: {},
   Opened: { popover: Schema.Literals(['stats', 'tokens']) },
@@ -43,14 +43,13 @@ export class LoadUsage extends Command.Service<LoadUsage>()('thread-meter/LoadUs
       const client = yield* KernelClient
       const params = yield* IslandParams
       const thread = params.threadId ?? ''
-      const anchor = params.anchor ?? ''
       return () =>
         thread === ''
-          ? Effect.succeed(ThreadMeterMessage.Loaded({ thread, anchor, usage: null }))
+          ? Effect.succeed(ThreadMeterMessage.Loaded({ thread, usage: null }))
           : client.invoke(usageThread, { threadId: thread }).pipe(
               Effect.match({
-                onSuccess: usage => ThreadMeterMessage.Loaded({ thread, anchor, usage }),
-                onFailure: () => ThreadMeterMessage.Loaded({ thread, anchor, usage: null }),
+                onSuccess: usage => ThreadMeterMessage.Loaded({ thread, usage }),
+                onFailure: () => ThreadMeterMessage.Loaded({ thread, usage: null }),
               }),
             )
     }),
@@ -207,7 +206,6 @@ const styles = {
 
 const ThreadMeterModel = Schema.Struct({
   thread: Schema.String,
-  anchor: Schema.String,
   usage: Schema.NullOr(ThreadUsage),
   /** `null` until Thread statistics opened once; `failed` keeps the reason it could not be read apart from "reading". */
   timing: Schema.NullOr(ThreadTiming),
@@ -239,17 +237,18 @@ const pill = (
     open: model.open === options.popover,
     id: id.layer,
     triggerId: id.trigger,
+    // Anchored to its own chip, opening upward from the chip's edge (a menu bar's dropdown, Linear's footer counts), and
+    // shifted back inside the page near an edge.
     side: 'top',
-    align: 'end',
-    sideOffset: 8,
+    align: 'start',
+    sideOffset: 6,
     collisionPadding: 12,
     // As the context ring's sheet: never wider than a phone's page for the frame before the popup has its width.
     positionMethod: 'fixed',
   } as const
   return Popover(h, {
     key: `meter-${options.popover}`,
-    // Above the composer card, not above the pill: a panel over the pill covered the model chip and Send (dshfiles).
-    props: model.anchor === '' ? placed : { ...placed, anchor: model.anchor },
+    props: placed,
     onEmit: {
       RequestedOpen: () => ThreadMeterMessage.Opened({ popover: options.popover }),
       RequestedClose: () => ThreadMeterMessage.Closed({ popover: options.popover }),
@@ -325,7 +324,7 @@ const statsBody = (h: H, model: ThreadMeterModel) => {
 }
 
 export const ThreadMeterNoDeps = Def.make({
-  init: $ => $.set({ thread: '', anchor: '', usage: null, timing: null, timingFailed: false, open: null }).run(LoadUsage.make()),
+  init: $ => $.set({ thread: '', usage: null, timing: null, timingFailed: false, open: null }).run(LoadUsage.make()),
   subscriptions: ({ model }) => [
     model.thread === ''
       ? false
@@ -338,7 +337,7 @@ export const ThreadMeterNoDeps = Def.make({
         ),
   ],
   update: {
-    Loaded: ($, { thread, anchor, usage }) => $.evolve(usage === null ? { thread, anchor, usage, open: null } : { thread, anchor, usage }),
+    Loaded: ($, { thread, usage }) => $.evolve(usage === null ? { thread, usage, open: null } : { thread, usage }),
     TimingLoaded: ($, { timing }) => $.evolve({ timing, timingFailed: false }),
     TimingFailed: $ => $.evolve({ timingFailed: true }),
     // Statistics read again on each open: the turns just taken count.
