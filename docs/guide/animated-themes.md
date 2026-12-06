@@ -7,9 +7,17 @@ frames a second as the theme declares. maocode owns the rest: loading the scene 
 canvas size, pausing while the tab is hidden or unfocused, honouring reduced motion and the person's Motion switch, and
 falling back to the still picture when the browser cannot draw it.
 
-Two themes in `plugins/themes` are written this way: **Koi Pond** (WebGL2 with three.js, `src/theme/koi-pond.ts`) and
-**Glyph Reef** (Canvas 2D, `src/theme/glyph-reef.ts`, `glyph-reef-scene.ts`, `glyph-reef-worker.ts`): copy the second
-to start.
+Three themes in `plugins/themes` are written this way: **Koi Pond** (WebGL2 with three.js, `src/theme/koi-pond.ts`),
+**Glyph Reef** (Canvas 2D, `src/theme/glyph-reef.ts`, `glyph-reef-scene.ts`, `glyph-reef-worker.ts`) and **Koi Mosaic**
+(Canvas 2D, `src/theme/koi-mosaic*.ts`: a light and a dark half from one worker, which reads its decoration name):
+copy Glyph Reef to start, Koi Mosaic for a scene that asks per tile what covers it.
+
+Prefer Canvas 2D for a tile, glyph or sprite scene and keep a frame to a few hundred draws: Chrome on Linux often
+rasterises 2D canvases in software while WebGL runs on the GPU, so a full-window composite per frame costs a core
+there (`bench/theme-frames` measures both).
+
+A theme made for one scheme (only `dark`, say) paints that scheme whatever the person's light/dark mode, as a dark-only
+VS Code theme makes the window dark.
 
 ## 1. Declare it
 
@@ -78,6 +86,8 @@ no context at all ends the worker and the page shows the still picture.
 
 1. `pnpm exec vitest run plugins/themes/test`: the catalog decodes and every text role keeps WCAG AA over its colours.
 2. Pick the theme in Settings › Appearance and record a browser trace (DevTools › Performance): the worker's
-   `OffscreenCanvas::PushFrame` count over the trace is the frame rate. Koi Pond draws 60.1 fps on an M4 (GPU process
-   34 % of a core); a hidden tab and reduced motion draw none.
+   `OffscreenCanvas::PushFrame` count over the trace is the frame rate. `node bench/theme-frames/frames.ts --url <web
+   url> [--gpu] [--cpu 4]` records one on a scratch instance (`verification/src/scratch/main.ts up`): without `--gpu`
+   Playwright's Chromium draws on SwiftShader, the CPU path a Linux Chrome on a blocklisted driver takes. Koi Pond
+   draws 60 fps on an M4 GPU; a hidden tab and reduced motion draw none.
 3. Turn Motion off, or emulate `prefers-reduced-motion: reduce`: only the still picture shows, and no worker starts.
