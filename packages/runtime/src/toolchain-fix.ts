@@ -1,6 +1,7 @@
 import { boundedOutput } from '@maocode/kernel/bounded-output'
 import { Duration, Effect, Option, type PlatformError } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
+import type { PackageManagerName } from './toolchain-contracts.ts'
 import { Toolchain, type ToolRow } from './toolchain.ts'
 
 /**
@@ -9,7 +10,7 @@ import { Toolchain, type ToolRow } from './toolchain.ts'
  * installer script (the work order's own rule, and the reason `Toolchain.requirements.upgrade` names commands instead of
  * running them).
  */
-export type PackageManager = 'nix' | 'brew' | 'corepack' | 'fnm' | 'cargo' | 'apt-get' | 'dnf' | 'pacman' | 'winget'
+export type PackageManager = typeof PackageManagerName.Type
 
 /** One argv: the executable first, then its words. A tuple, so an empty command cannot be built. */
 export type ToolCommand = readonly [string, ...ReadonlyArray<string>]

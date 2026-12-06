@@ -23,6 +23,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'installation.doctor',
   // The floors `mao doctor` holds this host's tools to: one package.json read, nothing spawned.
   'toolchain.requirements',
+  // Each tool's and package manager's `--version`, and the argv that would raise a tool below its floor: reads only.
+  'toolchain.plan',
   'threads.create',
   'threads.get',
   'threads.list',
@@ -404,6 +406,9 @@ export const adminOperations: ReadonlyArray<string> = [
   // owner's decision, like replacing a CLI; the update itself still needs `confirm: true`.
   'installation.fetchUpdates',
   'installation.update',
+  // Raising git, jj, node or pnpm through this machine's package manager changes the tools every turn runs: owner only,
+  // off until `doctor.toolchainUpgrade` is set, and a person at the installation besides.
+  'toolchain.upgrade',
   // Previewing and then replacing a CLI on this machine rewrites an executable every turn runs: owner only, and the
   // update itself still needs `confirm: true` plus the planId the person approved.
   'harness.updatePlan',

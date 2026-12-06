@@ -27,6 +27,74 @@ export const ToolchainRequirements = Schema.Struct({
 })
 export type ToolchainRequirements = typeof ToolchainRequirements.Type
 
+/** A package manager a host may have, in the order this build prefers them: a nix host first, a Windows host last. */
+export const PackageManagerName = Schema.Literals(['nix', 'brew', 'corepack', 'fnm', 'cargo', 'apt-get', 'dnf', 'pacman', 'winget'])
+
+/** One tool as this host answered its `--version`. */
+const ProbedTool = Schema.Struct({
+  tool: Schema.String,
+  minimum: Schema.String,
+  required: Schema.Boolean,
+  /** What it printed, `major.minor.patch`; null when it is absent or printed none. */
+  version: Schema.NullOr(Schema.String),
+  status: Schema.Literals(['met', 'below', 'missing', 'unreadable']),
+})
+
+/** One way to raise a tool: an argv, never a shell string. */
+const FixStep = Schema.Struct({
+  manager: PackageManagerName,
+  command: Schema.Array(Schema.String),
+  /** The manager writes the system tree: this build never runs it, and names the command to run with `sudo` yourself. */
+  needsRoot: Schema.Boolean,
+  note: Schema.String,
+})
+
+/** Every step this host's managers offer for one tool that is missing or below its floor, in preference order. */
+const FixPlan = Schema.Struct({
+  tool: Schema.String,
+  minimum: Schema.String,
+  state: Schema.Literals(['below', 'missing']),
+  steps: Schema.Array(FixStep),
+  /** The probe that reads the tool again afterwards: the argv `mao doctor` runs. */
+  recheck: Schema.Array(Schema.String),
+})
+
+export const ToolchainPlan = Schema.Struct({
+  /** This host cannot spawn a process (a Worker, a browser): nothing was read and nothing can be raised. */
+  skipped: Schema.Boolean,
+  managers: Schema.Array(PackageManagerName),
+  tools: Schema.Array(ProbedTool),
+  plans: Schema.Array(FixPlan),
+  /** Whether toolchain.upgrade may run a step here (the doctor's `toolchainUpgrade` setting); otherwise it only previews. */
+  upgrades: Schema.Boolean,
+})
+export type ToolchainPlan = typeof ToolchainPlan.Type
+
+export const ToolchainUpgrade = Schema.Struct({
+  tool: Schema.String,
+  minimum: Schema.String,
+  /** The version before the step; null when the tool was absent. */
+  before: Schema.NullOr(Schema.String),
+  step: FixStep,
+  /** The step ran. False is a preview: nothing on the host changed. */
+  applied: Schema.Boolean,
+  exitCode: Schema.NullOr(Schema.Int),
+  /** The version read again after the step (the one before, for a preview). */
+  after: Schema.NullOr(Schema.String),
+  /** `after` meets `minimum`: the proof, never the exit code alone. */
+  met: Schema.Boolean,
+  /** The last lines the manager printed when the step did not raise the tool; empty otherwise. */
+  output: Schema.String,
+  next: Schema.String,
+})
+export type ToolchainUpgrade = typeof ToolchainUpgrade.Type
+
+/** Why toolchain.upgrade ran nothing, with the next step in the user's words. */
+export class ToolchainUpgradeRefused extends Schema.TaggedError<ToolchainUpgradeRefused>()('ToolchainUpgradeRefused', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 export const toolchainRequirements = defineOperation({
   id: 'toolchain.requirements',
   kind: 'query',
@@ -34,4 +102,29 @@ export const toolchainRequirements = defineOperation({
     "The developer tools this installation drives on its host (node, pnpm, git, jj): for each, the oldest version it works with, whether it is required, why, and how to upgrade it, after the floors the project's package.json raises (`engines.node` as `>=x.y.z`, `packageManager` as `pnpm@x.y.z`). The table `mao doctor`'s tools check holds this machine to. Spawns nothing. Reads only.",
   input: Schema.Struct({}),
   output: ToolchainRequirements,
+})
+
+export const toolchainPlan = defineOperation({
+  id: 'toolchain.plan',
+  kind: 'query',
+  description:
+    "Reads each developer tool's version on this host (the rows of toolchain.requirements, each run with its own --version) and which package managers it has, then for every tool that is missing or below its floor the commands those managers would run to raise it: argv only, never a shell or a downloaded script, with the steps that need root marked. Runs version probes only. Reads only.",
+  input: Schema.Struct({}),
+  output: ToolchainPlan,
+})
+
+export const toolchainUpgrade = defineOperation({
+  id: 'toolchain.upgrade',
+  kind: 'mutation',
+  description:
+    'Raises one developer tool (node, pnpm, git, jj) to at least the floor toolchain.requirements names, through a package manager this host already has: the first toolchain.plan step that needs no root, or the one `manager` names. Never runs a shell, a downloaded script or sudo: a step that writes the system tree is refused with the command to run yourself. Without `apply` it previews the step and changes nothing; with it, and once the installation turns `doctor.toolchainUpgrade` on, it runs the step and proves the result by reading the version again. A person at this installation runs it: agents and remote callers are refused. Runs only when the user asked.',
+  input: Schema.Struct({
+    tool: Schema.NonEmptyString.annotate({ description: 'The tool to raise, as `mao toolchain requirements` lists it: node, pnpm, git or jj.' }),
+    manager: Schema.optionalKey(PackageManagerName).annotate({
+      description: 'The package manager to raise it with; default the first one toolchain.plan offers that needs no root.',
+    }),
+    apply: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Run the step; without it this is a preview that changes nothing.' }),
+  }),
+  output: ToolchainUpgrade,
+  error: ToolchainUpgradeRefused,
 })

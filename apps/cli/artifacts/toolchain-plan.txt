@@ -1,0 +1,10 @@
+$ mao toolchain plan
+node  24.11.1   met        floor 24.11.0
+pnpm  12.23.0   met        floor 12.23.0
+git   2.43.0    below      floor 2.45.0
+jj    0.46.0    met        floor 0.46.0
+
+git is below 2.45.0:
+  brew upgrade git
+
+`mao toolchain upgrade <tool>` previews a step; `mao config set doctor.toolchainUpgrade true` lets --apply run it

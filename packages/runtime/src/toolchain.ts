@@ -377,6 +377,24 @@ export class Toolchain {
       return { floors, requirements }
     })
 
+  /** Whether a row meets its floor, is below it, is absent, or printed no version. */
+  static readonly statusOf = statusOf
+
+  /**
+   * Each requirement probed with its own `--version`, four at a time, from a scratch directory that pins no
+   * `packageManager`, so the answer is the tool this machine has and never the project the caller stands in.
+   */
+  static readonly probe = (deps: {
+    readonly spawner: ProcessSpawner
+    readonly requirements: ReadonlyArray<ToolRequirement>
+  }): Effect.Effect<ReadonlyArray<ToolRow>> =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const cwd = yield* scratchDirectory
+        return yield* Effect.forEach(deps.requirements, requirement => probe(deps.spawner, requirement, cwd), { concurrency: 4 })
+      }),
+    )
+
   /** `toolchain.requirements`: the effective rows, each naming the `package.json` field that raised it. */
   static readonly table: Effect.Effect<ToolchainRequirements> = Effect.map(Toolchain.effective({}), effective => {
     const project = Option.getOrUndefined(effective.floors)
@@ -456,13 +474,10 @@ export class Toolchain {
           hint: null,
         }),
       onSome: spawner =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            const cwd = yield* scratchDirectory
-            const effective = yield* Toolchain.effective(deps)
-            const rows = yield* Effect.forEach(effective.requirements, requirement => probe(spawner, requirement, cwd), { concurrency: 4 })
-            return Toolchain.finding(rows, Option.getOrUndefined(effective.floors))
-          }),
-        ),
+        Effect.gen(function* () {
+          const effective = yield* Toolchain.effective(deps)
+          const rows = yield* Toolchain.probe({ spawner, requirements: effective.requirements })
+          return Toolchain.finding(rows, Option.getOrUndefined(effective.floors))
+        }),
     })
 }

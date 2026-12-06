@@ -1,0 +1,168 @@
+import { CallerGrant, callerRootedAtOwner, CurrentInvocation } from '@maocode/kernel'
+import { Effect, Option } from 'effect'
+import type { ChildProcessSpawner } from 'effect/process'
+import { type ToolchainPlan, type ToolchainUpgrade, ToolchainUpgradeRefused, toolchainUpgrade } from './toolchain-contracts.ts'
+import { ToolchainFix } from './toolchain-fix.ts'
+import { Toolchain, type ToolRow } from './toolchain.ts'
+
+type ProcessSpawner = ChildProcessSpawner.ChildProcessSpawner['Service']
+
+type UpgradeInput = typeof toolchainUpgrade.input.Type
+
+/** What a manager's failure leaves for the person to read: its last lines, bounded, since a manager explains itself last. */
+const outputTailCharacters = 2000
+
+/** The setting that lets toolchain.upgrade run a step, as a person turns it on. */
+const enableCommand = 'mao config set doctor.toolchainUpgrade true'
+
+const refused = (message: string, hint: string) => new ToolchainUpgradeRefused({ message, hint })
+
+const spawnerOf = (spawner: Option.Option<ProcessSpawner>) =>
+  Option.match(spawner, {
+    onNone: () =>
+      Effect.fail(
+        refused(
+          'this host cannot spawn a process, so it has no toolchain to raise',
+          'Raise the tool in the image this host runs, then run `mao doctor` there.',
+        ),
+      ),
+    onSome: Effect.succeed,
+  })
+
+/**
+ * The tools on this machine belong to the person at its keyboard: an agent, a remote caller or a guest is refused before
+ * a manager is asked anything, unless a person's credential was granted this operation by name.
+ */
+const personOnly = Effect.gen(function* () {
+  const participant = (yield* CurrentInvocation).participant
+  const refusal = refused(
+    `only a person at this installation may upgrade its tools (${participant.kind} ${participant.id} asked)`,
+    'Run `mao toolchain upgrade <tool>` yourself; `mao toolchain plan` shows what it would run.',
+  )
+  if (participant.kind !== 'human') return yield* refusal
+  if (yield* callerRootedAtOwner) return
+  if ((yield* CallerGrant)?.has(toolchainUpgrade.id) === true) return
+  return yield* refusal
+})
+
+const readHost = Effect.fn('toolchain read host')(function* (spawner: ProcessSpawner) {
+  const effective = yield* Toolchain.effective({})
+  const [rows, managers] = yield* Effect.all([Toolchain.probe({ spawner, requirements: effective.requirements }), ToolchainFix.managers({ spawner })], {
+    concurrency: 2,
+  })
+  return { rows, managers }
+})
+
+/** Why a row has no plan, in the user's words: met, unreadable, or no manager on this host that raises it. */
+const noPlan = (row: ToolRow) => {
+  const status = Toolchain.statusOf(row)
+  if (status === 'met')
+    return refused(
+      `${row.tool} ${row.version ?? ''} already meets ${row.minimum}`,
+      '`mao toolchain requirements` lists every floor; `mao doctor` checks them all.',
+    )
+  if (status === 'unreadable')
+    return refused(
+      `${row.tool} printed no version, so nothing can tell whether a step raised it`,
+      `Run \`${row.tool} ${(row.versionArgs ?? ['--version']).join(' ')}\` by hand: it must exit 0 and print a version.`,
+    )
+  return refused(`no package manager on this host raises ${row.tool}`, row.upgrade)
+}
+
+const tailOf = (text: string) => (text.length <= outputTailCharacters ? text : text.slice(-outputTailCharacters)).trim()
+
+/**
+ * `toolchain.plan` and `toolchain.upgrade`: the fix side of the doctor's `tools` check. The floors stay in
+ * `Toolchain.requirements` and the recipes in `ToolchainFix`; this module asks the host and, for upgrade, runs one argv a
+ * person chose and reads the version again, because an exit code is not proof that the tool on `PATH` changed.
+ */
+export class ToolchainOperations {
+  static readonly plan = Effect.fn('toolchain plan')(function* (deps: { readonly spawner: Option.Option<ProcessSpawner>; readonly upgrades: boolean }) {
+    if (Option.isNone(deps.spawner)) return { skipped: true, managers: [], tools: [], plans: [], upgrades: deps.upgrades } satisfies ToolchainPlan
+    const host = yield* readHost(deps.spawner.value)
+    return {
+      skipped: false,
+      managers: host.managers,
+      tools: host.rows.map(row => ({ tool: row.tool, minimum: row.minimum, required: row.required, version: row.version, status: Toolchain.statusOf(row) })),
+      plans: ToolchainFix.plans({ rows: host.rows, managers: host.managers }).map(plan => ({
+        tool: plan.tool,
+        minimum: plan.minimum,
+        state: plan.state,
+        steps: plan.steps.map(step => ({ manager: step.manager, command: [...step.command], needsRoot: step.needsRoot, note: step.note })),
+        recheck: [...plan.recheck],
+      })),
+      upgrades: deps.upgrades,
+    } satisfies ToolchainPlan
+  })
+
+  static readonly upgrade = Effect.fn('toolchain upgrade')(function* (deps: {
+    readonly spawner: Option.Option<ProcessSpawner>
+    readonly upgrades: boolean
+    readonly input: UpgradeInput
+  }) {
+    yield* personOnly
+    const spawner = yield* spawnerOf(deps.spawner)
+    const host = yield* readHost(spawner)
+    const row = host.rows.find(each => each.tool === deps.input.tool)
+    if (row === undefined)
+      return yield* refused(`${deps.input.tool} is not a tool this build holds to a floor`, `Name one of ${host.rows.map(each => each.tool).join(', ')}.`)
+    const plan = ToolchainFix.plan({ row, managers: host.managers })
+    if (Option.isNone(plan)) return yield* noPlan(row)
+    const offered = plan.value.steps
+    const step =
+      deps.input.manager === undefined ? (offered.find(each => !each.needsRoot) ?? offered[0]) : offered.find(each => each.manager === deps.input.manager)
+    if (step === undefined)
+      return yield* refused(
+        `${deps.input.manager ?? 'no manager'} cannot raise ${row.tool} on this host`,
+        `Pick one this host has: ${offered.map(each => `--manager ${each.manager}`).join(', ')}.`,
+      )
+    if (step.needsRoot)
+      return yield* refused(
+        `${step.manager} writes the system tree, and this build never runs sudo`,
+        `Run \`sudo ${step.command.join(' ')}\` yourself, then \`mao doctor\` to check ${row.tool} again.`,
+      )
+    const view = { manager: step.manager, command: [...step.command], needsRoot: step.needsRoot, note: step.note }
+    const apply = `mao toolchain upgrade ${row.tool}${deps.input.manager === undefined ? '' : ` --manager ${step.manager}`} --apply`
+    if (deps.input.apply !== true)
+      return {
+        tool: row.tool,
+        minimum: row.minimum,
+        before: row.version,
+        step: view,
+        applied: false,
+        exitCode: null,
+        after: row.version,
+        met: false,
+        output: '',
+        next: deps.upgrades ? `Run \`${apply}\` to run it.` : `Run \`${enableCommand}\`, then \`${apply}\` to run it.`,
+      } satisfies ToolchainUpgrade
+    if (!deps.upgrades)
+      return yield* refused(
+        'toolchain upgrades are off on this installation, so nothing ran',
+        `Run \`${enableCommand}\` to let \`mao toolchain upgrade\` run a package manager here, or run \`${step.command.join(' ')}\` yourself.`,
+      )
+    const outcome = yield* ToolchainFix.apply({ spawner, command: step.command }).pipe(
+      Effect.mapError(error => refused(`${step.manager} could not start: ${error.message}`, `Run \`${step.command.join(' ')}\` yourself to see why.`)),
+    )
+    const [reread] = yield* Toolchain.probe({ spawner, requirements: [row] })
+    const after = reread?.version ?? null
+    const met = after !== null && Toolchain.compareVersions(after, row.minimum) >= 0
+    const nextOf = () => {
+      if (met) return `${row.tool} ${after} meets ${row.minimum}; \`mao doctor\` checks every tool again.`
+      if (outcome.exitCode !== 0) return `${step.manager} exited ${outcome.exitCode}: its output says why. Fix that, then run \`${apply}\` again.`
+      return `${step.manager} finished, yet \`${plan.value.recheck.join(' ')}\` prints ${after ?? 'no version'}: an older ${row.tool} stands earlier on PATH. Remove it or put ${step.manager}'s first, then run \`mao doctor\`.`
+    }
+    return {
+      tool: row.tool,
+      minimum: row.minimum,
+      before: row.version,
+      step: view,
+      applied: true,
+      exitCode: outcome.exitCode,
+      after,
+      met,
+      output: met ? '' : tailOf(outcome.stderr.length > 0 ? outcome.stderr : outcome.stdout),
+      next: nextOf(),
+    } satisfies ToolchainUpgrade
+  })
+}
