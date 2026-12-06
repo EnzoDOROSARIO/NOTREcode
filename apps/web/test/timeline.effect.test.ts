@@ -2,11 +2,11 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
-import { PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
+import { Menu, MenuEvents, PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
 import { Effect } from 'effect'
 import type { Item } from '../src/web/timeline.ts'
 import { ReachEdge } from '@maocode/web-plugin/reach-edge'
-import { CopyMessage, MentionCards, RevealQuote, Timeline, TimelineEvents, TimelineMessage } from '../src/web/views/timeline-component.ts'
+import { CopyMessage, MentionCards, RevealQuote, RunPageCommand, Timeline, TimelineEvents, TimelineMessage } from '../src/web/views/timeline-component.ts'
 import { type TimelineFacts, timelineChannels } from '../src/web/views/timeline-facts.ts'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
 
@@ -467,5 +467,53 @@ describe("a sent message's parts in one bubble (owner round 12, r12-img1)", () =
       s.expect(Locator.inside(Locator.attr('data-turn', 'agent'), Locator.attr('data-mention-chip', 'thread'))).toHaveAttribute('data-mention-target', 't9')
       s.expect(Locator.text('@thread:t9')).toHaveCount(0)
     }),
+  )
+})
+
+/**
+ * A message's ⋯ beside Copy lists the plugins' `message` entries (additions A1, VS Code's menus): drawn only while one
+ * exists, each run with the message's thread, id, text and first line.
+ */
+describe("a message's ⋯ lists the plugins' entries", () => {
+  const prose: Item = {
+    _tag: 'Prose',
+    key: 'm2:0',
+    messageId: 'm2',
+    author: undefined,
+    authorName: undefined,
+    text: 'Fix the login\n\nIt loops.',
+    live: false,
+    at: 1,
+  }
+
+  it.effect('no ⋯ while no plugin adds an entry', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-menu-none', { items: [prose] })
+      s.expect(Locator.attr('data-message-menu', 'm2:0')).toBeAbsent()
+    }),
+  )
+
+  it.effect('an entry draws under the ⋯ and runs its page command filled with the message', () =>
+    Effect.gen(function* () {
+      const dispose = pageRegistry.registerMenuItem({
+        _tag: 'MenuItem',
+        plugin: 'backlog',
+        id: 'add-message',
+        menu: 'message',
+        title: 'Add to backlog',
+        command: 'page.backlog.add',
+        input: { title: '{title}', body: '{text}', thread: '{threadId}' },
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      const s = yield* opened('t-menu-one', { items: [prose] })
+      s.click(Locator.attr('data-message-menu', 'm2:0'))
+      s.expect(Locator.attr('data-message-menu-item', 'plugin:backlog/add-message')).toHaveText('Add to backlog')
+      s.childEmit(Menu, 'message-menu', MenuEvents.Picked({ value: 'plugin:backlog/add-message' }))
+      s.expectHas(RunPageCommand.make({ command: 'backlog.add', input: { title: 'Fix the login', body: 'Fix the login\n\nIt loops.', thread: 't1' } })).resolve(
+        RunPageCommand,
+        TimelineMessage.SentCommand(),
+      )
+      s.expect(Locator.attr('data-message-menu-item', 'plugin:backlog/add-message')).toBeAbsent()
+    }).pipe(Effect.scoped),
   )
 })

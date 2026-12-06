@@ -4,7 +4,8 @@ import { pageCommandId } from '../ui-control/palette-command.ts'
 import { Mentions, type MentionSpan } from '@maocode/runtime-contracts/mention-tokens'
 import { ToolViews } from '@maocode/runtime-contracts/tool-view'
 import { Html } from '@effect/ui/html'
-import { PreviewCard, type PreviewCardTriggerElement } from '@effect/ui-kit'
+import { Menu, MenuTrigger, PreviewCard, type PreviewCardTriggerElement } from '@effect/ui-kit'
+import { pageMenuItems } from '@maocode/web-plugin/menu-items'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { classes, phoneTargets, srOnly, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
@@ -58,6 +59,9 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   /** Copy on a message: its text onto the clipboard, the row says "Copied" until another copy. */
   Copied: { key: Schema.String, text: Schema.String },
   CopyAnswered: { key: Schema.String, copied: Schema.Boolean },
+  /** A message's ⋯ pressed (shown while a plugin adds an entry to its menu): its menu opens, or closes. */
+  ToggledMessageMenu: { key: Schema.String },
+  ClosedMessageMenu: {},
   /** The pointer or focus reached an image a message names: the preview card shows that one. */
   HoveredImage: { uri: Schema.String },
   /** The preview card asked to open, for the trigger it names, or to close. */
@@ -87,7 +91,7 @@ export const CopyMessage = Command.make('CopyMessage', { args: { key: Schema.Str
  * marking code loads with the first quote pressed, so a thread that quotes nothing never carries it.
  */
 /** A page command an item asked for, run as a palette row runs it (`composer-requests.ts`, the shell's `PaletteCommandRan`). */
-const RunPageCommand = Command.make(
+export const RunPageCommand = Command.make(
   'RunPageCommand',
   { args: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) } },
   ({ command, input }) =>
@@ -488,11 +492,51 @@ const styles = {
     transitionProperty: 'opacity',
     transitionDuration: 'fast',
     _groupHover: { opacity: 1 },
-    '&:focus-within, &[data-last="true"]': { opacity: 1 },
+    '&:focus-within, &[data-last="true"], &:has([aria-expanded="true"])': { opacity: 1 },
     '[data-turn="user"] > &': { justifyContent: 'flex-end' },
     touch: { opacity: 1 },
     phone: { opacity: 1 },
   }),
+  // A message's ⋯ menu, as the tab menu draws its own (DSH's popover: small radius, quiet border).
+  menuPositioner: css.class({
+    margin: 0,
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    overflow: 'visible',
+    zIndex: 30,
+    '&:not([style*="--anchor-width"])': { opacity: 0, pointerEvents: 'none' },
+  }),
+  menuPopup: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'px',
+    minWidth: '200px',
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+    outline: 'none',
+  }),
+  menuEntry: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.25,
+    minHeight: '32px',
+    paddingInline: 1.25,
+    borderRadius: 'md',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    userSelect: 'none',
+    outline: 'none',
+    '&[data-highlighted]': { backgroundColor: 'bg-hover' },
+    phone: { minHeight: '44px' },
+  }),
+  menuLabel: css.class({ flex: 1, minWidth: 0 }),
   action: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -657,6 +701,8 @@ const TimelineModel = Schema.Struct({
   facts: TimelineFacts,
   now: Schema.Number,
   copied: Schema.String,
+  /** The message whose ⋯ menu is open, by its row key; `''` for none. */
+  menu: Schema.String,
   registry: Schema.Number,
   preview: Preview,
   /** What each reference the person's messages name turned out to be, by `MentionChips.key`. */
@@ -737,6 +783,7 @@ export const Timeline = TimelineDef.make({
       facts: timelineChannels.of($.props.panel).current(),
       now: Date.now(),
       copied: '',
+      menu: '',
       registry: pageRegistry.version(),
       preview: { uri: '', open: false, trigger: null },
       mentionLabels: {},
@@ -768,6 +815,8 @@ export const Timeline = TimelineDef.make({
     RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
     Copied: ($, { key, text }) => $.run(CopyMessage.make({ key, text })),
     CopyAnswered: ($, { key, copied }) => $.evolve({ copied: copied ? key : '' }),
+    ToggledMessageMenu: ($, { key }) => $.evolve({ menu: $.model.menu === key ? '' : key }),
+    ClosedMessageMenu: $ => $.evolve({ menu: '' }),
     ToggledTool: ($, { callId }) => $.emit(TimelineEvents.ToggledTool({ callId })),
     ToggledCalls: ($, { callId }) => $.emit(TimelineEvents.ToggledCalls({ callId })),
     RevealedTool: ($, { callId }) => $.emit(TimelineEvents.RevealedTool({ callId, root: scoped($.model.facts, 'thread-scroll') })),
@@ -780,7 +829,7 @@ export const Timeline = TimelineDef.make({
     RequestedPreview: ($, { trigger }) => $.evolve({ preview: { ...$.model.preview, open: $.model.preview.uri !== '', trigger } }),
     ClosedPreview: $ => $.evolve({ preview: { ...$.model.preview, open: false } }),
     OpenedPanel: ($, { kind, params }) => $.emit(TimelineEvents.OpenedPanel({ kind, params })),
-    RanCommand: ($, { command, input }) => $.run(RunPageCommand.make({ command, input })),
+    RanCommand: ($, { command, input }) => $.evolve({ menu: '' }).run(RunPageCommand.make({ command, input })),
     SentCommand: $ => $.evolve({}),
     RevealedQuote: ($, { root, text, messageId }) => $.run(RevealQuote.make({ root, text, messageId })),
     QuoteShown: $ => $.evolve({}),
@@ -1118,11 +1167,88 @@ export const Timeline = TimelineDef.make({
         .attr('data-tip', copied ? 'Copied' : 'Copy')
         .on('click', TimelineMessage.Copied({ key: item.key, text: item.text }))
         .children(h.span.class(copied ? iconMasks.check : iconMasks.copy).attr('aria-hidden', 'true'), copied ? 'Copied' : '')
+      const more = messageMenu(item, side)
       return h.div
         .class(styles.actions)
         .attr('data-part', 'message-actions')
         .attr('data-last', item.key === lastProse ? 'true' : 'false')
-        .children(...(side === 'user' ? [...clock, copy] : [copy, ...clock]))
+        .children(...(side === 'user' ? [...clock, copy, ...more] : [copy, ...more, ...clock]))
+    }
+
+    /**
+     * The ⋯ beside Copy and its menu: the entries plugins add to a message (`MenuItem` on `message`, VS Code's
+     * `menus`), filled with this message. Nothing is drawn while no plugin adds one, so the row stays DSH's.
+     */
+    const messageMenu = (item: { readonly key: string; readonly messageId: string; readonly text: string }, side: 'user' | 'agent') => {
+      const entries = pageMenuItems.entries({
+        menu: 'message',
+        facts: {
+          threadId: facts.threadId,
+          messageId: item.messageId,
+          text: item.text.slice(0, 500),
+          title: (item.text.trim().split('\n')[0] ?? '').trim().slice(0, 120),
+        },
+      })
+      if (entries.length === 0) return []
+      const open = model.menu === item.key
+      const trigger = id(`message-menu-${domId(item.key)}`)
+      // The kit's trigger, as the thread row's ⋯: it places the popup against this button and gives the focus back to it.
+      const button = MenuTrigger(h, {
+        element: h.button
+          .attr('type', 'button')
+          .attr('id', trigger)
+          .class(styles.action)
+          .attr('data-message-menu', item.key)
+          .attr('aria-label', 'More message actions')
+          .attr('data-tip', 'More'),
+        props: { open, popupId: id('message-menu') },
+        onPress: TimelineMessage.ToggledMessageMenu({ key: item.key }),
+      }).children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true'))
+      if (!open) return [button]
+      const picked = ({ value }: { readonly value: string }) => {
+        const entry = entries.find(each => each.value === value)
+        return entry === undefined ? undefined : TimelineMessage.RanCommand(pageMenuItems.runArgs(entry))
+      }
+      return [
+        button,
+        Menu(h, {
+          key: 'message-menu',
+          props: {
+            open: true,
+            id: id('message-menu'),
+            triggerId: trigger,
+            items: entries.map(entry => ({ value: entry.value, label: entry.label })),
+            side: 'bottom',
+            align: side === 'user' ? 'end' : 'start',
+          },
+          onEmit: {
+            Picked: picked,
+            Highlighted: () => undefined,
+            RequestedQuery: () => undefined,
+            Settled: () => undefined,
+            RequestedOpen: () => undefined,
+            RequestedClose: () => TimelineMessage.ClosedMessageMenu(),
+          },
+          view: menu =>
+            menu.positioner(h.div.class(styles.menuPositioner)).children(
+              menu
+                .popup(h.div.class(styles.menuPopup))
+                .attr('aria-label', 'Message actions')
+                .children(
+                  ...entries.map(entry =>
+                    menu
+                      .item({ element: h.div, value: entry.value })
+                      .class(styles.menuEntry)
+                      .attr('data-message-menu-item', entry.value)
+                      .children(
+                        h.span.class(iconMasks[entry.icon !== undefined && isMask(entry.icon) ? entry.icon : 'command']).attr('aria-hidden', 'true'),
+                        h.span.class(classes(styles.menuLabel, truncate)).children(entry.label),
+                      ),
+                  ),
+                ),
+            ),
+        }),
+      ]
     }
 
     /**
