@@ -367,6 +367,7 @@ describe('web: multiplayer approval receipt', () => {
           const owner = yield* session.ownerParked
           assert.include(yield* Effect.promise(() => owner.locator('#approval-args').innerText()), 'sk-live-123', 'the owner reads the arguments')
           assert.include(yield* Effect.promise(() => owner.locator('#approval-where').innerText()), session.outside, 'the card names the working directory')
+          assert.strictEqual(yield* Effect.promise(() => owner.locator('#approval-target').innerText()), 'notes.txt', 'and the file the write targets')
 
           const viewer = yield* session.guestOnPhone('viewer phone')
           yield* Effect.promise(() => viewer.locator('#approval-waiting').waitFor({ state: 'visible', timeout: 30_000 }))
@@ -374,6 +375,7 @@ describe('web: multiplayer approval receipt', () => {
           assert.include(yield* Effect.promise(() => viewer.locator('#approval-args-hidden').innerText()), 'Arguments hidden')
           assert.notInclude(yield* Effect.promise(() => viewer.locator('#run-control').innerText()), 'sk-live-123', 'never on the viewer card')
           assert.strictEqual(yield* Effect.promise(() => viewer.locator('#approve, #reject').count()), 0, 'a viewer has no answers')
+          assert.strictEqual(yield* Effect.promise(() => viewer.locator('#approval-target').count()), 0, 'nor the file it targets')
           yield* session.shoot(viewer, 'multiplayer-approval-phone-03-viewer-redacted.png')
           yield* session.shoot(owner, 'multiplayer-approval-desktop-03-bound.png')
 

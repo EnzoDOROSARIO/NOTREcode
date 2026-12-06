@@ -21,6 +21,7 @@ import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { rightsOf, ThreadRights } from './thread-rights.ts'
 import { pageRegistry } from '../page-registry.ts'
+import { ToolViews } from '@maocode/runtime-contracts/tool-view'
 import { directStreams, makeKeptStreams } from '../../kept-streams.ts'
 import { CallGroups, type Item, type SteerStatus, timelineItems, timelinePage, windowItems, type ToolRow } from '../../timeline.ts'
 import { Attachments, maxPending, Pending, PickedFile } from '../../views/attachments.ts'
@@ -1564,13 +1565,18 @@ export const Recording = {
   timeline: (model: ThreadViewModel): TimelineFacts => timelineFactsOf(model),
 }
 
-/** The call the run waits on, for the approval card: its tool and a one-line summary of its arguments. */
-export const pendingCall = (model: ThreadViewModel): { readonly tool: string; readonly summary: string } | null => {
+/**
+ * The call the run waits on, for the approval card: its tool, a one-line summary of its arguments and its main target,
+ * the line its tool's declared view draws (`{input.command}`, `{input.path}`); a redacted call fills none (D24).
+ */
+export const pendingCall = (model: ThreadViewModel): { readonly tool: string; readonly summary: string; readonly target: string } | null => {
   if (model.approvalCallId === '') return null
   const row = rowsOf(model).find(
     (item): item is ToolRow & { readonly key: string; readonly at: number } => item._tag === 'Tool' && item.callId === model.approvalCallId,
   )
-  return row === undefined ? null : { tool: Format.toolLabel(row.tool), summary: Format.summarizeInput(row.input) }
+  if (row === undefined) return null
+  const view = pageRegistry.toolView(row.tool)
+  return { tool: Format.toolLabel(row.tool), summary: Format.summarizeInput(row.input), target: view === undefined ? '' : ToolViews.summary(view, row) }
 }
 
 const fromTimeline = (event: typeof TimelineEvents.Type): ThreadViewMessage => {

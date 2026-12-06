@@ -875,7 +875,9 @@ import { type BuiltChunk, buildWeb } from './build.ts'
 // 2026-12-06 multiplayer M4–M5 + Discover store + panel sweep/Team/Inspect + setup flow: see Budget-Raise trailer.
 // Initial 330 210 → 330 400 for multiplayer D22 + M6 (redacted arguments, agent · cwd line, request digest on Approve):
 // measured 330 297 B gz (entry 69 127); the run control is an initial part already.
-export const webBudgets = { entryGzipBytes: 69_240, initialGzipBytes: 330_400 } as const
+// Initial 330 400 → 330 760 for multiplayer D24–D26 (the shared tool-content redaction in threads contracts, the bound
+// palette Approve, the card's target line from the tool's view): measured 330 650 B gz (entry 69 118).
+export const webBudgets = { entryGzipBytes: 69_240, initialGzipBytes: 330_760 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

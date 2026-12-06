@@ -21,7 +21,14 @@ export const RunControlFacts = Schema.Struct({
   pendingApproval: Schema.NullOr(PendingApproval),
   decided: Decided,
   /** The call the run is parked on, read from the thread view; absent until its event arrives. */
-  call: Schema.NullOr(Schema.Struct({ tool: Schema.String, summary: Schema.String })),
+  call: Schema.NullOr(
+    Schema.Struct({
+      tool: Schema.String,
+      summary: Schema.String,
+      /** The call's main target (its command, its file) from the tool's declared view; absent when it declares none. */
+      target: Schema.optionalKey(Schema.String),
+    }),
+  ),
   answering: Schema.Boolean,
   error: Schema.String,
   /** The person holds the thread's `approve` right (`thread-rights.ts`): false draws the parked call waiting, no answers. */
@@ -42,7 +49,7 @@ const emptyFacts: RunControlFacts = {
 }
 
 const sameCall = (left: RunControlFacts['call'], right: RunControlFacts['call']): boolean =>
-  left === right || (left !== null && right !== null && left.tool === right.tool && left.summary === right.summary)
+  left === right || (left !== null && right !== null && left.tool === right.tool && left.summary === right.summary && left.target === right.target)
 
 const sameFacts = (left: RunControlFacts, right: RunControlFacts): boolean =>
   left.scope === right.scope &&

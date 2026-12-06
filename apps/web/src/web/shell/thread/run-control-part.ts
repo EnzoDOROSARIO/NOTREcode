@@ -214,7 +214,7 @@ const subscriptions = <M>(
 
 interface RunControlInputs<M> {
   /** The call the run is parked on, read from the thread view; absent until its event arrives. */
-  readonly call: { readonly tool: string; readonly summary: string } | null
+  readonly call: { readonly tool: string; readonly summary: string; readonly target?: string } | null
   /** The layout's panel id: the card's facts travel on this tab's own channel. */
   readonly panel: string
   /** The person holds the thread's `approve` right; false draws the parked call without its answers. */

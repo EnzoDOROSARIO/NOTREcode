@@ -237,4 +237,21 @@ describe('an approval binds to the request the card showed (multiplayer M6)', ()
       s.expect(Locator.attr('id', 'approval-where')).toHaveText('builder · /work/app')
     }),
   )
+
+  // The call's main target (its command, its file), from the tool's declared view, where a decider looks first; a
+  // person who cannot approve reads none of it, like the arguments (D22, D24).
+  it.effect('the card names the call’s main target for a decider, and never for anyone else', () =>
+    Effect.gen(function* () {
+      const withTarget = {
+        ...parked,
+        call: { tool: 'Shell', summary: '{"command":"make deploy"}', target: 'make deploy' },
+        pendingApproval: { key: 'approval-1', reason: 'shell.run', request },
+      }
+      const decider = yield* opened('rc-target', withTarget)
+      decider.expect(Locator.attr('id', 'approval-target')).toHaveText('make deploy')
+      const viewer = yield* opened('rc-target-viewer', { ...withTarget, mayDecide: false })
+      viewer.expect(Locator.attr('id', 'approval-target')).toBeAbsent()
+      viewer.expect(Locator.attr('id', 'approval-where')).toHaveText('builder · /work/app')
+    }),
+  )
 })

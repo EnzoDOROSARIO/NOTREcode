@@ -87,6 +87,7 @@ const styles = {
   reason: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
   // A working directory is one long word: it wraps anywhere rather than widen a 390 px card.
   where: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  target: css.class({ display: 'block', fontFamily: 'mono', fontSize: 'sm', overflowWrap: 'anywhere' }),
   // DSH and Linear put the way out next to the failure: the line, then Retry at its end, on its first line.
   failure: css.class({ display: 'flex', alignItems: 'baseline', gap: 1.5, phone: { flexDirection: 'column', alignItems: 'stretch' } }),
   failureText: css.class({ flex: '1', minWidth: 0 }),
@@ -198,6 +199,9 @@ export const RunControl = RunControlDef.make({
     const tool = facts.call?.tool ?? pending.request?.tool
     const whereText = pending.request === undefined ? '' : [pending.request.agent, pending.request.cwd].filter(part => part !== null).join(' · ')
     const where = whereText === '' ? [] : [h.p.attr('id', id('approval-where')).class(styles.where).children(whereText)]
+    // The command or the file the call acts on, as Claude Code's prompt leads with it; only a decider reads it (D24).
+    const targetText = facts.mayDecide ? (facts.call?.target ?? '') : ''
+    const target = targetText === '' ? [] : [h.code.attr('id', id('approval-target')).class(styles.target).children(targetText)]
     const answer = (label: string, style: string, buttonId: string, message: typeof RunControlMessage.Type) =>
       h.button
         .attr('type', 'button')
@@ -222,6 +226,7 @@ export const RunControl = RunControlDef.make({
               .class(styles.title)
               .children(...(tool === undefined ? ['Allow this tool call?'] : ['Allow ', h.strong.children(tool), '?'])),
             ...where,
+            ...target,
             ...args,
             h.p.attr('id', id('approval-reason')).class(styles.reason).children(pending.reason),
             facts.mayDecide
