@@ -567,6 +567,37 @@ describe('Settings › Config on Effect UI', () => {
     }),
   )
 
+  /** Owner round 36 (image 11): a search drew every setting of a plugin that is off, as if it ran. */
+  it.effect('scene: a search folds a plugin that is off under its name with Enable, and Enable turns it on (r36-img11)', () =>
+    Effect.gen(function* () {
+      const enabled = info({ key: 'x.enabled', jsonSchema: jsonOf(Schema.Boolean) })
+      const mode = info({ key: 'x.mode', jsonSchema: jsonOf(Schema.String) })
+      const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: '', query: 'x', modifiedOnly: false })
+      s.resolve(LoadConfig, loaded({ infos: [enabled, mode], values: [setting({ key: 'x.enabled', value: false }), setting({ key: 'x.mode', value: 'a' })] }))
+        .expect(row('x.mode'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-plugin-off', 'x'))
+        .toHaveText('Off')
+        .click(Locator.attr('id', 'config-enable-x'))
+        .expectExact(SetConfigValue.make({ key: 'x.enabled', value: true }))
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.enabled', message: 'scene' }))
+        // Its settings stay one press away.
+        .click(Locator.attr('id', 'config-group-x'))
+        .expect(row('x.mode'))
+        .toExist()
+    }),
+  )
+
+  /** Owner round 36 (image 10): General opened with a tall empty gap above About and between its topics. */
+  it.effect('scene: General keeps no empty notice line in its column, so About sits right under the search (r36-img10)', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
+      s.resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
+        .expect(Locator.attr('id', 'config-notice'))
+        .toHaveAttribute('hidden', '')
+    }),
+  )
+
   it.effect('scene: a record is key → value rows with ×, and the Key and Value row adds an entry once both are typed (r35-img16, r35-img19)', () =>
     Effect.gen(function* () {
       const shortcuts = info({ key: 'x.shortcuts', jsonSchema: jsonOf(Schema.Record(Schema.String, Schema.NullOr(Schema.String))) })

@@ -596,7 +596,9 @@ const styles = {
   changes: css.class({ margin: 0, paddingLeft: 3, fontFamily: 'mono', fontSize: 'xs' }),
   // DSH's General: a topic heading over its rows, the rows always shown.
   topic: css.class({ display: 'flex', flexDirection: 'column', margin: 0 }),
-  topicTitle: css.class({ margin: 0, paddingTop: 2, paddingBottom: 0.5, fontSize: 'lg', fontWeight: 'semibold' }),
+  offRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingLeft: 3 }),
+  // The column's gap already parts the topics (DSH's General): a heading adds no space of its own above it.
+  topicTitle: css.class({ margin: 0, paddingBottom: 0.5, fontSize: 'lg', fontWeight: 'semibold' }),
   // DSH's Appearance: three cards, the chosen one with a strong border and a check.
   modes: css.class({ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1.5, paddingBlock: 1.5, maxWidth: '520px' }),
   mode: css.class({
@@ -954,9 +956,10 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
 })
 
 /** The last save's one line, with Undo while it can still write back what it replaced (Linear's and Notion's undo toast). */
+// An empty notice takes no slot in the column's gap: General's topics sit at the column's own rhythm.
 const noticeView = ConfigDef.fragment((h, model: ConfigModel) =>
   model.notice === ''
-    ? h.p.attr('id', 'config-notice')
+    ? h.p.attr('id', 'config-notice').attr('hidden', '')
     : h.div
         .class(styles.notice)
         .attr('role', 'status')
@@ -1409,8 +1412,12 @@ export const ConfigNoDeps = ConfigDef.make({
         searching || grouped.length === 0 ? [] : h.h3.class(styles.topicTitle).attr('id', 'config-every').children('Plugins and runtime'),
         noticeView(h, model),
         grouped.map(group => {
+          // A plugin that is off (VS Code's disabled extension in a settings search): its name, Off and Enable, its
+          // settings folded until asked for, since none of them applies while it is off.
+          const off = model.settings.some(setting => setting.key === `${group.plugin.id}.enabled` && setting.value === false)
+          const folds = !searching || off
           // A group draws its rows once somebody opens it, or while a search or the Modified switch asks for what matches.
-          const open = searching || model.expanded.includes(group.plugin.id)
+          const open = (searching && !off) || model.expanded.includes(group.plugin.id)
           const head = h.div.class(styles.groupText).children(
             h.div.class(styles.groupHeadRow).children(
               h.span
@@ -1435,7 +1442,7 @@ export const ConfigNoDeps = ConfigDef.make({
             .attr('data-plugin', group.plugin.id)
             .children(
               // A search shows every match open, so there is nothing to fold; otherwise the whole head is the toggle.
-              searching
+              !folds
                 ? h.h3.class(styles.groupHead).children(head)
                 : h.h3.class(styles.groupHead).children(
                     h.button
@@ -1448,6 +1455,18 @@ export const ConfigNoDeps = ConfigDef.make({
                       .on('click', () => ConfigMessage.ToggledGroup({ plugin: group.plugin.id }))
                       .children(h.span.class(classes(iconMasks.chevron, styles.groupChevron)).attr('aria-hidden', 'true'), head),
                   ),
+              searching && off
+                ? h.div.class(styles.offRow).children(
+                    h.span.class(styles.source).attr('data-plugin-off', group.plugin.id).children('Off'),
+                    h.button
+                      .attr('type', 'button')
+                      .attr('id', `config-enable-${group.plugin.id}`)
+                      .class(buttonClasses.secondarySm)
+                      .attr('aria-label', `Enable ${group.plugin.title ?? group.plugin.id}`)
+                      .on('click', () => ConfigMessage.SetAt({ key: `${group.plugin.id}.enabled`, path: [], value: true }))
+                      .children('Enable'),
+                  )
+                : [],
               open ? rows(group) : [],
             )
         }),

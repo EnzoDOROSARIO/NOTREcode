@@ -69,6 +69,9 @@ describe('Settings > General', () => {
             yield* shoot('05-status-chips')
             // A list with a declared source picks from the operations the registry lists, no free text.
             yield* fill(page, '#config-search', 'guard checks')
+            // Budgets is off: a search folds its settings under its name with Enable, one press from its rows.
+            yield* seeAttached(page, '#config-enable-budgets')
+            yield* Effect.promise(() => page.locator('#config-group-budgets').click())
             yield* seeAttached(page, `${row('budgets.operations')} [data-setting-source]`)
             yield* shoot('06-source-list')
             yield* fill(page, '#config-search', '')
