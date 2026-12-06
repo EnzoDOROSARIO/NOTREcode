@@ -33,7 +33,6 @@ const LiveWork = Component.lazy('LiveWork', () => import('../../views/live-work-
 const ComposerMore = Component.lazy('ComposerMore', () => import('../../views/composer-more-component.ts').then(module => module.ComposerMore))
 const RunningTool = Component.lazy('RunningTool', () => import('../../views/running-tool-component.ts').then(module => module.RunningTool))
 const ColumnHandle = Component.lazy('ColumnHandle', () => import('../../views/column-handle-component.ts').then(module => module.ColumnHandle))
-const MeterLine = Component.lazy('MeterLine', () => import('../../views/meter-line-component.ts').then(module => module.MeterLine))
 const ProjectPicker = Component.lazy('ProjectPicker', () => import('@maocode/threads/project-picker').then(module => module.ProjectPicker))
 const StartBar = Component.lazy('StartBar', () => import('../../views/start-bar-component.ts').then(module => module.StartBar))
 // The add flows load with their first open: the page's own chunk stays the picker and the start bar.
@@ -752,8 +751,11 @@ const styles = {
   host: css.class({ display: 'contents' }),
   // DSH's warm ink: the folder the new computer cannot open asks for another.
   chooseFolder: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'warning-ink', phone: { minHeight: '44px' } }),
-  /** The meter line's box while its lazy island loads (its 28 px line and 4 px top padding), so the composer above it never moves. */
-  meterHost: css.class({ minHeight: '32px' }),
+  /**
+   * DSH's meter line under the card: one row of the plugins' readings, its 28 px line and 4 px top padding held while their
+   * islands load, so the composer above it never moves.
+   */
+  meterLine: css.class({ display: 'flex', alignItems: 'center', gap: 2, minHeight: '32px', paddingTop: 0.5, paddingInline: 1, minWidth: 0 }),
   /** DSH's composer card: the field on top, one control row under it, one focus ring around both. */
   card: css.class({
     position: 'relative',
@@ -1301,24 +1303,14 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                   }),
                                 )
                             : null,
-                          inputs.region(
-                            ThreadRegions.composerMeter,
-                            {
-                              'core:meter': () =>
-                                model.threadView.threadId === ''
-                                  ? null
-                                  : h.div
-                                      .key(`meter:${inputs.panel}:${model.threadView.threadId}`)
-                                      .class(styles.meterHost)
-                                      .children(
-                                        MeterLine(h, {
-                                          key: `meter:${inputs.panel}:${model.threadView.threadId}`,
-                                          props: { threadId: model.threadView.threadId },
-                                        }),
-                                      ),
-                            },
-                            itemEvent,
-                          ),
+                          // A new thread has nothing to meter yet: its region draws, its line takes no room until the thread exists.
+                          model.threadView.threadId === ''
+                            ? inputs.region(ThreadRegions.composerMeter, {}, itemEvent)
+                            : h.div
+                                .key(`meter:${inputs.panel}:${model.threadView.threadId}`)
+                                .class(styles.meterLine)
+                                .attr('data-part', 'meter-line')
+                                .children(inputs.region(ThreadRegions.composerMeter, {}, itemEvent)),
                         ),
                   h.div
                     .key('thread-scroll')

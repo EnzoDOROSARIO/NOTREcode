@@ -8150,6 +8150,154 @@
             }
           }
         ]
+      },
+      {
+        "id": "health-meter-populated",
+        "label": "The meter line: turns and steps, then tokens, cache hit and cost",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "usage.thread",
+            "reply": {
+              "ok": true,
+              "output": {
+                "turns": 298,
+                "steps": 5327,
+                "tokens": 3005068751,
+                "cacheHit": 97,
+                "costMicros": 1177430000,
+                "uncachedInputTokens": 10902,
+                "cachedInputTokens": 2897202208,
+                "cacheWriteTokens": 103976176,
+                "outputTokens": 3879465
+              }
+            }
+          },
+          {
+            "operation": "usage.threadTiming",
+            "reply": {
+              "ok": true,
+              "output": {
+                "llmMs": 39660000,
+                "toolMs": 114000000,
+                "ttftMs": 3600,
+                "tokensPerSecond": 191.4
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "health-meter-stats",
+        "label": "Thread statistics: LLM time, tool time, time to first token, tokens per second",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "usage.thread",
+            "reply": {
+              "ok": true,
+              "output": {
+                "turns": 298,
+                "steps": 5327,
+                "tokens": 3005068751,
+                "cacheHit": 97,
+                "costMicros": 1177430000,
+                "uncachedInputTokens": 10902,
+                "cachedInputTokens": 2897202208,
+                "cacheWriteTokens": 103976176,
+                "outputTokens": 3879465
+              }
+            }
+          },
+          {
+            "operation": "usage.threadTiming",
+            "reply": {
+              "ok": true,
+              "output": {
+                "llmMs": 39660000,
+                "toolMs": 114000000,
+                "ttftMs": 3600,
+                "tokensPerSecond": 191.4
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "health-meter-tokens",
+        "label": "Token usage: the exact total, cache hit, the four buckets and the cost",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "usage.thread",
+            "reply": {
+              "ok": true,
+              "output": {
+                "turns": 298,
+                "steps": 5327,
+                "tokens": 3005068751,
+                "cacheHit": 97,
+                "costMicros": 1177430000,
+                "uncachedInputTokens": 10902,
+                "cachedInputTokens": 2897202208,
+                "cacheWriteTokens": 103976176,
+                "outputTokens": 3879465
+              }
+            }
+          },
+          {
+            "operation": "usage.threadTiming",
+            "reply": {
+              "ok": true,
+              "output": {
+                "llmMs": 39660000,
+                "toolMs": 114000000,
+                "ttftMs": 3600,
+                "tokensPerSecond": 191.4
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "health-meter-phone",
+        "label": "Token usage on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "usage.thread",
+            "reply": {
+              "ok": true,
+              "output": {
+                "turns": 298,
+                "steps": 5327,
+                "tokens": 3005068751,
+                "cacheHit": 97,
+                "costMicros": 1177430000,
+                "uncachedInputTokens": 10902,
+                "cachedInputTokens": 2897202208,
+                "cacheWriteTokens": 103976176,
+                "outputTokens": 3879465
+              }
+            }
+          },
+          {
+            "operation": "usage.threadTiming",
+            "reply": {
+              "ok": true,
+              "output": {
+                "llmMs": 39660000,
+                "toolMs": 114000000,
+                "ttftMs": 3600,
+                "tokensPerSecond": 191.4
+              }
+            }
+          }
+        ]
       }
     ]
   },

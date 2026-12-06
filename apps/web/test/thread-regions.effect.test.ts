@@ -30,7 +30,7 @@ const regions = {
   'thread.composer.end': ['core:more', 'core:model', 'core:running', 'core:context', 'core:send'],
   'thread.composer.attachments': ['core:files'],
   'thread.composer.dock': ['core:live', 'core:reminders', 'core:queue', 'core:context'],
-  'thread.composer.meter': ['core:meter'],
+  'thread.composer.meter': [],
   'thread.start': ['core:project', 'core:where'],
   'thread.rail': ['core:rail'],
   'thread.replay': ['core:scrubber'],
@@ -68,6 +68,11 @@ const conform = (root: Element, threadId: string) => {
   for (const name of drawnAlways) {
     const drawn = panel.querySelectorAll(`[data-ui-region="${name}"]`)
     assert.strictEqual(drawn.length, 1, `${name} is drawn once in the panel of ${threadId}`)
+    // A region with no core item is the plugins' alone (the meter line): only their items, maybe none.
+    if (regions[name].length === 0) {
+      for (const region of drawn) for (const item of region.children) assert.isTrue(item.hasAttribute('data-ui-item'), `every child of ${name} is an item`)
+      continue
+    }
     for (const region of drawn) {
       assert.isAtLeast(region.children.length, 1, `the region ${name} draws an item`)
       for (const item of region.children) {

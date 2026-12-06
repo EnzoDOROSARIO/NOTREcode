@@ -126,6 +126,22 @@ const drawn = {
   health: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
+        // The usage plugin's meter line shares the observability folder's scenes (`plugins/observability/ui/scenes.ts`).
+        if (scene.startsWith('health-meter')) {
+          const meter = yield* loading(() => import('@maocode/observability/ui/thread-meter'))
+          yield* mountIsland({
+            component: meter.default.component,
+            events: meter.default.events,
+            props: {},
+            element,
+            layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread })),
+            onEvent: () => {},
+          })
+          if (scene === 'health-meter-stats') yield* pressUntilShown(element, { press: '[data-meter="stats"]', shows: '[data-meter-rows="stats"]' })
+          if (scene === 'health-meter-tokens' || scene === 'health-meter-phone')
+            yield* pressUntilShown(element, { press: '[data-meter="tokens"]', shows: '[data-meter-rows="tokens"]' })
+          return
+        }
         const module = yield* loading(() => import('../src/web/views/islands/health-component.ts'))
         yield* mountIsland({ component: module.Health, events: module.HealthEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
         // The doctor's report is what Run doctor opens: the scene presses it, as a person would.

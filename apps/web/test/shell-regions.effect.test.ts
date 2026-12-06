@@ -76,7 +76,8 @@ const conform = (root: Element) => {
   for (const region of root.querySelectorAll('[data-ui-region]')) {
     const name = region.getAttribute('data-ui-region')
     assert.include(pageNames, name, `${String(name)} is a region the shell or a thread panel names`)
-    assert.isAtLeast(region.children.length, 1, `the region ${String(name)} draws an item`)
+    // The meter line has no core item: its readings are the plugins' alone, and none may be loaded here.
+    if (name !== ThreadRegions.composerMeter) assert.isAtLeast(region.children.length, 1, `the region ${String(name)} draws an item`)
     for (const item of region.children) {
       assert.isTrue(item.hasAttribute('data-ui-item'), `every child of ${String(name)} is an item: <${item.tagName.toLowerCase()}> is not`)
     }

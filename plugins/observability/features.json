@@ -118,7 +118,7 @@
     {
       "id": "usage",
       "title": "What the agents cost, and who spent it",
-      "summary": "usage.record stores every model call's tokens, cache reads and micro-dollars against the participant, thread, account and project from the caller's scope (the thread's own project when the caller names none), with measured false when a provider only estimated; usage.report groups by participant, thread, model, provider, account or project, over a time range (from inclusive, to exclusive), filters on any of those, counts the estimated calls and refuses negative or fractional counts at the boundary. Observe \u203a Usage (panel and Settings section, after dshfiles' Usage page) draws usage.dashboard's overview (totals against the previous period, usage over time, where it went, the distribution table, a daily calendar, tokens, cache hit, requests and failures, latency percentiles, top threads), usage.requests' log, each account's quota and the traced operations, with range, grain, group and purpose in the URL. Budgets read the same records.",
+      "summary": "usage.record stores every model call's tokens, cache reads and micro-dollars against the participant, thread, account and project from the caller's scope (the thread's own project when the caller names none), with measured false when a provider only estimated; usage.report groups by participant, thread, model, provider, account or project, over a time range (from inclusive, to exclusive), filters on any of those, counts the estimated calls and refuses negative or fractional counts at the boundary. Observe › Usage (panel and Settings section, after dshfiles' Usage page) draws usage.dashboard's overview (totals against the previous period, usage over time, where it went, the distribution table, a daily calendar, tokens, cache hit, requests and failures, latency percentiles, top threads), usage.requests' log, each account's quota and the traced operations, with range, grain, group and purpose in the URL. Budgets read the same records.",
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["usage.record", "usage.report", "usage.requests", "usage.dashboard"],
       "settings": ["usage.config"],
@@ -166,7 +166,7 @@
         {
           "kind": "unit",
           "file": "plugins/observability/test/usage.test.ts",
-          "test": "record takes the account and project it is given, and the caller\u2019s project scope when it names none"
+          "test": "record takes the account and project it is given, and the caller’s project scope when it names none"
         },
         {
           "kind": "unit",
@@ -319,6 +319,38 @@
           "recordings": ["plugins/observability/artifacts/analytics-skills.txt"]
         }
       }
+    },
+    {
+      "id": "thread-meter",
+      "title": "See what a thread ran and cost, and where its time went",
+      "summary": "The meter line under the composer reads dshfiles' two quiet pills: turns and steps open Thread statistics (LLM time, tool time from the run journal, average time to first token, tokens per second, read by usage.threadTiming when it opens), and tokens, cache hit and cost open Token usage (the exact total, cache hit, uncached input, cached input, cache write, output, cost, from usage.thread). A figure nothing measured is left out; a phone keeps turns, tokens and cost on the line.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["health-meter-populated", "health-meter-stats", "health-meter-tokens", "health-meter-phone"],
+          "screenshots": ["apps/web/artifacts/turn-land/desktop-01-offer.png", "apps/web/artifacts/turn-land/phone-01-offer.png"],
+          "recordings": []
+        }
+      },
+      "evidenceVersion": 1,
+      "operations": ["usage.thread", "usage.threadTiming"],
+      "proof": [
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/turn-land/desktop-01-offer.png",
+          "phone": "apps/web/artifacts/turn-land/phone-01-offer.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/usage-thread.test.ts",
+          "test": "sums the time spent on the model and on tools, the average time to first token and the output speed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/thread-meter.effect.test.ts",
+          "test": "opens Thread statistics, reads the timing then, and drops what nothing measured"
+        }
+      ]
     }
   ]
 }

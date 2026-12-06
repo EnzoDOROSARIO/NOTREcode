@@ -19,7 +19,6 @@ const lazyComponents = [
   'thread-context-component',
   'thread-holds-component',
   'turn-rail-component',
-  'meter-line-component',
   'live-work-component',
   'reminders-component',
   'setup-notice-component',

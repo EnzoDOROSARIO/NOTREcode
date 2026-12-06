@@ -20,6 +20,7 @@
     "./cli/usage": "./src/cli/usage.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/usage": "./src/ui/usage.ts",
+    "./ui/thread-meter": "./src/ui/thread-meter.ts",
     "./ui/traces": "./src/ui/traces.ts",
     "./tui/usage": "./src/tui/usage.ts",
     "./tui/health": "./src/tui/health.ts"

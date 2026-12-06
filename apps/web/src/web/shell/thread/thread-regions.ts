@@ -30,7 +30,11 @@ export const ThreadRegions = {
    * working, the goal, the thread's reminders, then the queue on the card; the plan's steps are a plugin's item.
    */
   composerDock: 'thread.composer.dock',
-  /** DSH's meter line under the composer card: where the thread runs and what it has cost so far. */
+  /**
+   * DSH's meter line under the composer card: what the thread has run and cost so far (the usage plugin's Thread statistics
+   * and Token usage). It has no core item: every reading on it is a plugin's, and `anchor` names the card its popovers
+   * open above.
+   */
   composerMeter: 'thread.composer.meter',
   /**
    * The new-thread page's start bar under the composer card (t3code's run context, DSH's own workspace): the folder, where
@@ -114,7 +118,6 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.composerDock, 'core:queue', 400),
   // A narrow pane's one line of the context column, right above the card (DeepSeek Flash's round 2 status strip).
   coreItem(ThreadRegions.composerDock, 'core:context', 500),
-  coreItem(ThreadRegions.composerMeter, 'core:meter', 100),
   coreItem(ThreadRegions.start, 'core:project', 100),
   // Where it works (in the folder or a new workspace from a base) and the machine it runs on.
   coreItem(ThreadRegions.start, 'core:where', 200),

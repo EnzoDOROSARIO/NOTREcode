@@ -13,7 +13,7 @@ import {
   usageThreadTiming,
 } from './contracts.ts'
 import { foldDashboard } from './usage-dashboard.ts'
-import { usagePanel, usageSettingsSection } from './ui-metadata.ts'
+import { threadMeter, usagePanel, usageSettingsSection } from './ui-metadata.ts'
 import { type UsageCall, UsageStore, type UsageTimingSums } from './usage-store.ts'
 
 /** The most turns one thread's meter counts: `runs.list`'s own ceiling. */
@@ -261,7 +261,7 @@ export const usagePlugin = definePlugin({
           return { routes: routesOf({ calls, changes, turns }) }
         }),
       }),
-      contributeUi({ plugin: 'usage', entries: [usagePanel, usageSettingsSection] }),
+      contributeUi({ plugin: 'usage', entries: [usagePanel, usageSettingsSection, threadMeter] }),
     ]
   }),
 })

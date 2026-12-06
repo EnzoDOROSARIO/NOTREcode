@@ -67,6 +67,7 @@ export const pluginIslands = {
   '@maocode/memory/ui/memory': () => import('@maocode/memory/ui/memory'),
   '@maocode/models/ui/models': () => import('@maocode/models/ui/models'),
   '@maocode/notification-routing/ui/settings': () => import('@maocode/notification-routing/ui/settings'),
+  '@maocode/observability/ui/thread-meter': () => import('@maocode/observability/ui/thread-meter'),
   '@maocode/observability/ui/traces': () => import('@maocode/observability/ui/traces'),
   '@maocode/observability/ui/usage': () => import('@maocode/observability/ui/usage'),
   '@maocode/participants/ui/profile': () => import('@maocode/participants/ui/profile'),

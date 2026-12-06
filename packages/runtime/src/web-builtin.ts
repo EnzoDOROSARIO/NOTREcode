@@ -74,7 +74,7 @@ const WebConfig = Schema.Struct({
       }),
     ).annotate({
       description:
-        "Per region of the page (`thread.header`, `thread.composer.meter`, `statusbar.items`…), the item ids to hide, the ids drawn first in that order, and the items offered hidden (a host reading) that you added, the core ones (`core:meter`) and plugins' alike. The status bar's items menu and a drag between its items write it. Every open page follows a change.",
+        "Per region of the page (`thread.header`, `thread.composer.meter`, `statusbar.items`…), the item ids to hide, the ids drawn first in that order, and the items offered hidden (a host reading) that you added, the core ones (`core:title`) and plugins' alike. The status bar's items menu and a drag between its items write it. Every open page follows a change.",
       default: {},
     }),
   ),

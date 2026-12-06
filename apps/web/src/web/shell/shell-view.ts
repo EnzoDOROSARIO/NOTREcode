@@ -43,7 +43,7 @@ import { ShellRead } from './shell-read.ts'
 import { sidebarView } from './sidebar.ts'
 import { ThemeMessage } from './theme-part.ts'
 import { type ThreadPanelModel, ThreadPanelPart } from './thread/thread-panel-part.ts'
-import { composerPopoverSlot, type ThreadRegionName } from './thread/thread-regions.ts'
+import { composerPopoverSlot, type ThreadRegionName, ThreadRegions } from './thread/thread-regions.ts'
 import { ThreadAccess } from './thread/thread-rights.ts'
 
 /**
@@ -333,7 +333,10 @@ export const makeShellView = (options: ShellViewOptions) => {
           input:
             threadId === ''
               ? { threadId, agent: threadView.agent.id }
-              : { threadId, agent: threadView.agent.id, reader: ThreadAccess.readerOf(threadView.rights) },
+              : name === ThreadRegions.composerMeter
+                ? // The meter line's popovers open above the card, as the model picker and the context ring's do.
+                  { threadId, agent: threadView.agent.id, reader: ThreadAccess.readerOf(threadView.rights), anchor: scopedId('composer-card') }
+                : { threadId, agent: threadView.agent.id, reader: ThreadAccess.readerOf(threadView.rights) },
           key: `${panel}:${threadId}`,
           core,
           onItemEvent,

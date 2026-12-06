@@ -78,6 +78,28 @@ const lease = {
   output: { _tag: 'Opened' as const, pairing: '11111111-2222-3333-4444-555555555555', expiresAt: now + 300_000, participant: 'owner' },
 }
 
+/**
+ * The composer meter line's readings (`src/ui/thread-meter.ts`, owner round 38): dshfiles' two pills, Thread statistics
+ * and Token usage opened, and a phone. They share this file with Health because one plugin folder declares one set of
+ * scenes; `apps/web/sandbox/islands.ts` mounts the meter for a `health-meter-*` scene.
+ */
+const threadUsage = {
+  turns: 298,
+  steps: 5327,
+  tokens: 3_005_068_751,
+  cacheHit: 97,
+  costMicros: 1_177_430_000,
+  uncachedInputTokens: 10_902,
+  cachedInputTokens: 2_897_202_208,
+  cacheWriteTokens: 103_976_176,
+  outputTokens: 3_879_465,
+}
+
+const meterFixtures = [
+  { operation: 'usage.thread', reply: { ok: true as const, output: threadUsage } },
+  { operation: 'usage.threadTiming', reply: { ok: true as const, output: { llmMs: 39_660_000, toolMs: 114_000_000, ttftMs: 3_600, tokensPerSecond: 191.4 } } },
+]
+
 export default defineScenes({
   plugin: 'health',
   scenes: [
@@ -139,6 +161,34 @@ export default defineScenes({
         { operation: 'health.list', reply: list([usage, inbox]) },
         { operation: 'tui.pair', reply: lease },
       ],
+    },
+    {
+      id: 'health-meter-populated',
+      label: 'The meter line: turns and steps, then tokens, cache hit and cost',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: meterFixtures,
+    },
+    {
+      id: 'health-meter-stats',
+      label: 'Thread statistics: LLM time, tool time, time to first token, tokens per second',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: meterFixtures,
+    },
+    {
+      id: 'health-meter-tokens',
+      label: 'Token usage: the exact total, cache hit, the four buckets and the cost',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: meterFixtures,
+    },
+    {
+      id: 'health-meter-phone',
+      label: 'Token usage on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: meterFixtures,
     },
   ],
 })

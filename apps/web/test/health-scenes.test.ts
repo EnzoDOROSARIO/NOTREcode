@@ -48,12 +48,21 @@ describe('Health scenes', () => {
         'health-populated populated desktop',
         'health-populated-doctor populated desktop',
         'health-phone phone phone',
+        // The usage plugin's meter line shares the observability folder's scene file (owner round 38).
+        'health-meter-populated populated desktop',
+        'health-meter-stats populated desktop',
+        'health-meter-tokens populated desktop',
+        'health-meter-phone phone phone',
       ],
     )
     assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/observability/ui/scenes.ts', scenes }]), [
       'health-empty',
       'health-error',
       'health-loading',
+      'health-meter-phone',
+      'health-meter-populated',
+      'health-meter-stats',
+      'health-meter-tokens',
       'health-phone',
       'health-populated',
       'health-populated-doctor',

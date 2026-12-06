@@ -33,6 +33,19 @@ export const usageSettingsSection = {
   source: { _tag: 'Island', module: '@maocode/observability/ui/usage' },
 } satisfies UiContribution
 
+/**
+ * dshfiles' composer statistics on the meter line under the composer card (owner round 38): turns and steps open Thread
+ * statistics, tokens open Token usage. Last on the line, at its end.
+ */
+export const threadMeter = {
+  _tag: 'SlotItem',
+  plugin: 'usage',
+  slot: 'thread.composer.meter',
+  id: 'usage.meter',
+  title: 'Thread statistics and token usage',
+  source: { _tag: 'Island', module: '@maocode/observability/ui/thread-meter' },
+} satisfies UiContribution
+
 /** Traces as a panel: the stored spans and the run inspector. Exists while tracing is on, in the left rail; opened, in the main area. */
 export const tracesPanel = {
   _tag: 'PanelKind',
