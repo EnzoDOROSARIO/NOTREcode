@@ -99,6 +99,35 @@ describe('mao as a process', () => {
   )
 
   it.live(
+    'mao -p that delegates waits for its subagent and answers with the turn its report woke',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* workspace
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // `match` keeps each conversation on its own turns: the coordinator delegates, rests, then is woken by the report.
+        const script = yield* dirs.script('delegate.json', [
+          { match: 'coordinate:', toolCalls: [{ name: 'agent_delegate', params: { tasks: [{ task: 'child: write a.txt' }] } }] },
+          { match: 'coordinate:', text: ['Delegated; ending my turn.'] },
+          { match: 'child:', toolCalls: [{ name: 'fs_write', params: { path: 'a.txt', content: 'A' } }] },
+          { match: 'child:', text: ['Wrote a.txt.'] },
+          { match: 'coordinate:', text: ['FINAL: the child wrote a.txt.'] },
+        ])
+        const env = { MAOCODE_HOME: dirs.home, MAOCODE_PROJECT: dirs.project, MAOCODE_SCRIPTED_MODEL: script }
+        // A child's tool call has nobody to approve it in a headless run: full access, as an eval home sets.
+        assert.strictEqual((yield* mao({ args: ['config', 'set', 'approvals.mode', '"full-access"', '--json'], env })).exitCode, 0)
+        const ran = yield* mao({ args: ['-p', 'coordinate: delegate writing a.txt', '--output-format', 'json'], env })
+        assert.strictEqual(ran.exitCode, 0, ran.stderr)
+        const result = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ result: Schema.String, state: Schema.String })))(ran.stdout.trim())
+        assert.strictEqual(result.state, 'completed')
+        assert.include(result.result, 'FINAL: the child wrote a.txt.', 'the answer is the woken turn’s, not the delegating one’s')
+        assert.strictEqual(yield* fs.readFileString(path.join(dirs.project, 'a.txt')), 'A')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Three agent turns and a trigger fire in one process, plus a `config set` process: twice the single-turn tests' bound.
+    60_000,
+  )
+
+  it.live(
     'Ctrl-C mid-turn interrupts the run (agent.interrupt), exits 130, and the run is cancelled',
     () =>
       Effect.gen(function* () {

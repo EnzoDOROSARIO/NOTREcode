@@ -1,5 +1,5 @@
-import { agentEvents, agentInterrupt, agentRun, isAgentProgress, type AgentEvent } from '@maocode/agent-loop/contracts'
-import { type OperationDef, type StreamKind, type UnaryKind } from '@maocode/kernel'
+import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '@maocode/agent-loop/contracts'
+import { type KernelShape, type OperationDef, type StreamKind, type UnaryKind } from '@maocode/kernel'
 import {
   type PendingApproval,
   type RunEvent,
@@ -7,12 +7,13 @@ import {
   type RunSummary,
   runsApprove,
   runsGet,
+  runsList,
   runsReject,
   runsWatch,
   RunStates,
 } from '@maocode/runs/contracts'
 import { type AttachmentInput, type MessagePart, messagesSend } from '@maocode/threads/contracts'
-import { Cause, Deferred, Effect, Fiber, Option, Queue, Ref, Schema, Semaphore, Stream } from 'effect'
+import { Cause, Clock, Deferred, Effect, Fiber, Option, Queue, Ref, Schema, Semaphore, Stream } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 
 /**
@@ -517,5 +518,78 @@ const attachTurn = <R>(options: {
     })
   })
 
-/** One agent turn as the CLI drives it: run it, follow one it did not start, build its stdout transcript, number its events. */
-export const turns = { run: runTurn, attach: attachTurn, transcript: makeTranscript, sequencedEmitter }
+/** What `-p` reads of `agent.children`, called by id so the CLI works with the delegation plugin off. */
+const decodeChildren = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ threadId: Schema.String, runId: Schema.String, state: Schema.String, reported: Schema.Boolean })),
+)
+
+/** How long a child that ended may stay unreported before `-p` stops waiting for its report (a trigger that never fired). */
+const reportGraceMillis = 30_000
+
+const pollEvery = '500 millis'
+
+const childrenOf = (kernel: KernelShape, threadId: string) =>
+  kernel.invokeEncoded('agent.children', { threadId }).pipe(Effect.flatMap(decodeChildren), Effect.option)
+
+const runsOf = (kernel: KernelShape, threadId: string) => kernel.invoke(runsList, { threadId, limit: 50 }).pipe(Effect.orElseSucceed(() => []))
+
+/**
+ * Whether the subagent tree under `threadId` still works: a run of one of its threads is neither terminal nor parked, or
+ * a child ended and its report to its coordinator has not landed yet (within the grace window). Untraced: it is polled
+ * every half second while the subagents work, and the wait itself carries the span.
+ */
+const treeBusy: (input: { readonly kernel: KernelShape; readonly threadId: string; readonly now: number }) => Effect.Effect<boolean> = Effect.fnUntraced(
+  function* (input) {
+    const children = Option.getOrElse(yield* childrenOf(input.kernel, input.threadId), () => [])
+    for (const child of children) {
+      const runs = yield* runsOf(input.kernel, child.threadId)
+      if (runs.some(run => !RunStates.isResting(run.state))) return true
+      const own = runs.find(run => run.runId === child.runId)
+      if (!child.reported && own !== undefined && RunStates.isTerminal(own.state) && input.now - own.updatedAt < reportGraceMillis) return true
+      if (yield* treeBusy({ kernel: input.kernel, threadId: child.threadId, now: input.now })) return true
+    }
+    return false
+  },
+)
+
+/**
+ * A headless turn that delegated ends before its subagents do; exiting then would strand them half-run in this process.
+ * This waits until the subagent tree under the thread is quiet, following every turn its reports wake on the coordinator
+ * thread (`follow` streams it like the first one), and answers the last coordinator run, or none when nothing woke it.
+ * The reports are trigger fires, so the process supervises the triggers while it waits (`supervise`), as the REPL does.
+ */
+const awaitDelegated = <R>(options: {
+  readonly kernel: KernelShape
+  readonly threadId: string
+  readonly firstRunId: string
+  readonly follow: (runId: string) => Effect.Effect<void, never, R>
+  readonly supervise: Effect.Effect<void, never, R>
+}): Effect.Effect<Option.Option<RunSummary>, never, R> =>
+  Effect.gen(function* () {
+    const children = yield* childrenOf(options.kernel, options.threadId)
+    if (Option.isNone(children) || children.value.length === 0) return Option.none()
+    yield* Effect.forkScoped(options.supervise)
+    const seen = new Set([options.firstRunId])
+    let last: Option.Option<RunSummary> = Option.none()
+    // A report marks its children reported and then starts the wake turn: one quiet look can fall between the two.
+    let quiet = 0
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one wake turn at a time, in order
+    for (;;) {
+      const woken = (yield* runsOf(options.kernel, options.threadId))
+        .filter(run => run.kind === turnRunKind && !seen.has(run.runId))
+        .sort((left, right) => left.createdAt - right.createdAt)[0]
+      if (woken !== undefined) {
+        seen.add(woken.runId)
+        quiet = 0
+        yield* options.follow(woken.runId)
+        last = Option.fromUndefinedOr((yield* runsOf(options.kernel, options.threadId)).find(run => run.runId === woken.runId))
+        continue
+      }
+      quiet = (yield* treeBusy({ kernel: options.kernel, threadId: options.threadId, now: yield* Clock.currentTimeMillis })) ? 0 : quiet + 1
+      if (quiet >= 2) return last
+      yield* Effect.sleep(pollEvery)
+    }
+  }).pipe(Effect.scoped, Effect.withSpan('headless delegated wait', { attributes: { thread: options.threadId } }))
+
+/** One agent turn as the CLI drives it: run it, follow one it did not start, wait for the subagents it delegated to, build its stdout transcript, number its events. */
+export const turns = { run: runTurn, attach: attachTurn, awaitDelegated, transcript: makeTranscript, sequencedEmitter }

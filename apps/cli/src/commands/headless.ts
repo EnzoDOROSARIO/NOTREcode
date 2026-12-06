@@ -3,7 +3,7 @@ import { type KernelShape } from '@maocode/kernel'
 import { usageReport } from '@maocode/observability/contracts'
 import { messagesList, threadsCreate, threadsGet, threadsList, ThreadTitles } from '@maocode/threads/contracts'
 import { approvalsSetMode } from '@maocode/tools-core/contracts'
-import { Clock, Effect, FileSystem, Schema, SchemaRepresentation, Stdio, Stream } from 'effect'
+import { Clock, Effect, FileSystem, Option, Schema, SchemaRepresentation, Stdio, Stream } from 'effect'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { formats } from '../format.ts'
 import { expandMentions } from '../mentions.ts'
@@ -219,7 +219,7 @@ export const runHeadless = (options: HeadlessOptions) => {
     }
     const schema = options.jsonSchema === undefined ? undefined : yield* loadSchema(options.jsonSchema)
     return yield* withCliRuntime(
-      ({ kernel, project }) =>
+      ({ kernel, project, runtime }) =>
         Effect.gen(function* () {
           const out = yield* Output
           const settings = yield* CliSettings
@@ -340,11 +340,29 @@ export const runHeadless = (options: HeadlessOptions) => {
               )
             return yield* turn.failure
           }
-          const outcome = turn.success
+          // A turn that delegated rests before its subagents finish: wait for them and for the turns their reports wake.
+          const woken =
+            turn.success.run.state === 'completed'
+              ? yield* turns.awaitDelegated({
+                  kernel,
+                  threadId: thread.id,
+                  firstRunId: turn.success.run.runId,
+                  follow: runId => Effect.ignore(turns.attach({ kernel, threadId: thread.id, runId, after: undefined, emit: emitter.emit })),
+                  supervise: Effect.gen(function* () {
+                    const { TriggersRuntime } = yield* Effect.promise(() => import('@maocode/runtime'))
+                    if (!TriggersRuntime.supervise(runtime.config)) return
+                    const { superviseTriggers } = yield* Effect.promise(() => import('../repl-loop.ts'))
+                    yield* superviseTriggers(kernel)
+                  }),
+                })
+              : Option.none()
+          const outcome = Option.match(woken, { onNone: () => turn.success, onSome: run => ({ ...turn.success, run }) })
           // The event transcript holds the streamed answer. A turn whose deltas never reached this process (an event fiber
-          // cut before delivery) still posted its answer as thread messages, so the printer reads it back there.
-          const answer =
-            transcript.text() === '' && outcome.run.kind.startsWith(externalRunPrefix)
+          // cut before delivery) still posted its answer as thread messages, so the printer reads it back there; a woken
+          // coordinator's answer is the thread's last word, whatever part of its stream the follow caught.
+          const answer = Option.isSome(woken)
+            ? yield* answerFromThread(kernel, thread.id, woken.value.createdAt)
+            : transcript.text() === '' && outcome.run.kind.startsWith(externalRunPrefix)
               ? yield* answerFromThread(kernel, thread.id, startedAt)
               : transcript.text()
           const structured =
