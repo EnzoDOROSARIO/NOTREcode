@@ -405,6 +405,34 @@ const drawn = {
         })
       }),
   },
+  diagrams: {
+    draw: ({ element, client, scene }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/diagrams/ui/mermaid'))
+        // The fence each scene's block holds, as the Markdown renderer hands it (`markdown.code:mermaid`); none while loading.
+        const fences = new Map([
+          ['diagrams-empty', ''],
+          ['diagrams-error', 'unknown diagram\n  A --> B'],
+          ['diagrams-populated', 'flowchart LR\n  A[Receive task] --> B[Run checks] --> C[Report]'],
+          ['diagrams-phone', 'flowchart LR\n  A[Receive task] --> B[Run checks] --> C[Report]'],
+        ])
+        const text = fences.get(scene)
+        yield* mountIsland({
+          component: module.default.component,
+          events: module.default.events,
+          props: {},
+          element,
+          layer: Layer.merge(
+            kernelLayer(client),
+            Layer.succeed(
+              IslandParams,
+              text === undefined ? { threadId: sceneThread, language: 'mermaid' } : { threadId: sceneThread, language: 'mermaid', text },
+            ),
+          ),
+          onEvent: () => {},
+        })
+      }),
+  },
   watchtower: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {

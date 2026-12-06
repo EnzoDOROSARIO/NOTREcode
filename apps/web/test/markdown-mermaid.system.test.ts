@@ -10,16 +10,21 @@ const turns = [
   { text: ['A plain reply with a [link](https://example.invalid/notes).'] },
   { text: ['```mermaid\nflowchart LR\n  A[Receive task] --> B[Run checks] --> C[Report]\n```'] },
   { text: ['```mermaid\nunknown diagram\n  A --> B\n```'] },
+  { text: ['Say hello from the shell:\n\n```bash\necho "ran $((40 + 2)) from the answer"\n```'] },
 ]
 const composer = '#message-draft'
 
-describe('Mermaid fences in the web app', () => {
+describe('Mermaid fences and code block actions in the web app', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'loads Pele only for a closed fence, renders without external network and preserves unrenderable code',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([...turns, ...turns]), { devArgs: ['--default-model', 'scripted/default'] })
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([...turns, ...turns]), {
+            devArgs: ['--default-model', 'scripted/default', '--token', 'web-test-owner'],
+            // Run in terminal opens the owner's shell: the page holds the owner's credential, as `mao serve` at this machine gives it.
+            env: { MAOCODE_WEB_OWNER: '1' },
+          })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const origin = new URL(page.url()).origin
@@ -57,12 +62,29 @@ describe('Mermaid fences in the web app', () => {
             yield* send('Show unsupported Mermaid')
             const fallback = page.frameLocator('iframe[data-mermaid]').last().locator('pre code', { hasText: 'unknown diagram' })
             yield* Effect.promise(() => fallback.waitFor({ timeout: 15_000 }))
+            yield* complete()
+
+            // A shell block gets the terminal plugin's Run in terminal before its Copy (additions A6).
+            yield* send('Show the shell commands')
+            const run = page.locator('#messages [data-turn="agent"] [data-code-action="terminal/run"]').last()
+            yield* Effect.promise(() => run.waitFor({ timeout: 15_000 }))
+            assert.strictEqual(yield* Effect.promise(() => run.textContent()), 'Run in terminal')
+            yield* complete()
+            yield* paths.shoot(page, `additions/a6/${viewport.name}-01-code-blocks.png`)
+            if (viewport.name === 'desktop') {
+              // The button opens a terminal on the thread that runs the block once: the shell prints what only running it gives.
+              yield* Effect.promise(() => run.click())
+              yield* Effect.promise(() =>
+                page.locator('[data-terminal-screen] .xterm-rows', { hasText: 'ran 42 from the answer' }).waitFor({ state: 'attached', timeout: 60_000 }),
+              )
+              yield* paths.shoot(page, 'additions/a6/desktop-02-ran-in-terminal.png')
+            }
             assert.deepStrictEqual(external, [])
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])
         }),
-      // A real kernel and Chromium, with a cold Vite dependency scan and six scripted turns.
+      // A real kernel and Chromium, with a cold Vite dependency scan and eight scripted turns.
       120_000,
     )
   })

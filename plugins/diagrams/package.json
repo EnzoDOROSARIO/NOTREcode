@@ -1,0 +1,24 @@
+{
+  "name": "@maocode/diagrams",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./ui/mermaid": "./src/ui/mermaid.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@maocode/design": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
+    "effect": "catalog:",
+    "pele": "1.8.0"
+  },
+  "maocode": {
+    "id": "diagrams"
+  }
+}

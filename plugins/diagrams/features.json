@@ -1,0 +1,47 @@
+{
+  "plugin": "diagrams",
+  "features": [
+    {
+      "id": "mermaid-blocks",
+      "title": "Read a Mermaid fence as its diagram",
+      "summary": "A closed mermaid fence in an answer, a backlog note or a plugin's anatomy card draws as its diagram in a sandboxed frame, its source first and the SVG once pele loads; an unsupported diagram keeps its source, and the block keeps its bar and Copy. The Markdown renderer only draws the markdown.code:<language> slot: with the plugin off the fence reads as code.",
+      "surfaces": ["web"],
+      "operations": [],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/diagrams/test/diagrams.test.ts",
+          "test": "is on by default and draws the mermaid code block slot with its island"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/diagrams/test/diagrams.test.ts",
+          "test": "scene: draws the block in a sandboxed frame on its readable source, the diagram replacing it once drawn"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/markdown-view.effect.test.ts",
+          "test": "keeps a closed mermaid fence as code, with its Copy, while no plugin draws diagrams"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/markdown-mermaid.system.test.ts",
+          "test": "loads Pele only for a closed fence, renders without external network and preserves unrenderable code"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/pui-o-markdown-desktop.png",
+          "phone": "apps/web/artifacts/pui-o-markdown-phone.png"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["diagrams-populated", "diagrams-phone"],
+          "screenshots": ["apps/web/artifacts/pui-o-markdown-desktop.png", "apps/web/artifacts/pui-o-markdown-phone.png"],
+          "recordings": []
+        }
+      }
+    }
+  ]
+}

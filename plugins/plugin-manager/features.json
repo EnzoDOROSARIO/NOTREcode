@@ -461,7 +461,7 @@
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/plugin-panel-ui.effect.test.ts",
-          "test": "over 40 nodes each group folds to a count with an expander; the diagram frame starts on its readable source"
+          "test": "over 40 nodes each group folds to a count with an expander; the diagram is a mermaid block, code while no plugin draws it"
         },
         {
           "kind": "screenshot",

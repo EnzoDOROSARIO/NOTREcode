@@ -40,6 +40,7 @@
     "@maocode/decide": "workspace:*",
     "@maocode/delegation": "workspace:*",
     "@maocode/design": "workspace:*",
+    "@maocode/diagrams": "workspace:*",
     "@maocode/discover-ui": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/drafts": "workspace:*",

@@ -52,6 +52,7 @@
     "@maocode/compute-ssh": "workspace:*",
     "@maocode/decide": "workspace:*",
     "@maocode/delegation": "workspace:*",
+    "@maocode/diagrams": "workspace:*",
     "@maocode/discovery": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/drafts": "workspace:*",

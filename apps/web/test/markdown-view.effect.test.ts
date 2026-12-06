@@ -7,7 +7,6 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
 import { InlineRefs } from '@maocode/web-plugin/inline-refs'
 import { linkTarget, parseBlocks } from '@maocode/web-plugin/markdown-blocks'
-import { MermaidDiagram } from '@maocode/web-plugin/diagram-frame'
 import { CodeHighlight, type MarkdownRefs, markdownNodes } from '@maocode/web-plugin/markdown'
 import { pageSlots } from '@maocode/web-plugin/page-sources'
 
@@ -68,12 +67,13 @@ describe('markdown on Effect UI', () => {
     }),
   )
 
-  it.effect('draws a closed mermaid fence as a sandboxed frame, its source kept inside as the fallback', () =>
+  // Mermaid is the diagrams plugin's (`markdown.code:mermaid`): with no plugin drawing it, a closed fence is code.
+  it.effect('keeps a closed mermaid fence as code, with its Copy, while no plugin draws diagrams', () =>
     Effect.gen(function* () {
       const s = yield* drawn('Before\n\n```mermaid\nflowchart LR\n  A --> B\n```')
-      s.expectMount(MermaidDiagram({ source: 'flowchart LR\n  A --> B' }))
-      s.expect(Locator.attr('data-mermaid', 'ready')).toHaveAttribute('sandbox', '')
-      s.expect(Locator.attr('data-mermaid', 'ready')).toHaveAttribute('aria-label', 'Diagram')
+      s.expect(Locator.tag('iframe')).toBeAbsent()
+      s.expect(Locator.attr('data-language', 'mermaid')).toHaveText('flowchart LR A --> B')
+      s.expect(Locator.attr('data-copy-code')).toExist()
     }),
   )
 
@@ -88,14 +88,6 @@ describe('markdown on Effect UI', () => {
       streaming.expect(Locator.attr('data-language', 'ts')).toHaveText('const a = 1')
       const unknown = yield* drawn('```text\nplain words\n```')
       unknown.expect(Locator.attr('data-language', 'text')).toHaveText('plain words')
-    }),
-  )
-
-  it.effect('leaves a streaming mermaid fence as code until its closing fence arrives', () =>
-    Effect.gen(function* () {
-      const s = yield* drawn('```mermaid\nflowchart LR\n  A --> B')
-      s.expect(Locator.attr('data-mermaid', 'ready')).toBeAbsent()
-      s.expect(Locator.attr('data-language', 'mermaid')).toExist()
     }),
   )
 })

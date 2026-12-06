@@ -2,7 +2,6 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@maocode/web-plugin'
-import { MermaidDiagram, MermaidDocument } from '@maocode/web-plugin/diagram-frame'
 import { Effect } from 'effect'
 import type { PluginAnatomy, PluginDetail } from '../src/contracts.ts'
 import { AnatomyCard } from '../src/ui/anatomy-card.ts'
@@ -188,7 +187,7 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
     }),
   )
 
-  it.effect('over 40 nodes each group folds to a count with an expander; the diagram frame starts on its readable source', () =>
+  it.effect('over 40 nodes each group folds to a count with an expander; the diagram is a mermaid block, code while no plugin draws it', () =>
     Effect.gen(function* () {
       const operations = Array.from({ length: 45 }, (_, index) => `big.op${index}`)
       const s = yield* HtmlScene.make(PluginPanelNoDeps, {})
@@ -202,9 +201,8 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
         .expect(Locator.attr('data-anatomy-group', 'operations'))
         .toHaveText(`45 operations${operations.join('')}`)
         .click(Locator.attr('id', 'plugin-anatomy-diagram'))
-        .expectMount(MermaidDiagram({ source: AnatomyCard.mermaid(anatomy('big', { operations })) }))
-        .expect(Locator.attr('data-anatomy-mermaid', ''))
-        .toHaveAttribute('srcdoc', MermaidDocument.code(AnatomyCard.mermaid(anatomy('big', { operations }))))
+        .expect(Locator.attr('data-language', 'mermaid'))
+        .toHaveText(AnatomyCard.mermaid(anatomy('big', { operations })).replaceAll(/\s+/gu, ' '))
     }),
   )
 

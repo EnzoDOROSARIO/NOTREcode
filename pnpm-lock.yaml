@@ -931,6 +931,9 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@maocode/diagrams':
+        specifier: workspace:*
+        version: link:../../plugins/diagrams
       '@maocode/discover-ui':
         specifier: workspace:*
         version: link:../../packages/discover-ui
@@ -1830,6 +1833,9 @@ importers:
       '@maocode/delegation':
         specifier: workspace:*
         version: link:../../plugins/delegation
+      '@maocode/diagrams':
+        specifier: workspace:*
+        version: link:../../plugins/diagrams
       '@maocode/discovery':
         specifier: workspace:*
         version: link:../../plugins/discovery
@@ -2230,9 +2236,6 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.7
-      pele:
-        specifier: 1.8.0
-        version: 1.8.0
       shiki:
         specifier: 4.6.0
         version: 4.6.0
@@ -4406,6 +4409,54 @@ importers:
       '@maocode/triggers':
         specifier: workspace:*
         version: link:../../triggers
+
+  plugins/diagrams:
+    dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+      pele:
+        specifier: 1.8.0
+        version: 1.8.0
+
+  plugins/diagrams/test:
+    devDependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/diagrams':
+        specifier: workspace:*
+        version: link:..
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/discovery:
     dependencies:

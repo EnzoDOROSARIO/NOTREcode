@@ -4,7 +4,6 @@ import type { Html } from '@effect/ui/html'
 import { Effect, Schema } from 'effect'
 import { Mentions, type MentionSpan } from '@maocode/runtime-contracts/mention-tokens'
 import { copyText } from './clipboard.ts'
-import { MermaidDiagram, MermaidDocument } from './diagram-frame.ts'
 import { srOnly } from './design.ts'
 import { type InlineRef, InlineRefs } from './inline-refs.ts'
 import {
@@ -31,17 +30,9 @@ import { slotItems } from './slot-items.ts'
 
 /**
  * Markdown as Effect UI elements, for a `prose` container (`markdown-blocks.ts`): paragraphs, headings, lists, quotes,
- * code, tables, safe links and diagrams, drawn as elements and never as `innerHTML`.
+ * code and tables, safe links, drawn as elements and never as `innerHTML`. A plugin draws a language's blocks its own way
+ * (`markdown.code:<language>`: the diagrams plugin's Mermaid).
  */
-
-const frameStyle = {
-  display: 'block',
-  width: '100%',
-  height: '320px',
-  border: 'none',
-  borderRadius: '8px',
-  backgroundColor: 'var(--mao-color-bg-code)',
-}
 
 /** The words a copy leaves behind: the button says it happened, and its live region says it to a screen reader. */
 const said = (frame: Element, button: string, status: string) => {
@@ -300,17 +291,7 @@ const block = <Msg>(h: Html.H<Msg>, item: Block, refs: MarkdownRefs<Msg> | undef
     case 'List':
       return (item.ordered ? h.ol : h.ul).children(...item.items.map(entry => h.li.children(...inline(h, entry, refs))))
     case 'Code':
-      return item.language.toLowerCase() === 'mermaid' && item.open !== true
-        ? h.iframe
-            .key(`mermaid:${item.text}`)
-            .style(frameStyle)
-            .attr('aria-label', 'Diagram')
-            .attr('sandbox', '')
-            .attr('referrerpolicy', 'no-referrer')
-            .attr('data-mermaid', 'ready')
-            .attr('srcdoc', MermaidDocument.code(item.text))
-            .onMount(MermaidDiagram({ source: item.text }).pipe(Mount.map(() => Component.noop)))
-        : codeFrameOf(h, item, refs, at)
+      return codeFrameOf(h, item, refs, at)
     case 'Quote':
       return h.blockquote.children(...inline(h, item.text, refs))
     case 'Table':

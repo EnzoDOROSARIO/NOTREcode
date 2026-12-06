@@ -1,8 +1,8 @@
-import { Command, Component, Mount, UiSchema } from '@effect/ui'
+import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@maocode/design/css'
 import { IslandEvents, IslandParams, type IslandModule } from '@maocode/web-plugin'
-import { MermaidDiagram, MermaidDocument } from '@maocode/web-plugin/diagram-frame'
+import { markdownNodes } from '@maocode/web-plugin/markdown'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { settingsNote } from '@maocode/web-plugin/design'
@@ -327,7 +327,6 @@ const styles = {
   }),
   phoneFrame: css.class({ aspectRatio: '390 / 844', maxHeight: '520px', marginInline: 'auto' }),
   shotBar: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }),
-  diagram: css.class({ display: 'block', width: '100%', height: '360px', borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg' }),
   body: css.class({ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }),
   // The words first, the facts in a 200 px column beside them (VS Code's extension page); one column on a phone.
   overview: css.class({
@@ -461,15 +460,11 @@ const anatomyView = PluginPanelDef.fragment((h, model: PluginPanelModel, anatomy
           : null,
       ),
       model.diagram && AnatomyCard.diagramOffered(anatomy)
-        ? h.iframe
-            .key(`mermaid:${source}`)
+        ? // A fenced block like any other: the diagrams plugin draws it, and with that plugin off it reads as code.
+          h.div
             .attr('aria-label', `${anatomy.name} anatomy`)
-            .attr('sandbox', '')
-            .attr('referrerpolicy', 'no-referrer')
             .attr('data-anatomy-mermaid', '')
-            .attr('srcdoc', MermaidDocument.code(source))
-            .class(styles.diagram)
-            .onMount(MermaidDiagram({ source }).pipe(Mount.map(() => Component.noop)))
+            .children(...markdownNodes(h, `\`\`\`mermaid\n${source}\n\`\`\``))
         : h.div.attr('data-anatomy', '').class(styles.card).children(column('needs'), column('plugin'), column('reaches')),
     )
 })

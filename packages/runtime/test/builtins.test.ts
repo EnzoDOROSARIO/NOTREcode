@@ -134,6 +134,7 @@ describe('built-in plugins', () => {
               'agents',
               'agent-toolkit',
               'timestamps',
+              'diagrams',
               'fork-sync',
               'annotations',
               'comments',
