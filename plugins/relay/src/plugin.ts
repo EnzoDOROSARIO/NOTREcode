@@ -1,5 +1,5 @@
 import { FederationEvents, KeyIdentities, loadInstallationIdentity, LocalInstallation, makeFederationApp } from '@maocode/federation'
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, Verdict, whenLoaded } from '@maocode/kernel'
+import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, raiseNotice, Verdict, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage'
 import { PairingFailure, pairingOffer } from '@maocode/pairing/contracts'
@@ -353,7 +353,16 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
         Stream.unwrap(
           Effect.gen(function* () {
             const relay = options.url
-            if (relay === undefined) return Stream.fail(notConfigured('url'))
+            // On with no URL is a plugin waiting for setup, not a failed connection: nothing to dial, one line to fix it.
+            if (relay === undefined)
+              return Stream.drain(
+                Stream.fromEffect(
+                  raiseNotice({
+                    id: 'relay:needs-url',
+                    line: 'relay needs setup: it is on but has no relay URL, so nothing connects. Set one with `mao config set relay.url wss://<relay host>`',
+                  }),
+                ),
+              )
             // Connection changes only; a consumer that falls behind needs the latest ones, not the history.
             const events = yield* Queue.sliding<RelayEvent>(64)
             const emit = (event: RelayEvent) =>
