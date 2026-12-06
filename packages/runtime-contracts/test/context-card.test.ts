@@ -85,6 +85,15 @@ describe('ContextCard', () => {
       'a fact whose value is missing is left out',
     )
     assert.deepStrictEqual(
+      ContextCards.view({
+        card: { ...checks, actions: [{ id: 'rerun', title: 'Run again', command: 'page.projectchecks.run', input: {}, primary: true }] },
+        answer: failed,
+        threadId: 't1',
+      })?.actions.map(action => action.primary),
+      [true],
+      'an action may say it is the card’s main verb',
+    )
+    assert.deepStrictEqual(
       view?.actions.map(action => action.id),
       ['rerun'],
     )

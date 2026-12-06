@@ -146,13 +146,16 @@ export const changesCard = {
   has: { field: 'workspace' },
   needs: { field: 'conflicted', reason: ['A revision has conflicts: resolve them before landing'] },
   summary: ['{branch} · {ahead} to land', '{ahead} to land'],
+  // A narrow pane's header shows its own "↑ 2 to land" beside the strip; a phone folds that chip into its ⋯, so only a
+  // phone's strip says it too (round 44 council: once per screen).
+  strip: 'phone',
   facts: [
     { label: 'Branch', value: ['{branch}'], icon: 'branch' },
     { label: 'To land', value: ['{ahead} into {base}'], icon: 'merge' },
     { label: 'Files', value: ['{files}'], icon: 'file' },
   ],
   actions: [
-    { id: 'land', title: 'Land', icon: 'arrowUp', command: 'page.workspacejj.land', input: {}, when: { field: 'ahead' } },
+    { id: 'land', title: 'Land', icon: 'arrowUp', command: 'page.workspacejj.land', input: {}, when: { field: 'ahead' }, primary: true },
     {
       id: 'review',
       title: 'Review',

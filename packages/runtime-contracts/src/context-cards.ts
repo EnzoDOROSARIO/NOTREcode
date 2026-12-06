@@ -40,6 +40,7 @@ type Check = typeof Check.Type
  * are buttons, each shown while its `when` holds. `island` names a bundled plugin's `./ui/*` component that draws the body
  * instead of the rows. `rank` orders the cards (lowest first) after the ones that need the person. `strip: false` keeps a
  * card's line out of a phone's one-line strip (where the thread runs rarely changes); the sheet it opens still shows it.
+ * `strip: 'phone'` keeps it out of a narrow pane's strip only, where the header already shows the same fact (Land).
  */
 export const ContextCard = Schema.TaggedStruct('ContextCard', {
   plugin: Schema.NonEmptyString,
@@ -77,11 +78,13 @@ export const ContextCard = Schema.TaggedStruct('ContextCard', {
         command: PageCommandId,
         input: JsonObject,
         when: Schema.optionalKey(Check),
+        /** The card's main verb (Land on Changes), drawn filled; the rest stay quiet. At most one reads as primary. */
+        primary: Schema.optionalKey(Schema.Boolean),
       }),
     ).check(Schema.isMaxLength(4)),
   ),
   island: Schema.optionalKey(Schema.NonEmptyString),
-  strip: Schema.optionalKey(Schema.Boolean),
+  strip: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Literal('phone')])),
 })
 export type ContextCard = typeof ContextCard.Type
 
@@ -109,10 +112,12 @@ export const ContextCardView = Schema.Struct({
       open: Schema.NullOr(CardCommand),
     }),
   ),
-  actions: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, icon: Schema.NullOr(Schema.String), ...CardCommand.fields })),
+  actions: Schema.Array(
+    Schema.Struct({ id: Schema.String, title: Schema.String, icon: Schema.NullOr(Schema.String), ...CardCommand.fields, primary: Schema.Boolean }),
+  ),
   island: Schema.NullOr(Schema.String),
-  /** Whether its line belongs in a phone's one-line strip. */
-  strip: Schema.Boolean,
+  /** Where its line belongs in the one-line strip: always, only on a phone, or never. */
+  strip: Schema.Literals(['always', 'phone', 'never']),
 })
 export type ContextCardView = typeof ContextCardView.Type
 
@@ -214,12 +219,13 @@ const view = (options: {
               icon: action.icon ?? null,
               command: action.command,
               input: inputOf(action.input, { threadId: options.threadId }),
+              primary: action.primary ?? false,
             },
           ]
         : [],
     ),
     island: card.island ?? null,
-    strip: card.strip ?? true,
+    strip: card.strip === 'phone' ? 'phone' : card.strip === false ? 'never' : 'always',
   }
 }
 

@@ -33,13 +33,13 @@ const card = (id: string, patch: Partial<ContextCardView> = {}): ContextCardView
   rows: [],
   actions: [],
   island: null,
-  strip: true,
+  strip: 'always',
   ...patch,
 })
 
 const where = card('host-open.where', {
   title: 'Where',
-  strip: false,
+  strip: 'never',
   facts: [
     { label: 'Machine', value: 'm1-perso', tip: null, icon: 'monitor' },
     { label: 'Folder', value: 'postplan own workspace', tip: '/srv/postplan-threads/thread-9037b303', icon: 'folder' },
@@ -49,7 +49,10 @@ const changes = card('workspace-jj.changes', {
   title: 'Changes',
   needs: 'A revision has conflicts: resolve them before landing',
   summary: 'main · 2 to land',
-  actions: [{ id: 'land', title: 'Land', icon: null, command: 'page.workspacejj.land', input: {} }],
+  actions: [
+    { id: 'land', title: 'Land', icon: null, command: 'page.workspacejj.land', input: {}, primary: true },
+    { id: 'review', title: 'Review', icon: null, command: 'page.panel.open', input: {}, primary: false },
+  ],
 })
 const subagents = card('delegation.subagents', {
   title: 'Subagents',
@@ -60,7 +63,7 @@ const subagents = card('delegation.subagents', {
   ],
 })
 
-const props = { panel: 'p1', part: 'column', threadId: 't1', since: null, open: null, folded: [] } as const
+const props = { panel: 'p1', part: 'column', threadId: 't1', since: null, open: null, folded: [], phone: true } as const
 
 const loaded = (cards: ReadonlyArray<ContextCardView>, patch: { readonly open?: boolean | null; readonly folded?: ReadonlyArray<string> } = {}) =>
   Effect.gen(function* () {
@@ -90,6 +93,12 @@ describe('the context column', () => {
         [undefined],
       )
       scene.expect(Locator.attr('data-part', 'context-card-delta')).toHaveText('1 started since you looked')
+      // The card's main verb reads as one (GitHub's Merge, Linear's primary button): the rest stay quiet.
+      scene.expect(Locator.attr('data-context-action', 'land')).toHaveAttribute('data-primary', '')
+      assert.deepStrictEqual(
+        Locator.all(scene.root, Locator.attr('data-context-action', 'review')).map(node => node.attrs?.['data-primary']),
+        [undefined],
+      )
       scene.click(Locator.attr('data-context-action', 'land')).emitted(ContextColumnEvents.Ran({ command: 'workspacejj.land', input: {} }))
       scene.click(Locator.attr('data-part', 'context-row')).emitted(ContextColumnEvents.Ran({ command: 'thread.open', input: { threadId: 'c1' } }))
     }),
@@ -159,6 +168,22 @@ describe('the context column', () => {
 })
 
 describe("a phone's context strip", () => {
+  it.effect('leaves to the bar what a narrow pane’s header already shows, and keeps it on a phone whose ⋯ folds it', () =>
+    Effect.gen(function* () {
+      const landing = { ...changes, needs: null, summary: '2 to land', strip: 'phone' as const }
+      const narrow = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, part: 'strip', phone: false })
+      narrow.subscription(Subscription.keyOf('cards'), ContextColumnMessage.Received({ cards: [landing, subagents] }))
+      narrow.expect(Locator.attr('data-part', 'context-strip-text')).toHaveText('1 running')
+      const phone = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, part: 'strip', phone: true })
+      phone.subscription(Subscription.keyOf('cards'), ContextColumnMessage.Received({ cards: [landing, subagents] }))
+      phone.expect(Locator.attr('data-part', 'context-strip-text')).toHaveText('2 to land · 1 running')
+      // With nothing else to say, the line names the cards its sheet opens.
+      const quiet = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, part: 'strip', phone: false })
+      quiet.subscription(Subscription.keyOf('cards'), ContextColumnMessage.Received({ cards: [landing, where] }))
+      quiet.expect(Locator.attr('data-part', 'context-strip-text')).toHaveText('Changes · Where')
+    }),
+  )
+
   it.effect('says what needs you, then the next card that belongs in it, and opens a sheet with every card that Escape closes', () =>
     Effect.gen(function* () {
       const scene = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, part: 'strip' })

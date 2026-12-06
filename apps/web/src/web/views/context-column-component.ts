@@ -41,6 +41,8 @@ const ContextColumnProps = Schema.Struct({
   open: Schema.NullOr(Schema.Boolean),
   /** The cards folded to their one line, by id. */
   folded: Schema.Array(Schema.String),
+  /** A phone's page: its header folds Land into the ⋯, so the strip keeps the lines a narrow pane's header shows. */
+  phone: Schema.Boolean,
 })
 
 export const ContextColumnMessage = UiSchema.TaggedEnum({
@@ -275,6 +277,8 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
     '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+    // The card's main verb (GitHub's Merge, Linear's primary button): the page's ink as the fill.
+    '&[data-primary]': { backgroundColor: 'fg', borderColor: 'fg', color: 'bg', _hover: { backgroundColor: 'fg', opacity: 0.88 } },
   }),
   folded: css.class({
     display: 'flex',
@@ -443,6 +447,7 @@ const bodyView = (h: H, card: Cards[number], now: number) => {
                 .attr('type', 'button')
                 .class(classes(styles.action, phoneTargets))
                 .attr('data-context-action', action.id)
+                .attr('data-primary', action.primary ? '' : undefined)
                 .on('click', ContextColumnMessage.PressedRow({ command: action.command, input: action.input }))
                 .children(action.title),
             ),
@@ -471,10 +476,13 @@ const attentionView = (h: H, cards: Cards, id: string) => {
 }
 
 /** The one line a phone shows above the composer: what needs you first, then the first card's line. */
-const stripText = (cards: Cards): string => {
+const stripText = (cards: Cards, phone: boolean): string => {
   const needing = cards.filter(card => card.needs !== null).map(card => card.needs ?? '')
-  const lines = cards.filter(card => card.needs === null && card.strip && card.summary !== null).map(card => card.summary ?? '')
-  return [...needing, ...lines].slice(0, 2).join(' · ')
+  const inStrip = (card: Cards[number]) => card.strip === 'always' || (card.strip === 'phone' && phone)
+  const lines = cards.filter(card => card.needs === null && inStrip(card) && card.summary !== null).map(card => card.summary ?? '')
+  const said = [...needing, ...lines].slice(0, 2)
+  // Nothing left to say beyond what the header shows: the strip names the cards its sheet opens.
+  return (said.length > 0 ? said : cards.map(card => card.title).slice(0, 3)).join(' · ')
 }
 
 const cardsView = (h: H, model: ContextColumnModel, options: { readonly id: string; readonly folded: ReadonlyArray<string> }) => {
@@ -554,7 +562,7 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
   const cards = ordered(model)
   if (cards.length === 0) return h.div.attr('data-part', 'context-strip').attr('data-empty', '')
   const needs = cards.some(card => card.needs !== null)
-  const text = stripText(cards)
+  const text = stripText(cards, props.phone)
   return h.div.attr('data-part', 'context-strip').children(
     h.button
       .attr('type', 'button')

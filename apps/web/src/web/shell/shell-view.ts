@@ -323,6 +323,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                 since: threadView.seen.thread === threadId ? threadView.seen.at : null,
                 open: model.contextColumn.open,
                 folded: model.contextColumn.folded,
+                phone: model.panels.phone,
               },
               onEmit: event => ShellMessage.PressedCommand({ command: { id: pageCommandId(event.command), input: event.input } }),
             }),
