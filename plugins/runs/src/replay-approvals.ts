@@ -22,7 +22,10 @@ export const replayApprovals = whenLoaded(
         const approvals = timelines.flatMap(timeline =>
           timeline.entries.flatMap((entry): ReadonlyArray<ReplayMarker> => {
             if (entry.kind !== 'approval') return []
-            const before = replay.markers.filter(marker => marker.at <= entry.startedAt).at(-1)
+            const earlier = replay.markers.filter(marker => marker.at <= entry.startedAt)
+            const before = earlier.at(-1)
+            // The agent working in the thread asked: a run id is no one a person reads, and it splits one agent in two.
+            const asker = earlier.findLast(marker => marker.actorKind === 'agent')
             return [
               {
                 // The wait's key names one approval for the run's whole life: the id a URL keeps once it is decided.
@@ -31,7 +34,7 @@ export const replayApprovals = whenLoaded(
                 seq: before?.seq ?? 0,
                 at: Math.round(entry.startedAt),
                 endAt: entry.endedAt === null ? null : Math.round(entry.endedAt),
-                actor: `run:${timeline.run.runId}`,
+                actor: asker?.actor ?? `run:${timeline.run.runId}`,
                 actorKind: 'agent',
                 label: entry.detail ?? entry.name,
                 files: [],

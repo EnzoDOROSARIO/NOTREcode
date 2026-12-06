@@ -33,6 +33,7 @@ const base: ScrubberProps = {
   skipIdle: false,
   zoom: { from: 0, to: 1 },
   filter: { actor: '', file: '' },
+  names: {},
   timeline: false,
   follow: null,
 }
@@ -139,6 +140,26 @@ describe('the replay scrubber', () => {
       s.click(Locator.attr('data-replay-pick', 'claude')).emitted(ScrubberEvents.Filtered({ actor: 'claude', file: '' }))
       s.expect(control('replay-options-picker')).toBeAbsent()
       s.expect(control('replay-options-file')).toExist()
+    }),
+  )
+
+  // Owner 2026-12-06: Who listed `run:3be8c51f-…` and `agent:default`. A person reads names: the agent's, the person's.
+  it.effect('Who lists agents and people by name, never by participant or run id', () =>
+    Effect.gen(function* () {
+      const markers = [
+        marker('ask', 0, { at: 0, actor: 'owner' }),
+        marker('edit', 1, { at: 1, kind: 'edit', actor: 'agent:default', actorKind: 'agent', files: ['src/a.ts'] }),
+        marker('approve', 2, { at: 2, kind: 'approval', actor: 'run:3be8c51f-9027-4e0f-b68e-1c4fbb12c5c4', actorKind: 'agent' }),
+      ]
+      const names = { owner: 'Ada Lovelace', 'agent:default': 'Builder' }
+      const s = yield* HtmlScene.make(Scrubber, { ...base, markers, names, at: 'edit', timeline: true, filter: { actor: 'agent:default', file: '' } })
+      s.click(control('replay-options'))
+      s.expect(control('replay-options-actor')).toHaveText('WhoBuilder')
+      s.click(control('replay-options-actor'))
+      s.expect(Locator.attr('data-replay-pick', 'owner')).toHaveText('Ada Lovelace')
+      s.expect(Locator.attr('data-replay-pick', 'agent:default')).toHaveText('Builder')
+      s.expect(Locator.attr('data-replay-pick', 'run:3be8c51f-9027-4e0f-b68e-1c4fbb12c5c4')).toHaveText('Agent run')
+      s.click(Locator.attr('data-replay-pick', 'owner')).emitted(ScrubberEvents.Filtered({ actor: 'owner', file: '' }))
     }),
   )
 

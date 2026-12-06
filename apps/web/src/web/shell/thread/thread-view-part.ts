@@ -1258,7 +1258,7 @@ const sawUpTo = (model: ThreadViewModel, seq: number): ThreadViewModel['seen'] =
 const replayed = (model: ThreadViewModel, event: ThreadReplayEvent): ThreadViewStep => {
   if (model.threadId === '' || model.replay) return only(model)
   const stepped = ThreadReplays.step(model.scrub, event)
-  return stepped.effects.reduce<ThreadViewStep>(
+  const effected = stepped.effects.reduce<ThreadViewStep>(
     (done, effect) => {
       switch (effect._tag) {
         case 'Load':
@@ -1275,6 +1275,23 @@ const replayed = (model: ThreadViewModel, event: ThreadReplayEvent): ThreadViewS
     },
     { model: { ...model, scrub: stepped.state }, commands: [] },
   )
+  return event._tag === 'Loaded' ? askReplayNames(effected, event.replay.markers) : effected
+}
+
+/** The people a replay's markers name that the page has not resolved yet: Who reads names, never participant ids. */
+const askReplayNames = (step: ThreadViewStep, markers: ReadonlyArray<{ readonly actor: string }>): ThreadViewStep => {
+  const ids = [
+    ...new Set(
+      markers.flatMap(marker =>
+        marker.actor.startsWith('agent:') || marker.actor.startsWith('run:') || marker.actor in step.model.names || step.model.askedNames.includes(marker.actor)
+          ? []
+          : [marker.actor],
+      ),
+    ),
+  ].slice(0, 200)
+  return ids.length === 0
+    ? step
+    : { ...step, model: { ...step.model, askedNames: [...step.model.askedNames, ...ids] }, commands: [...step.commands, ResolveNames.make({ ids })] }
 }
 
 const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {

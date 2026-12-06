@@ -512,6 +512,8 @@ describe('web: multiplayer presence and follow', () => {
           // Who is a row with its value; a tap pushes the checked picker list, a pick pops back to the rows.
           yield* Effect.promise(() => small.locator('#replay-options-actor').tap())
           yield* Effect.promise(() => small.locator('#replay-options-picker').waitFor({ state: 'visible', timeout: 10_000 }))
+          const who = yield* Effect.promise(() => small.locator('#replay-options-picker').innerText())
+          assert.notMatch(who, /\b(?:run|agent):/u, `Who lists names, never participant or run ids: ${who}`)
           yield* shoot(small, 'thread-replay-phone-03-who.png')
           assert.deepStrictEqual(pageErrors, [], 'no page errors on any page')
         }).pipe(Effect.scoped),

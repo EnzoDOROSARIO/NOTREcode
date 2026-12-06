@@ -41,6 +41,8 @@ export const ScrubberProps = Schema.Struct({
   skipIdle: Schema.Boolean,
   zoom: Schema.Struct({ from: Schema.Number, to: Schema.Number }),
   filter: Schema.Struct({ actor: Schema.String, file: Schema.String }),
+  /** What a person reads for each marker's actor id (an agent's or a person's name): Who never shows an id. */
+  names: Schema.Record(Schema.String, Schema.String),
   /** The `.maoreplay` page's waypoints have no actors, files or wall clock: it draws neither filters nor skip idle. */
   timeline: Schema.Boolean,
   /** Following someone who replays: their name, and whether a local seek left their playhead. */
@@ -289,11 +291,15 @@ const kindLabel = {
   approval: 'Approval',
 } as const
 
+/** The name an actor reads as: its resolved name, else what its id says without the id (`agent:` and `run:` stripped). */
+const whoOf = (names: Readonly<Record<string, string>>, actor: string): string =>
+  names[actor] ?? (actor.startsWith('run:') ? 'Agent run' : actor.replace(/^agent:/u, ''))
+
 /** What the playhead's marker says in one line: its kind, who, what, and when. */
-const describeMarker = (marker: ReplayMarker, timeline: boolean): string => {
+const describeMarker = (marker: ReplayMarker, timeline: boolean, names: Readonly<Record<string, string>>): string => {
   const files = marker.files.length === 0 ? '' : ` ${marker.files.join(', ')}`
   const outcome = marker.failed ? ' · failed' : marker.endAt === null && marker.kind !== 'turn' && marker.kind !== 'model' ? ' · not finished' : ''
-  return `${marker.label}${files}${outcome}${timeline ? ` · ${marker.actor} · ${clock(marker.at)}` : ''}`
+  return `${marker.label}${files}${outcome}${timeline ? ` · ${whoOf(names, marker.actor)} · ${clock(marker.at)}` : ''}`
 }
 
 const ScrubberDef = Html.component({
@@ -380,7 +386,7 @@ export const Scrubber = ScrubberDef.make({
               id: at('actor'),
               label: 'Who',
               value: props.filter.actor === '' ? anyone : props.filter.actor,
-              options: [{ value: anyone, label: 'Everyone' }, ...actors.map(actor => ({ value: actor, label: actor }))],
+              options: [{ value: anyone, label: 'Everyone' }, ...actors.map(actor => ({ value: actor, label: whoOf(props.names, actor) }))],
             },
             onEmit: ({ value }) => emit(ScrubberEvents.Filtered({ actor: value === anyone ? '' : value, file: props.filter.file })),
           })
@@ -422,7 +428,10 @@ export const Scrubber = ScrubberDef.make({
     const pickerList = (picker: 'actor' | 'file') => {
       const isActor = picker === 'actor'
       const current = isActor ? props.filter.actor : props.filter.file
-      const choices = [{ value: '', label: isActor ? 'Everyone' : 'Every file' }, ...(isActor ? actors : files).map(value => ({ value, label: value }))]
+      const choices = [
+        { value: '', label: isActor ? 'Everyone' : 'Every file' },
+        ...(isActor ? actors.map(value => ({ value, label: whoOf(props.names, value) })) : files.map(value => ({ value, label: value }))),
+      ]
       return [
         Button(h, { props: { type: 'button' }, onPress: ScrubberMessage.PickerOpened({ picker: null }) })
           .attrs({ id: sheetId('back') })
@@ -510,7 +519,7 @@ export const Scrubber = ScrubberDef.make({
           ),
       ),
       actors.length > 1 || files.length > 0 ? h.p.class(styles.section).children('Show') : null,
-      actors.length > 1 ? valueRow('actor', 'Who', props.filter.actor === '' ? 'Everyone' : props.filter.actor) : null,
+      actors.length > 1 ? valueRow('actor', 'Who', props.filter.actor === '' ? 'Everyone' : whoOf(props.names, props.filter.actor)) : null,
       files.length > 0 ? valueRow('file', 'File', props.filter.file === '' ? 'Every file' : props.filter.file) : null,
     ]
     const optionsSheet = () =>
@@ -595,7 +604,7 @@ export const Scrubber = ScrubberDef.make({
                 current === undefined
                   ? 'nothing to replay'
                   : props.timeline
-                    ? `${String(index + 1)} of ${String(props.markers.length)}: ${describeMarker(current, true)}`
+                    ? `${String(index + 1)} of ${String(props.markers.length)}: ${describeMarker(current, true, props.names)}`
                     : `${String(index + 1)} of ${String(props.markers.length)}, ${current.label}`,
             })
             .class(styles.range)
@@ -649,7 +658,7 @@ export const Scrubber = ScrubberDef.make({
               current === undefined
                 ? 'Nothing happened in this thread yet'
                 : props.timeline
-                  ? h.span.children(h.span.class(styles.whereKind).children(`${kindLabel[current.kind]} `), describeMarker(current, true))
+                  ? h.span.children(h.span.class(styles.whereKind).children(`${kindLabel[current.kind]} `), describeMarker(current, true, props.names))
                   : `${String(index + 1)}/${String(props.markers.length)} · ${current.label}`,
             ),
           ...(!props.timeline

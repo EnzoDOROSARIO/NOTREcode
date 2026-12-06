@@ -975,11 +975,17 @@ const contextView = <M>(
       }),
     )
 
+/** Who each replay actor is, by name: the participants the page resolved, and the agents by `agent:<id>` (`agents.list`). */
+const replayNames = (view: ThreadViewModel) => ({
+  ...Object.fromEntries(Object.entries(view.names).map(([participant, profile]) => [participant, profile.name])),
+  ...Object.fromEntries(Object.entries(view.agentNames).map(([id, name]) => [`agent:${id}`, name])),
+})
+
 /** Replay mode's dock: the scrubber over the thread's markers, or what the mode is waiting for. */
 const replayDock = <M>(
   h: Html.H<M>,
   scrub: ThreadReplayState,
-  inputs: { readonly panel: string; readonly toThreadView: (message: ThreadViewMessage) => M },
+  inputs: { readonly panel: string; readonly names: Record<string, string>; readonly toThreadView: (message: ThreadViewMessage) => M },
 ) => {
   if (scrub.status !== 'ready')
     return h.p
@@ -998,6 +1004,7 @@ const replayDock = <M>(
         skipIdle: scrub.skipIdle,
         zoom: scrub.zoom,
         filter: scrub.filter,
+        names: inputs.names,
         timeline: true,
         follow: scrub.follow === null ? null : { name: scrub.follow.name, detached: scrub.follow.detached },
       },
@@ -1127,7 +1134,11 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                         .class(styles.composerColumn)
                         .style(columnStyle(model))
                         .attr('data-replay-at', scrub.at)
-                        .children(inputs.region(ThreadRegions.replay, { 'core:scrubber': () => replayDock(h, scrub, { panel: inputs.panel, toThreadView }) }))
+                        .children(
+                          inputs.region(ThreadRegions.replay, {
+                            'core:scrubber': () => replayDock(h, scrub, { panel: inputs.panel, names: replayNames(model.threadView), toThreadView }),
+                          }),
+                        )
                     : h.div
                         .key('composer-column')
                         .class(styles.composerColumn)

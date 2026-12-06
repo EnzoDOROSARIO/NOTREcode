@@ -57,4 +57,20 @@ describe('thread view replay mode', () => {
     assert.isNull(closed.model.scrub)
     assert.deepStrictEqual(texts(closed.model), ['#1', '#2', 'live only'])
   })
+
+  it('asks once for the names of the people a loaded replay names; agents and runs are named by agents.list', () => {
+    const live = openThread(ThreadViewPart.init().model, 't1', 'Fix login', undefined)
+    const opened = replayOf(live, ThreadReplayEvent.Opened({ at: '' }))
+    const replay = {
+      thread: 't1',
+      markers: [marker('one', 1), { ...marker('two', 2), actor: 'agent:default', actorKind: 'agent' as const }, { ...marker('three', 3), actor: 'run:r1' }],
+      through: 3,
+      truncated: false,
+    }
+    const loaded = replayOf(opened.model, ThreadReplayEvent.Loaded({ replay, messages: [] }))
+    const asked = loaded.commands.find(command => command._tag !== 'Interrupt' && command.name === 'ResolveNames')
+    assert.deepStrictEqual(asked === undefined || asked._tag === 'Interrupt' ? undefined : asked.args, { ids: ['alice'] })
+    const again = replayOf(loaded.model, ThreadReplayEvent.Loaded({ replay, messages: [] }))
+    assert.notInclude(names(again.commands), 'ResolveNames')
+  })
 })

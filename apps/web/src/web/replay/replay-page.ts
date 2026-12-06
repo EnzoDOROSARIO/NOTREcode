@@ -224,6 +224,7 @@ export const ReplayPageNoDeps = ReplayDef.make({
                 skipIdle: false,
                 zoom: { from: 0, to: 1 },
                 filter: { actor: '', file: '' },
+                names: {},
                 timeline: false,
                 follow: null,
               },
