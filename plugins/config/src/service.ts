@@ -16,10 +16,12 @@ import {
   type ExportResult,
   type ImportChange,
   type ImportResult,
+  type SectionName,
   type SetResult,
   type WriteResult,
 } from './contracts.ts'
 import { ConfigShare, SecretReferences } from './portable.ts'
+import { PortableSections, type SectionKernel } from './sections.ts'
 import { type SettingDefinition, SettingsCatalog, type SettingsRegistry } from './registry.ts'
 import { ConfigDocument, type FileLayer, type Layers, type ProfileLayer, resolveSetting, validateDocument } from './resolve.ts'
 import type { ConfigStoreShape, ConfigTarget, JsonObject } from './store.ts'
@@ -51,6 +53,8 @@ export interface ConfigServiceOptions {
    * outlives its generations: each live write builds the next one, and a subscriber must keep hearing the writes it serves.
    */
   readonly changes?: PubSub.PubSub<ConfigChange>
+  /** The kernel the export and import reach each section's owner through; without it every section is skipped. */
+  readonly sections?: SectionKernel | undefined
 }
 
 /** Settings that loosen or widen what agents may do: only a person changes them, at any scope. */
@@ -429,6 +433,8 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       readonly scopes?: ReadonlyArray<'installation' | 'project'> | undefined
       readonly includePlugins?: boolean | undefined
       readonly full?: boolean | undefined
+      readonly sections?: ReadonlyArray<SectionName> | undefined
+      readonly device?: string | undefined
       readonly project?: string | null | undefined
     }) {
       for (const plugin of input.plugins ?? []) yield* pluginKnown(plugin)
@@ -485,20 +491,27 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
               })(),
               installed,
             }
-      const document: ConfigExport = {
+      const asked = input.sections ?? []
+      const portable = asked.length === 0 ? null : yield* PortableSections.export({ kernel: options.sections, sections: asked, device: input.device, redacted })
+      const base: ConfigExport = {
         format: 'maocode.config',
         version: 1,
         exportedAt: new Date(yield* Clock.currentTimeMillis).toISOString(),
         selection: { plugins: input.plugins ?? null, keys: input.keys ?? null },
         settings,
         plugins,
-        secrets: SecretReferences.aliases([...settings.map(setting => setting.value), ...(installed ?? [])]),
+        secrets: SecretReferences.aliases([
+          ...settings.map(setting => setting.value),
+          ...(installed ?? []),
+          ...(portable === null ? [] : [JSON.stringify(portable.sections)]),
+        ]),
       }
+      const document: ConfigExport = portable === null ? base : { ...base, sections: portable.sections }
       const share = yield* ConfigShare.encode(document)
       const limit = effectiveValue(layers, 'config.shareMaxBytes')
       const maxBytes = typeof limit === 'number' ? limit : defaultShareMaxBytes
       const bytes = share.length
-      const result: ExportResult = { document, share: bytes <= maxBytes ? share : null, bytes, redacted }
+      const result: ExportResult = { document, share: bytes <= maxBytes ? share : null, bytes, redacted, skipped: portable?.skipped ?? [] }
       return result
     })
 
@@ -506,6 +519,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       readonly document?: Schema.Json | undefined
       readonly share?: string | undefined
       readonly plugins?: ReadonlyArray<string> | undefined
+      readonly sections?: ReadonlyArray<SectionName> | undefined
       readonly mode?: 'merge' | 'replace' | undefined
       readonly apply?: boolean | undefined
       readonly confirm?: boolean | undefined
@@ -650,13 +664,17 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       ])
       const missingSecrets = yield* Effect.filter(referenced, alias => Effect.map(options.secretExists(alias), exists => !exists))
 
+      const portable = yield* PortableSections.plan({ kernel: options.sections, sections: document.sections ?? {}, wanted: input.sections })
+      const sectionWrites = portable.changes.filter(item => item.action === 'set' || item.action === 'install').length
       const effective = changesList.filter(item => item.action !== 'unchanged')
       const restartRequired = effective.some(item => item.apply === 'restart')
       const applied = input.apply === true
       if (applied) {
         for (const slot of targets.values()) if (!ConfigDocument.sameJson(slot.before, slot.after)) yield* store.write(slot.target, slot.after)
         for (const item of effective) yield* PubSub.publish(changes, { key: item.key, scope: item.scope, value: item.to })
+        yield* portable.apply
       }
+      const total = effective.length + sectionWrites
       const appliedLive = applied && effective.length > 0 ? yield* applyAfter(effective.map(item => item.scope)) : null
       const result: ImportResult = {
         applied,
@@ -664,11 +682,12 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         changes: changesList,
         unknownPlugins,
         pendingGrants,
+        sections: portable.changes,
         missingSecrets,
         restartRequired: applied && restartRequired,
         hint: applied
-          ? `Wrote ${TextKit.plural({ count: effective.length, one: 'change' })}; a running runtime applies them now.${restartRequired ? ' Restart `mao serve` or the web app for the restart-only ones (`runtime.info.pendingRestart` lists them).' : ''}${missingSecrets.length === 0 ? '' : ` Provide ${missingSecrets.map(alias => `MAOCODE_SECRET_${alias}`).join(', ')} before the settings that use them work.`}`
-          : `Nothing was written. ${TextKit.plural({ count: effective.length, one: 'change' })} would apply: re-run with apply and confirm (\`mao config import <file> --apply --yes\`).`,
+          ? `Wrote ${TextKit.plural({ count: total, one: 'change' })}; a running runtime applies them now.${restartRequired ? ' Restart `mao serve` or the web app for the restart-only ones (`runtime.info.pendingRestart` lists them).' : ''}${missingSecrets.length === 0 ? '' : ` Provide ${missingSecrets.map(alias => `MAOCODE_SECRET_${alias}`).join(', ')} before the settings that use them work.`}`
+          : `Nothing was written. ${TextKit.plural({ count: total, one: 'change' })} would apply: re-run with apply and confirm (\`mao config import <file> --apply --yes\`).`,
         live: appliedLive,
       }
       return result

@@ -34,6 +34,7 @@ import {
 import { profileExposures } from './profile-exposures.ts'
 import { makeProfileService } from './profiles.ts'
 import { SettingsCatalog } from './registry.ts'
+import { PortableSections } from './sections.ts'
 import { makeConfigService } from './service.ts'
 import { ConfigStores } from './store.ts'
 
@@ -141,6 +142,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
               ),
             installedPlugins: installedFrom(handle),
             installedGrants: grantsFrom(handle),
+            sections: PortableSections.fromKernel(handle.current),
             ...(Option.isSome(applyLive) ? { applyLive: applyLive.value } : {}),
             changes: yield* changeHubOf(store),
           })

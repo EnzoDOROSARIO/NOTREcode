@@ -15,6 +15,8 @@ import {
   type EffectiveSetting,
   type ImportChange,
   type ImportResult,
+  type SectionChange,
+  SectionName,
   type SetResult,
 } from '../contracts.ts'
 import { Config, Effect, FileSystem, Option, Path, Schema, Terminal } from 'effect'
@@ -386,17 +388,20 @@ const exportDocument = (options: {
   readonly share: boolean
   readonly includePlugins: boolean
   readonly full: boolean
+  readonly sections: ReadonlyArray<string>
 }) =>
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
     const fs = yield* FileSystem.FileSystem
-    const result = yield* caller.invoke(configExport, {
+    const sections = yield* sectionNames(options.sections)
+    const selection = {
       ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
       ...(options.keys.length === 0 ? {} : { keys: options.keys }),
       includePlugins: options.includePlugins,
       ...(options.full ? { full: true } : {}),
-    })
+    }
+    const result = yield* caller.invoke(configExport, sections.length === 0 ? selection : { ...selection, sections })
     if (options.share && result.share === null)
       return yield* failure(
         `the export is ${result.bytes} characters, more than config.shareMaxBytes`,
@@ -413,7 +418,24 @@ const exportDocument = (options: {
     if (result.document.secrets.length > 0)
       yield* out.status(`secrets are exported as references only: ${result.document.secrets.map(alias => `secret:${alias}`).join(', ')}`)
     if (result.redacted.length > 0) yield* out.status(`replaced values that looked like credentials: ${result.redacted.join(', ')}`)
+    for (const skipped of result.skipped) yield* out.status(`left out ${skipped.section}: ${skipped.reason}`)
   })
+
+const allSections: ReadonlyArray<SectionName> = ['layouts', 'packs', 'skills', 'themes']
+
+/** `--section layouts,skills` (or `all`), checked against the sections an export knows. */
+const sectionNames = (names: ReadonlyArray<string>) =>
+  Effect.forEach(names, name =>
+    name === 'all'
+      ? Effect.succeed(allSections)
+      : Schema.decodeUnknownEffect(SectionName)(name).pipe(
+          Effect.map(each => [each]),
+          Effect.mapError(() => failure(`${name} is not a section`, `Use ${allSections.join(', ')} or all.`, 'invalid_value')),
+        ),
+  ).pipe(Effect.map(lists => [...new Set(lists.flat())]))
+
+const sectionLine = (change: SectionChange) =>
+  `${change.action === 'unchanged' ? 'same' : change.action.padEnd(6)} ${change.section}: ${change.item}${change.hint === null ? '' : `  (${change.hint})`}`
 
 const actionLine = (change: ImportChange) => {
   switch (change.action) {
@@ -430,6 +452,7 @@ const describeImport = (result: ImportResult, options: { readonly hint: boolean 
   Effect.gen(function* () {
     const out = yield* Output
     for (const change of result.changes) yield* out.line(actionLine(change))
+    for (const change of result.sections) yield* out.line(sectionLine(change))
     for (const plugin of result.unknownPlugins) yield* out.status(`unknown plugin ${plugin.id}: ${plugin.hint}`)
     for (const grant of result.pendingGrants) yield* out.status(`not granted ${grant.id}: ${grant.permissions.join(', ')}. ${grant.hint}`)
     if (result.missingSecrets.length > 0) yield* out.status(`missing secrets: ${result.missingSecrets.map(alias => `MAOCODE_SECRET_${alias}`).join(', ')}`)
@@ -443,10 +466,12 @@ const importDocument = (options: {
   readonly yes: boolean
   readonly replace: boolean
   readonly plugins: ReadonlyArray<string>
+  readonly sections: ReadonlyArray<string>
 }) =>
   Effect.gen(function* () {
     const caller = yield* Caller
     const fs = yield* FileSystem.FileSystem
+    const sections = yield* sectionNames(options.sections)
     const text = (
       options.source === '-'
         ? yield* readInput('-')
@@ -469,14 +494,17 @@ const importDocument = (options: {
             ),
           ),
         }
-    const base = {
+    const unscoped = {
       ...payload,
       mode: options.replace ? ('replace' as const) : ('merge' as const),
       ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
     }
+    const base = sections.length === 0 ? unscoped : { ...unscoped, sections }
     const preview = yield* caller.invoke(configImport, base)
     if (!options.apply) return yield* render(preview, describeImport(preview))
-    const pending = preview.changes.filter(change => change.action !== 'unchanged').length
+    const pending =
+      preview.changes.filter(change => change.action !== 'unchanged').length +
+      preview.sections.filter(change => change.action === 'set' || change.action === 'install').length
     if (pending === 0) return yield* render(preview, describeImport({ ...preview, hint: 'Nothing was written: no applicable changes.' }))
     if (!options.yes) {
       const out = yield* Output
@@ -654,6 +682,8 @@ export const exportConfig = defineCliCommand({
     share: toggle('Print the short mao1. share string instead of JSON.'),
     noPlugins: toggle('Leave out the built-in switches and installed plugin list.'),
     full: toggle('List every built-in switch and plugin row, not only what differs from the defaults.'),
+    section: Schema.optionalKey(Schema.String.annotate({ description: 'Comma-separated parts beyond settings: layouts, packs, skills, themes, or all.' })),
+    all: toggle('The whole setup: every section (same as --section all).'),
   }),
   run: ({ flags }) =>
     exportDocument({
@@ -663,6 +693,7 @@ export const exportConfig = defineCliCommand({
       share: flags.share === true,
       includePlugins: flags.noPlugins !== true,
       full: flags.full === true,
+      sections: flags.all === true ? ['all'] : commaList(flags.section),
     }),
 })
 
@@ -675,6 +706,7 @@ export const importConfig = defineCliCommand({
     yes: toggle('With --apply: write without asking.'),
     replace: toggle('Unset local settings of the imported plugins that the document does not name (default: merge).'),
     plugin: pluginIds,
+    section: Schema.optionalKey(Schema.String.annotate({ description: 'Comma-separated sections to import (default: every one the document carries).' })),
   }),
   run: ({ args, flags }) =>
     importDocument({
@@ -683,6 +715,7 @@ export const importConfig = defineCliCommand({
       yes: flags.yes === true,
       replace: flags.replace === true,
       plugins: commaList(flags.plugin),
+      sections: commaList(flags.section),
     }),
 })
 

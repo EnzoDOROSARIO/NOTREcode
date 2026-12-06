@@ -261,6 +261,51 @@ export const ExportedPlugins = Schema.Struct({
 })
 export type ExportedPlugins = typeof ExportedPlugins.Type
 
+/** The parts of a setup beyond settings, each owned by the plugin that stores it and carrying its own version. */
+export const SectionName = Schema.Literals(['layouts', 'themes', 'packs', 'skills'])
+export type SectionName = typeof SectionName.Type
+
+/** Named panel layout presets (docklayout), with the exporting device's own arrangement as one more preset. */
+export const LayoutsSection = Schema.Struct({
+  version: Schema.Literal(1),
+  presets: Schema.Array(Schema.Struct({ name: Schema.String, document: Schema.Json })),
+})
+export type LayoutsSection = typeof LayoutsSection.Type
+
+/** Installed packs by name and the source each was installed from (`null`: saved on that side, no source to install from). */
+export const PacksSection = Schema.Struct({
+  version: Schema.Literal(1),
+  packs: Schema.Array(Schema.Struct({ name: Schema.String, source: Schema.NullOr(Schema.String) })),
+})
+export type PacksSection = typeof PacksSection.Type
+
+/** Skills the user installed (not a pack's, not a project's), each folder's files as text. */
+export const SkillsSection = Schema.Struct({
+  version: Schema.Literal(1),
+  skills: Schema.Array(Schema.Struct({ name: Schema.String, files: Schema.Record(Schema.String, Schema.String) })),
+})
+export type SkillsSection = typeof SkillsSection.Type
+
+export const ExportedSections = Schema.Struct({
+  layouts: Schema.optionalKey(LayoutsSection),
+  packs: Schema.optionalKey(PacksSection),
+  skills: Schema.optionalKey(SkillsSection),
+})
+export type ExportedSections = typeof ExportedSections.Type
+
+/** A section that was asked for and left out: its owner is off, or it is not stored as data yet. */
+export const SkippedSection = Schema.Struct({ section: SectionName, reason: Schema.String })
+export type SkippedSection = typeof SkippedSection.Type
+
+/** One item of a section an import writes through its owner: a preset saved, a pack installed, a skill added. */
+export const SectionChange = Schema.Struct({
+  section: SectionName,
+  item: Schema.String,
+  action: Schema.Literals(['set', 'install', 'unchanged', 'skipped']),
+  hint: Schema.NullOr(Schema.String),
+})
+export type SectionChange = typeof SectionChange.Type
+
 export const configExportFormat = 'maocode.config'
 export const configExportVersion = 1
 
@@ -272,6 +317,8 @@ export const ConfigExport = Schema.Struct({
   selection: Schema.Struct({ plugins: Schema.NullOr(Schema.Array(Schema.String)), keys: Schema.NullOr(Schema.Array(Schema.String)) }),
   settings: Schema.Array(ExportedSetting),
   plugins: Schema.NullOr(ExportedPlugins),
+  /** The sections asked for beyond settings (`config.export` `sections`); absent when none was. */
+  sections: Schema.optionalKey(ExportedSections),
   /** The `secret:ALIAS` references the settings use: the importing side provides their values (`MAOCODE_SECRET_<ALIAS>`). */
   secrets: Schema.Array(Schema.String),
 })
@@ -284,6 +331,8 @@ export const ExportResult = Schema.Struct({
   bytes: Schema.Int,
   /** Values that looked like a credential and were replaced by a `secret:` placeholder instead of being exported. */
   redacted: Schema.Array(Schema.String),
+  /** Sections asked for and left out, with why. */
+  skipped: Schema.Array(SkippedSection),
 })
 export type ExportResult = typeof ExportResult.Type
 
@@ -301,6 +350,12 @@ export const configExport = defineOperation({
     includePlugins: Schema.optionalKey(Schema.Boolean),
     /** Default false: only switches that differ from their default and non-built-in plugins, so share strings stay short. `true` lists every built-in and every `plugins.list` row. */
     full: Schema.optionalKey(Schema.Boolean),
+    sections: Schema.optionalKey(Schema.Array(SectionName)).annotate({
+      description: 'Parts beyond settings to add, each read through the plugin that owns it: layouts (presets), packs, skills, themes. Default: none.',
+    }),
+    device: Schema.optionalKey(Schema.String).annotate({
+      description: 'With the layouts section: this device’s own arrangement travels as the "Current layout" preset (another device’s never does).',
+    }),
     project: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
   output: ExportResult,
@@ -330,6 +385,8 @@ export const ImportResult = Schema.Struct({
   /** Plugins the document configures or lists as installed that this installation does not have, with how to install them. */
   unknownPlugins: Schema.Array(UnknownPlugin),
   pendingGrants: Schema.Array(PendingGrant),
+  /** The document's sections, item by item, as their owners would apply them. */
+  sections: Schema.Array(SectionChange),
   /** Referenced secrets this installation cannot resolve yet. */
   missingSecrets: Schema.Array(Schema.String),
   restartRequired: Schema.Boolean,
@@ -347,6 +404,9 @@ export const configImport = defineOperation({
     document: Schema.optionalKey(Schema.Json),
     share: Schema.optionalKey(Schema.String),
     plugins: Schema.optionalKey(Schema.Array(Schema.String)),
+    sections: Schema.optionalKey(Schema.Array(SectionName)).annotate({
+      description: 'Which of the document’s sections to import (layouts, packs, skills). Default: every section it carries.',
+    }),
     mode: Schema.optionalKey(Schema.Literals(['merge', 'replace'])),
     apply: Schema.optionalKey(Schema.Boolean),
     confirm: Schema.optionalKey(Schema.Boolean),
