@@ -65,7 +65,7 @@ chunks and 2 483 modules. Rerun `node tooling/composition/inventory.ts` rather t
 | 2. Manifest and resolver | `DECIDED`, landed as the distribution file | `packages/runtime/distribution.json`, `tooling/composition/distribution.ts` |
 | 3. Composition migration | partly landed | distribution layering and loader tables; 19 static CLI edges remain (`allow.json`) |
 | 4. Forge/F5 | partly landed | F5 boot sets earlier ([bench/forge](../../bench/forge/README.md)); `dist/forge.json` (`tooling/composition/forge.ts`, change `suttqqzm`); graph measured above |
-| 5. Pilot adapter | `OPEN` | waits on acceptance 4 (the owner's first alternative provider) |
+| 5. Pilot adapter | `PREFERRED`, landed as a pilot (libSQL storage driver, not shipped) | `plugins/storage-libsql`, `test/libsql.test.ts`; numbers below. Which provider ships first is still acceptance 4 |
 
 Chunk 4, what landed: the distribution manifest already rides in the bundle (`packages/runtime/src/config.ts` imports
 `distribution.json`); `apps/cli/build.ts` now writes `dist/forge.json` beside it: distribution hash, profile name and
@@ -85,6 +85,47 @@ list), and a fingerprint over all of it. Tests: `tooling/composition/test/forge.
    (acceptance 4); the table above is the recorded baseline to compare against.
 
 Resume here: item 1 (the F5-against-forge check); item 4 waits for the owner's budget.
+
+### Chunk 5: the pilot adapter (2026-12-06)
+
+The consumer inventory picked storage over agent runtimes. `agent-runtimes` already registers its providers through
+`protocols.ts` (Copilot, opencode, vibe, pi, Codex app-server, CommandCode), so a second adapter there proves nothing new;
+the storage port (`@maocode/storage`: `StorageDriver`, `openStorage`, `storage.driver`, the `sqlStorageCases` suite) had
+only a test fixture behind it, SQLite `:memory:` through the same client. Postgres and PGlite were rejected for the
+pilot: every plugin's migrations are SQLite dialect, so nothing past the suite would boot.
+
+`PREFERRED` — `@maocode/storage-libsql`, a `StorageDriver` over `@libsql/client` 0.18.0 through `@effect/sql-libsql`
+4.1.7: a different engine build and client, the same dialect and file format. It touches no composition core file, and
+`distribution.json` does not list it (not shipped; no bundle or `mao` change). Proof, `plugins/storage-libsql/test/libsql.test.ts`:
+
+1. Substitution: the driver suite observes on libSQL what it observes on SQLite. It failed first: libSQL returns a BLOB
+   as an `ArrayBuffer` and the port promises the `Uint8Array` it was written as, so the driver converts rows that carry one.
+2. The runtime: `local({ storageDrivers: [libsqlDriver] })` with `storage.driver: libsql` boots every default built-in,
+   opens `<home>/data/maocode.sqlite` through libSQL (the test counts the opening), creates and lists a thread; the same
+   home with the setting removed boots on SQLite and lists both threads.
+3. Migration compatibility: a database migrated under one driver opens under the other with its `_migrations` ledger;
+   the migration ran once across three sessions (sqlite → libsql → sqlite).
+4. Unsupported capability: a read-only open fails with `LibsqlReadonlyUnsupported` naming `storage.driver sqlite`, and
+   creates no file. It failed first with the guard removed (libSQL opened the file read-write).
+
+Measured by `node plugins/storage-libsql/bench/drivers.ts` on this Mac (Apple M4, Node 24, load average 4–9), four runs,
+two in each order, after the BLOB fix; boot is the `local` runtime with `pluginLoad: off` up to its first `threads.list`, median
+of 5; statements are 2 000 each on one file:
+
+| driver | cold boot | warm boot | autocommit insert | insert in one transaction | point select |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| sqlite | 27–29 ms | 10–12 ms | 13–17 µs | 2–4 µs | 4–11 µs |
+| libsql | 34–44 ms | 14–20 ms | 22–29 µs | 12–14 µs | 13–18 µs |
+
+libSQL costs 7–15 ms more on a cold boot and 3–5× per statement inside a transaction (an async SDK call per statement against
+`node:sqlite`'s synchronous one), and 7.5 MiB of native binary (`@libsql/darwin-arm64`) plus 1.5 MiB of JS. Nothing in
+the release pays it. What the pilot leaves open:
+
+1. `OPEN` a distribution names its storage drivers in code (`runtimeProfile({ storageDrivers })`), not in
+   `distribution.json`, so `mao` cannot select libSQL; making that data is a composition-core change (chunk 3).
+2. `OPEN` driver options: a remote libSQL database (`libsql://`, an auth token as `secret:ALIAS`) needs a
+   `storage.libsql` section; `StorageOpenOptions` carries a file name, the read-only flag and `synchronous` only.
+3. `OPEN` verification debt CF2 (another engine family running the plugins' SQL) stays open: libSQL speaks SQLite.
 
 ## Ordered implementation chunks
 Each chunk owns distinct files; establish exact paths in the initial inventory and coordinate generated files before implementation.
