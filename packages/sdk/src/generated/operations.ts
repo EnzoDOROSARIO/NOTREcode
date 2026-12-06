@@ -70,6 +70,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "docklayout.presets.save",
   "docklayout.reset",
   "docklayout.set",
+  "drafts.claim",
   "drafts.create",
   "drafts.cursor",
   "drafts.get",
@@ -765,6 +766,7 @@ export interface ExposedOperations {
   readonly "docklayout.presets.save": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly document?: Document2; readonly device?: string }; readonly output: PresetsItem }
   readonly "docklayout.reset": { readonly kind: "mutation"; readonly input: { readonly device: string; readonly confirm: true }; readonly output: { readonly removed: boolean } }
   readonly "docklayout.set": { readonly kind: "mutation"; readonly input: { readonly device: string; readonly document: Document2 }; readonly output: { readonly updatedAt: number } }
+  readonly "drafts.claim": { readonly kind: "mutation"; readonly input: { readonly draftId: string; readonly seq: number; readonly text: string }; readonly output: { readonly claimed: boolean; readonly by: string; readonly at: number } }
   readonly "drafts.create": { readonly kind: "mutation"; readonly input: { readonly title?: string; readonly text?: string; readonly thread?: string; readonly message?: string; readonly owner?: string; readonly project?: string }; readonly output: DraftsCreateOutput }
   readonly "drafts.cursor": { readonly kind: "mutation"; readonly input: { readonly draftId: string; readonly session: string; readonly anchor: string | null; readonly head: string | null }; readonly output: null }
   readonly "drafts.get": { readonly kind: "query"; readonly input: { readonly draftId: string }; readonly output: DraftsCreateOutput }

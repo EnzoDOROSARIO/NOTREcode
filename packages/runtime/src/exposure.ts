@@ -246,6 +246,8 @@ export const clientOperations: ReadonlyArray<string> = [
   // The thread's shared composer draft and its carets: opening it creates it once, and a cursor is bus-only, never stored.
   'drafts.open',
   'drafts.cursor',
+  // One send per revision of that shared composer (multiplayer M9): the page claims the revision it sends.
+  'drafts.claim',
   // Whiteboards (whiteboard built-in, off by default): the panel lists, opens, draws and autosaves boards; moving one to
   // Recently deleted stays @admin.
   'whiteboard.list',
@@ -990,6 +992,7 @@ export const guestOperations: ReadonlyArray<string> = [
   'drafts.watch',
   'drafts.update',
   'drafts.cursor',
+  'drafts.claim',
   // People's comments on that thread (multiplayer M7): a viewer reads them, a commenter or member also writes; the members
   // guard decides each call on the invitation's grant.
   'comments.list',

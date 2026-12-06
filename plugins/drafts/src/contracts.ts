@@ -255,6 +255,25 @@ export const draftsCursor = defineOperation({
   error: Schema.Union([DraftNotFound, DraftStorageFailure]),
 })
 
+export const draftsClaim = defineOperation({
+  id: 'drafts.claim',
+  kind: 'mutation',
+  description:
+    "Claim one revision of a shared draft for one send, so a shared composer sends it once however many people press Send: the revision is the draft's log position (`seq`, the last one the caller's editor saw) and the text it sends. The first claim wins (`claimed: true`); every later claim of the same revision, including the winner's own second press, answers `claimed: false` with who claimed it and when, and the caller sends nothing. Another text at the same position is another revision. Runs only when the user pressed Send.",
+  input: Schema.Struct({
+    draftId: DraftId.annotate({ description: 'The shared draft being sent: a thread composer draft from `drafts.open`.' }),
+    seq: Count.annotate({ description: "The draft's log position the sender's editor last saw (`drafts.watch` `seq`)." }),
+    text: Schema.String.check(Schema.isMaxLength(maxDraftCharacters)).annotate({ description: 'The text the sender is about to send.' }),
+  }),
+  output: Schema.Struct({
+    claimed: Schema.Boolean,
+    /** The participant that claimed the revision first: the caller when `claimed`. */
+    by: Schema.String,
+    at: Millis,
+  }),
+  error: Schema.Union([DraftNotFound, DraftStorageFailure]),
+})
+
 export const draftsSnapshot = defineOperation({
   id: 'drafts.snapshot',
   kind: 'mutation',
@@ -299,4 +318,4 @@ export const draftsWatch = defineOperation({
   },
 })
 
-export const operations = [draftsList, draftsGet, draftsCreate, draftsOpen, draftsCursor, draftsUpdate, draftsSnapshot, draftsRemove, draftsWatch]
+export const operations = [draftsList, draftsGet, draftsCreate, draftsOpen, draftsCursor, draftsUpdate, draftsClaim, draftsSnapshot, draftsRemove, draftsWatch]

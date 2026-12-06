@@ -80,7 +80,37 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '004-drafts-claims',
+    // One send per revision of a shared composer (multiplayer M9): the primary key makes the first claim win across every
+    // process on the home. A claim matters for seconds, so rows older than `claimRetentionMillis` are pruned on write.
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE draft_claims (
+          draft_id TEXT NOT NULL,
+          seq INTEGER NOT NULL,
+          digest TEXT NOT NULL,
+          claimed_by TEXT NOT NULL,
+          at INTEGER NOT NULL,
+          PRIMARY KEY (draft_id, seq, digest)
+        )`,
+      ),
+    ),
+  },
 ]
+
+/** How long a claimed revision is remembered: a double press or a simultaneous Send lands within seconds. */
+const claimRetentionMillis = 10 * 60 * 1000
+
+/** A short fingerprint of the claimed text (FNV-1a and the length): a revision is its position and its text. */
+const digestOf = (text: string) => {
+  let hash = 0x811c9dc5
+  for (let index = 0; index < text.length; index++) hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193) >>> 0
+  return `${String(text.length)}:${hash.toString(16)}`
+}
+
+const ClaimRow = Schema.Struct({ claimed_by: Schema.String, at: Schema.Number })
+const decodeClaims = Schema.decodeUnknownEffect(Schema.Array(ClaimRow))
 
 /** The bounds one plugin instance runs with; each is a config field, `plugin.ts` supplies the defaults. */
 export interface DraftBounds {
@@ -500,11 +530,40 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           const row = yield* readRow(input.id)
           if (row === undefined) return yield* Effect.fail(notFound(input.id))
           yield* sql`DELETE FROM draft_updates WHERE draft_id = ${input.id}`.pipe(Effect.mapError(storageFailure))
+          yield* sql`DELETE FROM draft_claims WHERE draft_id = ${input.id}`.pipe(Effect.mapError(storageFailure))
           yield* sql`DELETE FROM draft_snapshots WHERE draft_id = ${input.id}`.pipe(Effect.mapError(storageFailure))
           yield* sql`DELETE FROM draft_documents WHERE id = ${input.id}`.pipe(Effect.mapError(storageFailure))
           forget(input.id)
           return toSummary(row)
         }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage))
+      }),
+
+    /**
+     * Claims one revision for a send: the insert that lands first wins, every later one reads the winner back. An insert
+     * that met an existing row returns nothing, so the winner's own second press is refused too.
+     */
+    claim: (input: {
+      readonly id: string
+      readonly seq: number
+      readonly text: string
+      readonly by: string
+      readonly at: number
+    }): Effect.Effect<{ readonly claimed: boolean; readonly by: string; readonly at: number }, DraftNotFound | DraftStorageFailure> =>
+      Effect.gen(function* () {
+        if ((yield* readRow(input.id)) === undefined) return yield* Effect.fail(notFound(input.id))
+        const digest = digestOf(input.text)
+        yield* sql`DELETE FROM draft_claims WHERE draft_id = ${input.id} AND at < ${input.at - claimRetentionMillis}`.pipe(Effect.mapError(storageFailure))
+        const inserted = yield* sql`INSERT INTO draft_claims (draft_id, seq, digest, claimed_by, at)
+            VALUES (${input.id}, ${input.seq}, ${digest}, ${input.by}, ${input.at})
+            ON CONFLICT DO NOTHING RETURNING claimed_by, at`.pipe(Effect.flatMap(decodeClaims), Effect.mapError(storageFailure))
+        const won = inserted[0]
+        if (won !== undefined) return { claimed: true, by: won.claimed_by, at: won.at }
+        const rows = yield* sql`SELECT claimed_by, at FROM draft_claims WHERE draft_id = ${input.id} AND seq = ${input.seq} AND digest = ${digest}`.pipe(
+          Effect.flatMap(decodeClaims),
+          Effect.mapError(storageFailure),
+        )
+        const winner = rows[0]
+        return winner === undefined ? { claimed: false, by: '', at: 0 } : { claimed: false, by: winner.claimed_by, at: winner.at }
       }),
 
     /** Log rows after `cursor`, for a watcher catching up from the store rather than from bus payloads. */

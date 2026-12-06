@@ -122,6 +122,7 @@ devices.list
 devices.pair
 devices.revoke
 devices.self
+drafts.claim
 drafts.create
 drafts.cursor
 drafts.get

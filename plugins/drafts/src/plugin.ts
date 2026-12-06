@@ -9,6 +9,7 @@ import {
   type DraftEvent,
   DraftComposerOff,
   DraftNotFound,
+  draftsClaim,
   draftsCreate,
   draftsCursor,
   draftsGet,
@@ -154,6 +155,13 @@ const exposures = exposeTools({
       _tag: 'Tool',
       operation: draftsUpdate.id,
       title: 'Apply a co-editing edit',
+      cli: { positional: ['draftId'], capabilities: [] },
+      complete: { draftId: { list: draftsList.id, rows: 'drafts' } },
+    },
+    {
+      _tag: 'Tool',
+      operation: draftsClaim.id,
+      title: 'Claim a shared draft revision for one send',
       cli: { positional: ['draftId'], capabilities: [] },
       complete: { draftId: { list: draftsList.id, rows: 'drafts' } },
     },
@@ -458,6 +466,16 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
                 return { draft: applied.summary, seq: applied.seq, compacted: applied.compacted }
               }),
             ),
+        }),
+        contribute(draftsClaim).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const at = yield* Clock.currentTimeMillis
+              return yield* store.claim({ id: input.draftId, seq: input.seq, text: input.text, by: invocation.participant.id, at })
+            }),
         }),
         contribute(draftsSnapshot).impl({
           name: 'sqlite',

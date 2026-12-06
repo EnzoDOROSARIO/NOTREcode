@@ -75,9 +75,9 @@
     {
       "id": "thread-composer",
       "title": "The thread composer becomes the shared draft",
-      "summary": "drafts.open returns a thread's shared composer draft, creating it once however many editors ask at the same time, so a person and an agent prepare one prompt together. With `drafts.composer: auto` the composer binds to that draft once two people watch the thread; `off` keeps every composer local to each person.",
+      "summary": "drafts.open returns a thread's shared composer draft, creating it once however many editors ask at the same time, so a person and an agent prepare one prompt together. With `drafts.composer: auto` the composer binds to that draft once two people watch the thread; `off` keeps every composer local to each person. Two people pressing Send on the same revision send it once: drafts.claim lets the first claim win and tells the other page who sent it.",
       "surfaces": ["web", "agent"],
-      "operations": ["drafts.open"],
+      "operations": ["drafts.open", "drafts.claim"],
       "settings": ["drafts.composer"],
       "proof": [
         {
@@ -94,6 +94,16 @@
           "kind": "unit",
           "file": "plugins/drafts/test/composer.test.ts",
           "test": "refuses to open the composer when the configuration switches it off"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/claim.test.ts",
+          "test": "lets the first claim of a revision win and names the winner to every later one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/claim.test.ts",
+          "test": "decides across two processes on one database, and refuses a draft that is gone"
         },
         {
           "kind": "screenshot",

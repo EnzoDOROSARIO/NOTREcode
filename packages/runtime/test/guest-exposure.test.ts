@@ -44,6 +44,7 @@ const guest = [
   'drafts.watch',
   'drafts.update',
   'drafts.cursor',
+  'drafts.claim',
   // People's comments on the thread's messages (multiplayer M7): the members guard decides read and comment per grant.
   'comments.list',
   'comments.watch',

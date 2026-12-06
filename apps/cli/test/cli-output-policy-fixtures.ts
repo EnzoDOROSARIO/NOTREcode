@@ -135,6 +135,10 @@ const designRows = {
     raw: 'document',
     why: 'It answers the layout it stored, validated and migrated, so the client can show exactly what it will load next time.',
   },
+  'drafts.claim': {
+    raw: 'protocol',
+    why: 'The answer a shared composer reads before it sends (claimed, or who sent that revision first); a page acts on it, a person never reads it.',
+  },
   'drafts.create': { raw: 'document', why: 'A shared draft’s starting state is a Yjs document, handed to the client that joins the room.' },
   'drafts.cursor': { raw: 'protocol', why: 'A cursor announcement carries Yjs relative positions, a frame between editing clients and never a human report.' },
   'drafts.update': { raw: 'protocol', why: 'One CRDT update is an opaque base64 frame another editing client applies; nothing about it reads as text.' },

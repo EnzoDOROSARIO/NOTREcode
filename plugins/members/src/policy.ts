@@ -66,6 +66,8 @@ export const defaultOperationRights = {
   'drafts.cursor': 'read',
   'drafts.update': 'queue',
   'drafts.open': 'queue',
+  // Claiming a revision is the first half of a send from the shared composer: whoever may send may claim.
+  'drafts.claim': 'queue',
   'drafts.snapshot': 'manage',
   'drafts.remove': 'manage',
   // Spaces: decided on the scope the space belongs to, resolved through `spaces.scopeOf` (a thread's rights, a project
