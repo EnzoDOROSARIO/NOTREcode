@@ -100,6 +100,8 @@ describe('web: a guarded write on a subscription runtime', () => {
               PATH: `${shims}:${process.env.PATH ?? ''}`,
               // The external runtime is off by default: a distribution turns it on once a CLI is signed in.
               MAOCODE_WEB_ENABLE: 'agent-runtimes',
+              // A subscription CLI turn is owner-only (`runs/granted-kind`): the owner's own page starts it.
+              MAOCODE_WEB_OWNER: '1',
             },
           })
           const page = yield* open(desktop)
