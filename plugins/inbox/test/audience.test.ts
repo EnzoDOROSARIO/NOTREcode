@@ -7,7 +7,8 @@ import { threadsPlugin } from '@maocode/threads'
 import { Effect, Schema } from 'effect'
 import type { AudienceResolver } from '../src/center/storage-contract.ts'
 import { makeInboxPlugin } from '../src/index.ts'
-import { alice, aliceRef, bob, bobRef, database, listInbox } from './harness.ts'
+import { human } from '@maocode/kernel-test/invocation'
+import { alice, aliceRef, approve, bob, bobRef, createThread, database, fixtureKinds, listInbox, startRun, takeUntil, watchInbox } from './harness.ts'
 
 const kind = NotificationKinds.define({
   id: 'fixture.thread',
@@ -115,6 +116,59 @@ describe('the center takes the routing contract’s audience resolver', () => {
       assert.strictEqual((yield* kernel.invoke(notifyPublish, event({ _tag: 'Thread', thread: 't1' })).pipe(withInvocation(alice)))._tag, 'Accepted')
       assert.strictEqual((yield* listInbox(kernel)).items.length, 1)
       assert.strictEqual((yield* listInbox(kernel, {}, bob)).items.length, 1)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('an approval reaches only the deciders the resolver names, and clears for all of them once answered (multiplayer M10)', () =>
+    Effect.gen(function* () {
+      const carol = human('carol')
+      const asked: Array<RouteRequest['audience']> = []
+      // Membership's answer for a thread Alice shared with Bob (approve) and Carol (a viewer): Alice and Bob decide.
+      const deciders: AudienceResolver = ({ request: question }) =>
+        Effect.sync(() => {
+          asked.push(question.audience)
+          return question.audience._tag === 'Deciders' ? [aliceRef, bobRef] : []
+        })
+      const kernel = yield* makeKernelWithBus([threadsPlugin, runsPlugin(), makeInboxPlugin({ resolveAudience: deciders }), fixtureKinds()])
+      const thread = yield* createThread(kernel)
+      const bobs = yield* watchInbox(kernel, {}, bob)
+      // Carol's turn asks: she is named as its starter, and the resolver leaves her out because she cannot approve.
+      const run = yield* startRun(kernel, { kind: 'fixture.approval', input: { label: 'ship' }, threadId: thread.id }, carol)
+      assert.strictEqual(run.state, 'waitingApproval')
+      yield* takeUntil(bobs.next, event => event._tag === 'Upserted' && event.item.kind === 'needsApproval')
+      assert.deepStrictEqual(asked, [{ _tag: 'Deciders', thread: thread.id, starter: 'carol' }])
+      for (const [who, expected] of [
+        [alice, ['needsApproval']],
+        [bob, ['needsApproval']],
+        [carol, []],
+      ] as const)
+        assert.deepStrictEqual(
+          (yield* listInbox(kernel, { status: 'all' }, who)).items.map(item => item.kind),
+          [...expected],
+          who.participant.id,
+        )
+
+      // Bob answers: nobody is asked anymore. Alice keeps the run's outcome as its creator, Bob's ask is gone.
+      yield* approve(kernel, run.runId, bob)
+      yield* takeUntil(bobs.next, event => event._tag === 'Removed')
+      assert.deepStrictEqual((yield* listInbox(kernel, { status: 'all' }, bob)).items, [])
+      assert.notInclude(
+        (yield* listInbox(kernel, { status: 'all' }, alice)).items.map(item => item.kind),
+        'needsApproval',
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('a resolver that refuses the Deciders audience leaves the ask with the starter and the creator, as without membership', () =>
+    Effect.gen(function* () {
+      const carol = human('carol')
+      const kernel = yield* makeKernelWithBus([threadsPlugin, runsPlugin(), makeInboxPlugin({ resolveAudience: threadAudience }), fixtureKinds()])
+      const thread = yield* createThread(kernel)
+      const carols = yield* watchInbox(kernel, {}, carol)
+      yield* startRun(kernel, { kind: 'fixture.approval', input: { label: 'ship' }, threadId: thread.id }, carol)
+      yield* takeUntil(carols.next, event => event._tag === 'Upserted' && event.item.kind === 'needsApproval')
+      assert.lengthOf((yield* listInbox(kernel, { status: 'all' }, alice)).items, 1)
+      assert.deepStrictEqual((yield* listInbox(kernel, { status: 'all' }, bob)).items, [])
     }).pipe(Effect.provide(database)),
   )
 })

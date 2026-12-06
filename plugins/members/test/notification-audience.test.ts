@@ -106,6 +106,41 @@ describe('members notification audience', () => {
     assert.deepStrictEqual(MembershipAudience.thread({ ...options, defaultVisibility: 'private' }), ['alice'])
   })
 
+  it('an approval asks only its eligible deciders: the creator, the starter and shares that may approve, never a viewer or a bystander', () => {
+    const member = (participant: string, role: string) =>
+      ({ org: 'acme', participant, name: null, source: 'token', role, project: null, reportsTo: null, addedBy: 'root', addedAt: 1 }) as const
+    const snapshot: Snapshot = {
+      ...empty,
+      orgs: [{ id: 'acme', name: 'Acme', isDefault: true, createdBy: 'root', createdAt: 1 }],
+      // `dave` is a member with no stake in the thread; `erin` a viewer; `root` owns the installation.
+      memberships: [member('alice', 'member'), member('bob', 'member'), member('carol', 'viewer'), member('dave', 'member'), member('erin', 'viewer')],
+      threads: new Map([
+        [
+          't1',
+          {
+            visibility: 'shared',
+            grants: [
+              { participant: 'bob', rights: ['read', 'queue', 'approve'], grantedBy: 'alice', at: 1 },
+              { participant: 'carol', rights: ['read', 'comment'], grantedBy: 'alice', at: 1 },
+              { participant: 'guest:inv1:*', rights: ['read', 'approve'], grantedBy: 'alice', at: 1 },
+            ],
+          },
+        ],
+      ]),
+    }
+    const options = { snapshot, installationOwners: new Set(['root']), defaultVisibility: 'shared' as const, thread, starter: undefined }
+    assert.deepStrictEqual(MembershipAudience.deciders(options), ['alice', 'bob'])
+    // A member's own turn asks them too; a viewer's turn asks nobody new, since a viewer cannot approve.
+    assert.deepStrictEqual(MembershipAudience.deciders({ ...options, starter: 'dave' }), ['alice', 'bob', 'dave'])
+    assert.deepStrictEqual(MembershipAudience.deciders({ ...options, starter: 'erin' }), ['alice', 'bob'])
+    // A share whose approve right was taken stops asking at once.
+    const narrowed: Snapshot = {
+      ...snapshot,
+      threads: new Map([['t1', { visibility: 'shared', grants: [{ participant: 'bob', rights: ['read'], grantedBy: 'alice', at: 1 }] }]]),
+    }
+    assert.deepStrictEqual(MembershipAudience.deciders({ ...options, snapshot: narrowed }), ['alice'])
+  })
+
   it('a fan-out wider than the installation routes is refused, not truncated', () => {
     const at = (count: number) => recipients(Array.from({ length: count }, (_value, index) => `p${index}`))
     assert.isFalse(MembershipAudience.overflow(at(audienceLimit)))

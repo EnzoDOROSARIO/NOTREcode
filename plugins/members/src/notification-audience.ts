@@ -1,6 +1,7 @@
 import { defineOperation } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { NotificationAudienceUnsupported, NotificationRecipient, RouteRequest } from '@maocode/runtime-contracts/notifications'
+import { runsApprove } from '@maocode/runs/contracts'
 import { threadsGet } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
 import type { Visibility } from './contracts.ts'
@@ -86,6 +87,42 @@ export class MembershipAudience {
     return [...new Set(named)].filter(subject => subject !== options.except && MembershipAudience.reads({ ...options, subject })).sort()
   }
 
+  /**
+   * Who an approval in one thread asks (multiplayer M10, Needs action): its creator, the person whose turn asks and the
+   * people it is shared with, each only while the guard would let them approve there. An organization member with no
+   * stake in the thread is not asked, a viewer never, and a guest has no inbox.
+   */
+  static readonly deciders = (options: {
+    readonly snapshot: Snapshot
+    readonly installationOwners: ReadonlySet<string>
+    readonly defaultVisibility: Visibility
+    readonly thread: ThreadFacts
+    readonly starter: string | undefined
+  }): ReadonlyArray<string> => {
+    const setting = Policy.settingOf({ snapshot: options.snapshot, thread: options.thread, defaultVisibility: options.defaultVisibility })
+    const named = [
+      options.thread.createdBy,
+      ...(options.starter === undefined ? [] : [options.starter]),
+      ...setting.grants.filter(grant => grant.rights.includes('approve')).map(grant => grant.participant),
+    ]
+    return [...new Set(named)]
+      .filter(
+        subject =>
+          !Policy.isGuest(subject) &&
+          Policy.decide({
+            snapshot: options.snapshot,
+            subject,
+            installationOwners: options.installationOwners,
+            operation: runsApprove.id,
+            right: 'approve',
+            thread: options.thread,
+            project: options.thread.project,
+            defaultVisibility: options.defaultVisibility,
+          }).allowed,
+      )
+      .sort()
+  }
+
   /** The recipients of one audience, once its ids are known: people of this installation, never truncated. */
   static readonly recipients = (options: { readonly ids: ReadonlyArray<string>; readonly installation: string | null }): ReadonlyArray<NotificationRecipient> =>
     options.ids.map(id => recipientOf({ id, installation: options.installation }))
@@ -102,7 +139,7 @@ export const membersNotificationAudience = defineOperation({
   kind: 'query',
   version: '1',
   description:
-    'Resolve a notification audience through membership: the people who own the installation (Owner), the participants who may read one thread (Thread), and one named or calling person. Internal: the routing and inbox adapters ask it in-process when they publish, and it answers `Unsupported` for an audience membership does not decide (Team).',
+    'Resolve a notification audience through membership: the people who own the installation (Owner), the participants who may read one thread (Thread), the people an approval in one thread asks (Deciders), and one named or calling person. Internal: the routing and inbox adapters ask it in-process when they publish, and it answers `Unsupported` for an audience membership does not decide (Team).',
   input: RouteRequest,
   output: Schema.Array(NotificationRecipient),
   error: NotificationAudienceUnsupported,

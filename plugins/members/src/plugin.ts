@@ -1219,6 +1219,25 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     }),
                   )
                 }
+                case 'Deciders': {
+                  const { thread: threadId, starter } = request.audience
+                  const facts = yield* access
+                    .factsOf(threadId)
+                    .pipe(
+                      Effect.catchTag('MembersFailure', error =>
+                        Effect.fail(audienceUnsupported('Deciders', `membership could not read thread ${threadId}: ${error.message}`, error.hint)),
+                      ),
+                    )
+                  if (facts === undefined)
+                    return yield* Effect.fail(
+                      audienceUnsupported(
+                        'Deciders',
+                        `no thread ${threadId} here, so who may approve in it cannot be resolved`,
+                        'List threads with `mao threads list`; a thread id from another installation asks its own deciders there.',
+                      ),
+                    )
+                  return yield* answered(MembershipAudience.deciders({ snapshot, installationOwners, defaultVisibility, thread: facts, starter }))
+                }
                 case 'Team':
                   return yield* Effect.fail(
                     audienceUnsupported(

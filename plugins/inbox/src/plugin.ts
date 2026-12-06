@@ -401,11 +401,41 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           Effect.catch(error => Effect.map(Effect.logDebug('inbox: presence unreadable', { error: String(error) }), (): ReadonlyArray<string> => [])),
         )
 
+      /**
+       * Who an approval in this thread asks (multiplayer M10): the resolver's Deciders, asked by the inbox itself in-process
+       * (never with the transport caller's grant, which may not enumerate people). `undefined` when no resolver is composed
+       * or it refuses (no members plugin, nobody it knows): the turn's starter and the thread's creator then, as before.
+       */
+      const decidersOf = (run: RunSummary, thread: Thread, starter: ParticipantRef | undefined, invocation: Invocation) => {
+        const resolve = options.resolveAudience
+        if (resolve === undefined) return Effect.succeed(undefined)
+        const audience: RouteRequest['audience'] =
+          starter === undefined ? { _tag: 'Deciders', thread: thread.id } : { _tag: 'Deciders', thread: thread.id, starter: starter.id }
+        const request: RouteRequest = {
+          audience,
+          kind: 'inbox.needsApproval',
+          severity: 'blocking',
+          subject: { kind: 'run', id: run.runId },
+        }
+        return resolve({ request, invocation }).pipe(
+          Effect.map(found => found.flatMap(recipient => participantRefOf(recipient) ?? [])),
+          Effect.provideService(CallerGrant, undefined),
+          Effect.catch(error =>
+            Effect.map(Effect.logDebug('inbox: deciders unresolved', { audience: error.audience, reason: error.message }), () => undefined),
+          ),
+        )
+      }
+
       const recipientsFor = (run: RunSummary, kind: AttentionKind, invocation: Invocation) =>
         Effect.gen(function* () {
           const thread = yield* threadOf(run.threadId)
           const title = RunTitles.of(kind, run.kind)
           const body = runBody(kind, run, thread)
+          if (kind === 'needsApproval' && thread !== undefined) {
+            const deciders = yield* decidersOf(run, thread, humanBehind(invocation.participant), invocation)
+            if (deciders !== undefined && deciders.length > 0)
+              return deciders.map((participant): RunRecipient => ({ participant, kind, title, body, notify: true }))
+          }
           if (kind === 'finished') {
             if (thread === undefined || thread.createdBy.kind !== 'human') return [] satisfies ReadonlyArray<RunRecipient>
             const creator = thread.createdBy

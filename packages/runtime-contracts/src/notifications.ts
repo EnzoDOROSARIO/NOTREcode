@@ -55,6 +55,12 @@ const NotificationAudience = Schema.Union([
     /** The participant to leave out, typically the author of the message the event is about. */
     except: Schema.optionalKey(BoundedId),
   }),
+  /**
+   * The people who may decide an approval in one thread and have a stake in it: its creator, the person whose turn asks
+   * (`starter`) and the people it is shared with, each only while they hold the `approve` right there. Not every reader:
+   * a viewer reads the receipt, never the ask.
+   */
+  Schema.TaggedStruct('Deciders', { thread: BoundedId, starter: Schema.optionalKey(BoundedId) }),
 ])
 type NotificationAudience = typeof NotificationAudience.Type
 
