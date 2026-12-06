@@ -76,6 +76,8 @@ describe('fork-sync: the Settings card', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ForkCardNoDeps, {})
       s.expectHas(LoadFork.make())
+        .expect(Locator.attr('id', 'fork-sync'))
+        .toHaveAttribute('aria-busy', 'true')
         .resolve(LoadFork, ForkCardMessage.Loaded({ status: status() }))
         .expect(part('kind'))
         .toHaveText('Fork of upstream')

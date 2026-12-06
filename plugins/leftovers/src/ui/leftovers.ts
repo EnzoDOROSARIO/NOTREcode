@@ -260,6 +260,7 @@ export const LeftoversNoDeps = LeftoversDef.make({
     return h.section
       .attr('data-leftovers-settings', 'section')
       .attr('aria-label', 'Leftovers')
+      .attr('aria-busy', String(!model.loaded))
       .class(classes(settingsPanel, styles.section))
       .children(
         h.div.class(styles.header).children(

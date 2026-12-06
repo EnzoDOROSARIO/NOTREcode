@@ -90,6 +90,17 @@ describe('Settings › Leftovers', () => {
     assert.strictEqual(LeftoversIsland.events, LeftoversEvents)
   })
 
+  it.effect('scene: the section says it is busy until its first read answers, so a reader or a capture waits for it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(LeftoversNoDeps, {})
+      s.expect(Locator.attr('data-leftovers-settings', 'section'))
+        .toHaveAttribute('aria-busy', 'true')
+        .resolve(LoadLeftovers, loaded)
+        .expect(Locator.attr('data-leftovers-settings', 'section'))
+        .toHaveAttribute('aria-busy', 'false')
+    }),
+  )
+
   it.effect('scene: the preview groups leftovers by owner, marks the gone one, and only the proven row offers Remove', () =>
     Effect.gen(function* () {
       const s = yield* opened()

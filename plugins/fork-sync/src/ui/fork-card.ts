@@ -258,6 +258,7 @@ export const ForkCardNoDeps = ForkCardDef.make({
       return h.section
         .class(settingsPanel)
         .attr('id', 'fork-sync')
+        .attr('aria-busy', String(model.busy === 'read'))
         .children(error, model.busy === 'read' ? h.p.class(settingsNote).children('Reading the checkout…') : [])
     const changelog = sections.flatMap(([kind, title]) => {
       const rows = status.changes.filter(change => change.kind === kind)
