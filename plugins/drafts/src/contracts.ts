@@ -249,7 +249,7 @@ export const draftsCursor = defineOperation({
   id: 'drafts.cursor',
   kind: 'mutation',
   description:
-    "Announce the caller's live cursor and selection in one shared draft, as Yjs relative positions (base64) or null once the editor blurred or left. A client calls it as the caret moves. Nothing is stored: it is fanned out as a `Cursor` element of `drafts.watch` and dropped when the participant's watch ends, so a viewer never renders a caret that outlived its editor. Rate-limited: a repeat within 100 ms for the same draft and session is dropped. Runs only when the user moves the caret in a shared draft.",
+    "Announce the caller's live cursor and selection in one shared draft, as Yjs relative positions (base64) or null once the editor blurred or left. A client calls it as the caret moves. Nothing is stored: it is fanned out as a `Cursor` element of `drafts.watch` and dropped when the participant's watch ends, so a viewer never renders a caret that outlived its editor. Rate-limited: repeats within 100 ms for the same draft and session are held, and only the latest is fanned out when the 100 ms end. Runs only when the user moves the caret in a shared draft.",
   input: Schema.Struct({ draftId: DraftId, session: CursorSession, anchor: CursorAnchor, head: CursorAnchor }),
   output: Schema.Void,
   error: Schema.Union([DraftNotFound, DraftStorageFailure]),

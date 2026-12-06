@@ -111,8 +111,10 @@ with both null, and nothing reads them for a named draft.
    `drafts.list` excludes every `purpose` row: the composer is not a named draft.
 2. **Cursors are live, never stored.** `drafts.cursor { draftId, session, anchor, head }` puts one announcement on the
    `drafts.cursors` bus topic and writes nothing: no log row, no column, no table. The participant comes from the
-   invocation, never from the input, so a caller cannot announce a caret as somebody else. A repeat inside 100 ms for the
-   same draft and session is dropped, and a lag on that topic drops a caret rather than costing a re-read.
+   invocation, never from the input, so a caller cannot announce a caret as somebody else. Repeats inside 100 ms for the
+   same draft and session are held and only the latest leaves when the 100 ms end, so a loaded server that reads two
+   paced calls in one tick never loses a caret's final place (after a blur, its only one). A lag on that topic drops a
+   caret rather than costing a re-read.
 3. **Cursors join the draft's stream.** `drafts.watch` merges the cursor topic into the same stream as the edits: a
    `Cursor` element carries the participant, the session, the two relative positions and their time. A watcher filters by
    draft and by its own `session` (input field), so an editor never receives its own caret back. The event has no `seq`,
@@ -200,7 +202,7 @@ reload resumes from the last `seq` and re-sends the snapshot, so the client's vi
 17. **two concurrent opens over one SQLite file create exactly one row** (two kernels, two connections, the unique index);
 18. `composer: 'off'` fails `drafts.open` with reason `composer-off` and a hint naming the setting;
 19. **a caret reaches the other participant with the caller's identity**: the session's own announcement is not echoed,
-    another draft's caret is not delivered, a repeat inside 100 ms is dropped and the next one after it arrives, nothing is
+    another draft's caret is not delivered, the latest repeat inside 100 ms leaves when they end (a caret right after a blur included), nothing is
     written (no log row, no position, no table), and a departed participant's caret is cleared with a null anchor and head;
 20. **an owned draft stays out of `drafts.list` and out of `maxDrafts`** (one named draft still fits a cap of one, a second
     is refused), its `project` round-trips through `drafts.get`, and two owned drafts of the same thread coexist;

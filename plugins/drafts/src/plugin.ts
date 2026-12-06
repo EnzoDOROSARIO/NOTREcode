@@ -71,7 +71,12 @@ const CursorNotice = Schema.Struct({
 })
 const draftsCursorsTopic = EventTopic.make({ name: 'drafts.cursors', schema: CursorNotice })
 
-/** The shortest gap between two announcements for one draft and session: ten a second is faster than a caret moves. */
+/**
+ * The shortest gap between two announcements for one draft and session: ten a second is faster than a caret moves. A
+ * repeat inside the gap is not dropped but held, and the latest one held is published when the gap ends: the client paces
+ * itself by its own clock, a loaded server can read two of its paced calls in one tick, and the one it would drop is the
+ * caret's final place (after a blur, the only one), which no later call repeats while the caret stays still.
+ */
 const cursorIntervalMillis = 100
 
 /** Live sessions one process tracks before it forgets the oldest, so the ephemeral maps stay bounded. */
@@ -327,6 +332,7 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
       yield* migrate({ plugin: 'drafts', migrations })
       const store = makeStore({ sql, bounds: boundsOf(settings) })
       const bus = yield* busFor(sql)
+      const pluginScope = yield* Effect.scope
       const writes = yield* Semaphore.make(1)
       const serialized = <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(writes)(effect)
       const announce = (notice: { readonly draft: string; readonly seq: number; readonly removed: boolean }) => bus.publish(draftsTopic, notice)
@@ -336,6 +342,8 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
       const liveCursors = new Map<string, { readonly id: string; readonly kind: string }>()
       /** When each draft and session last announced, for the rate limit. */
       const announcedAt = new Map<string, number>()
+      /** The latest announcement a session sent inside its gap, published once the gap ends. */
+      const held = new Map<string, typeof CursorNotice.Type>()
       const cursorKey = (draft: string, session: string) => `${draft}\u0000${session}`
       const rememberCursor = (key: string, participant: { readonly id: string; readonly kind: string }, at: number) => {
         liveCursors.delete(key)
@@ -357,6 +365,7 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
           const key = cursorKey(input.draft, input.session)
           const previous = liveCursors.get(key)
           if (previous === undefined) return
+          held.delete(key)
           liveCursors.delete(key)
           announcedAt.delete(key)
           const at = yield* Clock.currentTimeMillis
@@ -419,11 +428,39 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
                   new DraftNotFound({ draftId: input.draftId, hint: 'open the draft with drafts.list or drafts.open; a caret names a draft that exists' }),
                 )
               const key = cursorKey(input.draftId, input.session)
-              const last = announcedAt.get(key)
-              if (last !== undefined && at - last < cursorIntervalMillis) return
               const participant = { id: invocation.participant.id, kind: invocation.participant.kind }
+              const notice = { draft: input.draftId, participant, session: input.session, anchor: input.anchor, head: input.head, at }
+              const last = announcedAt.get(key)
+              if (last !== undefined && at - last < cursorIntervalMillis) {
+                const pending = held.has(key)
+                held.set(key, notice)
+                if (pending) return
+                // The held caret leaves at the end of the gap, stamped then, so it is never older than the one before it.
+                yield* Effect.sleep(last + cursorIntervalMillis - at).pipe(
+                  Effect.andThen(
+                    Effect.gen(function* () {
+                      const latest = held.get(key)
+                      if (latest === undefined) return
+                      held.delete(key)
+                      const sentAt = yield* Clock.currentTimeMillis
+                      rememberCursor(key, latest.participant, sentAt)
+                      yield* publishCursor({
+                        draft: latest.draft,
+                        participant: latest.participant,
+                        session: latest.session,
+                        anchor: latest.anchor,
+                        head: latest.head,
+                        at: sentAt,
+                      })
+                    }),
+                  ),
+                  Effect.forkIn(pluginScope),
+                )
+                return
+              }
+              held.delete(key)
               rememberCursor(key, participant, at)
-              yield* publishCursor({ draft: input.draftId, participant, session: input.session, anchor: input.anchor, head: input.head, at })
+              yield* publishCursor(notice)
             }),
         }),
         contribute(draftsCreate).impl({

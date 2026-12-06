@@ -82,7 +82,7 @@ describe('live cursors on a shared draft', () => {
     }).pipe(Effect.provide(database)),
   )
 
-  it.effect('drops a repeated announcement for the same draft and session, and delivers the next one after the interval', () =>
+  it.effect('holds the repeats inside the interval for the same draft and session, and delivers only the latest when it ends', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(1_000)
       const kernel = yield* makeKernelWithBus([draftsPlugin])
@@ -100,12 +100,47 @@ describe('live cursors on a shared draft', () => {
 
           const first = yield* takeUntil(watching.next, event => event._tag === 'Cursor')
           assert.strictEqual(first._tag === 'Cursor' ? first.anchor : 'wrong event', 'b25l', 'the first announcement is delivered')
-          // The two repeats landed inside the 100 ms window: the next cursor is the one sent after it.
-          yield* TestClock.setTime(1_200)
+          // The two repeats landed inside the 100 ms window: the latest leaves when it ends, the one before it never.
+          yield* TestClock.adjust(100)
+          const held = yield* takeUntil(watching.next, event => event._tag === 'Cursor')
+          assert.strictEqual(held._tag === 'Cursor' ? held.anchor : 'wrong event', 'dGhyZWU=', 'the caret’s latest place, not every move')
+          assert.strictEqual(held._tag === 'Cursor' ? held.at : -1, 1_100, 'stamped when it leaves, so it is newer than the first')
+          yield* TestClock.setTime(1_300)
           yield* announce('Zm91cg==')
           const next = yield* takeUntil(watching.next, event => event._tag === 'Cursor')
-          assert.strictEqual(next._tag === 'Cursor' ? next.anchor : 'wrong event', 'Zm91cg==', 'a dropped repeat does not queue up')
-          assert.strictEqual(next._tag === 'Cursor' ? next.at : -1, 1_200)
+          assert.strictEqual(next._tag === 'Cursor' ? next.anchor : 'wrong event', 'Zm91cg==', 'one held repeat, never a queue')
+          assert.strictEqual(next._tag === 'Cursor' ? next.at : -1, 1_300)
+        }),
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a caret that comes back right after a blur reaches the others, however close the server reads the two', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(1_000)
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
+      const created = yield* createDraft(kernel, { text: 'hello ' })
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const watching = yield* watchDraft(kernel, { draftId: created.draft.id, session: 'bea-tab' }, bob)
+          assert.strictEqual(watching.first._tag, 'Snapshot')
+
+          // The page paced these 120 ms apart; a loaded server read both in the same tick.
+          const announce = (anchor: string | null) => sendCursor(kernel, { draftId: created.draft.id, session: 'owner-tab', anchor, head: anchor }, alice)
+          yield* announce('Zm9jdXM=')
+          yield* TestClock.setTime(1_200)
+          yield* announce(null)
+          yield* announce('dHlwZWQ=')
+          const shown = yield* takeUntil(watching.next, event => event._tag === 'Cursor')
+          assert.strictEqual(shown._tag === 'Cursor' ? shown.anchor : 'wrong event', 'Zm9jdXM=')
+          const blurred = yield* takeUntil(watching.next, event => event._tag === 'Cursor')
+          assert.strictEqual(blurred._tag === 'Cursor' ? blurred.anchor : 'wrong event', null, 'the blur')
+
+          // Nothing else is sent: the caret stays still in the field, so the server's copy is the only one there is.
+          yield* TestClock.adjust(100)
+          const back = yield* takeUntil(watching.next, event => event._tag === 'Cursor')
+          assert.strictEqual(back._tag === 'Cursor' ? back.anchor : 'wrong event', 'dHlwZWQ=', 'the caret is drawn again, never left blurred')
         }),
       )
     }).pipe(Effect.provide(database)),
