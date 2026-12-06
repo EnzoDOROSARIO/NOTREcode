@@ -661,3 +661,10 @@ Open findings of the [daily-drive walk](../docs/research/daily-drive-readiness-2
 | A killed `mao serve` takes its CLI turns with it                                                   | OPEN   | After SIGKILL the `codex exec` child kept running with parent 1 (golden rule 13)                                                                         |
 | Native turns read the person's global instructions and skills                                      | OPEN   | `instructions list` loads only the project AGENTS.md; `~/.dsh/AGENTS.md`, `~/.codex/AGENTS.md` and the 35 skills in `~/.agents/skills` are not offered   |
 | `--remote-url` calls stay thin                                                                     | OPEN   | Each call still boots a local runtime on the same home: ~2.5 s, SQLite "Failed to execute statement" warnings, one call hung until killed                |
+
+## Work hierarchy and memory hygiene (2026-12-06)
+
+| Item                                                             | Status   | Why                                                                                       | Source                                        | Date       |
+| ---------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------- | --------------------------------------------- | ---------- |
+| Jira, Notion and Gitea as work backends                          | DEFERRED | Through the backlog provider seam once a real project needs one; none does today          | [work-hierarchy](work/work-hierarchy.md) WH17 | 2026-12-06 |
+| Replay eval proving a purified memory digest does not hurt turns | DEFERRED | Needs the evals harness on memory; purify ships behind previews and human apply meanwhile | [memory-hygiene](work/memory-hygiene.md) MH14 | 2026-12-06 |
