@@ -278,11 +278,10 @@ describe('markdown', () => {
 })
 
 describe('format', () => {
-  it('tool names, argument summaries and titles', () => {
+  it('tool names and argument summaries', () => {
     assert.strictEqual(Format.toolLabel('demo.write'), 'Demo write')
     assert.strictEqual(Format.summarizeInput({ text: 'hello' }), 'hello')
     assert.strictEqual(Format.summarizeInput({ path: 'a.ts', line: 3 }), 'path a.ts · line 3')
-    assert.strictEqual(Format.titleFrom('\n  Fix the login page\nmore'), 'Fix the login page')
   })
 })
 

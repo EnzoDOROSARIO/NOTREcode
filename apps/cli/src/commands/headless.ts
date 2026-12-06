@@ -1,7 +1,7 @@
 import { agentsList } from '@maocode/agent-loop/contracts'
 import { type KernelShape } from '@maocode/kernel'
 import { usageReport } from '@maocode/observability/contracts'
-import { messagesList, threadsCreate, threadsGet, threadsList } from '@maocode/threads/contracts'
+import { messagesList, threadsCreate, threadsGet, threadsList, ThreadTitles } from '@maocode/threads/contracts'
 import { approvalsSetMode } from '@maocode/tools-core/contracts'
 import { Clock, Effect, FileSystem, Schema, SchemaRepresentation, Stdio, Stream } from 'effect'
 import { cliErrors, type CliFailure } from '../errors.ts'
@@ -12,7 +12,6 @@ import { withCliRuntime } from '../runtime.ts'
 import { CliSettings } from '../settings.ts'
 import { type Emitted, turns, type TurnOutcome } from '../turn.ts'
 import { turnRender } from '../turn-render.ts'
-import { titleOf } from './chat.ts'
 
 const outputFormats = ['text', 'json', 'stream-json'] as const
 type OutputFormat = (typeof outputFormats)[number]
@@ -189,7 +188,7 @@ const threadFor = (kernel: KernelShape, options: HeadlessOptions, project: strin
         )
       return latest
     }
-    return yield* kernel.invoke(threadsCreate, { title: titleOf(prompt), project }).pipe(Effect.mapError(cliErrors.renderError))
+    return yield* kernel.invoke(threadsCreate, { title: ThreadTitles.fromMessage(prompt), project }).pipe(Effect.mapError(cliErrors.renderError))
   })
 
 /**

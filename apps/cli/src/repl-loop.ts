@@ -7,7 +7,7 @@ import { inboxList } from '@maocode/inbox/contracts'
 import { modelsList } from '@maocode/models/contracts'
 import { usageReport } from '@maocode/observability/contracts'
 import { type PendingApproval, runsGet, runsWatch, RunStates } from '@maocode/runs/contracts'
-import { messagesList, threadsCreate, threadsFork, threadsGet, threadsList, type Thread } from '@maocode/threads/contracts'
+import { messagesList, threadsCreate, threadsFork, threadsGet, threadsList, type Thread, ThreadTitles } from '@maocode/threads/contracts'
 import { threadsHandoff } from '@maocode/handoff/contracts'
 import type { RuntimeInfo } from '@maocode/runtime'
 import { fsMentions, shellRun } from '@maocode/tools-core/contracts'
@@ -22,7 +22,6 @@ import { expandMentions, mentionCandidates, mentionLimit } from './mentions.ts'
 import { itemLine } from '@maocode/inbox/lines'
 import { Output } from './output.ts'
 import type { CliRequirements } from './runtime.ts'
-import { titleOf } from './thread-title.ts'
 import { type ReplCalls, type ShownApproval, turns, type TurnOutcome } from './turn.ts'
 import { turnRender } from './turn-render.ts'
 import { emptyUsageLine, usageLine } from '@maocode/observability/usage-lines'
@@ -675,7 +674,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           const project = current.project
           const threadId =
             current.threadId ??
-            (yield* calls.invoke(threadsCreate, { title: titleOf(text), project }).pipe(
+            (yield* calls.invoke(threadsCreate, { title: ThreadTitles.fromMessage(text), project }).pipe(
               Effect.mapError(cliErrors.renderError),
               Effect.map(thread => thread.id),
             ))

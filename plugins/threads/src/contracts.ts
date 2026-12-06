@@ -7,6 +7,7 @@ export { ModelChange, ModelChanges, modelChangePartKind, ModelRef } from './mode
 export { Interrupt, Interrupts, interruptPartKind } from './interrupts.ts'
 export { Quote, quotePartKind, Quotes } from './quotes.ts'
 export { PromptRead, redactedArguments, redactedResult, redactToolContent } from './tool-content-redaction.ts'
+export { ThreadTitles } from './titles.ts'
 
 export const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const satisfies ReadonlyArray<ParticipantKind>
 

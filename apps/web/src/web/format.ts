@@ -44,13 +44,9 @@ const summarizeInput = (input: Json, max = 80): string => {
 
 const prettyJson = (value: Json): string => (typeof value === 'string' ? value : JSON.stringify(value, null, 2))
 
-/** A thread title from the first message: its first line, cut at 60 characters. */
-const titleFrom = (text: string): string => clip(text.split('\n').find(line => line.trim() !== '') ?? text, 60)
-
-/** How the UI words kernel values: ages, tool names, argument summaries, JSON and titles. */
+/** How the UI words kernel values: ages, tool names, argument summaries and JSON. */
 export class Format {
   static readonly toolLabel = toolLabel
   static readonly summarizeInput = summarizeInput
   static readonly prettyJson = prettyJson
-  static readonly titleFrom = titleFrom
 }

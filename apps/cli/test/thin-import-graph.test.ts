@@ -29,8 +29,9 @@ const forbidden: ReadonlyArray<{ readonly label: string; readonly pattern: RegEx
  * What the budget guards is the invariant above, not the exact number: no project runtime, no agent loop, no providers.
  * 701 KiB since 2026-12-06: the TUI's approval card carries the request digest it approves (thin TUI 717 266 B).
  * 718 000 B since 2026-12-06: the MCP server's on/off and the agent-loop contract fields (thin TUI 717 890 B, same modules).
+ * 718 600 B since 2026-12-06: the TUI titles a new thread with the shared `ThreadTitles` rule (thin TUI 718 432 B).
  */
-const budgetBytes = 718_000
+const budgetBytes = 718_600
 
 interface Bundled {
   readonly modules: ReadonlyArray<string>

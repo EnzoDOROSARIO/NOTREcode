@@ -881,7 +881,9 @@ import { type BuiltChunk, buildWeb } from './build.ts'
 // First-visit hand-over to `?setup` (lazy check) on top: +~150 B gz initial.
 // Additions A1–A4 (plugin menu entries, file openers, plugin keys, project scripts) on top: 71 198 / 334 169 on this Mac;
 // the menu entry reader is its own 556 B gz initial chunk (the tab menu, the thread list and the timeline share it).
-export const webBudgets = { entryGzipBytes: 71_300, initialGzipBytes: 334_300 } as const
+// Initial 334 300 → 334 600 for the one first-message title rule in threads contracts (`ThreadTitles`, escape stripping
+// and a grapheme cut the composer's create needs synchronously): 71 221 / 334 493 on this Mac against 71 198 / 334 169.
+export const webBudgets = { entryGzipBytes: 71_300, initialGzipBytes: 334_600 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

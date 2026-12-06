@@ -5,7 +5,7 @@ import { Socket } from 'effect/socket'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output } from '../output.ts'
 import { projectPath } from '../project.ts'
-import { titleOf } from '../thread-title.ts'
+import { ThreadTitles } from '@maocode/threads/contracts'
 import { type SharedServerRequirements, sharedServerSlots } from './attach.ts'
 import { buildKey } from './build-id.ts'
 import { envKey } from './environment.ts'
@@ -115,7 +115,7 @@ const threadFor = (client: TransportClient, options: Pick<DetachOptions, 'thread
         )
       return latest
     }
-    return yield* call(client, 'threads.create', { title: titleOf(options.prompt), project: options.project }, ThreadRef)
+    return yield* call(client, 'threads.create', { title: ThreadTitles.fromMessage(options.prompt), project: options.project }, ThreadRef)
   }).pipe(Effect.mapError(cliErrors.renderError))
 
 /** Opens the session the turn is bound to, so its tools run in this terminal's environment. */

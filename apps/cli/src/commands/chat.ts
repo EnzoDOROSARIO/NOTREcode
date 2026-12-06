@@ -1,6 +1,6 @@
 import { runtimeInfo } from '@maocode/runtime'
 import { runsList } from '@maocode/runs/contracts'
-import { threadsCreate, threadsGet } from '@maocode/threads/contracts'
+import { threadsCreate, threadsGet, ThreadTitles } from '@maocode/threads/contracts'
 import { workspacesCreate, workspacesGet } from '@maocode/workspace-jj/contracts'
 import { Effect } from 'effect'
 import { Socket } from 'effect/socket'
@@ -12,7 +12,6 @@ import { projectPath } from '../project.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
 import { ServerCalls, serverTarget } from '../remote.ts'
 import { withCliRuntime, withCoreRuntime } from '../runtime.ts'
-import { titleOf } from '../thread-title.ts'
 import { type ReplCalls, turns } from '../turn.ts'
 import { turnRender } from '../turn-render.ts'
 
@@ -38,8 +37,6 @@ export interface ChatOptions {
   /** `--remote` / `--remote-url` / `--server`: run the turn on a server, not in this process. */
   readonly target: RemoteTarget
 }
-
-export { titleOf }
 
 /**
  * One turn on any connection: the same code drives this process's kernel and a server connection, so a remote turn sends
@@ -112,7 +109,7 @@ const chatTurn = (options: ChatOptions, calls: ReplCalls, project: string, threa
         'Attach a file under 20 MiB, or mention its path in the message so the agent reads it with a tool.',
         'invalid_value',
       )
-    const titled = { title: options.title ?? titleOf(options.message) }
+    const titled = { title: options.title ?? ThreadTitles.fromMessage(options.message) }
     const created = threadProject === undefined ? titled : { ...titled, project: threadProject }
     const threadId =
       options.thread === 'new' ? (yield* calls.invoke(threadsCreate, created)).id : (yield* calls.invoke(threadsGet, { thread: options.thread })).id

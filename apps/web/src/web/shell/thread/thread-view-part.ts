@@ -10,6 +10,7 @@ import {
   messagesSend,
   messagesWatch,
   threadsCreate,
+  ThreadTitles,
 } from '@maocode/threads/contracts'
 import { loadChunk } from '@maocode/web-plugin/chunk-load'
 import { Effect, Layer, Option, Queue, Schema, Stream, type Types } from 'effect'
@@ -534,7 +535,7 @@ class CreateThread extends Command.Service<CreateThread>()('CreateThread', {
           ? Effect.void
           : Effect.flatMap(startChunk, chunk => chunk.ThreadStart.settle(client, { threadId, settings, correlationId }))
       return ({ text, title, project, start, settings, correlationId }) => {
-        const named = Format.titleFrom(title)
+        const named = ThreadTitles.fromMessage(title)
         const isolated = start.mode === 'workspace' && start.vcs !== null
         // No folder is a plain chat: its tools ask for one instead of using the server's own folder.
         if (start.host === '' && !isolated)

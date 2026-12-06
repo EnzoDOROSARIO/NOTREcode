@@ -2,8 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Format } from '../src/web/format.ts'
 
 /**
- * `Format.clip` cuts a thread title and a tool summary to a character budget. It used to slice UTF-16 units, so a title
- * whose last slot fell inside an astral emoji kept a lone surrogate, and a summary cut between a base letter and its
+ * `Format.clip` cuts a tool summary to a character budget. It used to slice UTF-16 units, so a summary
+ * whose last slot fell inside an astral emoji kept a lone surrogate, and one cut between a base letter and its
  * combining accent dropped the accent. Both come back as mojibake in the sidebar and in the timeline's tool rows.
  */
 
@@ -23,28 +23,6 @@ const assertWhole = (text: string, max: number): void => {
   // The ellipsis has to stand alone: the cluster before it is not the ellipsis, and no cluster holds a stray mark.
   assert.strictEqual(clusters(text).at(-1), '…')
 }
-
-describe('a title cut at 60 characters', () => {
-  it('drops an astral emoji that will not fit whole rather than keeping half of it', () => {
-    // 58 letters, then the emoji: its two UTF-16 units straddle the 59th character the ellipsis leaves free.
-    const title = Format.titleFrom(`${'a'.repeat(58)}🦊 tail`)
-    assert.strictEqual(title, `${'a'.repeat(58)}…`)
-    assertWhole(title, 60)
-  })
-
-  it('keeps an astral emoji that fits whole in the slot before the ellipsis', () => {
-    const title = Format.titleFrom(`${'a'.repeat(57)}🦊 tail`)
-    assert.strictEqual(title, `${'a'.repeat(57)}🦊…`)
-    assertWhole(title, 60)
-  })
-
-  it('leaves a title that already fits untouched, without a reserved slot or an ellipsis', () => {
-    assert.strictEqual(Format.titleFrom('a'.repeat(60)), 'a'.repeat(60))
-    assert.strictEqual(Format.titleFrom('a'.repeat(61)), `${'a'.repeat(59)}…`)
-    assert.strictEqual(Format.titleFrom('\n  Fix the login page\nmore'), 'Fix the login page')
-    assert.strictEqual(Format.titleFrom('  two\t\tspaced   words  '), 'two spaced words')
-  })
-})
 
 describe('a tool summary cut at its budget', () => {
   it('never detaches a combining accent from its base letter', () => {

@@ -3,6 +3,7 @@ import { InboxActions, type InboxItem } from '@maocode/inbox/contracts'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import { type FieldSpec, fieldsOf } from '@maocode/runtime-contracts/schema-fields'
 import type { Message, Thread, ThreadsEvent } from '@maocode/threads/contracts'
+import { ThreadTitles } from '@maocode/threads/contracts'
 import type { DialogRequest, PendingDialog } from '@maocode/ui-control/dialog'
 import type { Schema } from 'effect'
 import type { InputEvent, KeyPress } from '../input/keys.ts'
@@ -194,11 +195,6 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
   )
 }
 
-const titleOf = (text: string) => {
-  const line = text.trim().split('\n')[0] ?? ''
-  return line.length > 60 ? `${line.slice(0, 59)}…` : line
-}
-
 /**
  * The model whose send is out: the composer it cleared, and the draft it cleared held beside it (`draft-history.ts`), so a
  * refused send gives the person their prompt back instead of swallowing it. A steer holds nothing: its turn is running.
@@ -236,7 +232,7 @@ const submit = (model: Model, mode: SteerMode): Next => {
   if (model.selected === null)
     return run(sending(model, { ...cleared, notice: 'creating thread' }), {
       _tag: 'CreateThread',
-      title: titleOf(text),
+      title: ThreadTitles.fromMessage(text),
       text,
       agent: model.choice.agent,
       model: model.choice.model,
