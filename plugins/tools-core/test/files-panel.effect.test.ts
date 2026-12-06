@@ -19,6 +19,7 @@ import FilesIsland, {
   StartFiles,
 } from '../src/ui/files.ts'
 import { CodeHighlight } from '@maocode/web-plugin/markdown'
+import { FileIcons } from '../src/ui/file-icons.ts'
 import { FilesPackage } from '../src/ui/files-package.ts'
 import { FilesText } from '../src/ui/files-text.ts'
 import { filesMentionSource, filesOpenCommand, filesPanel, filesPathOpener } from '../src/ui-metadata.ts'
@@ -502,6 +503,80 @@ describe('the Files panel', () => {
         .toHaveAttribute('data-files-selected-line', '5')
         .expect(peek)
         .toBeAbsent()
+    }),
+  )
+
+  // VS Code's Seti / Material icon themes and git decorations: a glyph and colour per kind of file, folders tinted by what
+  // they hold, a changed file's letter and name in its status colour (M amber, A green, D red), a deleted name struck.
+  it.effect('draws each file and folder with its type’s icon and colour, and colours the status letters and names', () =>
+    Effect.gen(function* () {
+      const entries = [
+        { name: 'node_modules', kind: 'directory', ignored: true },
+        { name: 'src', kind: 'directory', ignored: false },
+        { name: 'misc', kind: 'directory', ignored: false },
+        { name: 'README.md', kind: 'file', ignored: false },
+        { name: 'package.json', kind: 'file', ignored: false },
+        { name: 'pnpm-lock.yaml', kind: 'file', ignored: false },
+        { name: 'retry.test.ts', kind: 'file', ignored: false },
+        { name: 'retry.ts', kind: 'file', ignored: false },
+        { name: 'logo.png', kind: 'file', ignored: false },
+        { name: 'tsconfig.json', kind: 'file', ignored: false },
+        { name: 'notes.bin', kind: 'file', ignored: false },
+      ] as const
+      const change = (path: string, status: 'added' | 'modified' | 'deleted') => ({ path, status, additions: 1, deletions: 1, binary: false, hunks: [] })
+      const s = yield* HtmlScene.make(FilesNoDeps, {})
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: '', line: 0, diff: false, view: 'preview', changesAs: 'list' }))
+        .resolve(ListFolder, FilesMessage.Listed({ path: '', entries, truncated: false }))
+        .resolve(
+          LoadChanges,
+          FilesMessage.LoadedChanges({ files: [change('retry.ts', 'modified'), change('retry.test.ts', 'added'), change('old.md', 'deleted')], note: '' }),
+        )
+      const iconOf = (path: string) => Locator.inside(Locator.attr('data-files-file', path), Locator.attr('data-files-icon'))
+      for (const [path, kind] of [
+        ['README.md', 'readme'],
+        ['package.json', 'package'],
+        ['pnpm-lock.yaml', 'lock'],
+        ['retry.test.ts', 'test'],
+        ['retry.ts', 'typescript'],
+        ['logo.png', 'image'],
+        ['tsconfig.json', 'config'],
+        ['notes.bin', 'file'],
+      ] as const)
+        s.expect(iconOf(path)).toHaveAttribute('data-files-icon', kind)
+      const folderIcon = (path: string) => Locator.inside(Locator.attr('data-files-folder', path), Locator.attr('data-files-icon'))
+      const has = (className: string) =>
+        new RegExp(
+          className
+            .split(' ')
+            .map(name => `(?=.*\\b${name}\\b)`)
+            .join(''),
+          'u',
+        )
+      s.expect(iconOf('retry.ts'))
+        .toHaveAttribute('class', FileIcons.file({ path: 'retry.ts', ignored: false }).className)
+        .expect(folderIcon('src'))
+        .toHaveAttribute('class', FileIcons.folder({ path: 'src', open: false, ignored: false }))
+        .expect(folderIcon('node_modules'))
+        .toHaveAttribute('class', FileIcons.folder({ path: 'node_modules', open: false, ignored: true }))
+        .expect(Locator.attr('data-files-status', 'modified'))
+        .toHaveAttribute('class', has(FileIcons.status('modified')))
+        .expect(Locator.attr('data-files-status', 'added'))
+        .toHaveAttribute('class', has(FileIcons.status('added')))
+        .expect(Locator.inside(Locator.attr('data-files-file', 'retry.ts'), Locator.text('retry.ts')))
+        .toHaveAttribute('class', has(FileIcons.status('modified')))
+        .click(Locator.attr('data-files-action', 'changed'))
+        .expect(Locator.inside(Locator.attr('data-files-change', 'old.md'), Locator.attr('aria-label', 'deleted')))
+        .toHaveAttribute('class', has(FileIcons.status('deleted')))
+      // Each kind its own look: sources tinted, a folder whose name says nothing quiet, an ignored one quieter still.
+      const looks = [
+        FileIcons.folder({ path: 'src', open: false, ignored: false }),
+        FileIcons.folder({ path: 'misc', open: false, ignored: false }),
+        FileIcons.folder({ path: 'node_modules', open: false, ignored: true }),
+        FileIcons.folder({ path: 'src', open: true, ignored: false }),
+      ]
+      assert.lengthOf(new Set(looks), 4)
+      assert.lengthOf(new Set(['a.ts', 'a.js', 'a.json', 'a.md', 'a.png', 'a.sh'].map(path => FileIcons.file({ path, ignored: false }).className)), 6)
+      assert.lengthOf(new Set((['added', 'modified', 'deleted', 'renamed'] as const).map(FileIcons.status)), 4)
     }),
   )
 

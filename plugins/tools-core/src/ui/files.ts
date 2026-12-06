@@ -14,6 +14,7 @@ import { PanelParts } from '@maocode/web-plugin/panel'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { Effect, Schema, Stream } from 'effect'
 import { FsEntry, fsList, fsMentions, fsReadImage, fsReadText, FsWatchEvent, fsWatch, fsWrite } from '../contracts.ts'
+import { FileIcons } from './file-icons.ts'
 import { FilesPackage } from './files-package.ts'
 import { type ChangeBlock, type ChangedFolder, type DeletedLine, FilesText, type Match } from './files-text.ts'
 
@@ -902,9 +903,17 @@ const styles = {
   diffButton: css.class({ fontFamily: 'mono', fontSize: 'xs', gap: 0.75, fontVariantNumeric: 'tabular-nums' }),
   additions: css.class({ color: 'success-ink' }),
   deletions: css.class({ color: 'danger-ink' }),
-  letter: css.class({ flex: 'none', width: '14px', marginInlineStart: 'auto', fontFamily: 'mono', fontSize: 'xs', textAlign: 'center', color: 'fg-muted' }),
-  letterAdded: css.class({ color: 'success-ink' }),
-  letterDeleted: css.class({ color: 'danger-ink' }),
+  // No colour of its own: a second atomic `color` would race the status colour in the one stylesheet (main drew D grey).
+  letter: css.class({
+    flex: 'none',
+    width: '14px',
+    marginInlineStart: 'auto',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    fontWeight: 'semibold',
+    textAlign: 'center',
+  }),
+  struck: css.class({ textDecoration: 'line-through' }),
   folderDot: css.class({
     flex: 'none',
     width: '6px',
@@ -912,7 +921,8 @@ const styles = {
     marginInlineStart: 'auto',
     marginInlineEnd: '4px',
     borderRadius: 'full',
-    backgroundColor: 'fg-subtle',
+    // VS Code's folder decoration: the dot takes the modified colour, the commonest change under a folder.
+    backgroundColor: 'warning-ink',
   }),
   changeCounts: css.class({ flex: 'none', display: 'inline-flex', gap: 0.5, fontFamily: 'mono', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   findBox: css.class({
@@ -1048,6 +1058,10 @@ type H = Html.H<FilesMessage>
 
 const icon = (h: H, mask: string) => h.span.attr('aria-hidden', 'true').class(classes(mask, styles.icon))
 
+/** A row's file or folder icon in its type's colour (`file-icons.ts`); `kind` names it for tests. */
+const typedIcon = (h: H, input: { readonly className: string; readonly kind: string }) =>
+  h.span.attr('aria-hidden', 'true').attr('data-files-icon', input.kind).class(input.className)
+
 /** VS Code's explorer decoration: a changed file's status letter at the end of its row. */
 const changeLetter = (h: H, model: FilesModel, path: string) => {
   const change = changeOf(model, path)
@@ -1104,7 +1118,7 @@ const folderRows = (h: H, model: FilesModel, folder: string, depth: number, curs
               .on('click', FilesMessage.ClickedFolder({ path }))
               .children(
                 h.span.attr('aria-hidden', 'true').class(classes(open ? iconMasks.chevronDown : iconMasks.chevron, styles.chevron)),
-                icon(h, iconMasks.folder),
+                typedIcon(h, { className: FileIcons.folder({ path, open, ignored: entry.ignored }), kind: 'folder' }),
                 h.span.class(truncate).children(entry.name),
                 holdsChanges(model, path) ? h.span.attr('data-files-holds-changes', '').attr('aria-label', 'holds changes').class(styles.folderDot) : null,
               ),
@@ -1135,7 +1149,12 @@ const folderRows = (h: H, model: FilesModel, folder: string, depth: number, curs
             .class(classes(active ? styles.rowActive : styles.row, entry.ignored && styles.rowIgnored))
             .style({ paddingInlineStart: indent })
             .on('click', FilesMessage.ClickedFile({ path }))
-            .children(h.span.class(styles.spacer), icon(h, iconMasks.file), h.span.class(truncate).children(entry.name), changeLetter(h, model, path)),
+            .children(
+              h.span.class(styles.spacer),
+              typedIcon(h, FileIcons.file({ path, ignored: entry.ignored })),
+              h.span.class(classes(truncate, nameTone(changeOf(model, path)?.status))).children(entry.name),
+              changeLetter(h, model, path),
+            ),
         ),
     ]
   })
@@ -1576,8 +1595,11 @@ const changedToggle = (h: H, model: FilesModel) => {
     .children(h.span.attr('aria-hidden', 'true').class(iconMasks.filter), String(model.changes.files.length))
 }
 
-const letterClass = (status: ChangedFile['status']) =>
-  classes(styles.letter, status === 'added' && styles.letterAdded, status === 'deleted' && styles.letterDeleted)
+const letterClass = (status: ChangedFile['status']) => classes(styles.letter, FileIcons.status(status))
+
+/** A changed file's name takes its status colour, as VS Code's explorer and Source Control draw it; a deleted one is struck. */
+const nameTone = (status: ChangedFile['status'] | undefined) =>
+  status === undefined ? false : classes(FileIcons.status(status), status === 'deleted' && styles.struck)
 
 const statusLabel = { added: 'added', modified: 'modified', deleted: 'deleted', renamed: 'renamed' } as const
 
@@ -1609,8 +1631,8 @@ const changedFileRow = (
         .on('click', FilesMessage.PickedChange({ path: file.path }))
         .children(
           options.folder ? null : h.span.class(styles.spacer),
-          icon(h, iconMasks.file),
-          h.span.class(classes(options.folder ? styles.resultName : styles.changeName, truncate)).children(nameOf(file.path)),
+          typedIcon(h, FileIcons.file({ path: file.path, ignored: false })),
+          h.span.class(classes(options.folder ? styles.resultName : styles.changeName, truncate, nameTone(file.status))).children(nameOf(file.path)),
           options.folder ? h.span.class(classes(styles.resultFolder, truncate)).children(folderOf(file.path)) : null,
           h.span
             .class(styles.changeCounts)
@@ -1641,7 +1663,7 @@ const changedFolderRows = (h: H, model: FilesModel, folder: ChangedFolder<Change
           .on('click', FilesMessage.ClickedChangeFolder({ path: child.path }))
           .children(
             h.span.attr('aria-hidden', 'true').class(classes(open ? iconMasks.chevronDown : iconMasks.chevron, styles.chevron)),
-            icon(h, iconMasks.folder),
+            typedIcon(h, { className: FileIcons.folder({ path: child.path, open, ignored: false }), kind: 'folder' }),
             h.span.class(truncate).children(child.label),
           ),
         open
@@ -1760,7 +1782,7 @@ const results = (h: H, model: FilesModel) => {
           .style({ paddingInlineStart: '8px' })
           .on('click', FilesMessage.PickedResult({ path: result }))
           .children(
-            icon(h, iconMasks.file),
+            typedIcon(h, FileIcons.file({ path: result, ignored: false })),
             h.span.class(styles.resultName).children(nameOf(result)),
             h.span.class(classes(styles.resultFolder, truncate)).children(folderOf(result)),
           ),
