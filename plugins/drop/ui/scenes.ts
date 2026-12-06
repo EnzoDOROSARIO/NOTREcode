@@ -1,0 +1,81 @@
+import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+
+/**
+ * The Drops panel's scenes (`plugins/drop/src/ui/drop.ts`): what `drop.list` answers to a person whose laptop sent a
+ * release note, whose phone sent a sealed token and whose peer installation sent a build log. `drop.keys.register` answers
+ * the key this browser registers on open; `drop.watch` is a stream, which a scene leaves silent.
+ */
+
+const day = 86_400_000
+const at = 1_767_225_600_000
+
+const drop = (fields: {
+  readonly id: string
+  readonly from: string
+  readonly kind: 'text' | 'file' | 'secret'
+  readonly name: string | null
+  readonly size: number
+}) => ({
+  ...fields,
+  to: 'owner',
+  risky: false,
+  note: null,
+  thread: null,
+  status: 'delivered',
+  createdAt: at,
+  expiresAt: at + day,
+  viewOnce: fields.kind === 'secret',
+})
+
+const inbox = [
+  drop({ id: 'drp_1a2b3c4d5e6f7g8h', from: 'MacBook', kind: 'file', name: 'release-notes.md', size: 2_048 }),
+  drop({ id: 'drp_2b3c4d5e6f7g8h9a', from: 'Pixel 9', kind: 'secret', name: null, size: 0 }),
+  drop({ id: 'drp_3c4d5e6f7g8h9a2b', from: 'cachyos', kind: 'file', name: 'build-2026-12-06.log', size: 184_320 }),
+]
+
+const key = {
+  operation: 'drop.keys.register',
+  reply: { ok: true as const, output: { participant: 'owner', key: 'c2NlbmUta2V5LWZvci10aGUtZHJvcC1wYW5lbA', registeredAt: at } },
+}
+/** Where a dropped file can go (`drop.targets`): the owner's laptop, online, and a peer installation that is not. */
+const targets = {
+  operation: 'drop.targets',
+  reply: {
+    ok: true as const,
+    output: {
+      targets: [
+        { target: { kind: 'device', deviceId: 'dev_macbook' }, label: 'MacBook', online: true, secretCapable: true },
+        {
+          target: { kind: 'peer', installation: 'did:key:z6MkhqYWyttFkKKoCiFn718qpMzfEmnMrQKgtppHrFnw3dQP' },
+          label: 'cachyos',
+          online: false,
+          secretCapable: false,
+        },
+      ],
+    },
+  },
+}
+const listed = (drops: ReadonlyArray<ReturnType<typeof drop>>) => ({ operation: 'drop.list', reply: { ok: true as const, output: { drops } } })
+
+export default defineScenes({
+  plugin: 'drop',
+  scenes: [
+    { id: 'drop-empty', label: 'Nothing arrived yet', state: 'empty', viewport: 'desktop', fixtures: [listed([]), key] },
+    { id: 'drop-loading', label: 'Reading the drops', state: 'loading', viewport: 'desktop', fixtures: [] },
+    {
+      id: 'drop-error',
+      label: 'The drop store is locked',
+      state: 'error',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'drop.list', reply: { ok: false, error: 'DropFailure: the drop store is locked; run mao doctor' } }, key],
+    },
+    {
+      id: 'drop-populated',
+      label: 'A file, a sealed secret and a peer build log arrived',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [listed(inbox), key, targets],
+    },
+    { id: 'drop-phone', label: 'The same on a phone', state: 'phone', viewport: 'phone', fixtures: [listed(inbox), key, targets] },
+  ],
+})

@@ -1,3 +1,4 @@
+import { HtmlFiles } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -14,8 +15,11 @@ import {
   LoadDrops,
   OpenDrop,
   RegisterDropKey,
+  LoadTargets,
+  ReadSendFile,
   RevealSecret,
   RevokeDrop,
+  SendFile,
 } from '../src/ui/drop.ts'
 import Island from '../src/ui/drop.ts'
 import { dropKernel, dropServices, root } from './harness.ts'
@@ -316,6 +320,64 @@ describe('Drops on Effect UI', () => {
       after.expect(Locator.attr('id', 'drop-error')).toHaveAttribute('role', 'alert')
       after.expect(Locator.attr('id', 'drop-error')).toHaveText('drop.list failed: the store is locked')
       after.expect(Locator.attr('id', 'drop-empty')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a file dropped on the panel goes to the device or peer picked from its targets, and lands in Sent', () =>
+    Effect.gen(function* () {
+      const file = new File(['# Release notes\n'], 'release-notes.md', { type: 'text/markdown' })
+      const peer = { kind: 'peer' as const, installation: 'did:key:z6MkPeer' }
+      const laptop = { kind: 'device' as const, deviceId: 'dev_laptop' }
+      const ready = { name: 'release-notes.md', size: 16, mediaType: 'text/markdown', base64: 'IyBSZWxlYXNlIG5vdGVzCg' }
+      const sent: Drop = { ...plan, id: 'drp_5e6f7g8h9a2b3c4d', name: 'release-notes.md', size: 16, to: 'did:key:z6MkPeer' }
+      const s = yield* opened()
+      s.drop(Locator.attr('id', 'drop-panel'), { files: [file] })
+        .expectExact(ReadSendFile.make({ file }), LoadTargets.make())
+        .resolve(ReadSendFile, DropMessage.SendFileReady(ready))
+        .resolve(
+          LoadTargets,
+          DropMessage.TargetsLoaded({
+            targets: [
+              { target: laptop, label: 'MacBook', online: true, secretCapable: true },
+              { target: peer, label: 'cachyos', online: false, secretCapable: false },
+            ],
+          }),
+        )
+        .expect(Locator.attr('data-drop-send', 'release-notes.md'))
+        .toHaveText(/Send release-notes\.md · 16 B/)
+        .expect(Locator.attr('data-drop-target', 'cachyos'))
+        .toHaveText(/cachyos.*offline/)
+        .click(Locator.attr('data-drop-target', 'cachyos'))
+        .expectExact(SendFile.make({ target: peer, label: 'cachyos', file: ready }))
+        .resolve(SendFile, DropMessage.SentFile({ drop: sent, label: 'cachyos' }))
+        .expectExact(LoadDrops.make({ box: 'outbox' }))
+        .resolve(LoadDrops, loaded('outbox', [sent, plan]))
+        .expect(inDrop(sent.id, Locator.attr('data-drop-kind', 'file')))
+        .toHaveText('release-notes.md')
+        .expect(Locator.attr('id', 'drop-notice'))
+        .toHaveText('Sent release-notes.md to cachyos.')
+        .expect(Locator.attr('data-drop-send', 'release-notes.md'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-drop-box', 'outbox'))
+        .toHaveAttribute('aria-pressed', 'true')
+    }),
+  )
+
+  it.effect('scene: Send file picks one from the disk, and a panel with no target says how to pair one instead of a dead list', () =>
+    Effect.gen(function* () {
+      const file = new File(['x'], 'a.txt', { type: 'text/plain' })
+      const s = yield* opened()
+      s.click(Locator.attr('data-drop-action', 'send-file'))
+        .expectExact(HtmlFiles.Pick.make({ multiple: false }))
+        .resolve(HtmlFiles.Pick, { opened: true, files: [file] })
+        .expectExact(ReadSendFile.make({ file }), LoadTargets.make())
+        .resolve(ReadSendFile, DropMessage.SendFileReady({ name: 'a.txt', size: 1, mediaType: 'text/plain', base64: 'eA' }))
+        .resolve(LoadTargets, DropMessage.TargetsLoaded({ targets: [] }))
+        .expect(Locator.attr('data-drop-no-targets', ''))
+        .toHaveText(/mao pair/)
+        .click(Locator.attr('data-drop-action', 'cancel-send'))
+        .expect(Locator.attr('data-drop-send', 'a.txt'))
+        .toBeAbsent()
     }),
   )
 

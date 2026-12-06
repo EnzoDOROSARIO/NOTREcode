@@ -1,5 +1,5 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { Html, HtmlFiles } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
@@ -9,17 +9,21 @@ import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema, Stream } from 'effect'
 import { KeyAgreement } from 'effect/crypto'
-import { Base64Url } from 'effect/encoding'
+import { Base64, Base64Url } from 'effect/encoding'
 import {
   Drop,
   OpenedPayload,
   SealedEnvelope,
+  Target,
+  TargetCandidate,
   dropAccept,
   dropDecline,
   dropKeysRegister,
   dropList,
   dropOpen,
   dropRevoke,
+  dropSend,
+  dropTargets,
   dropWatch,
   dropWatchEvent,
 } from '../contracts.ts'
@@ -50,6 +54,13 @@ const keyStorage = 'maocode.drop.key'
 /** How many rows one read returns: `drop.list`'s own window, without a pager nobody asked for. */
 const listLimit = 50
 
+/** A browser `File` in a message: only checked, never encoded, as the composer's own (`apps/web` `attachments.ts`). */
+const PickedFile = Schema.declare((value: unknown): value is globalThis.File => typeof globalThis.File !== 'undefined' && value instanceof globalThis.File)
+
+/** A file read for sending: its bytes as base64, which `drop.send` takes inline. */
+const SendableFile = Schema.Struct({ name: Schema.String, size: Schema.Number, mediaType: Schema.String, base64: Schema.String })
+type SendableFile = typeof SendableFile.Type
+
 export const DropMessage = UiSchema.TaggedEnum({
   Loaded: { box: Schema.Literals(['inbox', 'outbox']), drops: Schema.Array(Drop) },
   Switched: { box: Schema.Literals(['inbox', 'outbox']) },
@@ -70,6 +81,18 @@ export const DropMessage = UiSchema.TaggedEnum({
   Downloaded: { name: Schema.String, href: Schema.String },
   KeyReady: { key: Schema.String },
   Failed: { message: Schema.String },
+  /** Send file: the picker, for one file from the disk. */
+  ClickedSendFile: {},
+  /** Files dropped on the panel or picked: the first one is read for sending. */
+  GotSendFiles: { files: Schema.Array(PickedFile) },
+  SendFileReady: SendableFile.fields,
+  TargetsLoaded: { targets: Schema.Array(TargetCandidate) },
+  ClickedTarget: { index: Schema.Int },
+  SentFile: { drop: Drop, label: Schema.String },
+  CancelledSend: {},
+  /** A file drag entered or left the panel: it outlines itself as the place to drop. */
+  DragEntered: {},
+  DragLeft: {},
 })
 
 /** One page of the caller's own drops: `inbox` is what arrived, `outbox` what it sent. */
@@ -255,8 +278,95 @@ export class DownloadFile extends Command.Service<DownloadFile>()('drop-island/D
   )
 }
 
+/** A dropped or picked file, read for `drop.send`. A folder has no bytes to read: the person is told to send what is inside. */
+export class ReadSendFile extends Command.Service<ReadSendFile>()('drop-island/ReadSendFile', {
+  args: { file: PickedFile },
+  success: DropMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ file }: { readonly file: globalThis.File }) =>
+      HtmlFiles.readAsBytes(file).pipe(
+        Effect.match({
+          onSuccess: bytes =>
+            DropMessage.SendFileReady({
+              name: file.name,
+              size: file.size,
+              mediaType: file.type === '' ? 'application/octet-stream' : file.type,
+              base64: Base64.encode(bytes),
+            }),
+          onFailure: () => DropMessage.Failed({ message: `${file.name} could not be read: a folder cannot be sent, send the files inside it.` }),
+        }),
+      ),
+    ),
+  )
+}
+
+/** Where a file can go: the paired devices and the installations this one works with (`drop.targets`). */
+export class LoadTargets extends Command.Service<LoadTargets>()('drop-island/LoadTargets', {
+  args: {},
+  success: DropMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        client.invoke(dropTargets, {}).pipe(
+          Effect.match({
+            onSuccess: answer => DropMessage.TargetsLoaded({ targets: [...answer.targets] }),
+            onFailure: error => DropMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** Send the read file to the picked target: a peer's copy is delivered by the outbox, a device's lands in its inbox. */
+export class SendFile extends Command.Service<SendFile>()('drop-island/SendFile', {
+  args: { target: Target, label: Schema.String, file: SendableFile },
+  success: DropMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ target, label, file }: { readonly target: Target; readonly label: string; readonly file: SendableFile }) =>
+        client.invoke(dropSend, { target, payload: { kind: 'file', base64: file.base64, name: file.name, mediaType: file.mediaType } }).pipe(
+          Effect.match({
+            onSuccess: answer => DropMessage.SentFile({ drop: answer.drop, label }),
+            onFailure: error => DropMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
 const styles = {
-  boxes: css.class({ display: 'flex', gap: 0.5 }),
+  boxes: css.class({ display: 'flex', alignItems: 'center', gap: 0.5 }),
+  sendFile: css.class({ marginLeft: 'auto' }),
+  // Snapdrop's and LocalSend's drop zone: the whole panel takes the file, outlined while one is over it.
+  lane: css.class({ '&[data-dropping]': { outlineWidth: '2px', outlineStyle: 'dashed', outlineColor: 'accent', outlineOffset: '-6px', borderRadius: 'lg' } }),
+  targets: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, margin: 0, padding: 0, listStyle: 'none' }),
+  target: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 1.5,
+    width: '100%',
+    minHeight: '44px',
+    paddingInline: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    fontSize: 'sm',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    _disabled: { cursor: 'default', color: 'fg-muted' },
+  }),
   row: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -266,7 +376,7 @@ const styles = {
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
   head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
-  title: css.class({ fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
+  title: css.class({ margin: 0, fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
   facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
   warning: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm' }),
@@ -311,6 +421,11 @@ const DropModel = Schema.Struct({
   busy: Schema.Boolean,
   notice: Schema.String,
   error: Schema.String,
+  /** The file read for sending, while its target is picked; `null` when nothing is being sent. */
+  sending: Schema.NullOr(SendableFile),
+  /** Where it can go; `null` while `drop.targets` has not answered. */
+  targets: Schema.NullOr(Schema.Array(TargetCandidate)),
+  dropping: Schema.Boolean,
 })
 
 type DropModel = typeof DropModel.Type
@@ -462,7 +577,62 @@ const detailView = DropsDef.fragment((h, model: DropModel) => {
     )
 })
 
-/** The box the panel shows: what arrived, or what it sent. */
+/** What a target is, in a person's words: a paired device, another installation, a person or a channel's address. */
+const targetKind = (target: Target): string => {
+  switch (target.kind) {
+    case 'device':
+      return 'device'
+    case 'peer':
+      return 'installation'
+    case 'participant':
+      return 'person'
+    case 'channel':
+      return target.channel
+  }
+}
+
+/** LocalSend's send sheet: the file, then one row per place it can go; a press on a row sends it there. */
+const sendView = DropsDef.fragment((h, model: DropModel) => {
+  const sending = model.sending
+  if (sending === null) return []
+  const targets = model.targets
+  return h.div
+    .attr('data-drop-send', sending.name)
+    .class(styles.detail)
+    .children(
+      h.p.class(styles.title).children(`Send ${sending.name} · ${bytes(sending.size)}`),
+      targets === null
+        ? h.p.class(panelClasses.note).children('Looking for devices and installations…')
+        : targets.length === 0
+          ? h.p
+              .attr('data-drop-no-targets', '')
+              .class(panelClasses.note)
+              .children(
+                'No device or installation to send to: pair a phone or a laptop with mao pair, or add an installation with mao peers discover <url> --accept.',
+              )
+          : h.ul.class(styles.targets).children(
+              ...targets.map((candidate, index) =>
+                h.li.children(
+                  Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DropMessage.ClickedTarget({ index }) })
+                    .attr('data-drop-target', candidate.label)
+                    .class(styles.target)
+                    .children(
+                      h.span.class(styles.title).children(candidate.label),
+                      h.span.class(styles.facts).children(`${targetKind(candidate.target)} · ${candidate.online ? 'online' : 'offline'}`),
+                    ),
+                ),
+              ),
+            ),
+      h.div.class(styles.actions).children(
+        Button(h, { props: { type: 'button' }, onPress: DropMessage.CancelledSend() })
+          .attr('data-drop-action', 'cancel-send')
+          .class(buttonClasses.ghostSm)
+          .children('Cancel'),
+      ),
+    )
+})
+
+/** The box the panel shows: what arrived, or what it sent; and Send file, which starts a send from the disk. */
 const boxView = DropsDef.fragment((h, model: DropModel) =>
   h.div
     .attr('role', 'group')
@@ -479,6 +649,10 @@ const boxView = DropsDef.fragment((h, model: DropModel) =>
         .attr('aria-pressed', String(model.box === 'outbox'))
         .class(model.box === 'outbox' ? buttonClasses.secondarySm : buttonClasses.ghostSm)
         .children('Sent'),
+      Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DropMessage.ClickedSendFile() })
+        .attr('data-drop-action', 'send-file')
+        .class(`${buttonClasses.secondarySm} ${styles.sendFile}`)
+        .children('Send file'),
     ),
 )
 
@@ -496,6 +670,9 @@ export const DropsNoDeps = DropsDef.make({
       busy: false,
       notice: '',
       error: '',
+      sending: null,
+      targets: null,
+      dropping: false,
     })
       .run(LoadDrops.make({ box: defaultBox }))
       .run(RegisterDropKey.make()),
@@ -552,6 +729,44 @@ export const DropsNoDeps = DropsDef.make({
     Downloaded: ($, { name, href }) => $.evolve({ busy: false, download: { name, href } }),
     KeyReady: ($, { key }) => $.evolve({ key: key === '' ? $.model.key : key }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    ClickedSendFile: $ => $.run(HtmlFiles.pick(picked => DropMessage.GotSendFiles({ files: picked.files }), { multiple: false })),
+    GotSendFiles: ($, { files }) => {
+      const [file, ...others] = files
+      if (file === undefined) return $.evolve({ dropping: false })
+      return $.evolve({
+        dropping: false,
+        busy: true,
+        sending: null,
+        targets: null,
+        error: '',
+        notice: others.length === 0 ? '' : `One file per drop: sending ${file.name}, then drop the others one by one.`,
+      })
+        .run(ReadSendFile.make({ file }))
+        .run(LoadTargets.make())
+    },
+    SendFileReady: ($, { name, size, mediaType, base64 }) => $.evolve({ busy: false, sending: { name, size, mediaType, base64 } }),
+    TargetsLoaded: ($, { targets }) => $.evolve({ targets: [...targets] }),
+    ClickedTarget: ($, { index }) => {
+      const candidate = $.model.targets?.[index]
+      const file = $.model.sending
+      if (candidate === undefined || file === null) return $.evolve({})
+      return $.evolve({ busy: true, error: '' }).run(SendFile.make({ target: candidate.target, label: candidate.label, file }))
+    },
+    // The sent file is a row of Sent: the panel shows it there, read again so the box holds the whole page.
+    SentFile: ($, { drop, label }) => {
+      const sent = $.evolve({
+        busy: false,
+        sending: null,
+        targets: null,
+        notice: `Sent ${drop.name ?? 'the file'} to ${label}.`,
+        box: 'outbox',
+        rows: [drop, ...($.model.box === 'outbox' ? $.model.rows : [])],
+      })
+      return $.model.box === 'outbox' ? sent : sent.run(LoadDrops.make({ box: 'outbox' }))
+    },
+    CancelledSend: $ => $.evolve({ busy: false, sending: null, targets: null }),
+    DragEntered: $ => $.evolve({ dropping: true }),
+    DragLeft: $ => $.evolve({ dropping: false }),
   },
   subscriptions: ({ model }) => [
     // The inbox follows `drop.watch` while it is drawn: an arrival lands without a reload, and the sent box needs none.
@@ -569,7 +784,12 @@ export const DropsNoDeps = DropsDef.make({
       .attr('id', 'drop-panel')
       .attr('aria-busy', String(model.busy))
       .attr('data-panel-page', '')
-      .class(panelClasses.pageLane)
+      .attr('data-dropping', model.dropping ? '' : undefined)
+      .class(`${panelClasses.pageLane} ${styles.lane}`)
+      .dropTarget({ accepts: ['Files'], dropEffect: 'copy' })
+      .on('dragenter', () => DropMessage.DragEntered())
+      .on('dragleave', () => DropMessage.DragLeft())
+      .on('drop', ({ files }) => DropMessage.GotSendFiles({ files }))
       .children(
         PanelParts.header(h, {
           title: 'Drops',
@@ -577,6 +797,7 @@ export const DropsNoDeps = DropsDef.make({
           subtitle: 'Files and secrets sent between people of this installation and its peers.',
         }),
         boxView(h, model),
+        sendView(h, model),
         model.error === '' ? h.p.attr('id', 'drop-error') : PanelParts.error(h, { message: model.error, id: 'drop-error' }),
         model.notice === ''
           ? []
@@ -621,6 +842,9 @@ export const Drops = DropsNoDeps.pipe(
     DeclineDrop.layer,
     RevokeDrop.layer,
     DownloadFile.layer,
+    ReadSendFile.layer,
+    LoadTargets.layer,
+    SendFile.layer,
   ]),
 )
 

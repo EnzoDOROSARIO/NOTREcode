@@ -3040,6 +3040,277 @@
     ]
   },
   {
+    "plugin": "drop",
+    "file": "plugins/drop/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "drop-empty",
+        "label": "Nothing arrived yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "drop.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "drops": []
+              }
+            }
+          },
+          {
+            "operation": "drop.keys.register",
+            "reply": {
+              "ok": true,
+              "output": {
+                "participant": "owner",
+                "key": "c2NlbmUta2V5LWZvci10aGUtZHJvcC1wYW5lbA",
+                "registeredAt": 1767225600000
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "drop-loading",
+        "label": "Reading the drops",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "drop-error",
+        "label": "The drop store is locked",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "drop.list",
+            "reply": {
+              "ok": false,
+              "error": "DropFailure: the drop store is locked; run mao doctor"
+            }
+          },
+          {
+            "operation": "drop.keys.register",
+            "reply": {
+              "ok": true,
+              "output": {
+                "participant": "owner",
+                "key": "c2NlbmUta2V5LWZvci10aGUtZHJvcC1wYW5lbA",
+                "registeredAt": 1767225600000
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "drop-populated",
+        "label": "A file, a sealed secret and a peer build log arrived",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "drop.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "drops": [
+                  {
+                    "id": "drp_1a2b3c4d5e6f7g8h",
+                    "from": "MacBook",
+                    "kind": "file",
+                    "name": "release-notes.md",
+                    "size": 2048,
+                    "to": "owner",
+                    "risky": false,
+                    "note": null,
+                    "thread": null,
+                    "status": "delivered",
+                    "createdAt": 1767225600000,
+                    "expiresAt": 1767312000000,
+                    "viewOnce": false
+                  },
+                  {
+                    "id": "drp_2b3c4d5e6f7g8h9a",
+                    "from": "Pixel 9",
+                    "kind": "secret",
+                    "name": null,
+                    "size": 0,
+                    "to": "owner",
+                    "risky": false,
+                    "note": null,
+                    "thread": null,
+                    "status": "delivered",
+                    "createdAt": 1767225600000,
+                    "expiresAt": 1767312000000,
+                    "viewOnce": true
+                  },
+                  {
+                    "id": "drp_3c4d5e6f7g8h9a2b",
+                    "from": "cachyos",
+                    "kind": "file",
+                    "name": "build-2026-12-06.log",
+                    "size": 184320,
+                    "to": "owner",
+                    "risky": false,
+                    "note": null,
+                    "thread": null,
+                    "status": "delivered",
+                    "createdAt": 1767225600000,
+                    "expiresAt": 1767312000000,
+                    "viewOnce": false
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "drop.keys.register",
+            "reply": {
+              "ok": true,
+              "output": {
+                "participant": "owner",
+                "key": "c2NlbmUta2V5LWZvci10aGUtZHJvcC1wYW5lbA",
+                "registeredAt": 1767225600000
+              }
+            }
+          },
+          {
+            "operation": "drop.targets",
+            "reply": {
+              "ok": true,
+              "output": {
+                "targets": [
+                  {
+                    "target": {
+                      "kind": "device",
+                      "deviceId": "dev_macbook"
+                    },
+                    "label": "MacBook",
+                    "online": true,
+                    "secretCapable": true
+                  },
+                  {
+                    "target": {
+                      "kind": "peer",
+                      "installation": "did:key:z6MkhqYWyttFkKKoCiFn718qpMzfEmnMrQKgtppHrFnw3dQP"
+                    },
+                    "label": "cachyos",
+                    "online": false,
+                    "secretCapable": false
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "drop-phone",
+        "label": "The same on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "drop.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "drops": [
+                  {
+                    "id": "drp_1a2b3c4d5e6f7g8h",
+                    "from": "MacBook",
+                    "kind": "file",
+                    "name": "release-notes.md",
+                    "size": 2048,
+                    "to": "owner",
+                    "risky": false,
+                    "note": null,
+                    "thread": null,
+                    "status": "delivered",
+                    "createdAt": 1767225600000,
+                    "expiresAt": 1767312000000,
+                    "viewOnce": false
+                  },
+                  {
+                    "id": "drp_2b3c4d5e6f7g8h9a",
+                    "from": "Pixel 9",
+                    "kind": "secret",
+                    "name": null,
+                    "size": 0,
+                    "to": "owner",
+                    "risky": false,
+                    "note": null,
+                    "thread": null,
+                    "status": "delivered",
+                    "createdAt": 1767225600000,
+                    "expiresAt": 1767312000000,
+                    "viewOnce": true
+                  },
+                  {
+                    "id": "drp_3c4d5e6f7g8h9a2b",
+                    "from": "cachyos",
+                    "kind": "file",
+                    "name": "build-2026-12-06.log",
+                    "size": 184320,
+                    "to": "owner",
+                    "risky": false,
+                    "note": null,
+                    "thread": null,
+                    "status": "delivered",
+                    "createdAt": 1767225600000,
+                    "expiresAt": 1767312000000,
+                    "viewOnce": false
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "drop.keys.register",
+            "reply": {
+              "ok": true,
+              "output": {
+                "participant": "owner",
+                "key": "c2NlbmUta2V5LWZvci10aGUtZHJvcC1wYW5lbA",
+                "registeredAt": 1767225600000
+              }
+            }
+          },
+          {
+            "operation": "drop.targets",
+            "reply": {
+              "ok": true,
+              "output": {
+                "targets": [
+                  {
+                    "target": {
+                      "kind": "device",
+                      "deviceId": "dev_macbook"
+                    },
+                    "label": "MacBook",
+                    "online": true,
+                    "secretCapable": true
+                  },
+                  {
+                    "target": {
+                      "kind": "peer",
+                      "installation": "did:key:z6MkhqYWyttFkKKoCiFn718qpMzfEmnMrQKgtppHrFnw3dQP"
+                    },
+                    "label": "cachyos",
+                    "online": false,
+                    "secretCapable": false
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "evals",
     "file": "plugins/evals/ui/scenes.ts",
     "scenes": [

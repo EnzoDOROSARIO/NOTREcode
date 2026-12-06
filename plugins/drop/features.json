@@ -185,6 +185,43 @@
           "test": "a secret or an agent caller to a channel is refused"
         }
       ]
+    },
+    {
+      "id": "web-send",
+      "title": "Drop a file on the Drops panel to send it to a device or an installation",
+      "summary": "The Drops panel takes a file dropped anywhere on it, or one picked with Send file, reads it in the browser and lists where it can go (`drop.targets`: the paired devices and the installations this one works with, each online or not); a press on one sends it with `drop.send`, a peer's copy through the outbox, and the panel shows it in Sent. A folder is refused by name with the way out, several files send the first and say so, and no target names the pairing commands instead of an empty list.",
+      "surfaces": ["web"],
+      "operations": ["drop.targets", "drop.send", "drop.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/ui.effect.test.ts",
+          "test": "scene: a file dropped on the panel goes to the device or peer picked from its targets, and lands in Sent"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/ui.effect.test.ts",
+          "test": "scene: Send file picks one from the disk, and a panel with no target says how to pair one instead of a dead list"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/drop-scenes-ui.test.ts",
+          "test": "populated: one row per arrival, and Send file beside the boxes"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-drop-send-sheet.png",
+          "phone": "apps/web/artifacts/phone-drop-send-sheet.png"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["drop-populated", "drop-phone"],
+          "screenshots": ["apps/web/artifacts/desktop-drop-send-sheet.png", "apps/web/artifacts/phone-drop-send-sheet.png"],
+          "recordings": []
+        }
+      },
+      "evidenceVersion": 1
     }
   ]
 }
