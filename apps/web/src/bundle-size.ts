@@ -896,7 +896,8 @@ import { type BuiltChunk, buildWeb } from './build.ts'
 // Entry 71 500 → 71 600 and initial 337 500 → 338 500 for the phone header's fit (`shell/thread/header-fit.ts`, measured
 // on the header it draws) and `api.stream` for plugin modules: 71 543 / 338 400 on this Mac against main's 71 417 /
 // 337 556 (already over). `api.Stream` is a curated set: the whole namespace measured 352 056 initial.
-export const webBudgets = { entryGzipBytes: 71_600, initialGzipBytes: 338_500 } as const
+// Owner round 37 (Add a machine background connect, animated themes, setup rebuild) on top: see the Budget-Raise trailer.
+export const webBudgets = { entryGzipBytes: 71_200, initialGzipBytes: 340_200 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
