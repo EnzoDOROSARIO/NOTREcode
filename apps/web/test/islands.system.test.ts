@@ -223,7 +223,10 @@ describe('web: plugin islands', () => {
             assert.deepStrictEqual(islandRequests, ['processes'], 'opening fetches the plugin-owned component')
             if (!phone(viewport)) yield* Effect.promise(() => page.close())
             if (phone(viewport)) {
-              yield* (yield* door(page))('plugins.disable', { id: 'processes' })
+              const call = yield* door(page)
+              // terminal requires processes since e10dba7137, so it goes first or processes refuses to turn off.
+              yield* call('plugins.disable', { id: 'terminal' })
+              yield* call('plugins.disable', { id: 'processes' })
               yield* read(page, '[role="alert"]', 'No plugin provides "processes" panels any more')
               yield* pressKey(page, `${modKey}+k`)
               yield* fill(page, '#palette-input', 'Open Processes')
