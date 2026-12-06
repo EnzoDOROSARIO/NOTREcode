@@ -17,6 +17,7 @@ const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 const folder = 'poc-2026-12-05/inspect'
 
 const panel = '[data-part="inspect-panel"]'
+const popover = '[data-part="inspect-popover"]'
 const selectedNode = `${panel} [role="treeitem"][aria-selected="true"]`
 
 const attribute = (page: Page, selector: string, name: string) => Effect.promise(() => page.locator(selector).getAttribute(name))
@@ -87,10 +88,19 @@ describe('inspect', () => {
         assert.include(yield* Effect.promise(() => page.locator('[data-part="inspect-infobar"]').innerText()), 'shell.rail-foot')
         yield* shoot(page, 'after-desktop-01-hover')
 
-        // Click pins: the Inspect tab of the right dock, nothing opened under it.
+        // Click pins: the quick answer in a popover beside the item (r34), nothing opened under it; Open in panel docks it.
         yield* Effect.promise(() => page.click('#open-notifications'))
-        yield* waitStep({ page, step: 'the panel names inbox', locator: page.locator(`${panel} [data-inspect-plugin="inbox"]`), state: 'visible' })
+        yield* waitStep({ page, step: 'the popover names inbox', locator: page.locator(`${popover} [data-inspect-plugin="inbox"]`), state: 'visible' })
         assert.isFalse(yield* Effect.promise(() => page.locator('#inbox-panel').isVisible()), 'the pick opened nothing')
+        yield* waitStep({
+          page,
+          step: 'the popover reads the plugin',
+          locator: page.locator(`${popover} [data-inspect-fact="turned on by"]`),
+          state: 'visible',
+        })
+        yield* shoot(page, 'after-desktop-01b-popover')
+        yield* Effect.promise(() => page.click(`${popover} [data-inspect-action="open-panel"]`))
+        yield* waitStep({ page, step: 'the panel names inbox', locator: page.locator(`${panel} [data-inspect-plugin="inbox"]`), state: 'visible' })
         assert.strictEqual(yield* attribute(page, panel, 'data-inspect-item'), 'open-notifications')
         assert.strictEqual(yield* attribute(page, selectedNode, 'data-inspect-node'), 'open-notifications')
         assert.strictEqual(yield* Effect.promise(() => page.locator('[data-inspect-layer="enabled"]').innerText()), 'default')
@@ -171,10 +181,11 @@ describe('inspect', () => {
         assert.isNotNull(target, 'the phone draws a plugin item to tap')
         if (target === null) return
         yield* Effect.promise(() => small.locator('[data-test-tap]').tap())
-        const shown = `[data-part="inspect-panel"][data-inspect-item="${target.itemId ?? ''}"]`
-        yield* waitStep({ page: small, step: `the tab after a tap on ${JSON.stringify(target)}`, locator: small.locator(shown), state: 'visible' })
-        const sheet = yield* Effect.promise(() => small.locator(shown).boundingBox())
-        assert.isTrue(sheet !== null && Math.round(sheet.width) === 390, 'the tab fills the phone')
+        // A phone shows the quick answer as a bottom sheet, edge to edge (or the Inspect tab when this device keeps it open).
+        const shown = `${popover}[data-inspect-item="${target.itemId ?? ''}"], ${panel}[data-inspect-item="${target.itemId ?? ''}"]`
+        yield* waitStep({ page: small, step: `the sheet after a tap on ${JSON.stringify(target)}`, locator: small.locator(shown).first(), state: 'visible' })
+        const sheet = yield* Effect.promise(() => small.locator(shown).first().boundingBox())
+        assert.isTrue(sheet !== null && Math.round(sheet.width) === 390, 'the sheet fills the phone')
         yield* shoot(small, 'after-phone-01-sheet')
         assert.deepStrictEqual(session.pageErrors, [])
       }).pipe(Effect.scoped, Effect.provide(platform)),
@@ -220,13 +231,20 @@ describe('inspect', () => {
         const body = page.locator('[data-wb-kind="notification-inbox"]').first()
         yield* waitStep({ page, step: 'the Notifications panel', locator: body, state: 'visible' })
         yield* Effect.promise(() => body.click({ modifiers: ['Alt'], position: { x: 40, y: 200 } }))
+        // The panel kind answers in the Inspect tab when it is still open, else in the popover.
         yield* waitStep({
           page,
           step: 'the panel kind pinned',
-          locator: page.locator(`${panel}[data-inspect-item="notification-inbox"] [data-inspect-plugin="inbox"]`),
+          locator: page.locator(
+            `${panel}[data-inspect-item="notification-inbox"] [data-inspect-plugin="inbox"], ${popover}[data-inspect-item="notification-inbox"] [data-inspect-plugin="inbox"]`,
+          ),
           state: 'visible',
         })
-        assert.strictEqual(yield* Effect.promise(() => page.locator(`${panel} [data-inspect-action="hide"]`).count()), 0, 'a panel is closed, not hidden')
+        assert.strictEqual(
+          yield* Effect.promise(() => page.locator(`${panel} [data-inspect-action="hide"], ${popover} [data-inspect-action="hide"]`).count()),
+          0,
+          'a panel is closed, not hidden',
+        )
         assert.deepStrictEqual(session.pageErrors, [])
       }).pipe(Effect.scoped, Effect.provide(platform)),
     240_000,
