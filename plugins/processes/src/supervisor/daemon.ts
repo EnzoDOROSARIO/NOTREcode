@@ -31,7 +31,7 @@ import {
 import { supervisorControl } from '../control.ts'
 import { supervisorBuild } from './build.ts'
 import { makeRegistry, migrations, type Registry } from './registry.ts'
-import type { Pty } from './pty.ts'
+import { type Pty, PtyUnavailable } from './pty.ts'
 import { decideRestart, runSession } from './session.ts'
 import { runTerminalSession } from './terminal-session.ts'
 
@@ -57,6 +57,8 @@ class SupervisorStartFailed extends Schema.TaggedError<SupervisorStartFailed>()(
 interface StartOutcome {
   readonly _tag: 'Spawned' | 'Failed'
   readonly message?: string
+  /** The failure's own next step, when it knows one better than the generic start hint. */
+  readonly hint?: string | undefined
 }
 
 const appendLine = (fs: FileSystem.FileSystem, file: string, line: string) =>
@@ -280,12 +282,14 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
           )
           if (Exit.isFailure(exit)) {
             if (Cause.hasInterruptsOnly(exit.cause)) return
-            const message = Option.match(Cause.findErrorOption(exit.cause), { onNone: () => 'the process could not be started', onSome: messageOf })
+            const failure = Cause.findErrorOption(exit.cause)
+            const message = Option.match(failure, { onNone: () => 'the process could not be started', onSome: messageOf })
+            const hint = Option.isSome(failure) && failure.value instanceof PtyUnavailable ? failure.value.hint : undefined
             const at = yield* Clock.currentTimeMillis
             yield* registry
               .markFinished(request.name, 'failed', null, `Could not run: ${message}`, at)
               .pipe(Effect.catch(error => warn(`could not record that ${request.name} failed to run: ${error.message}`)))
-            yield* Deferred.succeed(gate, { _tag: 'Failed', message }).pipe(Effect.ignore)
+            yield* Deferred.succeed(gate, { _tag: 'Failed', message, hint }).pipe(Effect.ignore)
             return
           }
           const exitCode = exit.value
@@ -351,7 +355,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
         const fiber = yield* supervision(request, logFile, gate).pipe(Effect.forkScoped)
         sessions.set(request.name, fiber)
         const outcome = yield* Effect.timeoutOption(Deferred.await(gate), Duration.millis(gateTimeoutMs))
-        const failed = (message: string): Effect.Effect<never, ProcessStartFailed> =>
+        const failed = (message: string, hint?: string): Effect.Effect<never, ProcessStartFailed> =>
           Effect.gen(function* () {
             yield* Fiber.interrupt(fiber)
             sessions.delete(request.name)
@@ -363,11 +367,11 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
               name: request.name,
               command: request.command,
               message,
-              hint: 'Check that `cwd` exists and that the command runs in a terminal; `processes.logs` has what the shell printed.',
+              hint: hint ?? 'Check that `cwd` exists and that the command runs in a terminal; `processes.logs` has what the shell printed.',
             })
           })
         if (Option.isNone(outcome)) return yield* failed(`the process did not start within ${gateTimeoutMs} ms`)
-        if (outcome.value._tag === 'Failed') return yield* failed(outcome.value.message ?? 'the process could not be started')
+        if (outcome.value._tag === 'Failed') return yield* failed(outcome.value.message ?? 'the process could not be started', outcome.value.hint)
         return (yield* registry.find(request.name)) ?? record
       })
 

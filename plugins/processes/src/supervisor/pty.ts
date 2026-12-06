@@ -6,7 +6,7 @@ import { Effect, Schema } from 'effect'
  * It is imported only here, and only when a terminal starts: a supervisor that never opens one never loads the addon.
  * Listed in `packages/transport/test/no-node-imports.test.ts`.
  */
-class PtyUnavailable extends Schema.TaggedError<PtyUnavailable>()('PtyUnavailable', { message: Schema.String, hint: Schema.String }) {}
+export class PtyUnavailable extends Schema.TaggedError<PtyUnavailable>()('PtyUnavailable', { message: Schema.String, hint: Schema.String }) {}
 
 export interface Pty {
   readonly pid: number
@@ -20,6 +20,9 @@ export interface Pty {
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
+/** node-pty's own failure is a paragraph of npm advice; its first line names what is missing. */
+const firstLine = (text: string) => text.split('\n', 1)[0] ?? text
+
 export const spawnPty = Effect.fn('pty spawn')(function* (options: {
   readonly command: string
   readonly cwd: string
@@ -31,8 +34,8 @@ export const spawnPty = Effect.fn('pty spawn')(function* (options: {
     try: () => import('@lydell/node-pty'),
     catch: error =>
       new PtyUnavailable({
-        message: `no terminal binding for this machine: ${messageOf(error)}`,
-        hint: 'Run `pnpm install` so @lydell/node-pty ships its binary for this platform (darwin or linux), then open the terminal again.',
+        message: `no terminal binding for this machine: ${firstLine(messageOf(error))}`,
+        hint: 'Reinstall mao from its checkout (`pnpm install`, then `node apps/cli/build.ts --no-binaries`) so the terminal binding for this platform ships beside it, then open the terminal again.',
       }),
   })
   const pty = yield* Effect.try({
