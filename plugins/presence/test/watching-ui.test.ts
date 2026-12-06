@@ -374,6 +374,31 @@ describe('the header’s avatars follow on a press', () => {
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
+  it.live('the person followed reads "Bob is following you"; the follower’s heartbeat says whom it follows', () =>
+    Effect.gen(function* () {
+      document.documentElement.setAttribute('data-following', 'bob')
+      yield* Effect.addFinalizer(() => Effect.sync(() => document.documentElement.removeAttribute('data-following')))
+      const calls: Array<{ readonly operation: string; readonly input: unknown }> = []
+      // Bob has two tabs and only the first follows alice: naming each person once must not drop the tab that follows.
+      const followedBy = {
+        ...fakeView,
+        watchers: [
+          watcher('alice'),
+          { ...watcher('bob'), session: 's2', name: 'Bob', following: 'alice' },
+          { ...watcher('bob'), name: 'Bob', following: null },
+        ],
+      }
+      const chip = yield* chipOf((operation, input) => {
+        calls.push({ operation, input })
+        return operation === 'participants.resolve' ? Effect.succeed({ profiles: [] }) : Effect.succeed(followedBy)
+      })
+      const shown = yield* chip.mount(watching, { threadId: 't1' })
+      const notice = yield* appeared(shown, '[data-presence="followed-by"]')
+      assert.strictEqual(notice.textContent, 'Bob is following you')
+      assert.deepInclude(calls.find(call => call.operation === 'presence.watch')?.input, { following: 'bob' }, 'this tab follows bob, and says so')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
   it.live('past three people the list button reads +N', () =>
     Effect.gen(function* () {
       const crowd = { ...fakeView, watchers: ['alice', 'bob', 'carol', 'dan', 'eve', 'fay'].map(watcher) }

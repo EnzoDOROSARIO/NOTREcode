@@ -67,6 +67,8 @@ export const Watcher = Schema.Struct({
    * it. Null for people, and for an agent whose run the reader cannot see.
    */
   activity: Schema.NullOr(Schema.Literals(['running', 'waiting-approval'])),
+  /** Who this watcher's tab follows (a participant, or `run:<id>`), so the person followed can be told; null for nobody. */
+  following: Schema.NullOr(Schema.String),
 })
 export type Watcher = typeof Watcher.Type
 
@@ -114,6 +116,12 @@ export const presenceWatch = defineOperation({
     runId: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))),
     /** Where the caller is in this thread; omit to keep the last focus, null to clear it. A change announces itself. */
     focus: Schema.optionalKey(Schema.NullOr(Focus)),
+    /** Who the caller's tab follows; omit to keep it, null for nobody. A change announces itself ("Bea is following you"). */
+    following: Schema.optionalKey(
+      Schema.NullOr(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))).annotate({
+        description: 'Who the caller’s tab follows (a participant or `run:<id>`), so that person is told; omit to keep it, null for nobody.',
+      }),
+    ),
   }),
   output: Schema.Struct({
     ...PresenceView.fields,

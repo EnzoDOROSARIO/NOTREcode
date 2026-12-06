@@ -71,6 +71,16 @@ describe('web: the watching chip', () => {
             // Owner round 40: the header shows the agent's avatar; the count lives in the list button's label.
             const counted = `${chip} #presence-chip[aria-label^="2 watching"]`
             yield* Effect.all([seeAttached(first, counted), seeAttached(second, counted)], { concurrency: 'unbounded' })
+            // Owner round 40 council: the agent is a square that says it waits on a person, and a press follows its work.
+            if (viewport.touch !== true) {
+              const agent = first.locator('[data-presence="avatars"] button[data-follow-avatar^="run:"]')
+              yield* seeAttached(first, '[data-presence="avatars"] button[data-shape="square"][data-activity="waiting-approval"]')
+              yield* Effect.promise(() => agent.click())
+              yield* seeText(first, '#follow-frame-name', 'Following')
+              yield* paths.shoot(first, `presence-${viewport.name}-03-following-agent.png`)
+              yield* Effect.promise(() => first.keyboard.press('Escape'))
+              yield* Effect.promise(() => first.locator('#follow-frame').waitFor({ state: 'detached', timeout: 30_000 }))
+            }
             // Found 2026-11-25: on a 390 px page the crowded header draws `#open-branches` over the chip's centre, so a
             // real tap lands on Branches; the chip's own handler still opens its list, which is what this proves here.
             // A finding for the shell's header (thread-panel.ts), not fixed from this chunk.

@@ -88,6 +88,40 @@
       ]
     },
     {
+      "id": "follow",
+      "title": "Follow a person or an agent from their avatar; the person followed is told",
+      "summary": "The header shows people as circles with initials and agents as squares with their status (running, waiting for approval). A press on an avatar follows: a person's thread and scroll, or an agent's live work, each tool call it makes opened where it works. The page wears a frame in their colour with Following and Stop; Escape, Stop, a second press or any own input ends it. The person followed reads \"Bea is following you\" beside the avatars.",
+      "surfaces": ["agent"],
+      "operations": ["presence.watch"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/presence.test.ts",
+          "test": "following an agent run yields each tool call it makes, as a tool focus in its thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/presence.test.ts",
+          "test": "a heartbeat says who its tab follows; every watcher of the thread sees it, and a change announces itself"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/watching-ui.test.ts",
+          "test": "a person is a circle with initials, an agent a 6 px square that says what it is doing (council round 40)"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/multiplayer.system.test.ts",
+          "test": "the owner sees where the viewer reads, follows it, and stops on its own key, at 1280 and 390 px"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/multiplayer-desktop-02-following.png",
+          "phone": "apps/web/artifacts/multiplayer-phone-02-following.png"
+        }
+      ]
+    },
+    {
       "id": "privacy",
       "title": "Presence follows the thread's read right",
       "summary": "Every presence call first asks threads.get as the caller, so someone who cannot read a private thread neither sees nor joins its presence: the refusal is `PresenceDenied` with the command that fixes access, and a refused heartbeat writes nothing. With no members plugin loaded, presence is open like the thread itself.",

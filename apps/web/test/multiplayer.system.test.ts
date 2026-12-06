@@ -355,12 +355,18 @@ describe('web: multiplayer presence and follow', () => {
               assert.isAtLeast(stop?.height ?? 0, 44, 'Stop is a 44 px target on a phone')
             } else assert.strictEqual(yield* Effect.promise(() => avatar.getAttribute('aria-pressed')), 'true', 'her avatar is marked as followed')
             yield* shoot(owner, `multiplayer-${viewport.name}-02-following.png`)
+            // The person followed is told (owner round 40 council: Figma's "is following you"), live on her page.
+            const told = viewer.locator('[data-presence="followed-by"]')
+            yield* Effect.promise(() => told.waitFor({ state: 'visible', timeout: 30_000 }))
+            assert.include(yield* Effect.promise(() => told.innerText()), 'is following you')
+            if (viewport.name === 'desktop') yield* shoot(viewer, 'multiplayer-desktop-02-followed-by.png')
 
             // A desktop's second press on her avatar stops; on a phone the owner's own key does. The frame goes, no toast.
             if (viewport.touch === true) yield* Effect.promise(() => owner.keyboard.press('Shift'))
             else yield* Effect.promise(() => avatar.click())
             yield* Effect.promise(() => frame.waitFor({ state: 'detached', timeout: 30_000 }))
             assert.strictEqual(yield* Effect.promise(() => owner.locator('#follow-bar').count()), 0, 'no Resume toast')
+            yield* Effect.promise(() => told.waitFor({ state: 'detached', timeout: 30_000 }))
             yield* shoot(owner, `multiplayer-${viewport.name}-03-stopped.png`)
             if (viewport.touch === true) {
               const overflow = yield* Effect.promise(() =>
@@ -449,13 +455,9 @@ describe('web: multiplayer presence and follow', () => {
           yield* connected(mate)
           yield* openThread(mate, desktop, title, thread.id)
           yield* Effect.promise(() =>
-            mate.waitForFunction(
-              () => (document.querySelector('#presence-chip')?.getAttribute('aria-label') ?? '').includes('replaying'),
-              undefined,
-              {
-                timeout: 30_000,
-              },
-            ),
+            mate.waitForFunction(() => (document.querySelector('#presence-chip')?.getAttribute('aria-label') ?? '').includes('replaying'), undefined, {
+              timeout: 30_000,
+            }),
           )
           yield* Effect.promise(() => mate.locator('#presence-chip').click())
           yield* Effect.promise(() => mate.locator('button[data-follow="owner"]').first().click())

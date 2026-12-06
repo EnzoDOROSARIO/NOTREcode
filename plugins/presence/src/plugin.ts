@@ -160,6 +160,7 @@ const leaseWatcher = (row: LeaseRow, options: { readonly now: number; readonly s
     ageMillis,
     stale: ageMillis >= options.staleAfterMillis,
     activity: null,
+    following: row.following,
   }
 }
 
@@ -335,6 +336,7 @@ const makePresence = (options: {
           ageMillis: Math.max(0, now - run.updatedAt),
           stale: false,
           activity: activityOf(run.state),
+          following: null,
         }))
       const subscribedIds = new Set(subscribed.map(ref => ref.id))
       // Only a fresh lease outranks a subscription: a stale one is a view that stopped heartbeating, not a view that left.
@@ -354,13 +356,17 @@ const makePresence = (options: {
         ageMillis: 0,
         stale: false,
         activity: null,
+        following: null,
       }))
       // A stale lease whose holder still has the view open is shown once, as that subscription.
       const shownLeases = leases.filter(lease => !lease.stale || !subscribedIds.has(lease.participant))
       const all = yield* withNames([...shownLeases, ...fromSubscriptions, ...fromRuns])
       // Hiding where is per participant and per server, and it never hides who: the lease and its kind stay listed.
       const hidden = yield* store.hidden([...new Set(all.map(watcher => watcher.participant))])
-      const masked = all.map(watcher => (watcher.focus !== null && hidden.has(watcher.participant) ? { ...watcher, focus: null } : watcher))
+      // Hiding where also hides whom one follows: following someone is where one is.
+      const masked = all.map(watcher =>
+        hidden.has(watcher.participant) && (watcher.focus !== null || watcher.following !== null) ? { ...watcher, focus: null, following: null } : watcher,
+      )
       return {
         thread,
         state: masked.some(watcher => !watcher.stale && peopleKinds.has(watcher.kind)) ? 'attended' : 'unattended',
@@ -398,6 +404,7 @@ const makePresence = (options: {
         name: input.name ?? null,
         runId: input.runId ?? null,
         focus: input.focus,
+        following: input.following,
         now,
         expiresAt: now + settings.ttlMillis,
       })

@@ -14,7 +14,11 @@ const newSession = () => {
   return `web-${Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')}`
 }
 
-const labelOf = watcher => watcher.name ?? watcher.participant.replace(/^run:/, 'agent ')
+// An agent listed from its run carries the run's kind (`agent.turn`) as its name: a person reads "Agent".
+const labelOf = watcher =>
+  watcher.kind === 'agent' && typeof watcher.name === 'string' && /^[a-z]+(\.[a-z-]+)+$/u.test(watcher.name)
+    ? 'Agent'
+    : (watcher.name ?? watcher.participant.replace(/^run:/, 'agent '))
 const isAgent = watcher => watcher.kind === 'agent'
 /** Who a press follows: an agent by its run (`run:<id>`, Zed's follow), whether it heartbeats or is listed from its run. */
 const followIdOf = watcher => (isAgent(watcher) && typeof watcher.runId === 'string' ? `run:${watcher.runId}` : watcher.participant)
@@ -142,6 +146,7 @@ const presence = api => {
     ageMillis: Schema.Number,
     stale: Schema.Boolean,
     activity: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    following: Schema.optionalKey(Schema.NullOr(Schema.String)),
   })
   /** The thread's watchers, as `presence.changed` sends them and every heartbeat answers them. */
   const Listed = Schema.Struct({ watching: Schema.Number, watchers: Schema.Array(Watcher), heartbeatMillis: Schema.Number })
@@ -191,7 +196,8 @@ const presence = api => {
   const watch = (threadId, session, delayMillis) =>
     Effect.andThen(
       Effect.sleep(delayMillis),
-      Effect.match(api.invoke('presence.watch', { thread: threadId, via: 'web', session, focus: focusOf() }), {
+      // Who this page follows rides on each beat, so the person followed is told ("Bea is following you").
+      Effect.match(api.invoke('presence.watch', { thread: threadId, via: 'web', session, focus: focusOf(), following: api.following.current() || null }), {
         onSuccess: output => {
           const view = decodeView(output)
           return view._tag === 'Some' ? { view: view.value } : { error: 'Presence had an unexpected shape; reload the page.' }
@@ -395,7 +401,20 @@ const effectUi = api => {
   class SetVisibility extends api.ui.Command.Service()('presence/SetVisibility', { args: { where: Schema.Boolean }, success: Message }) {}
   class ResolveColors extends api.ui.Command.Service()('presence/ResolveColors', { args: { ids: Schema.Array(Schema.String) }, success: Message }) {}
   class AwaitWidth extends api.ui.Command.Service()('presence/AwaitWidth', { args: { narrow: Schema.Boolean }, success: Message }) {}
+  /** One beat now, outside the heartbeat's chain: a follow started or stopped is told at once, and schedules nothing. */
+  class Announce extends api.ui.Command.Service()('presence/Announce', { args: { session: Schema.String }, success: Message }) {}
   const services = [
+    Announce.toLayer(
+      Effect.succeed(({ session }) =>
+        api.params.use(params =>
+          Effect.map(watch(params.threadId ?? '', session, 0), seen =>
+            'error' in seen
+              ? Message.Failed({ error: seen.error })
+              : Message.Changed({ view: { watching: seen.view.watching, watchers: seen.view.watchers, heartbeatMillis: seen.view.heartbeatMillis } }),
+          ),
+        ),
+      ),
+    ),
     ResolveColors.toLayer(Effect.succeed(({ ids }) => Effect.map(resolveColors(ids), colors => Message.Colored({ colors })))),
     AwaitWidth.toLayer(Effect.succeed(({ narrow }) => Effect.map(width(narrow), next => Message.WidthChanged({ narrow: next })))),
     Watch.toLayer(
@@ -464,7 +483,10 @@ const effectUi = api => {
       ListClosed: step,
       Seen: stepColored,
       Colored: ($, { colors }) => $.set({ ...$.model, colors: { ...$.model.colors, ...colors } }),
-      FollowingChanged: ($, { participant }) => $.set({ ...$.model, following: participant }),
+      FollowingChanged: ($, { participant }) =>
+        $.model.hidden
+          ? $.set({ ...$.model, following: participant })
+          : $.set({ ...$.model, following: participant }).run(Announce.make({ session: $.model.session })),
       WidthChanged: ($, { narrow }) => $.set({ ...$.model, narrow, open: false }).run(AwaitWidth.make({ narrow })),
       Changed: stepColored,
       Failed: step,
@@ -609,10 +631,32 @@ const effectUi = api => {
         )
       // The kit's Popover, the page's one popover contract (golden rule 15): a press on the list button, outside it or
       // Escape asks to close, and the focus goes back to the button.
+      // Figma tells the person followed; so does the header, beside the avatars (owner round 40 council).
+      // Any of a person's tabs may be the one following: read every session, then name each person once.
+      const followers = distinct(others.filter(watcher => watcher.following === state.self))
+      const followedBy =
+        followers.length === 0
+          ? []
+          : [
+              h.span
+                .attr('data-presence', 'followed-by')
+                .attr('role', 'status')
+                .style({
+                  marginRight: '6px',
+                  color: 'var(--mao-color-fg-muted)',
+                  fontSize: '12px',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  maxWidth: state.narrow ? '120px' : '220px',
+                })
+                .children(`${followers.map(labelOf).join(', ')} ${followers.length === 1 ? 'is' : 'are'} following you`),
+            ]
       return h.div
         .attr('data-presence', 'watching')
         .style({ display: 'inline-flex', alignItems: 'center' })
         .children(
+          ...followedBy,
           ...(state.narrow
             ? []
             : [

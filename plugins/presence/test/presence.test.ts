@@ -227,6 +227,7 @@ describe('presence leases', () => {
           ageMillis: 1_000,
           stale: false,
           activity: 'running',
+          following: null,
         },
       ])
       // Owner round 40 council: an agent in presence says what it is doing, so a person sees one waiting on them.
@@ -647,6 +648,38 @@ describe('presence focus: where each watcher is (M1)', () => {
       )
       yield* kernel.invoke(presenceSetVisibility, { where: false }).pipe(withInvocation(alice))
     }).pipe(Effect.provide(database)),
+  )
+})
+
+describe('who follows whom (owner round 40 council: "tell people Bea is following you")', () => {
+  it.effect('a heartbeat says who its tab follows; every watcher of the thread sees it, and a change announces itself', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const kernel = yield* makeKernelWithBus([makePresencePlugin()])
+      yield* kernel.invoke(presenceWatch, { thread: 't1', session: 'a' }).pipe(withInvocation(alice))
+      const views = yield* Queue.unbounded<ReadonlyArray<readonly [string, string | null]>>()
+      yield* kernel.stream(presenceChanged, { thread: 't1' }).pipe(
+        Stream.provideService(CurrentInvocation, alice),
+        Stream.runForEach(view =>
+          Queue.offer(
+            views,
+            view.watchers.map(watcher => [watcher.participant, watcher.following] as const),
+          ),
+        ),
+        Effect.forkScoped,
+      )
+      yield* Queue.take(views)
+      yield* kernel.invoke(presenceWatch, { thread: 't1', session: 'b', following: null }).pipe(withInvocation(bob))
+      yield* Queue.take(views)
+      yield* kernel.invoke(presenceWatch, { thread: 't1', session: 'b', following: 'alice' }).pipe(withInvocation(bob))
+      const followed = yield* Queue.take(views)
+      assert.deepInclude(followed, ['bob', 'alice'], 'bob follows alice, and alice hears it without waiting for a beat')
+      // An omitted `following` keeps it; null clears it.
+      const kept = yield* kernel.invoke(presenceWatch, { thread: 't1', session: 'b' }).pipe(withInvocation(bob))
+      assert.strictEqual(kept.watchers.find(watcher => watcher.participant === 'bob')?.following, 'alice')
+      yield* kernel.invoke(presenceWatch, { thread: 't1', session: 'b', following: null }).pipe(withInvocation(bob))
+      assert.deepInclude(yield* Queue.take(views), ['bob', null])
+    }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })
 
