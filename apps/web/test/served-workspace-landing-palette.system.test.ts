@@ -181,15 +181,22 @@ const backOutOfForm = (page: Page) =>
 const fillForm = (page: Page, entries: ReadonlyArray<readonly [string, string]>) =>
   Effect.promise(async () => {
     for (const [name, value] of entries) {
+      // The form draws its current field before this counts: a count taken earlier presses Next past the field.
+      await page.locator('#tool-form [data-tool-field]').first().waitFor({ state: 'attached', timeout: 20_000 })
       const field = page.locator(`[data-tool-field="${name}"]`)
-      for (let pressed = 0; pressed < 4 && (await field.count()) === 0; pressed++) await page.locator('#tool-run').click()
+      for (let pressed = 0; pressed < 4 && (await field.count()) === 0; pressed++) {
+        const step = await page.locator('#tool-step').innerText()
+        await page.locator('#tool-run').click()
+        await expect(page.locator('#tool-step')).not.toHaveText(step)
+      }
       const control = page.locator(`#tool-field-${name}`)
       if ((await control.evaluate(element => element.tagName)) !== 'BUTTON') {
         await control.fill(value)
         continue
       }
       await control.click()
-      const option = page.locator(`[data-select-option="tool-field-${name}"][data-value="${value}"]`)
+      // A press that lands while the list is still opening is dropped, so the option is pressed once the popup settled.
+      const option = page.locator(`[data-open]:not([data-starting-style]) [data-select-option="tool-field-${name}"][data-value="${value}"]`)
       await option.click()
       await option.waitFor({ state: 'hidden', timeout: 5_000 })
     }
