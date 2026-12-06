@@ -338,6 +338,13 @@
     },
     {
       "kind": "settings",
+      "plugin": "notification-routing",
+      "id": "notification-routing.settings",
+      "title": "Notification rules",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
       "plugin": "sessions",
       "id": "past-sessions",
       "title": "Past sessions",
@@ -1588,6 +1595,17 @@
         ],
         "from": [
           "settings:models"
+        ]
+      }
+    },
+    "notification-routing/settings": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-notification-routing-settings-desktop.png",
+          "apps/web/artifacts/generated/settings-notification-routing-settings-phone.png"
+        ],
+        "from": [
+          "settings:notification-routing.settings"
         ]
       }
     },
