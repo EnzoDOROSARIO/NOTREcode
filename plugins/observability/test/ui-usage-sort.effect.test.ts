@@ -8,7 +8,7 @@ import { sqlUsageStore, usageDashboard, usagePlugin } from '@maocode/observabili
 import { Effect, Layer } from 'effect'
 import type { UsageEntry } from '../src/contracts.ts'
 import { defaultFilters, type QuotaAccount, type RequestFilters, type UsageFilters, type UsageTab } from '../src/ui/usage-model.ts'
-import { LoadDashboard, LoadQuota, LoadRequests, LoadTools, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '../src/ui/usage.ts'
+import { LoadDashboard, LoadQuota, LoadRequests, LoadTools, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '../src/ui/usage.ts'
 
 /**
  * The Usage panel's tables sort by their column headers: Tools, Requests and the Quota list. A header is a button, so
@@ -148,7 +148,9 @@ describe('Usage tables sort by their headers', () => {
     Effect.gen(function* () {
       globalThis.history.replaceState(null, '', '/?p.usage.tab=requests')
       const s = yield* HtmlScene.make(UsageNoDeps, {})
-      s.resolve(usageUrl.reading, Effect.runSync(usageUrl.read)).resolve(LoadRequests, requestsLoaded())
+      s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' }))
+        .resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+        .resolve(LoadRequests, requestsLoaded())
       const view = { tab: 'requests', filters: defaultFilters, requests: requestFilters } as const
       // Newest first until someone asks otherwise: the read's own order, with the arrow on When.
       assert.include(shown(s, 'usage-request')[0] ?? '', 'anthropic/opus')
@@ -175,7 +177,9 @@ describe('Usage tables sort by their headers', () => {
     Effect.gen(function* () {
       globalThis.history.replaceState(null, '', '/?p.usage.tab=requests&p.usage.requestsSort=cost:asc')
       const s = yield* Story.make(UsageNoDeps, {})
-      s.resolve(usageUrl.reading, Effect.runSync(usageUrl.read)).resolve(LoadRequests, requestsLoaded())
+      s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' }))
+        .resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+        .resolve(LoadRequests, requestsLoaded())
       assert.deepStrictEqual(s.model.requestsSort, { column: 'cost', direction: 'asc' })
       // A name starts A to Z on its first click.
       s.send(UsageMessage.ChoseSort({ table: 'requests', column: 'model' }))
@@ -194,7 +198,9 @@ describe('Usage tables sort by their headers', () => {
     Effect.gen(function* () {
       globalThis.history.replaceState(null, '', '/?p.usage.tab=tools')
       const s = yield* HtmlScene.make(UsageNoDeps, {})
-      s.resolve(usageUrl.reading, Effect.runSync(usageUrl.read)).resolve(LoadTools, toolsLoaded())
+      s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' }))
+        .resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+        .resolve(LoadTools, toolsLoaded())
       const view = { tab: 'tools', filters: defaultFilters, requests: requestFilters } as const
       // Busiest first until someone asks otherwise.
       assert.include(shown(s, 'usage-tool')[0] ?? '', 'usage.record')
@@ -216,7 +222,8 @@ describe('Usage tables sort by their headers', () => {
       globalThis.history.replaceState(null, '', '/?p.usage.tab=quota')
       const kernel = yield* realKernel
       const s = yield* HtmlScene.make(UsageNoDeps, {})
-      s.resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+      s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' }))
+        .resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
         .resolve(LoadQuota, quotaLoaded())
         .resolve(LoadDashboard, yield* dashboardLoaded(kernel))
       const view = { tab: 'quota', filters: defaultFilters, requests: requestFilters } as const

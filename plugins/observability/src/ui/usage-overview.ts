@@ -4,7 +4,7 @@ import { panelClasses } from '@maocode/web-plugin/panel'
 import type { UsageDashboard, UsageTotals } from '../contracts.ts'
 import { UsageCharts } from './usage-charts.ts'
 import { UsageFormat } from './usage-format.ts'
-import { UsageMessage, type UsageModel, type UsageMsg, type UsageShareBy } from './usage-model.ts'
+import { UsageMessage, type UsageModel, type UsageMsg, type UsageShareBy, UsageUrl } from './usage-model.ts'
 import { UsageParts } from './usage-parts.ts'
 
 /** Overview, dshfiles' first tab: totals, usage over time, where it went, the table, the UsageCharts.calendar and the four charts. */
@@ -144,15 +144,15 @@ const totalsCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDash
     ),
     h.button
       .attr('type', 'button')
-      .attr('id', 'usage-more-numbers')
+      .attr('id', UsageUrl.scopedId(model.scope, 'usage-more-numbers'))
       .attr('aria-expanded', String(model.moreNumbers))
-      .attr('aria-controls', 'usage-more')
+      .attr('aria-controls', UsageUrl.scopedId(model.scope, 'usage-more'))
       .class(styles.toggle)
       .on('click', UsageMessage.ToggledMoreNumbers())
       .children(model.moreNumbers ? 'Fewer numbers' : 'More numbers'),
     model.moreNumbers
       ? h.dl
-          .attr('id', 'usage-more')
+          .attr('id', UsageUrl.scopedId(model.scope, 'usage-more'))
           .class(styles.more)
           .children(
             more.map(([term, value]) =>

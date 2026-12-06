@@ -8,7 +8,7 @@ import { agent } from '@maocode/kernel-test/invocation'
 import { sqlUsageStore, usageDashboard, usagePlugin, type UsageRecordInput, usageRecord, usageRequests } from '@maocode/observability'
 import { Effect, Layer } from 'effect'
 import { TestClock } from 'effect/testing'
-import { LoadDashboard, LoadQuota, LoadRequests, UsageEvents, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '../src/ui/usage.ts'
+import { LoadDashboard, LoadQuota, LoadRequests, UsageEvents, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '../src/ui/usage.ts'
 import { defaultFilters } from '../src/ui/usage-model.ts'
 
 /**
@@ -103,7 +103,8 @@ describe('Usage overview over the real store', () => {
       const kernel = yield* realKernel
       yield* seed(kernel)
       const s = yield* HtmlScene.make(UsageNoDeps, {})
-      s.resolve(usageUrl.reading, usageUrl.defaults)
+      s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' }))
+        .resolve(usageUrl.reading, usageUrl.defaults)
         .expect(Locator.attr('data-usage-loading', ''))
         .toExist()
         .resolve(LoadDashboard, yield* dashboardOf(kernel))
@@ -145,7 +146,7 @@ describe('Usage overview over the real store', () => {
       const kernel = yield* realKernel
       yield* seed(kernel)
       const s = yield* Story.make(UsageNoDeps, {})
-      s.resolve(usageUrl.reading, usageUrl.defaults)
+      s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' })).resolve(usageUrl.reading, usageUrl.defaults)
       s.resolve(LoadDashboard, yield* dashboardOf(kernel))
       s.send(UsageMessage.ChoseShare({ share: 'purpose' }))
       const purposes = s.model.dashboard?.shares.purpose.map(share => [share.key, share.costMicros])
@@ -161,7 +162,7 @@ describe('Usage overview over the real store', () => {
     Effect.gen(function* () {
       globalThis.history.replaceState(null, '', '/?p.usage.tab=requests&p.usage.range=30d&p.usage.purpose=agent&p.usage.outcome=failed')
       const s = yield* Story.make(UsageNoDeps, {})
-      s.resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+      s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' })).resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
       assert.deepStrictEqual(
         [s.model.tab, s.model.filters.range, s.model.filters.purpose, s.model.requestFilters.outcome],
         ['requests', '30d', 'agent', 'failed'],
@@ -196,7 +197,7 @@ describe('Usage overview over the real store', () => {
       const kernel = yield* realKernel
       yield* seed(kernel)
       const s = yield* Story.make(UsageNoDeps, {})
-      s.resolve(usageUrl.reading, usageUrl.defaults)
+      s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' })).resolve(usageUrl.reading, usageUrl.defaults)
       const stale = yield* dashboardOf(kernel)
       s.send(UsageMessage.ChoseRange({ range: '30d' }))
       s.resolve(usageUrl.writing, undefined)
@@ -213,7 +214,8 @@ describe('Usage requests over the real store', () => {
     Effect.gen(function* () {
       globalThis.history.replaceState(null, '', '/?p.usage.tab=quota')
       const s = yield* HtmlScene.make(UsageNoDeps, {})
-      s.resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+      s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' }))
+        .resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
         .resolve(LoadQuota, UsageMessage.LoadedQuota({ accounts: [] }))
         .resolve(LoadDashboard, yield* dashboardOf(yield* realKernel))
         .expect(Locator.text('No AI account yet'))
@@ -231,7 +233,8 @@ describe('Usage requests over the real store', () => {
       const page = yield* kernel.invoke(usageRequests, { ...UsageUrl.windowOf(defaultFilters, now), limit: 50, offset: 0 })
       const requests = { outcome: '', search: '' } as const
       const s = yield* HtmlScene.make(UsageNoDeps, {})
-      s.resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+      s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' }))
+        .resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
         .resolve(
           LoadRequests,
           UsageMessage.LoadedRequests({

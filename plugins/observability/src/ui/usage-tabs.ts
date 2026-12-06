@@ -6,7 +6,7 @@ import { SelectField } from '@maocode/web-plugin/select-field'
 import type { UsageDashboard, UsageEntry } from '../contracts.ts'
 import { quotaColumns, quotaRows, requestsColumns, toolsColumns } from './usage-columns.ts'
 import { UsageFormat } from './usage-format.ts'
-import { type OperationRow, type QuotaAccount, UsageMessage, type UsageModel, type UsageMsg } from './usage-model.ts'
+import { type OperationRow, type QuotaAccount, UsageMessage, type UsageModel, type UsageMsg, UsageUrl } from './usage-model.ts'
 import { UsageParts } from './usage-parts.ts'
 import { type SortColumn, type TableSort, UsageSort } from './usage-sort.ts'
 
@@ -177,7 +177,7 @@ const filterBar = (h: Html.H<UsageMsg>, model: UsageModel) =>
       model.filters.range === 'custom'
         ? h.span.class(styles.dates).children(
             h.input
-              .attr('id', 'usage-from')
+              .attr('id', UsageUrl.scopedId(model.scope, 'usage-from'))
               .attr('type', 'date')
               .attr('aria-label', 'First day')
               .class(styles.date)
@@ -185,7 +185,7 @@ const filterBar = (h: Html.H<UsageMsg>, model: UsageModel) =>
               .on('input', ({ value }) => UsageMessage.ChoseDay({ edge: 'from', value })),
             '–',
             h.input
-              .attr('id', 'usage-to')
+              .attr('id', UsageUrl.scopedId(model.scope, 'usage-to'))
               .attr('type', 'date')
               .attr('aria-label', 'Last day')
               .class(styles.date)
@@ -196,7 +196,12 @@ const filterBar = (h: Html.H<UsageMsg>, model: UsageModel) =>
       model.tab === 'overview'
         ? SelectField(h, {
             key: 'grain',
-            props: { id: 'usage-grain', label: 'Grain', value: model.filters.grain === '' ? 'auto' : model.filters.grain, options: grainOptions },
+            props: {
+              id: UsageUrl.scopedId(model.scope, 'usage-grain'),
+              label: 'Grain',
+              value: model.filters.grain === '' ? 'auto' : model.filters.grain,
+              options: grainOptions,
+            },
             onEmit: ({ value }) => {
               const grain = pick(grainOptions, value, 'auto')
               return UsageMessage.ChoseGrain({ grain: grain === 'auto' ? '' : grain })
@@ -207,7 +212,7 @@ const filterBar = (h: Html.H<UsageMsg>, model: UsageModel) =>
         ? SelectField(h, {
             key: 'group',
             props: {
-              id: 'usage-group',
+              id: UsageUrl.scopedId(model.scope, 'usage-group'),
               label: 'Group',
               value: model.filters.group,
               options: (['model', 'provider', 'account', 'project', 'purpose'] as const).map(group => ({
@@ -223,7 +228,12 @@ const filterBar = (h: Html.H<UsageMsg>, model: UsageModel) =>
         ? null
         : SelectField(h, {
             key: 'purpose',
-            props: { id: 'usage-purpose', label: 'Purpose', value: model.filters.purpose === '' ? 'all' : model.filters.purpose, options: purposeOptions },
+            props: {
+              id: UsageUrl.scopedId(model.scope, 'usage-purpose'),
+              label: 'Purpose',
+              value: model.filters.purpose === '' ? 'all' : model.filters.purpose,
+              options: purposeOptions,
+            },
             onEmit: ({ value }) => {
               const purpose = pick(purposeOptions, value, 'all')
               return UsageMessage.ChosePurpose({ purpose: purpose === 'all' ? '' : purpose })

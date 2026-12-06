@@ -15,6 +15,7 @@ import {
   LoadRequests,
   LoadTools,
   openingSorts,
+  ReadInstance,
   type RequestFilters,
   type UsageFilters,
   UsageMessage,
@@ -39,7 +40,7 @@ import { UsageTabs } from './usage-tabs.ts'
  * `usage.requests`, `analytics.operations`, `accounts.list`); the view only lays them out.
  */
 
-export { LoadDashboard, LoadQuota, LoadRequests, LoadTools, UsageMessage, UsageUrl, usageUrl } from './usage-model.ts'
+export { LoadDashboard, LoadQuota, LoadRequests, LoadTools, ReadInstance, UsageMessage, UsageUrl, usageUrl } from './usage-model.ts'
 
 /** What the island tells the page: a thread row opens the thread, the empty state starts one (`RunCommand`). */
 export const UsageEvents = IslandEvents
@@ -158,9 +159,9 @@ const tabRow = (h: Html.H<UsageMsg>, model: UsageModel) =>
           .key(tab)
           .attr('type', 'button')
           .attr('role', 'tab')
-          .attr('id', `usage-tab-${tab}`)
+          .attr('id', UsageUrl.scopedId(model.scope, `usage-tab-${tab}`))
           .attr('aria-selected', String(model.tab === tab))
-          .attr('aria-controls', 'usage-body')
+          .attr('aria-controls', UsageUrl.scopedId(model.scope, 'usage-body'))
           .class(styles.tab)
           .on('click', UsageMessage.ChoseTab({ tab }))
           .children(tabLabels[tab]),
@@ -219,6 +220,7 @@ export const UsageNoDeps = UsageDef.make({
   // A link names the tab and the filters: the page reads exactly those, then asks.
   init: $ =>
     $.set({
+      scope: '',
       ...pending('overview', defaultFilters, { outcome: '', search: '' }),
       metric: 'cost',
       share: 'model',
@@ -234,8 +236,12 @@ export const UsageNoDeps = UsageDef.make({
       titles: {},
       now: 0,
       ...openingSorts,
-    }).run(usageUrl.load(values => UsageMessage.Opened(UsageUrl.viewOf(values)))),
+    }).run(
+      ReadInstance.make({}),
+      usageUrl.load(values => UsageMessage.Opened(UsageUrl.viewOf(values))),
+    ),
   update: {
+    Placed: ($, { scope }) => $.evolve({ scope }),
     TurnFinished: $ => $.run(...loadsOf($.model.tab, $.model.filters, $.model.requestFilters)),
     Retried: $ => $.evolve(pending($.model.tab, $.model.filters, $.model.requestFilters)).run(...loadsOf($.model.tab, $.model.filters, $.model.requestFilters)),
     Opened: ($, { tab, filters, requests, sorts }) =>
@@ -371,7 +377,11 @@ export const UsageNoDeps = UsageDef.make({
         PanelParts.header(h, { title: 'Usage', subtitle: 'Cost, tokens, requests and limits across models, accounts and projects.' }),
         tabRow(h, model),
         UsageTabs.filterBar(h, model),
-        h.div.attr('id', 'usage-body').attr('role', 'tabpanel').attr('aria-labelledby', `usage-tab-${model.tab}`).children(body(h, model)),
+        h.div
+          .attr('id', UsageUrl.scopedId(model.scope, 'usage-body'))
+          .attr('role', 'tabpanel')
+          .attr('aria-labelledby', UsageUrl.scopedId(model.scope, `usage-tab-${model.tab}`))
+          .children(body(h, model)),
       ),
 })
 

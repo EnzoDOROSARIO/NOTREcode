@@ -7,7 +7,7 @@ import { Story } from '@effect/ui/testing'
 import { Effect } from 'effect'
 import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '@maocode/threads/ui/thread-list'
 import { foldDashboard } from '@maocode/observability'
-import { LoadDashboard, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '@maocode/observability/ui/usage'
+import { LoadDashboard, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '@maocode/observability/ui/usage'
 import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps } from '../src/web/views/discover-component.ts'
 import { LoadPluginDetail, LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { PageUrl } from '../src/web/url-state.ts'
@@ -72,7 +72,7 @@ describe('a view writes the choice it owns to the URL', () => {
     Effect.gen(function* () {
       const page = yield* Story.make(UsageNoDeps, {})
       const loaded = (key: string) => UsageMessage.LoadedDashboard({ key, dashboard: foldDashboard({ from: 0, to: 86_400_000 }, []), titles: {}, now: 0 })
-      page.resolve(usageUrl.reading, usageUrl.defaults)
+      page.resolve(ReadInstance, UsageMessage.Placed({ scope: '' })).resolve(usageUrl.reading, usageUrl.defaults)
       page.resolve(LoadDashboard, loaded(page.model.dashboardKey))
       page.send(UsageMessage.ChoseRange({ range: '30d' }))
       page.expectHas(

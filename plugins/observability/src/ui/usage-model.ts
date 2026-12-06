@@ -1,6 +1,7 @@
 import { Command, UiSchema } from '@effect/ui'
 import { threadsList } from '@maocode/threads/contracts'
-import { Clock, Effect, Schema, type Types } from 'effect'
+import { Clock, Effect, Option, Schema, type Types } from 'effect'
+import { IslandInstance } from '@maocode/web-plugin'
 import { isNotExposed, KernelClient } from '@maocode/web-plugin/client'
 import { describeError } from '@maocode/web-plugin/errors'
 import { PanelUrl, type PanelUrlValues } from '@maocode/web-plugin/url-state'
@@ -58,7 +59,7 @@ export type UsageSorts = typeof UsageSorts.Type
 export const defaultFilters: UsageFilters = { range: '7d', from: '', to: '', grain: '', group: 'model', purpose: '' }
 
 /** The order each table opens with: the newest call first, the busiest operation first, the accounts A to Z. */
-export const defaultSorts: UsageSorts = {
+const defaultSorts: UsageSorts = {
   requests: { column: 'when', direction: 'desc' },
   tools: { column: 'calls', direction: 'desc' },
   quota: { column: 'name', direction: 'asc' },
@@ -235,6 +236,8 @@ const decodeAccounts = Schema.decodeUnknownEffect(
 
 export const UsageMessage = UiSchema.TaggedEnum({
   TurnFinished: {},
+  /** Which panel this page is drawn in: its control ids carry it, so two Usage panels never share an anchor. */
+  Placed: { scope: Schema.String },
   /** The address bar moved (Back or Forward): the page follows it. */
   UrlState: { tab: UsageTab, filters: UsageFilters, requests: RequestFilters, sorts: UsageSorts },
   /** The page opened on the view its URL names. */
@@ -414,10 +417,25 @@ export class LoadQuota extends Command.Service<LoadQuota>()('usage/LoadQuota', {
   )
 }
 
+/**
+ * The panel this page is drawn in, as an id suffix (`''` outside a panel). The kit's selects and popovers find their
+ * trigger by DOM id, so with two Usage panels open a fixed `usage-purpose` opened the first panel's list from the second.
+ */
+export const ReadInstance = Command.make('usage/ReadInstance', { args: {} }, () =>
+  Effect.map(Effect.serviceOption(IslandInstance), found =>
+    UsageMessage.Placed({ scope: Option.match(found, { onNone: () => '', onSome: instance => instance.id.replace(/[^\w-]/gu, '-') }) }),
+  ),
+)
+
+/** A control's id in this panel: the bare id outside a panel, so a link or a test outside the layout keeps it. */
+const scopedId = (scope: string, id: string) => (scope === '' ? id : `${id}--${scope}`)
+
 const Outcomes = Schema.Struct({ succeeded: Schema.Number, failed: Schema.Number, aborted: Schema.Number })
 
 /** What one read part holds: its answer (`null` before the first), whether a read is in flight, and its last failure. */
 export const UsageShape = Schema.Struct({
+  /** The panel this page is drawn in (`ReadInstance`): the suffix of its control ids. */
+  scope: Schema.String,
   tab: UsageTab,
   filters: UsageFilters,
   requestFilters: RequestFilters,
@@ -466,4 +484,5 @@ export class UsageUrl {
   static readonly requestsKey = requestsKey
   static readonly toolsKey = toolsKey
   static readonly sortsOf = sortsOf
+  static readonly scopedId = scopedId
 }

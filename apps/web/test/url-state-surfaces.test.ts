@@ -7,7 +7,7 @@ import { PageUrl } from '../src/web/url-state.ts'
 import { ListUrl, LoadThreadsPage, ReadClock, ThreadListMessage, ThreadListNoDeps } from '@maocode/threads/ui/thread-list'
 import { BacklogMessage, BacklogNoDeps, boardUrl, LoadBoard, viewFromUrl } from '@maocode/backlog/ui/board'
 import { foldDashboard } from '@maocode/observability'
-import { LoadDashboard, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '@maocode/observability/ui/usage'
+import { LoadDashboard, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '@maocode/observability/ui/usage'
 import { SettingsSectionsMessage, type SettingsSectionsModel, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
 import { LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps } from '../src/web/views/discover-component.ts'
@@ -152,7 +152,7 @@ const usage = (): Surface => {
     open: () =>
       Effect.gen(function* () {
         let page = yield* Story.make(UsageNoDeps, {})
-        page = page.resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+        page = page.resolve(ReadInstance, UsageMessage.Placed({ scope: '' })).resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
         page = page.resolve(LoadDashboard, loaded(page.model.dashboardKey))
         choose = () => {
           page = page.send(UsageMessage.ChoseRange({ range: '30d' }))
