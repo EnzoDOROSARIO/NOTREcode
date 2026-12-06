@@ -261,6 +261,8 @@ interface ImportAccountsOptions {
   /** `$HOME`, which a `~/` home in the store is relative to; null leaves such a home unresolved. */
   readonly userHome: string | null
   readonly apply: boolean
+  /** The source rows `apply` may create; null creates every importable row. */
+  readonly only: ReadonlySet<string> | null
   readonly homes: Readonly<Record<string, string>>
   readonly secrets: Readonly<Record<string, string>>
 }
@@ -328,7 +330,7 @@ const importAccounts = Effect.fn('dsh accounts import')(function* (options: Impo
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one account per row, in store order, stopping at the first refusal
     for (const each of planned) {
       const placement = each.placement
-      if (placement._tag === 'stayed') continue
+      if (placement._tag === 'stayed' || (options.only !== null && !options.only.has(each.row.instanceId))) continue
       const input: AddInput = {
         id: each.account,
         kind: placement.kind,
@@ -534,6 +536,7 @@ const nothingToImport = (file: string): ImportResult => ({
 export const importFromDsh = Effect.fn('accounts import-from dsh')(function* (input: {
   readonly from?: string | undefined
   readonly apply?: boolean | undefined
+  readonly only?: ReadonlyArray<string> | undefined
   readonly homes?: Readonly<Record<string, string>> | undefined
   readonly secrets?: Readonly<Record<string, string>> | undefined
 }) {
@@ -552,6 +555,7 @@ export const importFromDsh = Effect.fn('accounts import-from dsh')(function* (in
     dshHome,
     userHome: userHome === null ? null : userHome.trim(),
     apply: input.apply === true,
+    only: input.only === undefined ? null : new Set(input.only),
     homes: input.homes ?? {},
     secrets: input.secrets ?? {},
   })

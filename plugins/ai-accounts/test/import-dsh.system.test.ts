@@ -425,6 +425,30 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
       }),
     )
 
+    it.effect('`only` creates the rows a person ticked and leaves every other importable row a preview', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-only-' }))
+        yield* fs.makeDirectory(`${root}/dsh/plugins/ai-accounts`, { recursive: true })
+        yield* fs.writeFileString(
+          `${root}/dsh/plugins/ai-accounts/accounts.json`,
+          `{"accounts":[${[
+            row({ instanceId: 'mistral_work', kind: 'mistral', displayName: 'Mistral', enabled: true, apiKeyEnv: 'MISTRAL_IMPORTED' }),
+            row({ instanceId: 'mistral_other', kind: 'mistral', displayName: 'Mistral two', enabled: true, apiKeyEnv: 'MISTRAL_IMPORTED' }),
+          ].join(',')}]}`,
+        )
+        const { kernel } = yield* accountsKernel({ plugins: [seams()] })
+        const applied = yield* kernel.invoke(accountsImportFrom, { source: 'dsh', from: `${root}/dsh`, apply: true, only: ['mistral_other'] })
+        const byId = byInstance(applied.rows)
+        assert.deepInclude(byId.get('mistral_other'), { action: 'secret', imported: true })
+        assert.deepInclude(byId.get('mistral_work'), { action: 'secret', imported: false })
+        assert.strictEqual(applied.counts.imported, 1)
+        const ids = (yield* listedAccounts(kernel)).map(each => each.account.id)
+        assert.include(ids, 'mistral_other')
+        assert.notInclude(ids, 'mistral_work')
+      }),
+    )
+
     it.effect('a Copilot, Mistral or Command Code row whose DSH key resolves here is imported on secret:DSH_<ROW>', () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem

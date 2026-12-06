@@ -89,6 +89,9 @@ export const accountsImportFrom = defineOperation({
     apply: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'Create the accounts through accounts.add; without it this is a preview that writes nothing.',
     }),
+    only: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
+      description: 'The source row ids `apply` creates (the rows a person ticked); omitted, every importable row is created.',
+    }),
     homes: Schema.optionalKey(Schema.Record(Schema.String, Schema.NonEmptyString)).annotate({
       description:
         'A JSON object mapping a source row id to an existing official CLI home, as an absolute path: what an OpenCode or Copilot row needs, and what overrides the home a row names.',
