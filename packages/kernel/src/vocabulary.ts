@@ -1,4 +1,4 @@
-import type { ParticipantKind, ScopeLevel, ScopeModel } from './invocation.ts'
+import type { Channel, ParticipantKind, ScopeLevel, ScopeModel } from './invocation.ts'
 
 /**
  * maocode's core vocabulary: scope level names in authority order and the participant kinds its plugins use. This is
@@ -13,6 +13,13 @@ export const coreScopeModel: ScopeModel = { levels: scopeLevels, forceFloor: 'or
 
 export const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const satisfies ReadonlyArray<ParticipantKind>
 export type CoreParticipantKind = (typeof participantKinds)[number]
+
+/**
+ * The surfaces a call can arrive on, as a transport's client kind names them: what a run records as where its stop came
+ * from (`stoppedBy.via`), so a reader on a page is never told it stopped something a terminal did.
+ */
+export const channels = ['cli', 'web', 'tui', 'mcp', 'worker', 'sdk', 'other'] as const satisfies ReadonlyArray<Channel>
+export type CoreChannel = (typeof channels)[number]
 
 declare module './invocation.ts' {
   interface ScopeLevelRegistry {
@@ -31,5 +38,14 @@ declare module './invocation.ts' {
     mcp: true
     automation: true
     worker: true
+  }
+  interface ChannelRegistry {
+    cli: true
+    web: true
+    tui: true
+    mcp: true
+    worker: true
+    sdk: true
+    other: true
   }
 }

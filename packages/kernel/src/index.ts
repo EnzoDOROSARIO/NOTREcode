@@ -47,6 +47,7 @@ export {
   localParticipant,
   withInvocation,
   type Invocation,
+  type Channel,
   type Participant,
   type ParticipantKind,
   type ScopeChain,
@@ -54,7 +55,7 @@ export {
   type ScopeModel,
   type ScopeRef,
 } from './invocation.ts'
-export { coreScopeModel, participantKinds, scopeLevels, type CoreParticipantKind, type CoreScopeLevel } from './vocabulary.ts'
+export { channels, coreScopeModel, participantKinds, scopeLevels, type CoreChannel, type CoreParticipantKind, type CoreScopeLevel } from './vocabulary.ts'
 export { delegationChain, maxChainDepth, ParticipantSchema, principalOf, type ParticipantJson } from './delegation.ts'
 export { layer, makeKernel } from './kernel.ts'
 export {

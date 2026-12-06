@@ -1,3 +1,4 @@
+import { channels } from '@maocode/kernel'
 import { Schema } from 'effect'
 import { ApprovalMode } from './approval.ts'
 
@@ -60,8 +61,14 @@ export type PendingWait = typeof PendingWait.Type
 /**
  * Who stopped (cancelled or paused) a run: the participant id, and what it was — a person, an agent, the run's own
  * deadline (`timeout`), its parent's cancel (`parent`), or another service (a budget guard, an automation) named by `id`.
+ * `via` is the surface the caller came in through, when the entry point knew it, so a reader on a page is never told it
+ * stopped something a terminal did.
  */
-export const StoppedBy = Schema.Struct({ id: Schema.String, as: Schema.Literals(['person', 'agent', 'timeout', 'parent', 'service']) })
+export const StoppedBy = Schema.Struct({
+  id: Schema.String,
+  as: Schema.Literals(['person', 'agent', 'timeout', 'parent', 'service']),
+  via: Schema.optionalKey(Schema.Literals(channels)),
+})
 export type StoppedBy = typeof StoppedBy.Type
 
 /**

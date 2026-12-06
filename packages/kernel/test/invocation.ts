@@ -1,14 +1,15 @@
-import type { Invocation, Participant, ParticipantKind, ScopeChain } from '@maocode/kernel'
+import type { Channel, Invocation, Participant, ParticipantKind, ScopeChain } from '@maocode/kernel'
 
 /**
  * What a caller may set beyond its id: the scope it acts in, the correlation id a test asserts on, the installation a
- * paired device belongs to, and the person an agent runs a turn for.
+ * paired device belongs to, the person an agent runs a turn for, and the surface the call arrived on.
  */
 export interface CallerOptions {
   readonly scope?: ScopeChain
   readonly correlationId?: string
   readonly installation?: string
   readonly onBehalfOf?: Participant
+  readonly channel?: Channel
 }
 
 /** Only the keys a caller set: `deepStrictEqual` reads an explicitly undefined key as a different participant. */
@@ -21,11 +22,10 @@ const participantOf = (id: string, kind: ParticipantKind, options: CallerOptions
   return { id, kind }
 }
 
-const invocationOf = (id: string, kind: ParticipantKind, options: CallerOptions): Invocation => ({
-  participant: participantOf(id, kind, options),
-  scope: options.scope ?? {},
-  correlationId: options.correlationId ?? `corr-${id}`,
-})
+const invocationOf = (id: string, kind: ParticipantKind, options: CallerOptions): Invocation => {
+  const base = { participant: participantOf(id, kind, options), scope: options.scope ?? {}, correlationId: options.correlationId ?? `corr-${id}` }
+  return options.channel === undefined ? base : { ...base, channel: options.channel }
+}
 
 /** A person calling: every fixture that is not an agent or a device. */
 export const human = (id: string, options: CallerOptions = {}): Invocation => invocationOf(id, 'human', options)

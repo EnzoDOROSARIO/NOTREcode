@@ -110,9 +110,10 @@ const boot = <A, E>(
       const runtime = yield* Runtime
       // Never race boot recovery: it would see this command's new runs as stranded and resume one mid-flight.
       yield* Effect.ignore(runtime.recovery)
-      // Provenance (thread author, message author, approval mode) is the installation's configured participant.
+      // Provenance (thread author, message author, approval mode) is the installation's configured participant, and the
+      // surface is this terminal: a stop this command sends records that it came from the CLI, not from a page.
       return yield* use({ kernel, runtime, project }).pipe(
-        withLocalParticipant({ participant: runtime.config.participant, project, correlationId: crypto.randomUUID() }),
+        withLocalParticipant({ participant: runtime.config.participant, project, correlationId: crypto.randomUUID(), channel: 'cli' }),
       )
     })
     // The notice channel this process prints through (`notices.ts`). Provided before the layer, so every plugin setup

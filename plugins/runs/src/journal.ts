@@ -170,6 +170,8 @@ const SignalPayload = Schema.Struct({
   by: Schema.String,
   /** What `by` is, for a cancel or pause: who stopped the run (`StoppedBy.as`). */
   as: Schema.optionalKey(StoppedBy.fields.as),
+  /** The surface that caller came in through, for a cancel or pause (`StoppedBy.via`). */
+  via: Schema.optionalKey(StoppedBy.fields.via),
   reason: Schema.optionalKey(Schema.String),
   data: Schema.optionalKey(Schema.Json),
   /** An approve that reaches past its call (`runs.approve { remember }`). */

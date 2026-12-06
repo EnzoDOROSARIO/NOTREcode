@@ -45,6 +45,11 @@ describe('who stopped a run', () => {
 
             yield* session.kernel.invoke(runsStart, parked(file, 'still-running'))
             assert.isUndefined((yield* session.kernel.invoke(runsGet, { runId: 'still-running' })).stoppedBy)
+
+            // The surface names itself: the page a reader looks at then says the terminal stopped it, not them.
+            yield* session.kernel.invoke(runsStart, parked(file, 'by-cli'))
+            yield* session.kernel.invoke(runsCancel, { runId: 'by-cli' }).pipe(withInvocation(human('alice', { channel: 'cli' })))
+            assert.deepStrictEqual((yield* session.kernel.invoke(runsGet, { runId: 'by-cli' })).stoppedBy, { id: 'alice', as: 'person', via: 'cli' })
           }),
       })
     }).pipe(Effect.provide(platform)),

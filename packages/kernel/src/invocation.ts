@@ -13,6 +13,9 @@ export interface ScopeLevelRegistry {}
 /** @public */
 // oxlint-disable-next-line typescript/no-empty-object-type -- filled by declaration merging
 export interface ParticipantKindRegistry {}
+/** @public */
+// oxlint-disable-next-line typescript/no-empty-object-type -- filled by declaration merging
+export interface ChannelRegistry {}
 
 type Registered<Registry> = [keyof Registry] extends [never] ? string : Extract<keyof Registry, string>
 
@@ -29,6 +32,12 @@ export interface ScopeRef {
 /** Opaque to the kernel: guards and `match.participant` compare it, nothing else reads it. */
 export type ParticipantKind = Registered<ParticipantKindRegistry>
 
+/**
+ * The surface a call came in through (`cli`, `web`, `tui`, …), opaque to the kernel like a participant kind: a record a
+ * call writes reads it to say where it came from (`runs`' `stoppedBy`), and the kernel never branches on a name.
+ */
+export type Channel = Registered<ChannelRegistry>
+
 export interface Participant {
   readonly id: string
   readonly kind: ParticipantKind
@@ -40,6 +49,11 @@ export interface Invocation {
   readonly participant: Participant
   readonly scope: ScopeChain
   readonly correlationId: string
+  /**
+   * The surface the call arrived on, when its entry point knows it: the CLI's own boot, or the client kind of the
+   * connection a server dispatches for. Absent for work a process does on its own (a timer, a recovery).
+   */
+  readonly channel?: Channel
 }
 
 /** The caller when nobody set one: the person at the keyboard of this process. */

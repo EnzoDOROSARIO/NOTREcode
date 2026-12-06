@@ -336,6 +336,24 @@ describe('timeline model changes', () => {
     assert.deepStrictEqual(tags, ['User', 'Prose', 'receipt:Answered on m1-perso · Work · anthropic/claude-opus-5-5', 'TurnEnd'])
   })
 
+  it('reads a stop that came from another surface as that surface, never as "you"', () => {
+    // The same person, from their terminal: the page they read it on did not stop anything, so it names the surface.
+    const stopped = (by: { id: string; as: string; via?: string }) => [
+      message(1, me, [{ _tag: 'Text', text: 'Hi' }]),
+      message(2, agent, [
+        { _tag: 'Extension', kind: 'agent.step', data: { runId: 'r1', step: 1, promptThrough: 1 } },
+        { _tag: 'Text', text: 'Half an answer' },
+      ]),
+      message(3, agent, [{ _tag: 'Extension', kind: 'agent.interrupt', data: { runId: 'r1', state: 'cancelled', by, reason: null } }]),
+    ]
+    const text = (by: { id: string; as: string; via?: string }) =>
+      rows(input({ messages: stopped(by) })).flatMap(item => (item._tag === 'Notice' ? [item.text] : []))
+    assert.deepStrictEqual(text({ id: me.id, as: 'person', via: 'cli' }), ['Stopped from the CLI'])
+    assert.deepStrictEqual(text({ id: me.id, as: 'person', via: 'tui' }), ['Stopped from the TUI'])
+    assert.deepStrictEqual(text({ id: me.id, as: 'person', via: 'web' }), ['Stopped by you'], 'their own page did stop it')
+    assert.deepStrictEqual(text({ id: 'alice', as: 'person', via: 'web' }), ['Stopped by alice'], 'another person is named, never "you"')
+  })
+
   it('draws a stopped turn as a notice that names who stopped it, by display name', () => {
     const messages = [
       message(1, me, [{ _tag: 'Text', text: 'Hi' }]),

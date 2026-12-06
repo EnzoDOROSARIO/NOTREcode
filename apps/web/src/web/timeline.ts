@@ -328,8 +328,13 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       }
       if (part._tag === 'Extension' && part.kind === interruptPartKind) {
         const interrupt = Interrupts.decode(part.data)
+        // The page is the surface this reader stops turns from: a stop from another one names that one, never "you".
         if (interrupt !== undefined)
-          items.push({ _tag: 'Notice', key, text: Interrupts.describe(interrupt, id => (id === input.me ? 'you' : nameOf(id, input.names))) })
+          items.push({
+            _tag: 'Notice',
+            key,
+            text: Interrupts.describe(interrupt, { me: input.me, channel: 'web', nameOf: id => nameOf(id, input.names) }),
+          })
       }
     })
   }

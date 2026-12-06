@@ -130,6 +130,8 @@ interface Dispatch {
   readonly exposure: Exposure
   readonly authenticated: Authenticated
   readonly session?: CallerSessionShape
+  /** What the connection said it is, when it said anything: the `channel` every call it dispatches carries. */
+  readonly client?: ClientInfo | undefined
 }
 
 interface Request {
@@ -140,11 +142,15 @@ interface Request {
   readonly pin: PinRef | undefined
 }
 
-const invocationOf = (dispatch: Dispatch, request: Request): Invocation => ({
-  participant: dispatch.authenticated.participant,
-  scope: dispatch.authenticated.scope,
-  correlationId: request.correlationId,
-})
+const invocationOf = (dispatch: Dispatch, request: Request): Invocation => {
+  const base = {
+    participant: dispatch.authenticated.participant,
+    scope: dispatch.authenticated.scope,
+    correlationId: request.correlationId,
+  }
+  // The client kind is the surface (`cli`, `web`, `tui`): a record the call writes says where it came from.
+  return dispatch.client === undefined ? base : { ...base, channel: dispatch.client.kind }
+}
 
 /**
  * The caller's credential as of this call (`Authenticated.recheck`), then the exposure, which also enforces the
@@ -604,7 +610,7 @@ const serveConnection = (options: {
         connection.active = false
       }),
     )
-    const starting: Dispatch = { kernel: options.kernel, exposure: options.exposure, authenticated }
+    const starting: Dispatch = { kernel: options.kernel, exposure: options.exposure, authenticated, client: opening.info }
     const dispatch: Dispatch = {
       ...starting,
       session: liveSession({ dispatch: starting, authenticate: options.authenticate, token: opening.token, connection }),
@@ -885,7 +891,7 @@ const serveHttp = (options: {
       remoteAddress,
       login: authenticated.login,
     })
-    const dispatch: Dispatch = { kernel: options.kernel, exposure: options.exposure, authenticated }
+    const dispatch: Dispatch = { kernel: options.kernel, exposure: options.exposure, authenticated, client }
     const session = liveSession({ dispatch, authenticate: options.authenticate, token })
     // POST /invoke carries no options envelope, so an HTTP call runs current behavior: a durable caller pins over the frames.
     const run = invoke({ ...dispatch, session }, { operation, input, correlationId, pin: undefined })

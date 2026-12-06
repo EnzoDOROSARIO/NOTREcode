@@ -167,8 +167,14 @@ const compensationResult = '{"value":null}'
 const timeoutReason = (millis: number | null) =>
   `timed out: the run exceeded its ${millis === null ? '?' : `${millis} ms`} timeout; start it again with a larger timeoutMillis (runs.start) or raise its kind's timeout`
 
-/** Who a cancel or pause signal says stopped the run; a signal journaled before `as` existed reads as a service. */
-const stopperOf = (payload: { readonly by: string; readonly as?: StoppedBy['as'] }): StoppedBy => ({ id: payload.by, as: payload.as ?? 'service' })
+/** The participant a cancel or pause came from, and the surface it came in through: what a stop signal carries. */
+type StoppedByRecord = { readonly by: string; readonly as: StoppedBy['as']; readonly via?: NonNullable<StoppedBy['via']> }
+
+/** Who a cancel or pause signal says stopped the run, and from where; a signal journaled before `as` or `via` existed reads as a service. */
+const stopperOf = (payload: { readonly by: string; readonly as?: StoppedBy['as']; readonly via?: StoppedBy['via'] }): StoppedBy => {
+  const stopper: StoppedBy = { id: payload.by, as: payload.as ?? 'service' }
+  return payload.via === undefined ? stopper : { ...stopper, via: payload.via }
+}
 
 /** Redrives one run gets after a restart unless the installation configures more. */
 const defaultMaxRedrives = 3
@@ -1005,11 +1011,14 @@ const makeEngine = (options: {
 
   const caller = Effect.map(Effect.service(CurrentInvocation), invocation => invocation.participant.id)
 
-  /** The caller of a cancel or pause, as the run records who stopped it. */
-  const stopper = Effect.map(Effect.service(CurrentInvocation), invocation => ({
-    by: invocation.participant.id,
-    as: invocation.participant.kind === 'human' ? ('person' as const) : invocation.participant.kind === 'agent' ? ('agent' as const) : ('service' as const),
-  }))
+  /** The caller of a cancel or pause, as the run records who stopped it: the participant, and the surface it came from. */
+  const stopper = Effect.map(Effect.service(CurrentInvocation), invocation => {
+    const record: StoppedByRecord = {
+      by: invocation.participant.id,
+      as: invocation.participant.kind === 'human' ? ('person' as const) : invocation.participant.kind === 'agent' ? ('agent' as const) : ('service' as const),
+    }
+    return invocation.channel === undefined ? record : { ...record, via: invocation.channel }
+  })
 
   /**
    * The answer a wait already recorded, if any: the journaled decision a loser reads back. `key` names the wait when the

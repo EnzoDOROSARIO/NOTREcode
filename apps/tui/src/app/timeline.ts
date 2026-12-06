@@ -182,7 +182,17 @@ const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<It
       }
       if (part._tag === 'Extension' && part.kind === interruptPartKind) {
         const interrupt = Interrupts.decode(part.data)
-        if (interrupt !== undefined) items.push({ _tag: 'Notice', key, text: Interrupts.describe(interrupt) })
+        // The terminal is the surface this reader stops turns from: a stop from the page names the page.
+        if (interrupt !== undefined)
+          items.push({
+            _tag: 'Notice',
+            key,
+            text: Interrupts.describe(interrupt, {
+              me: input.me,
+              channel: 'tui',
+              nameOf: input.names === undefined ? undefined : id => input.names?.get(id) ?? id,
+            }),
+          })
       }
     })
   }

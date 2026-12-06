@@ -36,7 +36,8 @@ const partText = (part: MessagePart): string => {
           .map(quote => (quote.comment === '' ? `[quote “${quote.text}”]` : `[quote “${quote.text}”: ${quote.comment}]`))
           .join(' ')
       const interrupt = part.kind === interruptPartKind ? Interrupts.decode(part.data) : undefined
-      if (interrupt !== undefined) return `[${Interrupts.describe(interrupt)}]`
+      // A transcript is read in the CLI: the surface it names for a stop is the terminal, never "you".
+      if (interrupt !== undefined) return `[${Interrupts.describe(interrupt, { channel: 'cli' })}]`
       const change = part.kind === modelChangePartKind ? ModelChanges.decode(part.data) : undefined
       if (change === undefined) return `[${part.kind}]`
       // The first answer's receipt reads after the answer (`body`), as the web and TUI timelines draw it under it.
