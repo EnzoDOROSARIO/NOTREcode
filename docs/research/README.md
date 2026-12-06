@@ -33,6 +33,7 @@ not a decision: decisions go to a status-tagged row in `plans/*.md`, adopt / ada
 | [policies-workspaces-2026-12-05.md](policies-workspaces-2026-12-05.md)           | How Cloudflare, Tailscale and GitHub lay out rules and test them, how VS Code and lazyjj list a workspace's changes, and how phone tab switchers open a tab's menu |
 | [chrome-r29-2026-12-05.md](chrome-r29-2026-12-05.md)                             | Palette width, tooltip timing, inline rename, the view picker, Host by thread, Add a machine: references, verdicts, the lead's answer                              |
 | [panels-r29b-2026-12-05.md](panels-r29b-2026-12-05.md)                           | What Watchtower, Runs, Processes and Subscriptions copied from Feedly, GitHub Actions, VS Code terminals and Linear subscribers, and the gaps left                 |
+| [panels-n8-2026-12-06.md](panels-n8-2026-12-06.md)                               | What Portals, Thread browser and Update maocode copied from VS Code Ports, ngrok, Browserbase, Playwright and VS Code/Raycast updates                              |
 
 The distilled checklist agents apply while building UI is the `ux-patterns` skill
 ([.agents/skills/ux-patterns/SKILL.md](../../.agents/skills/ux-patterns/SKILL.md)); the multiplayer research feeds

@@ -149,3 +149,18 @@ opened:
    cannot read is one line with the command that fixes it, under that.
 
 Quick win outside the four: `pull-request`'s one mono line becomes the kit's empty state with the command to copy.
+
+## Re-score after the next three (2026-12-06)
+
+Portals, Thread browser and Update maocode were rebuilt (`panels-n8-2026-12-06.md`), each from seeded sandbox scenes
+photographed at 1280 and 390 (`apps/web/artifacts/scene-{portals,agent-browser,plugin-manager-update}-*`):
+
+| Kind             | Before | After | Note                                                                                                    |
+| ---------------- | ------ | ----- | ------------------------------------------------------------------------------------------------------- |
+| `portals`        | 2      | 4     | Listening ports with Share, port field only on request, ended folded; gap: no OS-level port detection   |
+| `agent-browser`  | 2      | 4     | Thread title, page as a window, blank/off/closed empty states; gaps: no action timeline, opens Chromium |
+| `maocode-update` | 2      | 4     | Version first, non-checkout answers `unavailable`, unreadable is one line with Retry; gap: two cards    |
+| `side-chat`      | 2      | 3 ⚠   | Unchanged: its scenes are not wired into the viewer, so still not re-photographed                       |
+
+Next: `policies` (RF2, unchanged), `side-chat` (wire its scenes, then judge), the threads panel, `pull-request`'s one
+mono line.
