@@ -17,7 +17,7 @@ import { webLogin } from '../contracts.ts'
  * address a phone cannot reach, a missing exposure) say what to fix first.
  */
 
-const Pairing = Schema.Struct({
+export const Pairing = Schema.Struct({
   link: Schema.String,
   /** The link as an SVG QR code, a `data:` URL the page's `img-src` allows. */
   qr: Schema.String,
@@ -32,35 +32,41 @@ export const PairPhoneMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
 })
 
-/** `web.login`, then the QR code from `uqr`, loaded only when a code is made (its own chunk). */
+/**
+ * `web.login`, then the QR code from `uqr`, loaded only when a code is made (its own chunk): the panel's and the rail
+ * foot popover's (`./pair-phone-popover.ts`) one way to mint, each answering with its own messages.
+ */
+export const mintPairing = (client: typeof KernelClient.Service) =>
+  client.invoke(webLogin, {}).pipe(
+    Effect.flatMap(login =>
+      Effect.all([Effect.promise(() => import('uqr')), Clock.currentTimeMillis]).pipe(
+        Effect.map(([uqr, now]) => ({
+          pairing: {
+            link: login.link,
+            qr: `data:image/svg+xml,${encodeURIComponent(uqr.renderSVG(login.link, { ecc: 'M', border: 2, pixelSize: 8 }))}`,
+            expiresAt: login.expiresAt,
+            warnings: [...login.warnings],
+          },
+          now,
+        })),
+      ),
+    ),
+  )
+
 export class MintPairing extends Command.Service<MintPairing>()('pair-phone/MintPairing', {
   args: {},
   success: PairPhoneMessage,
   mode: 'switch',
 }) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      return () =>
-        client.invoke(webLogin, {}).pipe(
-          Effect.flatMap(login =>
-            Effect.all([Effect.promise(() => import('uqr')), Clock.currentTimeMillis]).pipe(
-              Effect.map(([uqr, now]) =>
-                PairPhoneMessage.Minted({
-                  pairing: {
-                    link: login.link,
-                    qr: `data:image/svg+xml,${encodeURIComponent(uqr.renderSVG(login.link, { ecc: 'M', border: 2, pixelSize: 8 }))}`,
-                    expiresAt: login.expiresAt,
-                    warnings: [...login.warnings],
-                  },
-                  now,
-                }),
-              ),
-            ),
-          ),
+    Effect.map(
+      KernelClient,
+      client => () =>
+        mintPairing(client).pipe(
+          Effect.map(minted => PairPhoneMessage.Minted(minted)),
           Effect.catch(error => Effect.succeed(PairPhoneMessage.Failed({ message: describeError(error) }))),
-        )
-    }),
+        ),
+    ),
   )
 }
 
@@ -108,7 +114,7 @@ type PairPhoneModel = typeof PairPhoneModel.Type
 
 const PairPhoneDef = Html.component({ name: 'PairPhone', model: PairPhoneModel, message: PairPhoneMessage, events: IslandEvents })
 
-const minutesLeft = (expiresAt: number, now: number) => Math.max(0, Math.ceil((expiresAt - now) / 60_000))
+export const minutesLeft = (expiresAt: number, now: number) => Math.max(0, Math.ceil((expiresAt - now) / 60_000))
 
 const pairingView = PairPhoneDef.fragment((h, model: PairPhoneModel, pairing: typeof Pairing.Type) =>
   h.div

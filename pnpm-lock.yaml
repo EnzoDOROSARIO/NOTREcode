@@ -1115,6 +1115,9 @@ importers:
       '@maocode/watchtower':
         specifier: workspace:*
         version: link:../../plugins/watchtower
+      '@maocode/web-app':
+        specifier: workspace:*
+        version: link:../../plugins/web-app
       '@maocode/web-auth':
         specifier: workspace:*
         version: link:../../plugins/web-auth
@@ -8128,9 +8131,15 @@ importers:
 
   plugins/web-app:
     dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
       '@maocode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -8140,6 +8149,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.7

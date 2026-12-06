@@ -33,8 +33,9 @@ export const accessRequestsPanel = {
 } satisfies UiContribution
 
 /**
- * The left rail foot's QR (DSH's footer: link, QR, settings): a command item the page draws as one of its own rail
- * buttons (a row of the phone's menu). Rank 550: after the theme switch (500), right before Settings (600).
+ * The left rail foot's QR (DSH's footer: link, QR, settings): an island (`./ui/pair-phone-popover.ts`) whose popover
+ * draws the code inline, as dshfiles' does, a row of the phone's menu. Rank 550: after the theme switch (500), right
+ * before Settings (600).
  */
 export const pairPhoneLauncher = {
   _tag: 'SlotItem',
@@ -44,7 +45,7 @@ export const pairPhoneLauncher = {
   title: 'Pair a phone',
   icon: 'qr',
   rank: 550,
-  source: { _tag: 'Command', command: 'page.panel.open', input: { kind: 'pair-phone' } },
+  source: { _tag: 'Island', module: '@maocode/web-auth/ui/pair-phone-popover' },
 } satisfies UiContribution
 
 /**

@@ -120,9 +120,9 @@ describe('web: status bar update chip and rail foot', () => {
             yield* Effect.promise(() => expect(pair).toBeVisible())
             yield* Effect.promise(() => expect(page.getByRole('button', { name: 'Settings', exact: true }).first()).toBeVisible())
             yield* shoot('04-rail-foot')
+            // Owner round 35 #2: the QR opens dshfiles' popover with the code drawn inline, minted on the open.
             yield* Effect.promise(() => pair.click())
-            yield* click(page, 'button', 'Show a pairing code')
-            yield* seeVisible(page, '[data-pair-phone="qr"]', 15_000)
+            yield* seeVisible(page, '[data-pair-phone="popover"] [data-pair-phone="qr"]', 15_000)
             yield* Effect.promise(() => expect(page.locator('[data-pair-phone="link"]')).toContainText('#login='))
             yield* shoot('05-pair-phone')
             yield* Effect.promise(() => page.close())

@@ -18,7 +18,10 @@ export const copyUrlCommand = {
   palette: [{ label: 'Copy the maocode URL', keywords: 'link address share agents server', input: {} }],
 } satisfies UiContribution
 
-/** The rail foot's link (DSH's footer: link, QR, settings): rank 540, right before Pair a phone (550). */
+/**
+ * The rail foot's link (DSH's footer: link, QR, settings): rank 540, right before Pair a phone (550). An island
+ * (`./ui/copy-url.ts`), so the press copies an address read beforehand and answers with dshfiles' check.
+ */
 export const copyUrlLauncher = {
   _tag: 'SlotItem',
   plugin: 'web-app',
@@ -27,5 +30,5 @@ export const copyUrlLauncher = {
   title: 'Copy the maocode URL',
   icon: 'link',
   rank: 540,
-  source: { _tag: 'Command', command: 'page.webapp.copyurl', input: {} },
+  source: { _tag: 'Island', module: '@maocode/web-app/ui/copy-url' },
 } satisfies UiContribution

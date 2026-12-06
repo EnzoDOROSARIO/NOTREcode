@@ -11,13 +11,17 @@
     "./route": "./src/route.ts",
     "./assets-source": "./src/assets-source.ts",
     "./embedded-assets": "./src/embedded-assets.ts",
-    "./cli/servers": "./src/cli/servers.ts"
+    "./cli/servers": "./src/cli/servers.ts",
+    "./ui/copy-url": "./src/ui/copy-url.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
+    "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "maocode": {

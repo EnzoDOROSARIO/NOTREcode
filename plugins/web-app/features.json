@@ -68,14 +68,19 @@
     {
       "id": "copy-url",
       "title": "Copy this server's URL from the rail",
-      "summary": "The rail foot's link, right before the QR (DSH's Copy URL for agents), runs the page command page.webapp.copyurl: a Copy run that reads runtime.info and puts its server.url on the page's clipboard, to paste into an agent or another machine. On a phone it is a row of the menu.",
+      "summary": "The rail foot's link, right before the QR (DSH's Copy URL for agents), is web-app's island: it reads runtime.info's server.url when it mounts, puts it on the page's clipboard on a press and shows dshfiles' check for 1.5 s, to paste into an agent or another machine. On a phone it is a row of the menu; the palette keeps page.webapp.copyurl.",
       "surfaces": ["web"],
       "operations": ["runtime.info"],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/web-app/test/copy-url-ui.test.ts",
-          "test": "the rail foot link (DSH’s Copy URL for agents) runs a person’s copy of runtime.info’s server.url, right before the QR"
+          "test": "the rail foot link (DSH’s Copy URL for agents) is the plugin’s island, right before the QR; the palette keeps its Copy command"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-app/test/copy-url-ui.test.ts",
+          "test": "scene: copies the address it read at mount on the press, shows a check, and the link again 1.5 s later"
         },
         {
           "kind": "unit",

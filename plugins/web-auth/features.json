@@ -234,14 +234,19 @@
     {
       "id": "pair-phone",
       "title": "Pair a phone from the rail",
-      "summary": "The rail foot's QR, right before Settings, opens Pair a phone: a press mints a one-time sign-in link (web.login) drawn as a QR code with its expiry and the operation's warnings; nothing is minted before the press.",
+      "summary": "The rail foot's QR, right before Settings, opens a popover (dshfiles' PairingQrButton) that mints one single-use sign-in link (web.login) per open, drawn inline as a QR code with its expiry and the operation's warnings, forgotten on close; Open in a tab opens the Pair a phone panel, where nothing is minted before the press.",
       "surfaces": ["web"],
       "operations": ["web.login"],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/web-auth/test/pair-phone-ui.effect.test.ts",
-          "test": "the rail foot item opens the pair-phone panel the plugin contributes, right before Settings"
+          "test": "the rail foot item is the popover island, right before Settings; the panel stays for a tab"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-auth/test/pair-phone-ui.effect.test.ts",
+          "test": "scene: the rail QR opens a popover that mints a code per open, draws it inline and forgets it on close"
         },
         {
           "kind": "unit",

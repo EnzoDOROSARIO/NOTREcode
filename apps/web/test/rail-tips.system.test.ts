@@ -174,6 +174,14 @@ describe('web: the rail foot tips', () => {
           yield* Effect.promise(() =>
             expect.poll(() => page.evaluate(() => navigator.clipboard.readText()), { timeout: 10_000 }).toMatch(/^https?:\/\/[^/\s]+$/u),
           )
+          // Owner round 35 #2: dshfiles' check in place of the link for 1.5 s, then the link again.
+          yield* seeAttached(page, '#copy-url[data-copy-url="copied"]')
+          yield* paths.shoot(page, 'rail-foot/rail-foot-link-copied-desktop.png')
+          yield* seeAttached(page, '#copy-url[data-copy-url="idle"]')
+          // The QR beside it opens dshfiles' popover with the code drawn inline.
+          yield* Effect.promise(() => page.locator('#pair-phone').click())
+          yield* seeVisible(page, '[data-pair-phone="popover"] [data-pair-phone="qr"]', 15_000)
+          yield* paths.shoot(page, 'rail-foot/rail-foot-qr-popover-desktop.png')
           yield* Effect.promise(() => page.close())
 
           const small = yield* open(phone)
@@ -181,6 +189,9 @@ describe('web: the rail foot tips', () => {
           yield* seeVisible(small, '#sidebar #copy-url')
           assert.strictEqual(yield* Effect.promise(() => small.locator('#sidebar #copy-url').textContent()), 'Copy the maocode URL')
           yield* paths.shoot(small, 'rail-foot/rail-foot-link-phone.png')
+          yield* Effect.promise(() => small.locator('#sidebar #pair-phone').click())
+          yield* seeVisible(small, '[data-pair-phone="popover"] [data-pair-phone="qr"]', 15_000)
+          yield* paths.shoot(small, 'rail-foot/rail-foot-qr-popover-phone.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process and two Chromium pages.

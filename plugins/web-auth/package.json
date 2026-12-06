@@ -15,6 +15,7 @@
     "./ui/access-requests": "./src/ui/access-requests.ts",
     "./ui/browsers": "./src/ui/browsers.ts",
     "./ui/pair-phone": "./src/ui/pair-phone.ts",
+    "./ui/pair-phone-popover": "./src/ui/pair-phone-popover.ts",
     "./ui/sign-out-timer": "./src/ui/sign-out-timer.ts"
   },
   "dependencies": {
