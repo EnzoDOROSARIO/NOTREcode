@@ -118,7 +118,11 @@ export const paintTheme = Effect.fn('theme paint')(function* (request: {
   // Kept for the next load, which paints it before the page connects; then once more, so the browser bar takes its colour.
   yield* Effect.try(() => globalThis.localStorage?.setItem(PageTheme.cssKey, css)).pipe(Effect.ignore)
   PageTheme.apply(theme)
-  const scheme = PageTheme.schemeOf(theme)
+  // A theme made for one scheme paints that one whatever the mode, as a dark-only VS Code theme makes the window dark:
+  // the other half has no colours and no picture.
+  const wanted = PageTheme.schemeOf(theme)
+  const scheme = entry[wanted] === undefined ? (wanted === 'light' ? 'dark' : 'light') : wanted
+  if (scheme !== wanted) PageTheme.paintScheme(scheme)
   const decoration = entry[scheme]?.decoration
   // The theme's own budget, which the person's pick beside Motion may lower, never raise.
   const budget = decoration?.animation?.fps ?? 0

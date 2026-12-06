@@ -72,23 +72,29 @@ const writeStyle = (css: string) => {
   if (style.textContent !== css) style.textContent = css
 }
 
+/** Paints one scheme: `data-scheme` the preset's conditions read, `color-scheme` for native controls and scrollbars, the browser bar's color from the painted sidebar surface. */
+const paintScheme = (scheme: 'light' | 'dark'): void => {
+  const root = globalThis.document?.documentElement
+  if (root === undefined) return
+  root.dataset['scheme'] = scheme
+  root.style.colorScheme = scheme
+  const surface = getComputedStyle(root).getPropertyValue('--mao-color-bg-sidebar').trim()
+  if (surface !== '') for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.setAttribute('content', surface)
+}
+
 /**
- * Paints a theme: `data-scheme` always (a named theme needs it to pick its dark values), `data-theme` for a named
- * one, `color-scheme` for native controls and scrollbars, the browser bar's color from the painted sidebar surface.
+ * Paints a theme: its scheme always (a named theme needs it to pick its dark values), `data-theme` for a named one, and the
+ * person's mode as `data-scheme-mode`.
  */
 const applyTheme = (theme: WebTheme): void => {
   const root = globalThis.document?.documentElement
   if (root === undefined) return
-  const scheme = schemeOf(theme)
-  root.dataset['scheme'] = scheme
   root.dataset['schemeMode'] = theme.mode
   if (theme.name === 'default') delete root.dataset['theme']
   else root.dataset['theme'] = theme.name
   const cached = isBuiltIn(theme.name) ? undefined : cachedCss(theme.name)
   if (cached !== undefined) writeStyle(cached)
-  root.style.colorScheme = scheme
-  const surface = getComputedStyle(root).getPropertyValue('--mao-color-bg-sidebar').trim()
-  if (surface !== '') for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.setAttribute('content', surface)
+  paintScheme(schemeOf(theme))
   try {
     globalThis.localStorage?.setItem(storageKey, JSON.stringify(theme))
   } catch {
@@ -136,6 +142,7 @@ export class PageTheme {
   static readonly systemScheme = systemScheme
   static readonly schemeOf = schemeOf
   static readonly apply = applyTheme
+  static readonly paintScheme = paintScheme
   static readonly cssKey = cssKey
   static readonly writeCss = writeStyle
   static readonly isBuiltIn = isBuiltIn
