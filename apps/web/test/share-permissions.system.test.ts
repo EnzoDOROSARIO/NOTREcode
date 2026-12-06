@@ -246,7 +246,13 @@ describe('web: who must approve in a shared thread', () => {
           yield* Effect.promise(() => lee.locator('#approval-waiting').waitFor({ state: 'visible', timeout: 60_000 }))
           yield* Effect.promise(() => sam.locator('#approve').waitFor({ state: 'visible', timeout: 60_000 }))
           assert.strictEqual(yield* Effect.promise(() => sam.locator('#approval-title').innerText()), 'Write lee-1.txt')
-          assert.include(yield* Effect.promise(() => sam.locator('#approval-reason').innerText()), 'everyone but its sharer')
+          // Owner round 44: the why in plain words, naming Lee, never an operation id.
+          const reason = yield* Effect.promise(() => sam.locator('#approval-reason').innerText())
+          assert.include(reason, 'Lee started this turn')
+          assert.notInclude(reason, 'fs.write')
+          // One home per fact: the waiting row above the card keeps its state and leaves the title to the card.
+          const waitingRow = sam.locator('[data-part="tool"][data-status="approval"]').last()
+          assert.notInclude(yield* Effect.promise(() => waitingRow.innerText()), 'lee-1.txt')
           assert.isFalse(yield* written('lee-1.txt'), 'nothing is written before Sam answers')
           yield* shoot(sam, 'desktop-02-asked.png')
           yield* shoot(lee, 'phone-02-waiting.png')

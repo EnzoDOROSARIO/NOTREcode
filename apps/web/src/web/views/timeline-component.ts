@@ -1016,24 +1016,34 @@ export const Timeline = TimelineDef.make({
         .attr('data-tip', statusWords[row.status])
         .attr('aria-hidden', labelled[row.status] ? 'true' : undefined)
         .children(...(labelled[row.status] ? [] : [h.span.class(srOnly).children(statusWords[row.status])]))
+      const label = view === undefined ? Format.toolLabel(row.tool) : view.label
+      const summary = view === undefined ? Format.summarizeInput(row.input) : ToolViews.summary(view, row)
+      // One home per fact (owner round 44): while a call waits, the approval card under it names it ("Write lee-1.txt"),
+      // so the row keeps its one-line state and names the call only to a screen reader.
+      const waiting = row.status === 'approval'
       const head = h.button
         .attr('type', 'button')
         .class(styles.toolHead)
         .attr('data-part', 'tool-head')
         .attr('aria-expanded', open ? 'true' : 'false')
         .attr('aria-controls', bodyId)
+        .attr('aria-label', waiting ? `${statusWords[row.status]}: ${label} ${summary}`.trim() : undefined)
         .on('click', TimelineMessage.ToggledTool({ callId: row.callId }))
         .children(
           dot,
           ...(labelled[row.status]
             ? [h.span.class(styles.toolStatus).attr('data-part', 'tool-status').attr('data-status', row.status).children(statusWords[row.status])]
             : []),
-          ...(view?.icon === undefined || !isMask(view.icon)
+          ...(waiting
             ? []
-            : [h.span.class(iconMasks[view.icon]).attr('data-part', 'tool-icon').attr('aria-hidden', 'true')]),
-          h.span.class(styles.toolName).children(view === undefined ? Format.toolLabel(row.tool) : view.label),
-          h.span.class(classes(styles.toolArgs, truncate)).children(view === undefined ? Format.summarizeInput(row.input) : ToolViews.summary(view, row)),
-          ...(resultLine === '' ? [] : [h.span.class(classes(styles.toolResult, truncate)).attr('data-part', 'tool-result').children(resultLine)]),
+            : [
+                ...(view?.icon === undefined || !isMask(view.icon)
+                  ? []
+                  : [h.span.class(iconMasks[view.icon]).attr('data-part', 'tool-icon').attr('aria-hidden', 'true')]),
+                h.span.class(styles.toolName).children(label),
+                h.span.class(classes(styles.toolArgs, truncate)).children(summary),
+                ...(resultLine === '' ? [] : [h.span.class(classes(styles.toolResult, truncate)).attr('data-part', 'tool-result').children(resultLine)]),
+              ]),
           h.span.class(iconMasks.chevron).attr('data-part', 'tool-chevron').attr('aria-hidden', 'true'),
         )
       // Plugin details beside the row's head (`timeline.tool.meta`), outside its button.

@@ -36,6 +36,32 @@ const agentFor = (person: Invocation, thread: string): Invocation => ({
   correlationId: `turn-${person.participant.id}`,
 })
 
+/** Profiles as `participants.resolve` names them: the guest who joined as Lee. */
+const participantsResolve = defineOperation({
+  id: 'participants.resolve',
+  kind: 'query',
+  input: Schema.Struct({ ids: Schema.Array(Schema.String) }),
+  output: Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, name: Schema.String })) }),
+})
+const namedGuests = definePlugin({
+  id: 'fixture-participants',
+  version: '1.0.0',
+  operations: [participantsResolve],
+  setup: Effect.succeed([
+    contribute(participantsResolve).impl({
+      name: 'fixture',
+      run: input => Effect.succeed({ profiles: input.ids.flatMap(id => (id === 'guest:inv_m:1' ? [{ participant: id, name: 'Lee' }] : [])) }),
+    }),
+  ]),
+})
+
+/** The sentence the card shows under the change: why it asks. */
+const reasonOf = (exit: Exit.Exit<unknown, unknown>) => {
+  const text = JSON.stringify(exit.cause)
+  const found = /"reason":"([^"]*)"/u.exec(text)
+  return found?.[1] ?? text
+}
+
 const human = (id: string): Invocation => ({ participant: { id, kind: 'human' }, scope: {}, correlationId: `corr-${id}` })
 const pair = human('guest:inv_m:1')
 const reviewer = human('guest:inv_r:1')
@@ -75,6 +101,26 @@ describe('who must approve agent changes in a shared thread (multiplayer D38)', 
       assert.isTrue(asked(yield* write(kernel, agentFor(pair, thread))))
       assert.isTrue(asked(yield* write(kernel, agentFor(reviewer, thread))), 'an approver’s own turn asks too')
       assert.isTrue(Exit.isSuccess(yield* write(kernel, agentFor(root, thread))), 'the sharer keeps full access')
+    }).pipe(Effect.provide(database)),
+  )
+
+  // Owner round 44: the card's why names the person and what the agent wants in plain words, never an operation id.
+  it.effect('the reason names whose turn it is and what it would change, in plain words', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin, fixtureTools, namedGuests, makeMembersPlugin({ owners: ['root'] })])
+      const thread = (yield* createThread(kernel, root, 'Retries')).id
+      yield* share(kernel, thread, ['read', 'queue', 'steer'], 'guest:inv_m:*')
+      yield* share(kernel, thread, ['read', 'queue', 'steer'], 'guest:inv_x:*')
+      const lee = reasonOf(yield* write(kernel, agentFor(pair, thread)))
+      assert.strictEqual(lee, 'Lee started this turn. This thread asks before anyone else’s agent changes files.')
+      // Nobody's profile: the person stays unnamed rather than shown as an id.
+      const unnamed = reasonOf(yield* write(kernel, agentFor(human('guest:inv_x:1'), thread)))
+      assert.strictEqual(unnamed, 'Someone else started this turn. This thread asks before anyone else’s agent changes files.')
+      yield* kernel.invoke(threadsApprovalsSet, { thread, policy: 'by-role' }).pipe(withInvocation(root))
+      assert.strictEqual(
+        reasonOf(yield* write(kernel, agentFor(pair, thread))),
+        'Lee started this turn. This thread asks before the agent of someone who cannot approve changes files.',
+      )
     }).pipe(Effect.provide(database)),
   )
 

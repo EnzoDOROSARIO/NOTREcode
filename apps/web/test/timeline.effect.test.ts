@@ -138,6 +138,14 @@ describe('the timeline draws the rows the thread view publishes', () => {
       // Retry: nothing in this row can retry the call in place.
       s.expect(Locator.attr('data-part', 'tool-body')).toBeAbsent()
       s.expect(Locator.text('Retry')).toHaveCount(0)
+      // Owner round 44, one home per fact: the approval card under a parked call names it ("Run rm -rf build"), so its row
+      // keeps only its state while it waits; the failed row keeps what it ran. The head still names the call to a reader.
+      s.expect(Locator.inside(Locator.attr('data-status', 'approval'), Locator.text('rm -rf build'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-status', 'failed'), Locator.text('exit 1'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-status', 'approval'), Locator.attr('data-part', 'tool-head'))).toHaveAttribute(
+        'aria-label',
+        /^Waiting for approval: .*rm -rf build/u,
+      )
     }),
   )
 

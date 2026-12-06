@@ -28,6 +28,16 @@ import {
 } from '@maocode/threads/contracts'
 import { workspaceChangeIds } from '@maocode/tools-core/contracts'
 import { Clock, Effect, Option, Ref, Schema, Stream } from 'effect'
+
+/** The fields of a `participants.resolve` answer the approval reason reads: a person's display name. */
+const decodeProfiles = Schema.decodeUnknownOption(Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, name: Schema.String })) }))
+
+/** What a guarded workspace change does, as the end of a sentence ("… agent changes files"). */
+const changeWords = (operation: string): string => {
+  if (operation.startsWith('fs.')) return 'changes files'
+  if (operation.startsWith('processes.')) return 'starts or stops a process'
+  return 'runs a command'
+}
 import { MembersFailure, type Right, type Visibility } from './contracts.ts'
 import { type Decision, Policy, type Snapshot, type ThreadFacts } from './policy.ts'
 import type { MembersStore } from './store.ts'
@@ -627,12 +637,24 @@ export const makeAccess = (options: AccessOptions) => {
       })
       if (!asks) return Verdict.allow
       const policy = Policy.approvalPolicyOf({ snapshot, thread, defaultVisibility: options.defaultVisibility })
-      return Verdict.ask(
-        `${operation} in another person's turn: this thread asks for ${policy === 'everyone' ? 'everyone but its sharer' : 'people who cannot approve'}`,
-      )
-    }).pipe(Effect.catch(error => Effect.succeed(Verdict.ask(`${operation}: who must approve could not be read (${error.message}), so it asks`))))
+      // The card already says what the call is ("Write lee-1.txt"): its why names whose turn it is and the thread's rule,
+      // in a person's words, never an operation id (owner round 44).
+      const name = Option.getOrElse(yield* personName(invocation.participant.onBehalfOf.id), () => 'Someone else')
+      const who = policy === 'everyone' ? 'anyone else’s agent' : 'the agent of someone who cannot approve'
+      return Verdict.ask(`${name} started this turn. This thread asks before ${who} ${changeWords(operation)}.`)
+    }).pipe(Effect.catch(() => Effect.succeed(Verdict.ask('Who must approve this could not be read, so it asks first.'))))
 
   const agentChanges: ReadonlySet<string> = new Set(workspaceChangeIds)
+
+  /** The display name of the person whose turn it is (`participants.resolve`); none without a profile or the plugin. */
+  const personName = (participant: string) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const answer = yield* kernel.invokeEncoded('participants.resolve', { ids: [participant] })
+      return Option.flatMap(decodeProfiles(answer), decoded =>
+        Option.fromNullishOr(decoded.profiles.find(profile => profile.participant === participant)?.name),
+      )
+    }).pipe(Effect.orElseSucceed(() => Option.none<string>()))
 
   const isGuarded = (operation: string) => Object.hasOwn(options.operationRights, operation)
   const rightOf = (operation: string): Right => options.operationRights[operation] ?? 'read'
