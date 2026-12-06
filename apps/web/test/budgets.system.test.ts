@@ -79,6 +79,11 @@ describe('web: budgets', () => {
             // The chip never squeezes the title to an ellipsis on a phone: the model chip gives way first. A wide screen
             // names the thread in its tab only (DESIGN.md, Panels 1).
             if (phone(viewport)) {
+              // Measured once the header settled: every pinned chip drawn and presence past its first answer (one read
+              // mid-turn still lists the turn's agent until the next heartbeat; the title keeps its floor either way).
+              yield* seeAttached(page, 'header [data-wb-slot="thread.header.actions"]:not(:has([data-wb-body-loading]))')
+              yield* seeAttached(page, 'header button[data-route-sheet-trigger]')
+              yield* seeAttached(page, 'header [data-presence]:not([data-presence="reading"])')
               const titleWidth = yield* Effect.promise(() => page.locator('#thread-title').evaluate(element => element.getBoundingClientRect().width))
               assert.isAtLeast(titleWidth, 96, `the title keeps room for a few words (${titleWidth}px)`)
             } else yield* seeText(page, '[data-wb-tab]', 'Spend some tokens')
@@ -128,6 +133,36 @@ describe('web: budgets', () => {
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Boots the dev server and Chromium, a refused turn, two CLI writes and the resumed turn.
+      60_000,
+    )
+
+    it.effect(
+      'a phone header with every pinned chip drawn still keeps the title room',
+      () =>
+        Effect.gen(function* () {
+          // A turn that spends and parks on its approval: the run stays an agent watching the thread until someone answers.
+          const parked = [
+            { text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'note' } }], usage: { inputTokens: 40_000, outputTokens: 2_000 } },
+          ]
+          const { paths, open, pageErrors, home } = yield* openSession(JSON.stringify(parked))
+          yield* maoCli(home, ['plugins', 'enable', 'budgets'])
+          yield* maoCli(home, ['budgets', 'set', 'web-tokens', '--scope', 'installation', '--metric', 'tokens', '--window', 'day', '--limit', '100000'])
+          const page = yield* open(phoneView)
+          yield* fill(page, '#message-draft', 'Write a note and wait for my answer')
+          yield* press(page, '#message-draft', 'Enter')
+          // Every chip that stays on a phone asks for the bar: the budget, Share, "2 watching" and the account's mark.
+          yield* seeText(page, 'header button[data-budget-indicator]', '42%')
+          yield* seeAttached(page, 'header [data-presence="watching"]')
+          yield* seeAttached(page, 'header button[data-route-sheet-trigger]')
+          yield* seeAttached(page, 'header [data-wb-slot="thread.header.actions"]:not(:has([data-wb-body-loading]))')
+          const title = yield* Effect.promise(() => page.locator('#thread-title').evaluate(element => element.getBoundingClientRect().width))
+          assert.isAtLeast(title, 96, `the title keeps room for a few words (${title}px)`)
+          const menu = yield* Effect.promise(() => page.locator('#thread-menu').evaluate(element => element.getBoundingClientRect().right))
+          assert.isAtMost(menu, phoneView.width, 'the thread menu stays on screen')
+          yield* paths.shoot(page, 'budgets-phone-05-every-chip.png')
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Boots the dev server and Chromium, two CLI writes and a turn that parks on its approval.
       60_000,
     )
   })

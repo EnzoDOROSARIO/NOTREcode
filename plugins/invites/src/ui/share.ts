@@ -336,8 +336,9 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
         .attr('data-share', 'open')
         .attr('aria-haspopup', 'dialog')
         .attr('aria-expanded', model.open ? 'true' : 'false')
+        .attr('aria-label', 'Share')
         .on('click', ShareMessage.Opened())
-        .children(h.span.class(classes(headerChip.icon, iconMasks.users)).attr('aria-hidden', 'true'), 'Share'),
+        .children(h.span.class(classes(headerChip.icon, iconMasks.users)).attr('aria-hidden', 'true'), h.span.class(headerChip.label).children('Share')),
       model.open ? sheetView(h, model, access) : null,
     )
   },

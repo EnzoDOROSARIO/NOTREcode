@@ -30,7 +30,7 @@ const chipBase = {
   _hover: { backgroundColor: 'bg-hover', color: 'fg' },
   '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
   touch: { height: '44px' },
-  phone: { height: '44px' },
+  phone: { height: '44px', minWidth: '44px', justifyContent: 'center' },
 } as const
 
 const mask = {
@@ -55,6 +55,11 @@ export const headerChip = {
     height: '12px',
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")`,
   }),
+  /**
+   * The words of a chip a phone keeps in its one-line bar (a pinned item): the icon is drawn alone there, as Docs' and
+   * Linear's phone bars draw Share, so the title keeps its room. The chip's `aria-label` names it.
+   */
+  label: css.class({ phone: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' } }),
   /** The words that carry the chip's state, a step brighter than the rest. */
   strong: css.class({ color: 'fg' }),
   muted: css.class({ color: 'fg-muted' }),

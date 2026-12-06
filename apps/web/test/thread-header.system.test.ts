@@ -55,9 +55,14 @@ describe('the thread header on a phone', () => {
             locator: page.locator('header [data-wb-slot="thread.header.actions"]:not(:has([data-wb-body-loading]))').first(),
             state: 'attached',
           })
+          // Settled: the account's mark drawn, and presence answered without the finished turn's agent (a mid-turn answer
+          // lists it until the next heartbeat).
+          for (const settled of ['header button[data-route-sheet-trigger]', 'header [data-presence="alone"]'])
+            yield* waitStep({ page, step: `the header settled (${settled})`, locator: page.locator(settled), state: 'attached' })
           // Row one is the drawer button and the title: the title reads, and it is not a 90 px stub beside the controls.
           const title = yield* box(page, '#thread-title')
-          assert.isAtLeast(Math.round(title.width), 200, 'the phone title has the width to read')
+          // 160, not 200: Share and the account chip stay pinned on a phone (owner's call); the icon-only Share took it from 119 to 174 px.
+          assert.isAtLeast(Math.round(title.width), 160, 'the phone title has the width to read')
           // Row two is the panel's controls: the model chip keeps a name in it instead of collapsing to a sliver.
           const chip = yield* box(page, '#model-chip')
           assert.isAtLeast(Math.round(chip.width), 88, 'the model chip keeps its label on a phone')

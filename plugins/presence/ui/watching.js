@@ -342,7 +342,9 @@ const effectUi = api => {
     },
     view: (h, state) => {
       if (state.error !== null) return h.span.attr('data-presence', 'error').attr('role', 'status').attr('data-tip', state.error)
-      const others = state.view === null ? [] : othersOf(state.view)
+      // Until the first heartbeat answers nobody is known, not nobody watching (golden rule 19).
+      if (state.view === null) return h.span.attr('data-presence', 'reading')
+      const others = othersOf(state.view)
       if (others.length === 0) return h.span.attr('data-presence', 'alone')
       const people = distinct(others)
       const count = `${state.view.watching} watching`
@@ -436,7 +438,8 @@ const effectUi = api => {
                           ...people.slice(0, 3).map(watcher => h.span.key(watcher.participant).style(avatarStyle(watcher.stale)).children(initials(watcher))),
                         ),
                       ...(people.length > 3 ? [h.span.attr('aria-hidden', 'true').children(`+${people.length - 3}`)] : []),
-                      h.span.children(count),
+                      // A phone's header folds the words: the avatars and the button's label still say who watches.
+                      h.span.attr('data-header-chip-label', '').children(count),
                     ),
                 }),
                 ...(portal === undefined ? [] : [portal.children(popover.positioner(h.div.style(floatingStyle)).children(popover.popup(list())))]),

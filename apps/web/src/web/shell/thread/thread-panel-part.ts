@@ -601,7 +601,27 @@ const styles = {
     rowGap: 0.5,
     wide: { justifyContent: 'flex-end' },
     // A phone draws the drawer, the title and the ⋯ on one line, as DSH's phone top bar does: the chips are in the ⋯.
-    phone: { minHeight: '52px', paddingInline: 1, flexWrap: 'nowrap' },
+    // Its 44 px targets space themselves, so the gap is half (a pinned chip's gap is title width it does not get).
+    // The pinned chips share what the title leaves (`title`'s 96 px floor) and drop whole from the end when it runs out,
+    // the priority+ bar of GitHub's and Linear's phone headers: they wrap onto a second line the 44 px row clips. A
+    // module chip's words (`data-header-chip-label`, as `headerChip.label` for an island) fold to its mark.
+    phone: {
+      minHeight: '52px',
+      paddingInline: 1,
+      flexWrap: 'nowrap',
+      gap: 0.5,
+      '& [data-wb-slot="thread.header.actions"]': {
+        display: 'flex',
+        flex: '0 1 auto',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 0.5,
+        minWidth: 0,
+        height: '44px',
+        overflow: 'hidden',
+      },
+      '& [data-header-chip-label]': { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' },
+    },
   }),
   // The tab names the thread on a wide screen; a phone shows one panel and no strip, so the title is drawn there only.
   title: css.class({
@@ -613,8 +633,8 @@ const styles = {
     // On a wide screen the tab names the thread: the heading stays for screen readers only.
     wide: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' },
     // A phone's line is the drawer button, this title and the ⋯ (each a 44 px target): the title takes the rest and
-    // truncates at its end (DESIGN.md rule 7, `test/thread-header.system.test.ts`).
-    phone: { flex: '1 1 auto' },
+    // truncates at its end (DESIGN.md rule 7, `test/thread-header.system.test.ts`), never under 96 px: a few words.
+    phone: { flex: '1 0 96px' },
   }),
   // The start group: its auto margin sends what follows to the row's end on a wide header, and gives way to a phone
   // title that grows (a growing item takes the free width before an auto margin does).
