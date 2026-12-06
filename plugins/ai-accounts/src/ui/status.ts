@@ -12,6 +12,7 @@ import {
   accountsDisable,
   accountsEnable,
   accountsList,
+  accountsRefresh,
   accountsThread,
   accountsUseForThread,
   accountsWorking,
@@ -29,9 +30,9 @@ import { AccountRule, RuleWords } from './rule-words.ts'
  * window that limits it, the percent and that window's reset. An account that is off stays in its place, dimmed, and
  * reads "off". Hovering a segment shows its card of every window with its reset day and time, and whether the focused
  * thread uses it; a press opens the account cards (every account) with each window's bar, the limit-reached state,
- * when it was read, extra usage and the Enable switch; a right click opens the chip menu. It reads the last recorded
- * quota (`accounts.list`), which spends nothing, at mount, every minute, when the cards open and when the page focuses
- * another thread: it follows the page's focused thread (`FocusedThread`; a slot input's `threadId` wins), so a thread
+ * when it was read, extra usage and the Enable switch; a right click opens the chip menu. It draws the last recorded
+ * quota (`accounts.list`, nothing spent) at once, and re-reads the stale ones (`accounts.refresh`, no tokens) at mount,
+ * every minute and when the cards open; a focus switch to another thread reads the list again: it follows the page's focused thread (`FocusedThread`; a slot input's `threadId` wins), so a thread
  * switch keeps the chip mounted instead of drawing it again from nothing.
  */
 
@@ -84,6 +85,8 @@ const Message = UiSchema.TaggedEnum({
   Loaded: { chips: Schema.Array(Chip), now: Schema.Number, thread: Schema.String, prefs: Prefs },
   Failed: {},
   Refreshed: {},
+  /** A minute passed: the stale readings are re-read (`accounts.refresh` spends nothing on fresh ones). */
+  Ticked: {},
   /** The budget rules on accounts, as sentences: read apart from the chips (budgets may be off). */
   LoadedRules: { rules: Schema.Array(AccountRule) },
   /** A press on a chip: the cards open against the bar, or close when they are open for that chip. */
@@ -113,64 +116,85 @@ const Message = UiSchema.TaggedEnum({
   ClosedAddAccount: { added: Schema.String },
 })
 
-class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-status/LoadAccounts', { args: {}, success: Message, mode: 'switch' }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      const given = (yield* IslandParams).threadId
-      const focused = yield* FocusedThread
-      return () => {
-        const thread = given ?? focused.current()
-        return Effect.all([
-          client.invoke(accountsList, {}),
-          // The count and the thread's account are niceties: a server that cannot say leaves them out, not the quota.
-          client.invoke(accountsWorking, {}).pipe(Effect.orElseSucceed(() => [])),
-          thread === '' ? Effect.succeed({ accounts: [] }) : client.invoke(accountsThread, { thread }).pipe(Effect.orElseSucceed(() => ({ accounts: [] }))),
-          client.invokeById('config.get', { key: prefsKey }).pipe(
-            Effect.flatMap(Schema.decodeUnknownEffect(Configured)),
-            Effect.flatMap(found => Schema.decodeUnknownEffect(Prefs)(found.settings[0]?.value)),
-            Effect.orElseSucceed(() => defaultPrefs),
-          ),
-          Clock.currentTimeMillis,
-        ]).pipe(
-          Effect.map(([views, working, routed, prefs, now]) =>
-            Message.Loaded({
-              now,
-              thread,
-              prefs,
-              chips: views.map(view => ({
-                id: view.account.id,
-                name: view.account.displayName,
-                kind: view.account.kind,
-                provider: view.account.provider,
-                windows: view.quota?.windows ?? [],
-                extra: view.quota?.extraUsage ?? null,
-                working: working.find(entry => entry.account === view.account.id)?.threads.length ?? 0,
-                enabled: view.account.enabled,
-                exhausted: view.quota?.exhausted === true,
-                signedOut: view.auth?.state === 'unauthenticated',
-                reason: view.quota?.reason ?? null,
-                checkedAt: view.quota?.checkedAt ?? null,
-                inUse: routed.accounts.some(entry => entry.account === view.account.id),
-                chosen: routed.accounts.some(entry => entry.account === view.account.id && entry.pinned),
-                plan: view.quota?.plan ?? view.auth?.plan ?? null,
-                rules: [],
-              })),
-            }),
-          ),
-          // A status bar reports no errors: a read this page may not make is chips that are not there.
-          Effect.orElseSucceed(() => Message.Failed()),
-        )
-      }
-    }),
+/**
+ * The chips from one read of the accounts: `accounts.list` (the recorded readings, nothing spent) or `accounts.refresh`
+ * (the same views once every stale account was re-read through its CLI; no tokens spent), with the working counts, the
+ * focused thread's accounts and the chip preferences.
+ */
+const readChips = Effect.fn('account chips read')(function* (refresh: boolean) {
+  const client = yield* KernelClient
+  const given = (yield* IslandParams).threadId
+  const focused = yield* FocusedThread
+  const thread = given ?? focused.current()
+  return yield* Effect.all([
+    refresh ? client.invoke(accountsRefresh, {}) : client.invoke(accountsList, {}),
+    // The count and the thread's account are niceties: a server that cannot say leaves them out, not the quota.
+    client.invoke(accountsWorking, {}).pipe(Effect.orElseSucceed(() => [])),
+    thread === '' ? Effect.succeed({ accounts: [] }) : client.invoke(accountsThread, { thread }).pipe(Effect.orElseSucceed(() => ({ accounts: [] }))),
+    client.invokeById('config.get', { key: prefsKey }).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(Configured)),
+      Effect.flatMap(found => Schema.decodeUnknownEffect(Prefs)(found.settings[0]?.value)),
+      Effect.orElseSucceed(() => defaultPrefs),
+    ),
+    Clock.currentTimeMillis,
+  ]).pipe(
+    Effect.map(([views, working, routed, prefs, now]) =>
+      Message.Loaded({
+        now,
+        thread,
+        prefs,
+        chips: views.map(view => ({
+          id: view.account.id,
+          name: view.account.displayName,
+          kind: view.account.kind,
+          provider: view.account.provider,
+          windows: view.quota?.windows ?? [],
+          extra: view.quota?.extraUsage ?? null,
+          working: working.find(entry => entry.account === view.account.id)?.threads.length ?? 0,
+          enabled: view.account.enabled,
+          exhausted: view.quota?.exhausted === true,
+          signedOut: view.auth?.state === 'unauthenticated',
+          reason: view.quota?.reason ?? null,
+          checkedAt: view.quota?.checkedAt ?? null,
+          inUse: routed.accounts.some(entry => entry.account === view.account.id),
+          chosen: routed.accounts.some(entry => entry.account === view.account.id && entry.pinned),
+          plan: view.quota?.plan ?? view.auth?.plan ?? null,
+          rules: [],
+        })),
+      }),
+    ),
+    // A status bar reports no errors: a read this page may not make is chips that are not there.
+    Effect.orElseSucceed(() => Message.Failed()),
   )
+})
+
+const chipReader = Effect.fn('account chips reader')(function* (refresh: boolean) {
+  const context = yield* Effect.context<KernelClient | IslandParams | FocusedThread>()
+  return () => readChips(refresh).pipe(Effect.provide(context))
+})
+
+export class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-status/LoadAccounts', { args: {}, success: Message, mode: 'switch' }) {
+  static readonly layer = this.toLayer(chipReader(false))
+}
+
+/**
+ * `accounts.refresh`: the stale readings re-read (older than the plugin's quota TTL, or a window reset since), the fresh
+ * ones left alone. Nothing else refreshes a reading while no turn routes (the background sweep is off by default), so
+ * without it the bar showed a 6-day-old "limit reached" (owner round 35). A page without the operation keeps the list.
+ */
+export class RefreshAccounts extends Command.Service<RefreshAccounts>()('ai-accounts-status/RefreshAccounts', {
+  args: {},
+  success: Message,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(chipReader(true))
 }
 
 /**
  * The budget rules on accounts (`budgets.list`, by id), read on their own so the chips never wait on them. Each rule
  * becomes its sentence, keyed by the account it holds.
  */
-class LoadRules extends Command.Service<LoadRules>()('ai-accounts-status/LoadRules', { args: {}, success: Message, mode: 'switch' }) {
+export class LoadRules extends Command.Service<LoadRules>()('ai-accounts-status/LoadRules', { args: {}, success: Message, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
@@ -634,7 +658,7 @@ const quotaCard = <M>(
     { value: 'panel', label: 'Open in AI accounts' },
   ]
   const onAction = input.onAction
-  const full = each.exhausted || each.windows.some(QuotaSummary.isSpent)
+  const full = each.exhausted || each.windows.some(window => QuotaSummary.isSpent(window, input.now))
   return h.article
     .key(each.id)
     .class(styles.card)
@@ -661,21 +685,28 @@ const quotaCard = <M>(
                 h.p.class(styles.note).attr('data-part', 'account-unread').children(unreadWords(each)),
               ]
             : each.windows.map(window => {
-                const spent = QuotaSummary.isSpent(window)
+                const over = QuotaSummary.isOver(window, input.now)
+                const spent = QuotaSummary.isSpent(window, input.now)
                 const reset = QuotaSummary.formatResetShort(window.resetsAt, input.now)
+                // A window whose reset passed reads nothing until the next reading: its old numbers are a period that is over.
                 return h.div
                   .key(window.id)
                   .class(styles.window)
                   .attr('data-account-window', window.id)
+                  .attr('data-over', over ? '' : undefined)
                   .children(
                     h.span.class(spent ? styles.spentText : '').children(window.label),
                     h.span
-                      .class(spent ? styles.spentText : styles.windowLeft)
-                      .children(spent ? '0% left · limit reached' : `${Math.round(QuotaSummary.percentLeft(window))}% left`),
-                    wideMeter(h, QuotaSummary.percentLeft(window), spent),
-                    ...(reset === null
+                      .class(spent ? styles.spentText : over ? '' : styles.windowLeft)
+                      .children(over ? 'Reset' : spent ? '0% left · limit reached' : `${Math.round(QuotaSummary.percentLeft(window))}% left`),
+                    wideMeter(h, over ? 0 : QuotaSummary.percentLeft(window), spent),
+                    ...(window.resetsAt === null || reset === null
                       ? []
-                      : [h.span.class(styles.span, spent ? styles.spentText : '').children(reset === 'now' ? 'Resetting now' : `Resets in ${reset}`)]),
+                      : [
+                          h.span
+                            .class(styles.span, spent ? styles.spentText : '')
+                            .children(over ? `Reset ${QuotaSummary.resetClock(window.resetsAt)}` : `Resets in ${reset}`),
+                        ]),
                   )
               })),
           ...(each.extra === null || !each.extra.enabled
@@ -775,7 +806,7 @@ export const AccountStatusNoDeps = StatusDef.make({
       adding: false,
       cardMenu: '',
       rules: [],
-    }).run(LoadAccounts.make(), LoadRules.make()),
+    }).run(LoadAccounts.make(), LoadRules.make(), RefreshAccounts.make()),
   update: {
     Loaded: ($, { chips, now, thread, prefs }) => $.evolve({ chips, now, thread, prefs }),
     LoadedRules: ($, { rules }) => $.evolve({ rules }),
@@ -798,10 +829,11 @@ export const AccountStatusNoDeps = StatusDef.make({
       open || $.model.pending === null ? $.evolve({}) : $.evolve({ prefs: $.model.pending, pending: null }).run(SavePrefs.make({ prefs: $.model.pending })),
     Failed: $ => $.evolve({ chips: [], open: false }),
     Refreshed: $ => $.run(LoadAccounts.make()),
+    Ticked: $ => $.run(RefreshAccounts.make()),
     Clicked: ($, { account }) =>
       $.model.open && $.model.cardsFor === account
         ? $.evolve({ open: false })
-        : $.evolve({ open: true, cardsFor: account, tip: '' }).run(LoadAccounts.make(), LoadRules.make()),
+        : $.evolve({ open: true, cardsFor: account, tip: '' }).run(RefreshAccounts.make(), LoadRules.make()),
     ClosedCards: $ => $.evolve({ open: false, cardMenu: '' }),
     PressedAddAccount: $ => $.evolve({ open: false, adding: true, tip: '' }),
     ClosedAddAccount: ($, { added }) => (added === '' ? $.evolve({ adding: false }) : $.evolve({ adding: false }).run(LoadAccounts.make())),
@@ -818,9 +850,9 @@ export const AccountStatusNoDeps = StatusDef.make({
     },
     PressedBudgets: $ => $.evolve({ open: false }).emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:budgets' } })),
   },
-  // A minute is the countdown's grain: the reading itself changes when a turn records it, so this costs one cheap read.
+  // A minute is the countdown's grain; the refresh re-reads only accounts whose reading outlived the plugin's quota TTL.
   subscriptions: () => [
-    Subscription.make('tick', Stream.tick('60 seconds').pipe(Stream.map(() => Message.Refreshed()))),
+    Subscription.make('tick', Stream.tick('60 seconds').pipe(Stream.map(() => Message.Ticked()))),
     Subscription.make('focused', Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.switches(() => Message.Refreshed()))))),
   ],
   view: (h, model) => {
@@ -1062,9 +1094,19 @@ export const AccountStatusNoDeps = StatusDef.make({
 // `local`: the reads take this instance's `IslandParams` (its focused thread), never a sibling island's.
 export const AccountStatus = AccountStatusNoDeps.pipe(
   Component.provide(
-    [LoadAccounts.layer.pipe(Layer.provide(FocusedThread.layer)), FocusedThread.layer, LoadRules.layer, SetEnabled.layer, SavePrefs.layer, UseForThread.layer],
+    [
+      LoadAccounts.layer.pipe(Layer.provide(FocusedThread.layer)),
+      RefreshAccounts.layer.pipe(Layer.provide(FocusedThread.layer)),
+      FocusedThread.layer,
+      LoadRules.layer,
+      SetEnabled.layer,
+      SavePrefs.layer,
+      UseForThread.layer,
+    ],
     { local: true },
   ),
 )
+
+export { Message as AccountStatusMessage }
 
 export default { component: AccountStatus, events: IslandEvents } satisfies IslandModule

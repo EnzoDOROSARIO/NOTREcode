@@ -11,8 +11,14 @@ const lowPercent = 15
 /** What is left of a window, unrounded: the meter's width. */
 const percentLeft = (window: QuotaWindow) => Math.max(0, Math.min(100, 100 - window.usedPercent))
 
-/** A window whose rounded percent left is 0: requests fail until it resets. */
-const isSpent = (window: QuotaWindow) => Math.round(percentLeft(window)) <= 0
+/**
+ * A window whose reset already passed: the reading describes a period that is over, so it says nothing about now until
+ * the next reading (a 6-day-old Codex reading drew "limit reached · resetting now", owner round 35).
+ */
+const isOver = (window: QuotaWindow, now: number) => window.resetsAt !== null && window.resetsAt <= now
+
+/** A running window whose rounded percent left is 0: requests fail until it resets. */
+const isSpent = (window: QuotaWindow, now: number) => !isOver(window, now) && Math.round(percentLeft(window)) <= 0
 
 const resetOrder = (resetsAt: number | null) => resetsAt ?? Number.POSITIVE_INFINITY
 
@@ -20,11 +26,13 @@ const resetOrder = (resetsAt: number | null) => resetsAt ?? Number.POSITIVE_INFI
  * The window that limits an account (DSH's `bindingWindow`). Among spent windows, the one that resets last, since the
  * account stays blocked until then; otherwise the lowest percent left, the sooner reset breaking a tie. A model's own
  * allowance (`kind: 'model'`, a weekly Opus window) never blocks the account, so it counts only when it is all there is.
+ * A window whose reset passed never binds.
  */
-const bindingWindow = (windows: ReadonlyArray<QuotaWindow>): QuotaWindow | undefined => {
-  const plan = windows.filter(window => window.kind !== 'model')
-  const candidates = plan.length === 0 ? windows : plan
-  const spent = candidates.filter(isSpent)
+const bindingWindow = (windows: ReadonlyArray<QuotaWindow>, now: number): QuotaWindow | undefined => {
+  const running = windows.filter(window => !isOver(window, now))
+  const plan = running.filter(window => window.kind !== 'model')
+  const candidates = plan.length === 0 ? running : plan
+  const spent = candidates.filter(window => isSpent(window, now))
   if (spent.length > 0) return spent.toSorted((left, right) => resetOrder(right.resetsAt) - resetOrder(left.resetsAt))[0]
   return candidates.toSorted((left, right) => percentLeft(left) - percentLeft(right) || resetOrder(left.resetsAt) - resetOrder(right.resetsAt))[0]
 }
@@ -50,10 +58,10 @@ const resetClock = (resetsAt: number) => {
 
 /** One window in the hover card (DSH's `windowTooltipLine`): "Weekly limit: 51% left · resets in 1d 21h · Thu 03:00". */
 const windowLine = (window: QuotaWindow, now: number) => {
-  const left = isSpent(window) ? 'limit reached' : `${Math.round(percentLeft(window))}% left`
+  if (window.resetsAt !== null && isOver(window, now)) return `${window.label}: reset ${resetClock(window.resetsAt)}`
+  const left = isSpent(window, now) ? 'limit reached' : `${Math.round(percentLeft(window))}% left`
   const short = formatResetShort(window.resetsAt, now)
   if (short === null || window.resetsAt === null) return `${window.label}: ${left}`
-  if (short === 'now') return `${window.label}: ${left} · resetting now`
   return `${window.label}: ${left} · resets in ${short} · ${resetClock(window.resetsAt)}`
 }
 
@@ -82,13 +90,13 @@ interface QuotaSegment {
 
 /** One account's status-bar segment: the words, the reset, the tone and the meter, as DSH's strip draws them. */
 const quotaSegment = (account: AccountQuota, now: number): QuotaSegment => {
-  const window = bindingWindow(account.windows)
+  const window = bindingWindow(account.windows, now)
   if (!account.enabled) return { window, words: 'off', reset: null, tone: 'ok', fill: 0 }
   if (window === undefined) return { window, words: account.signedOut ? 'sign in' : '–', reset: null, tone: 'ok', fill: 0 }
   const short = formatResetShort(window.resetsAt, now)
   const reset = short === 'now' ? null : short
   const left = percentLeft(window)
-  if (account.exhausted || isSpent(window)) return { window, words: 'limit', reset, tone: 'critical', fill: left }
+  if (account.exhausted || isSpent(window, now)) return { window, words: 'limit', reset, tone: 'critical', fill: left }
   return { window, words: `${Math.round(left)}%`, reset, tone: left <= lowPercent ? 'low' : 'ok', fill: left }
 }
 
@@ -96,6 +104,8 @@ const quotaSegment = (account: AccountQuota, now: number): QuotaSegment => {
 export class QuotaSummary {
   static readonly percentLeft = percentLeft
   static readonly isSpent = isSpent
+  static readonly isOver = isOver
+  static readonly resetClock = resetClock
   static readonly bindingWindow = bindingWindow
   static readonly formatResetShort = formatResetShort
   static readonly windowLine = windowLine

@@ -7,7 +7,7 @@ import { adminOperations, exposureOf, guestOperations, uiOperations } from '../s
  * prints the provider's command. The reads are what a full UI client holds; the writes touch the owner's subscriptions
  * and credentials, so they stay with an owner token (@admin).
  */
-const reads = ['accounts.list', 'accounts.status', 'accounts.quota', 'accounts.models'] as const
+const reads = ['accounts.list', 'accounts.status', 'accounts.quota', 'accounts.refresh', 'accounts.models'] as const
 const writes = ['accounts.add', 'accounts.login'] as const
 
 describe('accounts exposure', () => {

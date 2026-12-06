@@ -784,6 +784,8 @@ export const uiOperations: ReadonlyArray<string> = [
   'accounts.thread',
   'accounts.status',
   'accounts.quota',
+  // The status bar re-reads stale quotas when it mounts, opens and each minute: only readings past the TTL run a CLI.
+  'accounts.refresh',
   // One enabled account's own model catalogue, read by that account's CLI in its profile: a Settings › Accounts read.
   'accounts.models',
   // The AI accounts panel's reads: one account's models with its own settings, the accounts routing skips and how they
