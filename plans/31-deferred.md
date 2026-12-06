@@ -628,10 +628,11 @@ The session check moved onto the shell's socket and the composer's chunks are pr
 
 Deferred by the decisions recorded in the [plans review](../docs/research/plans-review-2026-12-06.md#5-decisions-recorded-b).
 
-| Item                                                                              | Status   | Why                                                                                                                     |
-| --------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Share: a link's expiry and a link reset ([multiplayer](work/multiplayer.md) D39)  | DEFERRED | Revoke covers a leaked link today; expiry and reset wait for a person asking                                            |
-| A per-row token cost (the phone thread header row in [plans/09](09-decisions.md)) | DEFERRED | Subscriptions hide their prompt and cache (the price tag was dropped for the same reason); revisit with API-key threads |
+| Item                                                                                                                                                                | Status   | Why                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Share: a link's expiry and a link reset ([multiplayer](work/multiplayer.md) D39)                                                                                    | DEFERRED | Revoke covers a leaked link today; expiry and reset wait for a person asking                                            |
+| A per-row token cost (the phone thread header row in [plans/09](09-decisions.md))                                                                                   | DEFERRED | Subscriptions hide their prompt and cache (the price tag was dropped for the same reason); revisit with API-key threads |
+| The replay dock's council gaps: icon transport, Replay at the end, a full bottom sheet, a rail thumb ([r43 council](../docs/research/r43-ui-council-2026-12-06.md)) | DEFERRED | Beyond the decided phone-row item; the replay page's system tests read the transport's words                            |
 
 ## Thread media timeline, round 43 (2026-12-06)
 
