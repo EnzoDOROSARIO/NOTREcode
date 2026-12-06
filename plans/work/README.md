@@ -99,6 +99,12 @@ is in composability §5.
 | [extensibility-gaps](extensibility-gaps.md) | Plan, nothing built | Region placement as a slot, TUI regions as slots, `Module` parity for decorations, TUI screens and CLI handlers, typed per-slot contracts, a third-party fixture plugin.                                                                                                                   |
 | [web-ui-quality](web-ui-quality.md)         | Plan, nothing built | Ranked web UI issues against Linear, Raycast, VS Code, Zed and GitHub (one surface primitive, focus ring, layer and size tokens, one list row, review split lanes, type rules), each with the reference to copy; builds on the r40/r41 kit; visual council median ≥ 8 as the gate.         |
 
+## 2026-12-06 — lead process
+
+| Plan                                    | Status   | What this file decides or records                                                                                                                                     |
+| --------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [plan-truth-check](plan-truth-check.md) | Proposal | A report that flags plan and VISION rows marked open/○ while their new files, operation ids or change ids already exist on main; warnings for the lead, never a gate. |
+
 ## 2026-12-05 — configuration without a plugin (owner round 31)
 
 | Plan                                                | Status                                                                                       | What this file decides or records                                                                                                                                                                                                                                                                                     |
