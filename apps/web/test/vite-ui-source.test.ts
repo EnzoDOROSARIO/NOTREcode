@@ -38,6 +38,22 @@ describe('dev UI source map (V3)', () => {
     assert.isUndefined(UiSourceStamp.stamp({ code: 'export const a = 1', file: 'apps/web/src/a.ts' }), 'a file without builders is left alone')
   })
 
+  // r43: the UI kit panel would not load in dev: a kit entry's `usage` string names `h.div`, and the stamp wrote quotes
+  // into that string, a parse error in every `*.kit.ts`.
+  it('leaves a builder written inside a string or a template alone: it is text, not code', () => {
+    const code = [
+      "const usage = 'h.div.class(x).children(h.span)'",
+      'const other = "h.button.on(click)"',
+      'const shown = `h.p ${h.span.class(y)} h.li`',
+      'const real = h.div.class(z)',
+    ].join('\n')
+    const stamped = (UiSourceStamp.stamp({ code, file: 'packages/x.kit.ts' }) ?? '').split('\n')
+    assert.strictEqual(stamped[0], "const usage = 'h.div.class(x).children(h.span)'")
+    assert.strictEqual(stamped[1], 'const other = "h.button.on(click)"')
+    assert.match(stamped[2] ?? '', /^const shown = `h\.p \$\{h\.span\.attr\('data-mao-source', 'packages\/x\.kit\.ts:3'\)\.class\(y\)\} h\.li`$/u)
+    assert.match(stamped[3] ?? '', /^const real = h\.div\.attr\('data-mao-source', 'packages\/x\.kit\.ts:4'\)\.class\(z\)$/u)
+  })
+
   it('names a view file’s builders after the component whose file imports it, as the dev server meets them', () => {
     const repo = '/repo/'
     const transform = UiSourceStamp.transformer({ root: repo })

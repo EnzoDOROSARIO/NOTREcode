@@ -25,6 +25,67 @@ const relativeImport = /(?:\bfrom\s*|\bimport\s*\(\s*)['"](?<spec>\.{1,2}\/[^'"]
 
 const quoted = (value: string) => `'${value.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`
 
+/**
+ * Which offsets of `code` are text rather than code: inside a quoted string, a template's literal part or a comment. A
+ * kit entry's `usage` string names builders (`'h.div.class(…)'`), and a stamp written there broke its quotes. A
+ * template's `${…}` is code again. Regex literals are not told apart: one holding a quote is rare in a view file.
+ */
+const textMask = (code: string): Uint8Array => {
+  const text = new Uint8Array(code.length)
+  /** Open template literals, each with the brace depth of the `${…}` it is inside (-1: in its literal part). */
+  const templates: Array<number> = []
+  let quote: string | undefined
+  let comment: 'line' | 'block' | undefined
+  for (let index = 0; index < code.length; index++) {
+    const char = code[index]
+    const next = code[index + 1]
+    if (comment === 'line') {
+      text[index] = 1
+      if (char === '\n') comment = undefined
+      continue
+    }
+    if (comment === 'block') {
+      text[index] = 1
+      if (char === '*' && next === '/') {
+        text[index + 1] = 1
+        index++
+        comment = undefined
+      }
+      continue
+    }
+    if (quote !== undefined) {
+      text[index] = 1
+      if (char === '\\') {
+        text[index + 1] = 1
+        index++
+      } else if (char === quote) quote = undefined
+      continue
+    }
+    const template = templates.at(-1)
+    if (template === -1) {
+      text[index] = 1
+      if (char === '\\') {
+        text[index + 1] = 1
+        index++
+      } else if (char === '`') templates.pop()
+      else if (char === '$' && next === '{') {
+        text[index + 1] = 1
+        index++
+        templates[templates.length - 1] = 0
+      }
+      continue
+    }
+    if (char === '/' && next === '/') comment = 'line'
+    else if (char === '/' && next === '*') comment = 'block'
+    else if (char === "'" || char === '"') quote = char
+    else if (char === '`') templates.push(-1)
+    else if (template !== undefined && char === '{') templates[templates.length - 1] = template + 1
+    else if (template !== undefined && char === '}') templates[templates.length - 1] = template === 0 ? -1 : template - 1
+    if (comment !== undefined || quote !== undefined || templates.at(-1) === -1) text[index] = 1
+  }
+  return text
+}
+
 const componentsIn = (code: string) => [...code.matchAll(component)].map(found => ({ at: found.index, name: found.groups?.name ?? '' }))
 
 /**
@@ -36,16 +97,14 @@ const stamp = (options: { readonly code: string; readonly file: string; readonly
   if (!code.includes('h.')) return undefined
   const components = componentsIn(code)
   const nameAt = (offset: number) => components.findLast(entry => entry.at < offset)?.name ?? components[0]?.name ?? options.owner
+  const text = textMask(code)
   let out = ''
   let last = 0
   let line = 1
   let counted = 0
   for (const found of code.matchAll(builder)) {
     const tag = found.groups?.tag ?? ''
-    if (!elementTags.has(tag)) continue
-    const lineStart = code.lastIndexOf('\n', found.index) + 1
-    const before = code.slice(lineStart, found.index)
-    if (before.includes('//') || /^\s*\*/u.test(before)) continue
+    if (!elementTags.has(tag) || text[found.index] === 1) continue
     for (let index = counted; index < found.index; index++) if (code.charCodeAt(index) === 10) line++
     counted = found.index
     const end = found.index + found[0].length
