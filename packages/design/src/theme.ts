@@ -65,6 +65,9 @@ const themedNames = [
   'danger',
   'danger-subtle',
   'danger-ink',
+  'info',
+  'info-subtle',
+  'info-ink',
   'focus',
 ] as const
 type ThemedColor = (typeof themedNames)[number]
@@ -178,11 +181,11 @@ const semantic = (options: { readonly scheme: ThemeScheme; readonly roles: Theme
   const fg = fit(roles.text, surfaces, 4.5)
   const [hoverAlpha, activeAlpha] = dark ? [0.07, 0.1] : [0.06, 0.08]
   const washes = surfaces.map(surface => over(fg, activeAlpha, surface))
-  const status = (name: 'accent' | 'success' | 'warning' | 'danger') => {
+  const status = (name: 'accent' | 'success' | 'warning' | 'danger' | 'info') => {
     const subtle = over(roles[name], 0.12, bg)
     return { base: roles[name], subtle, ink: fit(roles[name], [bg, raised, subtle], 4.5) }
   }
-  const [accent, success, warning, danger] = [status('accent'), status('success'), status('warning'), status('danger')]
+  const [accent, success, warning, danger, info] = [status('accent'), status('success'), status('warning'), status('danger'), status('info')]
   return {
     bg,
     'bg-sidebar': roles.panel,
@@ -216,6 +219,9 @@ const semantic = (options: { readonly scheme: ThemeScheme; readonly roles: Theme
     danger: danger.base,
     'danger-subtle': danger.subtle,
     'danger-ink': danger.ink,
+    info: info.base,
+    'info-subtle': info.subtle,
+    'info-ink': info.ink,
     focus: fit(accent.base, surfaces, 3),
   } satisfies ThemePaint
 }
@@ -231,6 +237,7 @@ const pairs: ReadonlyArray<readonly [ThemedColor, ReadonlyArray<ThemedColor>, nu
   ['success-ink', ['bg', 'bg-raised', 'success-subtle'], 4.5],
   ['warning-ink', ['bg', 'bg-raised', 'warning-subtle'], 4.5],
   ['danger-ink', ['bg', 'bg-raised', 'danger-subtle'], 4.5],
+  ['info-ink', ['bg', 'bg-raised', 'info-subtle'], 4.5],
   ['fg-inverse', ['bg-inverse'], 4.5],
   ['accent-fg', ['accent'], 4.5],
   ['control-on-fg', ['control-on'], 4.5],

@@ -74,6 +74,11 @@ export const colorTokens = {
   '$red-700': '#a83634',
   '$red-400': '#fa8880',
   '$red-950': '#30201d',
+  // Info: a cyan trio beside them (hue 215), so a note reads apart from the indigo selection and the green success.
+  '$cyan-50': '#dfecf0',
+  '$cyan-600': '#0a6a82',
+  '$cyan-400': '#5cc4dc',
+  '$cyan-950': '#17262b',
   // The model makers' own brand colours (provider marks and dots), as DSH's account glyphs paint them.
   '$brand-anthropic': '#d97757',
   '$brand-openai': '#10a37f',
@@ -121,6 +126,8 @@ export const colorTokens = {
   '$green-300': '#86efac',
   '$amber-800': '#92400e',
   '$amber-300': '#fcd34d',
+  '$cyan-800': '#084d5f',
+  '$cyan-300': '#93dcec',
   '$cobalt-700': '#1d3fa8',
   '$cobalt-200': '#a9bfff',
   // Stone (warm, light) and umber (warm, dark): the warm theme's neutrals.
@@ -228,6 +235,9 @@ const defaultColors = {
   danger: ['colors.$red-700', 'colors.$red-400'],
   'danger-subtle': ['colors.$red-50', 'colors.$red-950'],
   'danger-ink': ['colors.$red-700', 'colors.$red-400'],
+  info: ['colors.$cyan-600', 'colors.$cyan-400'],
+  'info-subtle': ['colors.$cyan-50', 'colors.$cyan-950'],
+  'info-ink': ['colors.$cyan-600', 'colors.$cyan-400'],
   focus: ['colors.$indigo-500', 'colors.$indigo-300'],
   // A model maker's brand colour, for its mark beside an account or a model; the same in every theme.
   'maker-anthropic': ['colors.$brand-anthropic', 'colors.$brand-anthropic'],
@@ -326,6 +336,7 @@ const contrastColors = {
   'success-ink': ['colors.$green-800', 'colors.$green-300'],
   'warning-ink': ['colors.$amber-800', 'colors.$amber-300'],
   'danger-ink': ['colors.$red-800', 'colors.$red-300'],
+  'info-ink': ['colors.$cyan-800', 'colors.$cyan-300'],
   focus: ['colors.$cobalt-700', 'colors.$cobalt-200'],
   'maker-anthropic': ['colors.$brand-anthropic', 'colors.$brand-anthropic'],
   'maker-openai': ['colors.$brand-openai', 'colors.$brand-openai'],
@@ -382,6 +393,9 @@ export const opaqueSemanticColorNames = [
   'danger',
   'danger-subtle',
   'danger-ink',
+  'info',
+  'info-subtle',
+  'info-ink',
   'focus',
   'maker-anthropic',
   'maker-openai',

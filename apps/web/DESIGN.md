@@ -106,20 +106,21 @@ Semantic tokens only (`--mao-color-*`). Light is the base; dark follows `prefers
 scheme (`data-scheme` on `<html>`), and a built-in theme (`data-theme`: `warm`, `contrast`) repaints the same tokens in
 both schemes. The table is the default theme (DSH's tones, `--dshx-tone-N` as sRGB); the others are in "Themes".
 
-| Token                                                 | Light                       | Dark                        | Use                             |
-| ----------------------------------------------------- | --------------------------- | --------------------------- | ------------------------------- |
-| `bg`                                                  | #fefcfa                     | #15120f                     | page                            |
-| `bg-sidebar`                                          | #f4f2f0                     | #1e1b19                     | sidebar (DSH's nav tone)        |
-| `bg-raised`                                           | #fefcfa                     | #23201d                     | cards, popovers, dialog         |
-| `bg-muted`                                            | #ebe9e7                     | #292623                     | inputs, chips, user bubble      |
-| `bg-code`                                             | #f4f2f0                     | #1b1815                     | code and diff blocks            |
-| `bg-hover` / `bg-active`                              | ink 6 / 8 %                 | ink 7 / 10 %                | row hover / pressed or selected |
-| `bg-inverse` / `fg-inverse`                           | #312d29 / #fefcfa           | #dad7d3 / #15120f           | primary button                  |
-| `border` / `border-strong`                            | #dedcda / #d6d4d2           | #2f2c29 / #393633           | hairlines / control outlines    |
-| `fg` / `fg-muted` / `fg-subtle`                       | #1b1a19 / #646362 / #6a6967 | #eae7e4 / #a7a4a1 / #94928f | three text roles                |
-| `accent` (+`-fg`, `-subtle`, `-ink`)                  | #3b5bd4                     | #839ffc                     | focus, selection, unread, links |
-| `success` / `warning` / `danger` (+`-subtle`, `-ink`) | #00792f / #805400 / #a83634 | #65c67d / #dca331 / #fa8880 | status                          |
-| `focus`                                               | accent                      | accent                      | focus ring                      |
+| Token                                                 | Light                       | Dark                        | Use                                              |
+| ----------------------------------------------------- | --------------------------- | --------------------------- | ------------------------------------------------ |
+| `bg`                                                  | #fefcfa                     | #15120f                     | page                                             |
+| `bg-sidebar`                                          | #f4f2f0                     | #1e1b19                     | sidebar (DSH's nav tone)                         |
+| `bg-raised`                                           | #fefcfa                     | #23201d                     | cards, popovers, dialog                          |
+| `bg-muted`                                            | #ebe9e7                     | #292623                     | inputs, chips, user bubble                       |
+| `bg-code`                                             | #f4f2f0                     | #1b1815                     | code and diff blocks                             |
+| `bg-hover` / `bg-active`                              | ink 6 / 8 %                 | ink 7 / 10 %                | row hover / pressed or selected                  |
+| `bg-inverse` / `fg-inverse`                           | #312d29 / #fefcfa           | #dad7d3 / #15120f           | primary button                                   |
+| `border` / `border-strong`                            | #dedcda / #d6d4d2           | #2f2c29 / #393633           | hairlines / control outlines                     |
+| `fg` / `fg-muted` / `fg-subtle`                       | #1b1a19 / #646362 / #6a6967 | #eae7e4 / #a7a4a1 / #94928f | three text roles                                 |
+| `accent` (+`-fg`, `-subtle`, `-ink`)                  | #3b5bd4                     | #839ffc                     | focus, selection, unread, links                  |
+| `success` / `warning` / `danger` (+`-subtle`, `-ink`) | #00792f / #805400 / #a83634 | #65c67d / #dca331 / #fa8880 | status                                           |
+| `info` (+`-subtle`, `-ink`)                           | #0a6a82                     | #5cc4dc                     | a note, a hint: neither selection nor an outcome |
+| `focus`                                               | accent                      | accent                      | focus ring                                       |
 
 In light a card or popover is the page's own tone, as in DSH: its hairline and elevation separate it. In dark DSH lifts
 the popover to tone 2, and `bg-muted` takes tone 3 so a chip inside a popover still shows.

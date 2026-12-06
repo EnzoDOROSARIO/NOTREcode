@@ -76,6 +76,15 @@ describe('@maocode/design theme', () => {
     expect(low).toEqual([])
   })
 
+  // Blind council 2026-12-06: the required `info` role was placed on no semantic color, so it painted nothing.
+  it('paints the info role as the info trio: its fill, a wash and an ink fitted to the page', () => {
+    const painted = ThemeColors.semantic({ scheme: 'light', roles: { ...warmStone.light, info: '#0a6a82' } })
+    expect(painted.info).toBe('#0a6a82')
+    expect(painted['info-subtle']).not.toBe(painted.bg)
+    expect(ThemeColors.contrastReport(painted).filter(pair => pair.startsWith('info-ink'))).toEqual([])
+    expect(ThemeColors.css({ id: 'koi-pond', light: warmStone.light })).toContain('--mao-color-info:')
+  })
+
   it('reports a pair under its target', () => {
     const painted = { ...ThemeColors.semantic({ scheme: 'light', roles: warmStone.light }), 'fg-muted': '#bbbbbb' }
     expect(ThemeColors.contrastReport(painted)[0]).toBe('fg-muted on bg 1.88:1')
