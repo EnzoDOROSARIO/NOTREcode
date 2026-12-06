@@ -1006,6 +1006,18 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
           const opened = open(model, LayoutMessage.OpenedPanel({ kind: request.kind, params: request.params, to: { _tag: 'Center', group: group.id } }))
           return commit(opened.model, Layouts.closePanel(opened.model.layout, { panel: message.instance }), opened.commands)
         }
+        // A slot item (a status chip, a header button) asking for a panel goes to the open one showing what it asks for
+        // (owner round 33: "1/1 host" opened a second Fleet tab), as a VS Code status bar item reveals its view.
+        const shown =
+          model.layout.panels[message.instance] === undefined && request.beside !== true
+            ? Layouts.panelOrder(model.layout).find(
+                panel =>
+                  panel.kind === request.kind &&
+                  Object.entries(request.params).every(([key, value]) => JSON.stringify(panel.params[key]) === JSON.stringify(value)),
+              )
+            : undefined
+        if (shown !== undefined)
+          return commit(model, Layouts.activatePanel(model.layout, { panel: shown.id }), [FocusSelector.make({ selector: tabSelector(shown.id, model.phone) })])
         // "Open beside": a split right of the group the body was pressed in (a press focuses its group); a phone shows
         // one panel, so there it opens in place.
         const beside = request.beside === true && !model.phone ? openTarget(model) : undefined

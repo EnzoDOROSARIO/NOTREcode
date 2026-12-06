@@ -52,7 +52,7 @@ A **kind** is registered with an id, title, optional icon (a mask class from the
 Two ways to draw a kind:
 
 1. **Shell-drawn** (no `body`): the shell's `panelView(panel)` view input draws it; the shell keeps its own Model (the thread view, settings, backlog).
-2. **A body** (`body: () => import(…)`, opt-in): an Effect UI component (`{ component, events }`) the layout draws as a child, one per instance with the panel's params as `IslandParams`, so two Notes panels keep two texts in their own state. An event it emits opens a panel (`IslandEvents.OpenPanel`, or the body's `panelRequest`). A plugin reload registers the kind again: the panel keeps the body it draws until the next one loaded, and a next body that fails to load keeps the previous one and says so (`data-wb-reload-failed`, make-before-break, AGENTS.md rule 6).
+2. **A body** (`body: () => import(…)`, opt-in): an Effect UI component (`{ component, events }`) the layout draws as a child, one per instance with the panel's params as `IslandParams`, so two Notes panels keep two texts in their own state. An event it emits opens a panel (`IslandEvents.OpenPanel`, or the body's `panelRequest`). A slot item's request (a status chip, a header button) goes to the open panel of that kind whose params hold what it asks for, and opens one only when none does (owner round 33, as a VS Code status bar item reveals its view). A plugin reload registers the kind again: the panel keeps the body it draws until the next one loaded, and a next body that fails to load keeps the previous one and says so (`data-wb-reload-failed`, make-before-break, AGENTS.md rule 6).
 
 ### Slots and plugin UI (`src/contracts.ts`, `src/ui/sources.ts`)
 

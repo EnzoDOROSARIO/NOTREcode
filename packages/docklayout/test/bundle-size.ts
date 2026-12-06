@@ -256,7 +256,12 @@ const pureCalls = [
  * `node packages/docklayout/test/print-bundle-size.ts` measures 34 470 B on its parent and 34 552 B after (+82); ~100 B
  * over this Mac for Linux.
  */
-export const layoutBudgets = { eagerGzipBytes: 34_660 } as const
+/*
+ * 34 660 → 34 730 on 2026-12-06 for owner round 33 #4 (a status chip goes to the open panel it asks for): one branch in
+ * the synchronous update. `node packages/docklayout/test/print-bundle-size.ts` measures 34 552 B on its parent and
+ * 34 626 B after (+74); ~100 B over this Mac for Linux.
+ */
+export const layoutBudgets = { eagerGzipBytes: 34_730 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
