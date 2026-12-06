@@ -20,7 +20,7 @@ import { describeError, explainError } from '../../errors.ts'
 import { Format } from '../../format.ts'
 import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
-import { rightsOf, ThreadRights } from './thread-rights.ts'
+import { ThreadAccess, ThreadRights } from './thread-rights.ts'
 import { pageRegistry } from '../page-registry.ts'
 import { ToolViews } from '@maocode/runtime-contracts/tool-view'
 import { directStreams, makeKeptStreams } from '../../kept-streams.ts'
@@ -1296,7 +1296,7 @@ const readLastRun = (threadId: string): Stream.Stream<ThreadViewMessage, never, 
 const readAccess = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
   Stream.fromEffect(
     KernelClient.use(client => client.invokeById('threads.access', { thread: threadId })).pipe(
-      Effect.map(answer => ThreadViewMessage.ReceivedAccess({ thread: threadId, rights: rightsOf(answer) })),
+      Effect.map(answer => ThreadViewMessage.ReceivedAccess({ thread: threadId, rights: ThreadAccess.rightsOf(answer) })),
       Effect.catch(() => Effect.succeed(ThreadViewMessage.ReceivedAccess({ thread: threadId, rights: null }))),
     ),
   )

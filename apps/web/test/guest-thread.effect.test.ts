@@ -5,7 +5,11 @@ import { assert, describe, it } from '@effect/vitest'
 import { OperationDenied } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { unlessNotExposed } from '../src/web/errors.ts'
-import { may, rightsOf } from '../src/web/shell/thread/thread-rights.ts'
+import { commentBar } from '@maocode/comments/ui-metadata'
+import { resolveSlot } from '@maocode/docklayout/order'
+import { slotWhenHolds } from '@maocode/runtime-contracts/slot-when'
+import { threadCoreItems } from '../src/web/shell/thread/thread-regions.ts'
+import { ThreadAccess } from '../src/web/shell/thread/thread-rights.ts'
 import { RunControl } from '../src/web/views/run-control-component.ts'
 import { type RunControlFacts, runControlChannels } from '../src/web/views/run-control-facts.ts'
 
@@ -29,13 +33,30 @@ const parked: RunControlFacts = {
 
 describe('a guest thread offers only what the person may do', () => {
   it('reads the rights threads.access names, and unknown rights refuse nothing', () => {
-    const viewer = rightsOf({ thread: 't1', rights: ['read'], enforced: false })
+    const viewer = ThreadAccess.rightsOf({ thread: 't1', rights: ['read'], enforced: false })
     assert.deepStrictEqual(viewer, ['read'])
-    assert.isFalse(may(viewer, 'queue'))
-    assert.isFalse(may(viewer, 'approve'))
-    assert.isTrue(may(['read', 'queue', 'steer'], 'queue'))
-    assert.isNull(rightsOf('not an access answer'))
-    assert.isTrue(may(null, 'approve'), 'a server without members refuses nothing on the page')
+    assert.isFalse(ThreadAccess.may(viewer, 'queue'))
+    assert.isFalse(ThreadAccess.may(viewer, 'approve'))
+    assert.isTrue(ThreadAccess.may(['read', 'queue', 'steer'], 'queue'))
+    assert.isNull(ThreadAccess.rightsOf('not an access answer'))
+    assert.isTrue(ThreadAccess.may(null, 'approve'), 'a server without members refuses nothing on the page')
+  })
+
+  // M8: the composer's place follows the rights: the card for a sender, the Comment bar for a commenter, View only else.
+  it("a commenter's composer is the Comment bar, a viewer's the View only line, a sender's the card", () => {
+    assert.strictEqual(ThreadAccess.readerOf(['read', 'comment']), 'comment')
+    assert.strictEqual(ThreadAccess.readerOf(['read']), 'view')
+    assert.strictEqual(ThreadAccess.readerOf(['read', 'comment', 'queue']), '')
+    assert.strictEqual(ThreadAccess.readerOf(null), '', 'unknown rights draw the card: the server decides')
+    const composer = (reader: string) =>
+      resolveSlot(
+        [...threadCoreItems, commentBar].filter(
+          item => item.slot === 'thread.composer' && slotWhenHolds({ when: item.when, params: { threadId: 't1', reader } }),
+        ),
+      ).ordered.map(item => item.id)
+    assert.deepStrictEqual(composer('comment'), ['core:notices', 'core:composer', 'comments.bar'])
+    assert.deepStrictEqual(composer('view'), ['core:notices', 'core:composer', 'core:reader'])
+    assert.deepStrictEqual(composer(''), ['core:notices', 'core:composer', 'core:reader'])
   })
 
   it('a read the credential may not make is quiet; any other failure is said', () => {

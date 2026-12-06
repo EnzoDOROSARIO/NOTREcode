@@ -17,7 +17,7 @@ import { HoldsMessage, HoldsModel, HoldsPart } from './holds-part.ts'
 import { ReviewCardMessage, ReviewCardModel, ReviewCardPart } from './review-card-part.ts'
 import { RunControlMessage, RunControlModel, RunControlPart } from './run-control-part.ts'
 import { ThreadRegions, type ThreadRegionName } from './thread-regions.ts'
-import { may } from './thread-rights.ts'
+import { ThreadAccess } from './thread-rights.ts'
 import { openThread, pendingCall, type ThreadViewOut, ThreadViewMessage, ThreadViewModel, ThreadViewPart, type ThreadViewStep } from './thread-view-part.ts'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
@@ -904,7 +904,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                           }),
                         ),
                   'core:reminders': () =>
-                    model.threadView.threadId === '' || !may(model.threadView.rights, 'queue')
+                    model.threadView.threadId === '' || !ThreadAccess.may(model.threadView.rights, 'queue')
                       ? null
                       : h.div.key(`reminders:${inputs.panel}:${model.threadView.threadId}:${model.reminders}`).children(
                           Reminders(h, {
@@ -917,7 +917,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                   // turn's end sends the first one). The part stays mounted, so a read never blanks the rows.
                   'core:queue': () => {
                     const view = model.threadView
-                    if (view.threadId === '' || !may(view.rights, 'queue')) return null
+                    if (view.threadId === '' || !ThreadAccess.may(view.rights, 'queue')) return null
                     const version = `${view.queued}:${model.queue}:${view.busy ? view.runId : 'idle'}`
                     return h.div.key(`queue:${inputs.panel}:${view.threadId}`).children(
                       Queue(h, {
@@ -949,9 +949,10 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
             inputs.region(ThreadRegions.composer, {
               'core:notices': () =>
                 ThreadViewPart.view(h, model.threadView, { part: 'notices', showStarters: inputs.showStarters, panel: inputs.panel, wrap: toThreadView }),
+              'core:reader': () => (model.threadView.threadId !== '' && !ThreadAccess.may(model.threadView.rights, 'queue') ? viewOnly(h) : null),
               'core:composer': () =>
-                model.threadView.threadId !== '' && !may(model.threadView.rights, 'queue')
-                  ? viewOnly(h)
+                model.threadView.threadId !== '' && !ThreadAccess.may(model.threadView.rights, 'queue')
+                  ? null
                   : h.div
                       .class(styles.card)
                       .attr('id', scopedId('composer-card'))
@@ -1057,7 +1058,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                     RunControlPart.view(h, model.runControl, {
                       call: pendingCall(model.threadView),
                       panel: inputs.panel,
-                      mayDecide: may(model.threadView.rights, 'approve'),
+                      mayDecide: ThreadAccess.may(model.threadView.rights, 'approve'),
                       wrap: message => inputs.wrap(fromRunControl(message)),
                     }),
                   'core:review': () => ReviewCardPart.view(h, model.reviewCard, { panel: inputs.panel, wrap: message => inputs.wrap(fromReviewCard(message)) }),

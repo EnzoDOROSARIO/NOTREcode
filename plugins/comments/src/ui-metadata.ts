@@ -21,6 +21,22 @@ export const messageComments = {
   source: { _tag: 'Island', module: '@maocode/comments/ui/message' },
 } satisfies UiContribution
 
+/**
+ * The commenter's Comment bar in the composer's place (multiplayer M8): it stands in for the shell's "View only" line
+ * (`core:reader`) only when the panel's reader may comment and not send (`reader` is `comment`). GitHub Mobile's sticky
+ * Comment bar; Google Docs' commenter, who comments where an editor types.
+ */
+export const commentBar = {
+  _tag: 'SlotItem',
+  plugin: 'comments',
+  slot: 'thread.composer',
+  id: 'comments.bar',
+  title: 'Comment bar',
+  replace: 'core:reader',
+  when: [{ param: 'reader', equals: 'comment' }],
+  source: { _tag: 'Island', module: '@maocode/comments/ui/bar' },
+} satisfies UiContribution
+
 export const pageCommands = [
   {
     _tag: 'PageCommand',

@@ -54,7 +54,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     what: "The top bar's end group; past five items they fold into the thread's ⋯ menu, and a phone folds every item not pinned.",
   },
   { name: 'thread.body', params: ['threadId'], what: "A thread panel's body, around the timeline." },
-  { name: 'thread.composer', params: ['threadId'], what: 'The composer card.' },
+  {
+    name: 'thread.composer',
+    params: ['threadId', 'reader'],
+    what: 'The composer card; `reader` is `comment` or `view` for a person who may not send, whose line (`core:reader`) an item may replace.',
+  },
   { name: 'thread.composer.attachments', params: ['threadId'], what: "The composer card's attachment row, above the draft." },
   { name: 'thread.composer.start', params: ['threadId'], what: "The composer card's control row, before the model chip." },
   { name: 'thread.composer.end', params: ['threadId'], what: "The composer card's control row, the model chip, the context ring and Send." },

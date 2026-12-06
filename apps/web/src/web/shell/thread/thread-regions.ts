@@ -87,6 +87,8 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.body, 'core:holds', 600),
   coreItem(ThreadRegions.composer, 'core:notices', 100),
   coreItem(ThreadRegions.composer, 'core:composer', 200),
+  // A person who may not send reads one line in the card's place; a plugin may stand in for it (the Comment bar).
+  coreItem(ThreadRegions.composer, 'core:reader', 300),
   coreItem(ThreadRegions.composerAttachments, 'core:files', 100),
   coreItem(ThreadRegions.composerStart, 'core:attach', 100),
   coreItem(ThreadRegions.composerStart, 'core:plan', 200),

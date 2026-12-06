@@ -7,13 +7,14 @@ import { makeComments } from './comments.ts'
 import { commentsAdd, commentsList, commentsResolve, commentsWatch, operations } from './contracts.ts'
 import { exposures } from './exposures.ts'
 import { makeStore, migrations } from './store.ts'
-import { messageComments, pageCommands } from './ui-metadata.ts'
+import { commentBar, messageComments, pageCommands } from './ui-metadata.ts'
 
 /**
  * People's comments on a thread's messages (multiplayer M7): discussions in this plugin's SQLite table, never in the
  * thread's messages, so no agent context reads them. Mentions reach the inbox through `./mentions.ts`, the observer of
  * `comments.add` the runtime hands it; the members plugin guards the operations with the thread's `read` and `comment`
- * rights. The Comment button and its popover are one island in the message's meta slot (`./ui/message.ts`).
+ * rights. The Comment button and its popover are one island in the message's meta slot (`./ui/message.ts`); a commenter's
+ * Comment bar stands in for the composer (`./ui/bar.ts`).
  */
 export const commentsPlugin = () =>
   definePlugin({
@@ -31,7 +32,7 @@ export const commentsPlugin = () =>
         contribute(commentsResolve).impl({ name: 'sqlite', strength: 'default', run: comments.resolve }),
         contribute(commentsWatch).impl({ name: 'pubsub', strength: 'default', run: comments.watch }),
         exposures,
-        contributeUi({ plugin: 'comments', entries: [messageComments, ...pageCommands] }),
+        contributeUi({ plugin: 'comments', entries: [messageComments, commentBar, ...pageCommands] }),
       ]
     }),
   })

@@ -54,6 +54,7 @@ import { sidebarView } from './sidebar.ts'
 import { ThemeMessage } from './theme-part.ts'
 import { type ThreadPanelModel, ThreadPanelPart } from './thread/thread-panel-part.ts'
 import { composerPopoverSlot, type ThreadRegionName } from './thread/thread-regions.ts'
+import { ThreadAccess } from './thread/thread-rights.ts'
 
 /**
  * The Effect UI shell root's view (`main.ts`'s `view`): the phone's drawer, the WebMCP strip, the layout with the
@@ -310,7 +311,8 @@ export const makeShellView = (options: ShellViewOptions) => {
         region(h, model, {
           name,
           // A new thread has no record yet: its items read the agent its first message runs (its tools follow it).
-          input: threadId === '' ? { threadId, agent: threadView.agent.id } : { threadId },
+          // `reader`: who sits in the composer's place, so a plugin's item can stand in for the reader's line (`readerOf`).
+          input: threadId === '' ? { threadId, agent: threadView.agent.id } : { threadId, reader: ThreadAccess.readerOf(threadView.rights) },
           key: `${panel}:${threadId}`,
           core,
           onItemEvent,
