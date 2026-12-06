@@ -332,8 +332,16 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.danger', property: 'boxShadow', value: 'inset 2px 0 0 var(--mao-color-danger)', count: 1 },
   { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.success', property: 'boxShadow', value: 'inset 2px 0 0 var(--mao-color-success)', count: 1 },
   { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.warning', property: 'boxShadow', value: 'inset 2px 0 0 var(--mao-color-warning)', count: 1 },
-  // A QR code is a bit grid: 6 px modules, off the type scale on purpose.
-  { file: '../../plugins/invites/src/ui/invite.ts', recipe: 'styles.qr', property: 'fontSize', value: '6px', count: 1 },
+  // A QR code's quiet zone is four modules, and a module's whole-pixel size depends on the code (`qr.ts`).
+  { file: '../../packages/web-plugin/src/qr.ts', recipe: 'qrClasses.plate', property: 'padding', value: 'var(--qr-quiet)', count: 1 },
+  // The kit's bottom sheet clears a phone's home indicator.
+  {
+    file: '../../packages/web-plugin/src/dialog-chrome.ts',
+    recipe: 'dialogClasses.sheet.phone',
+    property: 'paddingBottom',
+    value: 'calc(16px + env(safe-area-inset-bottom, 0px))',
+    count: 1,
+  },
   // The pill recipes ported from the design: a 7 px side pad between the 4 px and 8 px steps.
   { file: '../../plugins/self-improve/src/ui/improve.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
   { file: '../../plugins/instructions/src/ui/instructions.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },

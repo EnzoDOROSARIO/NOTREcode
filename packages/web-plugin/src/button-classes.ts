@@ -4,7 +4,8 @@ import { css } from '@maocode/design/css'
  * The button as YumCSS classes (DESIGN.md, "Components"): one plain class string per variant and size, which an Effect UI
  * component uses as its `class` (`class: buttonClasses.primarySm`).
  *
- * Sizes are xs 24 / sm 28 / md 36, and both a phone's width and a pointer that cannot hover lift every one to the 44 px
+ * Sizes are xs 24 / sm 28 / md 32 (DSH's one control height, `--dshx-control-h`, shared with the text field, the select
+ * trigger and the segmented track), and both a phone's width and a pointer that cannot hover lift every one to the 44 px
  * target: a finger presses a tablet or a touch laptop as it presses a phone. The press treatment is declared here, so the
  * classes pull no framework into a component's chunk.
  */
@@ -46,10 +47,10 @@ const base = {
 
 const sizeXs = { minHeight: '24px', paddingInline: 0.5, gap: 0.25, fontSize: '2xs' } as const
 const sizeSm = { minHeight: '28px', paddingInline: 1.25, gap: 0.5, fontSize: 'sm' } as const
-const sizeMd = { minHeight: '36px', paddingInline: 1.5, gap: 1, fontSize: 'md' } as const
+const sizeMd = { minHeight: '32px', paddingInline: 1.5, gap: 1, fontSize: 'md' } as const
 
 /** The icon forms hide their words past the box; the accessible name stays on the control (`aria-label`). */
-const squareMd = { width: '36px', minWidth: '36px', height: '36px', padding: 0, gap: 0, $raw: { fontSize: '0' } } as const
+const squareMd = { width: '32px', minWidth: '32px', height: '32px', padding: 0, gap: 0, $raw: { fontSize: '0' } } as const
 const squareSm = { width: '28px', minWidth: '28px', height: '28px', padding: 0, gap: 0, $raw: { fontSize: '0' } } as const
 /** A header's dense square: 30 px under a hovering pointer, a 44 px target where a finger presses it. */
 const squareHeader = {

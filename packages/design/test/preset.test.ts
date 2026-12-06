@@ -180,6 +180,21 @@ describe('@maocode/design preset', () => {
     expect(wrong).toEqual([])
   })
 
+  // Owner round 40 ("this border radius on buttons / select etc looks horribly cheap", "maybe a better font?"): DSH's
+  // scale and its self-hosted Geist pair, read back from the stylesheet a page loads.
+  it('keeps the controls on DSH’s scale: 4–6 px controls, 8 px at most, Geist first, one checkbox for every view', () => {
+    const sheet = createStylesheet(maocodePreset, { tokenVariableNames: 'authored' }).generate([css.raw({ borderRadius: 'md' })])
+    const variable = (name: string) => new RegExp(`--${name}:\\s*([^;}]+)`, 'u').exec(sheet)?.[1]?.trim()
+    expect(['xs', 'sm', 'md', 'lg', 'xl'].map(step => variable(`mao-radius-${step}`))).toEqual(['3px', '4px', '6px', '8px', '8px'])
+    expect(variable('mao-font-sans')).toMatch(/^Geist, /u)
+    expect(variable('mao-font-sans')).not.toContain('Inter')
+    expect(variable('mao-font-mono')).toMatch(/^'Geist Mono', /u)
+    // A platform control would draw its own 13.33 px face and a native box: the globals give both the kit's.
+    expect(sheet).toMatch(/:where\(button, input, select, textarea\)\{[^}]*font-family:inherit/u)
+    expect(sheet).toMatch(/:where\(input\[type="checkbox"\]\)\{[^}]*appearance:none/u)
+    expect(sheet).toMatch(/:where\(input\[type="checkbox"\]\)\{[^}]*border-radius:var\(--mao-radius-sm\)/u)
+  })
+
   it.effect('apps/web/DESIGN.md names the colors the preset paints', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem

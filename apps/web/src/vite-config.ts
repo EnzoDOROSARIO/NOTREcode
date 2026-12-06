@@ -190,7 +190,7 @@ const pageDependencies = [
   '@maocode/web-plugin > @shikijs/langs/tsx',
   '@maocode/web-plugin > @shikijs/langs/typescript',
   '@maocode/web-plugin > @shikijs/langs/yaml',
-  '@maocode/invites > uqr',
+  '@maocode/web-plugin > uqr',
   '@maocode/docklayout > xstate',
   '@maocode/docklayout > xstate/fsm',
   '@maocode/runs > xstate/persist',

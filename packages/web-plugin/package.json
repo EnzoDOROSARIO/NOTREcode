@@ -57,7 +57,10 @@
     "./highlight": "./src/highlight.ts",
     "./inline-refs": "./src/inline-refs.ts",
     "./operation-form": "./src/operation-form.ts",
-    "./settings-form": "./src/settings-form.ts"
+    "./settings-form": "./src/settings-form.ts",
+    "./dialog-chrome": "./src/dialog-chrome.ts",
+    "./qr": "./src/qr.ts",
+    "./qr-encode": "./src/qr-encode.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
@@ -69,7 +72,8 @@
     "@maocode/ui-control": "workspace:*",
     "@shikijs/langs": "4.6.0",
     "effect": "catalog:",
-    "shiki": "4.6.0"
+    "shiki": "4.6.0",
+    "uqr": "0.1.3"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",

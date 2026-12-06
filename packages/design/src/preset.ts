@@ -20,7 +20,8 @@ const tokens = define.tokens({
    */
   radii: { px: '1px', xs: '3px', sm: '4px', md: '6px', lg: '8px', xl: '8px', full: '999px', round: '50%' },
   fonts: {
-    sans: "Geist, Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif",
+    /** DSH's pair, self-hosted by the web app (`apps/web/src/web/fonts`); the system faces cover other scripts. */
+    sans: "Geist, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif",
     mono: "'Geist Mono', ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace",
   },
   fontSizes: {
@@ -242,6 +243,71 @@ export const maocodePreset = define.preset(
         WebkitFontSmoothing: 'antialiased',
       },
       ':focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+      /*
+       * Form controls draw in the page's face (owner round 40: "these form components are UGLY"): a browser gives them
+       * its own 13.33 px system font. `:where()` keeps these at zero specificity, so a view's class always wins.
+       */
+      ':where(button, input, select, textarea)': { fontFamily: 'inherit', fontSize: 'inherit', color: 'inherit' },
+      // A field a view left unstyled still looks like the kit's (`panelClasses.input`), not the platform's.
+      ':where(input:not([class], [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]), textarea:not([class]))': {
+        boxSizing: 'border-box',
+        minHeight: '32px',
+        paddingInline: 1.25,
+        paddingBlock: 0.75,
+        borderWidth: '1px',
+        borderStyle: 'solid',
+        borderColor: 'field-edge',
+        borderRadius: 'md',
+        backgroundColor: 'bg-raised',
+        color: 'fg',
+        fontSize: 'sm',
+        lineHeight: 'tight',
+      },
+      ':where(input:not([class], [type="checkbox"], [type="radio"]), textarea:not([class])):focus-visible': { outlineOffset: '-1px' },
+      ':where(input:not([class]), textarea:not([class]))::placeholder': { color: 'fg-subtle' },
+      /*
+       * One checkbox (DSH's, as its kit draws it): a 16 px box with the field's 3:1 edge and a 4 px corner, the switch's
+       * "on" fill (`control-on`) and its check when on, a dash when mixed. The native control keeps its keys, form value and
+       * label click.
+       */
+      ':where(input[type="checkbox"])': {
+        appearance: 'none',
+        flex: 'none',
+        display: 'inline-grid',
+        placeContent: 'center',
+        boxSizing: 'border-box',
+        width: '16px',
+        height: '16px',
+        margin: 0,
+        borderWidth: '1px',
+        borderStyle: 'solid',
+        borderColor: 'field-edge',
+        borderRadius: 'sm',
+        backgroundColor: 'bg-raised',
+        verticalAlign: 'middle',
+        cursor: 'pointer',
+        transitionProperty: 'background-color, border-color',
+        transitionDuration: 'fast',
+        transitionTimingFunction: 'hover',
+      },
+      ':where(input[type="checkbox"])::before': {
+        content: '""',
+        width: '12px',
+        height: '12px',
+        backgroundColor: 'control-on-fg',
+        maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")`,
+        maskSize: 'contain',
+        maskRepeat: 'no-repeat',
+        maskPosition: 'center',
+        opacity: 0,
+      },
+      ':where(input[type="checkbox"]:checked, input[type="checkbox"]:indeterminate)': { backgroundColor: 'control-on', borderColor: 'control-on' },
+      ':where(input[type="checkbox"]:checked)::before': { opacity: 1 },
+      ':where(input[type="checkbox"]:indeterminate)::before': {
+        opacity: 1,
+        maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E")`,
+      },
+      ':where(input[type="checkbox"]:disabled)': { opacity: 0.5, cursor: 'not-allowed' },
       'p:empty': { display: 'none' },
       '::selection': { backgroundColor: 'accent-subtle', color: 'fg' },
       // Quoted passages (`@maocode/web-plugin/quote-marks`, CSS Custom Highlights): a draft annotation is underlined in
