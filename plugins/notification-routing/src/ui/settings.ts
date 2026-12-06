@@ -17,8 +17,8 @@ import {
   notificationsUnmute,
   PreferencesView,
   QuietHours,
-  type Weekday,
 } from '../contracts.ts'
+import { SettingsText } from '../settings-text.ts'
 
 /**
  * Settings › Notification rules: when this person may be interrupted and by what. Quiet hours read like macOS Focus's
@@ -142,46 +142,8 @@ type Model = typeof Model.Type
 
 const emptyView: PreferencesView = { rules: [], quietWindows: [], channels: [], kinds: [], effective: [], urgencyAdvice: 'off' }
 
-const weekdays: ReadonlyArray<{ readonly day: Weekday; readonly letter: string; readonly name: string }> = [
-  { day: 'monday', letter: 'M', name: 'Monday' },
-  { day: 'tuesday', letter: 'T', name: 'Tuesday' },
-  { day: 'wednesday', letter: 'W', name: 'Wednesday' },
-  { day: 'thursday', letter: 'T', name: 'Thursday' },
-  { day: 'friday', letter: 'F', name: 'Friday' },
-  { day: 'saturday', letter: 'S', name: 'Saturday' },
-  { day: 'sunday', letter: 'S', name: 'Sunday' },
-]
-
 /** The account's own window; a device's window is that device's business. */
 const accountQuiet = (view: PreferencesView): QuietHours | undefined => view.quietWindows.find(window => window.device === null)?.quiet
-
-/** Slack's default schedule: every day, 22:00 to 08:00, in the zone this browser is in until the person picks another. */
-const defaultQuiet = (zone: string): QuietHours => ({ zone, days: weekdays.map(entry => entry.day), start: '22:00', end: '08:00' })
-
-/** The days as Slack's schedule names them: Every day, Weekdays, Weekends, or the days themselves. */
-const daysLabel = (days: ReadonlyArray<Weekday>): string => {
-  const set = new Set(days)
-  if (set.size === 7) return 'Every day'
-  const weekdaysOnly = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'] satisfies ReadonlyArray<Weekday>
-  if (set.size === 5 && weekdaysOnly.every(day => set.has(day))) return 'Weekdays'
-  if (set.size === 2 && set.has('saturday') && set.has('sunday')) return 'Weekends'
-  return weekdays
-    .filter(entry => set.has(entry.day))
-    .map(entry => entry.name.slice(0, 3))
-    .join(', ')
-}
-
-const quietSummary = (quiet: QuietHours | undefined): string =>
-  quiet === undefined ? 'Off' : `${daysLabel(quiet.days)}, ${quiet.start}–${quiet.end} (${quiet.zone})`
-
-/** A channel's name as a column header: the ones maocode ships, then the id as written. */
-const channelLabels = new Map([
-  ['desktop', 'Desktop'],
-  ['push', 'Push'],
-  ['terminal', 'Terminal'],
-  ['email', 'Email'],
-])
-const channelLabel = (channel: string): string => channelLabels.get(channel) ?? channel
 
 const cellOf = (view: PreferencesView, kind: string, channel: string) => view.effective.find(cell => cell.kind === kind && cell.channel === channel)
 
@@ -305,11 +267,13 @@ export const NotificationRulesNoDeps = Definition.make({
     Loaded: ($, { view, zones, browserZone }) => $.evolve({ loaded: true, read: true, error: '', view, zones: [...zones], browserZone }),
     Saved: ($, { view }) => $.evolve({ error: '', view }),
     Failed: ($, { message }) => $.evolve({ loaded: true, error: message }),
-    QuietToggled: $ => $.run(SetQuietHours.make({ quiet: accountQuiet($.model.view) === undefined ? defaultQuiet($.model.browserZone) : null })),
+    QuietToggled: $ => $.run(SetQuietHours.make({ quiet: accountQuiet($.model.view) === undefined ? SettingsText.defaultQuiet($.model.browserZone) : null })),
     DayToggled: ($, { day }) => {
       const quiet = accountQuiet($.model.view)
       if (quiet === undefined) return $
-      const days = weekdays.filter(entry => (entry.day === day ? !quiet.days.includes(entry.day) : quiet.days.includes(entry.day))).map(entry => entry.day)
+      const days = SettingsText.week
+        .filter(entry => (entry.day === day ? !quiet.days.includes(entry.day) : quiet.days.includes(entry.day)))
+        .map(entry => entry.day)
       return $.run(SetQuietHours.make({ quiet: { ...quiet, days } }))
     },
     StartChanged: ($, { value }) => {
@@ -374,7 +338,7 @@ export const NotificationRulesNoDeps = Definition.make({
                 .attr('role', 'group')
                 .attr('aria-label', 'Quiet days')
                 .children(
-                  ...weekdays.map(entry =>
+                  ...SettingsText.week.map(entry =>
                     h.button
                       .attr('type', 'button')
                       .class(styles.day)
@@ -461,7 +425,7 @@ export const NotificationRulesNoDeps = Definition.make({
                 h.tr.children(
                   h.th.attr('scope', 'col').class(classes(styles.headCell, styles.headKind)).children('Notification'),
                   ...interruptions.map(channel =>
-                    h.th.attr('scope', 'col').class(styles.headCell).attr('data-channel', channel).children(channelLabel(channel)),
+                    h.th.attr('scope', 'col').class(styles.headCell).attr('data-channel', channel).children(SettingsText.channelLabel(channel)),
                   ),
                 ),
               ),
@@ -485,7 +449,7 @@ export const NotificationRulesNoDeps = Definition.make({
                               .attr('type', 'checkbox')
                               .class(styles.box)
                               .attr('data-cell', `${kind.id}/${channel}`)
-                              .attr('aria-label', `${kind.title}: ${channelLabel(channel)}`)
+                              .attr('aria-label', `${kind.title}: ${SettingsText.channelLabel(channel)}`)
                               .checked(cell?.decision === 'enabled')
                               .disabled(unavailable)
                               .on('change', () => NotificationRulesMessage.CellToggled({ kind: kind.id, channel })),
@@ -509,7 +473,7 @@ export const NotificationRulesNoDeps = Definition.make({
           : h.div.class(styles.block).children(
               h.h3.class(styles.heading).children('Schedule'),
               row(
-                { label: 'Quiet hours', note: quietSummary(quiet), attr: 'quiet' },
+                { label: 'Quiet hours', note: SettingsText.quietSummary(quiet), attr: 'quiet' },
                 switchControl(h, {
                   id: 'quiet-hours',
                   label: 'Quiet hours',

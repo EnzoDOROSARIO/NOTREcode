@@ -29,6 +29,7 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "leftovers", title: "Leftovers", slash: "leftovers", operations: ["leftovers.list","leftovers.remove"], load: () => import('@maocode/leftovers/tui/leftovers').then(module => module.default) },
   { screen: "members", title: "Members", slash: "members", operations: ["orgs.list","members.me","orgs.get","members.invitations"], load: () => import('@maocode/members/tui/members').then(module => module.default) },
   { screen: "memory", title: "Memory", slash: "memory", operations: ["memory.list","memory.search","memory.note","memory.forget"], load: () => import('@maocode/memory/tui/memory').then(module => module.default) },
+  { screen: "notification-rules", title: "Notification rules", slash: "notification-rules", operations: ["notifications.preferences","notifications.setQuietHours","notifications.setPreference","notifications.unmute"], load: () => import('@maocode/notification-routing/tui/rules').then(module => module.default) },
   { screen: "decisions", title: "Decisions", slash: "decisions", operations: ["decisions.recent"], load: () => import('@maocode/observability/tui/decisions').then(module => module.default) },
   { screen: "traces", title: "Traces", slash: "traces", operations: ["traces.list","traces.get"], load: () => import('@maocode/observability/tui/traces').then(module => module.default) },
   { screen: "usage", title: "Usage", slash: "usage", operations: ["usage.report"], load: () => import('@maocode/observability/tui/usage').then(module => module.default) },

@@ -1,21 +1,21 @@
 ┌─ threads 4 ──────────┐┌─ Fix the flaky watcher test ────────────── ↑ 17 ─────┐
 │/┌─ palette ────────────────────────────────────────────────────────────────┐ │
 │●│ ›                                                                        │ │
-│ │   New thread            ctrl+n                                           │ │
-│ │ › Choose agent or model ctrl+o                                           │ │
-│ │   Search threads        ctrl+f                                           │'│
-│ │   Find in this thread   /                                                │ │
-│ │   Edit draft in $EDITOR ctrl+g                                           │ │
-│ │   Toggle sidebar        ctrl+b                                           │ │
-│ │   Show archived         v                                                │ │
-│ │   Open inbox            ctrl+t                                           │ │
-│ │   Approve pending call  a                                                │ │
-│ │   Reject pending call   r                                                │ │
-│ │   Interrupt run         ctrl+c                                           │ │
-│ │   Keys                  f1                                               │ │
-│ │   Quit                  ctrl+q                                           │ │
-│ │   Open Health           /health · health.list                            │ │
-│ │   Open Plugins          /plugins · plugins.list                          │ │
+│ │   New thread              ctrl+n                                         │ │
+│ │ › Choose agent or model   ctrl+o                                         │ │
+│ │   Search threads          ctrl+f                                         │'│
+│ │   Find in this thread     /                                              │ │
+│ │   Edit draft in $EDITOR   ctrl+g                                         │ │
+│ │   Toggle sidebar          ctrl+b                                         │ │
+│ │   Show archived           v                                              │ │
+│ │   Open inbox              ctrl+t                                         │ │
+│ │   Approve pending call    a                                              │ │
+│ │   Reject pending call     r                                              │ │
+│ │   Interrupt run           ctrl+c                                         │ │
+│ │   Keys                    f1                                             │ │
+│ │   Quit                    ctrl+q                                         │ │
+│ │   Open Health             /health · health.list                          │ │
+│ │   Open Plugins            /plugins · plugins.list                        │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐

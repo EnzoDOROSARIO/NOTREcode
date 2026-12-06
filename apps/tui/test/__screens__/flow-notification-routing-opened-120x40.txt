@@ -1,0 +1,40 @@
+┌─ threads 0 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐
+│/ search                      ││                                                                                      │
+│ no threads yet               ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│              ┌─ Notification rules · quiet hours · 15 ────────────────────────────────────────────────┐              │
+│              │ › Quiet hours                          off                                             │              │
+│              │   ● All notifications                  on                                              │              │
+│              │   ● Someone asks to sign in            on                                              │              │
+│              │   ● A budget nears its limit           on                                              │              │
+│              │   ● A budget is exceeded               on                                              │              │
+│              │   ● A harness update is available      on                                              │              │
+│              │   ● A landing is parked                on                                              │              │
+│              │   ● A shell command asks for attention on                                              │              │
+│              │   ● An agent CLI asks for attention    on                                              │              │
+│              │   ● A health check fails               on                                              │              │
+│              │   ● A review is requested              on                                              │              │
+│              │   ● A goal stopped                     on                                              │              │
+│              │   ● A new machine connects             on                                              │              │
+│              │   ● An agent asks you a question       on                                              │              │
+│              │   ● Agent mail arrives                 on                                              │              │
+│              │                                                                                        │              │
+│              │ [q] Quiet hours on or off  [b] Blocking breaks through  [esc] close                    │              │
+│              └────────────────────────────────────────────────────────────────────────────────────────┘              │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              │└──────────────────────────────────────────────────────────────────────────────────────┘
+│                              │┌─ new thread · enter sends ───────────────────────────────────────────────────────────┐
+│                              ││                                                                                      │
+└──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>                      esc close · ↑↓ move · tab section · q Quiet hours on or off

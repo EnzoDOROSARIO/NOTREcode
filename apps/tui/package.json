@@ -48,6 +48,7 @@
     "@maocode/members": "workspace:*",
     "@maocode/memory": "workspace:*",
     "@maocode/models": "workspace:*",
+    "@maocode/notification-routing": "workspace:*",
     "@maocode/observability": "workspace:*",
     "@maocode/pairing": "workspace:*",
     "@maocode/participants": "workspace:*",

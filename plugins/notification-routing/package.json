@@ -10,10 +10,12 @@
     "./quiet-hours": "./src/quiet-hours.ts",
     "./preferences-store": "./src/preferences-store.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./ui/settings": "./src/ui/settings.ts"
+    "./ui/settings": "./src/ui/settings.ts",
+    "./tui/rules": "./src/tui/rules.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
@@ -22,5 +24,22 @@
     "@maocode/storage": "workspace:*",
     "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "notification-routing",
+    "tui": [
+      {
+        "screen": "notification-rules",
+        "title": "Notification rules",
+        "slash": "notification-rules",
+        "module": "./tui/rules",
+        "operations": [
+          "notifications.preferences",
+          "notifications.setQuietHours",
+          "notifications.setPreference",
+          "notifications.unmute"
+        ]
+      }
+    ]
   }
 }

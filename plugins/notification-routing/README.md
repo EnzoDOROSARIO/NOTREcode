@@ -88,6 +88,13 @@ Every control is one write (`notifications.setQuietHours`, `notifications.setPre
 answer is the whole view, so the section holds no rule of its own. Scenes: `ui/scenes.ts`; captures:
 `apps/web/artifacts/scene-notification-routing-*.png`.
 
+## TUI: /notification-rules
+
+`src/tui/rules.ts` declares the same settings as a TUI screen: quiet hours, then one section per interruption channel
+with each kind by its title, then muted items. `q` turns quiet hours on (every day, 22:00–08:00, in this terminal's zone)
+or off, `b` flips whether blocking breaks through, `t` flips one kind on one channel, `u` unmutes an item. The web section
+and the screen share their wording (`src/settings-text.ts`). Frame: `apps/tui/test/__screens__/flow-notification-rules-*`.
+
 ## Authorization
 
 1. Reading or writing a setting always belongs to the calling person: the operations take no participant parameter, so

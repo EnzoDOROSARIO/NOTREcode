@@ -7,6 +7,7 @@
   "devDependencies": {
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
     "@maocode/notification-routing": "workspace:*",

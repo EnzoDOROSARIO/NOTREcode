@@ -142,6 +142,41 @@
           "phone": "apps/web/artifacts/scene-notification-routing-phone-390-dark.png"
         }
       ]
+    },
+    {
+      "id": "tui-screen",
+      "title": "The same rules in the terminal: /notification-rules",
+      "summary": "A TUI screen declared as data: quiet hours first (q turns them on as every day, 22:00–08:00 in this terminal's zone, or off; b flips whether blocking breaks through), then one section per interruption channel listing each declared kind by its title with whether it reaches you there (t flips it), then the items muted from their own menu (u unmutes). An inbox-only installation gets one row naming the setting that adds a channel. Every key is one notify write and the screen reloads to the router's answer; it shares its wording with the web section.",
+      "surfaces": ["tui"],
+      "operations": ["notifications.preferences", "notifications.setQuietHours", "notifications.setPreference", "notifications.unmute"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/tui-rules.test.ts",
+          "test": "lists quiet hours, each kind under each interruption channel, and the muted items, in sections"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/tui-rules.test.ts",
+          "test": "t flips one kind on one channel, q turns quiet hours off, b flips the breakthrough, u unmutes an item"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/screen-notification-rules.test.ts",
+          "test": "lists quiet hours and every kind under desktop, flips one kind with t and turns quiet hours on with q (80x24)"
+        }
+      ],
+      "evidence": {
+        "tui": {
+          "scenes": ["notification-routing-populated"],
+          "screenshots": [
+            "apps/tui/test/__screens__/flow-notification-routing-opened-80x24.txt",
+            "apps/tui/test/__screens__/flow-notification-routing-opened-120x40.txt"
+          ],
+          "recordings": []
+        }
+      }
     }
   ]
 }

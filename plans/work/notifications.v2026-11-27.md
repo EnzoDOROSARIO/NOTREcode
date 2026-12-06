@@ -24,10 +24,11 @@ selectable adapters consume it, with actionable, synchronized, per-person inbox 
 | E audiences | landed | `plugins/members/src/notification-audience.ts` (Owner, Thread, Participant, Caller), `plugins/team/src/notification-audience.ts` (Team, role), composed in `packages/runtime/src/builtins.ts` |
 | Z composition | landed | the router and the center share one audience resolver and one kind list in `builtins.ts` |
 | W writer migration | mostly landed | questions, goals, web access, health, queue, drop, mail, budgets, harness update, device login, server clients, shell and agent OSC publish typed kinds; runs and mentions still go through the inbox observers (W1) |
-| F–J exposures, web/TUI center, channels, retention | partly landed | the bell and panel (G) and the TUI inbox (H) exist; per-device rules in Settings and a TUI notification-rules view are open |
+| D surface: TUI /notification-rules | landed 2026-12-06 | `plugins/notification-routing/src/tui/rules.ts`, sharing its wording with the web section |
+| F–J exposures, web/TUI center, channels, retention | partly landed | the bell and panel (G) and the TUI inbox (H) exist; per-device rules on both settings surfaces are open |
 
-Resume here: per-device quiet hours and rules in the Settings section, a TUI view of the same settings, then W1 (runs
-approvals and mentions as neutral kinds).
+Resume here: W1 (runs approvals and mentions as neutral kinds), then per-device quiet hours and rules on the web and TUI
+settings surfaces.
 
 ## 1. Goal and measured evidence (de89f9e4)
 
