@@ -2309,6 +2309,7 @@ export const paletteless = {
   'panel.rename': 'a rail item’s or a tab’s Rename (page.tab.rename, listed) runs it',
   'status.move': 'it needs two items: a drag between two status bar items runs it',
   'status.hide': "it needs an item: a row of the status bar's items menu (page.status.menu, listed) runs it",
+  'context.fold': "it needs a card: a context card's title folds or opens it, and Show or fold the context column (page.context.toggle) is listed",
   'thread.mark': 'it needs a thread id: a thread tab’s Change status › and the thread list’s row menu run it',
   'thread.mention': 'it needs a thread id: a thread tab’s @Mention thread runs it, and the message box completes `@thread:`',
   'palette.open': 'the palette is open already',
