@@ -9624,6 +9624,418 @@
     ]
   },
   {
+    "plugin": "team",
+    "file": "plugins/team/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "team-empty",
+        "label": "No team yet: make one from a terminal, or join with a link",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "team.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          }
+        ]
+      },
+      {
+        "id": "team-loading",
+        "label": "Reading the teams",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "team-error",
+        "label": "The read failed",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "team.list",
+            "reply": {
+              "ok": false,
+              "error": "TeamFailure: database is locked — check the SQLite file"
+            }
+          }
+        ]
+      },
+      {
+        "id": "team-populated",
+        "label": "An owned team: three members, three shared threads and a teammate that did not answer",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "team.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "signed": {
+                    "roster": {
+                      "team": "mao://z6MkPatKey/team/acme",
+                      "name": "acme",
+                      "repoKey": "github.com/acme/app",
+                      "version": 4,
+                      "members": [
+                        {
+                          "installation": "did:key:z6MkPatKey",
+                          "url": "https://pat.acme.dev:7340",
+                          "participant": "pat",
+                          "name": "Pat",
+                          "role": "admin",
+                          "joinedAt": 1793034000000
+                        },
+                        {
+                          "installation": "did:key:z6MkAda",
+                          "url": "https://ada.acme.dev:7340",
+                          "participant": "ada",
+                          "name": "Ada",
+                          "role": "admin",
+                          "joinedAt": 1794675600000
+                        },
+                        {
+                          "installation": "did:key:z6MkGrace",
+                          "url": "https://grace.acme.dev:7340",
+                          "participant": "grace",
+                          "name": "Grace",
+                          "role": "member",
+                          "joinedAt": 1796230800000
+                        }
+                      ],
+                      "issuedAt": 1796403600000
+                    },
+                    "signature": "c2lnbmVk"
+                  },
+                  "verified": true,
+                  "own": true,
+                  "project": "/home/pat/acme/app"
+                }
+              ]
+            }
+          },
+          {
+            "operation": "team.feed",
+            "reply": {
+              "ok": true,
+              "output": {
+                "rows": [
+                  {
+                    "team": "mao://z6MkPatKey/team/acme",
+                    "project": "github.com/acme/app",
+                    "level": "steerable",
+                    "updatedAt": 1796486400000,
+                    "run": {
+                      "id": "run-7",
+                      "status": "running"
+                    },
+                    "watchers": 2,
+                    "attended": true,
+                    "thread": "mao://z6MkPatKey/thread/t-41",
+                    "title": "Retry the upload with a queue",
+                    "owner": "Ada"
+                  },
+                  {
+                    "team": "mao://z6MkPatKey/team/acme",
+                    "project": "github.com/acme/app",
+                    "level": "team",
+                    "updatedAt": 1796486400000,
+                    "run": null,
+                    "watchers": 1,
+                    "attended": true,
+                    "thread": "mao://z6MkPatKey/thread/t-38",
+                    "title": "Speed up the test suite",
+                    "owner": "Grace"
+                  },
+                  {
+                    "team": "mao://z6MkPatKey/team/acme",
+                    "project": "github.com/acme/app",
+                    "level": "team",
+                    "updatedAt": 1796403600000,
+                    "run": null,
+                    "watchers": 0,
+                    "attended": false,
+                    "thread": "mao://z6MkPatKey/thread/t-35",
+                    "title": "Draft the release notes",
+                    "owner": "Ada"
+                  }
+                ],
+                "problems": [
+                  {
+                    "member": "did:key:z6MkLinus",
+                    "url": "https://linus.acme.dev:7340",
+                    "problem": "peers.ask answered unreachable after 5 s",
+                    "hint": "Ask Linus to start maocode, or check the address with mao team list."
+                  }
+                ],
+                "accepted": 0
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "team-comments",
+        "label": "The notes left on a shared thread, which its agent never reads",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "team.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "signed": {
+                    "roster": {
+                      "team": "mao://z6MkPatKey/team/acme",
+                      "name": "acme",
+                      "repoKey": "github.com/acme/app",
+                      "version": 4,
+                      "members": [
+                        {
+                          "installation": "did:key:z6MkPatKey",
+                          "url": "https://pat.acme.dev:7340",
+                          "participant": "pat",
+                          "name": "Pat",
+                          "role": "admin",
+                          "joinedAt": 1793034000000
+                        },
+                        {
+                          "installation": "did:key:z6MkAda",
+                          "url": "https://ada.acme.dev:7340",
+                          "participant": "ada",
+                          "name": "Ada",
+                          "role": "admin",
+                          "joinedAt": 1794675600000
+                        },
+                        {
+                          "installation": "did:key:z6MkGrace",
+                          "url": "https://grace.acme.dev:7340",
+                          "participant": "grace",
+                          "name": "Grace",
+                          "role": "member",
+                          "joinedAt": 1796230800000
+                        }
+                      ],
+                      "issuedAt": 1796403600000
+                    },
+                    "signature": "c2lnbmVk"
+                  },
+                  "verified": true,
+                  "own": true,
+                  "project": "/home/pat/acme/app"
+                }
+              ]
+            }
+          },
+          {
+            "operation": "team.feed",
+            "reply": {
+              "ok": true,
+              "output": {
+                "rows": [
+                  {
+                    "team": "mao://z6MkPatKey/team/acme",
+                    "project": "github.com/acme/app",
+                    "level": "steerable",
+                    "updatedAt": 1796486400000,
+                    "run": {
+                      "id": "run-7",
+                      "status": "running"
+                    },
+                    "watchers": 2,
+                    "attended": true,
+                    "thread": "mao://z6MkPatKey/thread/t-41",
+                    "title": "Retry the upload with a queue",
+                    "owner": "Ada"
+                  },
+                  {
+                    "team": "mao://z6MkPatKey/team/acme",
+                    "project": "github.com/acme/app",
+                    "level": "team",
+                    "updatedAt": 1796486400000,
+                    "run": null,
+                    "watchers": 1,
+                    "attended": true,
+                    "thread": "mao://z6MkPatKey/thread/t-38",
+                    "title": "Speed up the test suite",
+                    "owner": "Grace"
+                  },
+                  {
+                    "team": "mao://z6MkPatKey/team/acme",
+                    "project": "github.com/acme/app",
+                    "level": "team",
+                    "updatedAt": 1796403600000,
+                    "run": null,
+                    "watchers": 0,
+                    "attended": false,
+                    "thread": "mao://z6MkPatKey/thread/t-35",
+                    "title": "Draft the release notes",
+                    "owner": "Ada"
+                  }
+                ],
+                "problems": [
+                  {
+                    "member": "did:key:z6MkLinus",
+                    "url": "https://linus.acme.dev:7340",
+                    "problem": "peers.ask answered unreachable after 5 s",
+                    "hint": "Ask Linus to start maocode, or check the address with mao team list."
+                  }
+                ],
+                "accepted": 0
+              }
+            }
+          },
+          {
+            "operation": "team.comments",
+            "reply": {
+              "ok": true,
+              "output": {
+                "comments": [
+                  {
+                    "id": "c1",
+                    "thread": "mao://z6MkPatKey/thread/t-41",
+                    "author": "grace",
+                    "text": "The retry should back off: the API rate-limits after three calls.",
+                    "at": 1796482800000
+                  },
+                  {
+                    "id": "c2",
+                    "thread": "mao://z6MkPatKey/thread/t-41",
+                    "author": "pat",
+                    "text": "Agreed — keep the queue in memory for now, we can persist it later.",
+                    "at": 1796486400000
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "team-phone",
+        "label": "The team on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "team.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "signed": {
+                    "roster": {
+                      "team": "mao://z6MkPatKey/team/acme",
+                      "name": "acme",
+                      "repoKey": "github.com/acme/app",
+                      "version": 4,
+                      "members": [
+                        {
+                          "installation": "did:key:z6MkPatKey",
+                          "url": "https://pat.acme.dev:7340",
+                          "participant": "pat",
+                          "name": "Pat",
+                          "role": "admin",
+                          "joinedAt": 1793034000000
+                        },
+                        {
+                          "installation": "did:key:z6MkAda",
+                          "url": "https://ada.acme.dev:7340",
+                          "participant": "ada",
+                          "name": "Ada",
+                          "role": "admin",
+                          "joinedAt": 1794675600000
+                        },
+                        {
+                          "installation": "did:key:z6MkGrace",
+                          "url": "https://grace.acme.dev:7340",
+                          "participant": "grace",
+                          "name": "Grace",
+                          "role": "member",
+                          "joinedAt": 1796230800000
+                        }
+                      ],
+                      "issuedAt": 1796403600000
+                    },
+                    "signature": "c2lnbmVk"
+                  },
+                  "verified": true,
+                  "own": true,
+                  "project": "/home/pat/acme/app"
+                }
+              ]
+            }
+          },
+          {
+            "operation": "team.feed",
+            "reply": {
+              "ok": true,
+              "output": {
+                "rows": [
+                  {
+                    "team": "mao://z6MkPatKey/team/acme",
+                    "project": "github.com/acme/app",
+                    "level": "steerable",
+                    "updatedAt": 1796486400000,
+                    "run": {
+                      "id": "run-7",
+                      "status": "running"
+                    },
+                    "watchers": 2,
+                    "attended": true,
+                    "thread": "mao://z6MkPatKey/thread/t-41",
+                    "title": "Retry the upload with a queue",
+                    "owner": "Ada"
+                  },
+                  {
+                    "team": "mao://z6MkPatKey/team/acme",
+                    "project": "github.com/acme/app",
+                    "level": "team",
+                    "updatedAt": 1796486400000,
+                    "run": null,
+                    "watchers": 1,
+                    "attended": true,
+                    "thread": "mao://z6MkPatKey/thread/t-38",
+                    "title": "Speed up the test suite",
+                    "owner": "Grace"
+                  },
+                  {
+                    "team": "mao://z6MkPatKey/team/acme",
+                    "project": "github.com/acme/app",
+                    "level": "team",
+                    "updatedAt": 1796403600000,
+                    "run": null,
+                    "watchers": 0,
+                    "attended": false,
+                    "thread": "mao://z6MkPatKey/thread/t-35",
+                    "title": "Draft the release notes",
+                    "owner": "Ada"
+                  }
+                ],
+                "problems": [
+                  {
+                    "member": "did:key:z6MkLinus",
+                    "url": "https://linus.acme.dev:7340",
+                    "problem": "peers.ask answered unreachable after 5 s",
+                    "hint": "Ask Linus to start maocode, or check the address with mao team list."
+                  }
+                ],
+                "accepted": 0
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "thread-notify",
     "file": "plugins/thread-notify/ui/scenes.ts",
     "scenes": [

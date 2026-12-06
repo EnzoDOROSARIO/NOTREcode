@@ -433,6 +433,15 @@ const drawn = {
         })
       }),
   },
+  team: {
+    draw: ({ element, client, scene }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/team/ui/team'))
+        yield* mountIsland({ component: module.Team, events: module.TeamEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+        // The notes open under the row whose Comments was pressed, with the island's own handler.
+        if (scene === 'team-comments') yield* pressWhenDrawn(element, '[data-feed-row] [data-action="comments"]')
+      }),
+  },
   watchtower: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {

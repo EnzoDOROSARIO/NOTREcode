@@ -7,6 +7,13 @@
       "summary": "There is no central server: the installation that creates a team owns a roster signed with its Ed25519 key, and `repoKey` folds every remote spelling of one repository into the key teammates share. Try `mao ops run team.create '{\"project\":\"<folder>\"}'`, open the Team panel, or `/team` in the TUI.",
       "surfaces": ["web", "tui", "agent", "server"],
       "operations": ["team.create", "team.list", "team.join", "team.leave", "team.peer.roster"],
+      "evidence": {
+        "web": {
+          "scenes": ["team-populated", "team-phone"],
+          "screenshots": ["apps/web/artifacts/scene-team-populated-1280-dark.png", "apps/web/artifacts/scene-team-phone-390-dark.png"],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",
@@ -65,6 +72,13 @@
       "summary": "A team can have several admins; the last admin cannot be demoted, a removal bumps the roster version and re-signs it, and the owner row carries no role or removal action. The row buttons run `team.promote`, `team.demote` and `team.remove`, each confirmation naming the member.",
       "surfaces": ["web", "agent", "server"],
       "operations": ["team.promote", "team.demote", "team.remove"],
+      "evidence": {
+        "web": {
+          "scenes": ["team-populated", "team-phone"],
+          "screenshots": ["apps/web/artifacts/scene-team-populated-1280-dark.png", "apps/web/artifacts/scene-team-phone-390-dark.png"],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",
@@ -94,6 +108,13 @@
       "summary": "Each thread is private by default; a project or thread can be shared read-only or steerable, and the feed lists the threads a teammate allows with their level and run state. A teammate that cannot be reached is an entry with its reason and hint, never a silently short feed.",
       "surfaces": ["web", "tui", "agent", "server"],
       "operations": ["team.feed", "team.visibility", "team.peer.feed"],
+      "evidence": {
+        "web": {
+          "scenes": ["team-populated", "team-phone"],
+          "screenshots": ["apps/web/artifacts/scene-team-populated-1280-dark.png", "apps/web/artifacts/scene-team-phone-390-dark.png"],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",
@@ -133,6 +154,13 @@
       "summary": "`team.comment` stores a comment on the thread's owner installation with the owner recorded; it is never a message the agent reads, so leaving context for a teammate cannot steer their run. `team.comments` reads them back, and the panel's comment box writes one.",
       "surfaces": ["web", "agent", "server"],
       "operations": ["team.comment", "team.comments"],
+      "evidence": {
+        "web": {
+          "scenes": ["team-comments", "team-phone"],
+          "screenshots": ["apps/web/artifacts/scene-team-comments-1280-dark.png", "apps/web/artifacts/scene-team-phone-390-dark.png"],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",
