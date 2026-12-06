@@ -654,9 +654,6 @@ const numberOf = (line: LineRow): number => (sideOf(line) === 'old' ? (line.oldL
 /** The line's number on one side, or null when that side has no line here (an added line has no old number). */
 const numberOn = (line: LineRow, side: Side): number | null => (side === 'new' ? line.newLine : line.oldLine)
 
-/** True when this row's own line is on `side`: a context line is on both. */
-const onSide = (line: LineRow, side: Side): boolean => numberOn(line, side) !== null
-
 /** The comments of one file that anchor nowhere in its current hunks: they stay readable, under the file they name. */
 const strandedComments = (diff: ThreadDiff, file: FileRow): ReadonlyArray<CommentRow> =>
   diff.comments.filter(
@@ -745,14 +742,17 @@ const lineButton = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, lin
 /** The other revision's cell of a split row: the same line, read-only (a phone folds it away). */
 const asideView = ReviewDef.fragment((h, line: LineRow, side: Side) => {
   const number = numberOn(line, side)
-  if (number === null) return h.div.class(styles.aside).children(h.span.class(styles.empty).children(' '))
+  if (number === null) return h.div.attr('data-aside-empty', side).class(styles.aside).children(h.span.class(styles.empty).children(' '))
   return h.div
     .attr('data-aside', side)
     .class(styles.aside)
     .children(h.span.class(styles.gutter).children(String(number)), h.span.class(styles.text).children(line.text === '' ? ' ' : line.text))
 })
 
-/** One row of a hunk: the line alone when unified, the two revisions side by side when split. */
+/**
+ * One row of a hunk: the line alone when unified, the two revisions side by side when split. Both cells are always drawn,
+ * the side a line lacks empty (GitHub's split view), so an added line keeps to the new column instead of taking the old.
+ */
 const rowView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, line: LineRow, diff: ThreadDiff) =>
   h.div
     .class(styles.folder)
@@ -762,8 +762,8 @@ const rowView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, line: 
         : h.div
             .class(styles.splitRow)
             .children(
-              ...(onSide(line, 'old') ? [sideOf(line) === 'old' ? lineButton(h, model, file, line) : asideView(h, line, 'old')] : []),
-              ...(onSide(line, 'new') ? [sideOf(line) === 'new' ? lineButton(h, model, file, line) : asideView(h, line, 'new')] : []),
+              sideOf(line) === 'old' ? lineButton(h, model, file, line) : asideView(h, line, 'old'),
+              sideOf(line) === 'new' ? lineButton(h, model, file, line) : asideView(h, line, 'new'),
             ),
       lineFoot(h, model, file, line, diff),
     ),

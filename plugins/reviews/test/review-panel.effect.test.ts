@@ -87,6 +87,25 @@ const twoFiles = (viewed: { readonly a: boolean; readonly b: boolean }): ThreadD
   note: null,
 })
 
+// Blind council 2026-12-06: in the split layout an added line was the row's only cell, so the grid put it in the old
+// (left) column. GitHub's split view keeps the old cell empty beside an added line.
+describe('The split layout', () => {
+  it.effect('an added line sits in the new column, beside an empty old cell', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ReviewNoDeps, {})
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ diff: twoFiles({ a: false, b: false }) }))
+        .expectMount(RevealHunk({ hunk: 0, reveal: 0 }))
+        .click(Locator.attr('data-review-layout', 'split'))
+        .expect(Locator.attr('data-kind', 'add'))
+        .toHaveAttribute('data-side', 'new')
+        .expect(Locator.attr('data-aside-empty', 'old'))
+        .toExist()
+        .expect(Locator.attr('data-aside', 'old'))
+        .toHaveText('1base')
+    }),
+  )
+})
+
 // GitHub's Viewed checkbox and dshfiles' `2/9 viewed` count: the mark names the version read, and the next file opens.
 describe('Viewed files in the Review panel', () => {
   it.effect('the checkbox marks the version shown, counts the progress and moves on to the next unviewed file', () =>
