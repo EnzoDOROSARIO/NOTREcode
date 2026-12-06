@@ -6,7 +6,7 @@ Run from the repository root, serially, on an otherwise comparable machine:
 node bench/tti/cli.ts
 node bench/tti/tui.ts
 node apps/cli/build.ts --out-dir /tmp/mao-tti-build --no-binaries
-node bench/tti/web.ts /tmp/mao-tti-build/mao.mjs
+node bench/tti/web.ts /tmp/mao-tti-build/mao.mjs [runs=5] [desktop,phone-wifi,phone-4g]
 ```
 
 Five samples per row; fresh isolated homes for terminal samples, source entry points (not the shipped bundle), warm OS caches. Web uses a built `mao serve --port 0`, a scripted-model scratch home, a seeded thread and fresh authenticated browser pages against one warm server. After the timed samples it records a separate Playwright trace in the scratch home, removed on teardown. The phone list includes opening Threads. CLI one-shot commands stop at first stdout; interactive commands wait for the REPL prompt on a PTY. TUI watches the end of the first synchronized paint and a queued key echoed by the application. These are wall times, including scheduling delays.
@@ -307,3 +307,35 @@ same bundle hosting the project, `MAOCODE_SHARED_SERVER=off` (in-process) agains
 The Mac `threads list` wall times (244 → 201 ms) ran while the load climbed from 6.6 to 7.6, so only its instructions
 are quoted. A daemon read loads 39 chunks (162 in-process): the HTTP call moved out of `remote.ts`, whose static
 `@maocode/runtime` import had put the catalogue back on that path (2 186 → 1 535 M for `threads list`).
+
+## The served page to a usable composer, cold and warm, desktop and phones (2026-12-06)
+
+Owner round 38: web time to first interaction under 1 s. `bench/tti/web.ts` now measures what the owner means: a
+built `mao serve --port 0` on a scratch home, the clock from navigation start to the first frame where the composer is
+laid out and enabled (the page's own `requestAnimationFrame` probe; a Playwright fill then proves it took the text),
+cold (a fresh browser profile: no HTTP cache, no service worker) and warm (that profile's next visit), with long tasks,
+first contentful paint, DOMContentLoaded and the requests and bytes before the composer. Profiles: `desktop` (1280 px,
+this machine), `phone-wifi` (390 px, 4× CPU, 20 ms RTT, 30 Mbit/s: a phone on the LAN maocode serves) and `phone-4g`
+(Lighthouse's mobile profile: 4× CPU, 150 ms, 1.6 Mbit/s). The old web rows waited for a `textbox` named Message,
+which the composer stopped being when it became a combobox editor.
+
+Apple M-series, macOS, Node 24.11.1, the owner's working machine at load 24–34; three interleaved rounds of two per
+build (desktop: five rounds of four), medians in ms. Before is `be0e3087` (main), then `xvkrmqlk` (the session check on
+the shell's socket), then `ypnpnnwu` (boot preloads):
+
+| Profile    | Load | Before | Shell's socket | + preloads |
+| ---------- | ---- | -----: | -------------: | ---------: |
+| desktop    | cold |    360 |            312 |        288 |
+| desktop    | warm |    349 |            329 |        302 |
+| phone-wifi | cold |  1 400 |          1 371 |      1 277 |
+| phone-wifi | warm |  1 229 |          1 231 |      1 047 |
+| phone-4g   | cold |  6 036 |          5 010 |      4 906 |
+| phone-4g   | warm |  3 073 |          1 987 |      1 961 |
+
+Where the time was: on a kept session the page opened a throwaway WebSocket (a 30 kB `Welcome`, the 74 kB
+`ui.contributions`) to prove the session before it opened the shell's own: a second handshake and 104 kB in front of
+the composer, a second on 4G. A 4× CPU profile of a warm phone load showed the Effect vendor chunk (~250 ms) and the
+browser's parse and style work (~300 ms) with no single hot function, and the cold load fetched the composer's chunks
+in eight to ten `import()` waves. Not met yet: a 4× phone over Wi-Fi is ~1.0 s warm and ~1.3 s cold under this load,
+and 4G cold is bandwidth-bound (410–480 kB gz before the composer). The next costs, in order, are in
+`docs/research/web-tti-cursors-2026-12-06.md`.
