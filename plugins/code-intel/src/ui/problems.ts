@@ -11,8 +11,12 @@ import { describeError } from '@maocode/web-plugin/errors'
 import { FocusedThread } from '@maocode/web-plugin/focused-thread'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { PanelParts, panelClasses, panelIcons } from '@maocode/web-plugin/panel'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { Effect, Layer, Schema, Stream } from 'effect'
 import { Unchecked, codeDiagnostics } from '../contracts.ts'
+
+/** The panel's shareable view state: its search over the messages and paths (`p.code-intel.q`). */
+export const problemsUrl = PanelUrl.make({ plugin: 'code-intel', fields: { q: Schema.String }, defaults: { q: '' } })
 
 /**
  * The Problems panel (work order N6; redesigned in owner round 28 after VS Code's Problems panel and Linear's grouped
@@ -120,6 +124,8 @@ export const ProblemsMessage = UiSchema.TaggedEnum({
   FollowedThread: { threadId: Schema.String },
   ClickedRefresh: {},
   TypedQuery: { value: Schema.String },
+  /** The search the address bar carries (`p.code-intel.q`): a link opens the panel on the same rows. */
+  ReadUrl: { q: Schema.String },
   ToggledLevel: { level: Level },
   ToggledFile: { file: Schema.String },
   OpenedProblem: { file: Schema.String, line: Schema.Int },
@@ -463,7 +469,10 @@ export const ProblemsNoDeps = ProblemsDef.make({
       query: '',
       hidden: [],
       collapsed: [],
-    }).run(ListFiles.make({ threadId: '', follow: false })),
+    }).run(
+      ListFiles.make({ threadId: '', follow: false }),
+      problemsUrl.load(values => ProblemsMessage.ReadUrl(values)),
+    ),
   update: {
     // A fresh list replaces what the panel showed, and asks `code.diagnostics` about it at once: one press, one read.
     Listed: ($, { threadId, pinned, editor, files }) => {
@@ -489,7 +498,8 @@ export const ProblemsNoDeps = ProblemsDef.make({
       $.model.pinned || threadId === $.model.threadId ? $ : $.evolve({ busy: true, error: '' }).run(ListFiles.make({ threadId, follow: true })),
     ClickedRefresh: $ =>
       $.evolve({ busy: true, error: '' }).run(ListFiles.make({ threadId: $.model.threadId, follow: !$.model.pinned && $.model.threadId !== '' })),
-    TypedQuery: ($, { value }) => $.evolve({ query: value }),
+    TypedQuery: ($, { value }) => $.evolve({ query: value }).run(problemsUrl.save({ q: value })),
+    ReadUrl: ($, { q }) => $.evolve({ query: q }),
     ToggledLevel: ($, { level }) => $.evolve({ hidden: toggled($.model.hidden, level) }),
     ToggledFile: ($, { file }) => $.evolve({ collapsed: toggled($.model.collapsed, file) }),
     OpenedProblem: ($, { file, line }) =>
@@ -578,6 +588,7 @@ export const ProblemsNoDeps = ProblemsDef.make({
       'problemsFocusedThread',
       Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.switches(threadId => ProblemsMessage.FollowedThread({ threadId }))))),
     ),
+    Subscription.make('problemsUrl', problemsUrl.changes.pipe(Stream.map(values => ProblemsMessage.ReadUrl(values)))),
   ],
 })
 

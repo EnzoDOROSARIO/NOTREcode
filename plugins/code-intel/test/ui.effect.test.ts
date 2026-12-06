@@ -7,7 +7,7 @@ import type { Diagnostic } from '@maocode/tools-core/contracts'
 import { Effect, Schema } from 'effect'
 import { codeIntelPlugin } from '../src/plugin.ts'
 import { problemsPanel } from '../src/ui-metadata.ts'
-import problemsIsland, { CheckFiles, ListFiles, ProblemsEvents, ProblemsMessage, ProblemsNoDeps, ProblemRows } from '../src/ui/problems.ts'
+import problemsIsland, { CheckFiles, ListFiles, ProblemsEvents, ProblemsMessage, ProblemsNoDeps, ProblemRows, problemsUrl } from '../src/ui/problems.ts'
 import { IslandEvents } from '@maocode/web-plugin'
 
 /**
@@ -91,7 +91,7 @@ const checked = (diagnostics: ReadonlyArray<Diagnostic>, over: Partial<Parameter
 const opened = (answer: ReturnType<typeof checked> = checked([boom, warn]), listed = listedBoth()) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(ProblemsNoDeps, {})
-    return s.resolve(ListFiles, listed).resolve(CheckFiles, answer)
+    return s.resolve(problemsUrl.reading, problemsUrl.defaults).resolve(ListFiles, listed).resolve(CheckFiles, answer)
   })
 
 const inFile = (file: string, locator: Parameters<typeof Locator.inside>[1]) => Locator.inside(Locator.attr('data-problems-file', file), locator)
@@ -192,7 +192,10 @@ describe('Problems panel', () => {
         .toBeAbsent()
         .expect(Locator.attr('data-problems-file', 'src/b.ts'))
         .toExist()
-      s.fire(Locator.attr('data-problems-search'), 'input', { value: 'nothing like this' }).expect(Locator.attr('data-problems-filtered')).toExist()
+      s.fire(Locator.attr('data-problems-search'), 'input', { value: 'nothing like this' })
+        .resolve(problemsUrl.writing, undefined)
+        .expect(Locator.attr('data-problems-filtered'))
+        .toExist()
     }),
   )
 
@@ -225,7 +228,10 @@ describe('Problems panel', () => {
   it.effect('story: a panel with no thread of its own follows the focused thread; a pinned one stays on its thread', () =>
     Effect.gen(function* () {
       const following = yield* Story.make(ProblemsNoDeps, {})
-      following.resolve(ListFiles, listedBoth({ pinned: false })).resolve(CheckFiles, checked([boom]))
+      following
+        .resolve(problemsUrl.reading, problemsUrl.defaults)
+        .resolve(ListFiles, listedBoth({ pinned: false }))
+        .resolve(CheckFiles, checked([boom]))
       following
         .send(ProblemsMessage.FollowedThread({ threadId: 'thread-2' }))
         .expectHas(ListFiles.make({ threadId: 'thread-2', follow: true }))
@@ -234,7 +240,10 @@ describe('Problems panel', () => {
         .resolve(CheckFiles, checked([], { checked: ['src/c.ts'] }))
       assert.strictEqual(following.model.threadId, 'thread-2')
       const pinned = yield* Story.make(ProblemsNoDeps, {})
-      pinned.resolve(ListFiles, listedBoth()).resolve(CheckFiles, checked([boom]))
+      pinned
+        .resolve(problemsUrl.reading, problemsUrl.defaults)
+        .resolve(ListFiles, listedBoth())
+        .resolve(CheckFiles, checked([boom]))
       pinned.send(ProblemsMessage.FollowedThread({ threadId: 'thread-2' }))
       assert.strictEqual(pinned.model.threadId, 'thread-1')
       assert.isFalse(pinned.model.busy, 'a pinned panel reads nothing when the focus moves')
@@ -244,7 +253,8 @@ describe('Problems panel', () => {
   it.effect('scene: no thread in view says so, with no list, no filters and no Refresh', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProblemsNoDeps, {})
-      s.expect(Locator.attr('data-problems-loading'))
+      s.resolve(problemsUrl.reading, problemsUrl.defaults)
+        .expect(Locator.attr('data-problems-loading'))
         .toExist()
         .resolve(ListFiles, listedBoth({ threadId: '', pinned: false, editor: '', files: [] }))
         .expect(Locator.attr('data-problems-no-thread'))
@@ -259,7 +269,8 @@ describe('Problems panel', () => {
   it.effect('scene: a thread that wrote no file says so instead of an empty list', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProblemsNoDeps, {})
-      s.resolve(ListFiles, listedBoth({ files: [] }))
+      s.resolve(problemsUrl.reading, problemsUrl.defaults)
+        .resolve(ListFiles, listedBoth({ files: [] }))
         .expect(Locator.attr('data-problems-no-files'))
         .toExist()
     }),
@@ -268,7 +279,8 @@ describe('Problems panel', () => {
   it.effect('scene: a read in flight claims nothing: no empty state and no count while it runs', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProblemsNoDeps, {})
-      s.resolve(ListFiles, listedBoth())
+      s.resolve(problemsUrl.reading, problemsUrl.defaults)
+        .resolve(ListFiles, listedBoth())
         .expect(Locator.attr('data-problems-empty'))
         .toBeAbsent()
         .expect(Locator.attr('data-panel-count'))
@@ -298,6 +310,26 @@ describe('Problems panel', () => {
         .expect(Locator.attr('id', 'problems-error'))
         .toHaveText(/code.diagnostics failed: no typescript language server is configured/u)
         .expect(Locator.attr('data-problems-empty'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: the search filter is in the URL, so a link opens the panel on the same rows (writing plugins, rule 8)', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.fire(Locator.attr('data-problems-search'), 'input', { value: 'boom' })
+        .expectExact(problemsUrl.save({ q: 'boom' }))
+        .resolve(problemsUrl.writing, undefined)
+        .expect(Locator.attr('data-problems-file', 'src/b.ts'))
+        .toBeAbsent()
+      const linked = yield* HtmlScene.make(ProblemsNoDeps, {})
+      linked
+        .resolve(problemsUrl.reading, { q: 'warning' })
+        .resolve(ListFiles, listedBoth())
+        .resolve(CheckFiles, checked([boom, warn]))
+        .expect(Locator.attr('data-problems-search'))
+        .toHaveValue('warning')
+        .expect(Locator.attr('data-problems-file', 'src/a.ts'))
         .toBeAbsent()
     }),
   )
