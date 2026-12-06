@@ -315,6 +315,27 @@ describe('timeline model changes', () => {
     ])
   })
 
+  it('a first answer carries one receipt line under it: the machine, the account and the model that answered (owner round 37)', () => {
+    const messages = [
+      message(1, me, [{ _tag: 'Text', text: 'Explain this repo' }]),
+      message(2, agent, [
+        { _tag: 'Extension', kind: 'agent.step', data: { runId: 'r1', step: 1, promptThrough: 1 } },
+        change({
+          from: null,
+          to: ref('anthropic/claude-opus-5-5'),
+          reason: 'initial',
+          by: 'web-dev',
+          detail: null,
+          runId: 'r1',
+          via: { machine: 'm1-perso', account: 'Work' },
+        }),
+        { _tag: 'Text', text: 'A CLI that greets people.' },
+      ]),
+    ]
+    const tags = rows(input({ messages })).map(item => (item._tag === 'Notice' ? `${item.receipt === true ? 'receipt' : 'notice'}:${item.text}` : item._tag))
+    assert.deepStrictEqual(tags, ['User', 'Prose', 'receipt:Answered on m1-perso · Work · anthropic/claude-opus-5-5', 'TurnEnd'])
+  })
+
   it('draws a stopped turn as a notice that names who stopped it, by display name', () => {
     const messages = [
       message(1, me, [{ _tag: 'Text', text: 'Hi' }]),

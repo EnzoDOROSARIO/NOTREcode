@@ -292,6 +292,8 @@ const styles = {
     },
   }),
   notice: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', textAlign: 'center' }),
+  // ChatGPT's and Claude's model line under an answer: one quiet line, aligned with the prose it describes.
+  receipt: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   tool: css.class({ '& + &': { marginTop: '-1.5' } }),
   toolHeadRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
   toolMeta: css.class({
@@ -1422,7 +1424,9 @@ export const Timeline = TimelineDef.make({
               ]
         }
         case 'Notice':
-          return [h.p.key(item.key).class(styles.notice).children(item.text)]
+          return item.receipt === true
+            ? [h.p.key(item.key).class(styles.receipt).attr('data-part', 'answer-receipt').children(item.text)]
+            : [h.p.key(item.key).class(styles.notice).children(item.text)]
         case 'Divider':
           return [h.p.key(item.key).class(styles.divider).attr('data-part', 'divider').children(dividerOf(item.at, model.now))]
         case 'Since':

@@ -33,6 +33,11 @@ export const ModelChange = Schema.Struct({
   detail: Schema.NullOr(Schema.String),
   /** The run whose model call answered on `to`. */
   runId: Schema.NullOr(Schema.String),
+  /**
+   * Who handled the call, from the run itself: the machine whose process made it and the account that paid (null for a
+   * provider without accounts, or a CLI on its own login). Absent on changes recorded before it existed.
+   */
+  via: Schema.optionalKey(Schema.Struct({ machine: Schema.String, account: Schema.NullOr(Schema.String) })),
 })
 export type ModelChange = typeof ModelChange.Type
 
@@ -90,6 +95,15 @@ const currentOf = (messages: ReadonlyArray<MessageLike>): ModelRef | null => {
 
 const label = (ref: ModelRef): string => (ref.effort === null ? ref.model : `${ref.model} · ${ref.effort}`)
 
+/**
+ * A thread's first answer, said once under it (owner round 37, council: a receipt): which machine, which account and
+ * which model actually handled it, so a person sees the subscription they meant was the one used.
+ */
+const receipt = (change: ModelChange): string | undefined =>
+  change.reason !== 'initial' || change.via === undefined
+    ? undefined
+    : ['Answered on', [change.via.machine, change.via.account, label(change.to)].filter(part => part !== null).join(' · ')].join(' ')
+
 /** One line a timeline or a transcript draws for a change. */
 const describe = (change: ModelChange): string => {
   const why = change.detail === null ? change.reason : `${change.reason}: ${change.detail}`
@@ -97,4 +111,4 @@ const describe = (change: ModelChange): string => {
   return `Model ${label(change.from)} → ${label(change.to)} (${why})`
 }
 
-export const ModelChanges = { decode, changeOf, changesOf, currentOf, label, describe } as const
+export const ModelChanges = { decode, changeOf, changesOf, currentOf, label, describe, receipt } as const

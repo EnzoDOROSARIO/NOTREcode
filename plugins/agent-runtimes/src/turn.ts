@@ -1,3 +1,4 @@
+import { Host } from '@maocode/host'
 import type { AgentEvent } from '@maocode/agent-loop'
 import { type Invocation, type InvokeError, Kernel, withInvocation } from '@maocode/kernel'
 import type { TerminalNotification } from '@maocode/inbox/osc'
@@ -222,6 +223,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     /** Content messages posted (not session markers): a refused account is retried only before any. */
     const produced = yield* Ref.make(0)
     const currentAccount = yield* Ref.make<string | null>(null)
+    /** The worker the leased profile lives on, `local` for this machine: the receipt's machine. */
+    const currentHost = yield* Ref.make('local')
     const accountsLoaded = Option.isSome(yield* Effect.option(kernel.operation(agentExternalAccount.id)))
     const rateLimitsLoaded = Option.isSome(yield* Effect.option(kernel.operation(agentExternalRateLimits.id)))
     /** The account request for this turn: the model it will ask for, when one is known, so only profiles listing it answer. */
@@ -315,7 +318,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         detail: reported === null ? `${deps.binary} did not report its model` : null,
         runId,
       }
-      return change
+      if (from !== null) return change
+      // The first answer names who handled it (owner round 37): the machine the CLI ran on and the account leased for it.
+      const ranOn = yield* Ref.get(currentHost)
+      const machine = ranOn === 'local' ? ((yield* (yield* Host).hostname) ?? 'this machine') : ranOn
+      return { ...change, via: { machine, account: yield* Ref.get(currentAccount) } }
     })
 
     const post = (parts: ReadonlyArray<MessagePart>) => {
@@ -546,6 +553,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         // A CLI session lives in the profile that created it: another account starts fresh.
         const resumable = leased.account === (input.sessionAccount ?? null) ? input.sessionId : null
         yield* Ref.set(currentAccount, leased.account)
+        yield* Ref.set(currentHost, leased.host ?? 'local')
         yield* Ref.set(sessionId, resumable)
         yield* Ref.set(failure, null)
         const producedBefore = yield* Ref.get(produced)

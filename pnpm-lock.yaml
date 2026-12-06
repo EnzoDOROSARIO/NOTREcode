@@ -2435,6 +2435,9 @@ importers:
       '@maocode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
+      '@maocode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@maocode/instructions':
         specifier: workspace:*
         version: link:../instructions
@@ -2739,6 +2742,9 @@ importers:
       '@maocode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
+      '@maocode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@maocode/inbox':
         specifier: workspace:*
         version: link:../inbox

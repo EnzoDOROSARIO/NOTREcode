@@ -85,6 +85,9 @@ describe.concurrent('the model an external CLI answers on', () => {
             [['initial', 'claude-sonnet-4-5', null]],
           )
           assert.deepStrictEqual(report.current, { model: 'claude-sonnet-4-5', provider: 'claude-code', effort: null })
+          // The first answer's receipt (owner round 37): this machine, and the CLI's own login with no account plugin.
+          assert.isAbove(report.changes[0]?.via?.machine.length ?? 0, 0, 'the receipt names the machine')
+          assert.isNull(report.changes[0]?.via?.account)
         }),
       ),
     spawns(3),

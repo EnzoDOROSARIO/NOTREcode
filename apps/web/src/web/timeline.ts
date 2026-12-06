@@ -81,7 +81,8 @@ export const TimelineItem = Schema.Union([
    * message, whose text is left out. `data` is the part's own JSON.
    */
   Schema.TaggedStruct('Part', { key: Schema.String, kind: Schema.String, messageId: Schema.String, data: Schema.Json, at: Schema.Number }),
-  Schema.TaggedStruct('Notice', { key: Schema.String, text: Schema.String }),
+  /** `receipt`: the line under a thread's first answer naming the machine, account and model that handled it. */
+  Schema.TaggedStruct('Notice', { key: Schema.String, text: Schema.String, receipt: Schema.optionalKey(Schema.Boolean) }),
   /**
    * After the last item of a finished agent turn: where plugins draw the turn's summary (`timeline.turn.footer`).
    * `latest`: nothing follows it, no message and no running turn, so it ends the thread (dshfiles' newest-turn offers).
@@ -231,6 +232,8 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   let turn = ''
   // The call ids that turn already drew, so the live preview never draws one twice.
   const drawn = new Set<string>()
+  /** Each run's first-answer receipt, drawn just before the end of that run. */
+  const receipts = new Map<string, Item>()
   const endTurn = () => {
     if (turn !== '') items.push({ _tag: 'TurnEnd', key: `turn:${turn}`, runId: turn, latest: false })
     turn = ''
@@ -317,7 +320,11 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       if (part._tag === 'Extension' && part.kind === compactionKind) items.push({ _tag: 'Notice', key, text: 'Context compacted' })
       if (part._tag === 'Extension' && part.kind === modelChangePartKind) {
         const change = ModelChanges.decode(part.data)
-        if (change !== undefined) items.push({ _tag: 'Notice', key, text: ModelChanges.describe(change) })
+        const first = change === undefined ? undefined : ModelChanges.receipt(change)
+        // The first answer's receipt waits for its turn to end, so it reads under the answer rather than above it.
+        if (first !== undefined)
+          receipts.set(runId === '' ? (change?.runId ?? '') : runId, { _tag: 'Notice', key: `receipt:${key}`, text: first, receipt: true })
+        else if (change !== undefined) items.push({ _tag: 'Notice', key, text: ModelChanges.describe(change) })
       }
       if (part._tag === 'Extension' && part.kind === interruptPartKind) {
         const interrupt = Interrupts.decode(part.data)
@@ -337,7 +344,12 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   items.forEach((item, index) => {
     if (item._tag === 'TurnEnd') lastEnd.set(item.runId, index)
   })
-  const shown = items.filter((item, index) => item._tag !== 'TurnEnd' || (item.runId !== running && lastEnd.get(item.runId) === index))
+  const shown = items
+    .filter((item, index) => item._tag !== 'TurnEnd' || (item.runId !== running && lastEnd.get(item.runId) === index))
+    .flatMap(item => {
+      const first = item._tag === 'TurnEnd' ? receipts.get(item.runId) : undefined
+      return first === undefined ? [item] : [first, item]
+    })
   if (input.live.runId !== '' && !livePosted(input.messages, input.live)) {
     if (input.live.text !== '')
       shown.push({ _tag: 'Prose', key: 'live', messageId: '', author: undefined, authorName: undefined, text: input.live.text, live: true, at: 0 })

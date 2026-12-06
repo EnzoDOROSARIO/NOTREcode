@@ -26,6 +26,7 @@
     "@maocode/design": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/events-bus": "workspace:*",
+    "@maocode/host": "workspace:*",
     "@maocode/instructions": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",

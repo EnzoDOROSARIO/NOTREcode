@@ -52,6 +52,10 @@ describe('the model a thread runs on', () => {
               'a turn on the same model and effort records nothing',
             )
             assert.strictEqual(report.changes[0]?.runId, first)
+            // The first answer's receipt (owner round 37): the machine that made the call and the account that paid.
+            assert.isAbove(report.changes[0]?.via?.machine.length ?? 0, 0, 'the first answer names the machine that handled it')
+            assert.isNull(report.changes[0]?.via?.account, 'the scripted provider has no account')
+            assert.isUndefined(report.changes[1]?.via, 'only the first answer carries the receipt')
             assert.strictEqual(report.changes[1]?.runId, picked)
             assert.isNotNull(report.changes[1]?.by, 'a pick names who made it')
             assert.isTrue((report.changes[1]?.seq ?? 0) > (report.changes[0]?.seq ?? 0))

@@ -13,6 +13,7 @@
     "@maocode/agent-loop": "workspace:*",
     "@maocode/agent-runtime-contracts": "workspace:*",
     "@maocode/events-bus": "workspace:*",
+    "@maocode/host": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/observability": "workspace:*",

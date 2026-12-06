@@ -1,3 +1,4 @@
+import { Host } from '@maocode/host'
 import {
   type AnyOperation,
   type ApprovalIssuerShape,
@@ -376,7 +377,10 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
       Effect.gen(function* () {
         const known = yield* Ref.get(lastModel)
         const last = known === undefined ? yield* ModelRecord.latest(input.threadId) : known
-        const change = ModelRecord.next({ last, finish, requested: input.model, by: input.user.id, runId })
+        const next = ModelRecord.next({ last, finish, requested: input.model, by: input.user.id, runId })
+        // The first answer names who handled it (owner round 37): this machine, and the account the call was paid by.
+        const change =
+          next?.reason === 'initial' ? { ...next, via: { machine: (yield* (yield* Host).hostname) ?? 'this machine', account: finish.account } } : next
         yield* Ref.set(lastModel, change ?? last)
         return change
       })
