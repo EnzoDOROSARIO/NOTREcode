@@ -541,10 +541,6 @@ const invalidText = (shape: Shape, path: ReadonlyArray<string>): string =>
 /** Entries of a record value in insertion order; the form edits them as rows. */
 const recordEntries = (value: Schema.Json): ReadonlyArray<readonly [string, Schema.Json]> => Object.entries(asObject(value) ?? {})
 
-/** A record with the entry `from` renamed to `to`, keeping its place. */
-const renameKey = (value: Schema.Json, from: string, to: string): Schema.Json =>
-  Object.fromEntries(recordEntries(value).map(([key, entry]) => [key === from ? to : key, entry]))
-
 const removeAt = (value: Schema.Json, key: string): Schema.Json =>
   Array.isArray(value) ? value.filter((_entry, index) => index !== Number(key)) : Object.fromEntries(recordEntries(value).filter(([name]) => name !== key))
 
@@ -568,6 +564,5 @@ export class SettingShape {
   static readonly invalidText = invalidText
   static readonly recordEntries = recordEntries
   static readonly listEntries = asArray
-  static readonly renameKey = renameKey
   static readonly removeAt = removeAt
 }

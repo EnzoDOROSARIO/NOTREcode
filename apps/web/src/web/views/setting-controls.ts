@@ -8,12 +8,12 @@ import { pageSlots } from '@maocode/web-plugin/page-sources'
 import { PanelParts } from '@maocode/web-plugin/panel'
 import { slotItems } from '@maocode/web-plugin/slot-items'
 import { SelectField } from '@maocode/web-plugin/select-field'
-import type { Schema } from 'effect'
+import { Option, type Schema } from 'effect'
 import { SettingsGroups } from '../settings-groups.ts'
 import { fieldId, styles } from './setting-styles.ts'
 import { type Shape, SettingShape, type SourceItem } from './setting-shape.ts'
 
-const { defaultFor, display, getIn, isWide, listEntries, recordEntries, removeAt, renameKey, setIn, variantIndex } = SettingShape
+const { defaultFor, display, getIn, isWide, listEntries, parseText, recordEntries, removeAt, setIn, variantIndex } = SettingShape
 
 /**
  * One control per setting value, drawn from its Schema's shape (`setting-shape.ts`), for an Effect UI island: a switch
@@ -249,6 +249,7 @@ const control = <Msg>(
       const known = shape.source === undefined ? undefined : context.sourceOf?.(shape.source)
       if (known !== undefined) return sourceList(context, path, label, items, known)
       if (shape.item.kind === 'string' && !shape.item.secret) return tokenList(context, path, label, items)
+      if (shape.item.kind === 'object' && shape.item.source === undefined) return objectList(context, shape.item, path, label, items)
       const itemLabel = (index: number) => `${label} item ${index + 1}`
       return h.div
         .class(styles.nullable)
@@ -277,43 +278,8 @@ const control = <Msg>(
             .children('Add'),
         )
     }
-    case 'record': {
-      const entries = recordEntries(value)
-      return h.div
-        .class(styles.nullable)
-        .attr('data-setting-record', context.key)
-        .children(
-          entries.length === 0
-            ? h.p.class(styles.empty).children('None')
-            : h.ul.class(styles.list).children(
-                entries.map(([name]) =>
-                  h.li
-                    .key(name)
-                    .class(styles.item)
-                    .children(
-                      h.input
-                        .attr('type', 'text')
-                        .class(styles.key)
-                        .attr('aria-label', `${label} entry name`)
-                        .value(name)
-                        .on('change', ({ value: next }) => context.events.set(path, renameKey(value, name, next))),
-                      h.div.class(styles.grow).children(control(context, shape.value, [...path, name], `${label} ${name}`, true)),
-                      h.button
-                        .attr('type', 'button')
-                        .class(styles.smallButton)
-                        .attr('aria-label', `Remove ${label} ${name}`)
-                        .on('click', () => context.events.set(path, removeAt(value, name)))
-                        .children('Remove'),
-                    ),
-                ),
-              ),
-          h.button
-            .attr('type', 'button')
-            .class(styles.smallButton, styles.addButton)
-            .on('click', () => context.events.set(path, setIn(value ?? {}, [`entry${entries.length + 1}`], defaultFor(shape.value))))
-            .children('Add'),
-        )
-    }
+    case 'record':
+      return recordView(context, shape.value, path, label)
     case 'json':
       // VS Code's "Edit in settings.json": raw JSON is the way out for a shape no control draws, one closed line until
       // asked for; a refused value opens it so the reason sits next to the text being fixed.
@@ -403,6 +369,168 @@ const tokenList = <Msg>(context: FieldContext<Msg>, path: ReadonlyArray<string>,
           const word = text.trim()
           return word === '' || words.includes(word) ? context.events.edited(entryPath, '') : context.events.set(path, [...words, word])
         }),
+    )
+}
+
+/** A value a new entry's field types out (a word, a number); any other kind starts from its default once the key is in. */
+const typedValue = (shape: Shape) => shape.kind === 'number' || shape.kind === 'string'
+
+/**
+ * A map of names to values as VS Code's object-setting table and dshfiles' RecordInput edit one: one row per entry with
+ * its key read as code, its value's control and a ×; then a Key and a Value field and Add, which stays off until the key
+ * is new and the value typed, so an empty entry is never sent to be refused. Enter in either field adds it.
+ */
+const recordView = <Msg>(context: FieldContext<Msg>, valueShape: Shape, path: ReadonlyArray<string>, label: string): Control<Msg> => {
+  const h = context.h
+  const value = getIn(context.root, path)
+  const entries = recordEntries(value)
+  // A value that may be null (`cli.shortcuts`' removal marker) is still edited as its text.
+  const shape = valueShape.kind === 'nullable' ? valueShape.inner : valueShape
+  const keyPath = [...path, '$new', 'key']
+  const valuePath = [...path, '$new', 'value']
+  const typedKey = (context.draftOf(keyPath) ?? '').trim()
+  const typedText = context.draftOf(valuePath) ?? ''
+  const typed = typedValue(shape)
+  const next = typed ? (typedText.trim() === '' ? Option.none() : parseText(shape, typedText)) : Option.some(defaultFor(shape))
+  const fresh = typedKey !== '' && !entries.some(([name]) => name === typedKey)
+  const add = fresh && Option.isSome(next) ? context.events.set(path, setIn(value ?? {}, [typedKey], next.value)) : undefined
+  const onEnter = ({ key }: { readonly key: string }) => (key === 'Enter' ? add : undefined)
+  const newField = (at: ReadonlyArray<string>, placeholder: string, text: string) =>
+    h.input
+      .attr('type', 'text')
+      .class(at === keyPath ? styles.entryKeyField : styles.field)
+      .attr('id', context.idOf(at))
+      .attr('aria-label', `New ${label} ${placeholder.toLowerCase()}`)
+      .attr('placeholder', placeholder)
+      .attr('autocomplete', 'off')
+      .attr('spellcheck', 'false')
+      .value(text)
+      .on('input', ({ value: entered }) => context.events.edited(at, entered))
+      .on('keydown', onEnter)
+  return h.ul
+    .class(styles.entries)
+    .attr('data-setting-record', context.key)
+    .children(
+      entries.map(([name]) =>
+        h.li
+          .key(name)
+          .class(styles.entry)
+          .children(
+            h.span
+              .class(styles.entryKey)
+              .attr('data-setting-entry-key', `${context.key}/${[...path, name].join('/')}`)
+              .attr('data-tip', name)
+              .children(name),
+            h.div.class(styles.grow).children(control(context, shape, [...path, name], `${label} ${name}`)),
+            h.button
+              .attr('type', 'button')
+              .class(styles.entryRemove)
+              .attr('aria-label', `Remove ${name}`)
+              .on('click', () => context.events.set(path, removeAt(value, name)))
+              .children('×'),
+          ),
+      ),
+      h.li
+        .key('$new')
+        .class(styles.entry, styles.entryNew)
+        .children(
+          newField(keyPath, 'Key', context.draftOf(keyPath) ?? ''),
+          typed ? newField(valuePath, 'Value', typedText) : h.span.class(styles.grow),
+          h.button
+            .attr('type', 'button')
+            .class(styles.smallButton)
+            .attr('data-setting-add', context.key)
+            .attr('disabled', add === undefined ? '' : undefined)
+            .on('click', () => add)
+            .children('Add'),
+        ),
+    )
+}
+
+const objectFieldsOf = (shape: Shape) => (shape.kind === 'object' ? shape.fields : [])
+
+/** What names an item in its row and its Remove: its first filled text (a `secret:` reference without the prefix), else `fallback`. */
+const itemTitle = (shape: ObjectShape, value: Schema.Json): { readonly field: string; readonly text: string } | undefined => {
+  for (const field of shape.fields) {
+    const inner = getIn(value, [field.name])
+    if (field.shape.kind === 'string' && typeof inner === 'string' && inner.trim() !== '') return { field: field.name, text: inner.replace(/^secret:/u, '') }
+  }
+  return undefined
+}
+
+/** The rest of an item in one line, nested groups included: `local · Human`. */
+const itemSummary = (fields: ReadonlyArray<ObjectField>, value: Schema.Json, skip?: string): ReadonlyArray<string> =>
+  fields.flatMap(field => {
+    if (field.name === skip) return []
+    const inner = getIn(value, [field.name])
+    if (inner === null) return []
+    if (field.shape.kind === 'object') return itemSummary(objectFieldsOf(field.shape), inner)
+    if (field.shape.kind === 'enum') return [optionLabel(field.shape, inner)]
+    if (Array.isArray(inner)) return inner.length === 0 ? [] : [inner.map(display).join(', ')]
+    const text = typeof inner === 'object' ? '' : display(inner)
+    return text === '' ? [] : [text]
+  })
+
+/**
+ * A list of objects (`server.tokens`) as VS Code's object-setting table, Linear's and GitHub's settings lists show one: a
+ * row per item, named by its first text and summed up in one line, opened in place to edit its fields, a nested group's
+ * fields drawn under its name without a box of their own. Add appends an item from its defaults, which opens.
+ */
+const objectList = <Msg>(
+  context: FieldContext<Msg>,
+  shape: ObjectShape,
+  path: ReadonlyArray<string>,
+  label: string,
+  items: ReadonlyArray<Schema.Json>,
+): Control<Msg> => {
+  const h = context.h
+  const value = getIn(context.root, path)
+  return h.div
+    .class(styles.nullable)
+    .attr('data-setting-list', context.key)
+    .children(
+      items.length === 0
+        ? h.p.class(styles.empty).children('None')
+        : h.ul.class(styles.entries).children(
+            items.map((item, index) => {
+              const at = [...path, String(index)]
+              const marker = `${context.key}/${at.join('/')}`
+              const title = itemTitle(shape, item)
+              const name = title?.text ?? `${SettingsGroups.labelOf(context.key.split('.').pop() ?? label)} ${index + 1}`
+              const summary = itemSummary(shape.fields, item, title?.field).join(' · ')
+              return h.li
+                .key(String(index))
+                .class(styles.entry, styles.entryItem)
+                .children(
+                  h.details
+                    .class(styles.objectItem)
+                    .attr('data-setting-item', marker)
+                    .attr('open', (title === undefined && summary === '') || context.invalid ? '' : undefined)
+                    .children(
+                      h.summary
+                        .class(styles.overrideHead)
+                        .children(
+                          h.span.class(styles.overrideChevron).attr('aria-hidden', 'true'),
+                          h.span.class(styles.subName).attr('data-setting-item-title', marker).children(name),
+                          h.span.class(styles.overrideSummary).attr('data-setting-item-summary', marker).children(summary),
+                        ),
+                      h.div.class(styles.overrideBody).children(objectView(context, shape, at, `${label} ${name}`)),
+                    ),
+                  h.button
+                    .attr('type', 'button')
+                    .class(styles.entryRemove)
+                    .attr('aria-label', `Remove ${name}`)
+                    .on('click', () => context.events.set(path, removeAt(value, String(index))))
+                    .children('×'),
+                )
+            }),
+          ),
+      h.button
+        .attr('type', 'button')
+        .class(styles.smallButton, styles.addButton)
+        .attr('data-setting-add', context.key)
+        .on('click', () => context.events.set(path, [...items, defaultFor(shape)]))
+        .children('Add'),
     )
 }
 
@@ -734,42 +862,51 @@ const overridesView = <Msg>(
   ]
 }
 
-/** A struct's fields, each with its name, its description and its own control; `omit` leaves out the field a union uses as its tag. */
-const objectView = <Msg>(context: FieldContext<Msg>, shape: ObjectShape, path: ReadonlyArray<string>, label: string, omit?: string): Control<Msg> => {
+/**
+ * A struct's fields, each with its name, its description and its own control; `omit` leaves out the field a union uses as
+ * its tag. A group nested in a group (a token's participant) is not boxed again: its fields sit under its name.
+ */
+const objectView = <Msg>(
+  context: FieldContext<Msg>,
+  shape: ObjectShape,
+  path: ReadonlyArray<string>,
+  label: string,
+  omit?: string,
+  boxed = true,
+): Control<Msg> => {
   const h = context.h
   const overrides = shape.fields.filter(isOverride)
-  return h.fieldset
-    .class(styles.group)
-    .attr('data-setting-group', context.key)
-    .children(
-      shape.fields.flatMap(field => {
-        if (field.name === omit || isOverride(field)) return []
-        return [
-          h.div
-            .key(field.name)
-            .class(styles.subfield)
-            .attr('data-wide', String(isWide(field.shape)))
-            .children(
-              // A person reads the field's name; its key stays in the tooltip, as a whole setting's does.
-              h.label
-                .class(styles.subLabel)
-                .attr('for', context.idOf([...path, field.name]))
-                .attr('data-tip', field.name)
-                .children(
-                  h.span.class(styles.subName).children(fieldTitle(field)),
-                  field.description === ''
-                    ? []
-                    : h.span
-                        .class(styles.subDescription)
-                        .attr('data-setting-description', `${context.key}/${[...path, field.name].join('/')}`)
-                        .children(...descriptionNodes(h, field.description)),
-                ),
-              control(context, field.shape, [...path, field.name], `${label} ${field.name}`, !field.required, field.default),
-            ),
-        ]
-      }),
-      overridesView(context, overrides, path, label),
-    )
+  return (boxed ? h.fieldset.class(styles.group) : h.div.class(styles.subgroup)).attr('data-setting-group', context.key).children(
+    shape.fields.flatMap(field => {
+      if (field.name === omit || isOverride(field)) return []
+      return [
+        h.div
+          .key(field.name)
+          .class(styles.subfield)
+          .attr('data-wide', String(isWide(field.shape)))
+          .children(
+            // A person reads the field's name; its key stays in the tooltip, as a whole setting's does.
+            h.label
+              .class(styles.subLabel)
+              .attr('for', context.idOf([...path, field.name]))
+              .attr('data-tip', field.name)
+              .children(
+                h.span.class(styles.subName).children(fieldTitle(field)),
+                field.description === ''
+                  ? []
+                  : h.span
+                      .class(styles.subDescription)
+                      .attr('data-setting-description', `${context.key}/${[...path, field.name].join('/')}`)
+                      .children(...descriptionNodes(h, field.description)),
+              ),
+            field.shape.kind === 'object' && field.shape.source === undefined
+              ? objectView(context, field.shape, [...path, field.name], `${label} ${field.name}`, undefined, false)
+              : control(context, field.shape, [...path, field.name], `${label} ${field.name}`, !field.required, field.default),
+          ),
+      ]
+    }),
+    overridesView(context, overrides, path, label),
+  )
 }
 
 /** The control for one value, from its shape; `root` is the whole value the form shows and `path` where that value sits in it. */

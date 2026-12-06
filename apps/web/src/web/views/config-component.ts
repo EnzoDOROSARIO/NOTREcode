@@ -568,7 +568,15 @@ const styles = {
   label: css.class({ color: 'fg', fontSize: 'md', fontWeight: 'medium', overflowWrap: 'anywhere' }),
   description: css.class({ color: 'fg-muted', fontSize: 'sm', lineHeight: 'normal' }),
   source: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
-  control: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1, minWidth: 0, '& > :first-child': { flex: '1 1 auto', minWidth: 0 } }),
+  control: css.class({
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: 1,
+    minWidth: 0,
+    '& > :first-child': { flex: '1 1 auto', minWidth: 0 },
+    // A table, group or list keeps the row's whole width once Reset would squeeze it (a phone, a docked half): Reset wraps under.
+    '[data-wide="true"] > &': { flexWrap: 'wrap', '& > :first-child': { flexBasis: '420px' } },
+  }),
   json: css.class(fieldBase, { minHeight: '64px', maxHeight: '160px', overflowY: 'auto', fontFamily: 'mono', fontSize: 'sm', overflowWrap: 'anywhere' }),
   // A font-size row's sample: a card of conversation text across the row, at the size being typed.
   preview: css.class({

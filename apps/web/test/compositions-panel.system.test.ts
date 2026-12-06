@@ -104,7 +104,7 @@ const propose = (page: Page, reason: string) =>
     yield* clickOn(page, '#tool-run')
     yield* clickOn(page, '[data-setting-add="tool-changes"]')
     yield* fill(page, '#tool-field-changes-0-operation', 'threads.list')
-    yield* clickOn(page, 'details:has(#tool-field-changes-0-options) > summary')
+    yield* clickOn(page, 'details[data-json-disclosure]:has(#tool-field-changes-0-options) > summary')
     yield* fill(page, '#tool-field-changes-0-options', JSON.stringify({ proofNote: reason }))
     yield* clickOn(page, '#tool-run')
     yield* seeWithin(page, '#tool-step', { text: '3/3' })

@@ -565,6 +565,73 @@ describe('Settings › Config on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: a record is key → value rows with ×, and the Key and Value row adds an entry once both are typed (r35-img16, r35-img19)', () =>
+    Effect.gen(function* () {
+      const shortcuts = info({ key: 'x.shortcuts', jsonSchema: jsonOf(Schema.Record(Schema.String, Schema.NullOr(Schema.String))) })
+      const newKey = Locator.attr('id', fieldId('x.shortcuts', ['$new', 'key']))
+      const newValue = Locator.attr('id', fieldId('x.shortcuts', ['$new', 'value']))
+      const add = Locator.inside(row('x.shortcuts'), HtmlLocator.role('button', { name: 'Add' }))
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
+      s.resolve(LoadConfig, loaded({ infos: [shortcuts], values: [setting({ key: 'x.shortcuts', value: { s: 'inbox' } })] }))
+        .click(Locator.attr('id', 'config-group-x'))
+        // VS Code's object-setting table and dshfiles' RecordInput: the key is read, not an `entry1` field to rename.
+        .expect(Locator.attr('data-setting-entry-key', 'x.shortcuts/s'))
+        .toHaveText('s')
+        .expect(Locator.attr('id', fieldId('x.shortcuts', ['s'])))
+        .toHaveValue('inbox')
+        // A text that may be null stays a text field in a record: no On/Off switch per entry.
+        .expect(Locator.inside(row('x.shortcuts'), HtmlLocator.role('switch')))
+        .toBeAbsent()
+        .expect(add)
+        .toBeDisabled()
+        .type(newKey, 's')
+        .type(newValue, 'search')
+        // A key already in the table adds nothing.
+        .expect(add)
+        .toBeDisabled()
+        .type(newKey, 'n')
+        .type(newValue, '')
+        // Nothing is sent before the value is typed, so no refusal ever lands on an empty new entry.
+        .expect(add)
+        .toBeDisabled()
+        .type(newValue, 'threads new')
+        .expect(add)
+        .toBeDisabled(false)
+        .keydown(newValue, 'Enter')
+        .expectExact(SetConfigValue.make({ key: 'x.shortcuts', value: { s: 'inbox', n: 'threads new' } }))
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.shortcuts', message: 'scene' }))
+        .click(HtmlLocator.role('button', { name: 'Remove s' }))
+        .expectExact(SetConfigValue.make({ key: 'x.shortcuts', value: { n: 'threads new' } }))
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.shortcuts', message: 'scene' }))
+    }),
+  )
+
+  it.effect('scene: a list of objects is one folded row per item with its name and summary, nested groups without a box of their own (r35-img17)', () =>
+    Effect.gen(function* () {
+      const token = Schema.Struct({
+        token: SecretReference,
+        participant: Schema.Struct({ id: Schema.String, kind: Schema.Literals(['human', 'agent']) }),
+      })
+      const tokens = info({ key: 'x.tokens', jsonSchema: jsonOf(Schema.Array(token)) })
+      const value = [{ token: 'secret:SERVER_OWNER', participant: { id: 'local', kind: 'human' } }]
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
+      s.resolve(LoadConfig, loaded({ infos: [tokens], values: [setting({ key: 'x.tokens', value })] }))
+        .click(Locator.attr('id', 'config-group-x'))
+        .expect(Locator.attr('data-setting-item-title', 'x.tokens/0'))
+        .toHaveText('SERVER_OWNER')
+        .expect(Locator.attr('data-setting-item-summary', 'x.tokens/0'))
+        .toHaveText('local · Human')
+        .expect(Locator.attr('data-setting-item', 'x.tokens/0'))
+        .toHaveAttribute('open', false)
+        // The item's fields sit in its row; Participant's id and kind are no card inside a card.
+        .expect(Locator.inside(row('x.tokens'), Locator.tag('fieldset')))
+        .toHaveCount(1)
+        .click(HtmlLocator.role('button', { name: 'Remove SERVER_OWNER' }))
+        .expectExact(SetConfigValue.make({ key: 'x.tokens', value: [] }))
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.tokens', message: 'scene' }))
+    }),
+  )
+
   it.effect('scene: per-kind overrides draw only the kinds set, folded to one line, with Add override for the rest (r33-img15)', () =>
     Effect.gen(function* () {
       const override = Schema.Struct({ binary: Schema.String, args: Schema.optionalKey(Schema.Array(Schema.String)) })

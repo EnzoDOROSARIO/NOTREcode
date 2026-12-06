@@ -3,7 +3,7 @@ import { Option, Schema } from 'effect'
 import { SecretReference } from '@maocode/runtime-contracts/secret-reference'
 import { SettingShape } from '../src/web/views/setting-shape.ts'
 
-const { applyAt, defaultFor, getIn, isWide, issueOf, parseText, problemOf, removeAt, renameKey, setIn, variantIndex, at: shapeAt, of: shapeOf } = SettingShape
+const { applyAt, defaultFor, getIn, isWide, issueOf, parseText, problemOf, removeAt, setIn, variantIndex, at: shapeAt, of: shapeOf } = SettingShape
 
 /** The JSON Schema `config.schema` sends for an Effect Schema (the registry uses `toJsonSchemaDocument(...).schema`). */
 const jsonOf = (schema: Schema.Top): Schema.Json =>
@@ -106,13 +106,12 @@ describe('setting shapes from Effect JSON Schemas', () => {
 describe('editing a setting value', () => {
   const shape = shapeOf(jsonOf(Schema.Struct({ windowSeconds: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3600 })), maxDefects: Schema.Int })))
 
-  it('replaces a nested value, a list item and a record key', () => {
+  it('replaces a nested value, and a list item', () => {
     expect(setIn({ windowSeconds: 120, maxDefects: 3 }, ['maxDefects'], 5)).toEqual({ windowSeconds: 120, maxDefects: 5 })
     expect(setIn(['a', 'b'], ['1'], 'c')).toEqual(['a', 'c'])
     expect(setIn(null, ['a', 'b'], 1)).toEqual({ a: { b: 1 } })
     expect(getIn({ a: [{ b: 2 }] }, ['a', '0', 'b'])).toBe(2)
     expect(removeAt(['a', 'b', 'c'], '1')).toEqual(['a', 'c'])
-    expect(renameKey({ x: 1, y: 2 }, 'x', 'z')).toEqual({ z: 1, y: 2 })
     expect(defaultFor(shape)).toEqual({ windowSeconds: 1, maxDefects: 0 })
   })
 
