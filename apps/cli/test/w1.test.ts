@@ -74,6 +74,7 @@ describe.concurrent('W1 wiring', () => {
           'timestamps',
           'fork-sync',
           'annotations',
+          'comments',
           'keep-awake',
           'starters',
           'side-chat',

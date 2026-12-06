@@ -24,6 +24,7 @@
     "@maocode/checkpoints": "workspace:*",
     "@maocode/cli-plugin": "workspace:*",
     "@maocode/code-intel": "workspace:*",
+    "@maocode/comments": "workspace:*",
     "@maocode/compute": "workspace:*",
     "@maocode/compute-microvm": "workspace:*",
     "@maocode/config": "workspace:*",

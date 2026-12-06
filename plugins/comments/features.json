@@ -1,0 +1,89 @@
+{
+  "plugin": "comments",
+  "features": [
+    {
+      "id": "discussions",
+      "title": "Comment on a message for the people sharing the thread",
+      "summary": "comments.add starts a discussion on one message (keeping its words as the excerpt and the author's name) or replies in one; comments.resolve resolves or reopens it, named by any of its comments; comments.list and comments.watch read them. Discussions are one level deep, nothing is deleted, and a message the thread does not hold takes none.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["comments.add", "comments.resolve", "comments.list", "comments.watch"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/comments.test.ts",
+          "test": "keeps discussions per message: start, reply, resolve, reopen; never on a message the thread does not hold"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/comments.test.ts",
+          "test": "the watch sends the thread’s comments, then all of them again after each change"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/comments-add.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/comments-list.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/comments-resolve.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/comments-add.txt", "apps/cli/artifacts/comments-list.txt", "apps/cli/artifacts/comments-resolve.txt"]
+        }
+      }
+    },
+    {
+      "id": "people-only",
+      "title": "The agent never reads a comment",
+      "summary": "Comments live in the plugin's own table, apart from the thread's messages, so the context of the agent's next model call holds the message and never the comment.",
+      "surfaces": ["agent"],
+      "operations": ["comments.add", "agent.context"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/comments.test.ts",
+          "test": "a comment never reaches the agent: the context of the next model call holds the message, not the comment"
+        }
+      ]
+    },
+    {
+      "id": "comment-right",
+      "title": "Commenters comment, viewers only read",
+      "summary": "With the members plugin, comments.add and comments.resolve need the thread's comment right and the reads need read: a commenter invitation comments and resolves, a viewer reads the comments with canComment false and is refused writing, a guest of another invitation reads nothing.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["comments.add", "comments.resolve", "comments.list", "threads.access"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/comments.test.ts",
+          "test": "a commenter comments and resolves; a viewer reads the comments and is refused both"
+        }
+      ]
+    },
+    {
+      "id": "mentions",
+      "title": "A mention in a comment reaches that person's inbox",
+      "summary": "The inbox records the mentions of each comment (comments.add, observed through the inbox's mentionObservers the runtime wires, so neither plugin imports the other): each participant the comment @mentions gets a mentioned row titled with the commenter's name; the commenter never gets one.",
+      "surfaces": ["web"],
+      "operations": ["comments.add", "inbox.list"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/comments.test.ts",
+          "test": "a comment mentioning @name gives that person a mentioned row naming the commenter, never the commenter"
+        }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ Plugins · enabled · ## ─────────────────────────────────────────────────┐ │
-│ │   ● Annotations          builtin · 0.1.0 · 6 ops                         │ │
+│ │   ● Comments             builtin · 0.1.0 · 4 ops                         │ │
 │ │   ● keep-awake           builtin · 0.1.0 · 1 op                          │ │
 │ │   ● starters             builtin · 0.1.0 · 1 op                          │ │
 │ │   ● side-chat            builtin · 0.1.0 · 3 ops                         │ │

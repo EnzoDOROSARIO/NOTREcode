@@ -6,6 +6,7 @@ import {
   type Invocation,
   invoke,
   type Kernel,
+  type EachContribution,
   type Participant,
   withInvocation,
 } from '@maocode/kernel'
@@ -71,6 +72,28 @@ import { type AudienceResolver, routeRequestOf } from './center/storage-contract
 import { type InboxChange, type InboxRemoval, InboxStoreIdentity, type ItemFilter, makeStore, migrations, type RecipientChange } from './store.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
+/** What a mention comes from: a message or a comment, in a thread, by an author (who is never notified of it). */
+interface MentionSource {
+  readonly thread: string
+  readonly author: ParticipantRef
+  readonly onBehalfOf: ParticipantRef | null
+}
+
+/** One text another plugin wrote in a thread, whose `@name` mentions become `mentioned` rows like a message's. */
+interface Mention extends MentionSource {
+  /** Unique per source (a comment id): one row per mentioned participant and source. */
+  readonly id: string
+  readonly text: string
+  /** The row's title: "Lee mentioned you in a comment". */
+  readonly title: string
+}
+
+/**
+ * A plugin's observer of its own write, handed the inbox's recorder: the composition wires it (the comments plugin's
+ * `comments.add`), so neither plugin imports the other.
+ */
+type MentionObserver = (record: (mention: Mention) => Effect.Effect<void, never, Kernel>) => EachContribution
+
 const { itemNotFound, recipientKey } = InboxStoreIdentity
 
 export interface InboxOptions {
@@ -93,6 +116,8 @@ export interface InboxOptions {
   readonly categories?: ReadonlyArray<NotificationCategory> | undefined
   /** Trusted construction-time allowlist; remote grants cannot act as a producer. */
   readonly notificationKinds?: ReadonlyArray<{ readonly kind: NotificationKind<unknown>; readonly owner: ParticipantRef }> | undefined
+  /** Other plugins' texts whose mentions reach the inbox (a person's comment on a message), each observing its own write. */
+  readonly mentionObservers?: ReadonlyArray<MentionObserver> | undefined
   /** Installation owner for the default Owner audience; never inferred from the publisher. */
   readonly notificationOwner?: Participant | undefined
   /**
@@ -443,7 +468,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         }).pipe(withWrites, logFailure('could not update a run’s attention row'))
 
       /** Everything `@token` can resolve to in this thread: its creator, people who posted, current watchers, the directory. */
-      const mentionCandidates = (message: Message, thread: Thread | undefined) =>
+      const mentionCandidates = (message: MentionSource, thread: Thread | undefined) =>
         Effect.gen(function* () {
           const candidates = new Map<string, MentionCandidate>()
           const addRef = (participant: ParticipantRef | null | undefined) => {
@@ -476,36 +501,48 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           return [...candidates.values()]
         })
 
-      /** A mention row per mentioned participant, deduplicated by message and recipient, never for the author. */
-      const observeMessage = (message: Message) =>
+      /**
+       * A mention row per mentioned participant, deduplicated by source (a message, a comment) and recipient, never for the
+       * author.
+       */
+      const recordMentions = (source: MentionSource & { readonly id: string; readonly text: string; readonly title: (thread: Thread) => string }) =>
         Effect.gen(function* () {
-          const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
-          if (parseMentions(text).length === 0) return
-          const thread = yield* threadOf(message.thread)
-          const candidates = yield* mentionCandidates(message, thread)
-          const mentioned = resolveMentions({ text, candidates }).filter(candidate => candidate.id !== message.author.id)
+          if (parseMentions(source.text).length === 0) return
+          const thread = yield* threadOf(source.thread)
+          const candidates = yield* mentionCandidates(source, thread)
+          const mentioned = resolveMentions({ text: source.text, candidates }).filter(candidate => candidate.id !== source.author.id)
           if (mentioned.length === 0) return
-          const title = thread === undefined ? 'You were mentioned' : `Mentioned in ${thread.title}`
-          const body = TextKit.clip({ text, max: 500 })
+          const title = thread === undefined ? 'You were mentioned' : source.title(thread)
+          const body = TextKit.clip({ text: source.text, max: 500 })
           yield* withWrites(
             Effect.forEach(
               mentioned,
               candidate =>
                 record({
                   participant: { id: candidate.id, kind: candidate.kind, installation: candidate.installation ?? null },
-                  thread: message.thread,
+                  thread: source.thread,
                   runId: null,
                   kind: 'mentioned',
                   title,
                   body,
                   url: null,
-                  dedupeKey: `mention:${candidate.id}:${message.id}`,
+                  dedupeKey: `mention:${candidate.id}:${source.id}`,
                   notify: true,
                 }),
               { concurrency: 1, discard: true },
             ),
           )
         }).pipe(logFailure('could not record a mention'))
+
+      const observeMessage = (message: Message) =>
+        recordMentions({
+          ...message,
+          text: message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n'),
+          title: thread => `Mentioned in ${thread.title}`,
+        })
+
+      /** Another plugin's text (a person's comment) mentions like a message does, under the title it names. */
+      const recordMention = (mention: Mention) => recordMentions({ ...mention, title: () => mention.title })
 
       const threadVisible = (thread: string | null) => {
         if (thread === null) return Effect.succeed(true)
@@ -1022,6 +1059,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           name: 'mentions',
           tap: event => (event._tag === 'Succeeded' ? observeMessage(event.output) : Effect.void),
         }),
+        ...(options.mentionObservers ?? []).map(observer => observer(recordMention)),
       ]
     }),
   })

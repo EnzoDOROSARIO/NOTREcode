@@ -4,6 +4,7 @@ import { agentToolkitBuiltin } from '@maocode/agent-toolkit/builtin'
 import { agentsBuiltin } from '@maocode/agents/builtin'
 import { annotationsBuiltin } from '@maocode/annotations/builtin'
 import { catchUpBuiltin } from '@maocode/catch-up/builtin'
+import { commentsBuiltin } from '@maocode/comments/builtin'
 import { dropBuiltin } from '@maocode/drop/builtin'
 import { evalsBuiltin } from '@maocode/evals/builtin'
 import { forkSyncBuiltin } from '@maocode/fork-sync/builtin'
@@ -36,6 +37,7 @@ export type CarriedPackages = {
   readonly '@maocode/agents': typeof import('@maocode/agents')
   readonly '@maocode/annotations': typeof import('@maocode/annotations')
   readonly '@maocode/catch-up': typeof import('@maocode/catch-up')
+  readonly '@maocode/comments': typeof import('@maocode/comments')
   readonly '@maocode/drop': typeof import('@maocode/drop')
   readonly '@maocode/evals': typeof import('@maocode/evals')
   readonly '@maocode/fork-sync': typeof import('@maocode/fork-sync')
@@ -61,6 +63,7 @@ export const pluginBuiltinEntries = {
   '@maocode/agents': () => builtin(agentsBuiltin),
   '@maocode/annotations': () => builtin(annotationsBuiltin),
   '@maocode/catch-up': () => builtin(catchUpBuiltin),
+  '@maocode/comments': () => builtin(commentsBuiltin),
   '@maocode/drop': () => builtin(dropBuiltin),
   '@maocode/evals': () => builtin(evalsBuiltin),
   '@maocode/fork-sync': () => builtin(forkSyncBuiltin),

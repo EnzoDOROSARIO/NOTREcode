@@ -583,6 +583,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     },
     load: async config => {
       const inbox = await loadPlugin('@maocode/inbox')
+      const commentMentions = await import('@maocode/comments/mentions')
       const desktop = config.desktopNotifications
       const webPush = config.webPush
       const options = {
@@ -593,6 +594,8 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
         categories: config.categories,
         // The kinds the center accepts, each from its one in-process producer.
         notificationKinds: await producedNotificationKinds(),
+        // Texts other plugins write whose @mentions reach the inbox, each observing its own write.
+        mentionObservers: [commentMentions.commentMentions],
       }
       const center = inbox.makeInboxPlugin({ ...options, deliveryPolicy: notificationDeliveryPolicy })
       const ownedCenter = definePlugin({

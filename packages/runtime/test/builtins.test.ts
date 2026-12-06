@@ -136,6 +136,7 @@ describe('built-in plugins', () => {
               'timestamps',
               'fork-sync',
               'annotations',
+              'comments',
               'keep-awake',
               'starters',
               'side-chat',

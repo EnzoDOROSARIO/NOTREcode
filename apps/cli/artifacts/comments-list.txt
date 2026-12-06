@@ -1,0 +1,3 @@
+$ mao comments list <id1>
+<id3>	<id2>	local	why not a lock?
+<id4>	<id2>	local	a lock blocks the loop

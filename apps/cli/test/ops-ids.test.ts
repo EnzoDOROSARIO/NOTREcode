@@ -90,6 +90,10 @@ code.diagnostics
 code.rename
 code.renamePreview
 code.symbols
+comments.add
+comments.list
+comments.resolve
+comments.watch
 compute.fork
 compute.get
 compute.list

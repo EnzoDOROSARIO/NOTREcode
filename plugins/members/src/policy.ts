@@ -91,6 +91,11 @@ export const defaultOperationRights = {
   'spaces.pins': 'read',
   'spaces.link': 'queue',
   'spaces.watch': 'read',
+  // People's comments (multiplayer M7): a commenter reads and comments without sending to the agent.
+  'comments.list': 'read',
+  'comments.watch': 'read',
+  'comments.add': 'comment',
+  'comments.resolve': 'comment',
   'messages.send': 'queue',
   'threads.create': 'queue',
   'agent.run': 'steer',
