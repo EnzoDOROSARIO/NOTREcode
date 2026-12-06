@@ -1,17 +1,18 @@
 import { Command, Component, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
+import { Popover } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { type ApprovalPolicy, type Right, ThreadAccess, threadsAccess, threadsShare, threadsUnshare } from '@maocode/members/contracts'
 import { participantsResolve } from '@maocode/participants/contracts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
+import { anchoredPanel } from '@maocode/web-plugin/anchored-panel'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import { classes, phoneTargets } from '@maocode/web-plugin/design'
 import { PageDialog } from '@maocode/web-plugin/dialog'
-import { closeButton, dialogClasses } from '@maocode/web-plugin/dialog-chrome'
 import { QrCode, qrView as kitQr } from '@maocode/web-plugin/qr'
 import { describeError } from '@maocode/web-plugin/errors'
 import { headerChip } from '@maocode/web-plugin/header-chip'
@@ -316,8 +317,10 @@ const styles = {
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
     phone: { flexBasis: '100%', height: '44px' },
   }),
-  // Docs' foot: Copy link on the left, its QR code beside it; the sheet's own close is the header's ×.
-  foot: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingTop: 1, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' }),
+  // Docs' foot: Copy link on the left, its QR code beside it; the panel's own close is the header's ×. A wrapper, so a
+  // phone's full-width footer button rule leaves the QR code its square.
+  footStart: css.class({ justifyContent: 'flex-start' }),
+  foot: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
   // A quiet word beside a name, not a pill: Needs approval while the thread's policy makes their agent wait (D43).
   badge: css.class({
     flex: 'none',
@@ -512,188 +515,192 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
     link === undefined
       ? 'Only people with access can open it'
       : `${links.reduce((sum, each) => sum + each.uses, 0)} of ${links.reduce((sum, each) => sum + each.maxUses, 0)} joined · ends in ${until(model.now, link.expiresAt)}${linkInHand === null ? ' · link shown only when made' : ''}`
-  return h.div
-    .class(dialogClasses.layer)
-    .attr('data-share', 'sheet')
-    .attr('role', 'dialog')
-    .attr('aria-modal', 'true')
-    .attr('aria-label', 'Share this thread')
-    .on('keydown', ({ key }) => (key === 'Escape' ? ShareMessage.Closed() : undefined))
-    .children(
-      h.div.class(dialogClasses.backdrop).on('click', ShareMessage.Closed()),
-      h.div.class(classes(dialogClasses.sheet, phoneTargets)).children(
-        h.div
-          .class(dialogClasses.head)
-          .children(h.h2.class(dialogClasses.title).children('Share'), closeButton(h, { onPress: ShareMessage.Closed() }).attr('data-share', 'close')),
-        h.section.class(styles.section).children(
-          h.h3.class(styles.label).children('Invite by name'),
-          h.form
-            .class(styles.invite)
-            .attr('data-share', 'invite-row')
-            .on('submit', ShareMessage.ClickedInvite())
-            .children(
-              h.input
-                .class(styles.field)
-                .attr('type', 'text')
-                .attr('data-share', 'invite-name')
-                .attr('placeholder', 'Name')
-                .attr('aria-label', 'Name of the person to invite')
-                .attr('maxlength', '60')
-                .value(model.inviteName)
-                .on('input', ({ value }) => ShareMessage.TypedName({ value })),
-              SelectField(h, {
-                key: 'invite-role',
-                props: { id: 'share-invite-role', label: 'Role of the person invited', value: model.inviteRole, options: [...roleOptions] },
-                onEmit: ({ value }) => ShareMessage.PickedInviteRole({ value }),
-              }),
-              h.button
-                .attr('type', 'submit')
-                .class(buttonClasses.secondarySm)
-                .attr('data-share', 'invite')
-                .disabled(model.busy || model.inviteName.trim() === '')
-                .children('Invite'),
-            ),
-          mintedRow(h, model, 'name'),
-          qrView(h, model, 'name'),
-        ),
-        h.section.class(styles.section).children(
-          h.h3.class(styles.label).children('General access'),
-          h.div
-            .class(styles.general)
-            .attr('data-share', 'general')
-            .attr('data-access', link === undefined ? 'restricted' : 'anyone')
-            .attr('data-role', link === undefined ? undefined : choiceOf(linkRights))
-            .children(
-              h.span
-                .class(classes(styles.tile, styles.generalIcon))
-                .attr('aria-hidden', 'true')
-                .children(h.span.class(classes(link === undefined ? iconMasks.shield : iconMasks.globe, styles.linkTile))),
-              h.span.class(styles.who).children(
-                SelectField(h, {
-                  key: 'general',
-                  props: {
-                    id: 'share-general',
-                    label: 'Who can open the link',
-                    value: link === undefined ? 'restricted' : 'anyone',
-                    disabled: model.busy,
-                    options: [...generalOptions],
-                  },
-                  onEmit: ({ value }) => ShareMessage.PickedGeneral({ value }),
-                }),
-                h.span.class(styles.facts).children(generalFacts),
-              ),
-              link === undefined
-                ? null
-                : SelectField(h, {
-                    key: 'general-role',
-                    props: {
-                      id: 'share-general-role',
-                      label: 'What anyone with the link can do',
-                      value: choiceOf(linkRights),
-                      disabled: model.busy,
-                      options: [...roleOptions],
-                    },
-                    onEmit: ({ value }) => ShareMessage.PickedGeneralRole({ value }),
-                  }),
-            ),
-        ),
-        h.section.class(styles.section).children(
-          h.h3.class(styles.label).children('People with access'),
-          h.ul.class(styles.list).children(
-            access.createdBy === null
-              ? null
-              : personRow(h, {
-                  key: access.createdBy,
-                  attr: 'data-share-person',
-                  label: ownerName,
-                  facts: '',
-                  needsApproval: false,
-                  role: 'owner',
-                  control: h.span.class(styles.fixed).children('Owner'),
-                }),
-            ...people.map(grant => {
-              const label = model.names[grant.participant] ?? grant.participant
-              const managing = grant.rights.includes('manage')
-              return personRow(h, {
-                key: grant.participant,
-                attr: 'data-share-person',
-                label,
-                facts: grant.until === undefined || grant.until === null ? '' : `Until ${until(model.now, grant.until)} from now`,
-                needsApproval: needsApproval(grant.rights, access.approvals),
-                role: managing ? 'owner' : choiceOf(grant.rights),
-                control: managing
-                  ? h.span.class(styles.fixed).children('Owner')
-                  : roleSelect(h, {
-                      id: grant.participant,
-                      label,
-                      rights: grant.rights,
-                      participant: grant.participant,
-                      invite: null,
-                      removeLabel: 'Remove access',
-                      disabled: model.busy,
-                    }),
-              })
-            }),
-            ...guests.map(invite => {
-              const label = guestLabel(invite)
-              return personRow(h, {
-                key: invite.id,
-                attr: 'data-share-invite',
-                label,
-                facts: guestFacts(invite),
-                needsApproval: needsApproval(grantOf(invite), access.approvals),
-                role: choiceOf(grantOf(invite)),
-                control: roleSelect(h, {
-                  id: invite.id,
-                  label,
-                  rights: grantOf(invite),
-                  participant: guestPattern(invite.id),
-                  invite: invite.id,
-                  removeLabel: 'Remove access',
-                  disabled: model.busy,
-                }),
-              })
-            }),
-          ),
-        ),
-        h.div
-          .class(styles.policy)
-          .attr('data-share', 'policy')
+  return [
+    h.div
+      .class(anchoredPanel.header)
+      .children(
+        h.h2.class(anchoredPanel.title).children('Share'),
+        h.button
+          .attr('type', 'button')
+          .attr('aria-label', 'Close')
+          .attr('data-tip', 'Close')
+          .attr('data-share', 'close')
+          .class(buttonClasses.iconSm)
+          .on('click', ShareMessage.Closed())
+          .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+      ),
+    h.div.class(anchoredPanel.body).children(
+      h.section.class(styles.section).children(
+        h.h3.class(styles.label).children('Invite by name'),
+        h.form
+          .class(styles.invite)
+          .attr('data-share', 'invite-row')
+          .on('submit', ShareMessage.ClickedInvite())
           .children(
-            h.span.class(styles.facts).children(`Needs approval: ${policyLabel[access.approvals]}`),
+            h.input
+              .class(styles.field)
+              .attr('type', 'text')
+              .attr('data-share', 'invite-name')
+              .attr('placeholder', 'Name')
+              .attr('aria-label', 'Name of the person to invite')
+              .attr('maxlength', '60')
+              .value(model.inviteName)
+              .on('input', ({ value }) => ShareMessage.TypedName({ value })),
+            SelectField(h, {
+              key: 'invite-role',
+              props: { id: 'share-invite-role', label: 'Role of the person invited', value: model.inviteRole, options: [...roleOptions] },
+              onEmit: ({ value }) => ShareMessage.PickedInviteRole({ value }),
+            }),
             h.button
-              .attr('type', 'button')
-              .class(buttonClasses.ghostSm)
-              .attr('data-share', 'approvals')
-              .on('click', ShareMessage.ClickedApprovals())
-              .children('Change'),
+              .attr('type', 'submit')
+              .class(buttonClasses.secondarySm)
+              .attr('data-share', 'invite')
+              .disabled(model.busy || model.inviteName.trim() === '')
+              .children('Invite'),
           ),
-        model.error === '' ? null : h.p.class(styles.error).attr('role', 'alert').children(model.error),
-        model.notice === '' ? null : h.p.class(styles.note).attr('data-share', 'notice').attr('role', 'status').children(model.notice),
-        h.div.class(styles.foot).children(
+        mintedRow(h, model, 'name'),
+        qrView(h, model, 'name'),
+      ),
+      h.section.class(styles.section).children(
+        h.h3.class(styles.label).children('General access'),
+        h.div
+          .class(styles.general)
+          .attr('data-share', 'general')
+          .attr('data-access', link === undefined ? 'restricted' : 'anyone')
+          .attr('data-role', link === undefined ? undefined : choiceOf(linkRights))
+          .children(
+            h.span
+              .class(classes(styles.tile, styles.generalIcon))
+              .attr('aria-hidden', 'true')
+              .children(h.span.class(classes(link === undefined ? iconMasks.shield : iconMasks.globe, styles.linkTile))),
+            h.span.class(styles.who).children(
+              SelectField(h, {
+                key: 'general',
+                props: {
+                  id: 'share-general',
+                  label: 'Who can open the link',
+                  value: link === undefined ? 'restricted' : 'anyone',
+                  disabled: model.busy,
+                  options: [...generalOptions],
+                },
+                onEmit: ({ value }) => ShareMessage.PickedGeneral({ value }),
+              }),
+              h.span.class(styles.facts).children(generalFacts),
+            ),
+            link === undefined
+              ? null
+              : SelectField(h, {
+                  key: 'general-role',
+                  props: {
+                    id: 'share-general-role',
+                    label: 'What anyone with the link can do',
+                    value: choiceOf(linkRights),
+                    disabled: model.busy,
+                    options: [...roleOptions],
+                  },
+                  onEmit: ({ value }) => ShareMessage.PickedGeneralRole({ value }),
+                }),
+          ),
+      ),
+      h.section.class(styles.section).children(
+        h.h3.class(styles.label).children('People with access'),
+        h.ul.class(styles.list).children(
+          access.createdBy === null
+            ? null
+            : personRow(h, {
+                key: access.createdBy,
+                attr: 'data-share-person',
+                label: ownerName,
+                facts: '',
+                needsApproval: false,
+                role: 'owner',
+                control: h.span.class(styles.fixed).children('Owner'),
+              }),
+          ...people.map(grant => {
+            const label = model.names[grant.participant] ?? grant.participant
+            const managing = grant.rights.includes('manage')
+            return personRow(h, {
+              key: grant.participant,
+              attr: 'data-share-person',
+              label,
+              facts: grant.until === undefined || grant.until === null ? '' : `Until ${until(model.now, grant.until)} from now`,
+              needsApproval: needsApproval(grant.rights, access.approvals),
+              role: managing ? 'owner' : choiceOf(grant.rights),
+              control: managing
+                ? h.span.class(styles.fixed).children('Owner')
+                : roleSelect(h, {
+                    id: grant.participant,
+                    label,
+                    rights: grant.rights,
+                    participant: grant.participant,
+                    invite: null,
+                    removeLabel: 'Remove access',
+                    disabled: model.busy,
+                  }),
+            })
+          }),
+          ...guests.map(invite => {
+            const label = guestLabel(invite)
+            return personRow(h, {
+              key: invite.id,
+              attr: 'data-share-invite',
+              label,
+              facts: guestFacts(invite),
+              needsApproval: needsApproval(grantOf(invite), access.approvals),
+              role: choiceOf(grantOf(invite)),
+              control: roleSelect(h, {
+                id: invite.id,
+                label,
+                rights: grantOf(invite),
+                participant: guestPattern(invite.id),
+                invite: invite.id,
+                removeLabel: 'Remove access',
+                disabled: model.busy,
+              }),
+            })
+          }),
+        ),
+      ),
+      h.div
+        .class(styles.policy)
+        .attr('data-share', 'policy')
+        .children(
+          h.span.class(styles.facts).children(`Needs approval: ${policyLabel[access.approvals]}`),
           h.button
             .attr('type', 'button')
-            .class(buttonClasses.secondarySm)
-            .attr('data-share', 'copy-link')
-            .on('click', ShareMessage.ClickedCopyLink())
-            .children(
-              h.span.class(classes(headerChip.icon, model.copiedLink ? iconMasks.check : iconMasks.link)).attr('aria-hidden', 'true'),
-              model.copiedLink ? 'Copied' : 'Copy link',
-            ),
-          linkInHand === null
-            ? null
-            : h.button
-                .attr('type', 'button')
-                .class(buttonClasses.iconSm)
-                .attr('data-share', 'qr')
-                .attr('aria-label', 'QR code of the link')
-                .attr('aria-pressed', model.qrOpen ? 'true' : 'false')
-                .on('click', ShareMessage.ToggledQr())
-                .children(h.span.class(iconMasks.qr).attr('aria-hidden', 'true')),
+            .class(buttonClasses.ghostSm)
+            .attr('data-share', 'approvals')
+            .on('click', ShareMessage.ClickedApprovals())
+            .children('Change'),
         ),
-        qrView(h, model, 'link'),
+      model.error === '' ? null : h.p.class(styles.error).attr('role', 'alert').children(model.error),
+      model.notice === '' ? null : h.p.class(styles.note).attr('data-share', 'notice').attr('role', 'status').children(model.notice),
+      qrView(h, model, 'link'),
+    ),
+    h.div.class(classes(anchoredPanel.footer, styles.footStart)).children(
+      h.div.class(styles.foot).children(
+        h.button
+          .attr('type', 'button')
+          .class(buttonClasses.secondarySm)
+          .attr('data-share', 'copy-link')
+          .on('click', ShareMessage.ClickedCopyLink())
+          .children(
+            h.span.class(classes(headerChip.icon, model.copiedLink ? iconMasks.check : iconMasks.link)).attr('aria-hidden', 'true'),
+            model.copiedLink ? 'Copied' : 'Copy link',
+          ),
+        linkInHand === null
+          ? null
+          : h.button
+              .attr('type', 'button')
+              .class(buttonClasses.iconSm)
+              .attr('data-share', 'qr')
+              .attr('aria-label', 'QR code of the link')
+              .attr('aria-pressed', model.qrOpen ? 'true' : 'false')
+              .on('click', ShareMessage.ToggledQr())
+              .children(h.span.class(iconMasks.qr).attr('aria-hidden', 'true')),
       ),
-    )
+    ),
+  ]
 }
 
 const decodeRole = Schema.decodeUnknownOption(RoleChoice)
@@ -810,18 +817,56 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
   view: (h, model) => {
     const access = model.access
     if (access === null || !access.rights.includes('manage')) return h.span.attr('data-share', 'none').attr('hidden', '')
-    return h.span.children(
-      h.button
-        .attr('type', 'button')
-        .class(headerChip.outlined)
-        .attr('data-share', 'open')
-        .attr('aria-haspopup', 'dialog')
-        .attr('aria-expanded', model.open ? 'true' : 'false')
-        .attr('aria-label', 'Share')
-        .on('click', ShareMessage.Opened())
-        .children(h.span.class(classes(headerChip.icon, iconMasks.users)).attr('aria-hidden', 'true'), h.span.class(headerChip.label).children('Share')),
-      model.open ? sheetView(h, model, access) : null,
-    )
+    // Figma's and Linear's Share: a panel hanging from its button, nothing dimmed behind it on a desktop, a bottom sheet
+    // on a phone (the anchored panel the MCP servers and Add a machine popovers use).
+    // The trigger's own id, one per thread: the header draws Share again when it refits (a desktop turned phone), and the
+    // popup is placed against the button on the page, not one the kit remembered.
+    const triggerId = `share-open-${model.threadId}`
+    return Popover(h, {
+      key: 'share',
+      props: {
+        open: model.open,
+        triggerId,
+        side: 'bottom',
+        align: 'end',
+        sideOffset: 6,
+        collisionPadding: 8,
+        collisionAvoidance: { side: 'flip', align: 'shift', fallbackAxisSide: 'none' },
+      },
+      // Escape, ✕ or a press outside closes it; focus moving away does not: the remove confirmation and a role's list
+      // take the focus while the panel stays.
+      onEmit: {
+        RequestedOpen: () => ShareMessage.Opened(),
+        RequestedClose: ({ reason }) => (reason === 'focus-out' ? undefined : ShareMessage.Closed()),
+        Settled: () => undefined,
+      },
+      view: popover => {
+        const portal = popover.portal(h.dialog)
+        return h.span.children(
+          popover.trigger({
+            element: h.button
+              .attr('type', 'button')
+              .attr('id', triggerId)
+              .class(headerChip.outlined)
+              .attr('data-share', 'open')
+              .attr('aria-label', 'Share')
+              .children(h.span.class(classes(headerChip.icon, iconMasks.users)).attr('aria-hidden', 'true'), h.span.class(headerChip.label).children('Share')),
+          }),
+          portal === undefined || !model.open
+            ? null
+            : portal.children(
+                popover.backdrop(h.div.class(anchoredPanel.layer)),
+                popover.positioner(h.div).children(
+                  popover
+                    .popup(h.div.class(classes(anchoredPanel.popup, phoneTargets)))
+                    .attr('data-share', 'sheet')
+                    .attr('aria-label', 'Share this thread')
+                    .children(...sheetView(h, model, access)),
+                ),
+              ),
+        )
+      },
+    })
   },
 })
 

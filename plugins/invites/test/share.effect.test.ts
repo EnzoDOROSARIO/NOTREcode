@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
+import { Popover, PopoverEvents } from '@effect/ui-kit'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@maocode/web-plugin'
 import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
@@ -66,11 +67,15 @@ const shared = ShareMessage.Loaded({
 })
 
 const open = Locator.attr('data-share', 'open')
+const sheet = Locator.attr('data-share', 'sheet')
+
+/** The kit's Popover is a child a scene does not run: its press on Share is the open it asks for. */
+const pressed = PopoverEvents.RequestedOpen({ triggerId: 'share-open', reason: 'trigger-press' })
 
 const openSheet = Effect.gen(function* () {
   const s = yield* HtmlScene.make(shareComponent, {})
   s.resolve(LoadShare, shared)
-  s.click(open)
+  s.childEmit(Popover, 'share', pressed)
   s.resolve(LoadShare, shared)
   return s
 })
@@ -93,7 +98,7 @@ describe('Share', () => {
   it.effect('lists the owner, then people and guests with a role named by what it allows; the live link is General access', () =>
     Effect.gen(function* () {
       const s = yield* openSheet
-      s.expect(Locator.attr('data-share', 'sheet')).toHaveAttribute('role', 'dialog')
+      s.expect(sheet).toExist()
       s.expect(Locator.attr('data-share-person', 'local')).toHaveText(/Sam\s*Owner$/)
       s.expect(Locator.attr('data-share-person', 'bea')).toHaveText(/Bea/)
       s.expect(Locator.attr('data-share-invite', 'inv_lee')).toHaveText(/Lee\s*Guest · joined 2h ago/)
@@ -118,7 +123,7 @@ describe('Share', () => {
       const free = yield* HtmlScene.make(shareComponent, {})
       const nobody = ShareMessage.Loaded({ ...shared, access: { ...manager, approvals: 'nobody' } })
       free.resolve(LoadShare, nobody)
-      free.click(open)
+      free.childEmit(Popover, 'share', pressed)
       free.resolve(LoadShare, nobody)
       free.expect(Locator.attr('data-share', 'needs-approval')).toBeAbsent()
     }),
@@ -156,7 +161,7 @@ describe('Share', () => {
       const s = yield* HtmlScene.make(shareComponent, {})
       const restricted = ShareMessage.Loaded({ ...shared, invites: [invite('inv_lee')] })
       s.resolve(LoadShare, restricted)
-      s.click(open)
+      s.childEmit(Popover, 'share', pressed)
       s.resolve(LoadShare, restricted)
       s.expect(Locator.attr('data-share', 'general')).toHaveAttribute('data-access', 'restricted')
       s.expect(Locator.attr('data-share', 'general')).toHaveText(/Only people with access can open it/)
@@ -231,7 +236,29 @@ describe('Share', () => {
       s.click(Locator.attr('data-share', 'approvals')).emitted(
         IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'thread-approvals', params: { threadId: 't1' } } }),
       )
-      s.expect(Locator.attr('data-share', 'sheet')).toBeAbsent()
+      s.expect(sheet).toBeAbsent()
+    }),
+  )
+
+  // The owner asked twice for no dialog here (owner round 44): Share hangs from its button as Figma's and Linear's do,
+  // nothing dims the page, and a press outside or Escape closes it with the name typed kept for the next open.
+  it.effect('hangs from the Share button with no backdrop; Escape or a press outside closes it and keeps the name typed', () =>
+    Effect.gen(function* () {
+      const s = yield* openSheet
+      s.expect(sheet).toExist()
+      s.expect(Locator.attr('aria-modal', 'true')).toBeAbsent()
+      s.expect(Locator.attr('data-share', 'backdrop')).toBeAbsent()
+      s.type(Locator.attr('data-share', 'invite-name'), 'Mia')
+      // Focus leaving (the remove confirmation, a select's list) is not a close.
+      s.childEmit(Popover, 'share', PopoverEvents.RequestedClose({ reason: 'focus-out' }))
+      s.expect(sheet).toExist()
+      s.childEmit(Popover, 'share', PopoverEvents.RequestedClose({ reason: 'escape-key' }))
+      s.expect(sheet).toBeAbsent()
+      s.childEmit(Popover, 'share', pressed)
+      s.resolve(LoadShare, shared)
+      s.expect(Locator.attr('data-share', 'invite-name')).toHaveValue('Mia')
+      s.childEmit(Popover, 'share', PopoverEvents.RequestedClose({ reason: 'outside-press' }))
+      s.expect(sheet).toBeAbsent()
     }),
   )
 })

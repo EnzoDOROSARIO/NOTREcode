@@ -193,7 +193,51 @@ describe('web: the commenter role and Share', () => {
 
           // Two clicks: Share, then Invite after the name. The link goes onto the clipboard and stays on the sheet.
           yield* Effect.promise(() => sam.locator('[data-share="open"]').click())
+          // Owner round 44: no dialog. The panel hangs under its button (Figma, Linear), the page behind it stays undimmed
+          // and live, Escape closes it, and the name typed is still there on the next open.
+          const panel = sam.locator('[data-share="sheet"]')
+          yield* Effect.promise(() => panel.waitFor({ state: 'visible', timeout: 30_000 }))
+          // The kit places the popup once it has measured it: wait for that, then read where it landed.
+          const placement = Effect.promise(() =>
+            sam
+              .waitForFunction(
+                () => {
+                  const button = document.querySelector('[data-share="open"]')?.getBoundingClientRect()
+                  const popup = document.querySelector('[data-share="sheet"]')?.getBoundingClientRect()
+                  return button !== undefined && popup !== undefined && popup.top >= button.bottom - 1
+                },
+                undefined,
+                { timeout: 10_000 },
+              )
+              .catch(() => undefined)
+              .then(() =>
+                sam.evaluate(() => {
+                  const button = document.querySelector('[data-share="open"]')?.getBoundingClientRect()
+                  const popup = document.querySelector('[data-share="sheet"]')?.getBoundingClientRect()
+                  return {
+                    below: button !== undefined && popup !== undefined && popup.top >= button.bottom - 1,
+                    rightAligned: button !== undefined && popup !== undefined && Math.abs(popup.right - button.right) < 24,
+                    modal: document.querySelector('[data-share="sheet"]')?.closest('[aria-modal="true"]') !== null,
+                    dimmed: [...document.querySelectorAll('dialog *')].some(element => {
+                      const box = element.getBoundingClientRect()
+                      return (
+                        box.width >= window.innerWidth && box.height >= window.innerHeight && getComputedStyle(element).backgroundColor !== 'rgba(0, 0, 0, 0)'
+                      )
+                    }),
+                  }
+                }),
+              ),
+          )
+          const placed = yield* placement
+          assert.isTrue(placed.below, 'the panel opens under the Share button')
+          assert.isTrue(placed.rightAligned, 'the panel lines up with the Share button’s right edge')
+          assert.isFalse(placed.modal, 'Share is not a modal dialog')
+          assert.isFalse(placed.dimmed, 'nothing dims the page behind it')
           yield* Effect.promise(() => sam.locator('[data-share="invite-name"]').fill('Lee'))
+          yield* Effect.promise(() => sam.keyboard.press('Escape'))
+          yield* Effect.promise(() => panel.waitFor({ state: 'detached', timeout: 30_000 }))
+          yield* Effect.promise(() => sam.locator('[data-share="open"]').click())
+          assert.strictEqual(yield* Effect.promise(() => sam.locator('[data-share="invite-name"]').inputValue()), 'Lee', 'the name typed survives a reopen')
           yield* Effect.promise(() => sam.locator('[data-share="invite"]').click())
           const minted = sam.locator('[data-share="minted"] input')
           yield* Effect.promise(() => minted.waitFor({ state: 'visible', timeout: 30_000 }))
@@ -247,7 +291,23 @@ describe('web: the commenter role and Share', () => {
           yield* Effect.promise(() => leeRow.waitFor({ state: 'visible', timeout: 30_000 }))
           assert.include(yield* Effect.promise(() => leeRow.innerText()), 'Comment')
           assert.match(yield* Effect.promise(() => sheet.locator('[data-share-person="owner"]').innerText()), /Sam\s*Owner$/u, 'the owner by name')
+          const again = yield* placement
+          assert.isTrue(again.below && again.rightAligned, 'the panel opens under the Share button again after the header refits')
           yield* shoot(sam, 'desktop-01-share.png')
+          // A phone: the same panel as a bottom sheet over the page, every row a 44 px target.
+          yield* Effect.promise(() => sam.keyboard.press('Escape'))
+          yield* Effect.promise(() => sheet.waitFor({ state: 'detached', timeout: 30_000 }))
+          yield* Effect.promise(() => sam.setViewportSize({ width: phone.width, height: phone.height }))
+          yield* Effect.promise(() => sam.locator('[data-share="open"]').click())
+          yield* Effect.promise(() => leeRow.waitFor({ state: 'visible', timeout: 30_000 }))
+          const sheetBox = yield* Effect.promise(() => sheet.boundingBox())
+          assert.closeTo(Math.round((sheetBox?.y ?? 0) + (sheetBox?.height ?? 0)), phone.height, 2, 'a phone draws Share as a bottom sheet')
+          yield* shoot(sam, 'phone-01-share.png')
+          yield* Effect.promise(() => sam.keyboard.press('Escape'))
+          yield* Effect.promise(() => sheet.waitFor({ state: 'detached', timeout: 30_000 }))
+          yield* Effect.promise(() => sam.setViewportSize({ width: desktop.width, height: desktop.height }))
+          yield* Effect.promise(() => sam.locator('[data-share="open"]').click())
+          yield* Effect.promise(() => leeRow.waitFor({ state: 'visible', timeout: 30_000 }))
 
           // Remove access is the last choice of her role select (Docs).
           yield* Effect.promise(() => leeRow.locator('[data-select-field^="share-role-"]').click())
