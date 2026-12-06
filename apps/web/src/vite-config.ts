@@ -93,6 +93,62 @@ const stylesheetContentHash = (): Plugin => ({
 })
 
 /**
+ * The lazy modules every load of the shell runs before the composer takes input: the served page's session check, the
+ * shell's parts and the composer, exactly the chunks a desktop load had fetched when the composer appeared. The timeline,
+ * the onboarding card and the header controls come after it and stay off the list: preloading them measured slower,
+ * since a cold phone then downloads them before the composer instead of after. Each stays its own chunk and runs only when the shell draws it, but a
+ * cold load used to discover them one `import()` wave at a time, a round trip each (eight to ten waves before the
+ * composer; on a phone over 4G 150 ms apiece, `bench/tti/README.md`). Named here, `index.html` preloads them with the
+ * entry. A path no chunk holds fails the build: a renamed view updates this list, it never silently drops off it.
+ */
+const bootModules = [
+  '/apps/web/src/web/login/session.ts',
+  '/apps/web/src/web/shell/tips-host.ts',
+  '/apps/web/src/web/shell/panel-badge-counts.ts',
+  '/apps/web/src/web/shell/row-press.ts',
+  '/apps/web/src/web/shell-actions.ts',
+  '/apps/web/src/web/ui-control/run-command.ts',
+  '/apps/web/src/web/views/column-handle-component.ts',
+  '/apps/web/src/web/views/composer-component.ts',
+  '/apps/web/src/web/views/composer-tray-component.ts',
+  '/packages/docklayout/src/ui/sources.ts',
+  '/packages/docklayout/src/keys.ts',
+  // The contract fingerprints the transport computes on each operation's first call.
+  '/packages/transport/src/contract-documents.ts',
+]
+
+const preloadBootChunks = (): Plugin => ({
+  name: 'maocode:preload-boot-chunks',
+  apply: 'build',
+  generateBundle: {
+    order: 'post',
+    handler(_options, bundle) {
+      const chunks = Object.values(bundle).flatMap(output => (output.type === 'chunk' ? [output] : []))
+      const wanted = new Set<string>()
+      const add = (fileName: string) => {
+        if (wanted.has(fileName)) return
+        wanted.add(fileName)
+        for (const imported of chunks.find(chunk => chunk.fileName === fileName)?.imports ?? []) add(imported)
+      }
+      for (const module of bootModules) {
+        const chunk = chunks.find(candidate => candidate.moduleIds.some(id => id.endsWith(module)))
+        if (chunk === undefined) throw new Error(`no chunk holds ${module}: update bootModules in apps/web/src/vite-config.ts`)
+        add(chunk.fileName)
+      }
+      for (const page of Object.values(bundle)) {
+        if (page.type !== 'asset' || typeof page.source !== 'string' || !page.fileName.endsWith('.html')) continue
+        const html = page.source
+        const links = [...wanted]
+          .filter(fileName => !html.includes(`/${fileName}"`))
+          .map(fileName => `    <link rel="modulepreload" crossorigin href="/${fileName}">\n`)
+          .join('')
+        page.source = html.replace('  </head>', `${links}  </head>`)
+      }
+    },
+  },
+})
+
+/**
  * The namespaces the app takes from Effect UI's two barrels, each re-exported from its own module. Rolldown keeps every
  * module an `export * as` barrel names, used or not, so `import { Html } from '@effect/ui/html'` put the Markdown
  * renderer, hydration, `Canvas` and the server renderer in the page, and `@effect/ui` its `Router`, `Query` and
@@ -265,6 +321,7 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
       ...(env[uiSourcesEnv] === '0' ? [] : [UiSourceStamp.plugin({ root: repositoryRoot })]),
       cssExtractor(),
       stylesheetContentHash(),
+      preloadBootChunks(),
       ...(devtools === undefined ? [] : [devtools]),
     ],
     // Every dependency the page imports, its lazy chunks included, prebundled once at startup and never discovered later:
