@@ -11,6 +11,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import { classes, phoneTargets } from '@maocode/web-plugin/design'
 import { PageDialog } from '@maocode/web-plugin/dialog'
+import { QrCode, qrView as kitQr } from '@maocode/web-plugin/qr'
 import { describeError } from '@maocode/web-plugin/errors'
 import { headerChip } from '@maocode/web-plugin/header-chip'
 import { iconMasks } from '@maocode/web-plugin/icons'
@@ -103,7 +104,7 @@ export const ShareMessage = UiSchema.TaggedEnum({
   CopyLink: {},
   Copied: { copied: Schema.Boolean },
   ToggledQr: {},
-  QrReady: { qr: Schema.String },
+  QrReady: { qr: QrCode },
   /** A row's role select: a role, or `remove` (the last choice, Docs' Remove access). */
   PickedRole: { participant: Schema.String, label: Schema.String, value: Schema.String, invite: Schema.NullOr(Schema.String) },
   PickedPolicy: { value: Schema.String },
@@ -184,11 +185,11 @@ export class CreateShareInvite extends Command.Service<CreateShareInvite>()('inv
   )
 }
 
-/** The link as a QR code a phone camera reads (`uqr`, loaded with the first one). */
+/** The link as the page's one QR code (the kit's, owner round 40), its encoder loaded with the first one. */
 export class MakeShareQr extends Command.Service<MakeShareQr>()('invites/MakeShareQr', { args: { link: Schema.String }, success: ShareMessage }) {
   static readonly layer = this.toLayer(
     Effect.succeed(({ link }: { readonly link: string }) =>
-      Effect.promise(() => import('uqr')).pipe(Effect.map(qr => ShareMessage.QrReady({ qr: qr.renderUnicodeCompact(link, { border: 2 }) }))),
+      Effect.promise(() => import('@maocode/web-plugin/qr-encode')).pipe(Effect.map(qr => ShareMessage.QrReady({ qr: qr.encodeQr(link) }))),
     ),
   )
 }
@@ -326,17 +327,7 @@ const styles = {
   // Figma's Copy link sits at the row's end; on a phone it takes the row under the two choices.
   copyLink: css.class({ marginLeft: 'auto', phone: { marginLeft: 0, flexBasis: '100%' } }),
   minted: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
-  // A QR code drawn in half-block characters: a fixed small mono size keeps its squares square and its width under 390 px.
-  qr: css.class({
-    alignSelf: 'center',
-    margin: 0,
-    fontFamily: 'mono',
-    lineHeight: 'none',
-    color: 'fg',
-    whiteSpace: 'pre',
-    userSelect: 'none',
-    $raw: { fontSize: '6px' },
-  }),
+  // Pair a phone's QR (web-auth): an SVG image with its own white quiet zone, so it reads dark on light in either theme.
   link: css.class({ flex: '1 1 auto', minWidth: 0, fontFamily: 'mono', fontSize: 'xs', color: 'fg-muted' }),
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
   label: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
@@ -385,7 +376,7 @@ const Model = Schema.Struct({
   linkRole: RoleChoice,
   minted: Schema.NullOr(Minted),
   copied: Schema.Boolean,
-  qr: Schema.String,
+  qr: Schema.NullOr(QrCode),
   qrOpen: Schema.Boolean,
 })
 type Model = typeof Model.Type
@@ -473,8 +464,8 @@ const mintedRow = (h: Html.H<ShareMessage>, model: Model, from: 'link' | 'name')
         )
 
 const qrView = (h: Html.H<ShareMessage>, model: Model, from: 'link' | 'name') =>
-  model.qrOpen && model.qr !== '' && model.minted?.from === from
-    ? h.pre.class(styles.qr).attr('data-share', 'qr-code').attr('role', 'img').attr('aria-label', 'QR code of the link').children(model.qr)
+  model.qrOpen && model.qr !== null && model.minted?.from === from
+    ? kitQr(h, { code: model.qr, label: 'QR code of the link' }).attr('data-share', 'qr-code')
     : null
 
 const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadAccess.Type) => {
@@ -694,14 +685,14 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       linkRole: 'viewer',
       minted: null,
       copied: false,
-      qr: '',
+      qr: null,
       qrOpen: false,
     }).run(LoadShare.make()),
   update: {
     Loaded: ($, { threadId, access, invites, names, now }) => $.evolve({ threadId, access, invites: [...invites], names: { ...names }, now, busy: false }),
     Hidden: $ => $.evolve({ access: null, open: false }),
-    Opened: $ => $.evolve({ open: true, error: '', notice: '', minted: null, copied: false, qr: '', qrOpen: false }).run(LoadShare.make()),
-    Closed: $ => $.evolve({ open: false, minted: null, qr: '', qrOpen: false }),
+    Opened: $ => $.evolve({ open: true, error: '', notice: '', minted: null, copied: false, qr: null, qrOpen: false }).run(LoadShare.make()),
+    Closed: $ => $.evolve({ open: false, minted: null, qr: null, qrOpen: false }),
     TypedName: ($, { value }) => $.evolve({ inviteName: value }),
     PickedInviteRole: ($, { value }) => {
       const role = decodeRole(value)
@@ -733,14 +724,14 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
     },
     // A minted link goes onto the clipboard at once: inviting is one click, Copy is there for a second time.
     Minted: ($, { minted }) =>
-      $.evolve({ minted, copied: false, qr: '', qrOpen: false, inviteName: minted.from === 'name' ? '' : $.model.inviteName }).run(
+      $.evolve({ minted, copied: false, qr: null, qrOpen: false, inviteName: minted.from === 'name' ? '' : $.model.inviteName }).run(
         CopyShareLink.make({ link: minted.link }),
         LoadShare.make(),
       ),
     ToggledQr: $ => {
       if ($.model.minted === null) return $
       if ($.model.qrOpen) return $.evolve({ qrOpen: false })
-      return $.model.qr === '' ? $.evolve({ qrOpen: true }).run(MakeShareQr.make({ link: $.model.minted.link })) : $.evolve({ qrOpen: true })
+      return $.model.qr === null ? $.evolve({ qrOpen: true }).run(MakeShareQr.make({ link: $.model.minted.link })) : $.evolve({ qrOpen: true })
     },
     QrReady: ($, { qr }) => $.evolve({ qr }),
     CopyLink: $ => ($.model.minted === null ? $ : $.run(CopyShareLink.make({ link: $.model.minted.link }))),

@@ -152,8 +152,12 @@ describe('Share', () => {
       s.expect(Locator.attr('data-share', 'qr-code')).toBeAbsent()
       s.click(Locator.attr('data-share', 'qr'))
       s.expectHas(MakeShareQr.make({ link: minted.link }))
-      s.resolve(MakeShareQr, ShareMessage.QrReady({ qr: '▀▄' }))
-      s.expect(Locator.attr('data-share', 'qr-code')).toHaveText('▀▄')
+      // Owner round 40: a crisp QR, an SVG image as Pair a phone draws it, never half-block text.
+      // The kit's QR code (owner round 40): square modules from an SVG mask on a plate, named for a screen reader.
+      s.resolve(MakeShareQr, ShareMessage.QrReady({ qr: { mask: 'url("data:image/svg+xml,%3Csvg%3E")', modules: 25 } }))
+      s.expect(Locator.attr('data-share', 'qr-code')).toHaveAttribute('role', 'img')
+      s.expect(Locator.attr('data-share', 'qr-code')).toHaveAttribute('aria-label', 'QR code of the link')
+      s.expect(Locator.attr('data-share', 'qr-code')).toHaveAttribute('data-qr-modules', '25')
     }),
   )
 

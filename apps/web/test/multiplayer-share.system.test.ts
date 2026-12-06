@@ -199,6 +199,9 @@ describe('web: the commenter role and Share', () => {
           yield* Effect.promise(() => minted.waitFor({ state: 'visible', timeout: 30_000 }))
           const invitation = { link: yield* Effect.promise(() => minted.inputValue()) }
           assert.match(invitation.link, new RegExp(`\\?thread=${thread}#login=`, 'u'), `the link names the thread: ${invitation.link}`)
+          // The QR waits behind its button: the kit's crisp code a phone camera reads (owner round 40).
+          yield* Effect.promise(() => sam.locator('[data-share="qr"]').click())
+          yield* Effect.promise(() => sam.locator('[data-share="qr-code"]').waitFor({ state: 'visible', timeout: 30_000 }))
           yield* shoot(sam, 'desktop-00-invited.png')
           yield* Effect.promise(() => sam.locator('[data-share="close"]').click())
 
@@ -251,6 +254,8 @@ describe('web: the commenter role and Share', () => {
           yield* Effect.promise(() => sam.locator('[data-select-option^="share-role-"][data-value="remove"]').click())
           yield* Effect.promise(() => sam.locator('#page-dialog-confirm').click())
           yield* Effect.promise(() => sheet.locator('[data-share="notice"]', { hasText: 'Removed Lee.' }).waitFor({ state: 'visible', timeout: 30_000 }))
+          // The notice lands before the sheet reads who has access again: wait for her row to go, then count.
+          yield* Effect.promise(() => leeRow.waitFor({ state: 'detached', timeout: 30_000 }))
           assert.strictEqual(yield* Effect.promise(() => leeRow.count()), 0, 'Lee is gone from the sheet')
           yield* shoot(sam, 'desktop-02-removed.png')
 
