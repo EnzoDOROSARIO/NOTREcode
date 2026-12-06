@@ -1,4 +1,5 @@
 import { DecisionCallers } from '@maocode/runtime-contracts/decision-advice'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { todosGet } from '@maocode/agent-plan/contracts'
 import {
   CallerGrant,
@@ -58,6 +59,7 @@ import {
   PlanKeys,
 } from './contracts.ts'
 import { planExposures } from './exposures.ts'
+import { plansPanel } from './ui-metadata.ts'
 import { planFromTodos } from './from-todos.ts'
 import { PlanOrders } from './orders.ts'
 import { PlanRules } from './rules.ts'
@@ -525,6 +527,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           stallRounds: settings.stallRounds ?? 3,
         }),
         ...[exposeTools({ name: 'plans', entries: planExposures })].map(whenLoaded),
+        contributeUi({ plugin: 'plans', entries: [plansPanel] }),
       ]
     }),
   })

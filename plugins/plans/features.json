@@ -147,6 +147,72 @@
           "test": "refuses a caller granted runs.start but not plans.start, so a device cannot start the plan kind"
         }
       ]
+    },
+    {
+      "id": "web-panel",
+      "title": "Plans panel: the steps of each plan, and the gates a person answers in the browser",
+      "summary": "The Plans panel lists every plan newest first, with its step and a state chip (Needs approval, Waiting, Running, Done). Pressing a row expands it inline after GitHub Actions' run view: numbered steps with a status glyph, the condition in words and the rounds each took. The step waiting on a person shows what to read with Approve and Reject (a rejection takes a comment, after GitHub's deployment review); a step parked on its round cap, a stall or a rejected gate shows why and Give more rounds with the justification plans.extend asks for. Pause, Resume and Cancel (asked twice) sit under the steps. An empty panel starts a plan from a thread's todos after showing the steps it would run. The open plan follows plans.watch.",
+      "surfaces": ["web"],
+      "operations": [
+        "plans.list",
+        "plans.get",
+        "plans.approve",
+        "plans.reject",
+        "plans.extend",
+        "plans.pause",
+        "plans.resume",
+        "plans.cancel",
+        "plans.fromTodos"
+      ],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "scene",
+          "file": "plugins/plans/test/ui.effect.test.ts",
+          "test": "scene: a gate shows what to read, and Approve answers the waiting step"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/plans/test/ui.effect.test.ts",
+          "test": "scene: Reject takes a comment before it answers"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/plans/test/ui.effect.test.ts",
+          "test": "scene: a parked step says why, and Give rounds needs a justification"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/plans/test/ui.effect.test.ts",
+          "test": "scene: Cancel asks once more, and Keep it closes the question"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/plans/test/ui.effect.test.ts",
+          "test": "scene: an empty panel starts a plan from a thread’s todos, showing the steps first"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/plans/test/ui.effect.test.ts",
+          "test": "scene: two Plans panels keep their own open plan"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/scene-plans-populated-1280-dark.png",
+          "phone": "apps/web/artifacts/scene-plans-phone-390-dark.png"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["plans-populated", "plans-parked", "plans-phone"],
+          "screenshots": [
+            "apps/web/artifacts/scene-plans-populated-1280-dark.png",
+            "apps/web/artifacts/scene-plans-parked-1280-dark.png",
+            "apps/web/artifacts/scene-plans-phone-390-dark.png"
+          ],
+          "recordings": []
+        }
+      }
     }
   ]
 }

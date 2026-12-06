@@ -6,12 +6,17 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/plans": "./src/ui/plans.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/agent-loop": "workspace:*",
     "@maocode/agent-plan": "workspace:*",
     "@maocode/decide": "workspace:*",
+    "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/project-checks": "workspace:*",
@@ -20,6 +25,7 @@
     "@maocode/storage": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/triggers": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   }
 }

@@ -364,6 +364,16 @@ const drawn = {
         })
       }),
   },
+  plans: {
+    draw: ({ element, client, scene }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/plans/ui/plans'))
+        yield* mountIsland({ component: module.Plans, events: module.PlansEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+        // The open plan is what a press on its row shows: the gate and the parked step are its scenes.
+        if (scene === 'plans-populated' || scene === 'plans-phone') yield* pressWhenDrawn(element, '[data-plan-open="p-gate"]')
+        if (scene === 'plans-parked') yield* pressWhenDrawn(element, '[data-plan-open="p-park"]')
+      }),
+  },
   'notification-routing': {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
