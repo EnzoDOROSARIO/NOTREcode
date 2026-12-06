@@ -222,7 +222,7 @@ const program = Effect.gen(function* () {
       .readFileString(path.join(root, directory, 'package.json'))
       .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DirectDependencies))))
     const sources = yield* CompositionWorkspace.packageSources(root, directory)
-    const classes = classifyDependencies({ manifest, src: sources.src, other: sources.other })
+    const classes = classifyDependencies({ manifest, src: sources.src, other: sources.other, externals: bundleExternals })
     yield* Console.log(heading(`Direct dependencies (${directory})`))
     yield* Console.log(
       `${classes.length} direct dependencies, from ${sources.src.length} src files and ${sources.other.length} tests and build scripts: ${dependencyVerdicts

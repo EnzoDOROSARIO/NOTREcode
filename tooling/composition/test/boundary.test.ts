@@ -4,6 +4,7 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 import { builtinPlugins } from '../../../packages/runtime/src/builtins.ts'
 import { pluginLoaders } from '../../../packages/runtime/src/plugin-loaders.gen.ts'
 import { UserProfileFile } from '../../../packages/runtime/src/config.ts'
+import { bundleExternals } from '../../build-externals.ts'
 import { classifyDependencies, CliDependencies } from '../dependencies.ts'
 import { CompositionImports, type ImportKind, type PluginPackage } from '../imports.ts'
 import { CompositionWorkspace } from '../workspace.ts'
@@ -379,7 +380,7 @@ describe('composition boundary', () => {
           const sources = yield* CompositionWorkspace.packageSources(root, directory)
           // A scan that read nothing would pass whichever way the manifest is written: say what it covered.
           assert.isAbove(sources.src.length, 90, `${directory} reads its whole \`src/\``)
-          const classes = classifyDependencies({ manifest, src: sources.src, other: sources.other })
+          const classes = classifyDependencies({ manifest, src: sources.src, other: sources.other, externals: bundleExternals })
           assert.isAbove(classes.filter(entry => entry.verdict === 'runtime').length, 40, `${directory} imports the packages it declares at runtime`)
           // A package nothing names is what the loader table and the distribution own, not a direct declaration: it
           // would ship, install and be reported as a dependency while no line of the package reaches it.

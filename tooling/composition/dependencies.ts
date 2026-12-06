@@ -10,6 +10,9 @@ import { CompositionImports, type DeclaredImport, type SourceFile } from './impo
  * 2. `type-only`: `src/` names it in an erased clause only, so nothing loads: a `devDependency`.
  * 3. `test kit`: nothing under `src/` names it; the tests and the build scripts do: a `devDependency`.
  * 4. `unused`: nothing names it. Nothing keeps it.
+ *
+ * A bundle external (`tooling/build-externals.ts`) nothing imports is still `runtime`: the bundle leaves its specifier as
+ * an import that resolves from the package's own `node_modules` (`@lydell/node-pty` for the CLI's terminals).
  */
 export type DependencyVerdict = 'runtime' | 'built-in registry' | 'type-only' | 'test kit' | 'unused'
 
@@ -64,8 +67,9 @@ const usageByPackage = (options: { readonly src: ReadonlyArray<SourceFile>; read
 /** The registry subpaths of `imports.ts`: a package reached only through one of them is a registry entry, not code. */
 const registrySubpath = (entry: DeclaredImport): boolean => entry.subpath === 'builtin' || entry.subpath === 'builtins'
 
-const verdictOf = (usage: Usage): DependencyVerdict => {
+const verdictOf = (usage: Usage, external: boolean): DependencyVerdict => {
   if (usage.srcValue.length > 0) return usage.srcValue.every(registrySubpath) ? 'built-in registry' : 'runtime'
+  if (external) return 'runtime'
   if (usage.srcTypeOnly.length > 0) return 'type-only'
   if (usage.other.length > 0) return 'test kit'
   return 'unused'
@@ -84,6 +88,8 @@ export const classifyDependencies = (options: {
   readonly manifest: DependencyManifest
   readonly src: ReadonlyArray<SourceFile>
   readonly other: ReadonlyArray<SourceFile>
+  /** Specifiers the package's bundle leaves as runtime imports: `bundleExternals`. */
+  readonly externals?: ReadonlyArray<string | RegExp>
 }): ReadonlyArray<DependencyClass> => {
   const declared: ReadonlyArray<readonly [string, DependencySection]> = [
     ...Object.keys(options.manifest.dependencies ?? {}).map(name => [name, 'dependencies'] as const),
@@ -94,11 +100,12 @@ export const classifyDependencies = (options: {
     .map(([name, section]) => {
       const found = usage.get(name) ?? empty()
       const imports = [...found.srcValue, ...found.srcTypeOnly, ...found.other]
+      const external = (options.externals ?? []).some(entry => (typeof entry === 'string' ? entry === name : entry.test(name)))
       return {
         name,
         section,
-        verdict: verdictOf(found),
-        evidence: imports.slice(0, 3).map(describe),
+        verdict: verdictOf(found, external),
+        evidence: imports.length === 0 && external ? ['tooling/build-externals.ts bundle external'] : imports.slice(0, 3).map(describe),
         srcValue: found.srcValue.length,
         srcTypeOnly: found.srcTypeOnly.length,
         srcDynamic: found.srcValue.filter(entry => entry.dynamic).length,

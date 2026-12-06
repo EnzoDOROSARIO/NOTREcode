@@ -38,6 +38,24 @@ describe('direct dependencies', () => {
     } satisfies Record<string, DependencyVerdict>)
   })
 
+  it('keeps a bundle external nothing imports as runtime: the bundle imports it from the package’s node_modules', () => {
+    const classes = classifyDependencies({
+      manifest: { dependencies: { pty: '1', 'addon-darwin': '1', stale: '1' } },
+      src: [],
+      other: [],
+      externals: ['pty', /^addon(?:-[a-z]+)?$/u],
+    })
+    assert.deepStrictEqual(
+      classes.map(entry => [entry.name, entry.verdict]),
+      [
+        ['addon-darwin', 'runtime'],
+        ['pty', 'runtime'],
+        ['stale', 'unused'],
+      ],
+    )
+    assert.deepStrictEqual(classes[1]?.evidence, ['tooling/build-externals.ts bundle external'])
+  })
+
   it('reads a package’s subpaths as one package, and a relative or builtin specifier as none', () => {
     const classes = classifyDependencies({
       manifest: { dependencies: { effect: '1' } },
