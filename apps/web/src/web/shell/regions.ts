@@ -13,7 +13,7 @@ import type { KernelClient } from '../kernel-client.ts'
 import type { CommandItem } from './chrome.ts'
 import type { ShellBodyRequirements, ShellRegistry } from './shell-layout.ts'
 import { type RegionLayout, ShellMessage, type ShellModel } from './shell-model.ts'
-import { threadCoreItems, type ThreadRegionName } from './thread/thread-regions.ts'
+import { type composerPopoverSlot, threadCoreItems, type ThreadRegionName } from './thread/thread-regions.ts'
 
 /**
  * The shell's regions as slots (golden rule 1, VISION 1.30 and 10.56): every place the shell draws for itself is a
@@ -57,7 +57,7 @@ export type ShellRegions = typeof ShellRegions
 type ShellRegionName = ShellRegions[keyof ShellRegions]
 
 /** A region this view draws: one of the shell's, or one of the thread panel's (`thread/thread-regions.ts`). */
-type RegionName = ShellRegionName | ThreadRegionName
+type RegionName = ShellRegionName | ThreadRegionName | typeof composerPopoverSlot
 
 type ShellSlotItem = Extract<UiContribution, { readonly _tag: 'SlotItem' }>
 

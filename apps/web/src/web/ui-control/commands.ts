@@ -82,6 +82,8 @@ const specs = {
   // The focused thread's holds part: the frame lists its `holds` row while it is open.
   'thread.holds': { affects: [`items.${WebItems.holds}`], when: focused },
   'picker.open': { affects: [Overlays], when: focused },
+  // A plugin's popover above the message box: the new-thread page's composer hangs one too.
+  'composer.popover': { affects: [Overlays] },
   'picker.effort': { affects: [`items.${WebItems.effort}`], when: focused },
   // The new-thread page's folder chip: its `folder` row.
   'composer.folder': { affects: [`items.${WebItems.folder}`] },

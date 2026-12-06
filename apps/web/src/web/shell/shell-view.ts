@@ -51,7 +51,7 @@ import { ShellRead } from './shell-read.ts'
 import { sidebarView } from './sidebar.ts'
 import { ThemeMessage } from './theme-part.ts'
 import { type ThreadPanelModel, ThreadPanelPart } from './thread/thread-panel-part.ts'
-import type { ThreadRegionName } from './thread/thread-regions.ts'
+import { composerPopoverSlot, type ThreadRegionName } from './thread/thread-regions.ts'
 
 /**
  * The Effect UI shell root's view (`main.ts`'s `view`): the phone's drawer, the WebMCP strip, the layout with the
@@ -264,6 +264,23 @@ export const makeShellView = (options: ShellViewOptions) => {
             ),
           isCurrent ? picker(h, model, scopedId('')) : null,
         ),
+      // DSH's `conversation.input.overlay`: the one plugin item `page.composer.popover` named, on the focused tab's card.
+      // The item places itself against the card (`anchor`, the kit's Popover in the top layer), so its host takes no room.
+      popover: (): Content | null =>
+        !isCurrent || model.composerPopover === ''
+          ? null
+          : h.div
+              .key(`composer-popover:${model.composerPopover}`)
+              .class(shellStyles.pickerIsland)
+              .attr('data-part', 'composer-popover')
+              .children(
+                region(h, model, {
+                  name: composerPopoverSlot,
+                  input: { threadId, popover: model.composerPopover, anchor: scopedId('composer-card') },
+                  key: `${panel}:${threadId}:popover`,
+                  core: {},
+                }),
+              ),
       // Plugin header actions (`thread.header.actions`), ordered by their before/after; slot keys name the panel too.
       // What passes their budget folds into the thread's ⋯ (`headerChips`); a phone's header folds them all.
       headerSlot: (): Content | null =>

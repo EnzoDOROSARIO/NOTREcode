@@ -4,7 +4,7 @@ import { slotCatalog } from '@maocode/runtime-contracts/ui'
 import { Effect, FileSystem, Path } from 'effect'
 import { ShellRegions } from '../src/web/shell/regions.ts'
 import { shellSlots } from '../src/web/shell/shell-layout.ts'
-import { ThreadRegions } from '../src/web/shell/thread/thread-regions.ts'
+import { composerPopoverSlot, ThreadRegions } from '../src/web/shell/thread/thread-regions.ts'
 
 /**
  * A plugin author finds where UI can go in `slotCatalog`, not by reading the shell: every slot the page draws and every
@@ -78,6 +78,7 @@ describe('slotCatalog', () => {
       const used = new Set([
         ...Object.values(ShellRegions),
         ...Object.values(ThreadRegions),
+        composerPopoverSlot,
         ...Object.values(shellSlots),
         ...slotsIn(sources).map(slot => slot.name),
       ])

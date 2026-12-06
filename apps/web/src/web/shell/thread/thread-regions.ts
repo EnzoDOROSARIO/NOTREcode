@@ -45,6 +45,13 @@ export type ThreadRegions = typeof ThreadRegions
 /** One region's name: what `data-ui-region` carries and what a plugin fills. */
 export type ThreadRegionName = ThreadRegions[keyof ThreadRegions]
 
+/**
+ * DSH's `conversation.input.overlay` (owner round 35, item 7): the popover hanging above the focused composer card. It has
+ * no core item and draws nothing at rest: `page.composer.popover { item }` names the one item drawn, which declares
+ * `when: [{ param: 'popover', equals: <its id> }]`, so the draft stays where it is while a plugin's quick panel is open.
+ */
+export const composerPopoverSlot = 'thread.composer.popover'
+
 type ThreadSlotItem = Extract<UiContribution, { readonly _tag: 'SlotItem' }>
 
 /** One core item: the panel's own content in a region, declared as data so the TUI, the palette and an agent read it. */

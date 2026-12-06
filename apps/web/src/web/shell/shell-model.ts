@@ -112,6 +112,8 @@ export const ShellModel = Schema.Struct({
   /** The command a palette row or a key named before the actions' chunk arrived; the update runs it once the chunk is here. */
   pageRun: Schema.NullOr(PaletteCommand),
   picker: PickerState,
+  /** The `thread.composer.popover` item open above the focused composer card (`page.composer.popover`); `''`: none. */
+  composerPopover: Schema.String,
   /** The thread the panels should show, asked for by the update; a subscription hands it to the layout once. */
   threadPanelRequest: Schema.NullOr(ThreadPanelRequest),
   /** The thread each thread tab showed when the live panels were last matched to the layout, by panel id. */
@@ -248,6 +250,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ClosedThreadTabs: { threads: Schema.Array(Schema.String) },
   ToggledPicker: {},
   ClosedPicker: {},
+  /** `page.composer.popover`: the composer popover item to hang above the focused card; `''` closes it. */
+  OpenedComposerPopover: { item: Schema.String },
   PickerTyped: { value: Schema.String },
   PickerMoved: { key: Schema.String },
   PickerRan: { key: Schema.String },

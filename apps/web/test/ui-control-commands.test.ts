@@ -138,6 +138,8 @@ describe('the web command catalog', () => {
       // Where it works (in the folder or a new workspace) and the machine it runs on: also chosen before anything is sent.
       'composer.host',
       'composer.machine.add',
+      // A plugin's popover above the message box (MCP servers): it shows a quick panel and leaves the draft alone.
+      'composer.popover',
       // ↑ recall walks the thread's own earlier messages into the box: like composer.reuse, nothing is sent.
       'composer.recall',
       'composer.removeattachment',

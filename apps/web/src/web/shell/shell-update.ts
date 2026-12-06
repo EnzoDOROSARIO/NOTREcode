@@ -274,6 +274,7 @@ const openThreadFrom = (model: ShellModel, threadId: string, title: string): She
     palette: paletteInitial,
     paletteRequest: null,
     picker: pickerInitial,
+    composerPopover: '',
     agentChoices: choices,
   }
 }
@@ -295,6 +296,7 @@ const openPalette = (model: ShellModel, from: string): ShellModel => ({
   ...model,
   sidebarOpen: false,
   picker: pickerInitial,
+  composerPopover: '',
   palette: Palette.seeded(model.palette, {}),
   paletteFocus: from,
 })
@@ -508,8 +510,12 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
   const bodyAsked = (model: ShellModel, event: Schema.Json): ShellStep | undefined => {
     const decoded = Option.getOrUndefined(decodeIslandEvent(event))
     switch (decoded?._tag) {
+      // A composer popover's own command (Manage, a panel it opens) makes way for what it opens as well.
       case 'RunCommand':
-        return runCommand({ ...model, settings: { ...model.settings, isOpen: false } }, { id: pageCommandId(decoded.command), input: decoded.input })
+        return runCommand(
+          { ...model, settings: { ...model.settings, isOpen: false }, composerPopover: decoded.command === 'composer.popover' ? model.composerPopover : '' },
+          { id: pageCommandId(decoded.command), input: decoded.input },
+        )
       case 'LookAsked':
         return step({ ...model, look: { owner: decoded.owner, theme: decoded.theme, layout: decoded.layout } })
       // A plugin list's row pressed: the layout takes it, and past the drag threshold drags it over its drop targets.
@@ -526,7 +532,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
   /** Before the actions' chunk arrives (the first moments after boot), the keys answer as the frame would bind them. */
   const pressedEarly = (model: ShellModel, keys: string, from: string): ShellStep => {
     if (keys === 'Mod+K') return model.palette.open ? closePalette(model) : step(openPalette(model, from))
-    return update(model, model.palette.open || model.picker.open ? ShellMessage.DismissedOverlays() : ShellMessage.ClosedSidebar())
+    return update(
+      model,
+      model.palette.open || model.picker.open || model.composerPopover !== '' ? ShellMessage.DismissedOverlays() : ShellMessage.ClosedSidebar(),
+    )
   }
 
   /**
@@ -744,6 +753,11 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           : step({ ...model, picker: pickerOpened(model.picker) })
       case 'ClosedPicker':
         return step({ ...model, picker: pickerClosed(model.picker) }, [focusChip(model)])
+      // One popover at a time over the card, the picker included; closing it gives the caret back to the draft.
+      case 'OpenedComposerPopover':
+        return message.item === ''
+          ? step({ ...model, composerPopover: '' }, model.composerPopover === '' ? [] : focusComposer(model))
+          : step({ ...model, composerPopover: message.item, picker: pickerClosed(model.picker), palette: paletteInitial })
       case 'PickerTyped':
         return step({ ...model, picker: { ...model.picker, query: message.value, active: '' } })
       case 'PickerMoved':
@@ -791,6 +805,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return pressedKey(model, message.keys, message.from, message.row)
       case 'DismissedOverlays':
         if (model.palette.open) return closePalette(model)
+        if (model.composerPopover !== '') return step({ ...model, composerPopover: '' }, focusComposer(model))
         return model.picker.open ? step({ ...model, picker: pickerClosed(model.picker) }, [focusChip(model)]) : step(model)
       // A command typed into the palette (`page.palette.open`): the body mounts again with the query as its seed.
       case 'PaletteTyped':
@@ -1088,6 +1103,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       paletteRequest: null,
       pageRun: null,
       picker: pickerInitial,
+      composerPopover: '',
       threadPanelRequest: null,
       closedThreads: [],
       threadSync: {},

@@ -14,6 +14,8 @@ import type { UiListItem, UiOverlay, UiSnapshot } from '@maocode/ui-control'
 export interface WebShellFace {
   readonly palette: { readonly open: boolean }
   readonly picker: { readonly open: boolean }
+  /** The `thread.composer.popover` item open above the focused card; `''`: none. */
+  readonly composerPopover: string
   /** The Settings dialog; its section list pushes past the dialog on a phone. */
   readonly settings: { readonly isOpen: boolean }
   /** The page dialog's open question, by its id: the overlay `dialog` page.dialog.answer and .choose settle. */
@@ -119,6 +121,7 @@ const settingsSizeRow = 'expand'
 export class WebOverlays {
   static readonly palette = 'palette'
   static readonly picker = 'picker'
+  static readonly composerPopover = 'composer-popover'
   static readonly settings = 'settings'
   static readonly shortcuts = 'shortcuts'
   static readonly drawer = 'drawer'
@@ -131,6 +134,7 @@ const overlaysOf = (model: WebShellFace): ReadonlyArray<UiOverlay> => [
   ...(model.dialog === null ? [] : [{ id: WebOverlays.dialog, kind: 'dialog' }]),
   ...(model.palette.open ? [{ id: WebOverlays.palette, kind: 'palette' }] : []),
   ...(model.picker.open ? [{ id: WebOverlays.picker, kind: 'picker' }] : []),
+  ...(model.composerPopover === '' ? [] : [{ id: WebOverlays.composerPopover, kind: 'popover' }]),
   ...(model.settings.isOpen ? [{ id: WebOverlays.settings, kind: 'dialog' }] : []),
   ...(model.shortcuts.open ? [{ id: WebOverlays.shortcuts, kind: 'sheet' }] : []),
   ...(model.sidebarOpen && model.panels.phone ? [{ id: WebOverlays.drawer, kind: 'drawer' }] : []),

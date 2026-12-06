@@ -60,6 +60,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   { name: 'thread.composer.end', params: ['threadId'], what: "The composer card's control row, the model chip, the context ring and Send." },
   { name: 'thread.composer.dock', params: ['threadId'], what: 'The stack above the composer card: live work, the goal, reminders, plan steps.' },
   { name: 'thread.composer.meter', params: ['threadId'], what: 'The meter line under the composer card: where the thread runs, what it cost.' },
+  {
+    name: 'thread.composer.popover',
+    params: ['threadId', 'popover'],
+    what: 'The popover above the focused composer card; draws only the item `page.composer.popover` names.',
+  },
   { name: 'thread.start', params: ['threadId'], what: "A new thread's start bar under the composer: folder, workspace, machine." },
   { name: 'thread.rail', params: ['threadId'], what: "The turn rail on the thread panel's right edge." },
   { name: 'thread.row.badges', params: ['threadId', 'inPanel', 'selected'], what: "Beside a thread row's title in the thread list (inline)." },

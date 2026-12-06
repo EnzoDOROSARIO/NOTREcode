@@ -762,6 +762,8 @@ interface ThreadPanelInputs<M, RS = never> {
   readonly trail: () => View.Content<M, RS>
   /** The model and effort chip in the composer's control row: it opens the shell's picker. */
   readonly model: () => View.Content<M, RS>
+  /** The `thread.composer.popover` item open above this card (`page.composer.popover`), or null: none, or not the focused tab. */
+  readonly popover: () => View.Content<M, RS | KernelClient> | null
   readonly headerSlot: () => View.Content<M, RS> | null
   /** The plugins' chips at the bar's start (`thread.header.lead`): DSH's plan progress and ports. */
   readonly headerLead: () => View.Content<M, RS> | null
@@ -957,6 +959,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                       .dropTarget({ accepts: ['Files'] })
                       .on('drop', ({ files }) => toThreadView(ThreadViewMessage.GotFiles({ files })))
                       .children(
+                        inputs.popover(),
                         h.div
                           .class(styles.attachments)
                           .attr('data-part', 'composer-attachments')
