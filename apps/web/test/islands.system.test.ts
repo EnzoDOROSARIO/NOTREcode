@@ -294,7 +294,6 @@ describe('web: registry islands', () => {
             yield* openFromPalette(page, 'Open Workspaces')
             yield* seeAttached(page, '#workspaces-list')
             yield* seeText(page, `[data-workspace="${thread}"]`, 'jj · base main')
-            yield* seeText(page, `[data-workspace="${thread}"]`, workspace)
             yield* seeText(page, `[data-workspace="${thread}"]`, 'panel.txt')
             yield* shoot('workspaces-02-rows')
 
@@ -312,13 +311,13 @@ describe('web: registry islands', () => {
             if (phone(viewport)) yield* Effect.forEach(workspaceActions, selector => seeTouchTarget(page, selector), { discard: true })
             yield* clickSelector(page, '#page-dialog-cancel')
             yield* seeGone(page, '#page-dialog')
-            // Remove sits last under the row's `⋯` menu (15b98b75c): measured once the menu is open, and Escape folds it away.
-            if (phone(viewport)) {
-              yield* clickSelector(page, `[data-workspace="${thread}"] [data-action="menu"]`)
-              yield* seeTouchTarget(page, '[data-menu-items] [data-action="remove"]')
-              yield* pressKey(page, 'Escape')
-              yield* seeGone(page, '[data-menu-items]')
-            }
+            // The row's `⋯` menu holds the workspace path as Copy path (1dea68566) and Remove last (15b98b75c), measured once
+            // the menu is open; Escape folds it away.
+            yield* clickSelector(page, `[data-workspace="${thread}"] [data-action="menu"]`)
+            yield* seeAttached(page, `[data-workspace="${thread}"] [data-menu-items] [data-action="copy-path"][data-tip="${workspace}"]`)
+            if (phone(viewport)) yield* seeTouchTarget(page, '[data-menu-items] [data-action="remove"]')
+            yield* pressKey(page, 'Escape')
+            yield* seeGone(page, '[data-menu-items]')
 
             // Activity: one timeline over every kind the installation records, with the kind states beside it. The filter
             // row (window, level, kinds) is one menu each, and one Filter menu on a phone, never a strip scrolling sideways.
