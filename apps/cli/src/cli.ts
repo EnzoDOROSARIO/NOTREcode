@@ -9,6 +9,7 @@ import { type ContributedParsers, contributedTree } from './contributed.ts'
 import { type Generated, generatedCommands } from './exposed/commands.ts'
 import { generatedFor, leadingSettings, needsCurrent } from './exposed/load.ts'
 import { helpTiers } from './help-tiers.ts'
+import { cliLogger } from './log-line.ts'
 import { isKnownCommand, mistypedCommand } from './obvious-command.ts'
 import { cliErrors, type CliFailure, type ErrorCode, errorCodes } from './errors.ts'
 import { rawTerminal } from './raw-terminal.ts'
@@ -1612,6 +1613,8 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
     return yield* generated.runtime === undefined ? rest : Effect.provideService(rest, SharedRuntime, generated.runtime)
   }).pipe(
     Effect.provideService(Logger.LogToStderr, true),
+    // A WARN a plugin or the boot logs reaches a person as one CLI line, its stack only under --verbose (`log-line.ts`).
+    Effect.provideService(Logger.CurrentLoggers, new Set([cliLogger({ verbose: settings.verbose }), Logger.tracerLogger])),
     Effect.provideService(CliSettings, settings),
     // The build's own version, for a contributed command that names a release asset (`mao assist`'s one-liner).
     Effect.provideService(CliVersion, version),

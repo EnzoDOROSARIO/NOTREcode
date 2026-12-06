@@ -330,6 +330,16 @@ const renderError = (error: unknown, options: RenderOptions = {}): CliFailure =>
   return withDetail(failure(messageOf(error), genericHint, code), internals, print)
 }
 
+/**
+ * What one failure or defect of a log record's cause says in one sentence, with its own hint when it carries one: no
+ * generic fallback, because a warning already names its recovery and a made-up `--help` hint under it would be noise.
+ */
+const summarize = (reason: Cause.Fail<unknown> | Cause.Die) => {
+  const value = Cause.isFailReason(reason) ? reason.error : reason.defect
+  const hint = hintOf(value)
+  return hint === undefined ? messageOf(value) : `${messageOf(value)}. ${hint}`
+}
+
 const exitCodeOf = (error: CliFailure): number => errorCodes[error.code]
 
 /** The `--json` failure document (plan 13 decision 2): written to stderr, so stdout only ever holds a result. */
@@ -347,4 +357,5 @@ export const cliErrors = {
   renderCommandError,
   renderError,
   renderWireError,
+  summarize,
 }

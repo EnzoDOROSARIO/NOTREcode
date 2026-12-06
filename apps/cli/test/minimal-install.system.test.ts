@@ -20,7 +20,7 @@ interface Ran {
  * A warning a person would see: the level the runtime prints above the default log level. The optional tools a chat
  * does not need (a sleep inhibitor, git, jj) must never reach this stream.
  */
-const shownWarning = /\[[\d:.]+\] (WARN|ERROR)/u
+const shownWarning = /^(warning|error): /mu
 
 describe('a minimal install: the bundle in an empty directory with no tools', () => {
   it.live(
