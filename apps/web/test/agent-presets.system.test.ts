@@ -80,13 +80,15 @@ describe('web: the agent preset picker', () => {
             yield* openThread(created.id)
             yield* seeAttached(page, '[data-agent-preset="reviewer"]')
 
-            // A restricted preset keeps every tool but refuses some calls: the popover says how many.
+            // A restricted preset keeps every tool but refuses some calls: the menu's details say how many.
             yield* Effect.promise(() => page.locator('[data-thread-tools]').click())
             yield* Effect.promise(() => page.locator('[data-preset-option="executor"]').click())
             yield* seeAttached(page, '[data-agent-preset="executor"]')
             yield* Effect.promise(() => page.locator('[data-thread-tools]').click())
             yield* seeAttached(page, '[data-preset-option="executor"]')
-            yield* seeText(page, '[role="menu"]', 'kinds of call')
+            yield* seeText(page, '[data-tools-detail]', 'kinds of call')
+            // The default leads the menu with its mark, and picking it is how the thread follows the default again.
+            yield* seeAttached(page, '[role="menu"] [data-preset-option]:first-child[data-default]')
             yield* paths.shoot(page, `presets-${viewport.name}-05-executor.png`)
             yield* Effect.promise(() => page.close())
           }

@@ -27,8 +27,8 @@ describe('the thread tools control', () => {
       s.expect(Locator.attr('data-preset-icon', 'careful')).toHaveAttribute('data-icon', 'bot')
       const trigger = Locator.attr('id', 'thread-tools-t-1')
       s.expect(trigger).toHaveText('Careful')
-      // The popover says what the preset refuses besides the tools it hides.
-      s.expect(Locator.text('All tools but fs.write. Refuses 2 kinds of call.')).toExist()
+      // The details say what the checked preset refuses besides the tools it hides.
+      s.expect(Locator.attr('data-tools-detail', 'careful')).toHaveText(/All tools but fs\.write\. Refuses 2 kinds of call\.$/u)
       s.expect(trigger).toHaveAttribute('aria-label', 'Tools for this thread: Careful')
       // All tools: the thread opts out of the default's limits, and the button says it changed.
       s.childEmit(Menu, 'thread-tools', MenuEvents.Picked({ value: 'none' }))
@@ -36,12 +36,52 @@ describe('the thread tools control', () => {
       s.expectExact(Load.make()).resolve(Load, Message.Loaded({ thread: 't-1', presets, fallback: 'careful', current: null, selectedBy: 'opted-out' }))
       s.expect(trigger).toHaveText('All tools')
       s.expect(Locator.attr('data-agent-preset', 'none')).toExist()
-      // Reset gives the choice back to the installation default.
+      // The default's own row gives the choice back to the installation default.
       s.childEmit(Menu, 'thread-tools', MenuEvents.Picked({ value: 'inherit' }))
       s.expectExact(Save.make({ preset: 'inherit' })).resolve(Save, Message.Saved())
       s.expectExact(Load.make()).resolve(Load, Message.Loaded({ thread: 't-1', presets, fallback: 'careful', current: 'careful', selectedBy: 'default' }))
       s.expect(trigger).toHaveText('Careful')
       s.expect(Locator.attr('data-agent-preset', 'careful')).toExist()
+    }),
+  )
+
+  it.effect('lists the default first as its own choice, details the row under the keys, and has no Reset row or footnote (r37-img10)', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ThreadToolsNoDeps, {})
+      const presets = [
+        { id: 'careful', name: 'Careful', description: 'Asks before it writes.', icon: null, tools: { deny: ['fs.write'] } },
+        { id: 'reviewer', name: 'Reviewer', description: 'Reads the change; never edits.', icon: 'eye', tools: { allow: ['fs.read'] } },
+      ]
+      s.expectExact(Load.make()).resolve(Load, Message.Loaded({ thread: 't-1', presets, fallback: 'careful', current: 'careful', selectedBy: 'default' }))
+      // The default is the first row, picked by Reset's value: choosing it again follows the default, never pins a copy.
+      const careful = Locator.attr('data-preset-option', 'careful')
+      const reviewer = Locator.attr('data-preset-option', 'reviewer')
+      s.expect(careful).toHaveAttribute('data-default', '')
+      s.expect(careful).toHaveText(/^Careful\s*Default$/u)
+      s.expect(reviewer).toHaveText(/^Reviewer$/u)
+      s.expect(Locator.attr('aria-label', 'Tools for this thread')).toHaveText(/^Careful.*Reviewer.*All tools/u)
+      s.expect(Locator.text('Tools for this thread')).toBeAbsent()
+      s.expect(Locator.text("Careful's tools")).toBeAbsent()
+      s.expect(Locator.text('@reviewer')).toBeAbsent()
+      s.expect(Locator.attr('data-preset-option', 'inherit')).toBeAbsent()
+      s.expect(Locator.text("Applies from this thread's next request.")).toBeAbsent()
+      // DSH's model picker: the details follow the row under the keys or the pointer, else the checked one.
+      s.expect(Locator.attr('data-tools-detail', 'careful')).toHaveText(/^Asks before it writes\.\s*All tools but fs\.write\.$/u)
+      s.childEmit(Menu, 'thread-tools', MenuEvents.Highlighted({ value: 'reviewer', reason: 'pointer' }))
+      s.expect(Locator.attr('data-tools-detail', 'reviewer')).toHaveText(/^Reads the change; never edits\.\s*Only fs\.read\.$/u)
+      s.childEmit(Menu, 'thread-tools', MenuEvents.Highlighted({ value: 'none', reason: 'keyboard' }))
+      s.expect(Locator.attr('data-tools-detail', 'none')).toHaveText('No preset: every tool, no limits.')
+      // Picking the row already checked changes nothing.
+      s.childEmit(Menu, 'thread-tools', MenuEvents.Picked({ value: 'inherit' }))
+      s.expectNone()
+      s.childEmit(Menu, 'thread-tools', MenuEvents.Picked({ value: 'reviewer' }))
+      s.expectExact(Save.make({ preset: 'reviewer' })).resolve(Save, Message.Saved())
+      s.expectExact(Load.make()).resolve(Load, Message.Loaded({ thread: 't-1', presets, fallback: 'careful', current: 'reviewer', selectedBy: 'thread' }))
+      // Back to the default by its own row.
+      s.childEmit(Menu, 'thread-tools', MenuEvents.Picked({ value: 'inherit' }))
+      s.expectExact(Save.make({ preset: 'inherit' })).resolve(Save, Message.Saved())
+      s.expectExact(Load.make()).resolve(Load, Message.Loaded({ thread: 't-1', presets, fallback: 'careful', current: 'careful', selectedBy: 'default' }))
+      s.expectNone()
     }),
   )
 
