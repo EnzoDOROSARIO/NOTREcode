@@ -213,4 +213,52 @@ describe('mao repl approvals from another terminal', () => {
       }),
     90_000,
   )
+
+  live(
+    '/approve answers the call this REPL showed: when the run waits on another call by then, nothing is approved',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.write('notes.txt', 'hello world\n')
+        const repl = yield* startCli({ home: dirs.home, project: dirs.project, args: ['repl'], env: yield* withScript(dirs, editScript), keepOpen: true })
+        yield* Effect.addFinalizer(() => repl.stop.pipe(Effect.asVoid))
+        const lineWithin = (needle: string, message: string) =>
+          Effect.gen(function* () {
+            for (let seen = 0; seen < 40; seen += 1) {
+              const line = yield* repl.nextLine.pipe(Effect.timeoutOption('30 seconds'))
+              if (Option.isNone(line)) continue
+              if (line.value.includes(needle)) return
+            }
+            return yield* Effect.fail(new Error(message))
+          })
+
+        yield* repl.send('Change hello to goodbye in notes.txt')
+        yield* lineWithin('Reading.', 'the parked turn rendered its first step')
+        const runs = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'list'] })
+        const runId = /^(\S+) +waitingApproval +agent\.turn/m.exec(runs.stdout)?.[1]
+        assert.isString(runId, runs.stdout)
+        // Another shell approves the shown edit; the run then parks on a different one this REPL never showed.
+        const elsewhere = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['runs', 'approve', runId ?? '', '--yes'],
+          env: yield* withScript(dirs, [{ toolCalls: [{ name: 'fs_edit', params: { path: 'notes.txt', edits: [{ old: 'world', new: 'there' }] } }] }]),
+        })
+        assert.isTrue(elsewhere.success, elsewhere.output)
+
+        yield* repl.send('/approve')
+        yield* repl.send('/runs list')
+        yield* lineWithin('agent.turn', '/runs list ran after /approve settled')
+        assert.include(yield* repl.stderr, 'changed since you read it', 'the REPL refuses to approve a call it did not show')
+        const after = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'list'] })
+        assert.match(after.stdout, / waitingApproval +agent\.turn /, 'the run still waits on the call nobody here read')
+        assert.strictEqual(yield* dirs.read('notes.txt'), 'hello world\n')
+
+        // The refusal printed the new call, so the next /approve answers that one.
+        yield* repl.send('/approve')
+        yield* lineWithin('Edited.', 'the second /approve ran the call the REPL showed last')
+        assert.strictEqual(yield* dirs.read('notes.txt'), 'hello there\n')
+      }),
+    90_000,
+  )
 })

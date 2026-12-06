@@ -167,7 +167,13 @@ interface TurnOptions<R> {
    */
   readonly start:
     | { readonly _tag: 'message'; readonly parts: ReadonlyArray<MessagePart>; readonly attachments?: ReadonlyArray<AttachmentInput> }
-    | { readonly _tag: 'answer'; readonly runId: string; readonly answer: 'approve' | 'reject'; readonly reason: string | undefined }
+    | {
+        readonly _tag: 'answer'
+        readonly runId: string
+        readonly answer: 'approve' | 'reject'
+        readonly reason: string | undefined
+        readonly shown: ShownApproval | undefined
+      }
   readonly agent: string | undefined
   readonly model: string | undefined
   readonly decide: Decide<R>
@@ -214,10 +220,31 @@ const settle = <R>(calls: ReplCalls, runId: string, decide: Decide<R>) =>
     return run
   })
 
-/** Answers the approval the run waits for now; `runs.approve` drives the resumed run here until it rests again. */
-const answer = (calls: ReplCalls, options: { readonly runId: string; readonly answer: 'approve' | 'reject'; readonly reason: string | undefined }) =>
+/** The approval a person was shown: its key and the digest of the call it named. */
+export interface ShownApproval {
+  readonly key: string
+  readonly request: string | undefined
+}
+
+/**
+ * Answers the approval the run waits for now; `runs.approve` drives the resumed run here until it rests again. An approve
+ * binds to the approval shown (multiplayer M6): a run that waits on another call by then refuses it, nothing recorded.
+ */
+const answer = (
+  calls: ReplCalls,
+  options: { readonly runId: string; readonly answer: 'approve' | 'reject'; readonly reason: string | undefined; readonly shown: ShownApproval | undefined },
+) =>
   options.answer === 'approve'
-    ? calls.invoke(runsApprove, { runId: options.runId }).pipe(Effect.mapError(cliErrors.renderError))
+    ? calls
+        .invoke(
+          runsApprove,
+          options.shown === undefined
+            ? { runId: options.runId }
+            : options.shown.request === undefined
+              ? { runId: options.runId, approval: options.shown.key }
+              : { runId: options.runId, approval: options.shown.key, request: options.shown.request },
+        )
+        .pipe(Effect.mapError(cliErrors.renderError))
     : calls
         .invoke(runsReject, { runId: options.runId, reason: options.reason ?? 'rejected by the operator from the CLI' })
         .pipe(Effect.mapError(cliErrors.renderError))
@@ -372,7 +399,7 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
 
     // Detached from this fiber's interruption: on Ctrl-C the driver keeps going until `agent.interrupt` ends the run.
     const driver = yield* Effect.gen(function* () {
-      if (start._tag === 'answer') yield* answer(calls, { runId, answer: start.answer, reason: start.reason })
+      if (start._tag === 'answer') yield* answer(calls, { runId, answer: start.answer, reason: start.reason, shown: start.shown })
       else {
         const resting = yield* RunStates.untilResting(calls.stream(runsWatch, { runId })).pipe(Effect.mapError(cliErrors.renderError))
         // A run this turn started publishes `ApprovalNeeded` before it parks, so that line and the park are already on

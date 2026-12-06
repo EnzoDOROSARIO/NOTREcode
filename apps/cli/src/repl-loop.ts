@@ -6,7 +6,7 @@ import { checkpointsList, checkpointsRewind } from '@maocode/checkpoints/contrac
 import { inboxList } from '@maocode/inbox/contracts'
 import { modelsList } from '@maocode/models/contracts'
 import { usageReport } from '@maocode/observability/contracts'
-import { runsGet, runsWatch, RunStates } from '@maocode/runs/contracts'
+import { type PendingApproval, runsGet, runsWatch, RunStates } from '@maocode/runs/contracts'
 import { messagesList, threadsCreate, threadsFork, threadsGet, threadsList, type Thread } from '@maocode/threads/contracts'
 import { threadsHandoff } from '@maocode/handoff/contracts'
 import type { RuntimeInfo } from '@maocode/runtime'
@@ -23,7 +23,7 @@ import { itemLine } from '@maocode/inbox/lines'
 import { Output } from './output.ts'
 import type { CliRequirements } from './runtime.ts'
 import { titleOf } from './thread-title.ts'
-import { type ReplCalls, turns, type TurnOutcome } from './turn.ts'
+import { type ReplCalls, type ShownApproval, turns, type TurnOutcome } from './turn.ts'
 import { turnRender } from './turn-render.ts'
 import { emptyUsageLine, usageLine } from '@maocode/observability/usage-lines'
 import { rewindLines } from '@maocode/checkpoints/rewind-lines'
@@ -56,6 +56,8 @@ interface Session {
   readonly model: string | undefined
   /** The last turn's run: `/approve`, `/reject` and `/interrupt` act on it. */
   readonly runId: string | null
+  /** The approval this terminal last printed: `/approve` answers that call and no other (multiplayer M6). */
+  readonly shown: (ShownApproval & { readonly runId: string }) | null
   /**
    * The agent and model each thread was given this session, keyed by thread id (the draft lives under `''`): switching
    * back restores that thread's own, and one this session never chose for runs on the configured defaults.
@@ -277,6 +279,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
         agent: options.options.agent,
         model: options.options.model,
         runId: null,
+        shown: null,
         choices: {},
       })
       /** Whether a turn is being driven here: a follower never reprints a result this terminal already renders. */
@@ -609,12 +612,19 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           }
         }).pipe(Effect.forkChild({ startImmediately: true }), Effect.ignore)
 
+      /** Prints the approval a run waits for and remembers it as the one `/approve` answers. */
+      const showApproval = (runId: string, pending: PendingApproval) =>
+        Effect.andThen(
+          Ref.update(session, current => ({ ...current, shown: { runId, key: pending.key, request: pending.request?.digest } })),
+          out.status(`⏸ approval needed: ${pending.reason}\n  /approve to run it, /reject [reason] to refuse (run ${runId})`),
+        )
+
       const report = (outcome: TurnOutcome, threadId: string) =>
         Effect.gen(function* () {
           const run = outcome.run
           yield* Ref.update(session, current => ({ ...current, runId: run.runId }))
           if (run.state === 'waitingApproval' && run.pendingApproval !== null) {
-            yield* out.status(`⏸ approval needed: ${run.pendingApproval.reason}\n  /approve to run it, /reject [reason] to refuse (run ${run.runId})`)
+            yield* showApproval(run.runId, run.pendingApproval)
             return yield* followElsewhere(run.runId, threadId)
           }
           if (run.state === 'failed') return yield* out.status(`✗ the turn failed: ${run.reason ?? 'no reason recorded'} (mao runs show ${run.runId})`)
@@ -686,7 +696,14 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           if (current.runId === null || current.threadId === null) return yield* Effect.as(out.status('no run is waiting; send a message first.'), false)
           const run = yield* calls.invoke(runsGet, { runId: current.runId }).pipe(Effect.mapError(cliErrors.renderError))
           if (run.state !== 'waitingApproval') return yield* Effect.as(out.status(`run ${run.runId} is ${run.state}, not waiting for approval.`), false)
-          return yield* drive({ _tag: 'answer', runId: run.runId, answer: kind, reason }, current.threadId)
+          const pending = run.pendingApproval
+          const shown = current.shown?.runId === run.runId ? current.shown : null
+          // An approve answers only the call printed here: one this terminal never showed is printed first, to approve after.
+          if (kind === 'approve' && pending !== null && (shown === null || shown.key !== pending.key || shown.request !== pending.request?.digest)) {
+            if (shown !== null) yield* out.status(`the call run ${run.runId} waits on changed since you read it, so nothing was approved.`)
+            return yield* Effect.as(showApproval(run.runId, pending), false)
+          }
+          return yield* drive({ _tag: 'answer', runId: run.runId, answer: kind, reason, shown: shown ?? undefined }, current.threadId)
         })
 
       const help = Effect.gen(function* () {
