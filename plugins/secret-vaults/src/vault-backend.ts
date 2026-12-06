@@ -1,6 +1,6 @@
 import { findOnPath, run, type RunResult } from '@maocode/secret-stores'
 import { SecretBackendFailure, type SecretBackend } from '@maocode/runtime-contracts/secret-backends'
-import { Effect, FileSystem, Option, Path, Redacted, Schema } from 'effect'
+import { Duration, Effect, FileSystem, Option, Path, Redacted, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import type { VaultSettings } from './settings.ts'
 import type { VaultDefinition } from './vaults.ts'
@@ -16,7 +16,16 @@ export interface VaultBackendOptions {
   readonly env: Readonly<Record<string, string | undefined>>
   /** The plugin's per-alias map: `items` is what 1Password reads, `names` what the others read. */
   readonly settings?: VaultSettings | undefined
+  /**
+   * How long a readiness answer is reused. Every `secret:ALIAS` resolution reads the backend rows, so without it each
+   * one starts every vault's status command (Bitwarden's takes seconds of CPU). Default: thirty seconds.
+   */
+  readonly probeTtl?: Duration.Input | undefined
+  /** How long one vault command may run before it counts as hung (an unlock prompt). Default: ten seconds. */
+  readonly timeout?: Duration.Input | undefined
 }
+
+const defaultProbeTtl = Duration.seconds(30)
 
 /** One detected vault: the absolute binary and the version its `--version` printed. */
 interface Detected {
@@ -70,6 +79,7 @@ export const vaultBackend = (
         args: definition.versionArgs,
         env: options.env,
         next: install,
+        timeout: options.timeout,
       }).pipe(
         Effect.map(Option.some),
         // The contract says a probe never fails: a binary that cannot answer its version is not usable, and `next` says how.
@@ -82,7 +92,7 @@ export const vaultBackend = (
     const detected = yield* Effect.cached(detect)
 
     /** `ready`, `locked` or `missing`, from the vault's own check: a start failure is missing, never a false ready. */
-    const readiness: Effect.Effect<'ready' | 'locked' | 'missing'> = Effect.gen(function* () {
+    const checkReadiness: Effect.Effect<'ready' | 'locked' | 'missing'> = Effect.gen(function* () {
       const readyBinary = yield* findOnPath({ fs, path }, { binary: definition.ready.binary, searchPath, platform: options.platform })
       if (Option.isNone(readyBinary)) return 'missing' as const
       const answer = yield* run(spawner, readyBinary.value, {
@@ -90,6 +100,7 @@ export const vaultBackend = (
         args: definition.ready.args,
         env: options.env,
         next: definition.unlock,
+        timeout: options.timeout,
       }).pipe(
         Effect.map(Option.some),
         Effect.catchTag('SecretBackendFailure', () => Effect.succeed(Option.none<RunResult>())),
@@ -100,17 +111,18 @@ export const vaultBackend = (
       const status = Schema.decodeUnknownOption(BwStatus)(answer.value.stdout)
       return Option.isSome(status) && status.value.status === 'unlocked' ? 'ready' : 'locked'
     })
+    // Reused for `probeTtl`: unlocking a vault shows within that window, and the CLI is not started per resolution.
+    const [readiness, recheck] = yield* Effect.cachedInvalidateWithTTL(checkReadiness, options.probeTtl ?? defaultProbeTtl)
 
     /**
-     * The vault item a `secret:ALIAS` reads. 1Password has no fallback: `op read` needs an `op://` reference, so an alias
-     * it does not map holds nothing. Every other vault reads its configured name, else the alias itself; pass entries
-     * live under the `maocode/` folder.
+     * The vault item a `secret:ALIAS` reads: only what the plugin config maps. An unmapped alias holds nothing here and
+     * starts no vault command, so every other store's alias resolves without asking a vault that may sit on an unlock
+     * prompt. pass entries live under the `maocode/` folder.
      */
     const nameOf = (alias: string): Option.Option<string> => {
       const configured = settings.items?.[alias] ?? settings.names?.[alias]
-      if (configured !== undefined) return Option.some(definition.id === 'pass' ? `maocode/${configured}` : configured)
-      if (definition.id === 'op') return Option.none()
-      return Option.some(definition.id === 'pass' ? `maocode/${alias}` : alias)
+      if (configured === undefined) return Option.none()
+      return Option.some(definition.id === 'pass' ? `maocode/${configured}` : configured)
     }
 
     const argvOf = (name: string) => definition.read.map(part => part.replaceAll('{name}', name))
@@ -133,16 +145,17 @@ export const vaultBackend = (
       }),
       get: alias =>
         Effect.gen(function* () {
-          const found = yield* detected
-          if (Option.isNone(found)) return yield* Effect.fail(fail(`${definition.label} is not installed`, install))
           const name = nameOf(alias)
           if (Option.isNone(name)) return Option.none()
+          const found = yield* detected
+          if (Option.isNone(found)) return yield* Effect.fail(fail(`${definition.label} is not installed`, install))
           const answer = yield* run(spawner, found.value.path, {
             backend: definition.id,
             args: argvOf(name.value),
             env: options.env,
             next: definition.unlock,
-          })
+            timeout: options.timeout,
+          }).pipe(Effect.tapError(() => recheck))
           if (answer.exitCode === 0) {
             const text = definition.firstLine === true ? (answer.stdout.split('\n')[0] ?? '') : answer.stdout.replace(/\r?\n$/u, '')
             if (text.length === 0)
@@ -152,6 +165,7 @@ export const vaultBackend = (
             return Option.some(Redacted.make(text))
           }
           // Non-zero is "no such item" only while the vault answers as ready; otherwise the state names the command to run.
+          yield* recheck
           const state = yield* readiness
           if (state === 'ready') return Option.none()
           return yield* Effect.fail(fail(`${definition.label} cannot read ${alias}: it is ${state}`, state === 'missing' ? install : definition.unlock))

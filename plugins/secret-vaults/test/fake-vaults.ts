@@ -14,6 +14,7 @@ DIR="$FAKE_DIR"
 BIN=${binary}
 log() { printf '%s %s\\n' "$BIN" "$*" >> "$DIR/argv.log"; }
 locked() { [ -f "$DIR/locked" ]; }
+hang() { [ -f "$DIR/hang" ] && exec /bin/sleep 30; return 0; }
 want() { IFS= read -r expected < "$DIR/name" || return 1; [ "$1" = "$expected" ]; }
 val() { IFS= read -r line < "$DIR/value" || return 1; printf '%s\\n' "$line"; }
 log "$@"
@@ -23,7 +24,7 @@ log "$@"
 const secretScript = `${preamble('secret')}case "$1" in
   --version) printf 'secret 2.7.0\\n' ;;
   status) locked && { printf 'locked - run: secret unlock\\n' >&2; exit 1; }; printf 'unlocked - ready.\\n' ;;
-  get) locked && { printf 'the vault is locked\\n' >&2; exit 1; }; want "$2" && { val; exit 0; }; printf 'no such alias\\n' >&2; exit 1 ;;
+  get) hang; locked && { printf 'the vault is locked\\n' >&2; exit 1; }; want "$2" && { val; exit 0; }; printf 'no such alias\\n' >&2; exit 1 ;;
   *) printf 'unknown command\\n' >&2; exit 2 ;;
 esac
 `
@@ -41,7 +42,7 @@ esac
 const bwScript = `${preamble('bw')}case "$1" in
   --version) printf '2026.9.1\\n' ;;
   status) if locked; then printf '{"status":"locked"}\\n'; else printf '{"status":"unlocked","serverUrl":"https://bitwarden.example.com"}\\n'; fi ;;
-  get) locked && { printf 'Vault is locked.\\n' >&2; exit 1; }; want "$3" && { val; exit 0; }; printf 'Not found.\\n' >&2; exit 1 ;;
+  get) hang; locked && { printf 'Vault is locked.\\n' >&2; exit 1; }; want "$3" && { val; exit 0; }; printf 'Not found.\\n' >&2; exit 1 ;;
   *) printf 'unknown command\\n' >&2; exit 2 ;;
 esac
 `
@@ -118,6 +119,14 @@ export const lockFake = (fake: FakeVaults, locked: boolean) =>
       return
     }
     yield* fs.remove(path.join(fake.home, 'locked'), { force: true })
+  })
+
+/** Make every fake's read sit like a CLI waiting on an unlock prompt (the `secret` CLI over a locked Bitwarden). */
+export const hangFake = (fake: FakeVaults) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.writeFileString(path.join(fake.home, 'hang'), '')
   })
 
 /** What the fakes were asked, one line per invocation: the assertion that no value reached an argv. */

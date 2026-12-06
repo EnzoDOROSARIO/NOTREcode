@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Option, Path, Redacted, type Scope } from 'effect'
+import { type Duration, Effect, FileSystem, Option, Path, Redacted, type Scope } from 'effect'
 import type { VaultSettings } from '../src/settings.ts'
 import { vaultBackend } from '../src/vault-backend.ts'
 import { type VaultDefinition, type VaultId, vaults } from '../src/vaults.ts'
@@ -24,8 +24,19 @@ const mapping = (definition: VaultDefinition) =>
     ? { name: 'op://maocode/anthropic/api-key', settings: { items: { ANTHROPIC_API_KEY: 'op://maocode/anthropic/api-key' } } }
     : { name: definition.id === 'pass' ? 'maocode/ANTHROPIC_API_KEY' : 'ANTHROPIC_API_KEY', settings: { names: { ANTHROPIC_API_KEY: 'ANTHROPIC_API_KEY' } } }
 
-const backendOf = (options: { readonly definition: VaultDefinition; readonly env: Readonly<Record<string, string>>; readonly settings?: VaultSettings }) =>
-  vaultBackend({ definition: options.definition, platform: options.definition.platforms[0] ?? 'darwin', env: options.env, settings: options.settings })
+const backendOf = (options: {
+  readonly definition: VaultDefinition
+  readonly env: Readonly<Record<string, string>>
+  readonly settings?: VaultSettings
+  readonly probeTtl?: Duration.Input
+}) =>
+  vaultBackend({
+    definition: options.definition,
+    platform: options.definition.platforms[0] ?? 'darwin',
+    env: options.env,
+    settings: options.settings,
+    probeTtl: options.probeTtl,
+  })
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), 10_000)
@@ -49,8 +60,9 @@ describe('a read-only vault backend', () => {
           assert.isTrue(Option.isSome(read), 'the mapped alias resolves')
           assert.strictEqual(Option.isSome(read) ? Redacted.value(read.value) : '', sentinel)
           assert.deepStrictEqual(yield* backend.names, ['ANTHROPIC_API_KEY'])
-          // An alias the config does not map reads nothing: 1Password has no reference for it, the others ask the CLI.
+          // An alias the config does not map reads nothing and starts no read command.
           assert.isTrue(Option.isNone(yield* backend.get('UNMAPPED')))
+          assert.notInclude(yield* fakeArgv(fake), 'UNMAPPED')
 
           // Read-only in v1: the vault stays the only writer, so the row is never a secrets.set target.
           assert.isUndefined(backend.set)
@@ -89,7 +101,8 @@ describe('a read-only vault backend', () => {
           const fake = yield* fakeVaults({ locked: true })
           const { name, settings } = mapping(definition)
           yield* configureFake(fake, { name, value: sentinel })
-          const backend = yield* backendOf({ definition, env: fake.env, settings })
+          // A zero window: every probe asks the CLI again, so the unlock shows at once.
+          const backend = yield* backendOf({ definition, env: fake.env, settings, probeTtl: '0 millis' })
           assert.strictEqual((yield* backend.probe).state, 'locked')
           yield* lockFake(fake, false)
           assert.strictEqual((yield* backend.probe).state, 'ready')
@@ -127,7 +140,7 @@ describe('a read-only vault backend', () => {
       // A read with no binary fails closed with the install command, never "nothing stored".
       const first = vaults[0]
       if (first === undefined) return yield* Effect.die('no vault rows')
-      const absent = yield* vaultBackend({ definition: first, platform: 'darwin', env: { PATH: empty } })
+      const absent = yield* vaultBackend({ definition: first, platform: 'darwin', env: { PATH: empty }, settings: mapping(first).settings })
       const failure = yield* Effect.flip(absent.get('ANTHROPIC_API_KEY'))
       assert.strictEqual(failure._tag, 'SecretBackendFailure')
       assert.include(failure.hint, 'nixapply')

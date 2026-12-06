@@ -9,7 +9,7 @@ const maxOutputBytes = 64 * 1024
 /** What a chatty store or vault still says: the end of its answer, behind the count of what did not fit. */
 const output = boundedOutput({ maxBytes: maxOutputBytes })
 
-const timeout = Duration.seconds(10)
+const defaultTimeout = Duration.seconds(10)
 
 /** What to write on stdin, still redacted here: the stream builds the text only when the child is spawned. */
 interface RunInput {
@@ -33,6 +33,8 @@ export interface RunOptions {
   readonly env?: Readonly<Record<string, string | undefined>> | undefined
   /** The one command that makes this store usable, named when the binary cannot be started or hangs. */
   readonly next: string
+  /** How long the command may run before it counts as hung. Default: ten seconds. */
+  readonly timeout?: Duration.Input | undefined
 }
 
 export interface RunResult {
@@ -106,6 +108,31 @@ export const run = (
   binary: string,
   options: RunOptions,
 ): Effect.Effect<RunResult, SecretBackendFailure> =>
+  Effect.suspend(() => {
+    const timeout = Duration.fromInputUnsafe(options.timeout ?? defaultTimeout)
+    return runFor(spawner, binary, options).pipe(
+      Effect.timeoutOption(timeout),
+      Effect.flatMap(
+        Option.match({
+          onNone: () =>
+            Effect.fail(
+              new SecretBackendFailure({
+                backend: options.backend,
+                message: `${binary} did not answer within ${Duration.format(timeout)}`,
+                hint: options.next,
+              }),
+            ),
+          onSome: Effect.succeed,
+        }),
+      ),
+    )
+  }).pipe(Effect.withSpan('secret backend run', { attributes: { backend: options.backend, 'args.count': options.args.length } }))
+
+const runFor = (
+  spawner: ChildProcessSpawner.ChildProcessSpawner['Service'],
+  binary: string,
+  options: RunOptions,
+): Effect.Effect<RunResult, SecretBackendFailure> =>
   Effect.gen(function* () {
     const fail = (message: string) => new SecretBackendFailure({ backend: options.backend, message, hint: options.next })
     const encoder = new TextEncoder()
@@ -133,15 +160,4 @@ export const run = (
   }).pipe(
     // The child's handle lives in its own scope, closed here: a backend operation carries no requirement of its own.
     Effect.scoped,
-    Effect.timeoutOption(timeout),
-    Effect.flatMap(
-      Option.match({
-        onNone: () =>
-          Effect.fail(
-            new SecretBackendFailure({ backend: options.backend, message: `${binary} did not answer within ${Duration.format(timeout)}`, hint: options.next }),
-          ),
-        onSome: Effect.succeed,
-      }),
-    ),
-    Effect.withSpan('secret backend run', { attributes: { backend: options.backend, 'args.count': options.args.length } }),
   )

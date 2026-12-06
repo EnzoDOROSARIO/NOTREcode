@@ -1,7 +1,7 @@
 import { Host } from '@maocode/host'
 import { definePlugin } from '@maocode/kernel'
 import { registerSecretBackend } from '@maocode/runtime-contracts/secret-backends'
-import { Effect } from 'effect'
+import { type Duration, Effect } from 'effect'
 import type { SecretVaultsOptions } from './settings.ts'
 import { vaultBackend } from './vault-backend.ts'
 import { vaults } from './vaults.ts'
@@ -14,6 +14,10 @@ export interface SecretVaultsPluginOptions {
   readonly env?: Readonly<Record<string, string | undefined>> | undefined
   /** `plugins.builtin.secret-vaults.config`: one optional block per vault, each with its per-alias map and order. */
   readonly vaults?: SecretVaultsOptions | undefined
+  /** How long a vault's readiness answer is reused (default thirty seconds); tests pass zero to see every change. */
+  readonly probeTtl?: Duration.Input | undefined
+  /** How long one vault command may run (default ten seconds); tests shorten it to prove a hung vault is bounded. */
+  readonly timeout?: Duration.Input | undefined
 }
 
 /**
@@ -33,7 +37,7 @@ export const secretVaultsPlugin = (options: SecretVaultsPluginOptions = {}) =>
       const env = options.env ?? (yield* host.env)
       const backends = yield* Effect.forEach(vaults, definition => {
         const settings = options.vaults?.[definition.id]
-        return Effect.map(vaultBackend({ definition, platform, env, settings }), backend => ({
+        return Effect.map(vaultBackend({ definition, platform, env, settings, probeTtl: options.probeTtl, timeout: options.timeout }), backend => ({
           backend,
           order: settings?.order,
         }))

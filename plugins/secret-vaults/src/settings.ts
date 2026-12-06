@@ -6,7 +6,7 @@ const VaultItems = Schema.Record(Schema.String, Schema.String)
 /** What one vault integration reads: the per-alias map, and where it sits in the resolution order. */
 export const VaultSettings = Schema.Struct({
   names: Schema.optionalKey(VaultItems).annotate({
-    description: '`secret:ALIAS` → the item name in this vault; an alias it does not list is read under the alias itself.',
+    description: '`secret:ALIAS` → the item name in this vault; an alias it does not list is never read from this vault.',
   }),
   items: Schema.optionalKey(VaultItems).annotate({
     description: '1Password only: `secret:ALIAS` → an `op://vault/item/field` reference; every other vault reads `names` instead.',

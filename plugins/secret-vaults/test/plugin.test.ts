@@ -4,10 +4,10 @@ import { type KernelShape, makeKernel } from '@maocode/kernel'
 import { backendSecretsLookup, secretBackends, secretsLookup, secretsSet } from '@maocode/runtime-contracts/secret-backends'
 import { layerEnvSecrets, SecretNotFound, Secrets, type SecretsShape } from '@maocode/runtime-contracts/secrets'
 import { fileBackend, secretStoresPlugin } from '@maocode/secret-stores'
-import { ConfigProvider, Effect, FileSystem, Layer, Logger, Option, Path, Redacted, type Scope } from 'effect'
+import { ConfigProvider, type Duration, Effect, FileSystem, Layer, Logger, Option, Path, Redacted, type Scope } from 'effect'
 import { secretVaultsPlugin } from '../src/plugin.ts'
 import type { SecretVaultsOptions } from '../src/settings.ts'
-import { configureFake, fakeArgv, fakeVaults, type FakeVaults } from './fake-vaults.ts'
+import { configureFake, fakeArgv, fakeVaults, type FakeVaults, hangFake } from './fake-vaults.ts'
 
 /** The value no operation output, error or log of the chain may contain. */
 const sentinel = 'sk-chain-vault-sentinel-never-print-5b7a'
@@ -27,14 +27,14 @@ interface Session {
  * and the five vault backends this plugin registers. The fakes are the only vault programs on `PATH`, so no real vault
  * is called; `writeTo: file` keeps `secrets.set` away from the read-only vault rows.
  */
-const session = (options: { readonly vaults?: SecretVaultsOptions } = {}) =>
+const session = (options: { readonly vaults?: SecretVaultsOptions; readonly probeTtl?: Duration.Input; readonly timeout?: Duration.Input } = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-secret-vaults-chain-' })
     const fake = yield* fakeVaults()
     const kernel = yield* makeKernel([
       secretStoresPlugin({ home, platform: 'darwin', backends: [yield* fileBackend({ home })], writeTo: 'file' }),
-      secretVaultsPlugin({ platform: 'darwin', env: fake.env, vaults: options.vaults }),
+      secretVaultsPlugin({ platform: 'darwin', env: fake.env, vaults: options.vaults, probeTtl: options.probeTtl, timeout: options.timeout }),
     ])
     const lookup = backendSecretsLookup({ kernel: Effect.succeed(Option.some(kernel)) })
     const layer = layerEnvSecrets({ lookup }).pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))))
@@ -116,6 +116,40 @@ describe('the secret-vaults plugin', () => {
       assert.include(failure.hint, 'mao secrets set NOT_SET')
       assert.notInclude(JSON.stringify(failure), sentinel)
       assert.isTrue(Option.isNone(yield* kernel.invoke(secretsLookup, { alias: 'NOT_SET' }).pipe(Effect.map(looked => Option.fromNullishOr(looked.value)))))
+    }),
+  )
+
+  // The owner's install, 2026-12-06: with the plugin on, every resolution asked each vault for the alias by its own name,
+  // and the `secret` CLI sat on a Bitwarden unlock prompt until the ten second bound, for every alias of every store.
+  live('an alias no vault maps starts no vault command, so the file store answers it', () =>
+    Effect.gen(function* () {
+      const { fake, kernel, secrets } = yield* session({})
+      yield* kernel.invoke(secretsSet, { value: Redacted.make(sentinel), alias: 'STORED_KEY' })
+      yield* hangFake(fake)
+      assert.strictEqual(Redacted.value(yield* secrets.resolve('secret:STORED_KEY')), sentinel)
+      const reads = (yield* fakeArgv(fake)).split('\n').filter(line => line.includes('STORED_KEY'))
+      assert.deepStrictEqual(reads, [], 'no vault was asked for an alias its config does not map')
+    }),
+  )
+
+  live('a vault status command runs once per window, not once per resolution', () =>
+    Effect.gen(function* () {
+      const { fake, kernel, secrets } = yield* session({ probeTtl: '1 hour' })
+      yield* kernel.invoke(secretsSet, { value: Redacted.make(sentinel), alias: 'STORED_KEY' })
+      yield* Effect.forEach([1, 2, 3], () => secrets.resolve('secret:STORED_KEY'), { discard: true })
+      const statuses = (yield* fakeArgv(fake)).split('\n').filter(line => line.startsWith('bw status'))
+      assert.lengthOf(statuses, 1)
+    }),
+  )
+
+  live('a mapped vault that hangs is cut at its bound and names the unlock command', () =>
+    Effect.gen(function* () {
+      const { fake, secrets } = yield* session({ vaults: { bw: { names: { ANTHROPIC_API_KEY: 'anthropic' } } }, timeout: '300 millis' })
+      yield* hangFake(fake)
+      const failure = yield* Effect.flip(secrets.resolve('secret:ANTHROPIC_API_KEY'))
+      assert.instanceOf(failure, SecretNotFound)
+      assert.include(failure.message, 'did not answer within')
+      assert.include(failure.hint, 'bw unlock')
     }),
   )
 
