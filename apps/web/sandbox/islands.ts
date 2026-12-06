@@ -109,18 +109,30 @@ const drawn = {
       }),
   },
   backlog: {
-    draw: ({ element, client }: SceneDraw) =>
+    draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
+        // The Ready work panel is the plugin's second island: its rows, with the claimed item opened on why it waits.
+        if (scene.startsWith('backlog-ready')) {
+          const ready = yield* loading(() => import('@maocode/backlog/ui/ready'))
+          yield* mountIsland({ component: ready.Ready, events: ready.ReadyEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+          yield* pressWhenDrawn(element, '[data-ready-row="k3f9"]')
+          return
+        }
         const module = yield* loading(() => import('@maocode/backlog/ui/board'))
+        // The feed scrolls to its newest entry above the docked capture box, which only a panel of fixed height shows.
+        const feed = scene.startsWith('backlog-feed')
+        const box = feed ? panelBox(element, scene === 'backlog-feed-phone' ? '100dvh' : '720px') : element
         yield* mountIsland({
           component: module.Backlog,
           events: module.default.events,
           props: {},
-          element,
+          element: box,
           // The board reads the item its panel was opened on from `IslandParams`; a scene opens on none.
           layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, {})),
           onEvent: () => {},
         })
+        // The Feed layout, opened with the layout's own button.
+        if (feed) yield* pressWhenDrawn(box, '#backlog-layout-feed')
       }),
   },
   inbox: {

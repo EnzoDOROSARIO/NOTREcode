@@ -1,5 +1,5 @@
 import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
-import type { Board, Column, Item } from '../src/contracts.ts'
+import type { Board, Column, Item, Readiness } from '../src/contracts.ts'
 
 /**
  * The Backlog island's scenes (`plugins/backlog/src/ui/board.ts`, plans/sandbox.md chunk A): a board with no
@@ -10,7 +10,13 @@ import type { Board, Column, Item } from '../src/contracts.ts'
  *
  * A moment in a capture never moves: the fixtures were written against one fixed clock. `backlog-loading` declares no
  * fixture on purpose — its read never settles, which is what the loading scene shows. `backlog-phone` draws the populated
- * board at 390 px, where the columns scroll sideways instead of shrinking.
+ * board at 390 px, where the columns scroll sideways instead of shrinking. `backlog-feed` (and `backlog-feed-phone`) open the same
+ * board in its Feed layout with the layout's own button: the capture box over the items by last activity, and triage's
+ * suggestion.
+ *
+ * `backlog-ready` and `backlog-ready-phone` draw the Ready work panel (`plugins/backlog/src/ui/ready.ts`) over the same
+ * week, as `backlog.ready` answers it: what an agent can start now, then why each other item waits, with the claimed
+ * item opened on its reasons.
  *
  * The error scene renders the board's off state: the island reads any failure of `backlog.list` — a failed read included,
  * since this scene's refusal names the operation — as "the plugin is off", which is what the switch it offers turns on.
@@ -245,6 +251,39 @@ const suggestions = {
   ],
 }
 
+/** `backlog.ready` over the week: the ready items by priority, then the ones that wait and why. */
+const readiness = (input: { readonly item: Item; readonly reasons?: Readiness['reasons']; readonly dependsOn?: ReadonlyArray<string> }): Readiness => ({
+  id: input.item.id,
+  title: input.item.title,
+  status: input.item.status,
+  priority: input.item.priority,
+  ready: (input.reasons ?? []).length === 0,
+  reasons: [...(input.reasons ?? [])],
+  dependsOn: [...(input.dependsOn ?? [])],
+  children: populated.filter(each => each.parent === input.item.id).map(each => each.id),
+})
+
+const [retry, question, cheatSheet, estimates, folded, markdown, moveToTop] = week
+
+const ready = {
+  ok: true as const,
+  output: [
+    readiness({ item: blocked }),
+    ...[retry, estimates, secondChild, mirrored, question, cheatSheet].flatMap(each => (each === undefined ? [] : [readiness({ item: each })])),
+    readiness({
+      item: claimed,
+      reasons: [
+        { _tag: 'InProgress', status: 'doing' },
+        { _tag: 'Claimed', holder: agent, until: now + hour },
+        { _tag: 'OpenChildren', items: ['c2h9'] },
+      ],
+    }),
+    ...(markdown === undefined ? [] : [readiness({ item: markdown, reasons: [{ _tag: 'InProgress', status: 'doing' }] })]),
+    ...(folded === undefined ? [] : [readiness({ item: folded, reasons: [{ _tag: 'BlockedBy', item: 'a9k4', status: 'todo' }], dependsOn: ['a9k4'] })]),
+    ...[moveToTop, inReview].flatMap(each => (each === undefined ? [] : [readiness({ item: each, reasons: [{ _tag: 'InProgress', status: 'review' }] })])),
+  ] satisfies ReadonlyArray<Readiness>,
+}
+
 export default defineScenes({
   plugin: 'backlog',
   scenes: [
@@ -274,6 +313,34 @@ export default defineScenes({
         { operation: 'backlog.get', reply: claimedDetail },
       ],
     },
+    {
+      id: 'backlog-feed',
+      label: 'The Feed layout: the capture box over the week by last activity, and what triage suggests',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [
+        { operation: 'backlog.list', reply: board(populated) },
+        { operation: 'backlog.triage', reply: suggestions },
+      ],
+    },
+    {
+      id: 'backlog-feed-phone',
+      label: 'The Feed layout on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [
+        { operation: 'backlog.list', reply: board(populated) },
+        { operation: 'backlog.triage', reply: suggestions },
+      ],
+    },
+    {
+      id: 'backlog-ready',
+      label: 'Ready work: what an agent can start now, and why the claimed item waits',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'backlog.ready', reply: ready }],
+    },
+    { id: 'backlog-ready-phone', label: 'Ready work on a phone', state: 'phone', viewport: 'phone', fixtures: [{ operation: 'backlog.ready', reply: ready }] },
     {
       id: 'backlog-phone',
       label: 'The board on a phone',

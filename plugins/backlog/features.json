@@ -10,6 +10,13 @@
       "settings": ["backlog.enabled", "backlog.columns"],
       "vision": ["8.1"],
       "reach": { "at": "/", "expect": "Board" },
+      "evidence": {
+        "web": {
+          "scenes": ["backlog-populated", "backlog-phone"],
+          "screenshots": ["apps/web/artifacts/scene-backlog-populated-1280-dark.png", "apps/web/artifacts/scene-backlog-phone-390-dark.png"],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",
@@ -126,6 +133,17 @@
       "summary": "The board shows the same items as a board, a list or a feed, grouped by status, priority, assignee, label or parent and ordered by hand or by a property, every option in the URL. j/k move, x and Shift pick, s/p/a/l/Shift+E/Shift+D set a property on the picked items, Space peeks; a drag between groups sets that group's value.",
       "surfaces": ["web"],
       "operations": ["backlog.list", "backlog.update", "backlog.reorder"],
+      "evidence": {
+        "web": {
+          "scenes": ["backlog-populated", "backlog-feed", "backlog-feed-phone"],
+          "screenshots": [
+            "apps/web/artifacts/scene-backlog-populated-1280-dark.png",
+            "apps/web/artifacts/scene-backlog-feed-1280-dark.png",
+            "apps/web/artifacts/scene-backlog-feed-phone-390-dark.png"
+          ],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",
@@ -173,6 +191,13 @@
       "surfaces": ["web", "agent", "server"],
       "operations": ["backlog.capture", "backlog.triage"],
       "settings": ["backlog.triage"],
+      "evidence": {
+        "web": {
+          "scenes": ["backlog-feed", "backlog-feed-phone"],
+          "screenshots": ["apps/web/artifacts/scene-backlog-feed-1280-dark.png", "apps/web/artifacts/scene-backlog-feed-phone-390-dark.png"],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",
@@ -228,6 +253,13 @@
       "surfaces": ["web", "agent"],
       "operations": ["backlog.ready"],
       "vision": ["8.4"],
+      "evidence": {
+        "web": {
+          "scenes": ["backlog-ready", "backlog-ready-phone"],
+          "screenshots": ["apps/web/artifacts/scene-backlog-ready-1280-dark.png", "apps/web/artifacts/scene-backlog-ready-phone-390-dark.png"],
+          "recordings": []
+        }
+      },
       "proof": [
         { "kind": "unit", "file": "plugins/backlog/test/dependencies.test.ts", "test": "the ready panel is a layout contribution" },
         {
