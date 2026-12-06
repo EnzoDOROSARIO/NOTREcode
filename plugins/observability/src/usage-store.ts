@@ -9,11 +9,23 @@ export interface UsageCall {
   readonly at: number
 }
 
+/** One thread's timed calls, summed: what `usage.threadTiming` divides. Untimed calls add to no field. */
+export interface UsageTimingSums {
+  readonly timedCalls: number
+  readonly durationMs: number
+  readonly ttftCalls: number
+  readonly ttftMs: number
+  /** Wall time after the first token (the whole call when no first token was reported) of the timed calls with output. */
+  readonly decodeMs: number
+  readonly decodeTokens: number
+}
+
 export interface UsageStoreShape {
   readonly append: (entry: UsageEntry) => Effect.Effect<void, UsageStoreError>
   readonly report: (query: UsageQuery) => Effect.Effect<UsageReport, UsageStoreError>
   /** One thread's calls, oldest first, the newest `limit` of them. */
   readonly calls: (query: { readonly thread: string; readonly limit: number }) => Effect.Effect<ReadonlyArray<UsageCall>, UsageStoreError>
+  readonly timing: (query: { readonly thread: string }) => Effect.Effect<UsageTimingSums, UsageStoreError>
   /** The request log: one page newest first, and the per-outcome counts the filters match. */
   readonly requests: (query: UsageRequestsQuery) => Effect.Effect<UsageRequests, UsageStoreError>
   /** Every call of `[from, to)`, in no particular order: what `usage.dashboard` folds. */
@@ -133,6 +145,23 @@ const aggregate = (entries: Iterable<UsageEntry>, query: UsageQuery): UsageRepor
   return { groups: [...groups.values()].toSorted((left, right) => compareKeys(left.key, right.key)) }
 }
 
+const timingOf = (entries: ReadonlyArray<UsageEntry>): UsageTimingSums => {
+  const sums = { timedCalls: 0, durationMs: 0, ttftCalls: 0, ttftMs: 0, decodeMs: 0, decodeTokens: 0 }
+  for (const entry of entries) {
+    if (entry.ttftMs !== null) {
+      sums.ttftCalls += 1
+      sums.ttftMs += entry.ttftMs
+    }
+    if (entry.durationMs === null) continue
+    sums.timedCalls += 1
+    sums.durationMs += entry.durationMs
+    if (entry.outputTokens === 0) continue
+    sums.decodeMs += Math.max(0, entry.durationMs - (entry.ttftMs ?? 0))
+    sums.decodeTokens += entry.outputTokens
+  }
+  return sums
+}
+
 /** Process-local store: totals vanish on restart. Fine for tests and single-session use. */
 export const memoryUsageStore: Layer.Layer<UsageStore> = Layer.sync(UsageStore, () => {
   const entries: Array<UsageEntry> = []
@@ -140,6 +169,7 @@ export const memoryUsageStore: Layer.Layer<UsageStore> = Layer.sync(UsageStore, 
     append: entry => Effect.sync(() => void entries.push(entry)),
     report: query => Effect.sync(() => aggregate(entries, query)),
     requests: query => Effect.sync(() => requestsOf(entries, query)),
+    timing: query => Effect.sync(() => timingOf(entries.filter(entry => entry.thread === query.thread))),
     entries: query =>
       Effect.sync(() =>
         entries.filter(entry => entry.at >= query.from && entry.at < query.to && (query.purpose === undefined || (entry.purpose ?? 'other') === query.purpose)),

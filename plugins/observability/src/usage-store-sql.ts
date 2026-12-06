@@ -125,6 +125,15 @@ const decodeCounts = Schema.decodeUnknownEffect(Schema.Array(OutcomeCount))
 
 const UsageCallRow = Schema.Struct({ account: Schema.NullOr(Schema.String), provider: Schema.String, model: Schema.String, at: Schema.Number })
 
+const TimingRow = Schema.Struct({
+  timedCalls: Schema.Number,
+  durationMs: Schema.Number,
+  ttftCalls: Schema.Number,
+  ttftMs: Schema.Number,
+  decodeMs: Schema.Number,
+  decodeTokens: Schema.Number,
+})
+
 const groupColumns = {
   participant: 'participant',
   thread: 'thread',
@@ -186,6 +195,20 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
             SELECT account, provider, model, at, id FROM usage_entries WHERE thread = ${query.thread} ORDER BY at DESC, id DESC LIMIT ${query.limit}
           ) ORDER BY at ASC, id ASC`,
     })
+    // Portable aggregates (no `MAX(a, b)`, which Postgres spells `GREATEST`): the same sums the memory store folds.
+    const findTiming = SqlSchema.findAll({
+      Request: Schema.Struct({ thread: Schema.String }),
+      Result: TimingRow,
+      execute: query =>
+        sql`SELECT COUNT(duration_ms) AS "timedCalls",
+            COALESCE(SUM(duration_ms), 0) AS "durationMs",
+            COUNT(ttft_ms) AS "ttftCalls",
+            COALESCE(SUM(ttft_ms), 0) AS "ttftMs",
+            COALESCE(SUM(CASE WHEN duration_ms IS NULL OR output_tokens = 0 THEN 0
+              WHEN duration_ms > COALESCE(ttft_ms, 0) THEN duration_ms - COALESCE(ttft_ms, 0) ELSE 0 END), 0) AS "decodeMs",
+            COALESCE(SUM(CASE WHEN duration_ms IS NULL THEN 0 ELSE output_tokens END), 0) AS "decodeTokens"
+          FROM usage_entries WHERE thread = ${query.thread}`,
+    })
     /** The request log's filters, outcome aside, as one `WHERE`: the page and the per-outcome counts share it. */
     const requestFilter = (query: UsageRequestsQuery) => {
       const search = query.search?.trim().toLowerCase() ?? ''
@@ -221,6 +244,11 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
           Effect.mapError(toStoreError),
         ),
       calls: query => findCalls(query).pipe(Effect.mapError(toStoreError)),
+      timing: query =>
+        findTiming(query).pipe(
+          Effect.map(rows => rows[0] ?? { timedCalls: 0, durationMs: 0, ttftCalls: 0, ttftMs: 0, decodeMs: 0, decodeTokens: 0 }),
+          Effect.mapError(toStoreError),
+        ),
       append: entry =>
         sql`INSERT INTO usage_entries (provider, model, participant, thread, account, project, input_tokens, output_tokens, cached_tokens, cache_write_tokens, cost_micros, measured,
             purpose, outcome, duration_ms, ttft_ms, reason, at)

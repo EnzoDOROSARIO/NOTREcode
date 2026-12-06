@@ -459,6 +459,7 @@ usage.report
 usage.requests
 usage.thread
 usage.threadRoutes
+usage.threadTiming
 vcs.abandon
 vcs.bookmark.set
 vcs.describe

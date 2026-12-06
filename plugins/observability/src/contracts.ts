@@ -64,16 +64,48 @@ export const ThreadUsage = Schema.Struct({
   /** The share of input tokens read from the provider's cache, in whole percent; `null` before any input token. */
   cacheHit: Schema.NullOr(Count),
   costMicros: Count,
+  /** Input tokens the cache did not serve and that were not written into it: billed at the full input price. */
+  uncachedInputTokens: Count,
+  /** Input tokens read from the provider's cache. */
+  cachedInputTokens: Count,
+  /** Input tokens written into the provider's cache. */
+  cacheWriteTokens: Count,
+  outputTokens: Count,
 })
 export type ThreadUsage = typeof ThreadUsage.Type
+
+const ThreadInput = Schema.Struct({ threadId: Schema.String.annotate({ description: 'Thread id, as `mao threads list` prints it.' }) })
 
 export const usageThread = defineOperation({
   id: 'usage.thread',
   kind: 'query',
   description:
-    'What one thread consumed so far: agent turns, model calls (steps), tokens, the cache hit rate and the cost. The figures the thread meter line shows. Read-only.',
-  input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'Thread id, as `mao threads list` prints it.' }) }),
+    'What one thread consumed so far: agent turns, model calls (steps), tokens, the cache hit rate and the cost, and the tokens split into uncached input, cached input, cache writes and output. The figures the thread meter line and its Token usage popover show. Read-only.',
+  input: ThreadInput,
   output: ThreadUsage,
+  error: UsageStoreError,
+})
+
+/** Where one thread's time went: the meter line's Thread statistics popover. Each figure is `null` when nothing measured it. */
+export const ThreadTiming = Schema.Struct({
+  /** Wall time of the model calls that reported one, summed. */
+  llmMs: Schema.NullOr(Count),
+  /** Wall time of the tool calls of the thread's agent turns, summed from the run journal; `null` when no runs plugin answered. */
+  toolMs: Schema.NullOr(Count),
+  /** The average time to the first token over the calls that reported one. */
+  ttftMs: Schema.NullOr(Count),
+  /** Output tokens per second of decoding (a call's wall time after its first token) over the timed calls. */
+  tokensPerSecond: Schema.NullOr(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))),
+})
+export type ThreadTiming = typeof ThreadTiming.Type
+
+export const usageThreadTiming = defineOperation({
+  id: 'usage.threadTiming',
+  kind: 'query',
+  description:
+    'Where one thread’s time went: the model calls’ wall time, the tool calls’ wall time (from the run journal), the average time to first token and the output tokens per second. A figure nothing measured is null, never zero. Read-only.',
+  input: ThreadInput,
+  output: ThreadTiming,
   error: UsageStoreError,
 })
 
@@ -101,7 +133,7 @@ export const usageThreadRoutes = defineOperation({
   kind: 'query',
   description:
     'Every account, model and reasoning effort one thread ran on, the one in use now first: each with its first and last call, its model calls and its agent turns. What the thread header lists under its model chip. Read-only.',
-  input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'Thread id, as `mao threads list` prints it.' }) }),
+  input: ThreadInput,
   output: Schema.Struct({ routes: Schema.Array(ThreadRoute) }),
   error: UsageStoreError,
 })
@@ -245,4 +277,4 @@ export const usageDashboard = defineOperation({
 })
 
 /** The observability operations a CLI may call, in one list: what `mao ops list` shows for this plugin. */
-export const operations = [usageRecord, usageReport, usageDashboard, usageRequests, usageThread, usageThreadRoutes, decisionsRecent] as const
+export const operations = [usageRecord, usageReport, usageDashboard, usageRequests, usageThread, usageThreadTiming, usageThreadRoutes, decisionsRecent] as const

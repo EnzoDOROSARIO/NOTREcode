@@ -771,7 +771,20 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     cli: { capabilities: [], positional: [threadArgument('threadId')] },
     render: {
       _tag: 'Text',
-      lines: ['[[{turns} turn(s) · ]]{steps} step(s) · {tokens} tok[[ · cache hit {cacheHit}%]] · {costMicros|dollars}'],
+      lines: [
+        '[[{turns} turn(s) · ]]{steps} step(s) · {tokens} tok[[ · cache hit {cacheHit}%]] · {costMicros|dollars}',
+        { status: 'uncached input {uncachedInputTokens} · cached input {cachedInputTokens} · cache write {cacheWriteTokens} · output {outputTokens}' },
+      ],
+    },
+  },
+  // Where a thread's time went (`mao usage thread-timing <id>`): the meter line's Thread statistics popover.
+  {
+    _tag: 'Tool',
+    operation: 'usage.threadTiming',
+    cli: { capabilities: [], positional: [threadArgument('threadId')] },
+    render: {
+      _tag: 'Text',
+      lines: ['LLM {llmMs|default:?} ms · tools {toolMs|default:?} ms · TTFT {ttftMs|default:?} ms · {tokensPerSecond|default:?} tok/s'],
     },
   },
   // Every account, model and effort a thread ran on (`mao usage thread-routes <id>`): the list under the header's chip.

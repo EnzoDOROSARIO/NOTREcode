@@ -971,8 +971,10 @@ export const uiOperations: ReadonlyArray<string> = [
   'improve.proposals',
   // The thread header's Holds part: why a thread is kept out of auto-archive, with the way to release each hold.
   'threads.archiveHolds',
-  // The thread's meter line: turns, steps, tokens, cache hit and cost in one read.
+  // The thread's meter line: turns, steps, tokens, cache hit and cost in one read, and its Token usage popover's split.
   'usage.thread',
+  // The meter line's Thread statistics popover: model time, tool time, time to first token, output speed.
+  'usage.threadTiming',
   // The thread header's model list: every account, model and effort the thread ran on, with its span and turns.
   'usage.threadRoutes',
   // The Agent toolkit panel: the tools, skills, MCP servers, memory and instruction files a thread's agent can use. It

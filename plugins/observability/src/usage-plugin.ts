@@ -2,10 +2,19 @@ import { contribute, CurrentInvocation, definePlugin, Kernel } from '@maocode/ke
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { type UsageEntry, type UsageGroup, usageRecord, usageReport } from '@maocode/runtime-contracts/usage'
 import { Clock, Effect, Schema } from 'effect'
-import { type ThreadRoute, type ThreadUsage, usageDashboard, usageRequests, usageThread, usageThreadRoutes } from './contracts.ts'
+import {
+  type ThreadRoute,
+  type ThreadTiming,
+  type ThreadUsage,
+  usageDashboard,
+  usageRequests,
+  usageThread,
+  usageThreadRoutes,
+  usageThreadTiming,
+} from './contracts.ts'
 import { foldDashboard } from './usage-dashboard.ts'
 import { usagePanel, usageSettingsSection } from './ui-metadata.ts'
-import { type UsageCall, UsageStore } from './usage-store.ts'
+import { type UsageCall, UsageStore, type UsageTimingSums } from './usage-store.ts'
 
 /** The most turns one thread's meter counts: `runs.list`'s own ceiling. */
 const turnsRead = 1000
@@ -18,6 +27,20 @@ const routeCallsRead = 5000
 
 /** `runs.list`'s turns, with the window each covered: a turn ended on the route of its last call inside it. */
 const decodeTurns = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ createdAt: Schema.Number, updatedAt: Schema.Number })))
+
+/** `runs.list`'s turns, only their ids: each turn's journal holds its tool calls. */
+const decodeRunIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ runId: Schema.String })))
+
+/** `runs.timeline`'s entries, only what a tool call's span needs. */
+const decodeTimeline = Schema.decodeUnknownEffect(
+  Schema.Struct({ entries: Schema.Array(Schema.Struct({ kind: Schema.String, name: Schema.String, durationMillis: Schema.NullOr(Schema.Number) })) }),
+)
+
+/** The agent loop's tool step in the journal: `step:<n>:tool:<i>:<operation>`, and its approved retry. */
+const toolStep = /^step:\d+:tool:\d+(?::|$)/
+
+/** How many turns' journals one timing read opens at once. */
+const journalReads = 8
 
 /** `threads.model`'s history, only what a route needs: the model and effort each change moved to, and when. */
 const decodeChanges = Schema.decodeUnknownEffect(
@@ -79,15 +102,38 @@ const routesOf = (options: {
 /** One thread's usage row as the meter line reads it: a thread nothing recorded for costs nothing yet. */
 const threadUsage = (options: { readonly turns: number | null; readonly usage: UsageGroup | undefined }): ThreadUsage => {
   const usage = options.usage
-  if (usage === undefined) return { turns: options.turns, steps: 0, tokens: 0, cacheHit: null, costMicros: 0 }
+  if (usage === undefined)
+    return {
+      turns: options.turns,
+      steps: 0,
+      tokens: 0,
+      cacheHit: null,
+      costMicros: 0,
+      uncachedInputTokens: 0,
+      cachedInputTokens: 0,
+      cacheWriteTokens: 0,
+      outputTokens: 0,
+    }
   return {
     turns: options.turns,
     steps: usage.calls,
     tokens: usage.inputTokens + usage.outputTokens,
     cacheHit: usage.inputTokens === 0 ? null : Math.round((usage.cachedTokens / usage.inputTokens) * 100),
     costMicros: usage.costMicros,
+    uncachedInputTokens: Math.max(0, usage.inputTokens - usage.cachedTokens - usage.cacheWriteTokens),
+    cachedInputTokens: usage.cachedTokens,
+    cacheWriteTokens: usage.cacheWriteTokens,
+    outputTokens: usage.outputTokens,
   }
 }
+
+/** The store's sums as the popover reads them: an average or a speed over nothing measured is unknown. */
+const threadTiming = (sums: UsageTimingSums, toolMs: number | null): ThreadTiming => ({
+  llmMs: sums.timedCalls === 0 ? null : sums.durationMs,
+  toolMs,
+  ttftMs: sums.ttftCalls === 0 ? null : Math.round(sums.ttftMs / sums.ttftCalls),
+  tokensPerSecond: sums.decodeMs === 0 || sums.decodeTokens === 0 ? null : Math.round((sums.decodeTokens / sums.decodeMs) * 10_000) / 10,
+})
 
 /**
  * `usage.record`, `usage.report` and `usage.thread` over whichever `UsageStore` the entry point provides. A model plugin
@@ -96,7 +142,7 @@ const threadUsage = (options: { readonly turns: number | null; readonly usage: U
 export const usagePlugin = definePlugin({
   id: 'usage',
   version: '1.0.0',
-  operations: [usageRecord, usageReport, usageDashboard, usageRequests, usageThread, usageThreadRoutes],
+  operations: [usageRecord, usageReport, usageDashboard, usageRequests, usageThread, usageThreadTiming, usageThreadRoutes],
   setup: Effect.gen(function* () {
     const store = yield* UsageStore
     return [
@@ -159,6 +205,37 @@ export const usagePlugin = definePlugin({
             { concurrency: 2 },
           )
           return threadUsage({ turns, usage: report.groups[0] })
+        }),
+      }),
+      contribute(usageThreadTiming).impl({
+        name: 'store',
+        run: Effect.fn('usage thread timing')(function* (input) {
+          const kernel = yield* Kernel
+          // Tool time is the runs plugin's journal: without it the figure is unknown, never a zero.
+          const toolMs = kernel.invokeEncoded('runs.list', { threadId: input.threadId, kind: 'agent.turn', limit: turnsRead }).pipe(
+            Effect.flatMap(decodeRunIds),
+            Effect.flatMap(runs =>
+              Effect.forEach(
+                runs,
+                run =>
+                  kernel.invokeEncoded('runs.timeline', { runId: run.runId }).pipe(
+                    Effect.flatMap(decodeTimeline),
+                    Effect.map(timeline =>
+                      timeline.entries.reduce(
+                        (sum, entry) => (entry.kind === 'activity' && toolStep.test(entry.name) ? sum + (entry.durationMillis ?? 0) : sum),
+                        0,
+                      ),
+                    ),
+                  ),
+                { concurrency: journalReads },
+              ),
+            ),
+            Effect.map(sums => sums.reduce((total, sum) => total + sum, 0)),
+            Effect.orElseSucceed(() => null),
+          )
+          const [sums, tools] = yield* Effect.all([store.timing({ thread: input.threadId }), toolMs], { concurrency: 2 })
+          yield* Effect.annotateCurrentSpan({ 'usage.timedCalls': sums.timedCalls })
+          return threadTiming(sums, tools)
         }),
       }),
       contribute(usageThreadRoutes).impl({

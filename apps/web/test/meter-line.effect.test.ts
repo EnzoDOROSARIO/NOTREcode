@@ -20,7 +20,17 @@ describe('the meter line under the composer', () => {
         MeterLineMessage.Loaded({
           meter: {
             location: { _tag: 'Workspace', name: 'agent-web-ux', base: 'main', ahead: 3 },
-            stats: { turns: 292, steps: 2489, tokens: 1_256_000_000, cacheHit: 99, costMicros: 278_000_000 },
+            stats: {
+              turns: 292,
+              steps: 2489,
+              tokens: 1_256_000_000,
+              cacheHit: 99,
+              costMicros: 278_000_000,
+              uncachedInputTokens: 0,
+              cachedInputTokens: 1_250_000_000,
+              cacheWriteTokens: 0,
+              outputTokens: 6_000_000,
+            },
           },
         }),
       )
@@ -35,7 +45,20 @@ describe('the meter line under the composer', () => {
       s.expectHas(LoadMeter.make({ threadId: 't3' })).resolve(
         LoadMeter,
         MeterLineMessage.Loaded({
-          meter: { location: { _tag: 'Unknown' }, stats: { turns: null, steps: 1, tokens: 120, cacheHit: null, costMicros: 0 } },
+          meter: {
+            location: { _tag: 'Unknown' },
+            stats: {
+              turns: null,
+              steps: 1,
+              tokens: 120,
+              cacheHit: null,
+              costMicros: 0,
+              uncachedInputTokens: 100,
+              cachedInputTokens: 0,
+              cacheWriteTokens: 0,
+              outputTokens: 20,
+            },
+          },
         }),
       )
       s.expect(Locator.attr('data-part', 'meter-location')).toBeAbsent()

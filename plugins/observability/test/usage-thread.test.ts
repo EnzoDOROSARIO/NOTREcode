@@ -1,10 +1,20 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
-import { runKind, runsPlugin, runsStart } from '@maocode/runs'
+import { activity, runKind, runsPlugin, runsStart } from '@maocode/runs'
 import { Effect, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import { memoryUsageStore, sqlUsageStore, type UsageRecordInput, UsageStore, usagePlugin, usageRecord, usageThread, usageThreadRoutes } from '../src/index.ts'
+import {
+  memoryUsageStore,
+  sqlUsageStore,
+  type UsageRecordInput,
+  UsageStore,
+  usagePlugin,
+  usageRecord,
+  usageThread,
+  usageThreadRoutes,
+  usageThreadTiming,
+} from '../src/index.ts'
 import { asBuilder } from './fixtures.ts'
 
 /**
@@ -60,9 +70,24 @@ describe.each(stores)('usage.thread on the %s store', (_, store) => {
         // 300 of 400 input tokens came from the cache.
         cacheHit: 75,
         costMicros: 2_000,
+        // The Token usage popover's rows: what the cache did not serve, what it served, what was written into it, output.
+        uncachedInputTokens: 100,
+        cachedInputTokens: 300,
+        cacheWriteTokens: 0,
+        outputTokens: 40,
       })
       // A thread nothing ran in costs nothing yet, and has no cache rate to show.
-      assert.deepStrictEqual(yield* kernel.invoke(usageThread, { threadId: 'th-none' }), { turns: 0, steps: 0, tokens: 0, cacheHit: null, costMicros: 0 })
+      assert.deepStrictEqual(yield* kernel.invoke(usageThread, { threadId: 'th-none' }), {
+        turns: 0,
+        steps: 0,
+        tokens: 0,
+        cacheHit: null,
+        costMicros: 0,
+        uncachedInputTokens: 0,
+        cachedInputTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: 0,
+      })
     }).pipe(Effect.provide(Layer.merge(store(), SqliteClient.layer({ filename: ':memory:' })))),
   )
 
@@ -70,7 +95,70 @@ describe.each(stores)('usage.thread on the %s store', (_, store) => {
     Effect.gen(function* () {
       const kernel = yield* makeKernel([usagePlugin])
       yield* kernel.invoke(usageRecord, call({ thread: 'th-1' }))
-      assert.deepStrictEqual(yield* kernel.invoke(usageThread, { threadId: 'th-1' }), { turns: null, steps: 1, tokens: 120, cacheHit: 40, costMicros: 1_500 })
+      assert.deepStrictEqual(yield* kernel.invoke(usageThread, { threadId: 'th-1' }), {
+        turns: null,
+        steps: 1,
+        tokens: 120,
+        cacheHit: 40,
+        costMicros: 1_500,
+        uncachedInputTokens: 60,
+        cachedInputTokens: 40,
+        cacheWriteTokens: 0,
+        outputTokens: 20,
+      })
+    }).pipe(Effect.provide(store())),
+  )
+})
+
+/** A turn that runs two tools of 3 s and 2 s, as the agent loop names its tool steps in the run journal. */
+const toolTurns = definePlugin({
+  id: 'tool-turns',
+  version: '1.0.0',
+  setup: Effect.succeed(
+    runKind({
+      kind: 'agent.turn',
+      description: 'One scripted turn with two tool calls.',
+      input: Schema.Struct({}),
+      output: Schema.Struct({}),
+      run: () =>
+        Effect.gen(function* () {
+          yield* activity('step:0:tool:0:shell.run', TestClock.adjust('3 seconds'), { output: Schema.Void })
+          yield* activity('step:1:tool:0:fs.read', TestClock.adjust('2 seconds'), { output: Schema.Void })
+          return {}
+        }),
+    }),
+  ),
+})
+
+describe.each(stores)('usage.threadTiming on the %s store', (_, store) => {
+  it.effect('sums the time spent on the model and on tools, the average time to first token and the output speed', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([runsPlugin(), toolTurns, usagePlugin])
+      yield* kernel.invoke(runsStart, { kind: 'agent.turn', input: {}, threadId: 'th-1' }).pipe(asBuilder)
+      // 2 s with 500 ms to the first token, then 4 s with 1.5 s: 100 output tokens in 4 s of decoding.
+      yield* kernel.invoke(usageRecord, call({ thread: 'th-1', durationMs: 2_000, ttftMs: 500, outputTokens: 30 }))
+      yield* kernel.invoke(usageRecord, call({ thread: 'th-1', durationMs: 4_000, ttftMs: 1_500, outputTokens: 70 }))
+      // An untimed call (a CLI that reports no timing) adds to no figure.
+      yield* kernel.invoke(usageRecord, call({ thread: 'th-1', outputTokens: 999 }))
+      yield* kernel.invoke(usageRecord, call({ thread: 'th-2', durationMs: 60_000, ttftMs: 100 }))
+
+      assert.deepStrictEqual(yield* kernel.invoke(usageThreadTiming, { threadId: 'th-1' }), {
+        llmMs: 6_000,
+        toolMs: 5_000,
+        ttftMs: 1_000,
+        tokensPerSecond: 25,
+      })
+      // Nothing timed is unknown, never a zero; the runs plugin answered, so no tool ran.
+      assert.deepStrictEqual(yield* kernel.invoke(usageThreadTiming, { threadId: 'th-none' }), { llmMs: null, toolMs: 0, ttftMs: null, tokensPerSecond: null })
+    }).pipe(Effect.provide(Layer.merge(store(), SqliteClient.layer({ filename: ':memory:' })))),
+  )
+
+  it.effect('without the runs plugin the tool time is unknown and the model figures still answer', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin])
+      yield* kernel.invoke(usageRecord, call({ thread: 'th-1', durationMs: 1_000, outputTokens: 50 }))
+      // No time to first token was reported: the whole call counts as decoding.
+      assert.deepStrictEqual(yield* kernel.invoke(usageThreadTiming, { threadId: 'th-1' }), { llmMs: 1_000, toolMs: null, ttftMs: null, tokensPerSecond: 50 })
     }).pipe(Effect.provide(store())),
   )
 })
