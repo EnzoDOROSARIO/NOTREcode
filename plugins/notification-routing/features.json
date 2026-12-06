@@ -102,6 +102,46 @@
           "test": "lets a paired device narrow its own row and refuses to rewrite the account row"
         }
       ]
+    },
+    {
+      "id": "settings",
+      "title": "Settings › Notification rules: quiet hours and where each kind reaches you",
+      "summary": "One Settings section owned by the router. Quiet hours read like macOS Focus's schedule and Slack's notification schedule: a switch (Slack's every-day 22:00–08:00 in this browser's zone when turned on), the weekdays as one-letter toggles, a from–to pair, the IANA zone, whether blocking notifications break through, and the urgency-advice switch only where the installation asks a judge. Below, a Linear/GitHub-style grid: one row per kind the producers declare (by its title, after All notifications), one checkbox per interruption channel this installation installed, each showing the router's effective answer; an inbox-only installation says so and links the desktop setting. Items muted from their own menu are listed with Unmute. Every control is one notify write whose answer is the whole view.",
+      "surfaces": ["web"],
+      "operations": ["notifications.preferences", "notifications.setPreference", "notifications.setQuietHours", "notifications.unmute"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/routing.test.ts",
+          "test": "reads the installation's channels, its declared kinds and what each kind gets on each channel"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/notification-routing/test/settings-ui.effect.test.ts",
+          "test": "scene: quiet hours start off, and turning them on writes Slack’s every-day 22:00–08:00 in this browser’s zone"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/notification-routing/test/settings-ui.effect.test.ts",
+          "test": "scene: a window reads as Slack names it, and each control writes the whole window with one field changed"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/notification-routing/test/settings-ui.effect.test.ts",
+          "test": "scene: the grid draws the router’s effective answer per kind and interruption channel, and a box flips one rule"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/notification-routing/test/settings-ui.effect.test.ts",
+          "test": "scene: an installation with the inbox only says so and leads to the desktop setting instead of an empty grid"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/scene-notification-routing-populated-1280-dark.png",
+          "phone": "apps/web/artifacts/scene-notification-routing-phone-390-dark.png"
+        }
+      ]
     }
   ]
 }

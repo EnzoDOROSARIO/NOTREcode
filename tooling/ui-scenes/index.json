@@ -4880,6 +4880,844 @@
     ]
   },
   {
+    "plugin": "notification-routing",
+    "file": "plugins/notification-routing/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "notification-routing-empty",
+        "label": "Only the inbox is installed: no channel to interrupt with yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "notifications.preferences",
+            "reply": {
+              "ok": true,
+              "output": {
+                "rules": [],
+                "quietWindows": [],
+                "channels": ["in-app"],
+                "kinds": [
+                  {
+                    "id": "questions.asked",
+                    "title": "An agent asks you a question",
+                    "severity": "blocking"
+                  },
+                  {
+                    "id": "accounts.device-login-waiting",
+                    "title": "An account sign-in waits for you",
+                    "severity": "blocking"
+                  },
+                  {
+                    "id": "web.access-request",
+                    "title": "Someone asks to sign in",
+                    "severity": "blocking"
+                  },
+                  {
+                    "id": "reviews.requested",
+                    "title": "A review is requested",
+                    "severity": "ready"
+                  },
+                  {
+                    "id": "goals.stopped",
+                    "title": "A goal stopped",
+                    "severity": "failed"
+                  },
+                  {
+                    "id": "queue.parked",
+                    "title": "A landing is parked",
+                    "severity": "failed"
+                  },
+                  {
+                    "id": "budgets.threshold",
+                    "title": "A budget nears its limit",
+                    "severity": "ready"
+                  },
+                  {
+                    "id": "budgets.exceeded",
+                    "title": "A budget is exceeded",
+                    "severity": "failed"
+                  },
+                  {
+                    "id": "health.finding",
+                    "title": "A health check fails",
+                    "severity": "failed"
+                  },
+                  {
+                    "id": "agent.osc",
+                    "title": "An agent CLI asks for attention",
+                    "severity": "info"
+                  }
+                ],
+                "effective": [
+                  {
+                    "kind": "*",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "questions.asked",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "accounts.device-login-waiting",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "web.access-request",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "reviews.requested",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "goals.stopped",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "queue.parked",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "budgets.threshold",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "budgets.exceeded",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "health.finding",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "agent.osc",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  }
+                ],
+                "urgencyAdvice": "off"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "notification-routing-loading",
+        "label": "Reading the settings",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "notification-routing-error",
+        "label": "The read was refused",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "notifications.preferences",
+            "reply": {
+              "ok": false,
+              "error": "RoutingStorageFailure: notification rules could not be read: database is locked"
+            }
+          }
+        ]
+      },
+      {
+        "id": "notification-routing-populated",
+        "label": "Weekday quiet hours, desktop and push, budgets muted on push and one thread muted",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "notifications.preferences",
+            "reply": {
+              "ok": true,
+              "output": {
+                "rules": [
+                  {
+                    "kind": "budgets.threshold",
+                    "subject": null,
+                    "channel": "push",
+                    "decision": "muted",
+                    "device": null,
+                    "updatedAt": 1796490000000
+                  },
+                  {
+                    "kind": "budgets.exceeded",
+                    "subject": null,
+                    "channel": "push",
+                    "decision": "muted",
+                    "device": null,
+                    "updatedAt": 1796490000001
+                  },
+                  {
+                    "kind": "health.finding",
+                    "subject": null,
+                    "channel": "push",
+                    "decision": "muted",
+                    "device": null,
+                    "updatedAt": 1796490000002
+                  },
+                  {
+                    "kind": "agent.osc",
+                    "subject": null,
+                    "channel": "desktop",
+                    "decision": "muted",
+                    "device": null,
+                    "updatedAt": 1796490000003
+                  },
+                  {
+                    "kind": "agent.osc",
+                    "subject": null,
+                    "channel": "push",
+                    "decision": "muted",
+                    "device": null,
+                    "updatedAt": 1796490000004
+                  },
+                  {
+                    "kind": "*",
+                    "subject": {
+                      "kind": "thread",
+                      "id": "th-login"
+                    },
+                    "channel": "*",
+                    "decision": "muted",
+                    "device": null,
+                    "updatedAt": 1796490000000
+                  }
+                ],
+                "quietWindows": [
+                  {
+                    "quiet": {
+                      "zone": "Europe/Paris",
+                      "days": ["monday", "tuesday", "wednesday", "thursday", "friday"],
+                      "start": "22:00",
+                      "end": "07:30"
+                    },
+                    "device": null,
+                    "updatedAt": 1796490000000
+                  }
+                ],
+                "channels": ["desktop", "push", "in-app"],
+                "kinds": [
+                  {
+                    "id": "questions.asked",
+                    "title": "An agent asks you a question",
+                    "severity": "blocking"
+                  },
+                  {
+                    "id": "accounts.device-login-waiting",
+                    "title": "An account sign-in waits for you",
+                    "severity": "blocking"
+                  },
+                  {
+                    "id": "web.access-request",
+                    "title": "Someone asks to sign in",
+                    "severity": "blocking"
+                  },
+                  {
+                    "id": "reviews.requested",
+                    "title": "A review is requested",
+                    "severity": "ready"
+                  },
+                  {
+                    "id": "goals.stopped",
+                    "title": "A goal stopped",
+                    "severity": "failed"
+                  },
+                  {
+                    "id": "queue.parked",
+                    "title": "A landing is parked",
+                    "severity": "failed"
+                  },
+                  {
+                    "id": "budgets.threshold",
+                    "title": "A budget nears its limit",
+                    "severity": "ready"
+                  },
+                  {
+                    "id": "budgets.exceeded",
+                    "title": "A budget is exceeded",
+                    "severity": "failed"
+                  },
+                  {
+                    "id": "health.finding",
+                    "title": "A health check fails",
+                    "severity": "failed"
+                  },
+                  {
+                    "id": "agent.osc",
+                    "title": "An agent CLI asks for attention",
+                    "severity": "info"
+                  }
+                ],
+                "effective": [
+                  {
+                    "kind": "*",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "*",
+                    "channel": "push",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "*",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "questions.asked",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "questions.asked",
+                    "channel": "push",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "questions.asked",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "accounts.device-login-waiting",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "accounts.device-login-waiting",
+                    "channel": "push",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "accounts.device-login-waiting",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "web.access-request",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "web.access-request",
+                    "channel": "push",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "web.access-request",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "reviews.requested",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "reviews.requested",
+                    "channel": "push",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "reviews.requested",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "goals.stopped",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "goals.stopped",
+                    "channel": "push",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "goals.stopped",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "queue.parked",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "queue.parked",
+                    "channel": "push",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "queue.parked",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "budgets.threshold",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "budgets.threshold",
+                    "channel": "push",
+                    "decision": "muted",
+                    "reason": "mute"
+                  },
+                  {
+                    "kind": "budgets.threshold",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "budgets.exceeded",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "budgets.exceeded",
+                    "channel": "push",
+                    "decision": "muted",
+                    "reason": "mute"
+                  },
+                  {
+                    "kind": "budgets.exceeded",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "health.finding",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "health.finding",
+                    "channel": "push",
+                    "decision": "muted",
+                    "reason": "mute"
+                  },
+                  {
+                    "kind": "health.finding",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "agent.osc",
+                    "channel": "desktop",
+                    "decision": "muted",
+                    "reason": "mute"
+                  },
+                  {
+                    "kind": "agent.osc",
+                    "channel": "push",
+                    "decision": "muted",
+                    "reason": "mute"
+                  },
+                  {
+                    "kind": "agent.osc",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  }
+                ],
+                "urgencyAdvice": "decide"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "notification-routing-phone",
+        "label": "The same settings on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "notifications.preferences",
+            "reply": {
+              "ok": true,
+              "output": {
+                "rules": [
+                  {
+                    "kind": "budgets.threshold",
+                    "subject": null,
+                    "channel": "push",
+                    "decision": "muted",
+                    "device": null,
+                    "updatedAt": 1796490000000
+                  },
+                  {
+                    "kind": "budgets.exceeded",
+                    "subject": null,
+                    "channel": "push",
+                    "decision": "muted",
+                    "device": null,
+                    "updatedAt": 1796490000001
+                  },
+                  {
+                    "kind": "health.finding",
+                    "subject": null,
+                    "channel": "push",
+                    "decision": "muted",
+                    "device": null,
+                    "updatedAt": 1796490000002
+                  },
+                  {
+                    "kind": "agent.osc",
+                    "subject": null,
+                    "channel": "desktop",
+                    "decision": "muted",
+                    "device": null,
+                    "updatedAt": 1796490000003
+                  },
+                  {
+                    "kind": "agent.osc",
+                    "subject": null,
+                    "channel": "push",
+                    "decision": "muted",
+                    "device": null,
+                    "updatedAt": 1796490000004
+                  },
+                  {
+                    "kind": "*",
+                    "subject": {
+                      "kind": "thread",
+                      "id": "th-login"
+                    },
+                    "channel": "*",
+                    "decision": "muted",
+                    "device": null,
+                    "updatedAt": 1796490000000
+                  }
+                ],
+                "quietWindows": [
+                  {
+                    "quiet": {
+                      "zone": "Europe/Paris",
+                      "days": ["monday", "tuesday", "wednesday", "thursday", "friday"],
+                      "start": "22:00",
+                      "end": "07:30"
+                    },
+                    "device": null,
+                    "updatedAt": 1796490000000
+                  }
+                ],
+                "channels": ["desktop", "push", "in-app"],
+                "kinds": [
+                  {
+                    "id": "questions.asked",
+                    "title": "An agent asks you a question",
+                    "severity": "blocking"
+                  },
+                  {
+                    "id": "accounts.device-login-waiting",
+                    "title": "An account sign-in waits for you",
+                    "severity": "blocking"
+                  },
+                  {
+                    "id": "web.access-request",
+                    "title": "Someone asks to sign in",
+                    "severity": "blocking"
+                  },
+                  {
+                    "id": "reviews.requested",
+                    "title": "A review is requested",
+                    "severity": "ready"
+                  },
+                  {
+                    "id": "goals.stopped",
+                    "title": "A goal stopped",
+                    "severity": "failed"
+                  },
+                  {
+                    "id": "queue.parked",
+                    "title": "A landing is parked",
+                    "severity": "failed"
+                  },
+                  {
+                    "id": "budgets.threshold",
+                    "title": "A budget nears its limit",
+                    "severity": "ready"
+                  },
+                  {
+                    "id": "budgets.exceeded",
+                    "title": "A budget is exceeded",
+                    "severity": "failed"
+                  },
+                  {
+                    "id": "health.finding",
+                    "title": "A health check fails",
+                    "severity": "failed"
+                  },
+                  {
+                    "id": "agent.osc",
+                    "title": "An agent CLI asks for attention",
+                    "severity": "info"
+                  }
+                ],
+                "effective": [
+                  {
+                    "kind": "*",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "*",
+                    "channel": "push",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "*",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "questions.asked",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "questions.asked",
+                    "channel": "push",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "questions.asked",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "accounts.device-login-waiting",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "accounts.device-login-waiting",
+                    "channel": "push",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "accounts.device-login-waiting",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "web.access-request",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "web.access-request",
+                    "channel": "push",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "web.access-request",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "reviews.requested",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "reviews.requested",
+                    "channel": "push",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "reviews.requested",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "goals.stopped",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "goals.stopped",
+                    "channel": "push",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "goals.stopped",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "queue.parked",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "queue.parked",
+                    "channel": "push",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "queue.parked",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "budgets.threshold",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "budgets.threshold",
+                    "channel": "push",
+                    "decision": "muted",
+                    "reason": "mute"
+                  },
+                  {
+                    "kind": "budgets.threshold",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "budgets.exceeded",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "budgets.exceeded",
+                    "channel": "push",
+                    "decision": "muted",
+                    "reason": "mute"
+                  },
+                  {
+                    "kind": "budgets.exceeded",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "health.finding",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "health.finding",
+                    "channel": "push",
+                    "decision": "muted",
+                    "reason": "mute"
+                  },
+                  {
+                    "kind": "health.finding",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "agent.osc",
+                    "channel": "desktop",
+                    "decision": "muted",
+                    "reason": "mute"
+                  },
+                  {
+                    "kind": "agent.osc",
+                    "channel": "push",
+                    "decision": "muted",
+                    "reason": "mute"
+                  },
+                  {
+                    "kind": "agent.osc",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  }
+                ],
+                "urgencyAdvice": "decide"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "plugin-manager",
     "file": "plugins/plugin-manager/ui/scenes.ts",
     "scenes": [

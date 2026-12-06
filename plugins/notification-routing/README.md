@@ -71,6 +71,23 @@ answer one question about one event. Routing needs no center and no channel: `pa
 proves a route resolves with the inbox built-in off, that another receiver plugin can accept the same neutral event
 instead of the center, and that an audience nobody decides stays a typed refusal.
 
+## Settings › Notification rules
+
+The plugin's own Settings section (`src/ui/settings.ts`, General), modeled on macOS Focus's schedule and Slack's
+notification schedule for quiet hours and on Linear's and GitHub's notification settings for the grid:
+
+1. **Schedule.** A switch turns quiet hours on (every day, 22:00–08:00, in the browser's zone, all visible and editable)
+   or off; then the weekdays as one-letter toggles, a from–to pair, the IANA zone, "Blocking notifications break
+   through", and "Urgent notifications break through" only when the installation asks a judge (`urgencyAdvice`).
+2. **Where notifications reach you.** One row per declared kind by its title, after All notifications (`*`), and one
+   checkbox per interruption channel installed here; each box shows the router's effective answer, and a press writes
+   one rule for that kind and channel. An installation with the inbox only says so and links the desktop setting.
+3. **Muted.** Items muted from their own menu, each with Unmute.
+
+Every control is one write (`notifications.setQuietHours`, `notifications.setPreference`, `notifications.unmute`) whose
+answer is the whole view, so the section holds no rule of its own. Scenes: `ui/scenes.ts`; captures:
+`apps/web/artifacts/scene-notification-routing-*.png`.
+
 ## Authorization
 
 1. Reading or writing a setting always belongs to the calling person: the operations take no participant parameter, so

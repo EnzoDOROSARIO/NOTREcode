@@ -248,6 +248,20 @@ const drawn = {
         })
       }),
   },
+  'notification-routing': {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/notification-routing/ui/settings'))
+        yield* mountIsland({
+          component: module.NotificationRules,
+          events: module.default.events,
+          props: {},
+          element,
+          layer: kernelLayer(client),
+          onEvent: () => {},
+        })
+      }),
+  },
   runs: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {

@@ -3,6 +3,7 @@ import { CallerGrant, contribute, CurrentInvocation, definePlugin, type Invocati
 import { exposeTools } from '@maocode/mcp/contracts'
 import { reportHealth } from '@maocode/observability/health'
 import { migrate, type Migration } from '@maocode/storage'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import type { NotificationSeverity } from '@maocode/runtime-contracts/notifications'
 import { Clock, Effect, Option, Ref, Result, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -29,6 +30,7 @@ import {
   type UrgencyAdvice,
 } from './contracts.ts'
 import { makePreferencesStore, migrations, type Principal, PreferenceRules } from './preferences-store.ts'
+import { notificationRulesSection } from './ui-metadata.ts'
 import { QuietHoursWindow } from './quiet-hours.ts'
 
 export interface NotificationRoutingOptions {
@@ -468,6 +470,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
               return yield* viewFor(principal)
             }),
         }),
+        contributeUi({ plugin: 'notification-routing', entries: [notificationRulesSection] }),
         // Optional, like every exposure: the router loads without the MCP plugin and exposes its tools once it is there.
         whenLoaded(
           exposeTools({

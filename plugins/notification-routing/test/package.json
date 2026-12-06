@@ -5,10 +5,12 @@
   "license": "MIT",
   "type": "module",
   "devDependencies": {
+    "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
     "@maocode/kernel": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
     "@maocode/notification-routing": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   }
 }

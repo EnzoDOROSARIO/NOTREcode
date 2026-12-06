@@ -988,6 +988,9 @@ importers:
       '@maocode/models':
         specifier: workspace:*
         version: link:../../plugins/models
+      '@maocode/notification-routing':
+        specifier: workspace:*
+        version: link:../../plugins/notification-routing
       '@maocode/observability':
         specifier: workspace:*
         version: link:../../plugins/observability
@@ -5791,6 +5794,12 @@ importers:
 
   plugins/notification-routing:
     dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -5806,12 +5815,18 @@ importers:
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.7
 
   plugins/notification-routing/test:
     devDependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -5824,6 +5839,9 @@ importers:
       '@maocode/notification-routing':
         specifier: workspace:*
         version: link:..
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.7

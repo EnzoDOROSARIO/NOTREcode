@@ -1,0 +1,178 @@
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { IslandEvents } from '@maocode/web-plugin'
+import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
+import { Effect } from 'effect'
+import type { PreferencesView } from '../src/contracts.ts'
+import { notificationRulesSection } from '../src/ui-metadata.ts'
+import NotificationRulesIsland, {
+  LoadNotificationRules,
+  NotificationRules,
+  NotificationRulesMessage,
+  NotificationRulesNoDeps,
+  SetChannelRule,
+  SetQuietHours,
+  UnmuteSubject,
+} from '../src/ui/settings.ts'
+
+/**
+ * Settings › Notification rules: quiet hours as macOS Focus and Slack schedule them, and a kinds × channels grid as
+ * Linear and GitHub draw theirs. Every control sends one routing write; the router's answer is what the section draws.
+ */
+const kinds = [
+  { id: 'questions.asked', title: 'An agent asks you a question', severity: 'blocking' as const },
+  { id: 'budgets.exceeded', title: 'A budget is exceeded', severity: 'failed' as const },
+]
+
+const view = (patch: Partial<PreferencesView> = {}): PreferencesView => ({
+  rules: [],
+  quietWindows: [],
+  channels: ['desktop', 'push', 'in-app'],
+  kinds,
+  effective: ['*', 'questions.asked', 'budgets.exceeded'].flatMap(kind =>
+    ['desktop', 'push', 'in-app'].map(channel => ({
+      kind,
+      channel,
+      decision: kind === 'budgets.exceeded' && channel === 'push' ? ('muted' as const) : ('enabled' as const),
+      reason: kind === 'budgets.exceeded' && channel === 'push' ? ('mute' as const) : ('default' as const),
+    })),
+  ),
+  urgencyAdvice: 'off',
+  ...patch,
+})
+
+const window = { zone: 'Europe/Paris', days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'] as const, start: '22:00', end: '07:00' }
+const quietView = view({ quietWindows: [{ quiet: { ...window, days: [...window.days] }, device: null, updatedAt: 1 }] })
+
+const loaded = (value: PreferencesView) =>
+  NotificationRulesMessage.Loaded({ view: value, zones: ['Europe/Paris', 'America/New_York'], browserZone: 'Europe/Paris' })
+
+const opened = (value: PreferencesView) => Effect.map(HtmlScene.make(NotificationRulesNoDeps, {}), s => s.resolve(LoadNotificationRules, loaded(value)))
+
+describe('Settings › Notification rules', () => {
+  it('is a General Settings section of the routing plugin, drawn by its own island', () => {
+    assert.deepInclude(notificationRulesSection, {
+      plugin: 'notification-routing',
+      title: 'Notification rules',
+      category: 'general',
+      source: { _tag: 'Island', module: '@maocode/notification-routing/ui/settings' },
+    })
+    assert.strictEqual(NotificationRulesIsland.component, NotificationRules)
+  })
+
+  it.effect('scene: quiet hours start off, and turning them on writes Slack’s every-day 22:00–08:00 in this browser’s zone', () =>
+    Effect.gen(function* () {
+      const s = yield* opened(view())
+      s.expect(Locator.attr('data-quiet-summary', ''))
+        .toHaveText('Off')
+        .expect(Locator.attr('data-quiet-day', 'monday'))
+        .toBeAbsent()
+        .click(Locator.attr('id', 'quiet-hours'))
+        .expectExact(
+          SetQuietHours.make({
+            quiet: { zone: 'Europe/Paris', days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'], start: '22:00', end: '08:00' },
+          }),
+        )
+        .resolve(SetQuietHours, NotificationRulesMessage.Saved({ view: quietView }))
+        .expect(Locator.attr('data-quiet-day', 'monday'))
+        .toHaveAttribute('aria-pressed', 'true')
+    }),
+  )
+
+  it.effect('scene: a window reads as Slack names it, and each control writes the whole window with one field changed', () =>
+    Effect.gen(function* () {
+      const s = yield* opened(quietView)
+      s.expect(Locator.attr('data-quiet-summary', ''))
+        .toHaveText('Weekdays, 22:00–07:00 (Europe/Paris)')
+        .expect(Locator.attr('data-quiet-day', 'saturday'))
+        .toHaveAttribute('aria-pressed', 'false')
+        .click(Locator.attr('data-quiet-day', 'saturday'))
+        .expectExact(SetQuietHours.make({ quiet: { ...window, days: [...window.days, 'saturday'] } }))
+        .resolve(SetQuietHours, NotificationRulesMessage.Saved({ view: quietView }))
+        .change(Locator.attr('id', 'quiet-start'), '23:30')
+        .expectExact(SetQuietHours.make({ quiet: { ...window, days: [...window.days], start: '23:30' } }))
+        .resolve(SetQuietHours, NotificationRulesMessage.Saved({ view: quietView }))
+        .childEmit(SelectField, 'quiet-zone', SelectFieldEvents.Changed({ value: 'America/New_York' }))
+        .expectExact(SetQuietHours.make({ quiet: { ...window, days: [...window.days], zone: 'America/New_York' } }))
+        .resolve(SetQuietHours, NotificationRulesMessage.Saved({ view: quietView }))
+        .click(Locator.attr('id', 'quiet-breakthrough'))
+        .expectExact(SetQuietHours.make({ quiet: { ...window, days: [...window.days], breakthrough: false } }))
+        .resolve(SetQuietHours, NotificationRulesMessage.Saved({ view: quietView }))
+        .expect(Locator.attr('id', 'quiet-advice'))
+        .toBeAbsent()
+        .click(Locator.attr('id', 'quiet-hours'))
+        .expectExact(SetQuietHours.make({ quiet: null }))
+        .resolve(SetQuietHours, NotificationRulesMessage.Saved({ view: view() }))
+        .expect(Locator.attr('data-quiet-summary', ''))
+        .toHaveText('Off')
+    }),
+  )
+
+  it.effect('scene: the urgency switch shows only where the installation asks a judge', () =>
+    Effect.gen(function* () {
+      const s = yield* opened({ ...quietView, urgencyAdvice: 'decide' })
+      s.click(Locator.attr('id', 'quiet-advice'))
+        .expectExact(SetQuietHours.make({ quiet: { ...window, days: [...window.days], breakthroughByAdvice: true } }))
+        .resolve(SetQuietHours, NotificationRulesMessage.Saved({ view: quietView }))
+    }),
+  )
+
+  it.effect('scene: the grid draws the router’s effective answer per kind and interruption channel, and a box flips one rule', () =>
+    Effect.gen(function* () {
+      const s = yield* opened(view())
+      s.expect(Locator.attr('data-channel', 'in-app'))
+        .toBeAbsent()
+        .expect(Locator.inside(Locator.attr('data-notification-kind', '*'), Locator.attr('scope', 'row')))
+        .toHaveText('All notifications')
+        .expect(Locator.attr('data-cell', 'budgets.exceeded/push'))
+        .toBeChecked(false)
+        .expect(Locator.attr('data-cell', 'budgets.exceeded/desktop'))
+        .toBeChecked()
+        .click(Locator.attr('data-cell', 'budgets.exceeded/push'))
+        .expectExact(SetChannelRule.make({ kind: 'budgets.exceeded', channel: 'push', decision: 'enabled' }))
+        .resolve(SetChannelRule, NotificationRulesMessage.Failed({ message: 'The notification rule was not saved (NotificationSettingInvalid).' }))
+        .expect(Locator.attr('role', 'alert'))
+        .toHaveText('The notification rule was not saved (NotificationSettingInvalid).')
+        .click(Locator.attr('data-cell', 'questions.asked/desktop'))
+        .expectExact(SetChannelRule.make({ kind: 'questions.asked', channel: 'desktop', decision: 'muted' }))
+        .resolve(SetChannelRule, NotificationRulesMessage.Saved({ view: view() }))
+    }),
+  )
+
+  it.effect('scene: an installation with the inbox only says so and leads to the desktop setting instead of an empty grid', () =>
+    Effect.gen(function* () {
+      const s = yield* opened(view({ channels: ['in-app'] }))
+      s.expect(Locator.attr('data-notification-grid', ''))
+        .toBeAbsent()
+        .click(Locator.attr('data-notification-open-channels', ''))
+        .emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'general', query: 'desktopNotifications' } }))
+    }),
+  )
+
+  it.effect('scene: a refused read shows its reason alone, with no controls over a view nobody read', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(NotificationRulesNoDeps, {})
+      s.resolve(LoadNotificationRules, NotificationRulesMessage.Failed({ message: 'Your notification settings could not be read (RoutingStorageFailure).' }))
+        .expect(Locator.attr('role', 'alert'))
+        .toHaveText('Your notification settings could not be read (RoutingStorageFailure).')
+        .expect(Locator.attr('id', 'quiet-hours'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-notification-channels', 'none'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: an item muted from its own menu is listed with Unmute', () =>
+    Effect.gen(function* () {
+      const s = yield* opened(
+        view({ rules: [{ kind: '*', subject: { kind: 'thread', id: 't1' }, channel: '*', decision: 'muted', device: null, updatedAt: 1 }] }),
+      )
+      s.click(Locator.attr('aria-label', 'Unmute thread t1'))
+        .expectExact(UnmuteSubject.make({ subject: { kind: 'thread', id: 't1' } }))
+        .resolve(UnmuteSubject, NotificationRulesMessage.Saved({ view: view() }))
+        .expect(Locator.attr('data-muted-subject', 'thread/t1'))
+        .toBeAbsent()
+    }),
+  )
+})

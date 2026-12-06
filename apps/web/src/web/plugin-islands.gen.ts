@@ -60,6 +60,7 @@ export const pluginIslands = {
   '@maocode/members/ui/members': () => import('@maocode/members/ui/members'),
   '@maocode/memory/ui/memory': () => import('@maocode/memory/ui/memory'),
   '@maocode/models/ui/models': () => import('@maocode/models/ui/models'),
+  '@maocode/notification-routing/ui/settings': () => import('@maocode/notification-routing/ui/settings'),
   '@maocode/observability/ui/traces': () => import('@maocode/observability/ui/traces'),
   '@maocode/observability/ui/usage': () => import('@maocode/observability/ui/usage'),
   '@maocode/plugin-manager/ui/packs': () => import('@maocode/plugin-manager/ui/packs'),
