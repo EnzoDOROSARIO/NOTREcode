@@ -83,6 +83,8 @@ export interface ResolvedAgent {
   readonly reasoningEffort: ReasoningEffort | undefined
   /** The preset id the agent names for threads that chose none; `preset` below is the one a turn resolved. */
   readonly presetId: string | undefined
+  /** The external runtime that runs its turns; `undefined`: this loop. */
+  readonly harness: string | undefined
   readonly description: string
   readonly model: string | undefined
   /** The account that pays for the agent's own model; `undefined`: `models.account` picks. */
@@ -175,6 +177,7 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     instructions: definition.instructions ?? '',
     reasoningEffort: definition.reasoningEffort,
     presetId: definition.preset,
+    harness: definition.harness,
     description: definition.description ?? (definition.id === defaultAgentId ? 'The default coding agent.' : definition.id),
     // The installation's model is the default agent's own; every other agent runs only on the model it names.
     model: definition.model ?? (definition.id === defaultAgentId ? settings.defaultModel : undefined),

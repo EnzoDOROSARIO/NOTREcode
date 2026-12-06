@@ -91,6 +91,8 @@ export const AgentInfo = Schema.Struct({
   reasoningEffort: Schema.optionalKey(Schema.NullOr(ReasoningEffort)),
   /** The agent preset its threads run with when the thread chose none. */
   preset: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** The external runtime (`codex`, `claude-code`…) that runs its turns; null: the native loop. */
+  harness: Schema.optionalKey(Schema.NullOr(Schema.String)),
   description: Schema.String,
   model: Schema.NullOr(Schema.String),
   /** The account that pays for `model`; null: `models.account` picks. */

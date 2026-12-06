@@ -57,6 +57,11 @@ const AgentDefinition = Schema.Struct({
   reasoningEffort: Schema.optionalKey(ReasoningEffort),
   /** The agent preset (`agentPresets.list`) its threads run with when the thread chose none. */
   preset: Schema.optionalKey(Schema.String),
+  /**
+   * The harness that runs its turns: absent for this loop, else the id of an external CLI runtime (`claude-code`,
+   * `codex`, `opencode`… as `agent-runtimes` registers them), which then runs the turn on the CLI's own login and model.
+   */
+  harness: Schema.optionalKey(Schema.String),
   model: Schema.optionalKey(ModelId),
   /** The account that pays for `model` (`mao accounts list`); default: the one `models.account` picks. */
   account: Schema.optionalKey(Schema.String),

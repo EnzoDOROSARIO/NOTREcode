@@ -65,6 +65,19 @@ describe('the agent directory', () => {
             )
             const cleared = yield* kernel.invoke(agentsSave, { agent: { handle: 'reviewer', account: null, fallbacks: [] } })
             assert.deepStrictEqual(cleared.changed, ['account', 'fallbacks'])
+            // Its harness: an external CLI runtime runs it, and null brings it back to the native loop.
+            const onCodex = yield* kernel.invoke(agentsSave, { agent: { handle: 'reviewer', harness: 'codex' } })
+            assert.deepStrictEqual(onCodex.changed, ['harness'])
+            assert.deepInclude(
+              (yield* kernel.invoke(agentsList, {})).find(agent => agent.id === 'reviewer'),
+              { harness: 'codex' },
+            )
+            const native = yield* kernel.invoke(agentsSave, { agent: { handle: 'reviewer', harness: null } })
+            assert.deepStrictEqual(native.changed, ['harness'])
+            assert.deepInclude(
+              (yield* kernel.invoke(agentsList, {})).find(agent => agent.id === 'reviewer'),
+              { harness: null },
+            )
             yield* kernel.invoke(agentsEnable, { handle: 'reviewer', enabled: false })
             assert.deepInclude(
               (yield* kernel.invoke(agentsList, {})).find(agent => agent.id === 'reviewer'),
@@ -94,6 +107,8 @@ describe('the agent directory', () => {
               [
                 ['removed', ''],
                 ['disabled', ''],
+                ['edited', 'harness'],
+                ['edited', 'harness'],
                 ['edited', 'account, fallbacks'],
                 ['edited', 'account, fallbacks'],
                 ['edited', 'instructions, model'],

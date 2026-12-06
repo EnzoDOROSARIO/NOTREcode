@@ -43,7 +43,20 @@ const ConfigWritten = Schema.Struct({
 })
 
 /** The definition keys the directory owns, with the value an empty or default draft field leaves out of the file. */
-const ownedKeys = ['name', 'glyph', 'tone', 'description', 'instructions', 'model', 'account', 'fallbacks', 'reasoningEffort', 'preset', 'enabled'] as const
+const ownedKeys = [
+  'name',
+  'glyph',
+  'tone',
+  'description',
+  'instructions',
+  'model',
+  'account',
+  'fallbacks',
+  'reasoningEffort',
+  'preset',
+  'harness',
+  'enabled',
+] as const
 
 type OwnedKey = (typeof ownedKeys)[number]
 
@@ -73,6 +86,7 @@ const ownedValue = (draft: AgentDraft, key: OwnedKey): Schema.Json | undefined =
     case 'model':
     case 'reasoningEffort':
     case 'preset':
+    case 'harness':
       return draft[key] ?? undefined
   }
 }

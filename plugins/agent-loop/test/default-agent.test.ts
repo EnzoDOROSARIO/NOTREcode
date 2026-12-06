@@ -95,6 +95,37 @@ describe('agent-loop.defaultAgent', () => {
     30_000,
   )
 
+  // Owner round 51: "Why are harnesses showing as Agents?" An agent profile names the harness that runs it; a CLI
+  // runtime is a harness, not an agent. A turn of a profile on the codex harness runs through the impl serving codex.
+  live(
+    'an agent profile runs on the harness it names: the native loop hands the turn to that runtime',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const calls = yield* Ref.make<ReadonlyArray<string>>([])
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            turns: [],
+            agentLoop: { defaultModel: model, agents: [{ id: 'reviewer', name: 'Reviewer', harness: 'codex' }] },
+            plugins: [runtimeAgent(calls)],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            assert.deepInclude(
+              (yield* kernel.invoke(agentsList, {})).find(agent => agent.id === 'reviewer'),
+              { harness: 'codex' },
+            )
+            const started = yield* kernel.invoke(agentRun, { threadId: 'thread-unused-by-the-fixture', agent: 'reviewer', wait: false })
+            assert.strictEqual(started.runId, 'fixture-codex-run')
+            assert.deepStrictEqual(yield* Ref.get(calls), ['codex'], 'the profile ran on its harness')
+          }),
+        )
+      }),
+    30_000,
+  )
+
   live(
     'with nothing chosen, an unnamed turn starts on the first signed-in subscription, on its CLI’s own model (owner round 37)',
     () =>

@@ -84,6 +84,12 @@ export const AgentDraft = Schema.Struct({
   preset: Schema.optionalKey(
     Schema.NullOr(Schema.NonEmptyString).annotate({ description: 'The tool preset it runs with (`mao presets list`); null uses the host default.' }),
   ),
+  /** The external runtime that runs its turns; `null` returns it to the native loop. */
+  harness: Schema.optionalKey(
+    Schema.NullOr(Schema.NonEmptyString).annotate({
+      description: 'The harness that runs its turns: an external CLI runtime id (`claude-code`, `codex`, `opencode`…); null runs it on maocode’s own loop.',
+    }),
+  ),
   /** `false`: the `@` menu and mentions leave it out. */
   enabled: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Whether the @ menu and mentions reach it.' })),
 })
@@ -147,7 +153,7 @@ export const agentsSave = defineOperation({
   id: 'agents.save',
   kind: 'mutation',
   description:
-    'Creates or edits a saved agent: its name, glyph, colour, description, instructions, model, the account paying for it, its fallback models, reasoning effort, tool preset and whether mentions reach it. Writes `agent-loop.agents` in the installation configuration, so the next turn that names the agent runs with it; running threads keep the turn they are in. `create: true` refuses a handle that exists; without it an unknown handle is refused, so a typo never creates an agent. Runs only when the user asked.',
+    'Creates or edits a saved agent: its name, glyph, colour, description, instructions, model, the account paying for it, its fallback models, reasoning effort, policy (tool preset), the harness that runs it and whether mentions reach it. Writes `agent-loop.agents` in the installation configuration, so the next turn that names the agent runs with it; running threads keep the turn they are in. `create: true` refuses a handle that exists; without it an unknown handle is refused, so a typo never creates an agent. Runs only when the user asked.',
   input: Schema.Struct({
     agent: AgentDraft,
     create: Schema.optionalKey(

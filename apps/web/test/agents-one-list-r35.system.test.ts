@@ -49,19 +49,18 @@ describe('web: one list of agents (r35)', () => {
             yield* paths.shoot(page, `agents/r35-${viewport.name}-01-mentions.png`)
 
             yield* Effect.promise(() => page.locator('[data-thread-tools]').click())
-            yield* Effect.promise(() => page.locator('[data-preset-option="reviewer"]').waitFor({ timeout: 20_000 }))
-            const icons = yield* attributes(page, '[data-preset-icon]', 'data-icon')
+            yield* Effect.promise(() => page.locator('[data-agent-option="reviewer"]').waitFor({ timeout: 20_000 }))
+            // Each role profile wears its own glyph; a profile with none keeps the robot.
+            const icons = (yield* attributes(page, '[data-agent-option] [data-agent-icon]', 'data-icon')).filter(icon => icon !== 'bot')
             assert.isAbove(icons.length, 1)
-            assert.strictEqual(new Set(icons).size, icons.length, `each preset wears its own icon: ${icons.join(', ')}`)
+            assert.strictEqual(new Set(icons).size, icons.length, `each role profile wears its own glyph: ${icons.join(', ')}`)
             yield* paths.shoot(page, `agents/r35-${viewport.name}-02-tools.png`)
             yield* pressKey(page, 'Escape')
             yield* Effect.promise(() => page.locator('#message-draft').fill(''))
 
             yield* openAgents(page)
-            const native = yield* attributes(page, '#agents-panel [data-agent-row][data-enabled="true"]', 'data-agent-row')
-            const cli = yield* attributes(page, '#agents-panel [data-agent-cli-row]', 'data-agent-cli-row')
+            const listed = yield* attributes(page, '#agents-panel [data-agent-row][data-enabled="true"]', 'data-agent-row')
             // One rule: the `@` list offers only agents the panel lists and keeps on, as many as it shows for a kind (6).
-            const listed = [...native, ...cli]
             assert.deepStrictEqual(
               mentioned.filter(id => !listed.includes(id)),
               [],

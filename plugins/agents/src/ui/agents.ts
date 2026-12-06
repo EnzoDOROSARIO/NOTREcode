@@ -31,7 +31,6 @@ import {
   builtInHandle,
 } from '../contracts.ts'
 import { AgentTones, chromeMasks, glyphMasks } from './agent-glyphs.ts'
-import { BrandMarks } from '@maocode/web-plugin/provider-icon'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
@@ -81,6 +80,8 @@ const Draft = Schema.Struct({
   routes: Schema.Array(Route),
   reasoningEffort: Schema.String,
   preset: Schema.String,
+  /** `''`: maocode's own loop; else the external runtime that runs it. */
+  harness: Schema.String,
   enabled: Schema.Boolean,
 })
 type Draft = typeof Draft.Type
@@ -95,6 +96,7 @@ const emptyDraft: Draft = {
   routes: [],
   reasoningEffort: '',
   preset: '',
+  harness: '',
   enabled: true,
 }
 
@@ -121,6 +123,7 @@ const draftOf = (agent: AgentInfo): Draft => ({
       : [],
   reasoningEffort: agent.reasoningEffort ?? '',
   preset: agent.preset ?? '',
+  harness: agent.harness ?? '',
   enabled: agent.enabled ?? true,
 })
 
@@ -148,6 +151,7 @@ const saveInputOf = (draft: Draft, creating: boolean): AgentDraft => ({
   fallbacks: draft.routes.slice(1).map(fallbackOf),
   reasoningEffort: effortOf(draft.reasoningEffort),
   preset: draft.preset === '' ? null : draft.preset,
+  harness: draft.harness === '' ? null : draft.harness,
   enabled: draft.enabled,
 })
 
@@ -260,6 +264,8 @@ export const AgentsMessage = UiSchema.TaggedEnum({
   PickedRouteAccount: { index: Schema.Number, account: Schema.String },
   PickedEffort: { value: Schema.String },
   PickedPreset: { value: Schema.String },
+  PickedHarness: { value: Schema.String },
+  ClickedHarnesses: {},
   ClickedSave: {},
   ClickedDiscard: {},
   Saved: { handle: Schema.String, created: Schema.Boolean },
@@ -625,8 +631,9 @@ const styles = {
   }),
   rowLine: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   // A CLI agent's row reads, never opens: no pointer over it.
-  cliMain: css.class({ cursor: 'default' }),
-  code: css.class({ fontFamily: 'mono', fontSize: 'code' }),
+  harnesses: css.class({ display: 'flex', marginTop: 1, paddingTop: 1, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' }),
+  harnessesButton: css.class({ flex: 1, minWidth: 0, justifyContent: 'flex-start', gap: 1.25 }),
+  harnessesLabel: css.class({ flex: 'none', color: 'fg' }),
   tile: css.class({
     display: 'inline-flex',
     flex: 'none',
@@ -811,7 +818,7 @@ const styles = {
     phone: { width: '44px', height: '44px' },
     touch: { width: '44px', height: '44px' },
   }),
-  modelMenu: css.class({ display: 'flex', flexDirection: 'column', width: '320px', maxHeight: 'min(360px, 60vh)', phone: { width: 'auto' } }),
+  modelMenu: css.class({ display: 'flex', flexDirection: 'column', width: '320px', maxHeight: 'min(360px, 60vh)', phone: { width: 'calc(100vw - 24px)' } }),
   routeSearch: css.class({
     boxSizing: 'border-box',
     flex: 'none',
@@ -832,7 +839,20 @@ const styles = {
     phone: { height: '44px', fontSize: 'lg' },
   }),
   routeList: css.class({ display: 'flex', flexDirection: 'column', minHeight: 0, overflowY: 'auto' }),
-  routeHeading: css.class({ paddingInline: 1.25, paddingTop: 0.75, paddingBottom: 0.25, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
+  // An account's heading reads apart from its models: a rule above every group but the first, the name in medium weight.
+  routeHeading: css.class({
+    marginTop: 0.5,
+    paddingInline: 1.25,
+    paddingTop: 1,
+    paddingBottom: 0.5,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    fontWeight: 'semibold',
+    '&:first-child': { marginTop: 0, paddingTop: 0.5, borderTopWidth: 0 },
+  }),
   aside: css.class({ color: 'fg-muted', fontSize: 'xs', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
   input: css.class({
     boxSizing: 'border-box',
@@ -1089,37 +1109,31 @@ const listRow = AgentsDef.fragment((h, model: AgentsModel, agent: AgentInfo) => 
 })
 
 /**
- * A CLI agent (Codex, Claude Code…): the same row without the editor, the switch or the menu, because its CLI owns its
- * model and tools; its line says which command runs it, with the command drawn as code.
+ * The harnesses (owner round 51: "Why are harnesses showing as Agents?"): a CLI runtime is what a profile runs on, not
+ * a profile, so the list ends with one quiet row naming the installed ones and opening Settings › Harnesses, where
+ * each shows its version and its signed-in accounts.
  */
-const cliRow = AgentsDef.fragment((h, agent: AgentInfo) => {
-  const name = agent.name ?? agent.id
-  // Its maker's mark (Codex, Claude, Copilot…), as the composer's agent picker draws it.
-  const brand = BrandMarks.of({ agent: agent.id })
-  return h.li
-    .key(agent.id)
-    .attr('data-agent-cli-row', agent.id)
-    .class(styles.row)
-    .children(
-      h.div.class(classes(styles.rowMain, styles.cliMain)).children(
-        h.span
-          .class(styles.rowHead)
-          .children(
-            brand === null
-              ? glyphTile(h, glyphOf(agent.glyph), name, AgentTones.of({ handle: agent.id, tone: agent.tone ?? null }), false)
-              : BrandMarks.mark(h, { brand, size: 'md' }),
-            h.span.class(styles.rowName).children(name),
-            h.span.class(styles.handle).children(`@${agent.id}`),
-          ),
-        h.span.class(classes(styles.rowLine, truncate)).children(
-          ...agent.description
-            .split(/(`[^`]+`)/u)
-            .filter(piece => piece !== '')
-            .map(piece => (piece.startsWith('`') && piece.endsWith('`') ? h.code.class(styles.code).children(piece.slice(1, -1)) : piece)),
+const harnessesRow = AgentsDef.fragment((h, model: AgentsModel) =>
+  model.cli.length === 0
+    ? []
+    : h.li
+        .key('harnesses')
+        .class(styles.harnesses)
+        .children(
+          h.button
+            .attr('type', 'button')
+            .attr('data-agent-action', 'harnesses')
+            .class(classes(buttonClasses.ghostSm, styles.harnessesButton))
+            .on('click', AgentsMessage.ClickedHarnesses())
+            .children(
+              h.span.class(styles.harnessesLabel).children('Harnesses'),
+              h.span
+                .class(classes(styles.quiet, truncate))
+                .attr('data-agent-harnesses', String(model.cli.length))
+                .children(model.cli.map(harness => harness.name ?? harness.id).join(', ')),
+            ),
         ),
-      ),
-    )
-})
+)
 
 const problemLine = AgentsDef.fragment((h, field: string, problem: string | undefined, revealed: boolean) =>
   problem !== undefined && revealed
@@ -1332,21 +1346,20 @@ const routesRow = AgentsDef.fragment((h, model: AgentsModel) => {
                 .attr('spellcheck', 'false')
                 .attr('data-agent-add-search', '')
                 .class(styles.routeSearch),
-              combobox
-                .list(h.div.class(styles.routeList))
-                .children(
-                  ...groups.flatMap(group => [
-                    h.div.class(styles.routeHeading).attr('aria-hidden', 'true').attr('data-agent-add-group', group.key).children(group.title),
-                    ...group.rows.map(row =>
-                      combobox
-                        .item({ element: h.div, value: row.value })
-                        .class(headerChip.entry)
-                        .attr('data-agent-add-option', row.value)
-                        .attr('aria-label', `${row.model}, ${group.title}`)
-                        .children(h.span.class(truncate).children(row.model)),
-                    ),
-                  ]),
-                ),
+              combobox.list(h.div.class(styles.routeList)).children(
+                ...groups.flatMap(group => [
+                  h.div.class(styles.routeHeading).attr('aria-hidden', 'true').attr('data-agent-add-group', group.key).children(group.title),
+                  ...group.rows.map(row =>
+                    combobox
+                      .item({ element: h.div, value: row.value })
+                      .class(headerChip.entry)
+                      .attr('data-agent-add-option', row.value)
+                      .attr('aria-label', `${row.model}, ${group.title}`)
+                      // The heading names the account and so the provider: the row keeps the model's own name.
+                      .children(h.span.class(truncate).children(row.model.slice(row.model.indexOf('/') + 1))),
+                  ),
+                ]),
+              ),
               offered.length === 0 ? h.p.class(styles.quiet).attr('data-agent-add-empty', '').children('No model matches.') : null,
             ),
         ),
@@ -1418,6 +1431,33 @@ const routesRow = AgentsDef.fragment((h, model: AgentsModel) => {
             }),
           ),
     add,
+  )
+})
+
+/** The harness that runs it: maocode's own loop, or an installed CLI runtime (Settings › Harnesses lists them). */
+const harnessRow = AgentsDef.fragment((h, model: AgentsModel) => {
+  const draft = model.draft
+  return formRow(
+    h,
+    h.span.children('Harness'),
+    SelectField(h, {
+      key: 'agent-harness',
+      props: {
+        id: 'agent-harness',
+        label: 'Harness',
+        value: draft.harness,
+        placeholder: 'maocode',
+        options: [
+          { value: '', label: 'maocode' },
+          ...model.cli.map(harness => ({ value: harness.id, label: harness.name ?? harness.id })),
+          ...(draft.harness === '' || model.cli.some(harness => harness.id === draft.harness)
+            ? []
+            : [{ value: draft.harness, label: `${draft.harness} (not installed)` }]),
+        ],
+        wide: true,
+      },
+      onEmit: ({ value }) => AgentsMessage.PickedHarness({ value }),
+    }),
   )
 })
 
@@ -1621,7 +1661,14 @@ const editorView = AgentsDef.fragment((h, model: AgentsModel) => {
           .attr('role', 'tabpanel')
           .attr('data-agent-panel', 'settings')
           .class(styles.form)
-          .children(...identityRows(h, model), briefRow(h, model), routesRow(h, model), runRow(h, model), isDirty(model) ? saveBar(h, model) : [])
+          .children(
+            ...identityRows(h, model),
+            briefRow(h, model),
+            routesRow(h, model),
+            harnessRow(h, model),
+            runRow(h, model),
+            isDirty(model) ? saveBar(h, model) : [],
+          )
       : model.tab === 'threads'
         ? h.div
             .attr('role', 'tabpanel')
@@ -1661,7 +1708,7 @@ const listPane = AgentsDef.fragment((h, model: AgentsModel) => {
     .attr('aria-label', 'Agents')
     .attr('data-agents-list', '')
     .class(styles.list)
-    .children(...model.agents.map(agent => listRow(h, model, agent)), ...model.cli.map(agent => cliRow(h, agent)))
+    .children(...model.agents.map(agent => listRow(h, model, agent)), harnessesRow(h, model))
 })
 
 /** The routes with the one at `index` moved by `delta`; the one that becomes first runs, so it is switched on. */
@@ -1762,6 +1809,8 @@ export const AgentsNoDeps = AgentsDef.make({
       $.set(edit($.model, { routes: $.model.draft.routes.map((route, at) => (at === index ? { ...route, account } : route)) })),
     PickedEffort: ($, { value }) => $.set(edit($.model, { reasoningEffort: value })),
     PickedPreset: ($, { value }) => $.set(edit($.model, { preset: value })),
+    PickedHarness: ($, { value }) => $.set(edit($.model, { harness: value })),
+    ClickedHarnesses: $ => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:ai-accounts.harnesses' } })),
     ClickedSave: $ =>
       Object.keys(problemsOf($.model.draft, $.model.creating)).length > 0
         ? $.evolve({ revealed: true })
@@ -1836,15 +1885,12 @@ export const AgentsNoDeps = AgentsDef.make({
       .class(classes(styles.root, phoneTargets))
       .children(
         h.header.class(styles.pageHead).children(
-          h.h1.class(styles.titleRow).children(
-            h.span.class(styles.title).children('Agents'),
-            model.loaded
-              ? h.span
-                  .attr('data-agents-count', '')
-                  .class(styles.count)
-                  .children(String(model.agents.length + model.cli.length))
-              : [],
-          ),
+          h.h1
+            .class(styles.titleRow)
+            .children(
+              h.span.class(styles.title).children('Agents'),
+              model.loaded ? h.span.attr('data-agents-count', '').class(styles.count).children(String(model.agents.length)) : [],
+            ),
           Button(h, { props: { type: 'button' }, onPress: AgentsMessage.ClickedNew() })
             .attr('data-agent-action', 'new')
             .class(buttonClasses.primarySm)

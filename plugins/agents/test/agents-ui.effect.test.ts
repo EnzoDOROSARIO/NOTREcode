@@ -4,6 +4,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import type { AgentInfo } from '@maocode/agent-loop/contracts'
 import { IslandEvents } from '@maocode/web-plugin'
+import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
 import { AgentsForm, AgentsMessage, AgentsNoDeps, LoadDirectory, LoadUsage, SaveAgent } from '../src/ui/agents.ts'
 
@@ -58,13 +59,14 @@ describe('the Agents panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AgentsNoDeps, {})
       s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
-      // One rule with the composer's `@` (r35-img13, img14): every agent this machine can run, its CLI agents included and
-      // read-only (the CLI owns their model and tools); one whose CLI is not installed shows nowhere.
-      s.expect(Locator.attr('data-agents-count')).toHaveText('3')
-      s.expect(Locator.attr('data-agent-cli-row', 'codex')).toHaveText('codex@codexCodex through codex exec --json.')
-      s.expect(Locator.inside(Locator.attr('data-agent-cli-row', 'codex'), Locator.tag('button'))).toBeAbsent()
+      // Owner round 51: a CLI runtime is a harness, not an agent. The list holds the profiles; the installed harnesses
+      // are one row that opens Settings › Harnesses, and one whose CLI is not installed shows nowhere.
+      s.expect(Locator.attr('data-agents-count')).toHaveText('2')
       s.expect(Locator.attr('data-agent-row', 'codex')).toBeAbsent()
-      s.expect(Locator.attr('data-agent-cli-row', 'vibe')).toBeAbsent()
+      s.expect(Locator.attr('data-agent-harnesses', '1')).toHaveText('codex')
+      s.click(Locator.attr('data-agent-action', 'harnesses')).emitted(
+        IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:ai-accounts.harnesses' } }),
+      )
       s.expect(Locator.attr('data-agent-line', 'reviewer')).toHaveText('scripted/default · high · Names what breaks.')
       s.click(rowButton('reviewer'))
       s.expectExact(LoadUsage.make({ handle: 'reviewer' })).resolve(LoadUsage, usage)
@@ -114,6 +116,7 @@ describe('the Agents panel', () => {
             routes: [{ model: 'scripted/default', account: '', enabled: true }],
             reasoningEffort: '',
             preset: '',
+            harness: '',
             enabled: true,
           },
           creating: true,
@@ -208,6 +211,24 @@ describe('the Agents panel', () => {
       s.expect(Locator.attr('data-agent-route', '0')).toBeAbsent()
       s.expect(Locator.attr('data-agent-action', 'add-model')).toHaveText('Pick a model')
       s.expect(Locator.attr('data-agent-line', 'bare')).toHaveText('Pick a model')
+    }),
+  )
+
+  it.effect('a profile picks the harness that runs it: maocode, or an installed CLI', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AgentsNoDeps, {})
+      s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
+      s.click(rowButton('reviewer'))
+      s.expectExact(LoadUsage.make({ handle: 'reviewer' })).resolve(LoadUsage, usage)
+      s.childEmit(SelectField, 'agent-harness', SelectFieldEvents.Changed({ value: 'codex' }))
+      s.click(Locator.attr('data-agent-action', 'save'))
+      s.expectExact(SaveAgent.make({ draft: { ...draftOf(agents[1] ?? agent('x', {})), harness: 'codex' }, creating: false })).resolve(
+        SaveAgent,
+        AgentsMessage.Saved({ handle: 'reviewer', created: false }),
+      )
+      s.expectExact(LoadDirectory.make({}), LoadUsage.make({ handle: 'reviewer' }))
+        .resolve(LoadDirectory, loaded)
+        .resolve(LoadUsage, usage)
     }),
   )
 

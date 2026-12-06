@@ -291,6 +291,10 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
             const subscription = yield* subscriptionAgent
             if (subscription !== undefined) return yield* kernel.invoke(agentRun, { ...input, agent: subscription })
           }
+          // A profile on an external harness: the runtime serving that id runs the turn (a binding included), on its CLI's
+          // own login and model.
+          const harness = settings.agents.find(entry => entry.id === (named ?? settings.defaultAgentId))?.harness
+          if (harness !== undefined) return yield* kernel.invoke(agentRun, { ...input, agent: harness })
           // A binding names one CLI profile on one worker: the native loop has neither, so it refuses the turn instead of
           // running it here under a login nobody checked.
           if (input.execution !== undefined)
@@ -373,6 +377,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
             instructions: agent.instructions,
             reasoningEffort: agent.reasoningEffort ?? null,
             preset: agent.presetId ?? null,
+            harness: agent.harness ?? null,
             description: agent.description,
             model: agent.model ?? null,
             account: agent.account ?? null,
