@@ -340,6 +340,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "skills.remove",
   "starters.list",
   "threads.access",
+  "threads.approvals.set",
   "threads.archive",
   "threads.archiveHolds",
   "threads.create",
@@ -648,7 +649,7 @@ export type Participant3 = { readonly id: string; readonly kind: string; readonl
 export type Client = { readonly kind: "cli" | "web" | "tui" | "mcp" | "worker" | "sdk" | "other"; readonly name?: string; readonly version?: string; readonly host?: string; readonly user?: string; readonly platform?: string }
 export type SkillsAddOutput = { readonly name: string; readonly description: string; readonly origin: "installed" | "project"; readonly path: string; readonly files: ReadonlyArray<string>; readonly pack: string | null }
 export type GrantsItem = { readonly participant: string; readonly rights: ReadonlyArray<"read" | "comment" | "queue" | "steer" | "approve" | "manage">; readonly grantedBy: string; readonly at: number; readonly until?: number | null }
-export type ThreadsAccessOutput = { readonly thread: string; readonly org: string | null; readonly visibility: "shared" | "private"; readonly createdBy: string | null; readonly grants: ReadonlyArray<GrantsItem>; readonly rights: ReadonlyArray<"read" | "comment" | "queue" | "steer" | "approve" | "manage">; readonly enforced: boolean }
+export type ThreadsAccessOutput = { readonly thread: string; readonly org: string | null; readonly visibility: "shared" | "private"; readonly approvals: "everyone" | "by-role" | "nobody"; readonly createdBy: string | null; readonly grants: ReadonlyArray<GrantsItem>; readonly rights: ReadonlyArray<"read" | "comment" | "queue" | "steer" | "approve" | "manage">; readonly enforced: boolean }
 export type ForkedFrom = { readonly threadId: string; readonly seq: number }
 export type ImportedFrom = { readonly threadId: string; readonly exportedAt: number; readonly messageIds: ReadonlyArray<string> }
 export type ThreadsArchiveOutput = { readonly id: string; readonly title: string; readonly project: string | null; readonly createdBy: Participant; readonly createdAt: number; readonly updatedAt: number; readonly archivedAt: number | null; readonly forkedFrom: ForkedFrom | null; readonly importedFrom: ImportedFrom | null; readonly folder?: "none" }
@@ -1048,6 +1049,7 @@ export interface ExposedOperations {
   readonly "skills.remove": { readonly kind: "mutation"; readonly input: DocklayoutPresetsRemoveInput; readonly output: McpServersRemoveOutput }
   readonly "starters.list": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly project: string | null; readonly tasks: ReadonlyArray<{ readonly id: string; readonly title: string; readonly prompt: string; readonly source: "readme" | "scripts" | "tests" | "todos" | "project" }>; readonly unreadable: number } }
   readonly "threads.access": { readonly kind: "query"; readonly input: { readonly thread: string }; readonly output: ThreadsAccessOutput }
+  readonly "threads.approvals.set": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly policy: "everyone" | "by-role" | "nobody" }; readonly output: ThreadsAccessOutput }
   readonly "threads.archive": { readonly kind: "mutation"; readonly input: { readonly thread: string }; readonly output: ThreadsArchiveOutput }
   readonly "threads.archiveHolds": { readonly kind: "query"; readonly input: { readonly thread: string }; readonly output: { readonly holds: ReadonlyArray<HoldsItem> } }
   readonly "threads.create": { readonly kind: "mutation"; readonly input: { readonly title: string; readonly project?: string; readonly folder?: "none"; readonly notifyCreator?: boolean }; readonly output: ThreadsArchiveOutput }

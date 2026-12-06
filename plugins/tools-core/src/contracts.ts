@@ -455,6 +455,13 @@ export const approvalsSetMode = defineOperation({
 export const fileMutations = [fsWrite, fsEdit, fsApplyPatch] as const
 /** Tools that run arbitrary commands: only `full-access` (or `full-auto`) lets them run unasked. */
 export const shellMutations = [shellRun, shellKill] as const
+/** Starting or stopping a long-running process is a command like `shell.run` (the processes plugin's ids). */
+export const processCommandIds = ['processes.start', 'processes.stop', 'processes.restart'] as const
+/**
+ * Every tool call that changes the workspace by default: what the approval mode guards and what a shared thread's
+ * approval policy asks for in another person's turn (members). Ids that are not loaded guard nothing.
+ */
+export const workspaceChangeIds: ReadonlyArray<string> = [...fileMutations, ...shellMutations].map(operation => operation.id).concat(processCommandIds)
 
 export const toolOperations = [
   workspaceRoot,

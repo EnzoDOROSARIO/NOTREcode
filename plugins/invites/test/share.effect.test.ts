@@ -35,6 +35,7 @@ const access = (rights: ReadonlyArray<'read' | 'comment' | 'queue' | 'steer' | '
   thread: 't1',
   org: null,
   visibility: 'shared' as const,
+  approvals: 'by-role' as const,
   createdBy: 'local',
   rights: [...rights],
   enforced: true,

@@ -1,7 +1,18 @@
 import { type Migration, migrate, transaction } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { HiringPolicy, Invitation, Membership, MembersFailure, type Org, type OrgProject, Right, type ThreadGrant, Visibility } from './contracts.ts'
+import {
+  ApprovalPolicy,
+  HiringPolicy,
+  Invitation,
+  Membership,
+  MembersFailure,
+  type Org,
+  type OrgProject,
+  Right,
+  type ThreadGrant,
+  Visibility,
+} from './contracts.ts'
 import type { CustomRole, Snapshot, ThreadSetting } from './policy.ts'
 
 const migrations: ReadonlyArray<Migration> = [
@@ -36,6 +47,15 @@ const migrations: ReadonlyArray<Migration> = [
       sql`CREATE TABLE members_hiring (org TEXT PRIMARY KEY, policy TEXT NOT NULL) WITHOUT ROWID`.pipe(Effect.asVoid),
     ),
   },
+  {
+    // One row per thread whose approval policy someone set (D38); no row means `by-role`.
+    id: '006-members-thread-approvals',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      sql`CREATE TABLE members_thread_approvals (thread TEXT PRIMARY KEY, policy TEXT NOT NULL, changed_by TEXT NOT NULL, changed_at INTEGER NOT NULL) WITHOUT ROWID`.pipe(
+        Effect.asVoid,
+      ),
+    ),
+  },
 ]
 
 const OrgRow = Schema.Struct({ id: Schema.String, name: Schema.String, is_default: Schema.Number, created_by: Schema.String, created_at: Schema.Number })
@@ -66,6 +86,7 @@ const InvitationRow = Schema.Struct({
 })
 const HiringRow = Schema.Struct({ org: Schema.String, policy: HiringPolicy })
 const ThreadRow = Schema.Struct({ thread: Schema.String, visibility: Visibility })
+const ApprovalsRow = Schema.Struct({ thread: Schema.String, policy: ApprovalPolicy })
 const GrantRow = Schema.Struct({
   thread: Schema.String,
   participant: Schema.String,
@@ -138,7 +159,7 @@ export const makeStore = (sql: SqlClient.SqlClient) =>
     const snapshot: Effect.Effect<Snapshot, MembersFailure> = run(
       'read memberships',
       Effect.gen(function* () {
-        const [orgs, memberships, roles, projects, threads, grants] = yield* Effect.all([
+        const [orgs, memberships, roles, projects, threads, grants, approvals] = yield* Effect.all([
           sql`SELECT id, name, is_default, created_by, created_at FROM members_orgs ORDER BY created_at, id`.pipe(Effect.flatMap(rowsOf(OrgRow))),
           sql`SELECT org, participant, project, name, source, role, added_by, added_at, reports_to FROM members_memberships ORDER BY added_at, participant`.pipe(
             Effect.flatMap(rowsOf(MembershipRow)),
@@ -147,11 +168,16 @@ export const makeStore = (sql: SqlClient.SqlClient) =>
           sql`SELECT project, org FROM members_projects ORDER BY project`.pipe(Effect.flatMap(rowsOf(ProjectRow))),
           sql`SELECT thread, visibility FROM members_threads`.pipe(Effect.flatMap(rowsOf(ThreadRow))),
           sql`SELECT thread, participant, rights, granted_by, at FROM members_grants ORDER BY at, participant`.pipe(Effect.flatMap(rowsOf(GrantRow))),
+          sql`SELECT thread, policy FROM members_thread_approvals`.pipe(Effect.flatMap(rowsOf(ApprovalsRow))),
         ])
         const settings = new Map<string, ThreadSetting>(threads.map(row => [row.thread, { visibility: row.visibility, grants: [] }]))
         for (const grant of grants) {
           const current = settings.get(grant.thread)
-          settings.set(grant.thread, { visibility: current?.visibility ?? 'shared', grants: [...(current?.grants ?? []), toGrant(grant)] })
+          settings.set(grant.thread, { ...current, visibility: current?.visibility ?? 'shared', grants: [...(current?.grants ?? []), toGrant(grant)] })
+        }
+        for (const row of approvals) {
+          const current = settings.get(row.thread)
+          settings.set(row.thread, { visibility: current?.visibility ?? 'shared', grants: current?.grants ?? [], approvals: row.policy })
         }
         return {
           orgs: orgs.map(toOrg),
@@ -310,6 +336,12 @@ export const makeStore = (sql: SqlClient.SqlClient) =>
           'store the thread visibility',
           sql`INSERT INTO members_threads (thread, visibility, changed_by, changed_at) VALUES (${options.thread}, ${options.visibility}, ${options.by}, ${options.at})
             ON CONFLICT (thread) DO UPDATE SET visibility = excluded.visibility, changed_by = excluded.changed_by, changed_at = excluded.changed_at`,
+        ),
+      setApprovals: (options: { readonly thread: string; readonly policy: ApprovalPolicy; readonly by: string; readonly at: number }) =>
+        run(
+          'store the approval policy',
+          sql`INSERT INTO members_thread_approvals (thread, policy, changed_by, changed_at) VALUES (${options.thread}, ${options.policy}, ${options.by}, ${options.at})
+            ON CONFLICT (thread) DO UPDATE SET policy = excluded.policy, changed_by = excluded.changed_by, changed_at = excluded.changed_at`,
         ),
       putGrant: (options: { readonly thread: string; readonly grant: ThreadGrant }) =>
         run(

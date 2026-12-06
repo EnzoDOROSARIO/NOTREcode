@@ -20,6 +20,7 @@ import {
   orgsRolesRemove,
   orgsRolesSet,
   threadsAccess,
+  threadsApprovalsSet,
   threadsShare,
   threadsUnshare,
 } from './contracts.ts'
@@ -31,6 +32,7 @@ const access = [
   // "shared in no organization" and had nothing to do next.
   '{org|missing:nobody else can see it, since there is no organization: `mao orgs create <id>` makes one, then `mao threads share <thread>` shares it with its members}',
   'your rights: {rights|join:, }',
+  'agent changes in other people’s turns ask: {approvals}',
   { each: 'grants', lines: ['  {participant}: {rights|join:, } (by {grantedBy})'] },
 ]
 const membership = '{participant} is {role} in {org}[[ (project {project})]][[, reports to {reportsTo}]]'
@@ -250,5 +252,6 @@ export const exposures = exposeTools({
     { _tag: 'Tool', operation: threadsAccess.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: access } },
     { _tag: 'Tool', operation: threadsShare.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: access } },
     { _tag: 'Tool', operation: threadsUnshare.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: access } },
+    { _tag: 'Tool', operation: threadsApprovalsSet.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: access } },
   ],
 })

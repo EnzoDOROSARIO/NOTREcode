@@ -9,6 +9,7 @@ import {
   approvalsSetMode,
   fileMutations,
   isFullAccess,
+  processCommandIds,
   shellMutations,
 } from './contracts.ts'
 
@@ -87,9 +88,6 @@ const describeCall = (operationId: string, call: CallDescription): string => {
   return `${operationId} wants to run`
 }
 
-/** Starting or stopping a long-running process is a command like `shell.run`. */
-const processCommands = ['processes.start', 'processes.stop', 'processes.restart']
-
 /** The most of a described call a judge reads: a huge command line must not become a huge prompt. */
 const riskEvidenceChars = 2_000
 
@@ -142,7 +140,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
       }
       const exempt = new Set<ParticipantKind>(options.exempt ?? ['human'])
       const edits = new Set(options.edits ?? fileMutations.map(operation => operation.id))
-      const commands = new Set(options.commands ?? [...shellMutations.map(operation => operation.id), ...processCommands])
+      const commands = new Set(options.commands ?? [...shellMutations.map(operation => operation.id), ...processCommandIds])
 
       const modeOf = (scope: { readonly project?: string | undefined; readonly thread?: string | undefined }) =>
         Effect.gen(function* () {

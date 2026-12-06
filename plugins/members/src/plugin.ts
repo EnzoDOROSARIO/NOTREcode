@@ -40,6 +40,7 @@ import {
   type Role,
   type ThreadAccess,
   threadsAccess,
+  threadsApprovalsSet,
   threadsShare,
   threadsUnshare,
 } from './contracts.ts'
@@ -337,6 +338,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             thread: facts.id,
             org: Policy.orgOf(options_.snapshot, facts.project)?.id ?? null,
             visibility: setting.visibility,
+            approvals: Policy.approvalPolicyOf({ snapshot: options_.snapshot, thread: facts, defaultVisibility }),
             createdBy: facts.createdBy,
             grants: setting.grants,
             rights: Policy.threadRights(decide),
@@ -1041,6 +1043,27 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   yield* unsignShare({ thread: input.thread, participant: input.with })
                   yield* shares.forget({ thread: facts.id, participant: input.with })
                 }
+                return yield* threadAccess({ thread: facts.id, snapshot: yield* fresh, subject: who.subject.id })
+              }),
+            ),
+        }),
+        contribute(threadsApprovalsSet).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                const who = yield* caller
+                // Who must approve is a person's decision: an agent acting for the sharer may not loosen it (D38).
+                if (who.participant.kind !== 'human')
+                  return yield* failure(
+                    'forbidden',
+                    `${who.participant.id} is not a person, and only a person decides who approves agent changes on ${input.thread}`,
+                    `Ask the user to choose it in Share, or to run \`mao threads approvals set ${input.thread} --policy ${input.policy}\` themselves.`,
+                  )
+                const facts = yield* access.factsOf(input.thread)
+                if (facts === undefined) return yield* failure('not-found', `no thread ${input.thread}`, 'List threads with `mao threads list`.')
+                yield* store.setApprovals({ thread: facts.id, policy: input.policy, by: who.subject.id, at: yield* now })
                 return yield* threadAccess({ thread: facts.id, snapshot: yield* fresh, subject: who.subject.id })
               }),
             ),

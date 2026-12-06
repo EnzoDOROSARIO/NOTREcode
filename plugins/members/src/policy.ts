@@ -1,6 +1,6 @@
 import type { Participant } from '@maocode/kernel'
-import type { BuiltinRole, Membership, Org, OrgProject, Right, ThreadGrant, Visibility } from './contracts.ts'
-import { builtinRoles, rights } from './contracts.ts'
+import type { ApprovalPolicy, BuiltinRole, Membership, Org, OrgProject, Right, ThreadGrant, Visibility } from './contracts.ts'
+import { builtinRoles, defaultApprovalPolicy, rights } from './contracts.ts'
 
 /**
  * The access decision as pure data → verdict, so every rule is unit-testable without a kernel. The plugin loads a
@@ -16,6 +16,8 @@ export interface CustomRole {
 export interface ThreadSetting {
   readonly visibility: Visibility
   readonly grants: ReadonlyArray<ThreadGrant>
+  /** Absent: `by-role` (D38). */
+  readonly approvals?: ApprovalPolicy
 }
 
 export interface Snapshot {
@@ -131,6 +133,8 @@ export const defaultOperationRights = {
   'threads.link': 'manage',
   'threads.share': 'manage',
   'threads.unshare': 'manage',
+  // Who must approve another person's agent changes is part of sharing the thread (D38).
+  'threads.approvals.set': 'manage',
   // Handing a federation capability on a thread to another installation is sharing it.
   'capabilities.grant': 'manage',
   // Portals: its own operations decide on the portal's thread through `threads.access`, with these rights. The ones whose
@@ -156,7 +160,7 @@ const operationsNeeding = (needed: ReadonlyArray<Right>) =>
     .filter(([, right]) => needed.includes(right))
     .map(([operation]) => operation)
 /** A member shares, unshares or hands a capability only on threads it created (the creator rule), never by role. */
-const sharingOperations = new Set(['threads.share', 'threads.unshare', 'capabilities.grant'])
+const sharingOperations = new Set(['threads.share', 'threads.unshare', 'threads.approvals.set', 'capabilities.grant'])
 
 const builtinPatterns = {
   owner: ['*'],
@@ -300,6 +304,23 @@ const threadRights = (options: Omit<DecideOptions, 'operation' | 'right' | 'proj
     ),
   )
 
+/** The thread's approval policy (D38): what `threads.approvals.set` stored, else `by-role`. */
+const approvalPolicyOf = (options: { readonly snapshot: Snapshot; readonly thread: ThreadFacts; readonly defaultVisibility: Visibility }): ApprovalPolicy =>
+  settingOf(options).approvals ?? defaultApprovalPolicy
+
+/**
+ * Whether an agent's workspace change in a turn `subject` started must be approved first (D38). The sharer — the
+ * installation owner or the thread's creator — never is: they keep the access they have locally. Everyone else follows
+ * the thread's policy; under `by-role` a person who may approve on the thread is not asked to approve their own turn.
+ */
+const asksApproval = (options: Omit<DecideOptions, 'operation' | 'right' | 'project'> & { readonly thread: ThreadFacts }): boolean => {
+  if (options.installationOwners.has(options.subject) || options.thread.createdBy === options.subject) return false
+  const policy = approvalPolicyOf(options)
+  if (policy === 'nobody') return false
+  if (policy === 'everyone') return true
+  return !decide({ ...options, operation: 'runs.approve', right: 'approve', project: options.thread.project }).allowed
+}
+
 /** The member and the role an administrative call acts with in an organization. */
 const roleIn = (options: { readonly snapshot: Snapshot; readonly org: string; readonly subject: string }) =>
   membershipOf(options.snapshot, { org: options.org, subject: options.subject, project: null })?.role
@@ -335,4 +356,6 @@ export const Policy = {
   threadRights,
   roleIn,
   settingOf,
+  approvalPolicyOf,
+  asksApproval,
 }

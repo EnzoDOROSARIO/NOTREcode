@@ -51,6 +51,25 @@
       ]
     },
     {
+      "id": "agent-approvals",
+      "title": "Who must approve agent changes in a shared thread",
+      "summary": "The person who shares a thread keeps full access, as locally; an agent's file edit or command in a turn someone else started asks first, by the thread's policy: everyone (every other person's turn), by-role (the default: unless that person may approve) or nobody. A person who manages the thread picks it in Share or with threads.approvals.set; an agent never can.",
+      "surfaces": ["agent", "mcp", "server"],
+      "operations": ["threads.approvals.set"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/agent-approvals.test.ts",
+          "test": "by role, the default: a pair who cannot approve is asked, a reviewer who can is not, the sharer never"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/agent-approvals.test.ts",
+          "test": "only a person who manages the thread changes its policy, never an agent"
+        }
+      ]
+    },
+    {
       "id": "roles-and-threads",
       "title": "Who reads, sends, steers and approves in a thread",
       "summary": "A role decides each operation: a viewer reads a shared thread but cannot send to it, a member works in shared threads and unshares only the threads it created, and an agent acting for a viewer has the viewer's rights and never more. A non-member gets a refused watch and empty lists, and a thread made private disappears from other members' live lists.",

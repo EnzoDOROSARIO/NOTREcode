@@ -26,6 +26,7 @@ import {
   threadsSearch,
   threadsWatch,
 } from '@maocode/threads/contracts'
+import { workspaceChangeIds } from '@maocode/tools-core/contracts'
 import { Clock, Effect, Option, Ref, Schema, Stream } from 'effect'
 import { MembersFailure, type Right, type Visibility } from './contracts.ts'
 import { type Decision, Policy, type Snapshot, type ThreadFacts } from './policy.ts'
@@ -603,6 +604,36 @@ export const makeAccess = (options: AccessOptions) => {
         ),
     })
 
+  /**
+   * Multiplayer D38: an agent's workspace change in a turn someone other than the sharer started asks first, by the
+   * thread's approval policy. A person calling the tool directly, a call outside a thread, or the sharer's own turn is
+   * not this guard's business. A decision that cannot be made asks rather than lets the change run.
+   */
+  const agentChange = (operation: string) =>
+    Effect.gen(function* () {
+      const invocation = yield* CurrentInvocation
+      const threadId = invocation.scope.thread
+      if (invocation.participant.kind !== 'agent' || invocation.participant.onBehalfOf === undefined || threadId === undefined) return Verdict.allow
+      const thread = yield* factsOf(threadId)
+      if (thread === undefined) return Verdict.allow
+      const snapshot = yield* current
+      const subject = subjectOf(invocation)
+      const asks = Policy.asksApproval({
+        snapshot,
+        subject,
+        installationOwners: options.installationOwners,
+        thread,
+        defaultVisibility: options.defaultVisibility,
+      })
+      if (!asks) return Verdict.allow
+      const policy = Policy.approvalPolicyOf({ snapshot, thread, defaultVisibility: options.defaultVisibility })
+      return Verdict.ask(
+        `${operation} in another person's turn: this thread asks for ${policy === 'everyone' ? 'everyone but its sharer' : 'people who cannot approve'}`,
+      )
+    }).pipe(Effect.catch(error => Effect.succeed(Verdict.ask(`${operation}: who must approve could not be read (${error.message}), so it asks`))))
+
+  const agentChanges: ReadonlySet<string> = new Set(workspaceChangeIds)
+
   const isGuarded = (operation: string) => Object.hasOwn(options.operationRights, operation)
   const rightOf = (operation: string): Right => options.operationRights[operation] ?? 'read'
 
@@ -643,6 +674,10 @@ export const makeAccess = (options: AccessOptions) => {
         name: `admit-${operation.id}`,
         guard: input => admit(operation.id, rightOf(operation.id))(Option.getOrUndefined(decodeTarget(input))),
       }),
+    }),
+    contributeEach({
+      select: operation => agentChanges.has(operation.id),
+      build: operation => ({ phase: 'admit', name: `agent-change-${operation.id}`, guard: () => agentChange(operation.id) }),
     }),
     contributeEach({
       select: operation => isGuarded(operation.id) && isStreamingOperation(operation),

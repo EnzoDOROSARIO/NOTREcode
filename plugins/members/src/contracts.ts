@@ -132,10 +132,22 @@ export const ThreadGrant = Schema.Struct({
 })
 export type ThreadGrant = typeof ThreadGrant.Type
 
+/**
+ * Who must approve an agent's workspace change in a turn someone other than the thread's sharer started (multiplayer
+ * D38). The sharer (the thread's creator, or the installation owner) keeps full access, as locally. `everyone`: every
+ * other person's turn asks; `by-role` (default): a turn asks unless its person holds `approve` on the thread, since they
+ * could approve it themselves; `nobody`: every turn runs as the sharer's would.
+ */
+export const ApprovalPolicy = Schema.Literals(['everyone', 'by-role', 'nobody'])
+export type ApprovalPolicy = typeof ApprovalPolicy.Type
+export const defaultApprovalPolicy: ApprovalPolicy = 'by-role'
+
 export const ThreadAccess = Schema.Struct({
   thread: Schema.String,
   org: Schema.NullOr(OrgId),
   visibility: Visibility,
+  /** Who must approve an agent's change in a turn another person started. */
+  approvals: ApprovalPolicy,
   createdBy: Schema.NullOr(Schema.String),
   grants: Schema.Array(ThreadGrant),
   /** What the caller may do on this thread now. */
@@ -525,6 +537,21 @@ export const threadsUnshare = defineOperation({
   error: MembersFailure,
 })
 
+export const threadsApprovalsSet = defineOperation({
+  id: 'threads.approvals.set',
+  kind: 'mutation',
+  description:
+    "Sets who must approve an agent's workspace change (a file edit, a command) in a turn someone other than the thread's sharer started: `everyone` (every other person's turn asks), `by-role` (the default: it asks unless that person may approve on the thread) or `nobody`. The sharer's own turns never ask for this. A person who manages the thread decides, never an agent. Runs only when the user asked.",
+  input: Schema.Struct({
+    thread,
+    policy: ApprovalPolicy.annotate({
+      description: 'everyone: every other person’s turn asks; by-role: a turn asks unless its person holds approve; nobody: nobody’s turn asks.',
+    }),
+  }),
+  output: ThreadAccess,
+  error: MembersFailure,
+})
+
 /** What a pending request asks for. `steer` asks for `queue` and `steer` on one thread, for a number of minutes. */
 export const ShareRequestKind = Schema.Literals(['steer'])
 export type ShareRequestKind = typeof ShareRequestKind.Type
@@ -620,6 +647,7 @@ export const operations = [
   threadsAccess,
   threadsShare,
   threadsUnshare,
+  threadsApprovalsSet,
   threadsRequest,
   threadsRequests,
   threadsDecide,

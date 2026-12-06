@@ -343,6 +343,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'threads.access',
   'threads.share',
   'threads.unshare',
+  // Who must approve another person's agent changes: the same decision as sharing, refused in the plugin without manage.
+  'threads.approvals.set',
   // A time-boxed ask for rights on one thread, answered by whoever may share it: the same decision as threads.share.
   'threads.request',
   'threads.requests',

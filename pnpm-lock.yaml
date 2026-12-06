@@ -5794,6 +5794,9 @@ importers:
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
+      '@maocode/tools-core':
+        specifier: workspace:*
+        version: link:../tools-core
       '@maocode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
