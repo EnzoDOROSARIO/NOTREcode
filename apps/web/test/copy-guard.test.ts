@@ -209,7 +209,7 @@ const copyBaseline = {
   '../../plugins/config/src/ui/profiles.ts': { ...noDebt(), 'internal-scaffolding': 1 },
   // `ALIAS` names the credential reference a person writes (`secret:ALIAS`) in a placeholder.
   'src/web/views/setting-controls.ts': { ...noDebt(), 'all-caps': 1 },
-  '../../plugins/portals/src/ui/portals.ts': { ...noDebt(), 'raw-error': 4 },
+  '../../plugins/portals/src/ui/portals.ts': { ...noDebt(), 'raw-error': 1 },
   // `Extend by ${String(days)} days` is a count in the button's words, not a caught error: the guard reads the `String(` tell.
   '../../plugins/web-auth/src/ui/sign-out-timer.ts': { ...noDebt(), 'raw-error': 1 },
   'src/web/views/thread-holds-component.ts': { ...noDebt(), 'raw-error': 1 },
