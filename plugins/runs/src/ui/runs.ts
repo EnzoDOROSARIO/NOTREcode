@@ -24,10 +24,13 @@ import { TextKit } from '@maocode/runtime-contracts/text'
  * An Effect UI island (`effect-ui/island.ts`): it reads through the page's connection and the shell gives it a palette
  * row and a panel kind from the plugin's own `ui-metadata.ts` (`contributeUi`), never a line in `apps/web`.
  *
- * The trace is looked up by operation id through `invokeById` and decoded with the two fields this view needs, so the
- * tracing plugin stays an optional peer: without it `traces.list` is unexposed and the panel says tracing is off
- * instead of failing. The panel navigates with the island's one upward event (`IslandEvents.OpenPanel`) and the trace
- * URL key (`trace`, `apps/web/src/web/url-state.ts`), never through `location`: the shell owns the address bar.
+ * The trace is looked up through `invokeById` and decoded with the two fields this view needs, so the tracing plugin stays
+ * an optional peer: without it `traces.list` is unexposed and the panel says tracing is off instead of failing. The run's
+ * own spans come first (the `run.id` a mutation carries), then the newest trace of the run's thread inside its lifetime,
+ * which is how the Traces panel finds the spans of a run whose engine ran elsewhere: a real installation stores a turn's
+ * spans under its thread, and `run.id` only on the `runs.drive` call one process drove. The panel navigates with the
+ * island's one upward event (`IslandEvents.OpenPanel`) and the trace URL key (`trace`, `apps/web/src/web/url-state.ts`),
+ * never through `location`: the shell owns the address bar.
  *
  * One read keeps its reason and adds one step (golden rule 4): a list the kernel could not resolve or refused says the
  * runs plugin is off and prints the command that turns it back on, any other failure points at Refresh, and a trace
@@ -39,8 +42,11 @@ import { TextKit } from '@maocode/runtime-contracts/text'
  * land on the same list.
  */
 
-/** The run's newest stored trace, if the tracing plugin kept one: the `trace` URL key the traces view opens. */
-const TracesOfRun = Schema.Struct({ traces: Schema.Array(Schema.Struct({ traceId: Schema.String })) })
+/** The run's stored traces, newest first, in the fields a lookup reads: the id the traces view opens and when it began. */
+const RunTraces = Schema.Struct({ traces: Schema.Array(Schema.Struct({ traceId: Schema.String, startedAt: Schema.Number })) })
+
+/** How many traces of a run's thread one lookup reads: the window the Traces panel itself lists. */
+const traceWindow = 200
 
 /** How many runs one read asks for: the newest that fit a panel without scrolling for minutes. */
 const runLimit = 50
@@ -92,8 +98,10 @@ export const RunsMessage = UiSchema.TaggedEnum({
   ClickedOpen: { runId: Schema.String },
   /** The run has a stored trace: the shell opens it in Settings › Traces. */
   OpenedTrace: { traceId: Schema.String },
-  /** Tracing was off while the run ran, or the store dropped that trace. */
+  /** The store kept nothing at all while the run ran: tracing was off (or the trace store is newer than the run). */
   TraceAbsent: { runId: Schema.String },
+  /** Tracing is on — the store holds spans — and none of them belongs to this run: pruned by retention, or another process. */
+  TraceMissing: { runId: Schema.String },
   TraceFailed: { message: Schema.String, tag: Schema.String },
   Refreshed: {},
   PickedShow: { show: Show },
@@ -139,24 +147,49 @@ export class LoadRuns extends Command.Service<LoadRuns>()('runs-island/LoadRuns'
   )
 }
 
-/** The trace a run recorded: a run holds several spans but one stored trace per top-level call, newest first. */
+/**
+ * The trace a run recorded: the newest trace its own spans name it in, else the newest trace of its thread inside the run's
+ * lifetime — which is how the Traces panel finds a run whose spans carry the thread but not the id (a turn driven by
+ * another process, or on a pin from before tracing was on). `TraceAbsent` stays the one honest "tracing was off": a store
+ * that kept nothing at all.
+ */
 export class LoadRunTrace extends Command.Service<LoadRunTrace>()('runs-island/LoadRunTrace', {
-  args: { runId: Schema.String },
+  args: {
+    runId: Schema.String,
+    /** The thread the run drives: the span attribute a run's work carries when its own id is not on any span. */
+    threadId: Schema.NullOr(Schema.String),
+    /** The run's `createdAt`: no trace of its thread began before it. */
+    since: Schema.Number,
+    /** The run's `updatedAt`: a trace that began after the run settled belongs to a later run of the thread. */
+    until: Schema.Number,
+  },
   success: RunsMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ runId }: { readonly runId: string }) =>
-        client.invokeById('traces.list', { runId, limit: 1 }).pipe(
-          Effect.flatMap(value => Schema.decodeUnknownEffect(TracesOfRun)(value)),
-          Effect.match({
-            onSuccess: result =>
-              result.traces[0] === undefined ? RunsMessage.TraceAbsent({ runId }) : RunsMessage.OpenedTrace({ traceId: result.traces[0].traceId }),
-            onFailure: error => {
-              const explained = explainError(error)
-              return RunsMessage.TraceFailed({ message: explained.text, tag: explained.tag })
-            },
+      const tracesOf = (query: Schema.Json) =>
+        client.invokeById('traces.list', query).pipe(
+          Effect.flatMap(value => Schema.decodeUnknownEffect(RunTraces)(value)),
+          Effect.map(found => found.traces),
+        )
+      const traceOf = (input: { readonly runId: string; readonly threadId: string | null; readonly since: number; readonly until: number }) =>
+        Effect.gen(function* () {
+          // The run's own spans: the `run.id` its engine's mutations carry, so the exact trace when it is there.
+          const [tagged] = yield* tracesOf({ runId: input.runId, limit: 1 })
+          if (tagged !== undefined) return RunsMessage.OpenedTrace({ traceId: tagged.traceId })
+          const ofThread = input.threadId === null ? [] : yield* tracesOf({ thread: input.threadId, since: input.since, limit: traceWindow })
+          const [own] = ofThread.filter(trace => trace.startedAt <= input.until)
+          if (own !== undefined) return RunsMessage.OpenedTrace({ traceId: own.traceId })
+          // Nothing of this run: which truth it is depends on whether the store holds spans at all.
+          const [any] = yield* tracesOf({ limit: 1 })
+          return any === undefined ? RunsMessage.TraceAbsent({ runId: input.runId }) : RunsMessage.TraceMissing({ runId: input.runId })
+        })
+      return (input: { readonly runId: string; readonly threadId: string | null; readonly since: number; readonly until: number }) =>
+        traceOf(input).pipe(
+          Effect.catch(error => {
+            const explained = explainError(error)
+            return Effect.succeed(RunsMessage.TraceFailed({ message: explained.text, tag: explained.tag }))
           }),
         )
     }),
@@ -346,12 +379,24 @@ export const RunsNoDeps = RunsDef.make({
       const next = $.evolve({ query: q, show })
       return show === $.model.show ? next : next.evolve({ busy: true, error: '', step: '' }).run(LoadRuns.make({ show }))
     },
-    ClickedOpen: ($, { runId }) => $.evolve({ busy: true, notice: '', error: '', step: '', opening: runId }).run(LoadRunTrace.make({ runId })),
+    ClickedOpen: ($, { runId }) => {
+      // The row carries what the lookup needs beyond the id: the thread its spans are scoped to and the run's lifetime.
+      const row = $.model.rows.find(candidate => candidate.runId === runId)
+      return $.evolve({ busy: true, notice: '', error: '', step: '', opening: runId }).run(
+        LoadRunTrace.make({ runId, threadId: row?.threadId ?? null, since: row?.createdAt ?? 0, until: row?.updatedAt ?? 0 }),
+      )
+    },
     OpenedTrace: ($, { traceId }) => $.evolve({ busy: false, notice: '' }).emit(IslandEvents.OpenPanel({ kind: 'traces', params: { trace: traceId } })),
     TraceAbsent: ($, { runId }) =>
       $.evolve({
         busy: false,
         notice: `Tracing was off while this run ran: Settings › Traces turns it on, and runs after that keep their span. (Run ${runId}.)`,
+      }),
+    // Tracing is on and the store holds spans; this run's are not among them. Never the turn-it-on line, which would be a lie.
+    TraceMissing: ($, { runId }) =>
+      $.evolve({
+        busy: false,
+        notice: `The store kept no span of this run, and tracing is on: Settings › Traces lists the newest spans, and \`mao runs timeline ${runId}\` reads what the run journaled. (Run ${runId}.)`,
       }),
     TraceFailed: ($, { message, tag }) =>
       tracingOff({ message, tag })

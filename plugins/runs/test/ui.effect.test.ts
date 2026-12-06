@@ -42,6 +42,15 @@ const run = (runId: string, over: Partial<RunSummary> = {}): RunSummary => ({
 /** The moment every scene reads its ages against: a minute after the fixtures' runs last moved. */
 const now = 1_700_000_062_400
 
+/**
+ * The trace lookup one row starts: its id, and the thread and lifetime its spans are matched by — what the lookup needs
+ * when no stored span of the run carries its run id.
+ */
+const traceOf = (runId: string) => {
+  const row = run(runId)
+  return LoadRunTrace.make({ runId, threadId: row.threadId, since: row.createdAt, until: row.updatedAt })
+}
+
 const loaded = (rows: ReadonlyArray<RunSummary>, titles: ReadonlyArray<{ readonly id: string; readonly title: string }> = []) =>
   RunsMessage.Loaded({ rows: [...rows], titles: [...titles], now })
 
@@ -160,7 +169,7 @@ describe('Runs on Effect UI', () => {
       const s = yield* opened()
       s.resolve(LoadRuns, loaded([run('run_aaaaaaaa'), run('run_bbbbbbbb')]))
         .keydown(Locator.attr('data-run-open', 'run_bbbbbbbb'), 'Enter')
-        .expectExact(LoadRunTrace.make({ runId: 'run_bbbbbbbb' }))
+        .expectExact(traceOf('run_bbbbbbbb'))
         .resolve(LoadRunTrace, RunsMessage.OpenedTrace({ traceId: 'trace_1' }))
         .emitted(IslandEvents.OpenPanel({ kind: 'traces', params: { trace: 'trace_1' } }))
     }),
@@ -171,10 +180,22 @@ describe('Runs on Effect UI', () => {
       const s = yield* opened()
       s.resolve(LoadRuns, loaded([run('run_aaaaaaaa')]))
         .keydown(Locator.attr('data-run-open', 'run_aaaaaaaa'), 'Enter')
-        .expectExact(LoadRunTrace.make({ runId: 'run_aaaaaaaa' }))
+        .expectExact(traceOf('run_aaaaaaaa'))
         .resolve(LoadRunTrace, RunsMessage.TraceAbsent({ runId: 'run_aaaaaaaa' }))
         .expect(Locator.attr('data-runs-notice'))
         .toHaveText(/Tracing was off while this run ran: Settings › Traces turns it on/)
+    }),
+  )
+
+  it.effect('scene: a run the trace store kept no span of says so, and never that tracing was off', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.resolve(LoadRuns, loaded([run('run_aaaaaaaa')]))
+        .keydown(Locator.attr('data-run-open', 'run_aaaaaaaa'), 'Enter')
+        .expectExact(traceOf('run_aaaaaaaa'))
+        .resolve(LoadRunTrace, RunsMessage.TraceMissing({ runId: 'run_aaaaaaaa' }))
+        .expect(Locator.attr('data-runs-notice'))
+        .toHaveText(/The store kept no span of this run, and tracing is on[\s\S]*mao runs timeline run_aaaaaaaa/)
     }),
   )
 
@@ -217,7 +238,7 @@ describe('Runs on Effect UI', () => {
       const s = yield* opened()
       s.resolve(LoadRuns, loaded([run('run_aaaaaaaa')]))
         .keydown(Locator.attr('data-run-open', 'run_aaaaaaaa'), 'Enter')
-        .expectExact(LoadRunTrace.make({ runId: 'run_aaaaaaaa' }))
+        .expectExact(traceOf('run_aaaaaaaa'))
         .resolve(LoadRunTrace, RunsMessage.TraceFailed({ message: 'TraceStoreError: x', tag: 'TraceStoreError' }))
         .expect(Locator.attr('data-runs-error'))
         .toHaveText(/TraceStoreError: x[\s\S]*mao runs show run_aaaaaaaa/)
