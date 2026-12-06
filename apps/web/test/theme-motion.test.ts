@@ -20,7 +20,13 @@ const recorder = defineThemeDecoration(options => {
   drawn.push({ moving: options.moving, frameRate: options.frameRate })
   return () => undefined
 })
-const decorations = () => Promise.resolve({ themeDecorations: { '@maocode/themes/theme/koi-pond': () => Promise.resolve({ default: recorder }) } })
+const decorations = () =>
+  Promise.resolve({
+    themeDecorations: {
+      '@maocode/themes/theme/koi-pond': () => Promise.resolve({ default: recorder }),
+      '@maocode/themes/theme/scene': () => Promise.resolve({ default: recorder }),
+    },
+  })
 
 const paint = (theme: WebTheme) =>
   Effect.gen(function* () {
@@ -28,7 +34,11 @@ const paint = (theme: WebTheme) =>
       scene: 'themes',
       fixtures: [{ operation: uiContributions.id, reply: { ok: true, output: JSON.parse(JSON.stringify(themeCatalog)) } }],
     })
-    yield* Effect.provideService(paintTheme({ theme, current: () => true, decorations }), KernelClient, KernelClient.of(scene.client))
+    const painted = (next: WebTheme) =>
+      Effect.provideService(paintTheme({ theme: next, current: () => true, decorations }), KernelClient, KernelClient.of(scene.client))
+    // A built-in theme first takes the last decoration down, so the same request again draws anew.
+    yield* painted({ mode: 'light', name: 'default' })
+    yield* painted(theme)
     return drawn.at(-1)
   })
 
@@ -51,6 +61,14 @@ describe('An animated theme', () => {
     Effect.gen(function* () {
       const shown = yield* paint({ mode: 'light', name: 'koi-pond' })
       assert.strictEqual(shown?.moving, true)
+    }),
+  )
+
+  it.effect("draws at its declared frame budget, which the person's frame rate lowers but never raises", () =>
+    Effect.gen(function* () {
+      assert.strictEqual((yield* paint({ mode: 'light', name: 'koi-pond' }))?.frameRate, 60)
+      assert.strictEqual((yield* paint({ mode: 'light', name: 'koi-pond', fps: 15 }))?.frameRate, 15)
+      assert.strictEqual((yield* paint({ mode: 'dark', name: 'night-reef', fps: 60 }))?.frameRate, 30)
     }),
   )
 

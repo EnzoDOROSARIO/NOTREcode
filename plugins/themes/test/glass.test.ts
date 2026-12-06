@@ -10,7 +10,7 @@ import koiPond from '../src/theme/koi-pond.ts'
 describe('a decoration glass', () => {
   it('fades from clear at the edges to the tint between 22 % and 78 % of the width', () => {
     const host = document.createElement('div')
-    const stop = koiPond.decorate({ host, name: 'koi-pond', scheme: 'light', moving: false, frameRate: undefined })
+    const stop = koiPond.decorate({ host, name: 'koi-pond', scheme: 'light', moving: false, frameRate: 0 })
     const glass = host.lastElementChild
     expect(glass instanceof HTMLElement ? glass.style.backgroundImage : '').toBe(
       'linear-gradient(90deg, transparent 0%, color-mix(in srgb, #176068 10%, transparent) 22%, color-mix(in srgb, #176068 10%, transparent) 78%, transparent 100%)',

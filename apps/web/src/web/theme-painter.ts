@@ -56,7 +56,7 @@ const showDecoration = Effect.fn('theme decoration show')(function* (request: {
   readonly scheme: 'light' | 'dark'
   readonly moving: boolean
   readonly current: () => boolean
-  readonly frameRate: number | undefined
+  readonly frameRate: number
   readonly decorations: DecorationsTable
 }) {
   const decoration = request.decoration
@@ -120,11 +120,13 @@ export const paintTheme = Effect.fn('theme paint')(function* (request: {
   PageTheme.apply(theme)
   const scheme = PageTheme.schemeOf(theme)
   const decoration = entry[scheme]?.decoration
+  // The theme's own budget, which the person's pick beside Motion may lower, never raise.
+  const budget = decoration?.animation?.fps ?? 0
   return yield* showDecoration({
     decoration,
     scheme,
-    moving: decoration?.moves === true && theme.motion !== false && !reducedMotion(),
-    frameRate: theme.fps,
+    moving: budget > 0 && theme.motion !== false && !reducedMotion(),
+    frameRate: theme.fps === undefined ? budget : Math.min(theme.fps, budget),
     current: request.current,
     decorations: request.decorations ?? generatedDecorations,
   })

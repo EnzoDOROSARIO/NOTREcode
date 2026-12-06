@@ -50,6 +50,8 @@
     "./reach-edge": "./src/reach-edge.ts",
     "./grip": "./src/grip.ts",
     "./theme-decoration": "./src/theme-decoration.ts",
+    "./theme-scene": "./src/theme-scene.ts",
+    "./theme-scene-worker": "./src/theme-scene-worker.ts",
     "./markdown": "./src/markdown.ts",
     "./markdown-blocks": "./src/markdown-blocks.ts",
     "./highlight": "./src/highlight.ts",

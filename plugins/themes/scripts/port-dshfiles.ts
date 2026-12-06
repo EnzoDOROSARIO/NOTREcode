@@ -112,10 +112,12 @@ const program = Effect.gen(function* () {
       light: { colors: lower(generated(preset, 'light')) },
       dark: { colors: lower(generated(preset, 'dark')) },
     }))
+  // Frame budgets: the WebGL pond at the display's 60 (DSH's sceneFrameRate default), a scene of placed sprites at 30
+  // (each CSS step it samples is slow), the night sky's twinkle is compositor opacity, so its cap never binds.
   const decorationOf = (definition: typeof Definition.Type, scheme: typeof SchemeTheme.Type) => {
-    if (scheme.backdrop?.scene === 'koi-pond') return { module: '@maocode/themes/theme/koi-pond', name: 'koi-pond', moves: true }
-    if (scheme.backdrop?.scene !== undefined) return { module: '@maocode/themes/theme/scene', name: scheme.backdrop.scene, moves: true }
-    if (scheme.backdrop?.layers !== undefined) return { module: '@maocode/themes/theme/night-sky', name: definition.id, moves: true }
+    if (scheme.backdrop?.scene === 'koi-pond') return { module: '@maocode/themes/theme/koi-pond', name: 'koi-pond', animation: { fps: 60 } }
+    if (scheme.backdrop?.scene !== undefined) return { module: '@maocode/themes/theme/scene', name: scheme.backdrop.scene, animation: { fps: 30 } }
+    if (scheme.backdrop?.layers !== undefined) return { module: '@maocode/themes/theme/night-sky', name: definition.id, animation: { fps: 60 } }
     return undefined
   }
   const fromDefinition = (definition: typeof Definition.Type, source: string, license: string) => {

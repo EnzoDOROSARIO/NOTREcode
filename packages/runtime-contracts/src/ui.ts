@@ -362,9 +362,13 @@ const ThemeColor = Schema.String.check(Schema.isPattern(/^#[0-9a-f]{6}$/iu))
  * One scheme of a theme: an opaque colour per dshfiles role (`plugin-ui/src/theme/theme-definition.ts` `ROLE_GUIDE`, so a
  * dshfiles theme ports as is; `@maocode/design/theme` places them on the semantic colors and fits text to AA), and an
  * optional decoration drawn behind the conversation: `module` is a bundled plugin's `./theme/*` export whose `decorate`
- * mounts the picture `name` names; `moves` says it animates, which the page allows only when the person turned
- * motion on and the system does not ask for reduced motion.
+ * mounts the picture `name` names. `animation` says it animates and draws at most `fps` frames a second (its budget: the
+ * frame rate the person picks beside Motion caps it further); the page lets it move unless the person turned Motion off
+ * or the system asks for reduced motion, and the decoration draws its still picture otherwise
+ * (`docs/guide/animated-themes.md`).
  */
+const ThemeAnimation = Schema.Struct({ fps: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 120 })) })
+
 const ThemeSchemeColors = Schema.Struct({
   colors: Schema.Struct({
     bg: ThemeColor,
@@ -385,7 +389,7 @@ const ThemeSchemeColors = Schema.Struct({
     danger: ThemeColor,
     info: ThemeColor,
   }),
-  decoration: Schema.optionalKey(Schema.Struct({ module: Schema.NonEmptyString, name: Schema.NonEmptyString, moves: Schema.Boolean })),
+  decoration: Schema.optionalKey(Schema.Struct({ module: Schema.NonEmptyString, name: Schema.NonEmptyString, animation: Schema.optionalKey(ThemeAnimation) })),
 })
 
 /**

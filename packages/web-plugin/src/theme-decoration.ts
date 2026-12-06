@@ -3,15 +3,16 @@
  * `./theme/*` module a `Theme` contribution names. The page hands it an empty element filling the area behind the
  * conversation; it draws the picture `name` names there and returns how to take it down. `moving` is false when the
  * person turned motion off or the system asks for reduced motion: the decoration then draws its resting
- * picture and runs no timer, worker or animation. `frameRate` is the cap the person picked beside Motion
- * (`web.theme.fps`); `undefined` leaves the decoration its own.
+ * picture and runs no timer, worker or animation. `frameRate` is the most frames a second it may draw: the theme's
+ * declared `animation.fps`, capped by the person's pick beside Motion (`web.theme.fps`); 0 for a still decoration.
+ * An animated one is easiest written with `defineAnimatedTheme` (`./theme-scene.ts`).
  */
-interface ThemeDecorationOptions {
+export interface ThemeDecorationOptions {
   readonly host: HTMLElement
   readonly name: string
   readonly scheme: 'light' | 'dark'
   readonly moving: boolean
-  readonly frameRate: number | undefined
+  readonly frameRate: number
 }
 
 export interface ThemeDecoration {

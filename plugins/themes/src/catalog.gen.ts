@@ -268,7 +268,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/night-sky',
         name: 'dracula',
-        moves: true,
+        animation: {
+          fps: 60,
+        },
       },
     },
   },
@@ -306,7 +308,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/scene',
         name: 'honu-lagoon',
-        moves: true,
+        animation: {
+          fps: 30,
+        },
       },
     },
   },
@@ -344,7 +348,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/scene',
         name: 'koi-mosaic',
-        moves: true,
+        animation: {
+          fps: 30,
+        },
       },
     },
   },
@@ -381,7 +387,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/koi-pond',
         name: 'koi-pond',
-        moves: true,
+        animation: {
+          fps: 60,
+        },
       },
     },
     dark: {
@@ -407,7 +415,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/koi-pond',
         name: 'koi-pond',
-        moves: true,
+        animation: {
+          fps: 60,
+        },
       },
     },
   },
@@ -446,7 +456,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/scene',
         name: 'halftone-dawn',
-        moves: true,
+        animation: {
+          fps: 30,
+        },
       },
     },
     dark: {
@@ -472,7 +484,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/scene',
         name: 'halftone-dusk',
-        moves: true,
+        animation: {
+          fps: 30,
+        },
       },
     },
   },
@@ -511,7 +525,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/scene',
         name: 'plotter-tide',
-        moves: true,
+        animation: {
+          fps: 30,
+        },
       },
     },
     dark: {
@@ -537,7 +553,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/scene',
         name: 'plotter-tide-night',
-        moves: true,
+        animation: {
+          fps: 30,
+        },
       },
     },
   },
@@ -576,7 +594,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/scene',
         name: 'dither-dunes',
-        moves: true,
+        animation: {
+          fps: 30,
+        },
       },
     },
     dark: {
@@ -602,7 +622,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/scene',
         name: 'dither-dunes-night',
-        moves: true,
+        animation: {
+          fps: 30,
+        },
       },
     },
   },
@@ -641,7 +663,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/scene',
         name: 'paper-garden',
-        moves: true,
+        animation: {
+          fps: 30,
+        },
       },
     },
     dark: {
@@ -667,7 +691,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/scene',
         name: 'paper-garden-kraft',
-        moves: true,
+        animation: {
+          fps: 30,
+        },
       },
     },
   },
@@ -705,7 +731,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/scene',
         name: 'night-reef',
-        moves: true,
+        animation: {
+          fps: 30,
+        },
       },
     },
   },
@@ -743,7 +771,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/scene',
         name: 'snow-pines',
-        moves: true,
+        animation: {
+          fps: 30,
+        },
       },
     },
   },
@@ -781,7 +811,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/scene',
         name: 'braille-stars',
-        moves: true,
+        animation: {
+          fps: 30,
+        },
       },
     },
   },
@@ -819,7 +851,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/scene',
         name: 'teletext-clouds',
-        moves: true,
+        animation: {
+          fps: 30,
+        },
       },
     },
   },
@@ -857,7 +891,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/scene',
         name: 'vector-range',
-        moves: true,
+        animation: {
+          fps: 30,
+        },
       },
     },
   },
@@ -895,7 +931,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/scene',
         name: 'departure-board',
-        moves: true,
+        animation: {
+          fps: 30,
+        },
       },
     },
   },
@@ -933,7 +971,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/scene',
         name: 'blueprint',
-        moves: true,
+        animation: {
+          fps: 30,
+        },
       },
     },
   },
@@ -971,7 +1011,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/scene',
         name: 'deep-water',
-        moves: true,
+        animation: {
+          fps: 30,
+        },
       },
     },
   },
@@ -1009,7 +1051,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/scene',
         name: 'aurora',
-        moves: true,
+        animation: {
+          fps: 30,
+        },
       },
     },
   },
@@ -1047,7 +1091,9 @@ export const themeCatalog = [
       decoration: {
         module: '@maocode/themes/theme/scene',
         name: 'ember',
-        moves: true,
+        animation: {
+          fps: 30,
+        },
       },
     },
   },

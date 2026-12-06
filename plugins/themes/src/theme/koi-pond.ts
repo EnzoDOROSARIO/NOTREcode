@@ -1,52 +1,40 @@
-import { defineThemeDecoration } from '@maocode/web-plugin/theme-decoration'
+import { defineAnimatedTheme } from '@maocode/web-plugin/theme-scene'
 import { glassLayer } from './glass.ts'
 
 /**
  * The Koi Pond theme: koipond's Natural look (`../vendor/koipond`, MIT, see its NOTICE.md), the koi under teal water,
- * one centred picture covering the area behind the conversation, under the scene's glass (dshfiles `scene-catalog.ts`:
- * #176068 at 10 %). The picture is an asset of its own, fetched the first time the theme shows. With motion on, the koi
- * swim: `pond-motion.ts` (a chunk of its own, with three.js only in its worker) draws the pond over the picture, as
- * dshfiles' pond stage does.
+ * under the scene's glass (dshfiles `scene-catalog.ts`: #176068 at 10 %). The still picture is koipond's preview image,
+ * fetched the first time the theme shows. Moving, koipond's WebGL2 water, fish, pads and petals are drawn with three.js
+ * by a worker (`../vendor/dshfiles-stage/pond-worker.ts`, a chunk of its own) at the theme's 60 frames a second.
  */
 const still = new URL('../vendor/koipond/look-natural.webp', import.meta.url).href
 
-/** The moving pond's chunk is gone (a build replaced under the open page): the still picture stays. */
-const stillPicture = (error: unknown) =>
-  console.warn(`The Koi Pond theme shows its still picture: its moving pond did not load (${String(error)}). Reload the page for motion.`)
+/**
+ * A backdrop is not a full-resolution game: the pond's canvas and render targets stay under ~0.9 megapixels, also on
+ * HiDPI, and the page scales the canvas up (dshfiles `pond-protocol.ts` `pondResolution`, MIT).
+ */
+const pondResolution = (viewport: { readonly width: number; readonly height: number }) => {
+  const scale = Math.min(1, 1440 / Math.max(viewport.width, viewport.height), Math.sqrt(900_000 / (viewport.width * viewport.height)))
+  return [Math.max(1, Math.floor(viewport.width * scale)), Math.max(1, Math.floor(viewport.height * scale))] as const
+}
 
-export default defineThemeDecoration(({ host, moving, frameRate }) => {
-  const picture = document.createElement('div')
-  picture.dataset['themeScene'] = 'koi-pond'
-  Object.assign(picture.style, {
-    position: 'absolute',
-    inset: '0',
-    backgroundImage: `url("${still}")`,
-    backgroundSize: 'cover',
-    backgroundPosition: 'center',
-    backgroundRepeat: 'no-repeat',
-  })
-  const glass = glassLayer('#176068', 0.1)
-  host.append(picture, glass)
-  let live = true
-  let stopMotion: (() => void) | undefined
-  if (moving)
-    import('./pond-motion.ts')
-      .then(motion => {
-        if (!live) return
-        stopMotion = motion.animatePond({
-          host,
-          before: glass,
-          frameRate,
-          onCanvas: drawing => {
-            picture.style.visibility = drawing ? 'hidden' : 'visible'
-          },
-        })
-      })
-      .catch(stillPicture)
-  return () => {
-    live = false
-    stopMotion?.()
-    picture.remove()
-    glass.remove()
-  }
+export default defineAnimatedTheme({
+  still: () => {
+    const picture = document.createElement('div')
+    picture.dataset['themeScene'] = 'koi-pond'
+    Object.assign(picture.style, {
+      position: 'absolute',
+      inset: '0',
+      backgroundImage: `url("${still}")`,
+      backgroundSize: 'cover',
+      backgroundPosition: 'center',
+      backgroundRepeat: 'no-repeat',
+    })
+    return { picture, glass: glassLayer('#176068', 0.1) }
+  },
+  scene: () =>
+    Promise.resolve({
+      worker: () => new Worker(new URL('../vendor/dshfiles-stage/pond-worker.ts', import.meta.url), { type: 'module', name: 'maocode-koi-pond' }),
+      resolution: pondResolution,
+    }),
 })

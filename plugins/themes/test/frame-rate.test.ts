@@ -1,15 +1,22 @@
 import { describe, expect, it } from '@effect/vitest'
-import { frameRateFor } from '../src/theme/motion-gate.ts'
+import { themeCatalog } from '../src/index.ts'
 
 /**
- * The cap a moving decoration draws at: the one picked beside Motion (`web.theme.fps`), else its own: 24 for a WebGL
- * scene such as Koi Pond's water (a GPU process at 33 % of a core at 30 fps), 30 for a scene of placed sprites.
+ * The frame budget each animated theme declares (`animation.fps`): Koi Pond's WebGL water at the display's 60, as DSH
+ * draws it (owner round 37: it swam at 24 and looked like a slideshow next to DSH), a scene of placed sprites at 30
+ * (each CSS step it samples is slow). The person's frame rate beside Motion can only lower it.
  */
-describe('a decoration frame cap', () => {
-  it('is 24 for a WebGL scene and 30 for sprites until one is picked, then the pick for both', () => {
-    expect(frameRateFor({ stage: 'webgl' })).toBe(24)
-    expect(frameRateFor({ stage: 'sprites' })).toBe(30)
-    expect(frameRateFor({ stage: 'webgl', chosen: 60 })).toBe(60)
-    expect(frameRateFor({ stage: 'sprites', chosen: 15 })).toBe(15)
+describe('an animated theme frame budget', () => {
+  it('is 60 for Koi Pond and 30 for every sprite scene', () => {
+    const budgets = new Map(
+      themeCatalog.flatMap(theme =>
+        (['light', 'dark'] as const).flatMap(scheme => {
+          const decoration = theme[scheme]?.decoration
+          return decoration === undefined ? [] : [[`${decoration.module}#${decoration.name}`, decoration.animation?.fps]]
+        }),
+      ),
+    )
+    expect(budgets.get('@maocode/themes/theme/koi-pond#koi-pond')).toBe(60)
+    expect([...budgets].filter(([key]) => key.startsWith('@maocode/themes/theme/scene#')).every(([, fps]) => fps === 30)).toBe(true)
   })
 })

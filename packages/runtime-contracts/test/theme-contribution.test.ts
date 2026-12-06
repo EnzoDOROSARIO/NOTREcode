@@ -31,7 +31,7 @@ const nightReef: ThemeContribution = {
   title: 'Night Reef',
   description: 'Coral and drifting light under a dark sea.',
   provenance: { source: 'dshfiles ui-styles gallery; scene from anthropics/claude-plugins-official theme-examples', license: 'MIT; scene Apache-2.0' },
-  dark: { colors: roles, decoration: { module: '@maocode/themes/theme/scene', name: 'night-reef', moves: true } },
+  dark: { colors: roles, decoration: { module: '@maocode/themes/theme/scene', name: 'night-reef', animation: { fps: 30 } } },
 }
 
 const decode = Schema.decodeUnknownResult(UiContribution)
@@ -50,6 +50,14 @@ describe('Theme contribution', () => {
     assert.isTrue(decode({ ...nightReef, dark: { colors: { ...roles, accent: 'red' } } })._tag === 'Failure')
     const { info: _info, ...missing } = roles
     assert.isTrue(decode({ ...nightReef, dark: { colors: missing } })._tag === 'Failure')
+  })
+
+  it('declares an animated decoration with the frames a second it draws at most, or a still one', () => {
+    const scene = (decoration: { readonly module: string; readonly name: string; readonly animation?: { readonly fps: number } }) =>
+      decode({ ...nightReef, dark: { colors: roles, decoration } })
+    assert.isTrue(scene({ module: '@maocode/themes/theme/koi-pond', name: 'koi-pond', animation: { fps: 60 } })._tag === 'Success')
+    assert.isTrue(scene({ module: '@maocode/themes/theme/night-sky', name: 'night-sky' })._tag === 'Success')
+    for (const fps of [0, 121, 29.5]) assert.isTrue(scene({ module: '@maocode/themes/theme/scene', name: 'night-reef', animation: { fps } })._tag === 'Failure')
   })
 
   it('names itself with an id a selector can carry, and says where it comes from', () => {

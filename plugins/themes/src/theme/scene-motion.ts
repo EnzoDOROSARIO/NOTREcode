@@ -1,7 +1,7 @@
+import { watchMotion } from '@maocode/web-plugin/theme-scene'
 import { planScene, rasterizePlan, SceneCompileError } from '../vendor/dshfiles-stage/compile.ts'
 import type { WorkerMessage } from '../vendor/dshfiles-stage/model.ts'
 import { SceneView } from '../vendor/dshfiles-stage/view.ts'
-import { frameRateFor, watchMotion } from './motion-gate.ts'
 
 /** Rasterise again when the device scale drifts this far from the pictures', so they never look soft. */
 const rescale = 1.15
@@ -14,7 +14,7 @@ const pixelRatio = () => globalThis.devicePixelRatio || 1
  * animated image, Chrome re-rasterises the whole viewport-sized SVG on the CPU every frame (Snow Pines kept 1.5 cores
  * busy). The SVG is compiled once here (`../vendor/dshfiles-stage/compile.ts`: each moving part a picture, each CSS
  * animation a track of sampled values); the worker then places those pictures on an `OffscreenCanvas` at most
- * `frameRate` times a second (`frameRateFor`), off the page's main thread, and only while `watchMotion` lets it.
+ * `frameRate` times a second (the theme's budget), off the page's main thread, and only while `watchMotion` lets it.
  *
  * Answers how to stop, or undefined where the browser has no `OffscreenCanvas` or the scene does not compile: the caller
  * keeps the resting picture.
@@ -26,8 +26,8 @@ export const animateScene = async (options: {
   readonly svg: string
   readonly isLive: () => boolean
   readonly onDrawn: () => void
-  /** The cap the person picked (`web.theme.fps`); none, a sprite scene's own. */
-  readonly frameRate: number | undefined
+  /** The most frames a second it draws: the theme's `animation.fps`, capped by the person's pick. */
+  readonly frameRate: number
 }): Promise<(() => void) | undefined> => {
   const canvas = document.createElement('canvas')
   if (typeof canvas.transferControlToOffscreen !== 'function' || typeof Worker !== 'function') return undefined
@@ -86,6 +86,6 @@ export const animateScene = async (options: {
   }
   options.onDrawn()
   globalThis.addEventListener('resize', place)
-  stopWatching = watchMotion(moving => post({ type: 'run', running: moving, frameRate: frameRateFor({ stage: 'sprites', chosen: options.frameRate }) }))
+  stopWatching = watchMotion(moving => post({ type: 'run', running: moving, frameRate: options.frameRate }))
   return stop
 }

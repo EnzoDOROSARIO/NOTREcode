@@ -23,23 +23,25 @@ backdrops do, unless the person turns motion off (`web.theme.motion: false`) or 
 scene then shows its resting picture (its own reduced-motion rules applied always), the night sky its stars at full
 brightness.
 
-With motion on, the resting picture shows first and a lazy chunk takes over, as dshfiles' scene and pond stages do:
+Moving, the resting picture shows first and a lazy chunk takes over, as dshfiles' scene and pond stages do:
 
 1. A scene (`theme/scene-motion.ts`) is compiled once from its SVG (each moving part a picture, each CSS animation a
    track) and a worker draws it on an `OffscreenCanvas` (`vendor/dshfiles-stage/worker.ts`, 3.8 kB gz).
-2. Koi Pond (`theme/pond-motion.ts`) runs koipond's WebGL2 water, fish and pads in a worker with three.js
-   (`vendor/dshfiles-stage/pond-worker.ts`, 151 kB gz), on a canvas bounded to ~0.9 megapixels. Without hardware WebGL2
-   the still picture stays.
+2. Koi Pond is an animated theme on maocode's contract (`defineAnimatedTheme`, `@maocode/web-plugin/theme-scene`,
+   [docs/guide/animated-themes.md](../../docs/guide/animated-themes.md)): koipond's WebGL2 water, fish, pads and petals
+   drawn with three.js by a worker (`vendor/dshfiles-stage/pond-worker.ts`, 151 kB gz) on a canvas bounded to ~0.9
+   megapixels. Without hardware WebGL2 the still picture stays.
 
-Koi Pond's WebGL pond draws at most 24 frames a second and the sprite scenes 30 (`theme/motion-gate.ts`), unless
-Settings › Appearance › Motion's frame rate (`web.theme.fps`: 15, 24, 30 or 60) caps both; none draws while the tab is
-hidden or unfocused or the system asks for reduced motion. The page's main thread only compiles a scene once; entry and initial chunks carry none
-of it.
+Each theme declares its frame budget (`animation.fps`): Koi Pond 60, the sprite scenes 30. Settings › Appearance ›
+Motion's frame rate (`web.theme.fps`: 15, 24, 30 or 60) can lower it, never raise it; none draws while the tab is hidden
+or unfocused or the system asks for reduced motion. The page's main thread only compiles a scene once; entry and initial
+chunks carry none of it.
 
 Measured 2026-12-05 on an M4 MacBook (headless Chromium, ANGLE Metal, 1280×800 @2x, 10 s trace): Snow Pines draws at
 30 fps from a 60 Hz worker loop, p95 frame 0.3 ms, worker 0.4 % of a core, GPU process 2.5 %, page main thread under
-20 ms of work; Koi Pond draws at 28 fps, p95 frame 5.8 ms, worker 13 % of a core, GPU process 33 %; a hidden tab or
-reduced motion draws no frame.
+20 ms of work. Koi Pond, 2026-12-06 on the bundled CLI (`node apps/cli/build.ts --no-binaries`, the build `mao-update`
+makes): 60.1 fps, p95 frame 3.1 ms, worker 16 % of a core, GPU process 34 %, page main thread 3 % (it was 22.6 fps at
+its old 24 cap, GPU process 52 %); a hidden tab or reduced motion draws no frame.
 
 ## Provenance
 

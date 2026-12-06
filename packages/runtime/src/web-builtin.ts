@@ -20,7 +20,7 @@ const WebTheme = Schema.Struct({
     Schema.Literals([15, 24, 30, 60]).annotate({
       title: 'Frame rate',
       description:
-        'The most frames a second a moving decoration draws. Unset, each draws at its own: 24 for a WebGL scene such as Koi Pond, 30 for the others. Lower saves battery.',
+        'The most frames a second a moving decoration draws. Unset, each draws at the rate its theme declares (Koi Pond 60, a scene 30); a pick lowers it, never raises it. Lower saves battery.',
     }),
   ),
 })
