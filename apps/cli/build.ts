@@ -15,6 +15,7 @@ import { distributionFile, readDistribution } from '../../tooling/composition/di
 import { CompositionForge } from '../../tooling/composition/forge.ts'
 import { CompositionWorkspace } from '../../tooling/composition/workspace.ts'
 import { cliMinify } from './build-options.ts'
+import { publishDist } from './dist-swap.ts'
 import { contributedLoaders } from './src/contributed-loaders.gen.ts'
 import { readUiFolders, uiAssetsPlugin } from './ui-assets.ts'
 import { prepareWebAssets, webAssetsPlugin } from './web-assets.ts'
@@ -56,6 +57,9 @@ const buildCli = Effect.fn('cli build')(function* () {
   // `--out-dir <dir>` builds elsewhere, so a test can own its bundle while another build rewrites `dist/`.
   const outDirFlag = argv.indexOf('--out-dir')
   const dist = outDirFlag === -1 ? path.join(root, 'dist') : path.resolve(argv[outDirFlag + 1] ?? 'dist')
+  // Everything is written beside `dist` and published at the end, so a `mao serve` running the previous bundle keeps
+  // finding its chunks while this build runs and after it (`dist-swap.ts`).
+  const stage = `${dist}.next`
   const binaries = !argv.includes('--no-binaries')
   const plainBinary = argv.includes('--plain-binary')
   const web = !argv.includes('--no-web')
@@ -75,8 +79,8 @@ const buildCli = Effect.fn('cli build')(function* () {
   const builtAt = yield* Clock.currentTimeMillis
   const buildId = `${builtAt.toString(36)}-${hex(SecureRandom.randomBytesUnsafe(4))}`
 
-  yield* fs.remove(dist, { recursive: true, force: true })
-  yield* fs.makeDirectory(dist, { recursive: true })
+  yield* fs.remove(stage, { recursive: true, force: true })
+  yield* fs.makeDirectory(stage, { recursive: true })
 
   // The UI ships inside every artifact, so a binary answers `GET /` with no checkout beside it. Building it here, not in a
   // CI step, keeps `node apps/cli/build.ts` the one command that produces an installable `mao`.
@@ -130,11 +134,11 @@ const buildCli = Effect.fn('cli build')(function* () {
         ...(uiAssets.count === 0 ? [] : [uiAssetsPlugin(uiAssets)]),
       ],
       logLevel: 'warn',
-      output: { dir: dist, entryFileNames: 'mao.mjs', format: 'esm', minify: cliMinify, codeSplitting: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },
+      output: { dir: stage, entryFileNames: 'mao.mjs', format: 'esm', minify: cliMinify, codeSplitting: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },
     }),
   )
 
-  const bundle = yield* fs.stat(path.join(dist, 'mao.mjs'))
+  const bundle = yield* fs.stat(path.join(stage, 'mao.mjs'))
   yield* Console.log(`dist/mao.mjs\t${(Number(bundle.size) / 1024).toFixed(0)} KiB\tbuild ${buildId}`)
 
   // The forge manifest (plans/work/composition.md chunk 4): the distribution this bundle was generated from, the lazy
@@ -161,7 +165,7 @@ const buildCli = Effect.fn('cli build')(function* () {
     commands,
     resolved: commandResolutions.resolved,
   }).pipe(Effect.provide(Digest.layerWebCrypto))
-  yield* fs.writeFileString(path.join(dist, 'forge.json'), `${JSON.stringify(forge, null, 2)}\n`)
+  yield* fs.writeFileString(path.join(stage, 'forge.json'), `${JSON.stringify(forge, null, 2)}\n`)
   const unknown = forge.commands.filter(row => row.closure.status === 'unknown').length
   yield* Console.log(
     `dist/forge.json\t${forge.fingerprint.slice(0, 12)}\t${forge.chunks.length} chunks, ${forge.commands.length} commands (${unknown} unknown closure${unknown === 1 ? '' : 's'})`,
@@ -182,7 +186,7 @@ const buildCli = Effect.fn('cli build')(function* () {
       platform: 'node',
       external: [...bundleExternals, /^[^./]/u],
       logLevel: 'warn',
-      output: { dir: path.join(dist, 'isolation'), entryFileNames: '[name].mjs', format: 'esm', minify: true },
+      output: { dir: path.join(stage, 'isolation'), entryFileNames: '[name].mjs', format: 'esm', minify: true },
     }),
   )
   yield* Console.log(`dist/isolation/\tisolate-runner.mjs, plugin-api.mjs\tisolated plugin child`)
@@ -190,10 +194,10 @@ const buildCli = Effect.fn('cli build')(function* () {
   // The bundle is current while the checkout still points at the commit it was built from, so the build records that
   // commit beside it: a launcher compares two files instead of walking thousands of them on every `mao` call.
   if (Option.isSome(stamped)) {
-    yield* fs.writeFileString(path.join(dist, '.source-commit'), `${stamped.value}\n`)
+    yield* fs.writeFileString(path.join(stage, '.source-commit'), `${stamped.value}\n`)
     yield* Console.log(`dist/.source-commit\t${stamped.value.slice(0, 12)}\tsource commit`)
   } else yield* Console.log('dist/.source-commit\tskipped (no Git commit here: a launcher will run the sources)')
-  if (!binaries) return
+  if (!binaries) return yield* publishDist({ stage, dist })
 
   // Bun rebundles the Rolldown output. Keep the dev-only Vite loader external there too, including for an out-of-tree dist,
   // and node-pty: a binary opens terminals through Bun's own PTY (`plugins/processes/src/supervisor/pty.ts`) and never
@@ -213,8 +217,8 @@ const buildCli = Effect.fn('cli build')(function* () {
       ...bunExternals,
       `--target=bun-${target}`,
       '--outfile',
-      path.join(dist, name),
-      path.join(dist, 'mao.mjs'),
+      path.join(stage, name),
+      path.join(stage, 'mao.mjs'),
     ]
     return spawner.exitCode(ChildProcess.make('bun', command, { cwd: root, stdout: 'inherit', stderr: 'inherit' })).pipe(
       Effect.mapError(
@@ -232,7 +236,7 @@ const buildCli = Effect.fn('cli build')(function* () {
             hint: `Run \`bun ${command.join(' ')}\` in ${root} to see Bun's own error (a download failure needs the network: Bun fetches the target's runtime).`,
           }),
       ),
-      Effect.andThen(fs.stat(path.join(dist, name))),
+      Effect.andThen(fs.stat(path.join(stage, name))),
       Effect.andThen(info => Console.log(`dist/${name}\t${(Number(info.size) / 1024 / 1024).toFixed(0)} MiB`)),
     )
   }
@@ -240,7 +244,7 @@ const buildCli = Effect.fn('cli build')(function* () {
   const sha256 = (name: string) =>
     Effect.gen(function* () {
       const digest = yield* Digest.Digest
-      return yield* digest.digestHex(Digest.sha256, yield* fs.readFile(path.join(dist, name)))
+      return yield* digest.digestHex(Digest.sha256, yield* fs.readFile(path.join(stage, name)))
     }).pipe(Effect.provide(Digest.layerWebCrypto))
 
   if (targets !== undefined) {
@@ -249,9 +253,9 @@ const buildCli = Effect.fn('cli build')(function* () {
     // are relative so one file verifies the set wherever it is unpacked, and sorted so a rebuild produces the same file.
     const names = targets.map(target => `mao-${target}`).sort()
     const lines = yield* Effect.forEach(names, name => Effect.map(sha256(name), hash => `${hash}  ${name}`))
-    yield* fs.writeFileString(path.join(dist, 'SHA256SUMS'), `${lines.join('\n')}\n`)
+    yield* fs.writeFileString(path.join(stage, 'SHA256SUMS'), `${lines.join('\n')}\n`)
     yield* Console.log(`dist/SHA256SUMS\t${names.length} file${names.length === 1 ? '' : 's'}\tverify with \`shasum -a 256 -c SHA256SUMS\` in ${dist}`)
-    return
+    return yield* publishDist({ stage, dist })
   }
 
   // Release binary: `bun build --compile --bytecode --format=esm` clears the startup budgets the Node bundle cannot
@@ -262,20 +266,25 @@ const buildCli = Effect.fn('cli build')(function* () {
   const bun = (name: string, args: ReadonlyArray<string>) =>
     spawner
       .exitCode(
-        ChildProcess.make('bun', ['build', '--compile', '--minify', ...bunExternals, ...args, '--outfile', path.join(dist, name), path.join(dist, 'mao.mjs')], {
-          cwd: root,
-          stdout: 'inherit',
-          stderr: 'inherit',
-        }),
+        ChildProcess.make(
+          'bun',
+          ['build', '--compile', '--minify', ...bunExternals, ...args, '--outfile', path.join(stage, name), path.join(stage, 'mao.mjs')],
+          {
+            cwd: root,
+            stdout: 'inherit',
+            stderr: 'inherit',
+          },
+        ),
       )
       .pipe(
         Effect.filterOrFail(code => code === 0),
-        Effect.andThen(fs.stat(path.join(dist, name))),
+        Effect.andThen(fs.stat(path.join(stage, name))),
         Effect.andThen(info => Console.log(`dist/${name}\t${(Number(info.size) / 1024 / 1024).toFixed(0)} MiB`)),
       )
   yield* Effect.andThen(bun('mao-bun-bytecode', ['--bytecode', '--format=esm']), plainBinary ? bun('mao-bun', []) : Effect.void).pipe(
     Effect.catch(() => Console.log('bun not available (nix run nixpkgs#bun -- node apps/cli/build.ts); skipped the compiled binary')),
   )
+  yield* publishDist({ stage, dist })
 })
 
 // The failure report Node prints carries the message only; the hint is what tells a maintainer how to fix the build.
