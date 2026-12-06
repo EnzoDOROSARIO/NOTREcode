@@ -26,7 +26,7 @@ Answers `MUST` VT17 / L8 / L9 in [plans/14-gap-audit.md](../../plans/14-gap-audi
 
 The six user-facing operations are exposed on every channel through `exposeTools` (applied only while the mcp plugin's
 `tools.exposed` is loaded) with render specs: agent tool, MCP tool, generated `mao compute …` commands (the hand-written
-ones in `apps/cli/src/commands/compute.ts` print the same render specs), and web palette actions. `compute.release` is
+ones in `src/cli/compute.ts` print the same render specs), and web palette actions. `compute.release` is
 marked `destructive`. The adapter seams are `Internal` exposures: the token never reaches a tool caller.
 
 ## How it works

@@ -38,7 +38,7 @@ The operation is in-process only (`Internal`): a transport caller — a paired d
 
 One `exposeTools` declaration gives every operation as an agent tool, an MCP tool, a generated `mao` command and a palette action: `mao orgs create|list|get|remove`, `mao orgs projects add|remove`, `mao orgs roles list|set|remove`, `mao orgs hiring get|set`, `mao members list|add|hire|update|remove|invite|invitations|uninvite|accept|me|candidates`, `mao threads access|share|unshare`. Recorded session: [apps/cli/artifacts/members-session.txt](../../apps/cli/artifacts/members-session.txt). Remote clients get the reads and member writes in `@default` (refused by role in the plugin) and `orgs.create`/`orgs.remove` in `@admin`.
 
-The web settings section is a Settings island in `apps/web` (`views/islands/members-component.ts`, registered in `effect-ui/islands.ts`): it reads and writes `orgs.*` / `members.*` on the page's connection with the app's shared buttons, and shows the empty state that creates the first organization.
+The web settings section is a Settings island in this plugin (`src/ui/members.ts`): it reads and writes `orgs.*` / `members.*` on the page's connection with the app's shared buttons, and shows the empty state that creates the first organization.
 
 ## Config (`plugins.builtin.members.config`)
 

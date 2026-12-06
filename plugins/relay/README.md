@@ -85,7 +85,7 @@ nothing: it names the device and points at `mao devices revoke`, because a misma
 between the two. The refusal lives in `host.ts` (handshake and per-call `Authenticate`) and in the plugin's `admit`
 guard, all off one predicate (`deviceRefusal` in `src/store.ts`: revoked → expired → unconfirmed). Confirmation is
 opt-in for the same reason `--approve` is: a QR-only pairing keeps its one-scan flow, while a helper session (see
-`plans/help-link.md`) asks for it. The code is kept only while a device waits (it is worthless without that device's
+the retired help-link plan, in version control history) asks for it. The code is kept only while a device waits (it is worthless without that device's
 live handshake) and cleared on confirmation (`test/confirmation.test.ts`).
 
 ### The two pairing methods (`link`, `code`)

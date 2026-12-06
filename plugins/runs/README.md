@@ -251,7 +251,7 @@ check returning nothing, a version-only plugin hash, a replay lookup that runs t
 7. **Forks** (`runs.fork`): the engine copies the first `through` committed steps (results, `committed` events in order,
    their records) into a new run, records `run:fork { from, through }`, and starts it on the current plugins: the
    copied steps replay, the next one runs live. `runs.forkInput` (matched on the kind, from `runKind({ fork })`) maps
-   the input; a kind without one reuses input and thread. The agent loop's hook (`src/turn-fork.ts`) forks the thread at
+   the input; a kind without one reuses input and thread. The agent loop's hook (`plugins/agent-loop/src/turn-fork.ts`) forks the thread at
    the last seq the kept steps saw or wrote (`threads.fork` keeps seqs, so their journaled seqs stay true; the fork is
    linked in `threads.tree`), so the live part never posts into the original thread.
 8. **Prompt text lifetime**: a recorded system prompt is stored with `artifacts.put { holder: 'run:<runId>' }`: no own

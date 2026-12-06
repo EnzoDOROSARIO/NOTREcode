@@ -608,6 +608,11 @@ fixture (`tooling/antislop/maocode/fixtures/bad/no-effect-unstable-import.ts`); 
 
 ## `DECIDED` rows in plans/work
 
+Re-checked 2026-12-06: the r19-research rows below that read MISSING landed later the same day and the plan is retired:
+the `role:<preset>` memory scope (`plugins/memory/src/contracts.ts`), the tailscale plugin (`plugins/tailscale`, slice
+1), Open in editor (`plugins/host-open`), `codemode.prestart` (`plugins/codemode/src/contracts.ts`) and the DSH secret
+backend (`plugins/ai-accounts/src/dsh-credentials.ts`); the land button in the header is ⚠ not re-checked.
+
 `web-thread-ux.md` is the web lead's and was skipped. Rows that only record a past finding (`cleanup-2026-12-05.md`,
 `composition-audit-2.md` status lines, `README.md` index) are not product claims and are left out.
 
