@@ -1,6 +1,7 @@
 import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { annotationsAdd } from '@maocode/annotations/contracts'
+import { processesShutdown } from '@maocode/processes/contracts'
 import { css } from '@maocode/design/css'
 import { IslandEvents, IslandInstance, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
@@ -26,7 +27,10 @@ import { excerptLabel } from './excerpt.ts'
 export const TerminalMessage = UiSchema.TaggedEnum({
   /** `pin`: the key and thread to keep in the panel's params, `null` when they already hold them. */
   Opened: { name: Schema.String, thread: Schema.String, pin: Schema.NullOr(Schema.Struct({ key: Schema.String, thread: Schema.String })) },
-  Failed: { message: Schema.String },
+  /** `outdated`: an older build's supervisor refused to start the shell, so Restart supervisor is offered. */
+  Failed: { message: Schema.String, outdated: Schema.Boolean },
+  PressedRestart: {},
+  Restarted: {},
   Selected: { text: Schema.String, label: Schema.String },
   RequestedSend: {},
   Sent: { label: Schema.String },
@@ -44,6 +48,8 @@ const TerminalModel = Schema.Struct({
   selection: Schema.String,
   label: Schema.String,
   notice: Schema.String,
+  /** Restart supervisor: offered for an older build's supervisor, `restarting` once pressed. */
+  restart: Schema.Literals(['none', 'offered', 'restarting']),
   /** Bumped by Reopen, so the mount starts again on the same shell name. */
   run: Schema.Int,
 })
@@ -83,7 +89,13 @@ export class OpenTerminal extends Command.Service<OpenTerminal>()('terminal-isla
           const opened = yield* client.invoke(terminalOpen, thread === '' ? request : { ...request, thread })
           const pinned = key === undefined || (params.key !== undefined && params.thread !== undefined)
           return TerminalMessage.Opened({ name: opened.name, thread: opened.thread ?? '', pin: pinned ? null : { key, thread } })
-        }).pipe(Effect.catch(error => Effect.succeed(TerminalMessage.Failed({ message: describeError(error) }))))
+        }).pipe(
+          Effect.catch(error =>
+            Effect.succeed(
+              TerminalMessage.Failed({ message: describeError(error), outdated: error._tag === 'SupervisorUnavailable' && error.outdated !== undefined }),
+            ),
+          ),
+        )
     }),
   )
 }
@@ -91,6 +103,25 @@ export class OpenTerminal extends Command.Service<OpenTerminal>()('terminal-isla
 /** The layout no longer holds this panel: it was closed, not reloaded, collapsed or moved. */
 const panelClosed = (instance: Option.Option<{ readonly id: string; readonly live?: ((panel: string) => boolean) | undefined }>) =>
   Option.match(instance, { onNone: () => false, onSome: panel => panel.live?.(panel.id) === false })
+
+/**
+ * Restart supervisor, as the process rows offer it: `processes.shutdown` on the older build's supervisor, which ends what
+ * it runs (the person pressed it), then the panel opens its shell again on a current one.
+ */
+export class RestartSupervisor extends Command.Service<RestartSupervisor>()('terminal-island/RestartSupervisor', { args: {}, success: TerminalMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        client.invoke(processesShutdown, { confirm: true }).pipe(
+          Effect.as(TerminalMessage.Restarted()),
+          Effect.catch(error =>
+            Effect.succeed(TerminalMessage.Failed({ message: `The supervisor could not be restarted: ${describeError(error)}`, outdated: false })),
+          ),
+        )
+    }),
+  )
+}
 
 /** Quotes the selection into the thread's next message: an annotation draft, the chip the composer shows. */
 export class SendSelection extends Command.Service<SendSelection>()('terminal-island/SendSelection', {
@@ -150,7 +181,7 @@ export const AttachTerminal = Mount.makeStream('TerminalAttach', { args: { name:
         Stream.runForEach(event =>
           event._tag === 'Output' ? Effect.sync(() => attached.write(event.text)) : Queue.offer(messages, TerminalMessage.Ended({ status: event.status })),
         ),
-        Effect.catch(error => Queue.offer(messages, TerminalMessage.Failed({ message: describeError(error) }))),
+        Effect.catch(error => Queue.offer(messages, TerminalMessage.Failed({ message: describeError(error), outdated: false }))),
       )
       yield* Effect.forkScoped(typing)
       yield* Effect.forkScoped(sizing)
@@ -197,13 +228,15 @@ const styles = {
 const TerminalDef = Html.component({ name: 'Terminal', model: TerminalModel, message: TerminalMessage, events: IslandEvents })
 
 export const TerminalNoDeps = TerminalDef.make({
-  init: $ => $.set({ name: '', thread: '', error: '', ended: '', selection: '', label: '', notice: '', run: 0 }).run(OpenTerminal.make()),
+  init: $ => $.set({ name: '', thread: '', error: '', ended: '', selection: '', label: '', notice: '', restart: 'none', run: 0 }).run(OpenTerminal.make()),
   update: {
     Opened: ($, { name, thread, pin }) => {
-      const opened = $.evolve({ name, thread, error: '', ended: '' })
+      const opened = $.evolve({ name, thread, error: '', ended: '', restart: 'none' })
       return pin === null ? opened : opened.emit(IslandEvents.ParamsChanged({ params: pin }))
     },
-    Failed: ($, { message }) => $.evolve({ error: message }),
+    Failed: ($, { message, outdated }) => $.evolve({ error: message, restart: outdated ? 'offered' : 'none' }),
+    PressedRestart: $ => ($.model.restart === 'offered' ? $.evolve({ restart: 'restarting' }).run(RestartSupervisor.make()) : $),
+    Restarted: $ => $.run(OpenTerminal.make()),
     Selected: ($, { text, label }) => (text === '' ? $.evolve({ selection: text, label }) : $.evolve({ selection: text, label, notice: '' })),
     RequestedSend: $ =>
       $.model.selection === '' || $.model.thread === ''
@@ -221,6 +254,17 @@ export const TerminalNoDeps = TerminalDef.make({
       .class(styles.root)
       .children(
         model.error === '' ? null : h.p.attr('role', 'alert').attr('data-terminal-error', '').class(styles.status).children(model.error),
+        model.restart === 'none'
+          ? null
+          : h.div.class(styles.status).children(
+              h.button
+                .attr('type', 'button')
+                .attr('data-terminal-action', 'restart-supervisor')
+                .class(buttonClasses.secondarySm)
+                .disabled(model.restart === 'restarting')
+                .on('click', TerminalMessage.PressedRestart())
+                .children(model.restart === 'restarting' ? 'Restarting supervisor…' : 'Restart supervisor'),
+            ),
         model.name === ''
           ? h.div.class(styles.screen).attr('aria-busy', 'true')
           : h.div
@@ -262,7 +306,7 @@ export const TerminalNoDeps = TerminalDef.make({
 })
 
 export const TerminalPanel = TerminalNoDeps.pipe(
-  Component.provide([OpenTerminal.layer.pipe(Layer.provide(FocusedThread.layer)), SendSelection.layer], { local: true }),
+  Component.provide([OpenTerminal.layer.pipe(Layer.provide(FocusedThread.layer)), SendSelection.layer, RestartSupervisor.layer], { local: true }),
 )
 
 export default { component: TerminalPanel, events: IslandEvents } satisfies IslandModule

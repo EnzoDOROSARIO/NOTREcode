@@ -3,7 +3,7 @@ import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { IslandEvents } from '@maocode/web-plugin'
 import { Effect } from 'effect'
-import { AttachTerminal, OpenTerminal, TerminalMessage, TerminalNoDeps } from '../src/ui/terminal.ts'
+import { AttachTerminal, OpenTerminal, RestartSupervisor, TerminalMessage, TerminalNoDeps } from '../src/ui/terminal.ts'
 
 /**
  * A terminal panel owns one shell (owner r33 item 14): the first open pins that shell's key and thread in the panel's
@@ -29,6 +29,26 @@ describe('the terminal panel', () => {
         .expectMount(AttachTerminal({ name: 'terminal:t1:p3-mfx2', run: 0 }))
         .expect(Locator.attr('data-terminal', 'terminal:t1:p3-mfx2'))
         .toExist()
+    }),
+  )
+
+  // An older build's supervisor runs the owner's shells and starts no new one on its old code: the panel offers the one
+  // press that replaces it (the process rows' Restart supervisor), then opens its shell on the current one.
+  it.effect("offers Restart supervisor when an older build's supervisor refuses a new shell, then opens it again", () =>
+    Effect.gen(function* () {
+      const restart = Locator.attr('data-terminal-action', 'restart-supervisor')
+      const s = yield* HtmlScene.make(TerminalNoDeps, {})
+      s.resolve(OpenTerminal, TerminalMessage.Failed({ message: 'a supervisor from an older maocode build runs 8 processes', outdated: true }))
+        .expect(Locator.attr('data-terminal-error'))
+        .toHaveText('a supervisor from an older maocode build runs 8 processes')
+        .click(restart)
+        .expect(restart)
+        .toHaveText('Restarting supervisor…')
+        .resolve(RestartSupervisor, TerminalMessage.Restarted())
+        .resolve(OpenTerminal, TerminalMessage.Opened({ name: 'terminal:t1:p3-mfx2', thread: 't1', pin: null }))
+        .expectMount(AttachTerminal({ name: 'terminal:t1:p3-mfx2', run: 0 }))
+        .expect(restart)
+        .toBeAbsent()
     }),
   )
 })
