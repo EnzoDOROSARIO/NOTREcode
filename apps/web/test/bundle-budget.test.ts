@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { buildWeb } from '../src/build.ts'
-import { measureWeb, webBudgets } from '../src/bundle-size.ts'
+import { productionBuild } from './production-build.ts'
+import { measureBuild, webBudgets } from '../src/bundle-size.ts'
 
 /**
  * The shell root's children that load with their own chunk on first draw (`Component.lazy`), not with the page: the
@@ -34,7 +34,7 @@ describe('web bundle budget', () => {
     'the page loads under its gzip budgets, without the lazy components, the pairing page or the relay client',
     () =>
       Effect.gen(function* () {
-        const measured = yield* measureWeb()
+        const measured = yield* productionBuild.pipe(Effect.flatMap(measureBuild))
         const initialModules = measured.chunks.filter(chunk => chunk.initial).flatMap(chunk => chunk.modules.map(module => module.id))
         for (const component of lazyComponents) {
           assert.isTrue(
@@ -183,7 +183,7 @@ describe('web bundle budget', () => {
     'the built page imports no node: module, statically or in a dynamic import()',
     () =>
       Effect.gen(function* () {
-        const files = yield* buildWeb({ write: false })
+        const files = yield* productionBuild
         const chunks = files.filter(file => file.kind === 'chunk')
         // A `node:` specifier is how a server graph would reach the page, statically or behind a dynamic import.
         const specifier = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)["'](node:[^"']+)["']/gu
@@ -197,7 +197,7 @@ describe('web bundle budget', () => {
     'the production build carries no Effect UI devtools code, flag or not',
     () =>
       Effect.gen(function* () {
-        const files = yield* buildWeb({ write: false })
+        const files = yield* productionBuild
         // `@effect/ui-devtools` is a dev tool (`MAOCODE_EFFECT_UI_DEVTOOLS=1`, vite-config.ts): its overlay, its MCP
         // client and the island branch that imports them are gone from a build, whatever the shell exports.
         const devtoolsModule = files

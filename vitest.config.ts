@@ -80,7 +80,7 @@ export default defineConfig({
         test: {
           ...shared,
           name: 'unit',
-          globalSetup: [leakTeardown],
+          globalSetup: [leakTeardown, './apps/web/test/production-build-global.ts'],
           include: [
             'packages/*/test/**/*.test.ts',
             'plugins/*/test/**/*.test.ts',

@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import { Console, Effect } from 'effect'
-import { type BuiltChunk, buildWeb } from './build.ts'
+import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
 
 /**
  * Gzip budgets for what a phone downloads before the page runs (README, "Bundle budgets"). Measured 2026-11-24: entry
@@ -935,9 +935,8 @@ const initialChunks = (chunks: ReadonlyArray<BuiltChunk>): ReadonlySet<string> =
   return seen
 }
 
-/** Builds the web UI in memory and sizes every chunk, raw and gzipped. */
-export const measureWeb = Effect.fn('web bundle measure')(function* () {
-  const files = yield* buildWeb({ write: false })
+/** Sizes every chunk of an in-memory web build, raw and gzipped. */
+export const measureBuild = Effect.fn('web bundle measure')(function* (files: ReadonlyArray<BuiltFile>) {
   const built = files.filter((file): file is BuiltChunk => file.kind === 'chunk')
   const initial = initialChunks(built)
   const chunks = yield* Effect.forEach(built, chunk =>
@@ -965,7 +964,7 @@ export const measureWeb = Effect.fn('web bundle measure')(function* () {
 const packageOf = (id: string) =>
   /node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?((?:@[^/]+\/)?[^/]+)/u.exec(id)?.[1] ?? /(?:apps|packages|plugins)\/[^/]+/u.exec(id)?.[0] ?? id
 
-const report = (measured: Effect.Success<ReturnType<typeof measureWeb>>) => {
+const report = (measured: Effect.Success<ReturnType<typeof measureBuild>>) => {
   const kind = (chunk: ChunkSize) => {
     if (chunk.isEntry) return 'entry'
     if (chunk.initial) return 'initial'
@@ -999,7 +998,8 @@ const report = (measured: Effect.Success<ReturnType<typeof measureWeb>>) => {
 }
 
 if (import.meta.main)
-  measureWeb().pipe(
+  buildWeb({ write: false }).pipe(
+    Effect.flatMap(measureBuild),
     Effect.flatMap(measured => Console.log(report(measured))),
     NodeRuntime.runMain,
   )

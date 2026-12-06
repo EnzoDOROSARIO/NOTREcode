@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { type BuiltChunk, buildWeb } from '../src/build.ts'
+import type { BuiltChunk } from '../src/build.ts'
+import { productionBuild } from './production-build.ts'
 
 /**
  * A cold load used to find the thread view's lazy chunks one `import()` wave at a time: the entry, then the session check,
@@ -18,7 +19,7 @@ describe('web boot preload', () => {
     'index.html preloads the lazy chunks a load runs before the composer takes input, and they stay lazy',
     () =>
       Effect.gen(function* () {
-        const files = yield* buildWeb({ write: false })
+        const files = yield* productionBuild
         const chunks = files.filter(file => file.kind === 'chunk')
         const page = files.find(file => file.fileName === 'index.html')
         assert.isDefined(page)

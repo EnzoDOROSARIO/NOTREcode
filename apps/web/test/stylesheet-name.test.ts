@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { buildWeb } from '../src/build.ts'
+import { productionBuild } from './production-build.ts'
 
 /** The first eight characters of the text's SHA-256, in base64url: what the stylesheet's name must carry. */
 const sha256Prefix = (text: string) =>
@@ -17,7 +17,7 @@ describe('web build: the atomic stylesheet', () => {
     'is named after its final content, so a browser that cached an older build fetches the new rules',
     () =>
       Effect.gen(function* () {
-        const files = yield* buildWeb({ write: false })
+        const files = yield* productionBuild
         const sheets = files.filter(file => file.kind === 'asset' && file.fileName.endsWith('.css'))
         assert.strictEqual(sheets.length, 1, 'one atomic stylesheet')
         const sheet = sheets[0]

@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { createServer } from 'vite'
-import { buildWeb } from '../src/build.ts'
+import { productionBuild } from './production-build.ts'
 import { buttonClasses } from '../src/web/ui/button-classes.ts'
 import { cssExtractor, webViteConfig } from '../src/vite-config.ts'
 
@@ -133,7 +133,7 @@ describe('web styles', () => {
       'the build emits one atomic stylesheet and folds every css() call',
       () =>
         Effect.gen(function* () {
-          const files = yield* buildWeb({ write: false })
+          const files = yield* productionBuild
           const stylesheets = files.filter(file => file.fileName.endsWith('.css'))
           assert.strictEqual(stylesheets.length, 1, `one stylesheet, got ${stylesheets.map(file => file.fileName).join(', ')}`)
           const sheet = stylesheets[0]?.text ?? ''
@@ -168,7 +168,7 @@ describe('web styles', () => {
       'publishes the documented --mao-* token variables',
       () =>
         Effect.gen(function* () {
-          const files = yield* buildWeb({ write: false })
+          const files = yield* productionBuild
           const sheet = files.find(file => file.fileName.endsWith('.css'))?.text ?? ''
           const documented = [
             '--mao-color-bg',

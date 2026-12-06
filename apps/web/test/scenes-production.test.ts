@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { measureWeb } from '../src/bundle-size.ts'
+import { measureBuild } from '../src/bundle-size.ts'
+import { productionBuild } from './production-build.ts'
 import { buildSandbox, sandboxIndex } from '../sandbox/serve.ts'
 
 /**
@@ -19,7 +20,7 @@ import { buildSandbox, sandboxIndex } from '../sandbox/serve.ts'
 /** A module id of the scene tooling, a plugin's declaration, or the viewer. */
 const sceneModule = /\/tooling\/ui-scenes\/|\/plugins\/[^/]+\/ui\/scenes\.ts$|\/apps\/web\/sandbox\//u
 
-const modulesByChunk = (measured: Effect.Success<ReturnType<typeof measureWeb>>) =>
+const modulesByChunk = (measured: Effect.Success<ReturnType<typeof measureBuild>>) =>
   measured.chunks.flatMap(chunk => chunk.modules.map(module => `${chunk.fileName} <- ${module.id}`))
 
 describe('the production bundle holds no scene tooling', () => {
@@ -28,7 +29,7 @@ describe('the production bundle holds no scene tooling', () => {
       'no chunk, initial or lazy, renders tooling/ui-scenes, a plugin scene declaration or the viewer',
       () =>
         Effect.gen(function* () {
-          const measured = yield* measureWeb()
+          const measured = yield* productionBuild.pipe(Effect.flatMap(measureBuild))
           assert.isAbove(measured.chunks.length, 0, 'the build produced chunks to scan')
           assert.deepStrictEqual(
             modulesByChunk(measured).filter(line => sceneModule.test(line)),
