@@ -21,11 +21,21 @@ const stopped: FollowHeard = { _tag: 'Stopped' }
 /** The inputs that are the follower acting for itself: anything but a programmatic scroll. */
 const ownInputs = ['keydown', 'wheel', 'pointerdown', 'touchstart'] as const
 
+/**
+ * Whether an input ends following: Escape always does; a press or key on a follow control (an avatar, the frame's Stop,
+ * marked `data-follow-control`) does not, since that control decides itself — another avatar follows them instead, the
+ * followed one's second press stops; anything else is the follower acting for itself (Figma, tldraw).
+ */
+const endsFollow = (event: Event, target: EventTarget | null): boolean => {
+  if (event instanceof KeyboardEvent && event.key === 'Escape') return true
+  return !(target instanceof Element && target.closest('[data-follow-control]') !== null)
+}
+
 const interrupted = Stream.callback<FollowHeard>(queue =>
   Effect.acquireRelease(
     Effect.sync(() => {
-      const stop = () => {
-        Queue.offerUnsafe(queue, stopped)
+      const stop = (event: Event) => {
+        if (endsFollow(event, event.target)) Queue.offerUnsafe(queue, stopped)
       }
       for (const name of ownInputs) globalThis.addEventListener(name, stop, { capture: true, passive: true })
       return stop
@@ -38,7 +48,7 @@ const interrupted = Stream.callback<FollowHeard>(queue =>
 ).pipe(Stream.take(1))
 
 /** Where `participant` goes, as the shell's messages, and the follower's first own input, which ends it. */
-export const followStream = (participant: string) =>
+const followStream = (participant: string) =>
   Stream.unwrap(
     KernelClient.use(client =>
       Effect.succeed(
@@ -50,7 +60,7 @@ export const followStream = (participant: string) =>
               panel: where.focus?.panel ?? null,
               anchor: where.focus?.anchor ?? null,
             })),
-            // A follow the server refuses or drops ends like an own input: the bar offers Resume.
+            // A follow the server refuses or drops ends like an own input: the frame goes.
             Stream.catch(() => Stream.make(stopped)),
           ),
           interrupted,
@@ -80,10 +90,17 @@ const drawn = (messageId: string) =>
   })
 
 /** Scrolls the followed message to the top of the focused thread, as the person followed sees it there. */
-export const revealFollowed = (messageId: string) =>
+const revealFollowed = (messageId: string) =>
   drawn(messageId).pipe(
     // A row that never comes (history trimmed, the thread failed to load) gives up rather than waiting for ever.
     Effect.timeoutOption('5 seconds'),
     Effect.map(Option.map(row => row.scrollIntoView({ block: 'start' }))),
     Effect.asVoid,
   )
+
+/** Follow mode's three parts: what it hears, which inputs end it, and the scroll to the followed message. */
+export class Follow {
+  static readonly track = followStream
+  static readonly ends = endsFollow
+  static readonly reveal = revealFollowed
+}

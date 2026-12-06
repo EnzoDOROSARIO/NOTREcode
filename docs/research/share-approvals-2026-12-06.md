@@ -113,11 +113,11 @@ prefix allow-list) in [plans/31-deferred.md](../../plans/31-deferred.md).
 
 ## 9. Side by side
 
-| Reference                    | maocode before (r38-img1, r38-img2)                       | maocode now                                                                                     |
-| ---------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Docs / Figma share           | owner, "Guests and links", red Remove, Invite people → panel | `apps/web/artifacts/scene-invites-populated-1280-dark.png`, `scene-invites-phone-390-dark.png` |
-| Claude Code / Codex prompt   | "Allow **Fs write**?", temp path, key-values              | `apps/web/artifacts/multiplayer-approval-desktop-03-bound.png`, `multiplayer-approval-phone-01-asked.png` |
-| (none: D38 is ours)          | —                                                         | `apps/web/artifacts/share-permissions/desktop-02-asked.png`, `phone-02-waiting.png`             |
+| Reference                  | maocode before (r38-img1, r38-img2)                          | maocode now                                                                                               |
+| -------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| Docs / Figma share         | owner, "Guests and links", red Remove, Invite people → panel | `apps/web/artifacts/scene-invites-populated-1280-dark.png`, `scene-invites-phone-390-dark.png`            |
+| Claude Code / Codex prompt | "Allow **Fs write**?", temp path, key-values                 | `apps/web/artifacts/multiplayer-approval-desktop-03-bound.png`, `multiplayer-approval-phone-01-asked.png` |
+| (none: D38 is ours)        | —                                                            | `apps/web/artifacts/share-permissions/desktop-02-asked.png`, `phone-02-waiting.png`                       |
 
 Gaps left on purpose: the sheet's title does not name the thread (Docs' "Share 'Retries'"; `threads.access` carries no
 title); a guest's page that joined after the call was asked has no preview (its call row arrives without the approval's
@@ -128,3 +128,18 @@ call id), it reads "Write a file" with the answers; a link code cannot be shown 
 Not convened: this agent could not start subagents, and the council request to the maocode lead got no answer in the
 session. The Share design should get one before it is called final; the request (`r38-share-approval-r2`) has the whole
 default.
+
+## 11. Round 40: presence and follow (2026-12-06, afternoon)
+
+The owner on the "2 watching" pill and the "Following Bea · Stop" toast (r40-img3, r40-img4): good idea, ugly and
+impractical. Round 1 went to the maocode lead (`r40-presence-follow-r1`, neutral: see who is here and where, follow one,
+stop and know you stopped); no answer came in the session, recorded as missing. References, checked today:
+
+| Element              | Best at it                                                                                                                                                                                                                                             | maocode before                 | Verdict                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ | ------------------------------------------------------------------------- |
+| Who is here          | Figma, Zed title bar, Google Docs: an avatar stack in each person's colour                                                                                                                                                                             | "2 watching" pill + initials   | **Copy**: avatars only, colours from profiles, list behind a chevron      |
+| Start following      | Zed ("click on their avatar", [docs](https://zed.dev/docs/collaboration/channels)), Google Docs (avatar → their cursor)                                                                                                                                | a row in a popover list        | **Copy**: a press on the avatar; the list's rows too                      |
+| Show that you follow | tldraw (coloured border round the canvas, [docs](https://tldraw.dev/sdk-features/user-following)), Figma ("Stop following" at the top of the canvas, [help](https://help.figma.com/hc/en-us/articles/360040322673-Follow-along-with-observation-mode)) | a corner toast                 | **Copy**: a 2 px frame in their colour, a name tab with × on its top edge |
+| Stop                 | tldraw, Figma: any own input; Zed: press the avatar again                                                                                                                                                                                              | own input, then a Resume toast | **Copy** all three plus Escape; **skip** Resume (the frame going says it) |
+
+Decision D42 in [plans/work/multiplayer.md](../../plans/work/multiplayer.md).

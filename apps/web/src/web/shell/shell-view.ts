@@ -76,7 +76,7 @@ const PageDialogChild = Component.lazy('PageDialog', () => import('./page-dialog
 const TipsHostChild = Component.lazy('TipsHost', () => import('./tips-host.ts').then(module => module.TipsHost))
 const ContextColumnChild = Component.lazy('ContextColumn', () => import('../views/context-column-component.ts').then(module => module.ContextColumn))
 const RailUndo = Component.lazy('RailUndo', () => import('../views/rail-undo-toast.ts').then(module => module.RailUndo))
-const FollowBar = Component.lazy('FollowBar', () => import('../views/follow-bar.ts').then(module => module.FollowBar))
+const FollowFrame = Component.lazy('FollowFrame', () => import('../views/follow-frame.ts').then(module => module.FollowFrame))
 const SettingsDialogChild = Component.lazy('SettingsDialog', () => import('./settings-dialog.ts').then(module => module.SettingsDialog))
 
 const identity = (message: ShellMessage) => message
@@ -653,18 +653,15 @@ export const makeShellView = (options: ShellViewOptions) => {
                       ShellMessage.RetriedConnection(),
                     ),
                   'core:webmcp': () => webmcpStrip(h, model, false),
-                  // The notices region stretches its items across the page; the toast is fixed, so its seat takes no row.
+                  // The notices region stretches its items across the page; the frame is fixed, so its seat takes no row.
                   'core:follow': () =>
                     model.follow === null
                       ? null
                       : h.div.class(styles.seat).children(
-                          FollowBar(h, {
-                            key: 'follow-bar',
-                            props: { name: model.follow.name, live: model.follow.live },
-                            onEmit: event =>
-                              event._tag === 'Stop'
-                                ? ShellMessage.Unfollowed()
-                                : ShellMessage.Followed({ participant: model.follow?.participant ?? '', name: model.follow?.name ?? '' }),
+                          FollowFrame(h, {
+                            key: 'follow-frame',
+                            props: { name: model.follow.name, color: model.follow.color },
+                            onEmit: () => ShellMessage.Unfollowed(),
                           }),
                         ),
                   'core:rail-undo': () =>

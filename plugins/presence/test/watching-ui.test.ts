@@ -89,7 +89,7 @@ describe('the watching chip on Effect UI', () => {
         return Effect.succeed(fakeView)
       })
       const shown = yield* chip.mount(watching, { threadId: 't1' })
-      const button = yield* appeared(shown, '[data-presence="watching"] button')
+      const button = yield* appeared(shown, '#presence-chip')
       assert.strictEqual(button.getAttribute('aria-label'), '3 watching: bob, agent r1')
       assert.deepStrictEqual(calls[0]?.operation, 'presence.watch')
       assert.deepInclude(calls[0]?.input, { thread: 't1', via: 'web' })
@@ -113,14 +113,14 @@ describe('the watching chip on Effect UI', () => {
         },
       )
       const shown = yield* chip.mount(watching, { threadId: 't1' })
-      const button = yield* appeared(shown, '[data-presence="watching"] button')
+      const button = yield* appeared(shown, '#presence-chip')
       assert.strictEqual(button.getAttribute('aria-label'), '3 watching: bob, agent r1')
       assert.deepStrictEqual(followed, [{ operation: 'presence.changed', input: { thread: 't1' } }])
 
       // The run ended: presence sends the thread's view without it, and the chip draws it before any heartbeat.
       const { self: _self, joined: _joined, ...listed } = fakeView
       yield* Queue.offer(changes, { ...listed, watching: 2, watchers: ['alice', 'bob'].map(watcher) })
-      yield* appeared(shown, '[data-presence="watching"] button[aria-label="2 watching: bob"]')
+      yield* appeared(shown, '#presence-chip[aria-label="2 watching: bob"]')
 
       yield* Queue.offer(changes, { ...listed, watching: 1, watchers: ['alice'].map(watcher) })
       yield* appeared(shown, '[data-presence="alone"]')
@@ -131,7 +131,7 @@ describe('the watching chip on Effect UI', () => {
     Effect.gen(function* () {
       const chip = yield* chipOf(() => Effect.succeed(fakeView))
       const shown = yield* chip.mount(watching, { threadId: 't1' })
-      const button = yield* appeared(shown, '[data-presence="watching"] button')
+      const button = yield* appeared(shown, '#presence-chip')
       assert.strictEqual(button.getAttribute('aria-label'), '3 watching: bob, agent r1', 'a refused stream is no error: the heartbeat still answers')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
@@ -203,7 +203,7 @@ describe('the watching chip says where everyone is (M1)', () => {
     Effect.gen(function* () {
       const chip = yield* chipOf(() => Effect.succeed(placedView))
       const shown = yield* chip.mount(watching, { threadId: 't1' })
-      const button = yield* appeared(shown, '[data-presence="watching"] button')
+      const button = yield* appeared(shown, '#presence-chip')
       const title = button.getAttribute('aria-label') ?? ''
       assert.include(title, 'bob · an earlier message')
       assert.include(title, 'agent r1 · edit · foo.ts')
@@ -228,7 +228,7 @@ describe('the watching chip says where everyone is (M1)', () => {
         return Effect.succeed(placedView)
       })
       const shown = yield* chip.mount(watching, { threadId: 't1' })
-      const button = yield* appeared(shown, '[data-presence="watching"] button')
+      const button = yield* appeared(shown, '#presence-chip')
       press(button)
       const toggle = yield* appeared(shown, '#presence-share-where')
       assert.strictEqual(toggle.getAttribute('aria-checked'), 'false', 'sharing is the default, so the switch is off')
@@ -289,7 +289,7 @@ describe('the watching chip’s rows follow someone (M2)', () => {
     Effect.gen(function* () {
       const chip = yield* chipOf(() => Effect.succeed({ ...fakeView, watchers: [watcher('alice'), { ...watcher('bob'), name: 'Bob' }, watcher('run:r1')] }))
       const shown = yield* chip.mount(watching, { threadId: 't1' })
-      press(yield* appeared(shown, '[data-presence="watching"] button'))
+      press(yield* appeared(shown, '#presence-chip'))
       const bob = yield* appeared(shown, '[aria-label="Watching this thread"] button[data-follow="bob"]')
       assert.strictEqual(bob.getAttribute('aria-label'), 'Follow Bob')
       assert.isNotNull(shown.querySelector('button[data-follow="run:r1"]'), 'an agent run is followed with the same command (D3)')
@@ -301,6 +301,72 @@ describe('the watching chip’s rows follow someone (M2)', () => {
         Effect.map(() => chip.events.at(-1)),
       )
       assert.deepStrictEqual(asked, { _tag: 'RunCommand', command: 'presence.follow', input: { participant: 'bob', name: 'Bob' } })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+})
+
+/**
+ * Owner round 40 (Figma, Zed, Google Docs): who is here is a stack of avatars in their profile colours, no "N watching"
+ * words; pressing an avatar follows that person, the followed one wears a ring and a second press stops; the chevron (or
+ * "+N" past three) opens the people list.
+ */
+describe('the header’s avatars follow on a press', () => {
+  const people = { ...fakeView, watchers: [watcher('alice'), { ...watcher('bob'), name: 'Bob' }, watcher('run:r1')] }
+  const answer: InvokeById = operation =>
+    operation === 'participants.resolve' ? Effect.succeed({ profiles: [{ participant: 'bob', name: 'Bob', color: 'green' }] }) : Effect.succeed(people)
+  const lastEvent = (chip: { readonly events: ReadonlyArray<unknown> }, count: number) =>
+    Effect.sync(() => chip.events.length).pipe(
+      Effect.repeat({ until: length => length >= count, schedule: Schedule.spaced(Duration.millis(10)) }),
+      Effect.timeout(Duration.seconds(5)),
+      Effect.map(() => chip.events.at(-1)),
+    )
+
+  it.live('each other person is an avatar in their colour; a press follows them with that colour', () =>
+    Effect.gen(function* () {
+      const chip = yield* chipOf(answer)
+      const shown = yield* chip.mount(watching, { threadId: 't1' })
+      const bob = yield* appeared(shown, 'button[data-follow-avatar="bob"][data-color="green"]')
+      assert.strictEqual(bob.getAttribute('aria-label'), 'Follow Bob')
+      assert.strictEqual(bob.getAttribute('aria-pressed'), 'false')
+      assert.isTrue(bob.hasAttribute('data-follow-control'), 'pressing it is not an own input that ends a follow')
+      assert.include(bob.getAttribute('style') ?? '', 'var(--mao-color-success)')
+      assert.isNotNull(shown.querySelector('button[data-follow-avatar="run:r1"]'), 'an agent run is an avatar too (D3)')
+      assert.isNull(shown.querySelector('[data-follow-avatar="alice"]'), 'the viewer is not in its own stack')
+      assert.notInclude(shown.textContent ?? '', 'watching', 'no "N watching" words in the header')
+      press(bob)
+      assert.deepStrictEqual(yield* lastEvent(chip, 1), {
+        _tag: 'RunCommand',
+        command: 'presence.follow',
+        input: { participant: 'bob', name: 'Bob', color: 'green' },
+      })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.live('the followed avatar is marked, and a second press stops following', () =>
+    Effect.gen(function* () {
+      document.documentElement.setAttribute('data-following', 'bob')
+      yield* Effect.addFinalizer(() => Effect.sync(() => document.documentElement.removeAttribute('data-following')))
+      const chip = yield* chipOf(answer)
+      const shown = yield* chip.mount(watching, { threadId: 't1' })
+      const bob = yield* appeared(shown, 'button[data-follow-avatar="bob"][aria-pressed="true"]')
+      assert.strictEqual(bob.getAttribute('aria-label'), 'Stop following Bob')
+      press(bob)
+      assert.deepStrictEqual(yield* lastEvent(chip, 1), { _tag: 'RunCommand', command: 'presence.unfollow', input: {} })
+      // The shell ends the follow: the mark goes with it.
+      document.documentElement.setAttribute('data-following', '')
+      yield* appeared(shown, 'button[data-follow-avatar="bob"][aria-pressed="false"]')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.live('past three people the list button reads +N', () =>
+    Effect.gen(function* () {
+      const crowd = { ...fakeView, watchers: ['alice', 'bob', 'carol', 'dan', 'eve', 'fay'].map(watcher) }
+      const chip = yield* chipOf(() => Effect.succeed(crowd))
+      const shown = yield* chip.mount(watching, { threadId: 't1' })
+      const more = yield* appeared(shown, '#presence-chip')
+      yield* appeared(shown, 'button[data-follow-avatar="dan"]')
+      assert.strictEqual(shown.querySelectorAll('button[data-follow-avatar]').length, 3)
+      assert.strictEqual((more.textContent ?? '').trim(), '+2')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })
@@ -320,7 +386,7 @@ describe('a place reads as words, not as an id', () => {
       const placed = (participant: string, anchor: string) => ({ ...watcher(participant), focus: { panel: 'thread', anchor } })
       const chip = yield* chipOf(() => Effect.succeed({ ...fakeView, watchers: [watcher('alice'), placed('bob', 'm-c'), placed('carol', 'm-gone')] }))
       const shown = yield* chip.mount(watching, { threadId: 't1' })
-      const title = (yield* appeared(shown, '[data-presence="watching"] button')).getAttribute('aria-label') ?? ''
+      const title = (yield* appeared(shown, '#presence-chip')).getAttribute('aria-label') ?? ''
       assert.include(title, 'bob · message 3', 'two rows of one message count once')
       assert.include(title, 'carol · an earlier message')
       assert.notInclude(title, 'm-c')

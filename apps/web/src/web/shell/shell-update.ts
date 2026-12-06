@@ -205,7 +205,7 @@ const SettingsSectionsFiltered = Command.make(
 /** Scrolls the focused thread to the message the followed participant is on, once it is drawn (`follow.ts`, lazy). */
 const RevealFollowed = Command.make('RevealFollowed', { args: { messageId: Schema.String } }, ({ messageId }) =>
   Effect.promise(() => import('./follow.ts')).pipe(
-    Effect.andThen(follow => follow.revealFollowed(messageId)),
+    Effect.andThen(follow => follow.Follow.reveal(messageId)),
     Effect.as(ShellMessage.MovedFocus()),
   ),
 )
@@ -630,17 +630,14 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'SettledRailUndo':
         return step(model.railUndo?.panel === message.panel ? { ...model, railUndo: null } : model)
       case 'Followed':
-        return step({ ...model, follow: { participant: message.participant, name: message.name, live: true } })
+        return step({ ...model, follow: { participant: message.participant, name: message.name, color: message.color ?? null } })
       case 'Unfollowed':
-        return step({ ...model, follow: null })
       case 'InterruptedFollow':
-        return step(model.follow === null ? model : { ...model, follow: { ...model.follow, live: false } })
-      case 'SettledFollow':
-        return step(model.follow?.participant === message.participant && !model.follow.live ? { ...model, follow: null } : model)
+        return step(model.follow === null ? model : { ...model, follow: null })
       // D2: the thread and the scroll follow, the layout never does; a thread the follower cannot read never arrives.
       case 'FollowMoved': {
         const follow = model.follow
-        if (follow?.live !== true || message.thread === null) return step(model)
+        if (follow === null || message.thread === null) return step(model)
         const switched =
           message.thread === ShellRead.currentThreadId(model)
             ? step(model)
@@ -653,7 +650,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       }
       // The presenter's playhead, for the tab that follows them: it opens the replay there, or moves it (thread-replay.ts).
       case 'FollowReplayed': {
-        if (model.follow?.live !== true || model.threads[model.currentPanel] === undefined) return step(model)
+        if (model.follow === null || model.threads[model.currentPanel] === undefined) return step(model)
         const presented = ThreadViewMessage.Replay({
           event: ThreadReplayEvent.Presented({ participant: message.participant, name: message.name, at: message.at }),
         })

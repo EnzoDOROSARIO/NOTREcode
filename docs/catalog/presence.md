@@ -18,4 +18,4 @@ Who is watching a thread now: people in the web app or a terminal, paired device
 2. `presence.heartbeatMillis`: the interval clients are told to heartbeat at (default 10 s), carried as `heartbeatMillis` in every answer.
 3. `presence.staleAfterMillis`: a watcher not seen for this long is still listed but marked stale (default 15 s).
 4. `presence.includeRuns`: list the thread's active agent runs as `agent` watchers, read from `runs.list` without a write.
-5. `presence.panel`: contribute the "N watching" chip to the thread header.
+5. `presence.panel`: contribute who is watching to the thread header: an avatar per person in their colour (press to follow, again to stop) and a list of where each is.

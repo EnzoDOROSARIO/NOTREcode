@@ -1,5 +1,7 @@
-// "3 watching" in the thread header: initials of who else has the thread open, opening the list with how and since
-// when. The slot passes { threadId }; the chip heartbeats presence.watch every heartbeatMillis the answer names, which
+// Who else is here, in the thread header (owner round 40, after Figma, Zed and Google Docs): a stack of avatars in each
+// person's profile colour, no "N watching" words. Pressing an avatar follows that person; the followed one wears a ring
+// and a second press stops (the shell draws the follow frame). The chevron, or "+N" past three, opens the people list with
+// where each is and "Hide where I am". On a phone the stack is one button that opens the list, whose rows follow. The slot passes { threadId }; the chip heartbeats presence.watch every heartbeatMillis the answer names, which
 // keeps its lease, and follows presence.changed between beats (api.stream), so a person joining or leaving and a turn
 // starting or ending show at once. A hidden tab or a page being unloaded leaves (presence.leave), stops heartbeating
 // and stops following; showing the tab again watches at once. Closing the thread stops the heartbeats and the lease
@@ -27,38 +29,54 @@ const age = ms => {
 const othersOf = (view, self) => view.watchers.filter(watcher => watcher.participant !== self)
 const distinct = watchers => [...new Map(watchers.map(watcher => [watcher.participant, watcher])).values()]
 
-// DSH's quiet header chip (`@maocode/web-plugin/header-chip`, lead decision 2026-12-03): 28 px, muted words, a hover
-// fill; the thread header's phone targets lift it to 44 px on a phone.
-const chipStyle = {
+/** A participant's palette entry (`participants` AvatarColor) as the page's colour: the cursors' and the frame's tints. */
+const toneOf = color => (color === 'green' ? 'var(--mao-color-success)' : color === 'ink' ? 'var(--mao-color-fg)' : 'var(--mao-color-accent)')
+
+// DSH's scale: 24 px tiles with 6 px corners (the Share sheet's), a 2 px page-coloured ring so an overlap reads, the
+// person's colour as the fill. A colour not read yet is the quiet grey, never a guess.
+const avatarStyle = ({ color, stale, first, followed }) => ({
   display: 'inline-flex',
   alignItems: 'center',
-  gap: '6px',
+  justifyContent: 'center',
   boxSizing: 'border-box',
-  height: '28px',
-  maxWidth: 'min(280px, 60vw)',
-  padding: '0 8px',
-  border: '1px solid transparent',
+  width: '24px',
+  height: '24px',
+  marginLeft: first ? '0' : '-6px',
+  padding: '0',
+  border: '2px solid var(--mao-color-bg)',
+  borderRadius: 'var(--mao-radius-md, 6px)',
+  background: color === null ? 'var(--mao-color-bg-hover)' : toneOf(color),
+  color: color === null ? 'var(--mao-color-fg-muted)' : 'var(--mao-color-bg)',
+  font: 'inherit',
+  fontSize: '10px',
+  fontWeight: '600',
+  lineHeight: '1',
+  opacity: stale ? '0.5' : '1',
+  cursor: 'pointer',
+  position: 'relative',
+  zIndex: followed ? '1' : '0',
+  outline: followed ? `2px solid ${color === null ? 'var(--mao-color-accent)' : toneOf(color)}` : 'none',
+  outlineOffset: '1px',
+})
+// The list's button: a ghost square beside the stack, as the header's other icon buttons; a phone lifts it to 44 px.
+const moreStyle = narrow => ({
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: '0',
+  boxSizing: 'border-box',
+  minWidth: narrow ? '44px' : '24px',
+  height: narrow ? '44px' : '24px',
+  marginLeft: '2px',
+  padding: narrow ? '0 6px' : '0 4px',
+  border: '0',
   borderRadius: 'var(--mao-radius-md, 6px)',
   background: 'transparent',
   color: 'var(--mao-color-fg-muted)',
   font: 'inherit',
-  fontSize: '13px',
+  fontSize: '12px',
   whiteSpace: 'nowrap',
   cursor: 'pointer',
-}
-const avatarStyle = stale => ({
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  width: '18px',
-  height: '18px',
-  marginLeft: '-5px',
-  borderRadius: '999px',
-  border: '2px solid var(--mao-color-bg)',
-  background: 'var(--mao-color-bg-muted, var(--mao-color-border))',
-  fontSize: '9px',
-  fontWeight: '600',
-  opacity: stale ? '0.5' : '1',
 })
 // The kit places it in the top layer under the chip: no pane clips it.
 const listStyle = {
@@ -121,6 +139,13 @@ const presence = api => {
     /** Whether the caller shares where it is; null until `presence.visibility` answers. */
     shareWhere: Schema.NullOr(Schema.Boolean),
     error: Schema.NullOr(Schema.String),
+    /** Each watcher's avatar colour, by participant, as `participants.resolve` named it; `asked` the ids already asked for. */
+    colors: Schema.Record(Schema.String, Schema.String),
+    asked: Schema.Array(Schema.String),
+    /** Who the page follows (`''`: nobody), read from the page (`api.following`). */
+    following: Schema.String,
+    /** The phone width: the stack is one button that opens the list. */
+    narrow: Schema.Boolean,
   })
 
   /**
@@ -206,7 +231,44 @@ const presence = api => {
       })
     })
 
-  const started = () => ({ session: newSession(), open: false, hidden: false, view: null, self: null, shareWhere: null, error: null })
+  const narrowNow = () => globalThis.matchMedia?.('(max-width: 767px)')?.matches === true
+  const started = following => ({
+    session: newSession(),
+    open: false,
+    hidden: false,
+    view: null,
+    self: null,
+    shareWhere: null,
+    error: null,
+    colors: {},
+    asked: [],
+    following,
+    narrow: narrowNow(),
+  })
+
+  /** The colours of the watchers named here; a profile with none, or a refused read, leaves the quiet grey. */
+  const Profiles = Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, color: Schema.String })) })
+  const decodeProfiles = Schema.decodeUnknownOption(Profiles)
+  const resolveColors = ids =>
+    Effect.match(api.invoke('participants.resolve', { ids }), {
+      onSuccess: output => {
+        const profiles = decodeProfiles(output)
+        return profiles._tag === 'Some' ? Object.fromEntries(profiles.value.profiles.map(profile => [profile.participant, profile.color])) : {}
+      },
+      onFailure: () => ({}),
+    })
+
+  /** Resolves with the next crossing of the phone width. Without `matchMedia` (a server render) it never resolves. */
+  const width = narrow =>
+    Effect.callback(resume => {
+      const query = globalThis.matchMedia?.('(max-width: 767px)')
+      if (query === undefined) return
+      const onChange = () => {
+        if (query.matches !== narrow) resume(Effect.succeed(query.matches))
+      }
+      query.addEventListener?.('change', onChange)
+      return Effect.sync(() => query.removeEventListener?.('change', onChange))
+    })
 
   const transition = (state, message) => {
     switch (message._tag) {
@@ -250,7 +312,7 @@ const presence = api => {
     }
   }
 
-  return { View, Listed, State, watch, leave, changes, visibility, readVisibility, setVisibility, started, transition }
+  return { View, Listed, State, watch, leave, changes, visibility, readVisibility, setVisibility, started, transition, resolveColors, width }
 }
 
 const messageFields = (Schema, View, Listed) => ({
@@ -267,6 +329,12 @@ const messageFields = (Schema, View, Listed) => ({
   VisibilitySet: { shareWhere: Schema.Boolean, error: Schema.NullOr(Schema.String) },
   VisibilityFailed: { error: Schema.String },
   PressedFollow: { participant: Schema.String, name: Schema.String },
+  /** `participants.resolve` named the watchers' colours (cobalt, green, ink). */
+  Colored: { colors: Schema.Record(Schema.String, Schema.String) },
+  /** The page started or stopped following someone (`''`: nobody). */
+  FollowingChanged: { participant: Schema.String },
+  /** The page crossed the phone width: the stack becomes one button, or splits into avatars again. */
+  WidthChanged: { narrow: Schema.Boolean },
 })
 
 /**
@@ -295,7 +363,7 @@ const whereOf = watcher => {
 
 const effectUi = api => {
   const { Schema, Effect } = api
-  const { View, Listed, State, watch, leave, changes, visibility, readVisibility, setVisibility, started, transition } = presence(api)
+  const { View, Listed, State, watch, leave, changes, visibility, readVisibility, setVisibility, started, transition, resolveColors, width } = presence(api)
   const Message = api.ui.UiSchema.TaggedEnum(messageFields(Schema, View, Listed))
   // `RunCommand` is the page's island event (`IslandEvents`): the shell owns following, the chip only asks for it.
   const Events = api.ui.UiSchema.TaggedEnum({ RunCommand: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) } })
@@ -305,7 +373,11 @@ const effectUi = api => {
   class AwaitVisibility extends api.ui.Command.Service()('presence/AwaitVisibility', { args: { hidden: Schema.Boolean }, success: Message }) {}
   class ReadVisibility extends api.ui.Command.Service()('presence/ReadVisibility', { args: {}, success: Message }) {}
   class SetVisibility extends api.ui.Command.Service()('presence/SetVisibility', { args: { where: Schema.Boolean }, success: Message }) {}
+  class ResolveColors extends api.ui.Command.Service()('presence/ResolveColors', { args: { ids: Schema.Array(Schema.String) }, success: Message }) {}
+  class AwaitWidth extends api.ui.Command.Service()('presence/AwaitWidth', { args: { narrow: Schema.Boolean }, success: Message }) {}
   const services = [
+    ResolveColors.toLayer(Effect.succeed(({ ids }) => Effect.map(resolveColors(ids), colors => Message.Colored({ colors })))),
+    AwaitWidth.toLayer(Effect.succeed(({ narrow }) => Effect.map(width(narrow), next => Message.WidthChanged({ narrow: next })))),
     Watch.toLayer(
       Effect.succeed(({ session, delayMillis }) =>
         api.params.use(params =>
@@ -343,16 +415,38 @@ const effectUi = api => {
     return $.set(next.state).run(...next.run.map(run => commandOf(next.state.session, run)))
   }
 
+  /** A step after which a new face, from a heartbeat or a live change, asks once for its colour (the cursors' and the frame's). */
+  const stepColored = ($, message) => {
+    const next = transition($.model, message)
+    const commands = next.run.map(run => commandOf(next.state.session, run))
+    const { view, self, asked } = next.state
+    const unasked =
+      view === null || self === null
+        ? []
+        : distinct(othersOf(view, self))
+            .map(watcher => watcher.participant)
+            .filter(participant => !asked.includes(participant))
+    if (unasked.length === 0) return $.set(next.state).run(...commands)
+    return $.set({ ...next.state, asked: [...asked, ...unasked] }).run(...commands, ResolveColors.make({ ids: unasked }))
+  }
+
   const Chip = api.html.Html.component({ name: 'Watching', model: State, message: Message, events: Events }).make({
     init: $ => {
-      const state = started()
-      return $.set(state).run(Watch.make({ session: state.session, delayMillis: 0 }), AwaitVisibility.make({ hidden: false }))
+      const state = started(api.following.current())
+      return $.set(state).run(
+        Watch.make({ session: state.session, delayMillis: 0 }),
+        AwaitVisibility.make({ hidden: false }),
+        AwaitWidth.make({ narrow: state.narrow }),
+      )
     },
     update: {
       ListOpened: step,
       ListClosed: step,
-      Seen: step,
-      Changed: step,
+      Seen: stepColored,
+      Colored: ($, { colors }) => $.set({ ...$.model, colors: { ...$.model.colors, ...colors } }),
+      FollowingChanged: ($, { participant }) => $.set({ ...$.model, following: participant }),
+      WidthChanged: ($, { narrow }) => $.set({ ...$.model, narrow, open: false }).run(AwaitWidth.make({ narrow })),
+      Changed: stepColored,
       Failed: step,
       Hidden: step,
       Shown: step,
@@ -361,13 +455,22 @@ const effectUi = api => {
       ToggledVisibility: step,
       VisibilitySet: step,
       VisibilityFailed: step,
-      // A row follows its person or agent run (M2): the shell tracks where it is, so the list closes to show it.
-      PressedFollow: ($, { participant, name }) =>
-        $.set({ ...$.model, open: false }).emit(Events.RunCommand({ command: 'presence.follow', input: { participant, name } })),
+      // The followed one's press stops; any other follows them, in their colour for the frame.
+      PressedFollow: ($, { participant, name }) => {
+        const closed = $.set({ ...$.model, open: false })
+        if ($.model.following === participant) return closed.emit(Events.RunCommand({ command: 'presence.unfollow', input: {} }))
+        const color = $.model.colors[participant]
+        return closed.emit(Events.RunCommand({ command: 'presence.follow', input: color === undefined ? { participant, name } : { participant, name, color } }))
+      },
     },
     // A hidden tab left the thread: it follows nothing until it is shown again.
-    subscriptions: $ =>
-      $.model.hidden
+    subscriptions: $ => [
+      // Who the page follows marks an avatar and turns its press into a stop (owner round 40).
+      api.ui.Subscription.make(
+        'following',
+        api.following.switches(participant => Message.FollowingChanged({ participant })),
+      ),
+      ...($.model.hidden
         ? []
         : [
             api.ui.Subscription.make(
@@ -376,7 +479,8 @@ const effectUi = api => {
                 api.Stream.map(view => Message.Changed({ view })),
               ),
             ),
-          ],
+          ]),
+    ],
     view: (h, state) => {
       if (state.error !== null) return h.span.attr('data-presence', 'error').attr('role', 'status').attr('data-tip', state.error)
       // Until the first heartbeat answers nobody is known, not nobody watching (golden rule 19).
@@ -385,8 +489,30 @@ const effectUi = api => {
       if (others.length === 0) return h.span.attr('data-presence', 'alone')
       const people = distinct(others)
       const count = `${state.view.watching} watching`
-      // The title names where each person is (Figma and Linear avatars on the object), so the chip says what they see.
-      const names = people.map(watcher => (whereOf(watcher) === '' ? labelOf(watcher) : `${labelOf(watcher)} · ${whereOf(watcher)}`)).join(', ')
+      const placed = watcher => (whereOf(watcher) === '' ? labelOf(watcher) : `${labelOf(watcher)} · ${whereOf(watcher)}`)
+      // The title names where each person is (Figma and Linear avatars on the object), so the list button says what they see.
+      const names = people.map(placed).join(', ')
+      const colorOf = watcher => state.colors[watcher.participant] ?? null
+      const followed = watcher => state.following === watcher.participant
+      const shown = people.slice(0, 3)
+      const extra = people.length - shown.length
+      const tile = (element, watcher, index) =>
+        element
+          .key(watcher.participant)
+          .attr('data-color', colorOf(watcher) ?? '')
+          .style(avatarStyle({ color: colorOf(watcher), stale: watcher.stale, first: index === 0, followed: followed(watcher) }))
+          .children(initials(watcher))
+      // Desktop: each avatar is its own button (Zed's title bar, Google Docs' avatars): a press follows, a second one stops.
+      const avatarButton = (watcher, index) =>
+        tile(h.button, watcher, index)
+          .attr('type', 'button')
+          .attr('data-follow-avatar', watcher.participant)
+          .attr('data-follow-control', '')
+          .attr('aria-pressed', followed(watcher) ? 'true' : 'false')
+          .attr('aria-label', followed(watcher) ? `Stop following ${labelOf(watcher)}` : `Follow ${labelOf(watcher)}`)
+          .attr('data-tip', followed(watcher) ? `${placed(watcher)} · press to stop following` : `${placed(watcher)} · press to follow`)
+          .attr('data-tip-side', 'bottom')
+          .on('click', Message.PressedFollow({ participant: watcher.participant, name: labelOf(watcher) }))
       const list = () =>
         h.div.style(listStyle).children(
           h.ul
@@ -401,20 +527,24 @@ const effectUi = api => {
                     h.button
                       .attr('type', 'button')
                       .attr('data-follow', watcher.participant)
-                      .attr('aria-label', `Follow ${labelOf(watcher)}`)
+                      .attr('data-follow-control', '')
+                      .attr('aria-pressed', followed(watcher) ? 'true' : 'false')
+                      .attr('aria-label', followed(watcher) ? `Stop following ${labelOf(watcher)}` : `Follow ${labelOf(watcher)}`)
                       .style({ ...rowStyle(watcher.stale), ...followStyle })
                       .on('click', Message.PressedFollow({ participant: watcher.participant, name: labelOf(watcher) }))
                       .children(
                         h.span
                           .attr('aria-hidden', 'true')
-                          .style({ ...avatarStyle(watcher.stale), marginLeft: '0' })
+                          .style(avatarStyle({ color: colorOf(watcher), stale: false, first: true, followed: false }))
                           .children(initials(watcher)),
-                        h.span
-                          .style({ flex: '1', overflow: 'hidden', textOverflow: 'ellipsis' })
-                          .children(whereOf(watcher) === '' ? labelOf(watcher) : `${labelOf(watcher)} · ${whereOf(watcher)}`),
+                        h.span.style({ flex: '1', overflow: 'hidden', textOverflow: 'ellipsis' }).children(placed(watcher)),
                         h.span
                           .style({ color: 'var(--mao-color-fg-muted)' })
-                          .children([watcher.kind, watcher.via, watcher.stale ? `away ${age(watcher.ageMillis)}` : ''].filter(Boolean).join(' · ')),
+                          .children(
+                            followed(watcher)
+                              ? 'Following'
+                              : [watcher.kind, watcher.via, watcher.stale ? `away ${age(watcher.ageMillis)}` : ''].filter(Boolean).join(' · '),
+                          ),
                       ),
                   ),
               ),
@@ -443,12 +573,20 @@ const effectUi = api => {
                   ]),
             ),
         )
-      // The kit's Popover, the page's one popover contract (golden rule 15): a press on the chip, outside it or Escape asks
-      // to close, and the focus goes back to the chip.
+      // The kit's Popover, the page's one popover contract (golden rule 15): a press on the list button, outside it or
+      // Escape asks to close, and the focus goes back to the button.
       return h.div
         .attr('data-presence', 'watching')
-        .style({ display: 'inline-flex' })
+        .style({ display: 'inline-flex', alignItems: 'center' })
         .children(
+          ...(state.narrow
+            ? []
+            : [
+                h.span
+                  .attr('data-presence', 'avatars')
+                  .style({ display: 'inline-flex', alignItems: 'center' })
+                  .children(...shown.map(avatarButton)),
+              ]),
           api.kit.Popover(h, {
             key: 'presence-list',
             props: { open: state.open, id: 'presence-list', triggerId: 'presence-chip', side: 'bottom', align: 'end', sideOffset: 4, collisionPadding: 8 },
@@ -466,17 +604,18 @@ const effectUi = api => {
                     .attr('aria-label', `${count}: ${names}`)
                     .attr('data-tip', names)
                     .attr('data-tip-side', 'bottom')
-                    .style(chipStyle)
+                    .style(moreStyle(state.narrow))
                     .children(
-                      h.span
-                        .attr('aria-hidden', 'true')
-                        .style({ display: 'inline-flex', paddingLeft: '6px' })
-                        .children(
-                          ...people.slice(0, 3).map(watcher => h.span.key(watcher.participant).style(avatarStyle(watcher.stale)).children(initials(watcher))),
-                        ),
-                      ...(people.length > 3 ? [h.span.attr('aria-hidden', 'true').children(`+${people.length - 3}`)] : []),
-                      // A phone's header folds the words: the avatars and the button's label still say who watches.
-                      h.span.attr('data-header-chip-label', '').children(count),
+                      // A phone's header has room for one target: the stack itself opens the list, whose rows follow.
+                      ...(state.narrow
+                        ? [
+                            h.span
+                              .attr('aria-hidden', 'true')
+                              .style({ display: 'inline-flex', marginRight: extra > 0 ? '4px' : '0' })
+                              .children(...shown.map((watcher, index) => tile(h.span, watcher, index))),
+                          ]
+                        : []),
+                      h.span.attr('aria-hidden', 'true').children(extra > 0 ? `+${extra}` : state.narrow ? '' : '▾'),
                     ),
                 }),
                 ...(portal === undefined ? [] : [portal.children(popover.positioner(h.div.style(floatingStyle)).children(popover.popup(list())))]),

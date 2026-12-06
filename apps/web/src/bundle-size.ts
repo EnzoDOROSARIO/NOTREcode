@@ -903,7 +903,9 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
 // chunks. 71 307 / 344 298 on this Mac (thread-view-part +1 776, scrub +1 031, thread-tab-act +644 B gz against main).
 // Initial 344 400 → 345 000 for owner round 37's second pass (the picker's account groups, the timeline's first-answer
 // receipt, `ModelChange.via` in the threads contracts; the theme previews are lazy): +~470 B gz measured on 340 669.
-export const webBudgets = { entryGzipBytes: 72_100, initialGzipBytes: 346_100 } as const
+// Owner round 40: the shell writes who it follows on <html> for the watching chip (`followingAttribute`) and draws the
+// follow frame lazily (+79 B gz measured), so initial 346 100 → 346 300.
+export const webBudgets = { entryGzipBytes: 72_100, initialGzipBytes: 346_300 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

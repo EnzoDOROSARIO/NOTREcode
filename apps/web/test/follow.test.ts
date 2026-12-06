@@ -1,17 +1,23 @@
 // @vitest-environment happy-dom
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import { Follow } from '../src/web/shell/follow.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { ShellRead } from '../src/web/shell/shell-read.ts'
+import { FollowFrame, FollowFrameEvents } from '../src/web/views/follow-frame.ts'
 import { shellUpdate } from './fixtures/shell-root.ts'
 
 /**
- * Follow mode (M2, D2/D3/D7): the focused thread tab tracks where a participant is: their thread and the message they
- * read, never the follower's layout. An own input stops it and the bar offers Resume for a moment.
+ * Follow mode (M2, D2/D3/D7; rebuilt in owner round 40 on Figma's, tldraw's and Zed's): the focused thread tab tracks
+ * where a participant is, never the follower's layout. While it follows, the page wears a frame in that person's colour
+ * with their name and Stop on its top edge; Escape, Stop, a second press on their avatar or any own input ends it.
  */
 describe('following a participant', () => {
   const update = shellUpdate()
   const started = () => update.init('').model
-  const followed = (model: ShellModel) => update.update(model, ShellMessage.Followed({ participant: 'alice', name: 'Alice' })).model
+  const followed = (model: ShellModel) => update.update(model, ShellMessage.Followed({ participant: 'alice', name: 'Alice', color: 'green' })).model
   const named = (step: ReturnType<typeof update.update>) =>
     step.commands
       .flatMap(command => (command._tag === 'Interrupt' ? [] : [[command.name, command.args] as const]))
@@ -20,7 +26,7 @@ describe('following a participant', () => {
 
   it('a move to another thread shows it in the focused tab and scrolls to the anchor, without changing the layout', () => {
     const following = followed(started())
-    assert.deepStrictEqual(following.follow, { participant: 'alice', name: 'Alice', live: true })
+    assert.deepStrictEqual(following.follow, { participant: 'alice', name: 'Alice', color: 'green' })
     const moved = update.update(following, ShellMessage.FollowMoved({ thread: 't2', panel: 'thread', anchor: 'm-40' }))
     assert.strictEqual(ShellRead.currentThreadId(moved.model), 't2', 'the focused tab shows the thread alice is on')
     assert.deepStrictEqual(panelIds(moved.model), panelIds(following), 'no tab or split was added (D2)')
@@ -35,22 +41,50 @@ describe('following a participant', () => {
     )
   })
 
-  it('an own input stops it with a Resume offer that goes after its moment; Stop ends it at once', () => {
+  it('an own input ends it at once, with no Resume toast; a stopped follow moves nothing', () => {
     const following = followed(started())
     const stopped = update.update(following, ShellMessage.InterruptedFollow()).model
-    assert.deepStrictEqual(stopped.follow, { participant: 'alice', name: 'Alice', live: false })
+    assert.isNull(stopped.follow, 'the frame goes: that is the feedback (Figma, tldraw)')
     const ignored = update.update(stopped, ShellMessage.FollowMoved({ thread: 't9', panel: 'thread', anchor: 'm-1' }))
-    assert.deepStrictEqual(named(ignored), [], 'a stopped follow moves nothing')
+    assert.deepStrictEqual(named(ignored), [])
     assert.notStrictEqual(ShellRead.currentThreadId(ignored.model), 't9')
-
-    assert.deepStrictEqual(followed(stopped).follow, { participant: 'alice', name: 'Alice', live: true }, 'Resume follows again')
-    assert.isNull(update.update(stopped, ShellMessage.SettledFollow({ participant: 'alice' })).model.follow)
-    assert.deepStrictEqual(update.update(following, ShellMessage.SettledFollow({ participant: 'alice' })).model.follow, following.follow, 'a live follow stays')
     assert.isNull(update.update(following, ShellMessage.Unfollowed()).model.follow)
+    assert.deepStrictEqual(update.update(started(), ShellMessage.Followed({ participant: 'bob', name: 'Bob' })).model.follow, {
+      participant: 'bob',
+      name: 'Bob',
+      color: null,
+    })
   })
 
+  it('a press on a follow control (an avatar, the frame’s Stop) is not an own input that ends it; Escape always is', () => {
+    const avatar = document.createElement('button')
+    avatar.setAttribute('data-follow-control', '')
+    const inner = document.createElement('span')
+    avatar.append(inner)
+    const elsewhere = document.createElement('div')
+    document.body.append(avatar, elsewhere)
+    try {
+      assert.isFalse(Follow.ends(new PointerEvent('pointerdown'), inner), 'the avatar’s own press decides: follow another or stop')
+      assert.isTrue(Follow.ends(new PointerEvent('pointerdown'), elsewhere))
+      assert.isTrue(Follow.ends(new KeyboardEvent('keydown', { key: 'Escape' }), avatar), 'Escape stops, wherever the focus is')
+      assert.isFalse(Follow.ends(new KeyboardEvent('keydown', { key: 'Enter' }), avatar))
+      assert.isTrue(Follow.ends(new WheelEvent('wheel'), elsewhere))
+    } finally {
+      avatar.remove()
+      elsewhere.remove()
+    }
+  })
+})
+
+describe('following someone who replays', () => {
+  const update = shellUpdate()
+  const named = (step: ReturnType<typeof update.update>) =>
+    step.commands
+      .flatMap(command => (command._tag === 'Interrupt' ? [] : [[command.name, command.args] as const]))
+      .filter(([name]) => name === 'RevealFollowed')
+
   it('following someone who replays opens the same replay at their playhead, never a scroll', () => {
-    const following = followed(started())
+    const following = update.update(update.init('').model, ShellMessage.Followed({ participant: 'alice', name: 'Alice' })).model
     const moved = update.update(following, ShellMessage.FollowMoved({ thread: 't2', panel: 'replay', anchor: 'm-7:call-1' }))
     assert.strictEqual(ShellRead.currentThreadId(moved.model), 't2')
     assert.deepStrictEqual(named(moved), [], 'a playhead is not a message to scroll to')
@@ -61,4 +95,25 @@ describe('following a participant', () => {
     assert.strictEqual(view?.scrub?.status, 'loading')
     assert.deepStrictEqual(view?.scrub?.follow, { participant: 'alice', name: 'Alice', at: 'm-7:call-1', detached: false })
   })
+})
+
+describe('the follow frame', () => {
+  it.effect('frames the page in the person’s colour with their name and Stop on its top edge', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(FollowFrame, { name: 'Bea', color: 'green' })
+      s.expect(Locator.attr('id', 'follow-frame')).toHaveAttribute('data-color', 'green')
+      s.expect(Locator.attr('id', 'follow-frame')).toHaveAttribute('role', 'status')
+      s.expect(Locator.attr('id', 'follow-frame-name')).toHaveText('Following Bea')
+      s.expect(Locator.attr('id', 'follow-frame-stop')).toHaveAttribute('aria-label', 'Stop following Bea')
+      s.expect(Locator.attr('id', 'follow-frame-stop')).toHaveAttribute('data-follow-control', '')
+      s.click(Locator.attr('id', 'follow-frame-stop')).emitted(FollowFrameEvents.Stop())
+    }),
+  )
+
+  it.effect('a person with no colour yet wears the accent', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(FollowFrame, { name: 'Bob', color: null })
+      s.expect(Locator.attr('id', 'follow-frame')).toHaveAttribute('data-color', 'cobalt')
+    }),
+  )
 })

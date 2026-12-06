@@ -3,6 +3,7 @@
  * framework.
  */
 import type { focusedThread } from './focused-thread.ts'
+import type { following } from './following.ts'
 import type { IslandParams } from './island.ts'
 import type { PanelUrl } from './url-state.ts'
 
@@ -28,6 +29,11 @@ export interface PluginModuleEffectUi {
    */
   readonly focusedThread: typeof focusedThread
   /**
+   * Who the page follows (`''` for nobody): `current()` now, `switches(toMessage)` each later change as a message. The
+   * watching chip marks the avatar it follows and turns its press into a stop.
+   */
+  readonly following: typeof following
+  /**
    * The page's typed URL state for a panel's shareable filter, sort and search: `api.urlState.make({ plugin, fields,
    * defaults })` declares them once; `read`, `write` and `changes` keep this panel's values under its own names.
    */
@@ -45,11 +51,13 @@ export const loadPluginModuleEffectUi = (): Promise<PluginModuleEffectUi> =>
     import('./island.ts'),
     import('./focused-thread.ts'),
     import('./url-state.ts'),
-  ]).then(([ui, html, kit, island, focused, url]) => ({
+    import('./following.ts'),
+  ]).then(([ui, html, kit, island, focused, url, follow]) => ({
     ui,
     html,
     kit,
     params: island.IslandParams,
     focusedThread: focused.focusedThread,
+    following: follow.following,
     urlState: url.PanelUrl,
   }))

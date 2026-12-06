@@ -46,7 +46,18 @@ const view = (heartbeatMillis: number) => ({
 type InvokeById = (operation: string, input: Schema.Json) => Effect.Effect<unknown, unknown>
 
 /** The chip as the page hosts it, its calls going to `invokeById`. */
-const chipOf = (invokeById: InvokeById) => pluginSlots({ plugin: 'presence', folder: 'plugins/presence', modules: [watching], fixtures: [], invokeById })
+/**
+ * The chip as the page hosts it. Its one profile read per new face (`participants.resolve`, the avatars' colours) is
+ * answered here and kept out of what each test counts: these tests are about the heartbeat.
+ */
+const chipOf = (invokeById: InvokeById) =>
+  pluginSlots({
+    plugin: 'presence',
+    folder: 'plugins/presence',
+    modules: [watching],
+    fixtures: [],
+    invokeById: (operation, input) => (operation === 'participants.resolve' ? Effect.succeed({ profiles: [] }) : invokeById(operation, input)),
+  })
 
 /** Makes the page's tab hidden or visible, as the browser does, and says so with `visibilitychange`. */
 const setVisibility = (state: 'hidden' | 'visible') => {

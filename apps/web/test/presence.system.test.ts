@@ -68,11 +68,13 @@ describe('web: the watching chip', () => {
             yield* fill(first, '#message-draft', `Write a note (${viewport.name})`)
             yield* press(first, '#message-draft', 'Enter')
             yield* seeText(first, '#approval', 'Demo write')
-            yield* Effect.all([seeText(first, chip, '2 watching'), seeText(second, chip, '2 watching')], { concurrency: 'unbounded' })
+            // Owner round 40: the header shows the agent's avatar; the count lives in the list button's label.
+            const counted = `${chip} #presence-chip[aria-label^="2 watching"]`
+            yield* Effect.all([seeAttached(first, counted), seeAttached(second, counted)], { concurrency: 'unbounded' })
             // Found 2026-11-25: on a 390 px page the crowded header draws `#open-branches` over the chip's centre, so a
             // real tap lands on Branches; the chip's own handler still opens its list, which is what this proves here.
             // A finding for the shell's header (thread-panel.ts), not fixed from this chunk.
-            yield* Effect.promise(() => (viewport.touch ? first.locator(`${chip} button`).dispatchEvent('click') : first.locator(`${chip} button`).click()))
+            yield* Effect.promise(() => (viewport.touch ? first.locator('#presence-chip').dispatchEvent('click') : first.locator('#presence-chip').click()))
             yield* seeText(first, 'ul[aria-label="Watching this thread"]', 'agent')
             yield* paths.shoot(first, `presence-${viewport.name}-02-watching.png`)
 

@@ -1659,15 +1659,22 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Follow someone',
     description:
-      'The focused thread tab follows where `participant` is (a person, or `run:<id>` for an agent run, read-only): it shows the thread they are on and scrolls to the message they read, as the watching chip’s rows do. Only threads you can read; your layout never changes; your own key, wheel or press stops it.',
-    input: Schema.Struct({ participant: Schema.String.check(Schema.isNonEmpty()), name: Schema.optionalKey(Schema.String) }),
-    run: call => [call.m.Followed({ participant: call.input.participant, name: call.input.name ?? call.input.participant })],
+      'The focused thread tab follows where `participant` is (a person, or `run:<id>` for an agent run, read-only): it shows the thread they are on and scrolls to the message they read, as pressing their avatar in the thread header does, and the page wears a frame in their colour with Stop. Only threads you can read; your layout never changes; Escape, Stop or your own key, wheel or press stops it.',
+    input: Schema.Struct({
+      participant: Schema.String.check(Schema.isNonEmpty()),
+      name: Schema.optionalKey(Schema.String),
+      color: Schema.optionalKey(Schema.String.annotate({ description: 'Their avatar colour (`participants.resolve`), for the frame: cobalt, green or ink.' })),
+    }),
+    run: call => {
+      const who = { participant: call.input.participant, name: call.input.name ?? call.input.participant }
+      return [call.m.Followed(call.input.color === undefined ? who : { ...who, color: call.input.color })]
+    },
   }),
   action({
     name: 'presence.unfollow',
     webmcpLocal: true,
     title: 'Stop following',
-    description: 'Ends follow mode: the focused thread tab stays where it is.',
+    description: 'Ends follow mode, as the frame’s Stop, Escape or a second press on the followed avatar does: the focused thread tab stays where it is.',
     input: noInput,
     run: call => [call.m.Unfollowed()],
   }),
@@ -2332,8 +2339,8 @@ export const paletteless = {
   'layout.preset.save': 'it needs a name: `Save layout as “…”` appears once one is typed after "save layout"',
   'layout.preset.rename': "it needs a name: the layout chip's Rename… in the status bar runs it",
   'layout.preset.remove': "the layout chip's Delete in the status bar runs it, for the layout shown",
-  'presence.follow': 'it needs a participant: a row of the watching chip in the thread header runs it',
-  'presence.unfollow': 'the follow bar’s Stop runs it, and any own key, wheel or press ends following',
+  'presence.follow': 'it needs a participant: an avatar in the thread header, or a row of its people list, runs it',
+  'presence.unfollow': 'the follow frame’s Stop runs it, as do Escape, a second press on the avatar and any own key, wheel or press',
   'thread.rename': 'a thread tab’s Edit title (page.tab.rename, listed) and the thread list’s Rename run it',
   'panel.rename': 'a rail item’s or a tab’s Rename (page.tab.rename, listed) runs it',
   'status.move': 'it needs two items: a drag between two status bar items runs it',

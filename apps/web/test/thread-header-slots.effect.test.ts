@@ -27,7 +27,7 @@ const watcher = (participant: string, name: string) => ({
 })
 
 describe('the thread header bodies on Effect UI', () => {
-  it.effect('the watching chip counts the others and opens who they are', () =>
+  it.effect('the watching chip shows an avatar for each other person and opens who they are', () =>
     Effect.gen(function* () {
       const { mount } = yield* pluginSlots({
         plugin: 'presence',
@@ -49,7 +49,9 @@ describe('the thread header bodies on Effect UI', () => {
         ],
       })
       const shown = yield* mount(watching, { threadId: 't-1' })
-      const chip = yield* appeared(shown, '[data-presence="watching"] button')
+      // Owner round 40: an avatar per person, and the list button that opens who they are.
+      const chip = yield* appeared(shown, '#presence-chip')
+      assert.strictEqual(shown.querySelectorAll('[data-presence="avatars"] button[data-follow-avatar]').length, 2)
       assert.strictEqual(chip.getAttribute('aria-label'), '3 watching: Bea Arthur, Cy')
       if (chip instanceof HTMLElement) chip.click()
       yield* appeared(shown, 'ul[aria-label="Watching this thread"] li')

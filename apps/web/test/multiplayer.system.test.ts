@@ -10,7 +10,7 @@ import { servedBundle, setupLeft } from './served-app.ts'
  * Multiplayer M1 and M2 on the real app: one real `mao serve` (a scratch home, the run's shared bundle), the owner's
  * page and a viewer invitation's page on one thread. The viewer's tab heartbeats where it reads; the owner's watching
  * chip names the viewer and the message it is on, offers Hide where I am, and a press on the viewer's row follows it:
- * the follow bar says so, and the owner's own key stops it with a Resume offer. Drawn at 1280 and 390 px.
+ * the frame in her colour says so, and a second press on her avatar (or the owner's own key) stops it. Drawn at 1280 and 390 px.
  * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/multiplayer-{desktop,phone}-0{1-where,2-following,3-stopped}.png`.
  */
 
@@ -310,13 +310,11 @@ describe('web: multiplayer presence and follow', () => {
               yield* openThread(owner, viewport, title, thread.id)
             }
             // M1: the chip names the viewer and the message it reads.
-            const chip = owner.locator('[data-presence="watching"] button').first()
+            const chip = owner.locator('#presence-chip')
             yield* Effect.promise(() =>
-              owner.waitForFunction(
-                () => (document.querySelector('[data-presence="watching"] button')?.getAttribute('aria-label') ?? '').includes('· message '),
-                undefined,
-                { timeout: 30_000 },
-              ),
+              owner.waitForFunction(() => (document.querySelector('#presence-chip')?.getAttribute('aria-label') ?? '').includes('· message '), undefined, {
+                timeout: 30_000,
+              }),
             )
             yield* Effect.promise(() => chip.click())
             const row = owner.locator('button[data-follow^="guest:"]').first()
@@ -333,31 +331,36 @@ describe('web: multiplayer presence and follow', () => {
             }
             yield* shoot(owner, `multiplayer-${viewport.name}-01-where.png`)
 
-            // M2: the row follows the viewer; the bar names who.
-            yield* Effect.promise(() => row.click())
+            // M2, owner round 40: on a desktop the viewer's avatar in the header follows her (Zed, Google Docs); on a phone
+            // the stack opened the list and its row does. The page then wears her frame with her name and Stop.
+            const avatar = owner.locator('[data-presence="avatars"] button[data-follow-avatar^="guest:"]').first()
+            if (viewport.touch === true) yield* Effect.promise(() => row.click())
+            else {
+              yield* Effect.promise(() => owner.keyboard.press('Escape'))
+              yield* Effect.promise(() => avatar.click())
+            }
+            const frame = owner.locator('#follow-frame')
             yield* Effect.promise(() =>
-              owner
-                .locator('#follow-bar[data-live="true"]')
-                .waitFor({ state: 'visible', timeout: 30_000 })
-                .catch(async (cause: unknown) => {
-                  const bar = await owner
-                    .locator('#follow-bar')
-                    .evaluate(element => element.outerHTML, undefined, { timeout: 1_000 })
-                    .catch(() => 'no follow bar')
-                  throw new Error(
-                    `waiting for the live follow bar: ${cause instanceof Error ? cause.message.split('\n')[0] : String(cause)} — drew ${bar}; page errors ${pageErrors.join(' | ')}`,
-                  )
-                }),
+              frame.waitFor({ state: 'visible', timeout: 30_000 }).catch((cause: unknown) => {
+                throw new Error(
+                  `waiting for the follow frame: ${cause instanceof Error ? cause.message.split('\n')[0] : String(cause)}; page errors ${pageErrors.join(' | ')}`,
+                )
+              }),
             )
-            const following = yield* Effect.promise(() => owner.locator('#follow-bar').innerText())
-            assert.include(following, 'Following')
-            assert.notInclude(following, 'guest:', 'the bar names the guest, not its id')
+            const following = yield* Effect.promise(() => owner.locator('#follow-frame-name').innerText())
+            assert.include(following, 'Following Bea')
+            assert.notInclude(following, 'guest:', 'the frame names the guest, not its id')
+            if (viewport.touch === true) {
+              const stop = yield* Effect.promise(() => owner.locator('#follow-frame-stop').boundingBox())
+              assert.isAtLeast(stop?.height ?? 0, 44, 'Stop is a 44 px target on a phone')
+            } else assert.strictEqual(yield* Effect.promise(() => avatar.getAttribute('aria-pressed')), 'true', 'her avatar is marked as followed')
             yield* shoot(owner, `multiplayer-${viewport.name}-02-following.png`)
 
-            // The owner's own key stops following, with a way back.
-            yield* Effect.promise(() => owner.keyboard.press('Shift'))
-            yield* Effect.promise(() => owner.locator('#follow-bar[data-live="false"]').waitFor({ state: 'visible', timeout: 30_000 }))
-            assert.include(yield* Effect.promise(() => owner.locator('#follow-bar').innerText()), 'Resume')
+            // A desktop's second press on her avatar stops; on a phone the owner's own key does. The frame goes, no toast.
+            if (viewport.touch === true) yield* Effect.promise(() => owner.keyboard.press('Shift'))
+            else yield* Effect.promise(() => avatar.click())
+            yield* Effect.promise(() => frame.waitFor({ state: 'detached', timeout: 30_000 }))
+            assert.strictEqual(yield* Effect.promise(() => owner.locator('#follow-bar').count()), 0, 'no Resume toast')
             yield* shoot(owner, `multiplayer-${viewport.name}-03-stopped.png`)
             if (viewport.touch === true) {
               const overflow = yield* Effect.promise(() =>
@@ -447,14 +450,14 @@ describe('web: multiplayer presence and follow', () => {
           yield* openThread(mate, desktop, title, thread.id)
           yield* Effect.promise(() =>
             mate.waitForFunction(
-              () => (document.querySelector('[data-presence="watching"] button')?.getAttribute('aria-label') ?? '').includes('replaying'),
+              () => (document.querySelector('#presence-chip')?.getAttribute('aria-label') ?? '').includes('replaying'),
               undefined,
               {
                 timeout: 30_000,
               },
             ),
           )
-          yield* Effect.promise(() => mate.locator('[data-presence="watching"] button').first().click())
+          yield* Effect.promise(() => mate.locator('#presence-chip').click())
           yield* Effect.promise(() => mate.locator('button[data-follow="owner"]').first().click())
           yield* at(mate, edit)
           yield* Effect.promise(() => mate.locator('#replay-following').waitFor({ state: 'visible', timeout: 30_000 }))

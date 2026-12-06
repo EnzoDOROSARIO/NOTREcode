@@ -5,3 +5,10 @@
  * `FocusedThread` (`./focused-thread`). Its own module, so the page's entry, which only writes it, carries no reader.
  */
 export const focusedThreadAttribute = 'data-focused-thread'
+
+/**
+ * Who the page follows (owner round 40: presence avatars and follow mode), the participant id or `''` for nobody. The
+ * shell writes it on `<html>` beside the focused thread; the watching chip reads it (`./following`) to mark the avatar
+ * it follows and to make a second press stop.
+ */
+export const followingAttribute = 'data-following'

@@ -80,10 +80,10 @@ export const ShellModel = Schema.Struct({
    */
   railUndo: Schema.NullOr(Schema.Struct({ panel: Schema.String, title: Schema.String, last: Schema.NullOr(Schema.Literals(['left', 'right'])) })),
   /**
-   * Who the focused thread panel follows (M2): `live` while it tracks their thread and scroll, `false` once an own
-   * input stopped it and the bar offers Resume for a moment. Transient: never in the URL.
+   * Who the focused thread panel follows (M2, owner round 40), with the colour of their avatar the frame wears (`null`
+   * until a profile names one). Any own input ends it. Transient: never in the URL.
    */
-  follow: Schema.NullOr(Schema.Struct({ participant: Schema.String, name: Schema.String, live: Schema.Boolean })),
+  follow: Schema.NullOr(Schema.Struct({ participant: Schema.String, name: Schema.String, color: Schema.NullOr(Schema.String) })),
   webmcpRequested: Schema.Boolean,
   /**
    * Pairing on load (`webmcp.autoPair`): `unchecked` until the page asked `webmcp.page`, `pairing` while the current
@@ -224,9 +224,9 @@ export const ShellMessage = UiSchema.TaggedEnum({
   UndidRailHide: {},
   /** The rail toast's moment for `panel` ended. */
   SettledRailUndo: { panel: Schema.String },
-  /** `page.presence.follow`: the focused thread panel starts tracking where `participant` is. */
-  Followed: { participant: Schema.String, name: Schema.String },
-  /** `page.presence.unfollow`, or the follow bar's Stop: following ends without a Resume offer. */
+  /** `page.presence.follow`: the focused thread panel starts tracking where `participant` is; `color` is their avatar's. */
+  Followed: { participant: Schema.String, name: Schema.String, color: Schema.optionalKey(Schema.String) },
+  /** `page.presence.unfollow`, the frame's Stop, Escape, or a second press on the followed avatar. */
   Unfollowed: {},
   /** The followed participant moved (`presence.whereabouts`): its thread, if the follower can read one, and its anchor. */
   FollowMoved: { thread: Schema.NullOr(Schema.String), panel: Schema.NullOr(Schema.String), anchor: Schema.NullOr(Schema.String) },
@@ -234,8 +234,6 @@ export const ShellMessage = UiSchema.TaggedEnum({
   FollowReplayed: { participant: Schema.String, name: Schema.String, at: Schema.String },
   /** An own key, wheel or press while following: it stops, and the bar offers Resume (Figma's observation mode). */
   InterruptedFollow: {},
-  /** The stopped bar's moment for `participant` ended. */
-  SettledFollow: { participant: Schema.String },
   WebMcpPairRequested: {},
   /** `webmcp.page` answered for this tab: pair it now (`webmcp.autoPair`), folded into its chip (`webmcp.strip`) or not. */
   WebMcpAutoChecked: { pair: Schema.Boolean, folded: Schema.Boolean },

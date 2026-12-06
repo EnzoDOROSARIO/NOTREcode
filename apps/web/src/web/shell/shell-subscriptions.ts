@@ -6,7 +6,7 @@ import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import { modelsList } from '@maocode/models/contracts'
 import { threadsList, threadsWatch } from '@maocode/threads/contracts'
 import { loadChunk } from '@maocode/web-plugin/chunk-load'
-import { focusedThreadAttribute } from '@maocode/web-plugin/page-focus'
+import { focusedThreadAttribute, followingAttribute } from '@maocode/web-plugin/page-focus'
 import { threadOrderChannel } from '@maocode/web-plugin/shell-channel'
 import { Clock, Effect, Option, Queue, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
@@ -158,7 +158,10 @@ const longPress = (registry: ShellRegistry): Stream.Stream<ShellMessage> =>
  * next thread (Slack's, VS Code's). While the focused thread replays, `,` and `.` step its events and Escape goes back
  * to live (`WebCommands.keys` decides which, from the frame).
  */
-const keys = (open: { readonly palette: boolean; readonly picker: boolean; readonly sidebar: boolean; readonly replay: boolean }, registry: ShellRegistry) =>
+const keys = (
+  open: { readonly palette: boolean; readonly picker: boolean; readonly sidebar: boolean; readonly replay: boolean; readonly following: boolean },
+  registry: ShellRegistry,
+) =>
   Stream.fromEventListener<KeyboardEvent>(document, 'keydown').pipe(
     Stream.flatMap((event): Stream.Stream<ShellMessage> => {
       const plainMod = isMod(event) && !event.altKey && !event.shiftKey
@@ -177,6 +180,9 @@ const keys = (open: { readonly palette: boolean; readonly picker: boolean; reado
         event.preventDefault()
         return Stream.make(ShellMessage.PressedShortcut({ keys: 'Escape', from: '' }))
       }
+      // Escape stops following from the page's own listener, so a press that lands before follow mode's lazy chunk is in
+      // still ends it (owner round 40: Escape always stops).
+      if (event.key === 'Escape' && open.following && !event.defaultPrevented) return Stream.make(ShellMessage.Unfollowed())
       if (event.key === '/' && !isMod(event) && !event.altKey && !editable(event.target)) {
         event.preventDefault()
         return Stream.make(ShellMessage.PressedShortcut({ keys: '/', from: '' }))
@@ -411,7 +417,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
   const write = makePlaceWriter()
   let latest: ShellModel | undefined
   /** What the key listener reads at each press; the listener never restarts, so a key right after a close is kept. */
-  const overlays = { palette: false, picker: false, sidebar: false, replay: false }
+  const overlays = { palette: false, picker: false, sidebar: false, replay: false, following: false }
 
   return (model: ShellModel): ReadonlyArray<Subscription.Subscription<ShellMessage, KernelClient>> => {
     latest = model
@@ -419,8 +425,11 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     overlays.picker = model.picker.open
     overlays.sidebar = model.sidebarOpen
     overlays.replay = (model.threads[model.currentPanel]?.threadView.scrub ?? null) !== null
+    overlays.following = model.follow !== null
     // The thread the chrome acts on, for the views that follow it (`FocusedThread`): focusing another kind keeps it.
     document.documentElement.setAttribute(focusedThreadAttribute, ShellRead.currentThreadId(model))
+    // Who the page follows, for the watching chip's avatars (owner round 40): the followed one is marked, a press stops.
+    document.documentElement.setAttribute(followingAttribute, model.follow?.participant ?? '')
     const connected = model.status === 'connected'
     const place = ShellRead.placeOf(model)
     const webmcpOn = model.enabledPlugins.includes('webmcp') && connected
@@ -449,20 +458,17 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         on ? Stream.fromEffect(Effect.as(Effect.sleep('2200 millis'), ShellMessage.SettledReconnect())) : Stream.empty,
       ),
       // The rail's Undo toast stays six seconds, then goes; a newer hide starts its own.
-      // Follow mode (M2) loads with the first follow; a stopped one offers Resume for six seconds, then goes.
-      Subscription.make('follow', model.follow?.live === true ? model.follow.participant : '', participant =>
+      // Follow mode (M2) loads with the first follow.
+      Subscription.make('follow', model.follow?.participant ?? '', participant =>
         participant === ''
           ? Stream.empty
-          : Stream.unwrap(Effect.promise(() => import('./follow.ts')).pipe(Effect.map(follow => follow.followStream(participant)))).pipe(
+          : Stream.unwrap(Effect.promise(() => import('./follow.ts')).pipe(Effect.map(follow => follow.Follow.track(participant)))).pipe(
               Stream.map(heard =>
                 heard._tag === 'Moved'
                   ? ShellMessage.FollowMoved({ thread: heard.thread, panel: heard.panel, anchor: heard.anchor })
                   : ShellMessage.InterruptedFollow(),
               ),
             ),
-      ),
-      Subscription.make('follow-settled', model.follow?.live === false ? model.follow.participant : '', participant =>
-        participant === '' ? Stream.empty : Stream.fromEffect(Effect.as(Effect.sleep('6 seconds'), ShellMessage.SettledFollow({ participant }))),
       ),
       Subscription.make('rail-undo', model.railUndo?.panel ?? '', panel =>
         panel === '' ? Stream.empty : Stream.fromEffect(Effect.as(Effect.sleep('6 seconds'), ShellMessage.SettledRailUndo({ panel }))),

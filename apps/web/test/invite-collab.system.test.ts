@@ -199,7 +199,7 @@ const waitForChipName = (page: Page, name: string) =>
   waitForText(
     page,
     `the presence chip naming ${name}`,
-    (expected: string) => (document.querySelector('[data-presence="watching"] button')?.getAttribute('data-tip') ?? '').includes(expected),
+    (expected: string) => (document.querySelector('#presence-chip')?.getAttribute('data-tip') ?? '').includes(expected),
     name,
   )
 
@@ -380,7 +380,7 @@ describe('web: two browsers, one invitation', () => {
           // Presence names the guest on the owner's chip, and both composers bind to the thread's one shared draft.
           yield* waitFor(owner, '[data-presence="watching"]')
           yield* waitForChipName(owner, 'Bea')
-          yield* Effect.promise(() => owner.locator('[data-presence="watching"] button').click())
+          yield* Effect.promise(() => owner.locator('#presence-chip').click())
           yield* waitFor(owner, 'ul[aria-label="Watching this thread"]')
           assert.include(yield* Effect.promise(() => owner.locator('ul[aria-label="Watching this thread"]').innerText()), 'Bea')
           // A press opens the list with focus on its first row once the open settles: Escape before that reached no
@@ -392,7 +392,7 @@ describe('web: two browsers, one invitation', () => {
             'presence-list',
           )
           yield* Effect.promise(() => owner.keyboard.press('Escape'))
-          yield* waitFor(owner, '[data-presence="watching"] button[aria-expanded="false"]')
+          yield* waitFor(owner, '#presence-chip[aria-expanded="false"]')
           yield* Effect.all([waitForShared(owner), waitForShared(guest)], { concurrency: 'unbounded' })
           yield* shoot(owner, 'invite-desktop-02-joined.png')
           yield* shoot(guest, 'invite-phone-02-joined.png')
