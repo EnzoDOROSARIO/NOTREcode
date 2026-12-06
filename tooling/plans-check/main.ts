@@ -1,0 +1,30 @@
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Console, Effect, Path, Schema } from 'effect'
+import { WorkstreamCheck } from '../../plugins/workstream/src/check.ts'
+import { WorkstreamRepo } from '../../plugins/workstream/src/repo.ts'
+
+/**
+ * `node --run plans:check`: every work file under `plans/` (front matter `work: workstream | phase | plan`) decodes
+ * through its Schema, every id is unique, every `workstream:` and `phases:` reference names a file of that kind, and
+ * every revision this change would land (`trunk()..@`) names only ids a work file holds. The rules are
+ * `WorkstreamCheck.run`, the same the `workstream.check` operation applies.
+ */
+class PlansCheckFailed extends Schema.TaggedError<PlansCheckFailed>()('PlansCheckFailed', { message: Schema.String, hint: Schema.String }) {}
+
+const program = Effect.gen(function* () {
+  const path = yield* Path.Path
+  const root = path.resolve(import.meta.dirname, '../..')
+  const files = yield* WorkstreamRepo.workingFiles({ root, roots: ['plans'] })
+  const revisions = yield* WorkstreamRepo.pending({ root, revset: 'trunk()..@' })
+  const issues = WorkstreamCheck.run({ files, revisions })
+  if (issues.length === 0)
+    return yield* Console.log(`plans: ${String(files.length)} markdown files, ${String(revisions.length)} pending revisions, no workstream issue.`)
+  for (const issue of issues) yield* Console.error(`${issue.path}:${String(issue.line)} ${issue.rule}: ${issue.message}`)
+  return yield* new PlansCheckFailed({
+    message: `${String(issues.length)} workstream issue(s) in plans/ or the pending revisions.`,
+    hint: 'Fix each line above: the front matter keys and ids plans/work/work-hierarchy.md §3 lists, one id per node, references to existing workstream and phase files, and trailers naming ids a work file holds.',
+  })
+})
+
+if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
