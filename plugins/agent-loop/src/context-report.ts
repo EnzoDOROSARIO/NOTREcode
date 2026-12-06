@@ -39,7 +39,8 @@ const cacheOf = (threadId: string) =>
     const kernel = yield* Kernel
     const report = yield* kernel.invoke(usageReport, { groupBy: 'thread', thread: threadId })
     const group = report.groups.find(each => each.key === threadId)
-    if (group === undefined || group.calls === 0) return null
+    // A call that failed before the provider answered is recorded with no tokens: its hit rate is unknown, not 0%.
+    if (group === undefined || group.calls === 0 || group.inputTokens === 0) return null
     return {
       calls: group.calls,
       inputTokens: group.inputTokens,
