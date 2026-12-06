@@ -638,7 +638,11 @@ const commentsView = TeamDef.fragment((h, model: TeamModel, row: TeamRow) =>
         ? h.p.class(settingsNote).children('No comment yet: a comment stays here, and the agent never reads it.')
         : null,
       ...(model.commentsOf === row.thread ? model.comments : []).map(comment =>
-        h.div.key(comment.id).class(styles.comment).children(h.span.class(styles.author).children(comment.author), h.span.children(comment.text)),
+        h.div
+          .key(comment.id)
+          .attr('data-comment', comment.id)
+          .class(styles.comment)
+          .children(h.span.class(styles.author).children(comment.author), h.span.children(comment.text)),
       ),
       h.textarea
         .attr('aria-label', 'Comment')

@@ -82,6 +82,27 @@ const pressWhenDrawn = (root: Element, selector: string): Effect.Effect<void> =>
   })
 
 /**
+ * Waits until an element under `root` matches `selector`: what a press opened once the island drew it. A press whose
+ * answer is a read (a diff, a thread's comments) or a redraw lands after the click, so a scene that presses something
+ * returns only once its result is on screen, and the frame is marked mounted with the state the scene declares.
+ */
+const shownWhen = (root: Element, selector: string): Effect.Effect<void> =>
+  Effect.callback<void>(resume => {
+    if (root.querySelector(selector) !== null) return resume(Effect.void)
+    const observer = new MutationObserver(() => {
+      if (root.querySelector(selector) === null) return
+      observer.disconnect()
+      resume(Effect.void)
+    })
+    observer.observe(root, { childList: true, subtree: true, attributes: true })
+    return Effect.sync(() => observer.disconnect())
+  })
+
+/** Presses `press` once the island drew it, then waits until what it opens (`shows`) is drawn. */
+const pressUntilShown = (root: Element, options: { readonly press: string; readonly shows: string }): Effect.Effect<void> =>
+  Effect.andThen(pressWhenDrawn(root, options.press), shownWhen(root, options.shows))
+
+/**
  * A box of a panel's height to mount into: an island that fills its panel (`height: 100%`) or opens a fixed sheet on a
  * phone has no height of its own, so the frame would picture its first row, or the 44-px button the sheet came from.
  */
@@ -115,7 +136,7 @@ const drawn = {
         if (scene.startsWith('backlog-ready')) {
           const ready = yield* loading(() => import('@maocode/backlog/ui/ready'))
           yield* mountIsland({ component: ready.Ready, events: ready.ReadyEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
-          yield* pressWhenDrawn(element, '[data-ready-row="k3f9"]')
+          yield* pressUntilShown(element, { press: '[data-ready-row="k3f9"]', shows: '[data-ready-open="k3f9"]' })
           return
         }
         const module = yield* loading(() => import('@maocode/backlog/ui/board'))
@@ -132,7 +153,7 @@ const drawn = {
           onEvent: () => {},
         })
         // The Feed layout, opened with the layout's own button.
-        if (feed) yield* pressWhenDrawn(box, '#backlog-layout-feed')
+        if (feed) yield* pressUntilShown(box, { press: '#backlog-layout-feed', shows: '#backlog-capture' })
       }),
   },
   inbox: {
@@ -200,7 +221,8 @@ const drawn = {
           onEvent: () => {},
         })
         // What changed since the oldest row, opened with that row's own Diff.
-        if (scene === 'checkpoints-populated') yield* pressWhenDrawn(element, '[data-checkpoint="ck_0001"] [data-checkpoint-action="diff"]')
+        if (scene === 'checkpoints-populated')
+          yield* pressUntilShown(element, { press: '[data-checkpoint="ck_0001"] [data-checkpoint-action="diff"]', shows: '[data-checkpoint-patch]' })
       }),
   },
   skills: {
@@ -263,11 +285,15 @@ const drawn = {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
         const module = yield* loading(() => import('@maocode/project-checks/ui/results-card'))
+        // The timeline row the card sits in: its own block, so the card's margins stay inside the island's box.
+        const row = document.createElement('div')
+        row.style.display = 'flow-root'
+        element.append(row)
         yield* mountIsland({
           component: module.ChecksCard,
           events: module.ChecksCardEvents,
           props: {},
-          element,
+          element: row,
           // The card reads the receipt of the tool call the timeline mounted it under: the scene's one call on its thread.
           layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread, callId: 'call-checks-1' })),
           onEvent: () => {},
@@ -468,7 +494,8 @@ const drawn = {
         const module = yield* loading(() => import('@maocode/team/ui/team'))
         yield* mountIsland({ component: module.Team, events: module.TeamEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
         // The notes open under the row whose Comments was pressed, with the island's own handler.
-        if (scene === 'team-comments') yield* pressWhenDrawn(element, '[data-feed-row] [data-action="comments"]')
+        if (scene === 'team-comments')
+          yield* pressUntilShown(element, { press: '[data-feed-row] [data-action="comments"]', shows: '[data-comments] [data-comment]' })
       }),
   },
   watchtower: {
