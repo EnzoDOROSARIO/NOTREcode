@@ -301,6 +301,20 @@ export const ServerConfig = Schema.Struct({
 })
 export type ServerConfig = typeof ServerConfig.Type
 
+/**
+ * Why a server is not connected, for a person (owner round 38 item 8): what went wrong in plain words, never a command or
+ * an operation id, and the one action that fixes it. `error` keeps the raw message for agents and the CLI.
+ */
+export const ServerProblem = Schema.Struct({
+  summary: Schema.String.annotate({ description: 'What went wrong, in plain words: "Can’t reach example.com", "Needs you to sign in".' }),
+  fix: Schema.Literals(['retry', 'sign-in', 'edit']).annotate({
+    description:
+      'The action that fixes it: reconnect (mcp.servers.refresh), sign in (mcp.servers.login), or change the command, address or secrets (mcp.servers.add with replace).',
+  }),
+  detail: Schema.String.annotate({ description: 'The connection\u2019s own message, without advice: what a person opens under Technical details.' }),
+})
+export type ServerProblem = typeof ServerProblem.Type
+
 export const ServerStatus = Schema.Struct({
   name: Schema.String,
   transport: Schema.Literals(['stdio', 'http']),
@@ -308,6 +322,8 @@ export const ServerStatus = Schema.Struct({
   target: Schema.String,
   state: Schema.Literals(['connected', 'failed', 'disconnected']),
   error: Schema.NullOr(Schema.String),
+  /** Why it is not connected, for a person; `null` while it is connected or switched off. */
+  problem: Schema.NullOr(ServerProblem),
   /** Operation ids registered for this server's tools. */
   operations: Schema.Array(Schema.String),
   serverInfo: Schema.NullOr(Schema.Struct({ name: Schema.String, version: Schema.String })),

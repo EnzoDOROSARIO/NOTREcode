@@ -15,6 +15,7 @@ import {
   ReconnectServer,
   RefreshServers,
   RemoveServer,
+  RevealDetails,
   SaveServer,
   SwitchServer,
 } from '../src/ui/servers.ts'
@@ -35,6 +36,7 @@ const server = (name: string, over: Partial<ServerStatus> = {}): ServerStatus =>
   target: 'npx -y @modelcontextprotocol/server-filesystem /work',
   state: 'connected',
   error: null,
+  problem: null,
   operations: [`mcp.${name}.read_file`, `mcp.${name}.write_file`],
   serverInfo: { name: 'filesystem', version: '1.2.0' },
   enabled: true,
@@ -52,10 +54,13 @@ const github = server('github', {
   transport: 'http',
   target: 'https://example.test/mcp',
   state: 'failed',
-  error: 'connect ECONNREFUSED\n  at socket',
+  error: 'connect ECONNREFUSED\n  at socket; check the command, URL and secrets, then run mcp.servers.refresh',
+  problem: { summary: 'Can’t reach the server', fix: 'retry', detail: 'connect ECONNREFUSED\n  at socket' },
   operations: [],
   serverInfo: null,
 })
+/** The row's own button: its glyph, name and status line open what it is, in place. */
+const opener = (name: string) => inRow(name, Locator.attr('data-mcp-action', 'details'))
 
 describe('MCP servers on Effect UI', () => {
   it.effect('scene: with no server it offers Add server, and never sends a person to a terminal', () =>
@@ -84,45 +89,107 @@ describe('MCP servers on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: the failed server comes first with its error line and Reconnect; ⋯ shows what it runs and the whole error', () =>
+  it.effect(
+    'scene: the failed server comes first, says what is wrong in plain words with the one fix beside it; opening it shows the raw error once, what it runs and its tools (owner round 38 item 8)',
+    () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(McpServersNoDeps, {})
+        s.resolve(ReadAnchor, settings)
+          .resolve(LoadServers, loaded([server('fs'), github]))
+          .expect(Locator.attr('data-mcp-list', ''))
+          .toExist()
+          .expect(inRow('github', Locator.attr('data-mcp-status', '')))
+          .toHaveText('Can’t reach the server')
+          .expect(inRow('fs', Locator.attr('data-mcp-status', '')))
+          .toHaveText('Connected · 2 tools')
+          // One fix, named for the problem; a working server carries none, and no row carries ⋯.
+          .expect(inRow('github', Locator.attr('data-mcp-fix', 'retry')))
+          .toHaveText('Retry')
+          .expect(inRow('fs', Locator.attr('data-mcp-fix')))
+          .toBeAbsent()
+          .expect(button('More about github'))
+          .toBeAbsent()
+          .expect(Locator.text('1 of 2 connected · 2 tools'))
+          .toExist()
+          .expect(opener('github'))
+          .toHaveAttribute('aria-expanded', 'false')
+          .click(opener('github'))
+          .expectMount(RevealDetails({}))
+          .expect(opener('github'))
+          .toHaveAttribute('aria-expanded', 'true')
+          // The raw error is read once, folded under Technical details; no operation id reaches a person.
+          .expect(inRow('github', Locator.attr('data-mcp-error', '')))
+          .toHaveText(/connect ECONNREFUSED/u)
+          .expect(Locator.text('mcp.servers.refresh', { exact: false }))
+          .toBeAbsent()
+          .expect(inRow('github', Locator.text('https://example.test/mcp')))
+          .toExist()
+          .expect(inRow('github', Locator.attr('data-mcp-tools', '')))
+          .toHaveText('Unknown until it connects')
+          .click(opener('fs'))
+          .expectMount(RevealDetails({}))
+          .expect(inRow('fs', Locator.attr('data-mcp-tools', '')))
+          .toHaveText(/read_file.*write_file/u)
+          .click(inRow('github', Locator.attr('data-mcp-fix', 'retry')))
+          .expectExact(ReconnectServer.make({ name: 'github' }))
+          .resolve(
+            ReconnectServer,
+            McpServersMessage.Refreshed({ servers: [server('fs'), server('github', { transport: 'http', operations: ['mcp.github.issue'] })] }),
+          )
+          .expect(inRow('github', Locator.attr('data-mcp-status', '')))
+          .toHaveText('Connected · 1 tool')
+          .expect(Locator.attr('id', 'mcp-servers-notice'))
+          .toHaveText('github is connected: Connected · 1 tool.')
+      }),
+  )
+
+  it.effect('scene: a server that needs a sign-in says so and shows the command; one whose program is missing offers Edit', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(McpServersNoDeps, {})
       s.resolve(ReadAnchor, settings)
-        .resolve(LoadServers, loaded([server('fs'), github]))
-        .expect(Locator.attr('data-mcp-list', ''))
-        .toExist()
-        .expect(inRow('github', Locator.attr('data-mcp-status', '')))
-        .toHaveText('connect ECONNREFUSED')
-        .expect(inRow('fs', Locator.attr('data-mcp-status', '')))
-        .toHaveText('Connected · 2 tools')
-        .expect(inRow('fs', button('Reconnect')))
-        .toBeAbsent()
-        .expect(Locator.text('1 of 2 connected · 2 tools'))
-        .toExist()
-        .click(inRow('github', button('More about github')))
-        .expect(inRow('github', Locator.attr('data-mcp-error', '')))
-        .toHaveText('connect ECONNREFUSED at socket')
-        .expect(inRow('github', Locator.text('https://example.test/mcp')))
-        .toExist()
-        .click(inRow('github', button('Reconnect')))
-        .expectExact(ReconnectServer.make({ name: 'github' }))
         .resolve(
-          ReconnectServer,
-          McpServersMessage.Refreshed({ servers: [server('fs'), server('github', { transport: 'http', operations: ['mcp.github.issue'] })] }),
+          LoadServers,
+          loaded([
+            server('linear', {
+              transport: 'http',
+              state: 'failed',
+              error: 'unauthorized',
+              problem: { summary: 'Needs you to sign in', fix: 'sign-in', detail: 'The server answered 401 Unauthorized.' },
+              operations: [],
+            }),
+            server('local', {
+              state: 'failed',
+              error: 'spawn npx ENOENT',
+              problem: { summary: 'Can’t start npx: not found on the server', fix: 'edit', detail: 'spawn npx ENOENT' },
+              operations: [],
+            }),
+          ]),
         )
-        .expect(inRow('github', Locator.attr('data-mcp-status', '')))
-        .toHaveText('Connected · 1 tool')
-        .expect(Locator.attr('id', 'mcp-servers-notice'))
-        .toHaveText('Reconnected: 2 of 2 connected.')
+        .click(inRow('linear', Locator.attr('data-mcp-fix', 'sign-in')))
+        .expectMount(RevealDetails({}))
+        .expect(opener('linear'))
+        .toHaveAttribute('aria-expanded', 'true')
+        .expect(inRow('linear', Locator.attr('data-mcp-signin', '')))
+        .toHaveText(/mao mcp login linear/u)
+        .click(inRow('local', Locator.attr('data-mcp-fix', 'edit')))
+        .expectExact(LoadConfig.make({ name: 'local' }), LoadAliases.make())
+        .resolve(LoadAliases, McpServersMessage.GotAliases({ aliases: [] }))
+        .resolve(
+          LoadConfig,
+          McpServersMessage.LoadedConfig({ report: { server: { name: 'local', transport: { _tag: 'Stdio', command: 'npx' } }, redacted: [] } }),
+        )
+        .expect(Locator.attr('id', 'mcp-form-commandLine'))
+        .toExist()
     }),
   )
 
-  it.effect('scene: Remove, under ⋯, asks the page dialog, runs nothing on a no, and a yes removes the server from the list', () =>
+  it.effect('scene: Remove, at the foot of an open server, asks the page dialog, runs nothing on a no, and a yes removes the server from the list', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(McpServersNoDeps, {})
       s.resolve(ReadAnchor, settings)
         .resolve(LoadServers, loaded([server('fs'), server('git')]))
-        .click(inRow('fs', button('More about fs')))
+        .click(opener('fs'))
+        .expectMount(RevealDetails({}))
         .click(inRow('fs', button('Remove')))
         .expectExact(AskRemoveServer.make({ name: 'fs' }))
         .resolve(AskRemoveServer, McpServersMessage.CancelledRemove())
@@ -182,7 +249,17 @@ describe('MCP servers on Effect UI', () => {
             replace: false,
           }),
         )
-        .resolve(SaveServer, McpServersMessage.Saved({ server: server('files', { state: 'failed', error: 'spawn npx ENOENT', operations: [] }) }))
+        .resolve(
+          SaveServer,
+          McpServersMessage.Saved({
+            server: server('files', {
+              state: 'failed',
+              error: 'spawn npx ENOENT',
+              problem: { summary: 'Can’t start npx: not found on the server', fix: 'edit', detail: 'spawn npx ENOENT' },
+              operations: [],
+            }),
+          }),
+        )
         .expect(Locator.attr('data-mcp-result', 'failed'))
         .toExist()
         .expect(Locator.text('Saved · it could not connect'))
@@ -207,7 +284,8 @@ describe('MCP servers on Effect UI', () => {
       const s = yield* HtmlScene.make(McpServersNoDeps, {})
       s.resolve(ReadAnchor, settings)
         .resolve(LoadServers, loaded([server('gh', { transport: 'http', target: 'https://api.githubcopilot.com/mcp' })]))
-        .click(inRow('gh', button('More about gh')))
+        .click(opener('gh'))
+        .expectMount(RevealDetails({}))
         .click(inRow('gh', button('Edit')))
         .expectExact(LoadConfig.make({ name: 'gh' }), LoadAliases.make())
         .resolve(LoadAliases, McpServersMessage.GotAliases({ aliases: [] }))
@@ -254,7 +332,7 @@ describe('MCP servers on Effect UI', () => {
         .resolve(SwitchServer, McpServersMessage.Switched({ server: server('alpha', { state: 'disconnected', enabled: false, operations: [] }) }))
         .expect(inRow('alpha', Locator.attr('data-mcp-status', '')))
         .toHaveText('Off')
-        .expect(inRow('alpha', button('Reconnect')))
+        .expect(inRow('alpha', Locator.attr('data-mcp-fix')))
         .toBeAbsent()
         .expect(Locator.attr('id', 'mcp-servers-notice'))
         .toHaveText('alpha is off: its tools are gone until you turn it on.')

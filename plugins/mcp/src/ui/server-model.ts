@@ -19,14 +19,11 @@ const rankOf = (row: ServerStatus) => (row.enabled ? stateRank[row.state] : 3)
 const sorted = (rows: ReadonlyArray<ServerStatus>): ReadonlyArray<ServerStatus> =>
   rows.toSorted((left, right) => rankOf(left) - rankOf(right) || left.name.localeCompare(right.name))
 
-const firstLine = (text: string) => text.split('\n')[0]?.trim() ?? ''
-
+/** How a server stands in a person's words: the plugin's `problem` when it is not connected, never the raw error. */
 const statusLine = (row: ServerStatus): string => {
   if (!row.enabled) return 'Off'
   if (row.state === 'connected') return `Connected · ${plural(row.operations.length, 'tool')}`
-  if (row.state === 'disconnected') return 'Disconnected'
-  const line = row.error === null ? '' : firstLine(row.error)
-  return line === '' ? 'Failed' : line
+  return row.problem?.summary ?? (row.state === 'disconnected' ? 'Disconnected' : 'Couldn’t connect')
 }
 
 const summary = (rows: ReadonlyArray<ServerStatus>): string => {

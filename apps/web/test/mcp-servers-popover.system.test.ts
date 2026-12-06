@@ -78,9 +78,16 @@ describe('web: MCP servers from the composer', () => {
           const names = () =>
             Effect.promise(() => desktop.locator(`${panel} [data-mcp-server]`).evaluateAll(rows => rows.map(row => row.getAttribute('data-mcp-server'))))
           assert.deepStrictEqual(yield* names(), ['docs', 'fake'], 'the failed server comes first')
-          yield* press(desktop, `${panel} [data-mcp-server="docs"] [data-mcp-action="details"]`)
-          yield* seeVisible(desktop, `${panel} [data-mcp-server="docs"] [data-mcp-error]`)
+          // Owner round 38 item 8: plain words and the one fix on the row; the raw error once, folded, when it opens.
+          yield* seeText(desktop, `${panel} [data-mcp-server="docs"] [data-mcp-status]`, 'Can’t reach the server')
+          yield* seeVisible(desktop, `${panel} [data-mcp-server="docs"] [data-mcp-fix="retry"]`)
           yield* paths.shoot(desktop, 'mcp-servers/popover-list-desktop.png')
+          yield* press(desktop, `${panel} [data-mcp-server="docs"] [data-mcp-action="details"]`)
+          yield* seeVisible(desktop, `${panel} [data-mcp-details="docs"] [data-mcp-action="remove"]`)
+          const hint = yield* Effect.promise(() => desktop.locator(panel).innerText())
+          assert.notInclude(hint, 'mcp.servers.refresh', 'no operation id reaches a person')
+          yield* paths.shoot(desktop, 'mcp-servers/popover-open-desktop.png')
+          yield* press(desktop, `${panel} [data-mcp-server="docs"] [data-mcp-action="details"]`)
           // Edit starts from the stored server: the command line it saved, its name fixed.
           yield* press(desktop, `${panel} [data-mcp-server="fake"] [data-mcp-action="details"]`)
           yield* press(desktop, `${panel} [data-mcp-server="fake"] [data-mcp-action="edit"]`)
@@ -105,6 +112,12 @@ describe('web: MCP servers from the composer', () => {
           const add = yield* Effect.promise(() => phone.locator(`${panel} [data-action="add"]`).boundingBox())
           assert.isAtLeast(Math.round(add?.height ?? 0), 44, 'Add server is a 44 px target on a phone')
           yield* paths.shoot(phone, 'mcp-servers/popover-list-phone.png')
+          // A phone opens a server as a pushed screen over the sheet, with its own Back.
+          yield* press(phone, `${panel} [data-mcp-server="fake"] [data-mcp-action="details"]`)
+          yield* seeVisible(phone, `${panel} [data-mcp-details="fake"] [data-mcp-action="close-details"]`)
+          yield* seeText(phone, `${panel} [data-mcp-details="fake"] [data-mcp-tools]`, 'echo')
+          yield* paths.shoot(phone, 'mcp-servers/popover-open-phone.png')
+          yield* press(phone, `${panel} [data-mcp-details="fake"] [data-mcp-action="close-details"]`)
           yield* press(phone, `${panel} [data-action="add"]`)
           yield* seeVisible(phone, '#mcp-server-form')
           yield* paths.shoot(phone, 'mcp-servers/popover-form-phone.png')

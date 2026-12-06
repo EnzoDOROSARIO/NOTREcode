@@ -15,6 +15,7 @@ const status = (name: string, over: Partial<ServerStatus> = {}): ServerStatus =>
   target: 'npx -y server',
   state: 'connected',
   error: null,
+  problem: null,
   operations: [`mcp.${name}.read`, `mcp.${name}.write`],
   serverInfo: null,
   enabled: true,
@@ -36,11 +37,20 @@ describe('the MCP servers list', () => {
     )
   })
 
-  it('says one line per server: the tools a connected one gives, the first line of a failure', () => {
+  it('says one line per server: the tools a connected one gives, the plugin’s plain words for a failure, never the raw error', () => {
     assert.strictEqual(ServerModel.statusLine(status('fs')), 'Connected · 2 tools')
     assert.strictEqual(ServerModel.statusLine(status('one', { operations: ['mcp.one.x'] })), 'Connected · 1 tool')
-    assert.strictEqual(ServerModel.statusLine(status('gh', { state: 'failed', error: 'connect ECONNREFUSED\nat socket' })), 'connect ECONNREFUSED')
-    assert.strictEqual(ServerModel.statusLine(status('gh', { state: 'failed', error: null })), 'Failed')
+    assert.strictEqual(
+      ServerModel.statusLine(
+        status('gh', {
+          state: 'failed',
+          error: 'connect ECONNREFUSED\nat socket',
+          problem: { summary: 'Can’t reach the server', fix: 'retry', detail: 'x' },
+        }),
+      ),
+      'Can’t reach the server',
+    )
+    assert.strictEqual(ServerModel.statusLine(status('gh', { state: 'failed', error: 'connect ECONNREFUSED' })), 'Couldn’t connect')
     assert.strictEqual(ServerModel.statusLine(status('gh', { state: 'disconnected' })), 'Disconnected')
     assert.strictEqual(ServerModel.statusLine(status('gh', { state: 'disconnected', enabled: false, operations: [] })), 'Off')
     assert.strictEqual(ServerModel.summary([status('a'), status('b', { state: 'failed', operations: [] })]), '1 of 2 connected · 2 tools')

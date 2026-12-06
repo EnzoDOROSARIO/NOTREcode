@@ -4,8 +4,9 @@ import { Cause, type Duration, Effect, Exit, Option, Predicate, Queue, Redacted,
 import { McpClient, McpClientError, McpProtocol, McpSchema } from 'effect/ai'
 import { FetchHttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { McpToolFailed, type ServerConfig, type ServerStatus } from './contracts.ts'
+import { McpToolFailed, type ServerConfig, type ServerProblem, type ServerStatus } from './contracts.ts'
 import type { EventHub } from './events.ts'
+import { type ConnectFailure, ServerProblems } from './server-problem.ts'
 import { versionOf } from './version.ts'
 import { stdioTransport } from './stdio-transport.ts'
 
@@ -22,6 +23,8 @@ interface Connection {
   tools: ReadonlyArray<McpSchema.Tool>
   alive: boolean
   error: string | null
+  /** Why it is not connected, for a person (`ServerStatus.problem`); `null` while it is. */
+  problem: ServerProblem | null
 }
 
 /**
@@ -251,6 +254,12 @@ const isUnauthorized = (cause: unknown) =>
 export const makeConnectionPool = (options: PoolOptions) => {
   const entries = new Map<string, Entry>()
   const failures = new Map<string, string>()
+  /** The same failures in a person's words, with the fix each calls for (`ServerStatus.problem`). */
+  const problems = new Map<string, ServerProblem>()
+  const fail = (config: ServerConfig, message: string, failure: ConnectFailure) => {
+    failures.set(config.name, message)
+    problems.set(config.name, ServerProblems.of({ transport: transportName(config), target: targetOf(config), failure }))
+  }
 
   /** One notification as an event: its method is the type, its decoded params the data, and a `uri` in them the subject. */
   const publish = (server: string, notification: McpSchema.JsonRpcNotification) => {
@@ -313,6 +322,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
           tools: yield* client.listTools(),
           alive: true,
           error: null,
+          problem: null,
           scope,
           borrowers: 0,
           retired: false,
@@ -353,7 +363,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
       })
       const client = yield* McpClient.make(identity).pipe(Effect.provideService(McpClient.Transport, http))
       const listed = yield* client.listTools()
-      return { client, tools: listed, alive: true, error: null, scope, borrowers: 0, retired: false, closed: false } satisfies Live
+      return { client, tools: listed, alive: true, error: null, problem: null, scope, borrowers: 0, retired: false, closed: false } satisfies Live
     }).pipe(Effect.provide(FetchHttpClient.layer), Scope.provide(scope), Effect.withSpan('mcp server connect', { attributes: { server: config.name } }))
 
   /**
@@ -366,7 +376,8 @@ export const makeConnectionPool = (options: PoolOptions) => {
       // generation still loads, and `mcp.servers.list` names what to fix.
       const resolved = yield* Effect.exit(resolveValues(config.transport._tag === 'Stdio' ? config.transport.env : config.transport.headers))
       if (Exit.isFailure(resolved)) {
-        failures.set(config.name, `${messageOf(Cause.squash(resolved.cause))}; check the command, URL and secrets, then run mcp.servers.refresh`)
+        const message = messageOf(Cause.squash(resolved.cause))
+        fail(config, `${message}; check the command, URL and secrets, then run mcp.servers.refresh`, { _tag: 'MissingSecret', message })
         return { opened: Option.none<Live>(), unauthorized: false }
       }
       const scope = yield* Scope.make()
@@ -375,12 +386,10 @@ export const makeConnectionPool = (options: PoolOptions) => {
       yield* Scope.close(scope, Exit.void)
       const cause = Cause.squash(exit.cause)
       const unauthorized = isUnauthorized(cause)
-      failures.set(
-        config.name,
-        unauthorized
-          ? `${config.name} refused the connection as unauthorized; sign in with \`mao mcp login ${config.name}\``
-          : `${messageOf(cause)}; check the command, URL and secrets, then run mcp.servers.refresh`,
-      )
+      const message = Predicate.isTagged(cause, 'TimeoutError') ? 'timed out' : messageOf(cause)
+      if (unauthorized)
+        fail(config, `${config.name} refused the connection as unauthorized; sign in with \`mao mcp login ${config.name}\``, { _tag: 'Unauthorized' })
+      else fail(config, `${message}; check the command, URL and secrets, then run mcp.servers.refresh`, { _tag: 'Failed', message })
       return { opened: Option.none<Live>(), unauthorized }
     })
 
@@ -433,6 +442,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
           if (Option.isNone(opened)) {
             expired.alive = false
             expired.error = failures.get(entry.name) ?? 'the reconnect failed'
+            expired.problem = problems.get(entry.name) ?? ServerProblems.lost
             entry.stale = false
             return Option.none<Live>()
           }
@@ -470,6 +480,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
     target: targetOf(config),
     state: entry === undefined ? 'failed' : entry.live.alive ? 'connected' : 'disconnected',
     error: entry === undefined ? (failures.get(config.name) ?? 'not connected') : entry.live.error,
+    problem: entry === undefined ? (problems.get(config.name) ?? ServerProblems.lost) : entry.live.alive ? null : (entry.live.problem ?? ServerProblems.lost),
     operations: bindings.map(binding => binding.operation.id),
     serverInfo: Option.match(Option.fromNullishOr(entry?.live.client?.serverInfo), {
       onNone: () => null,
@@ -485,6 +496,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
       tools,
       alive: false,
       error: `${failures.get(config.name) ?? 'not connected'}; its saved tools stay listed and the next call reconnects`,
+      problem: problems.get(config.name) ?? ServerProblems.lost,
       scope,
       borrowers: 0,
       retired: false,
@@ -511,6 +523,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
         const opened = Option.isSome(connected) || Option.isNone(saved) ? connected : Option.some(yield* offline(config, saved.value))
         if (Option.isNone(opened)) return { status: statusOf(config, undefined, []), bindings: [], listed: undefined } satisfies Lease
         failures.delete(config.name)
+        problems.delete(config.name)
         entry = {
           key,
           name: config.name,

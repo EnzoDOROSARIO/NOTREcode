@@ -1,10 +1,11 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button, Popover } from '@effect/ui-kit'
 import { secretsList } from '@maocode/runtime-contracts/secrets'
 import {
   ServerConfig,
   ServerConfigReport,
+  type ServerProblem,
   ServerStatus,
   mcpServersAdd,
   mcpServersConfig,
@@ -55,6 +56,8 @@ export const McpServersMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   Searched: { value: Schema.String },
   ToggledDetails: { name: Schema.String },
+  /** A fix that is read rather than pressed (a sign-in the page cannot run): the server opens on what to do. */
+  OpenedDetails: { name: Schema.String },
   ClickedAdd: {},
   ClickedEdit: { name: Schema.String },
   LoadedConfig: { report: ServerConfigReport },
@@ -255,8 +258,10 @@ const McpServersModel = Schema.Struct({
   error: Schema.String,
   busy: Schema.Boolean,
   search: Schema.String,
-  /** The server whose details (⋯) are open, `''` for none. */
+  /** The server whose details are open, `''` for none. */
   expanded: Schema.String,
+  /** The server a Retry is reconnecting, `''` for none: its button says so while the rest of the list waits. */
+  retrying: Schema.String,
   screen: Schema.Literals(['list', 'form', 'result']),
   form: ServerForm,
   issues: Schema.Array(FormIssue),
@@ -274,6 +279,7 @@ type ServerRow = typeof ServerStatus.Type
 const styles = {
   /** dshfiles' popup: 420 px wide, as tall as the room above the card allows, 8 px corners, a quiet border. */
   popup: css.class({
+    position: 'relative',
     display: 'flex',
     flexDirection: 'column',
     width: 'min(420px, calc(100vw - 24px))',
@@ -302,7 +308,15 @@ const styles = {
   }),
   layer: css.class({ position: 'fixed', inset: 0, pointerEvents: 'none', phone: { backgroundColor: 'backdrop', pointerEvents: 'auto' } }),
   /** The Settings section's frame: the same parts, with the page's border. */
-  inline: css.class({ display: 'flex', flexDirection: 'column', borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg' }),
+  inline: css.class({
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+  }),
   header: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -334,10 +348,42 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   searchInput: css.class({ flex: '1 1 auto', minWidth: 0, borderWidth: 0, outline: 'none', backgroundColor: 'transparent', color: 'fg', fontSize: 'sm' }),
-  body: css.class({ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain' }),
+  // A shadow at an edge while more lies past it (scroll shadows): a cut row reads as more to scroll, not as clipped.
+  body: css.class({
+    flex: '1 1 auto',
+    minHeight: 0,
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    $raw: {
+      background:
+        'linear-gradient(var(--mao-color-bg-raised) 30%, transparent) center top / 100% 24px no-repeat local, linear-gradient(transparent, var(--mao-color-bg-raised) 70%) center bottom / 100% 24px no-repeat local, radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.12), transparent) center top / 100% 8px no-repeat scroll, radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.12), transparent) center bottom / 100% 8px no-repeat scroll',
+    },
+  }),
   list: css.class({ margin: 0, paddingBlock: 0, paddingInline: 1.5, listStyle: 'none' }),
-  row: css.class({ paddingBlock: 1.25, '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
-  rowHead: css.class({ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }),
+  row: css.class({ paddingBlock: 0.75, '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
+  rowHead: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  /** The row's own button: glyph, name, status and a chevron that turns as it opens (Raycast's row, VS Code's tree). */
+  opener: css.class({
+    display: 'flex',
+    flex: '1 1 auto',
+    alignItems: 'center',
+    gap: 1.5,
+    minWidth: 0,
+    paddingBlock: 0.5,
+    paddingInline: 0.5,
+    borderWidth: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    '& > span:first-child': { flex: 'none', color: 'fg-subtle', transitionProperty: 'transform', transitionDuration: 'fast' },
+    '&[aria-expanded="true"] > span:first-child': { transform: 'rotate(90deg)' },
+    phone: { minHeight: '44px' },
+  }),
   glyph: css.class({
     display: 'flex',
     flex: 'none',
@@ -350,7 +396,7 @@ const styles = {
     color: 'fg-muted',
   }),
   who: css.class({ display: 'flex', flex: '1 1 auto', flexDirection: 'column', minWidth: 0 }),
-  name: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium' }),
+  name: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium', minWidth: 0 }),
   status: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, margin: 0, minWidth: 0, color: 'fg-muted', fontSize: 'xs' }),
   dot: css.class({
     width: '6px',
@@ -364,8 +410,86 @@ const styles = {
   }),
   failure: css.class({ color: 'danger-ink' }),
   actions: css.class({ display: 'flex', flex: 'none', alignItems: 'center', gap: 0.5 }),
-  details: css.class({ display: 'flex', flexDirection: 'column', gap: 1, marginTop: 1, $raw: { paddingLeft: '44px' }, phone: { paddingLeft: 0 } }),
-  target: css.class({ margin: 0, color: 'fg-muted', fontFamily: 'mono', fontSize: 'xs', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
+  /**
+   * An opened server: under its row on a desktop, indented to its name; on a phone it covers the sheet as a pushed
+   * screen with its own Back bar, so the row it came from stays one Back away.
+   */
+  details: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.25,
+    marginTop: 0.75,
+    paddingBottom: 0.5,
+    $raw: { paddingLeft: '44px', scrollMarginBlock: '8px' },
+    phone: {
+      position: 'absolute',
+      inset: 0,
+      zIndex: 1,
+      marginTop: 0,
+      paddingInline: 2,
+      paddingBottom: 2,
+      overflowY: 'auto',
+      backgroundColor: 'bg-raised',
+      $raw: { paddingLeft: '16px' },
+    },
+  }),
+  /** The pushed screen's head, on a phone only: Back, the name and how it stands. */
+  detailsBar: css.class({
+    display: 'none',
+    phone: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: 1,
+      minHeight: '52px',
+      $raw: { marginInline: '-16px' },
+      paddingInline: 1,
+      borderBottomWidth: '1px',
+      borderBottomStyle: 'solid',
+      borderBottomColor: 'border',
+    },
+  }),
+  /** What it runs or its address on one line, cut, the whole of it in the tip: a long path never leads the screen. */
+  targetLine: css.class({
+    minWidth: 0,
+    color: 'fg-muted',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    borderRadius: 'sm',
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    phone: { whiteSpace: 'normal', overflowWrap: 'anywhere' },
+  }),
+  problem: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75 }),
+  phoneFix: css.class({ display: 'none', phone: { display: 'flex' } }),
+  problemText: css.class({ margin: 0, color: 'fg', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  /** The raw message, read once and only on demand (VS Code's Show Output, one step away). */
+  technical: css.class({
+    color: 'fg-muted',
+    fontSize: 'xs',
+    '& > summary': {
+      cursor: 'pointer',
+      width: 'fit-content',
+      borderRadius: 'sm',
+      _hover: { color: 'fg' },
+      phone: { minHeight: '44px', display: 'flex', alignItems: 'center' },
+    },
+    '&[open] > summary': { marginBottom: 0.5 },
+  }),
+  factList: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'max-content minmax(0, 1fr)',
+    columnGap: 2,
+    rowGap: 0.75,
+    alignItems: 'baseline',
+    margin: 0,
+    fontSize: 'xs',
+    '& > dt': { color: 'fg-muted' },
+    '& > dd': { margin: 0, minWidth: 0 },
+  }),
+  detailsFoot: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }),
+  remove: css.class({ '&:not(:disabled)': { color: 'danger-ink' } }),
   error: css.class({ margin: 0, color: 'danger-ink', fontSize: 'xs', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
   inlineActions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
   empty: css.class({ margin: 0, paddingBlock: 3, paddingInline: 2, textAlign: 'center', color: 'fg-muted', fontSize: 'sm' }),
@@ -447,11 +571,12 @@ const styles = {
     globe: iconMasks.globe,
     search: iconMasks.search,
     close: iconMasks.close,
-    dots: iconMasks.dots,
     refresh: iconMasks.refresh,
     settings: iconMasks.settings,
     plus: iconMasks.plus,
     trash: iconMasks.trash,
+    chevron: iconMasks.chevron,
+    back: iconMasks.arrowLeft,
   },
 }
 
@@ -471,53 +596,144 @@ const ghostIcon = (
     .attr('data-tip', options.label)
     .children(icon(h, options.icon))
 
-/** The fix a state calls for: a failed or disconnected server reconnects; a connected one needs nothing loud. */
-const fixOf = (h: H, model: McpServersModel, row: ServerRow) =>
-  row.state === 'connected' || !row.enabled
-    ? []
-    : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: McpServersMessage.ClickedReconnect({ name: row.name }) })
-        .attr('data-mcp-action', 'reconnect')
-        .class(classes(buttonClasses.secondarySm, phoneTargets))
-        .children('Reconnect')
+/** The one button a problem calls for, named for its fix (Cursor's red dot and short word, dshfiles' one state action). */
+const fixLabels = { retry: 'Retry', 'sign-in': 'Sign in', edit: 'Edit' } satisfies Readonly<Record<ServerProblem['fix'], string>>
 
-/** One server: the glyph of its transport, its name, how it stands, the fix, and ⋯ for what it is and what to change. */
+const fixPress = (row: ServerRow, fix: ServerProblem['fix']): McpServersMessage => {
+  if (fix === 'retry') return McpServersMessage.ClickedReconnect({ name: row.name })
+  if (fix === 'edit') return McpServersMessage.ClickedEdit({ name: row.name })
+  return McpServersMessage.OpenedDetails({ name: row.name })
+}
+
+/** Nothing for a server that works or is off: only a person's problem earns a button beside the switch. */
+const fixOf = (h: H, model: McpServersModel, row: ServerRow) =>
+  !row.enabled || row.state === 'connected' || row.problem === null
+    ? []
+    : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: fixPress(row, row.problem.fix) })
+        .attr('data-mcp-action', 'fix')
+        .attr('data-mcp-fix', row.problem.fix)
+        .attr('aria-label', `${fixLabels[row.problem.fix]} ${row.name}`)
+        .class(classes(buttonClasses.secondarySm, phoneTargets))
+        .children(model.retrying === row.name ? 'Retrying…' : fixLabels[row.problem.fix])
+
+/** An opened server scrolls into the popover's view: its foot never hangs past the edge (r38-img10). */
+export const RevealDetails = Mount.make('McpRevealDetails', { args: {} }, (element: Element) =>
+  Effect.sync(() => {
+    element.scrollIntoView?.({ block: 'nearest' })
+    // A phone's pushed screen takes the keys at its Back; under its row on a desktop, the row's button keeps them.
+    const back = element.querySelector('[data-mcp-action="close-details"]')
+    if (back instanceof HTMLElement && back.offsetParent !== null) back.focus()
+    return Component.noop
+  }),
+)
+
+/**
+ * What an opened server shows, once (owner round 38 item 8): the problem and what fixes it, the raw message folded under
+ * Technical details, what it runs or its address, its tools by name, and Edit then Remove at the foot. On a desktop it
+ * opens under its row (Flash's inline expand: the list stays in view); on a phone it covers the sheet with a Back (Sol's
+ * drill-in), the same markup laid out by the phone condition.
+ */
+const detailsView = McpServersDef.fragment((h, model: McpServersModel, row: ServerRow) => {
+  const problem = row.enabled && row.state !== 'connected' ? row.problem : null
+  const tools = ServerModel.toolNames(row)
+  return h.div
+    .attr('id', `mcp-server-details-${row.name}`)
+    .attr('data-mcp-details', row.name)
+    .class(styles.details)
+    .onMount(RevealDetails({}))
+    .children(
+      h.div.class(styles.detailsBar).children(
+        Button(h, { props: { type: 'button' }, onPress: McpServersMessage.ToggledDetails({ name: row.name }) })
+          .attr('data-mcp-action', 'close-details')
+          .attr('aria-label', 'Back to the servers')
+          .class(classes(buttonClasses.ghost, phoneTargets))
+          .children(icon(h, 'back')),
+        h.span.class(classes(styles.name, truncate)).children(row.name),
+        h.span.class(classes(styles.facts, truncate)).children(ServerModel.statusLine(row)),
+      ),
+      problem === null
+        ? []
+        : h.div.class(styles.problem).children(
+            // On a phone the row is under this screen: its fix comes along, except a sign-in, which this screen spells out.
+            problem.fix === 'sign-in' ? [] : h.div.class(styles.phoneFix).children(fixOf(h, model, row)),
+            problem.fix === 'sign-in'
+              ? h.p
+                  .attr('data-mcp-signin', '')
+                  .class(styles.problemText)
+                  .children('Sign in from a terminal, then retry: ', h.code.class(styles.code).children(`mao mcp login ${row.name}`))
+              : [],
+            h.details
+              .class(styles.technical)
+              .children(h.summary.children('Technical details'), h.pre.attr('data-mcp-error', '').class(styles.error).children(problem.detail)),
+          ),
+      h.dl.class(styles.factList).children(
+        // What the agent gets first (Sol, round 38), then what it runs.
+        h.dt.children('Tools'),
+        h.dd
+          .attr('data-mcp-tools', '')
+          .children(
+            tools.length === 0
+              ? h.span.class(styles.facts).children(row.state === 'connected' ? 'No tools' : 'Unknown until it connects')
+              : h.ul.class(styles.tools).children(...tools.map(tool => h.li.key(tool).class(styles.tool).children(tool))),
+          ),
+        h.dt.children(row.transport === 'stdio' ? 'Runs' : 'Address'),
+        // Readable without a pointer (council round 2): focusable with the whole text as its name and tip; a phone wraps it.
+        h.dd.class(styles.targetLine).attr('tabindex', '0').attr('aria-label', row.target).attr('data-tip', row.target).children(row.target),
+        row.serverInfo === null ? [] : [h.dt.children('Server'), h.dd.children(`${row.serverInfo.name} ${row.serverInfo.version}`)],
+      ),
+      h.div.class(styles.detailsFoot).children(
+        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: McpServersMessage.ClickedEdit({ name: row.name }) })
+          .attr('data-mcp-action', 'edit')
+          .class(classes(buttonClasses.secondarySm, phoneTargets))
+          .children('Edit'),
+        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: McpServersMessage.ClickedRemove({ name: row.name }) })
+          .attr('data-mcp-action', 'remove')
+          .class(classes(buttonClasses.ghost, styles.remove, phoneTargets))
+          .children('Remove'),
+      ),
+    )
+})
+
+/** One server: the row itself opens it (its glyph, name and status line), then the fix when it has a problem, then its switch. */
 const serverRow = McpServersDef.fragment((h, model: McpServersModel, row: ServerRow) => {
   const open = model.expanded === row.name
-  const detailsId = `mcp-server-details-${row.name}`
+  const failing = row.enabled && row.state !== 'connected'
   return h.li
     .key(row.name)
     .class(styles.row)
     .attr('data-mcp-server', row.name)
     .attr('data-mcp-state', row.state)
+    .attr('data-open', String(open))
     .children(
       h.div.class(styles.rowHead).children(
-        h.span
-          .class(styles.glyph)
-          .attr('data-mcp-transport', row.transport)
-          .children(icon(h, row.transport === 'stdio' ? 'terminal' : 'globe')),
-        h.div.class(styles.who).children(
-          h.p.class(classes(styles.name, truncate)).children(row.name),
-          h.p
-            .class(styles.status)
-            .attr('data-mcp-status', '')
-            .children(
+        Button(h, { props: { type: 'button' }, onPress: McpServersMessage.ToggledDetails({ name: row.name }) })
+          .attr('data-mcp-action', 'details')
+          .attr('aria-expanded', String(open))
+          .attr('aria-controls', `mcp-server-details-${row.name}`)
+          .class(styles.opener)
+          .children(
+            // VS Code's tree: the disclosure at the row's start, so the end holds only the fix and the switch.
+            icon(h, 'chevron'),
+            h.span
+              .class(styles.glyph)
+              .attr('data-mcp-transport', row.transport)
+              .children(icon(h, row.transport === 'stdio' ? 'terminal' : 'globe')),
+            h.span.class(styles.who).children(
+              h.span.class(classes(styles.name, truncate)).children(row.name),
               h.span
-                .class(styles.dot)
-                .attr('data-state', row.enabled ? row.state : 'off')
-                .attr('aria-hidden', 'true'),
-              h.span.class(classes(truncate, row.enabled && row.state === 'failed' && styles.failure)).children(ServerModel.statusLine(row)),
+                .class(styles.status)
+                .attr('data-mcp-status', '')
+                .children(
+                  h.span
+                    .class(styles.dot)
+                    .attr('data-state', row.enabled ? row.state : 'off')
+                    .attr('aria-hidden', 'true'),
+                  h.span.class(classes(truncate, failing && styles.failure)).children(ServerModel.statusLine(row)),
+                ),
             ),
-        ),
+          ),
         h.div.class(styles.actions).children(
           fixOf(h, model, row),
-          Button(h, { props: { type: 'button' }, onPress: McpServersMessage.ToggledDetails({ name: row.name }) })
-            .class(classes(buttonClasses.ghost, phoneTargets))
-            .attr('data-mcp-action', 'details')
-            .attr('aria-label', `More about ${row.name}`)
-            .attr('data-tip', 'Details, Edit, Remove')
-            .attr('aria-expanded', String(open))
-            .attr('aria-controls', detailsId)
-            .children(icon(h, 'dots')),
           // dshfiles' enable switch: off keeps the configuration and takes the tools away; the tip names the command.
           h.span
             .attr('data-mcp-switch', row.name)
@@ -534,37 +750,7 @@ const serverRow = McpServersDef.fragment((h, model: McpServersModel, row: Server
             ),
         ),
       ),
-      open
-        ? h.div
-            .attr('id', detailsId)
-            .class(styles.details)
-            .children(
-              h.p.class(styles.target).children(row.target),
-              row.error === null ? [] : h.p.attr('data-mcp-error', '').class(styles.error).children(row.error),
-              h.p
-                .class(styles.facts)
-                .attr('data-mcp-tools', '')
-                .children(
-                  [
-                    `${row.transport} · ${row.state}`,
-                    `${row.operations.length} tool${row.operations.length === 1 ? '' : 's'}`,
-                    row.serverInfo === null ? '' : `${row.serverInfo.name} ${row.serverInfo.version}`,
-                  ]
-                    .filter(part => part !== '')
-                    .join(' · '),
-                ),
-              h.div.class(styles.inlineActions).children(
-                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: McpServersMessage.ClickedEdit({ name: row.name }) })
-                  .attr('data-mcp-action', 'edit')
-                  .class(classes(buttonClasses.secondarySm, phoneTargets))
-                  .children('Edit'),
-                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: McpServersMessage.ClickedRemove({ name: row.name }) })
-                  .attr('data-mcp-action', 'remove')
-                  .class(classes(buttonClasses.secondarySm, phoneTargets))
-                  .children('Remove'),
-              ),
-            )
-        : [],
+      open ? detailsView(h, model, row) : [],
     )
 })
 
@@ -612,7 +798,8 @@ const header = McpServersDef.fragment((h, model: McpServersModel, title: string)
 
 const listScreen = McpServersDef.fragment((h, model: McpServersModel) => [
   header(h, model, 'MCP servers'),
-  model.servers.length < 2
+  // A handful of servers reads at a glance; the search earns its row from six on (council, round 38).
+  model.servers.length < 6
     ? null
     : h.div.class(styles.searchBox).children(
         h.label.class(styles.search).children(
@@ -631,7 +818,10 @@ const listScreen = McpServersDef.fragment((h, model: McpServersModel) => [
   messages(h, model),
   h.div.class(styles.body).children(listView(h, model)),
   h.div.class(styles.footer).children(
-    ghostIcon(h, { label: 'Refresh all', icon: 'refresh', press: McpServersMessage.ClickedRefresh(), disabled: model.busy }),
+    Button(h, { props: { type: 'button', disabled: model.busy }, onPress: McpServersMessage.ClickedRefresh() })
+      .attr('data-action', 'refresh')
+      .class(classes(buttonClasses.ghost, phoneTargets))
+      .children(icon(h, 'refresh'), 'Refresh all'),
     h.div.class(styles.footerEnd).children(
       model.anchor === ''
         ? []
@@ -823,10 +1013,16 @@ const resultScreen = McpServersDef.fragment((h, model: McpServersModel) => {
             ),
           connected
             ? h.ul.class(styles.tools).children(...ServerModel.toolNames(saved).map(tool => h.li.key(tool).class(styles.tool).children(tool)))
-            : h.p
-                .attr('data-mcp-error', '')
-                .class(styles.error)
-                .children(saved.error ?? 'The server did not answer.'),
+            : h.div.class(styles.problem).children(
+                h.p.class(classes(styles.problemText, styles.failure)).children(ServerModel.statusLine(saved)),
+                h.details.class(styles.technical).children(
+                  h.summary.children('Technical details'),
+                  h.pre
+                    .attr('data-mcp-error', '')
+                    .class(styles.error)
+                    .children(saved.problem?.detail ?? saved.error ?? 'The server did not answer.'),
+                ),
+              ),
           connected
             ? []
             : h.div.class(styles.inlineActions).children(
@@ -877,6 +1073,7 @@ export const McpServersNoDeps = McpServersDef.make({
       busy: false,
       search: '',
       expanded: '',
+      retrying: '',
       screen: 'list',
       form: ServerModel.blankForm(),
       issues: [],
@@ -892,15 +1089,23 @@ export const McpServersNoDeps = McpServersDef.make({
     // The refresh answers every server's state: the rows are what the pool reports now, never what was asked for.
     Refreshed: ($, { servers }) => {
       const saved = $.model.saved
+      // A Retry answers for its server (council round 2): never "Reconnected" while that one still fails.
+      const retried = servers.find(server => server.name === $.model.retrying)
       return $.evolve({
         servers,
         busy: false,
+        retrying: '',
         error: '',
         saved: saved === null ? null : (servers.find(server => server.name === saved.name) ?? saved),
-        notice: `Reconnected: ${servers.filter(server => server.state === 'connected').length} of ${servers.length} connected.`,
+        notice:
+          retried === undefined
+            ? `Reconnected: ${servers.filter(server => server.state === 'connected').length} of ${servers.length} connected.`
+            : retried.state === 'connected'
+              ? `${retried.name} is connected: ${ServerModel.statusLine(retried)}.`
+              : `${retried.name} still can’t connect: ${ServerModel.statusLine(retried)}.`,
       })
     },
-    ClickedReconnect: ($, { name }) => $.evolve({ busy: true, notice: '', error: '' }).run(ReconnectServer.make({ name })),
+    ClickedReconnect: ($, { name }) => $.evolve({ busy: true, retrying: name, notice: '', error: '' }).run(ReconnectServer.make({ name })),
     ClickedRefresh: $ => $.evolve({ busy: true, notice: '', error: '' }).run(RefreshServers.make({})),
     ClickedSwitch: ($, { name, enabled }) => $.evolve({ busy: true, notice: '', error: '' }).run(SwitchServer.make({ name, enabled })),
     Switched: ($, { server }) =>
@@ -923,9 +1128,10 @@ export const McpServersNoDeps = McpServersDef.make({
         saved: null,
         expanded: '',
       }),
-    Failed: ($, { message }) => $.evolve({ busy: false, loading: false, asking: false, error: message }),
+    Failed: ($, { message }) => $.evolve({ busy: false, retrying: '', loading: false, asking: false, error: message }),
     Searched: ($, { value }) => $.evolve({ search: value }),
     ToggledDetails: ($, { name }) => $.evolve({ expanded: $.model.expanded === name ? '' : name }),
+    OpenedDetails: ($, { name }) => $.evolve({ expanded: name }),
     ClickedAdd: $ =>
       $.evolve({ screen: 'form', form: ServerModel.blankForm(), issues: [], notice: '', error: '' }).run(
         ...($.model.aliases.length === 0 ? [LoadAliases.make()] : []),
@@ -979,7 +1185,9 @@ export const McpServersNoDeps = McpServersDef.make({
             align: 'start',
             sideOffset: 8,
             collisionPadding: 8,
-            collisionAvoidance: { side: 'flip', align: 'shift' },
+            // The side chosen at open stays (the model picker's rule): an opened row grows the body, which scrolls, instead of
+            // flipping the popover to the composer's other side (council, round 38).
+            collisionAvoidance: { side: 'none', align: 'shift' },
           },
           onEmit: { RequestedOpen: () => undefined, RequestedClose: () => McpServersMessage.Dismissed(), Settled: () => undefined },
           view: popover =>

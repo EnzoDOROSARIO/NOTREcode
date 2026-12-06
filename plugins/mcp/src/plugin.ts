@@ -429,6 +429,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
         target: config.transport._tag === 'Stdio' ? [config.transport.command, ...(config.transport.args ?? [])].join(' ') : config.transport.url,
         state: 'disconnected',
         error: null,
+        problem: null,
         operations: [],
         serverInfo: null,
         enabled: false,
