@@ -10,8 +10,8 @@ import { alice, bob, createThread, database, root } from './harness.ts'
 /**
  * Multiplayer permission modes (plans/work/multiplayer.md D38): the person who shares a thread keeps full access, as
  * locally; a workspace change an agent makes in a turn someone else started asks first, by the thread's policy —
- * `everyone` (every other person's turn asks), `by-role` (the default: a turn asks unless its person may approve it
- * themselves) or `nobody`.
+ * `everyone` (the default since the round 40 council: every other person's turn asks), `by-role` (a turn asks unless its
+ * person may approve it themselves) or `nobody`.
  */
 
 /** A workspace-changing tool, by the id the approval policy guards (tools-core's `fs.write`). */
@@ -57,10 +57,10 @@ const setUp = Effect.gen(function* () {
 })
 
 describe('who must approve agent changes in a shared thread (multiplayer D38)', () => {
-  it.effect('by role, the default: a pair who cannot approve is asked, a reviewer who can is not, the sharer never', () =>
+  it.effect('by role: a pair who cannot approve is asked, a reviewer who can is not, the sharer never', () =>
     Effect.gen(function* () {
-      const { kernel, thread } = yield* setUp
-      assert.strictEqual((yield* kernel.invoke(threadsAccess, { thread }).pipe(withInvocation(root))).approvals, 'by-role')
+      const { kernel, thread, setPolicy } = yield* setUp
+      yield* setPolicy('by-role')
       assert.isTrue(asked(yield* write(kernel, agentFor(pair, thread))), "the pair's turn asks before it writes")
       assert.isTrue(Exit.isSuccess(yield* write(kernel, agentFor(reviewer, thread))), "the reviewer's turn writes: they could approve it themselves")
       assert.isTrue(Exit.isSuccess(yield* write(kernel, agentFor(root, thread))), "the sharer's turn writes as it would locally")
@@ -68,10 +68,10 @@ describe('who must approve agent changes in a shared thread (multiplayer D38)', 
     }).pipe(Effect.provide(database)),
   )
 
-  it.effect('everyone: every other person’s turn asks, the sharer’s still runs', () =>
+  it.effect('everyone, the default: every other person’s turn asks, the sharer’s still runs', () =>
     Effect.gen(function* () {
-      const { kernel, thread, setPolicy } = yield* setUp
-      assert.strictEqual((yield* setPolicy('everyone')).approvals, 'everyone')
+      const { kernel, thread } = yield* setUp
+      assert.strictEqual((yield* kernel.invoke(threadsAccess, { thread }).pipe(withInvocation(root))).approvals, 'everyone')
       assert.isTrue(asked(yield* write(kernel, agentFor(pair, thread))))
       assert.isTrue(asked(yield* write(kernel, agentFor(reviewer, thread))), 'an approver’s own turn asks too')
       assert.isTrue(Exit.isSuccess(yield* write(kernel, agentFor(root, thread))), 'the sharer keeps full access')
@@ -109,7 +109,7 @@ describe('who must approve agent changes in a shared thread (multiplayer D38)', 
       assert.isTrue(Exit.isFailure(byGuest), 'a guest without manage is refused')
       const byAgent = yield* Effect.exit(kernel.invoke(threadsApprovalsSet, { thread, policy: 'nobody' }).pipe(withInvocation(agentFor(root, thread))))
       assert.isTrue(Exit.isFailure(byAgent), 'an agent acting for the sharer is refused: a person decides who approves')
-      assert.strictEqual((yield* kernel.invoke(threadsAccess, { thread }).pipe(withInvocation(bob))).approvals, 'by-role')
+      assert.strictEqual((yield* kernel.invoke(threadsAccess, { thread }).pipe(withInvocation(bob))).approvals, 'everyone')
     }).pipe(Effect.provide(database)),
   )
 })

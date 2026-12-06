@@ -5804,6 +5804,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/members/test:
     devDependencies:

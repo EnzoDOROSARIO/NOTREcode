@@ -16,7 +16,7 @@ export interface CustomRole {
 export interface ThreadSetting {
   readonly visibility: Visibility
   readonly grants: ReadonlyArray<ThreadGrant>
-  /** Absent: `by-role` (D38). */
+  /** Absent: `everyone` (D43). */
   readonly approvals?: ApprovalPolicy
 }
 
@@ -304,7 +304,7 @@ const threadRights = (options: Omit<DecideOptions, 'operation' | 'right' | 'proj
     ),
   )
 
-/** The thread's approval policy (D38): what `threads.approvals.set` stored, else `by-role`. */
+/** The thread's approval policy (D38): what `threads.approvals.set` stored, else `everyone` (D43). */
 const approvalPolicyOf = (options: { readonly snapshot: Snapshot; readonly thread: ThreadFacts; readonly defaultVisibility: Visibility }): ApprovalPolicy =>
   settingOf(options).approvals ?? defaultApprovalPolicy
 

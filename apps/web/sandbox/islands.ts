@@ -460,6 +460,21 @@ const drawn = {
         if (state !== 'loading' && state !== 'error') yield* pressWhenDrawn(box, '[data-share="open"]')
       }),
   },
+  members: {
+    draw: ({ element, client, state }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/members/ui/approvals'))
+        yield* mountIsland({
+          component: module.default.component,
+          events: module.default.events,
+          props: {},
+          element: panelBox(element, state === 'phone' ? '100dvh' : '520px'),
+          // Who needs approval reads its thread from the panel's params.
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread })),
+          onEvent: () => {},
+        })
+      }),
+  },
   'tools-core': {
     draw: ({ element, client, state }: SceneDraw) =>
       Effect.gen(function* () {

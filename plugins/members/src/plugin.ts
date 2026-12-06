@@ -1,5 +1,5 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { membersSettingsSection } from './ui-metadata.ts'
+import { membersSettingsSection, threadApprovalsPanel } from './ui-metadata.ts'
 import { CallerGrant, contribute, CurrentInvocation, definePlugin, Kernel, type Participant, whenLoaded } from '@maocode/kernel'
 import { EventBus } from '@maocode/events-bus'
 import { Clock, Effect, Option, Ref, Schema, Scope, Semaphore } from 'effect'
@@ -510,7 +510,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
       return [
         ...access.contributions,
         // Settings › Members: this plugin's own section, gone with the plugin.
-        contributeUi({ plugin: 'members', entries: [membersSettingsSection] }),
+        contributeUi({ plugin: 'members', entries: [membersSettingsSection, threadApprovalsPanel] }),
 
         contribute(orgsCreate).impl({
           name: 'sqlite',

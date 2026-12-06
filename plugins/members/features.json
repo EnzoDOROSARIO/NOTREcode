@@ -53,14 +53,14 @@
     {
       "id": "agent-approvals",
       "title": "Who must approve agent changes in a shared thread",
-      "summary": "The person who shares a thread keeps full access, as locally; an agent's file edit or command in a turn someone else started asks first, by the thread's policy: everyone (every other person's turn), by-role (the default: unless that person may approve) or nobody. A person who manages the thread picks it in Share or with threads.approvals.set; an agent never can.",
-      "surfaces": ["agent", "mcp", "server"],
+      "summary": "The person who shares a thread keeps full access, as locally; an agent's file edit or command in a turn someone else started asks first, by the thread's Who needs approval setting: everyone but the owner (the default, D43), people who cannot approve, or nobody. A person who manages the thread picks it in that thread panel (Share links to it) or with threads.approvals.set; Nobody asks first; an agent never can.",
+      "surfaces": ["web", "agent", "mcp", "server"],
       "operations": ["threads.approvals.set"],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/members/test/agent-approvals.test.ts",
-          "test": "by role, the default: a pair who cannot approve is asked, a reviewer who can is not, the sharer never"
+          "test": "everyone, the default: every other person’s turn asks, the sharer’s still runs"
         },
         {
           "kind": "unit",
@@ -70,9 +70,26 @@
         {
           "kind": "system",
           "file": "apps/web/test/share-permissions.system.test.ts",
-          "test": "the sharer writes unasked; a member’s turn asks under by-role and Sam allows it; after Never ask it writes unasked"
+          "test": "the sharer writes unasked; another person’s turn asks by default and Sam allows it; after Nobody it writes unasked"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/approvals-panel.effect.test.ts",
+          "test": "a manager sees the default, everyone but the owner, and picks another; Nobody asks first"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/share-permissions/desktop-03-nobody.png",
+          "phone": "apps/web/artifacts/share-permissions/phone-02-waiting.png"
         }
-      ]
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["members-populated", "members-phone"],
+          "screenshots": ["apps/web/artifacts/share-permissions/desktop-03-nobody.png", "apps/web/artifacts/share-permissions/phone-02-waiting.png"],
+          "recordings": []
+        }
+      }
     },
     {
       "id": "roles-and-threads",

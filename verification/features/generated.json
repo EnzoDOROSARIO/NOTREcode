@@ -212,6 +212,13 @@
     },
     {
       "kind": "panel",
+      "plugin": "members",
+      "id": "thread-approvals",
+      "title": "Who needs approval",
+      "threadView": true
+    },
+    {
+      "kind": "panel",
       "plugin": "threads",
       "id": "threads",
       "title": "Threads",
@@ -1494,10 +1501,13 @@
       },
       "web": {
         "files": [
+          "apps/web/artifacts/generated/panel-thread-approvals-desktop.png",
+          "apps/web/artifacts/generated/panel-thread-approvals-phone.png",
           "apps/web/artifacts/generated/settings-members-desktop.png",
           "apps/web/artifacts/generated/settings-members-phone.png"
         ],
         "from": [
+          "panel:thread-approvals",
           "settings:members"
         ]
       }

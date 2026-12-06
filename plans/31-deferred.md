@@ -87,6 +87,10 @@ rejected or dropped item leaves this index for [dropped/](dropped/README.md).
 | Reject an approval with a reason for the agent          | DEFERRED | the composer sits under the card; Claude Code's "No, and tell Claude" waits for a real need  | plans/work/multiplayer.md D40      | 2026-12-06 |
 | Per-person approval policy override                     | DEFERRED | one policy per thread (D38) covers "it depends" until someone needs one person treated apart | plans/work/multiplayer.md D38      | 2026-12-06 |
 | A command-prefix allow-list for "Allow for this thread" | DEFERRED | D39 remembers the tool as a whole; Claude Code's `Bash(npm test:*)` prefixes wait            | plans/work/multiplayer.md D39      | 2026-12-06 |
+| Link expiry chosen in Share                             | DEFERRED | a link keeps its invitation's default lifetime; council round 40 asked for a picker          | plans/work/multiplayer.md D44      | 2026-12-06 |
+| Reset link (a new code, the old one ends)               | DEFERRED | the server keeps no link code; Restricted then Anyone mints a new one meanwhile              | plans/work/multiplayer.md D44      | 2026-12-06 |
+| Access requests from someone without access             | DEFERRED | Docs' "Request access" needs a notice and an inbox kind; a guest asks the owner meanwhile    | plans/work/multiplayer.md D44      | 2026-12-06 |
+| "Spotlight me" and "Bea is writing a prompt"            | DEFERRED | council round 40's follow-feedback ideas beyond D46's "is following you" notice              | plans/work/multiplayer.md D46      | 2026-12-06 |
 
 ## Secrets
 

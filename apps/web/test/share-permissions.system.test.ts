@@ -7,13 +7,13 @@ import { platform, type Viewport } from './dev-session.ts'
 import { servedBundle, setupLeft } from './served-app.ts'
 
 /**
- * Multiplayer permission modes on the real app (owner round 38, D38): the sharer keeps full access, as locally, and the
- * thread's policy decides when another person's turn asks. One real `mao serve` whose approval mode lets everything run
- * (`approvals.mode: full-access`), Sam at 1280 px and Lee at 390 px. Sam invites Lee from Share as a member who may send
- * but not approve; Sam's own turn writes a file unasked; Lee's turn parks on its write under the default `by-role`
- * policy, Lee's page reads "Waiting for approval" and Sam allows it; Sam picks "Never ask" in Share and Lee's next turn
- * writes unasked.
- * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/share-permissions/{desktop-01-invite,desktop-02-asked,phone-02-waiting,desktop-03-never-ask}.png`.
+ * Multiplayer permission modes on the real app (owner round 38, D38; D43): the sharer keeps full access, as locally, and
+ * the thread's "Who needs approval" setting decides when another person's turn asks. One real `mao serve` whose approval
+ * mode lets everything run (`approvals.mode: full-access`), Sam at 1280 px and Lee at 390 px. Sam invites Lee from Share
+ * as someone who may prompt agents; Sam's own turn writes a file unasked; Lee's turn parks on its write under the
+ * default, everyone but the owner, Lee's page reads "Waiting for approval" and Sam allows it; Sam opens the setting from
+ * Share, picks Nobody (which asks first) and Lee's next turn writes unasked.
+ * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/share-permissions/{desktop-01-invite,desktop-02-asked,phone-02-waiting,desktop-03-nobody}.png`.
  */
 
 const screenshots = globalThis.process?.env.MAOCODE_SCREENSHOTS === '1'
@@ -122,7 +122,7 @@ const settled = (page: Page, state: string) =>
 describe('web: who must approve in a shared thread', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'the sharer writes unasked; a member’s turn asks under by-role and Sam allows it; after Never ask it writes unasked',
+      'the sharer writes unasked; another person’s turn asks by default and Sam allows it; after Nobody it writes unasked',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -132,7 +132,7 @@ describe('web: who must approve in a shared thread', () => {
           const outside = path.join(scratch, 'outside')
           const scriptFile = path.join(scratch, 'turns.json')
           for (const directory of [serveHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })
-          // Three turns, each one write then a reply: Sam's, Lee's under by-role, Lee's under Never ask.
+          // Three turns, each one write then a reply: Sam's, Lee's under the default, Lee's under Nobody.
           const write = (file: string) => [{ toolCalls: [{ name: 'fs_write', params: { path: file, content: `${file}\n` } }] }, { text: ['Written.'] }]
           yield* fs.writeFileString(scriptFile, JSON.stringify([...write('sam.txt'), ...write('lee-1.txt'), ...write('lee-2.txt')]))
           const ownerToken = `owner-${crypto.randomUUID()}`
@@ -230,14 +230,14 @@ describe('web: who must approve in a shared thread', () => {
           yield* Effect.promise(() => minted.waitFor({ state: 'visible', timeout: 30_000 }))
           const link = yield* Effect.promise(() => minted.inputValue())
           assert.include(
-            yield* Effect.promise(() => sam.locator('[data-select-field="share-policy"]').innerText()),
-            'Ask unless they can approve',
-            'by-role is the default',
+            yield* Effect.promise(() => sam.locator('[data-share="policy"]').innerText()),
+            'Everyone but the owner',
+            'approval for everyone but the owner is the default (D43)',
           )
           yield* shoot(sam, 'desktop-01-invite.png')
           yield* Effect.promise(() => sam.locator('[data-share="close"]').click())
 
-          // Lee's turn under by-role: she cannot approve, so the write asks, and Sam decides.
+          // Lee's turn under the default: she is not the owner, so the write asks, and Sam decides.
           const lee = yield* open(phone, 'lee phone')
           yield* Effect.promise(() => lee.goto(link))
           yield* connected(lee)
@@ -246,7 +246,7 @@ describe('web: who must approve in a shared thread', () => {
           yield* Effect.promise(() => lee.locator('#approval-waiting').waitFor({ state: 'visible', timeout: 60_000 }))
           yield* Effect.promise(() => sam.locator('#approve').waitFor({ state: 'visible', timeout: 60_000 }))
           assert.strictEqual(yield* Effect.promise(() => sam.locator('#approval-title').innerText()), 'Write lee-1.txt')
-          assert.include(yield* Effect.promise(() => sam.locator('#approval-reason').innerText()), 'people who cannot approve')
+          assert.include(yield* Effect.promise(() => sam.locator('#approval-reason').innerText()), 'everyone but its sharer')
           assert.isFalse(yield* written('lee-1.txt'), 'nothing is written before Sam answers')
           yield* shoot(sam, 'desktop-02-asked.png')
           yield* shoot(lee, 'phone-02-waiting.png')
@@ -254,13 +254,13 @@ describe('web: who must approve in a shared thread', () => {
           yield* settled(lee, 'completed')
           assert.isTrue(yield* written('lee-1.txt'), 'Sam’s answer let the write run')
 
-          // Never ask: Lee's next turn runs as Sam's would.
+          // Nobody, from the thread's own setting that Share links to: Lee's next turn runs as Sam's would.
           yield* Effect.promise(() => sam.locator('[data-share="open"]').click())
-          yield* Effect.promise(() => sam.locator('[data-select-field="share-policy"]').click())
-          yield* Effect.promise(() => sam.locator('[data-select-option="share-policy"][data-value="nobody"]').click())
-          yield* Effect.promise(() => sam.locator('[data-share="notice"]', { hasText: 'never ask' }).waitFor({ state: 'visible', timeout: 30_000 }))
-          yield* shoot(sam, 'desktop-03-never-ask.png')
-          yield* Effect.promise(() => sam.locator('[data-share="close"]').click())
+          yield* Effect.promise(() => sam.locator('[data-share="approvals"]').click())
+          yield* Effect.promise(() => sam.locator('[data-approvals-choice="nobody"]').click())
+          yield* Effect.promise(() => sam.locator('#page-dialog-confirm').click())
+          yield* Effect.promise(() => sam.locator('[data-approvals-choice="nobody"][aria-pressed="true"]').waitFor({ state: 'visible', timeout: 30_000 }))
+          yield* shoot(sam, 'desktop-03-nobody.png')
           yield* send(lee, 'Write lee-2.txt')
           // The third "Written." is this turn's reply: Sam's and Lee's first turn wrote the other two.
           yield* Effect.promise(() =>

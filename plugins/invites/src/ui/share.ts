@@ -1,7 +1,7 @@
 import { Command, Component, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@maocode/design/css'
-import { ApprovalPolicy, type Right, ThreadAccess, threadsAccess, threadsApprovalsSet, threadsShare, threadsUnshare } from '@maocode/members/contracts'
+import { type ApprovalPolicy, type Right, ThreadAccess, threadsAccess, threadsShare, threadsUnshare } from '@maocode/members/contracts'
 import { participantsResolve } from '@maocode/participants/contracts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
@@ -23,8 +23,8 @@ import { Invite, invitesCreate, invitesList, invitesRevoke } from '../contracts.
  * Share, in the thread header (multiplayer M8, §8.6; rebuilt for owner round 38 after Google Docs', Figma's, Notion's and
  * Linear's share): on top, Copy link with who it lets in (anyone with the link, or one person) and their role — one click
  * mints the link and puts it on the clipboard, its QR code behind a small button; below, invite one person by name; then
- * everyone with access and every live link, each with a role select whose last choice removes them (Docs); and who must
- * approve an agent's changes in another person's turn (D38). This one surface replaces the old Invite panel. Roles change in place through
+ * everyone with access and every live link, each with a role select whose last choice removes them (Docs); and who needs
+ * approval, a link to that thread setting (D43). This one surface replaces the old Invite panel. Roles change in place through
  * `threads.share` (an invitation's guests through their grant pattern); removing a person is `threads.unshare`, a guest or
  * the link `invites.revoke`. Only a person who may manage the thread sees Share.
  */
@@ -54,17 +54,13 @@ const choiceOf = (rights: ReadonlyArray<string>): RoleChoice => {
   return 'viewer'
 }
 
-const policyOptions: ReadonlyArray<{ readonly value: ApprovalPolicy; readonly label: string }> = [
-  { value: 'everyone', label: 'Ask for everyone else' },
-  { value: 'by-role', label: 'Ask unless they can approve' },
-  { value: 'nobody', label: 'Never ask' },
-]
+/** Who needs approval (D43), in the words of its thread panel (members' `thread-approvals`), which Share links to. */
+const policyLabel: Record<ApprovalPolicy, string> = { everyone: 'Everyone but the owner', 'by-role': 'People who cannot approve', nobody: 'Nobody' }
 
 export const ShareChange = Schema.Union([
   Schema.TaggedStruct('Unshare', { thread: Schema.String, participant: Schema.String, label: Schema.String }),
   Schema.TaggedStruct('Revoke', { thread: Schema.String, id: Schema.String, label: Schema.String }),
   Schema.TaggedStruct('Role', { thread: Schema.String, participant: Schema.String, label: Schema.String, role: RoleChoice }),
-  Schema.TaggedStruct('Approvals', { thread: Schema.String, policy: ApprovalPolicy }),
 ])
 export type ShareChange = typeof ShareChange.Type
 
@@ -107,7 +103,8 @@ export const ShareMessage = UiSchema.TaggedEnum({
   QrReady: { qr: QrCode },
   /** A row's role select: a role, or `remove` (the last choice, Docs' Remove access). */
   PickedRole: { participant: Schema.String, label: Schema.String, value: Schema.String, invite: Schema.NullOr(Schema.String) },
-  PickedPolicy: { value: Schema.String },
+  /** Who needs approval lives in the thread's settings: this opens its panel. */
+  ClickedApprovals: {},
   Asked: { change: ShareChange },
   Confirmed: { change: ShareChange },
   Cancelled: {},
@@ -231,8 +228,6 @@ const changed = (change: ShareChange): string => {
       return `Removed ${change.label}.`
     case 'Role':
       return `${change.label} ${roleOptions.find(option => option.value === change.role)?.label.toLowerCase() ?? change.role}.`
-    case 'Approvals':
-      return `Others' agent changes: ${policyOptions.find(option => option.value === change.policy)?.label.toLowerCase() ?? change.policy}.`
   }
 }
 
@@ -256,8 +251,6 @@ export class RunShareChange extends Command.Service<RunShareChange>()('invites/R
             return settled(change, client.invoke(threadsUnshare, { thread: change.thread, with: change.participant }))
           case 'Role':
             return settled(change, client.invoke(threadsShare, { thread: change.thread, with: change.participant, rights: [...roleRights[change.role]] }))
-          case 'Approvals':
-            return settled(change, client.invoke(threadsApprovalsSet, { thread: change.thread, policy: change.policy }))
         }
       }
     }),
@@ -352,7 +345,7 @@ const styles = {
   name: css.class({ fontSize: 'sm', fontWeight: 'medium', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   facts: css.class({ color: 'fg-muted', fontSize: 'xs', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   fixed: css.class({ color: 'fg-muted', fontSize: 'sm', whiteSpace: 'nowrap', paddingInline: 1.25 }),
-  policy: css.class({ display: 'flex', alignItems: 'center', gap: 1.25, minHeight: '44px', phone: { flexWrap: 'wrap' } }),
+  policy: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.25, minHeight: '44px' }),
   error: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm' }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
 }
@@ -637,26 +630,18 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
             ),
           ),
         ),
-        h.section.class(styles.section).children(
-          h.h3.class(styles.label).attr('id', 'share-policy-label').children("Agent changes in others' turns"),
-          h.div
-            .class(styles.policy)
-            .attr('data-share', 'policy')
-            .children(
-              SelectField(h, {
-                key: 'policy',
-                props: {
-                  id: 'share-policy',
-                  label: "Who must approve agent changes in others' turns",
-                  value: access.approvals,
-                  options: [...policyOptions],
-                  wide: true,
-                  disabled: model.busy,
-                },
-                onEmit: ({ value }) => ShareMessage.PickedPolicy({ value }),
-              }),
-            ),
-        ),
+        h.div
+          .class(styles.policy)
+          .attr('data-share', 'policy')
+          .children(
+            h.span.class(styles.facts).children(`Needs approval: ${policyLabel[access.approvals]}`),
+            h.button
+              .attr('type', 'button')
+              .class(buttonClasses.ghostSm)
+              .attr('data-share', 'approvals')
+              .on('click', ShareMessage.ClickedApprovals())
+              .children('Change'),
+          ),
         model.error === '' ? null : h.p.class(styles.error).attr('role', 'alert').children(model.error),
         model.notice === '' ? null : h.p.class(styles.note).attr('data-share', 'notice').attr('role', 'status').children(model.notice),
       ),
@@ -664,7 +649,6 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
 }
 
 const decodeRole = Schema.decodeUnknownOption(RoleChoice)
-const decodePolicy = Schema.decodeUnknownOption(ApprovalPolicy)
 
 /** The Share button and its sheet, without services: what a scene test drives. */
 export const shareComponent = Html.component({ name: 'Share', model: Model, message: ShareMessage, events: IslandEvents }).make({
@@ -752,11 +736,10 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
         RunShareChange.make({ change: { _tag: 'Role', thread: $.model.threadId, participant, label, role: role.value } }),
       )
     },
-    PickedPolicy: ($, { value }) => {
-      const policy = decodePolicy(value)
-      if (policy._tag === 'None' || policy.value === $.model.access?.approvals) return $
-      return $.evolve({ busy: true, error: '' }).run(RunShareChange.make({ change: { _tag: 'Approvals', thread: $.model.threadId, policy: policy.value } }))
-    },
+    ClickedApprovals: $ =>
+      $.evolve({ open: false }).emit(
+        IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'thread-approvals', params: { threadId: $.model.threadId } } }),
+      ),
     Asked: ($, { change }) => $.evolve({ error: '' }).run(AskShareChange.make({ change })),
     Confirmed: ($, { change }) => $.evolve({ busy: true }).run(RunShareChange.make({ change })),
     Cancelled: $ => $.evolve({}),

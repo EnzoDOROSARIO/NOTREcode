@@ -134,13 +134,14 @@ export type ThreadGrant = typeof ThreadGrant.Type
 
 /**
  * Who must approve an agent's workspace change in a turn someone other than the thread's sharer started (multiplayer
- * D38). The sharer (the thread's creator, or the installation owner) keeps full access, as locally. `everyone`: every
- * other person's turn asks; `by-role` (default): a turn asks unless its person holds `approve` on the thread, since they
- * could approve it themselves; `nobody`: every turn runs as the sharer's would.
+ * D38). The sharer (the thread's creator, or the installation owner) keeps full access, as locally. `everyone` (default,
+ * D43: approval required for everyone but the owner): every other person's turn asks; `by-role`: a turn asks unless its
+ * person holds `approve` on the thread, since they could approve it themselves; `nobody`: every turn runs as the
+ * sharer's would.
  */
 export const ApprovalPolicy = Schema.Literals(['everyone', 'by-role', 'nobody'])
 export type ApprovalPolicy = typeof ApprovalPolicy.Type
-export const defaultApprovalPolicy: ApprovalPolicy = 'by-role'
+export const defaultApprovalPolicy: ApprovalPolicy = 'everyone'
 
 export const ThreadAccess = Schema.Struct({
   thread: Schema.String,
@@ -541,7 +542,7 @@ export const threadsApprovalsSet = defineOperation({
   id: 'threads.approvals.set',
   kind: 'mutation',
   description:
-    "Sets who must approve an agent's workspace change (a file edit, a command) in a turn someone other than the thread's sharer started: `everyone` (every other person's turn asks), `by-role` (the default: it asks unless that person may approve on the thread) or `nobody`. The sharer's own turns never ask for this. A person who manages the thread decides, never an agent. Runs only when the user asked.",
+    "Sets who must approve an agent's workspace change (a file edit, a command) in a turn someone other than the thread's sharer started: `everyone` (the default: every other person's turn asks), `by-role` (it asks unless that person may approve on the thread) or `nobody`. The sharer's own turns never ask for this. A person who manages the thread decides, never an agent. Runs only when the user asked.",
   input: Schema.Struct({
     thread,
     policy: ApprovalPolicy.annotate({

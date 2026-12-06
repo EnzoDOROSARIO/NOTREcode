@@ -2,6 +2,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { IslandEvents } from '@maocode/web-plugin'
 import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
 import type { Invite } from '../src/contracts.ts'
@@ -199,16 +200,14 @@ describe('Share', () => {
     }),
   )
 
-  it.effect('who must approve agent changes in other people’s turns is one choice on the sheet (D38)', () =>
+  it.effect('who needs approval is a thread setting: the sheet names it and Change opens its panel (D43)', () =>
     Effect.gen(function* () {
       const s = yield* openSheet
-      s.expect(Locator.attr('data-share', 'policy')).toHaveCount(1)
-      // Picking the policy it already has changes nothing.
-      s.childEmit(SelectField, 'policy', SelectFieldEvents.Changed({ value: 'by-role' }))
-      s.childEmit(SelectField, 'policy', SelectFieldEvents.Changed({ value: 'everyone' }))
-      s.expectHas(RunShareChange.make({ change: { _tag: 'Approvals', thread: 't1', policy: 'everyone' } }))
-      s.resolve(RunShareChange, ShareMessage.Changed({ notice: "Others' agent changes: ask for everyone else." }))
-      s.resolve(LoadShare, shared)
+      s.expect(Locator.attr('data-share', 'policy')).toHaveText(/Needs approval: People who cannot approve/)
+      s.click(Locator.attr('data-share', 'approvals')).emitted(
+        IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'thread-approvals', params: { threadId: 't1' } } }),
+      )
+      s.expect(Locator.attr('data-share', 'sheet')).toBeAbsent()
     }),
   )
 })

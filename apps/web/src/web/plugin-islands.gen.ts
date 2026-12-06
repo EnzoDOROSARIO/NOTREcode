@@ -60,6 +60,7 @@ export const pluginIslands = {
   '@maocode/launcher/ui/launcher': () => import('@maocode/launcher/ui/launcher'),
   '@maocode/leftovers/ui/leftovers': () => import('@maocode/leftovers/ui/leftovers'),
   '@maocode/mcp/ui/servers': () => import('@maocode/mcp/ui/servers'),
+  '@maocode/members/ui/approvals': () => import('@maocode/members/ui/approvals'),
   '@maocode/members/ui/members': () => import('@maocode/members/ui/members'),
   '@maocode/memory/ui/memory': () => import('@maocode/memory/ui/memory'),
   '@maocode/models/ui/models': () => import('@maocode/models/ui/models'),

@@ -143,3 +143,56 @@ stop and know you stopped); no answer came in the session, recorded as missing. 
 | Stop                 | tldraw, Figma: any own input; Zed: press the avatar again                                                                                                                                                                                              | own input, then a Resume toast | **Copy** all three plus Escape; **skip** Resume (the frame going says it) |
 
 Decision D42 in [plans/work/multiplayer.md](../../plans/work/multiplayer.md).
+
+## 12. Council, round 40 (Opus seat only)
+
+The web-ux lead ran the council through the CLIs on Share and presence as built (`mrpvkltt`); only the Opus seat answered
+(confidence 7/10), the Sol and Flash routes failed, so this is one opinion, not a council verdict. Verbatim:
+
+> OUGABOUGA. Design good bones. Some parts tangled. Squares wrong for people.
+>
+> ## SHOWCASE
+>
+> **A. What's right**
+>
+> 1. ✓ One Share entry point with inline role change and Remove. Same as Figma, Google Docs and Notion.
+> 2. ✓ Click an avatar to follow, coloured frame, any own input stops it. Same as Figma and Zed.
+> 3. ✓ 44 px avatar stack on phone. Good tap size.
+> 4. ✓ Sharer keeps full access. Nobody can lock out the owner.
+>
+> **B. What's wrong**
+>
+> 1. ⚠ "Copy link" mixes three things: copying, role, and who can open it. Google Docs splits this. A "General access" row sets Restricted or Anyone, plus a role. Copy link only copies.
+> 2. ⚠ The roles don't say what matters. With AI agents, the risky power is prompting agents and approving their tool runs. "Member" hides that.
+> 3. ⚠ Approval policy per share, "by role", is too complex for a popover. Move it to conversation settings with a default: approval required for everyone except the owner.
+> 4. ⚠ Squares go against the convention. Figma, Docs, Notion and Linear use circles for people. Squares usually mean an org or a bot.
+> 5. ⚠ "Follow" in a chat is unclear. The frame must sync something real: scroll position, open tab, diff, terminal.
+>
+> **C. Top 5 changes**
+>
+> 1. Split the popover into General access (Restricted / Anyone with link, plus role), the people list, and a separate Copy button.
+> 2. Name roles by what they allow: View / Comment / Prompt agents / Owner. Mark people who need approval with an inline badge.
+> 3. Use circles for people and squares for agents. Show agents in presence too, with a status (running, waiting for approval).
+> 4. Add link controls: expiry, reset link, access requests, a who-has-access list. Removing a link also kills sessions opened through it.
+> 5. Follow feedback: tell people "Bea is following you", add a Figma-style "Spotlight me" that asks everyone to follow, and show "Bea is writing a prompt" to avoid two people prompting the agent at once.
+>
+> **D. Circles vs squares**
+>
+> 1. Circles for people, squares (6 px corners) for agents. The shape tells human from AI at 24 px. Colour alone fails for colour-blind users, so add initials.
+>
+> **E. Idea you'd miss**
+>
+> 1. **Follow an agent.** Click the agent's square and watch its live work: files it opens, diffs, terminal. Zed does this. In an agent app it is likely the main use of follow, more than following humans.
+>
+> Confidence: 7/10. The comparisons come from memory of each product's UI. Exact details may have changed by now.
+>
+> ## FEEDBACK NEEDED
+>
+> 1. Can guests who joined by link prompt agents, or only invited people?
+
+What was applied, as new revisions on top of `mrpvkltt`: Share split as Docs (General access, people, a plain Copy link;
+D44); roles named by what they allow (View, Comment, Prompt agents, Owner) with a "Needs approval" mark (D44); the policy
+moved to the thread's settings with the default "everyone but the owner" (D43); circles for people, 6 px squares for
+agents with their status (D45); following an agent's live work and "Bea is following you" (D46). Deferred: link expiry,
+reset link, access requests, Spotlight and "is writing a prompt" (plans/31-deferred.md). The seat's question ("can guests
+who joined by link prompt agents?") is answered by the link's role: only a link given Prompt agents can.
