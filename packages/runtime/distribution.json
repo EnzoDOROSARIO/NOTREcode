@@ -118,6 +118,7 @@
     "@maocode/web-auth",
     "@maocode/web-tools",
     "@maocode/webmcp",
+    "@maocode/ui-kit",
     "@maocode/whiteboard",
     "@maocode/workflows",
     "@maocode/workspace-jj"
@@ -182,6 +183,7 @@
           "skills": {},
           "prompt-stash": {},
           "whiteboard": {},
+          "ui-kit": {},
           "launcher": {},
           "web-tools": {},
           "artifacts": {},

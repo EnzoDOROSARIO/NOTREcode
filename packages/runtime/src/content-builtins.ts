@@ -90,6 +90,16 @@ const contentBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     manifest: { tags: ['ui', 'collaboration'], area: 'general', name: 'Whiteboard', capabilities: { operations: ['whiteboard.*'] } },
     load: async config => [(await loadPlugin('@maocode/whiteboard')).whiteboardPlugin(config)],
   }),
+  // Off by default: a design tool for whoever builds views. Once on, the UI kit panel opens from the palette and its
+  // one query (`kit.catalog`) joins the tool list.
+  builtin({
+    id: 'ui-kit',
+    description: 'The UI kit panel: every shared component in its variants and states, and every design token, searchable (kit.catalog).',
+    enabledByDefault: false,
+    config: Schema.Struct({}),
+    manifest: { tags: ['ui'], area: 'general', name: 'UI kit', capabilities: { operations: ['kit.*'] } },
+    load: async () => [(await loadPlugin('@maocode/ui-kit')).uiKitPlugin()],
+  }),
 ]
 
 export const ContentRuntime = { builtins: contentBuiltins }

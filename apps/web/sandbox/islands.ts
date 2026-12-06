@@ -534,6 +534,30 @@ const drawn = {
         yield* mountIsland({ component: module.Watchtower, events: module.WatchtowerEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
+  'ui-kit': {
+    draw: ({ element, client, scene, state }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/ui-kit/ui/kit'))
+        const box = panelBox(element, state === 'phone' ? '100dvh' : '800px')
+        // The kit's examples may read what any island reads (`KitRequirements`): the page's connection and its params, none here.
+        yield* mountIsland({
+          component: module.Kit,
+          events: module.default.events,
+          props: {},
+          element: box,
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, IslandParams.of({}))),
+          onEvent: () => {},
+        })
+        // Each scene opens what it names from the sidebar, as a person would; Button also shows one example's code.
+        if (scene === 'ui-kit-populated-button') {
+          yield* pressUntilShown(box, { press: '[data-kit-item="c:button"]', shows: '[data-kit-example="button/primary"] [data-kit-canvas] button' })
+          yield* pressUntilShown(box, { press: '[data-kit-code-toggle="button/primary"]', shows: '[data-kit-code="button/primary"]' })
+        }
+        if (scene === 'ui-kit-populated-colors') yield* pressUntilShown(box, { press: '[data-kit-item="t:semantic"]', shows: '[data-kit-token="semantic.fg"]' })
+        if (scene === 'ui-kit-phone')
+          yield* pressUntilShown(box, { press: '[data-kit-item="c:panel"]', shows: '[data-kit-example="panel/header"] [data-kit-canvas] header' })
+      }),
+  },
 }
 
 /**

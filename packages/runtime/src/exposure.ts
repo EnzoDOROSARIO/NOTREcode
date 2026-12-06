@@ -270,6 +270,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'whiteboard.draw',
   'whiteboard.export',
   'whiteboard.restore',
+  // The UI kit (ui-kit built-in, off by default): the panel reads the component kit and the design tokens.
+  'kit.catalog',
   // Spaces (spaces built-in, opt-in): the tree and its pages, edited live by people and agents. Deleting a space or a
   // page removes its draft and its media, so those two stay @admin; `spaces.scopeOf` is the members guard seam and is in
   // no group at all. A guest reaches none of them: a space is not part of a guest's invitation (v1).

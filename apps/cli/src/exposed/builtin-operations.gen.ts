@@ -596,6 +596,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"skills","enabled":true,"conditional":false,"operations":["skills.*"]},
   {"id":"prompt-stash","enabled":false,"conditional":false,"operations":["prompts.*"]},
   {"id":"whiteboard","enabled":false,"conditional":false,"operations":["whiteboard.*"]},
+  {"id":"ui-kit","enabled":false,"conditional":false,"operations":["kit.*"]},
   {"id":"launcher","enabled":true,"conditional":false,"operations":[]},
   {"id":"web-tools","enabled":true,"conditional":false,"operations":["web.*"]},
   {"id":"artifacts","enabled":true,"conditional":false,"operations":["artifacts.*"]},

@@ -97,6 +97,7 @@
     "@maocode/transport": "workspace:*",
     "@maocode/triggers": "workspace:*",
     "@maocode/ui-control": "workspace:*",
+    "@maocode/ui-kit": "workspace:*",
     "@maocode/watchtower": "workspace:*",
     "@maocode/web-app": "workspace:*",
     "@maocode/web-auth": "workspace:*",

@@ -73,6 +73,7 @@ describe('the generated list', () => {
       'packages/runtime/src/plugin-loaders.gen.ts',
       'packages/sdk/src/generated/operations.ts',
       'plugins/plugin-manager/src/marketplace.gen.json',
+      'plugins/ui-kit/src/kit-sources.gen.ts',
       'pnpm-lock.yaml',
     ])
   })

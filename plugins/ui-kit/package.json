@@ -1,0 +1,29 @@
+{
+  "name": "@maocode/ui-kit",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/kit": "./src/ui/kit.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@maocode/design": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "happy-dom": "catalog:"
+  },
+  "maocode": {
+    "id": "ui-kit"
+  }
+}

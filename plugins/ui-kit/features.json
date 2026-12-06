@@ -1,0 +1,99 @@
+{
+  "plugin": "ui-kit",
+  "features": [
+    {
+      "id": "catalog",
+      "title": "The component kit and the design tokens as one query",
+      "summary": "kit.catalog lists every component a package declares in its ./kit-entries (group, import, props, usage, examples and the states they show) and every token of the design preset with its --mao-* variable, the semantic colors and elevation painted per theme and scheme; query keeps what holds every word, and a kit source that fails to load is named while the rest still list.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["kit.catalog"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/ui-kit/test/catalog.test.ts",
+          "test": "lists every declared component with its examples and every preset token, painted per theme"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ui-kit/test/catalog.test.ts",
+          "test": "a query keeps the components and tokens holding every word"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ui-kit/test/catalog.test.ts",
+          "test": "a kit source that fails to load is reported and the others still list"
+        }
+      ]
+    },
+    {
+      "id": "coverage",
+      "title": "Every shared component has an example",
+      "summary": "A check lists every @effect/ui-kit component a view imports and every export of @maocode/web-plugin and @maocode/docklayout, and fails naming each one no kit entry covers with at least one example, unless it is listed with the reason it draws nothing of its own; entry and example ids are unique and every example has code to copy.",
+      "surfaces": [],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/ui-kit/test/coverage.test.ts",
+          "test": "every shared component has a kit entry with at least one example"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ui-kit/test/coverage.test.ts",
+          "test": "entry and example ids are unique and every example has code to copy"
+        }
+      ]
+    },
+    {
+      "id": "panel",
+      "title": "A UI kit panel: components live in their variants and states, tokens per theme",
+      "summary": "The UI kit panel lists token groups and components by section in a searchable sidebar; a component shows its import, each example live with its states, its code behind Code and a Copy, its usage and its props, and logs what the examples' controls do; the toolbar repaints the previews in the light or dark scheme of any built-in theme and narrows them to 390 px; token groups show colors light and dark side by side, radii, spacing, type, shadows and every variable to copy. Search, selection, scheme, theme and width live in the address per panel, and a phone shows the list, then one item with the way back.",
+      "surfaces": ["web"],
+      "operations": ["kit.catalog"],
+      "evidence": {
+        "web": {
+          "scenes": ["ui-kit-populated-button", "ui-kit-phone"],
+          "screenshots": ["apps/web/artifacts/scene-ui-kit-populated-button-1280-dark.png", "apps/web/artifacts/scene-ui-kit-phone-390-dark.png"],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/ui-kit/test/ui.effect.test.ts",
+          "test": "scene: lists tokens and components by group, searches, opens a component and draws its live examples"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ui-kit/test/ui.effect.test.ts",
+          "test": "scene: the dark scheme repaints the previews with the dark semantic colors, and 390 px narrows them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ui-kit/test/ui.effect.test.ts",
+          "test": "scene: a token group shows each token with its variable"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ui-kit/test/ui.effect.test.ts",
+          "test": "scene: two panels keep their own search and selection"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ui-kit/test/catalog.test.ts",
+          "test": "the plugin contributes one multi-instance panel kind drawn by its own island"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/scene-ui-kit-populated-button-1280-dark.png",
+          "phone": "apps/web/artifacts/scene-ui-kit-phone-390-dark.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/scene-ui-kit-populated-colors-1280-dark.png",
+          "phone": "apps/web/artifacts/scene-ui-kit-phone-390-dark.png"
+        }
+      ]
+    }
+  ]
+}

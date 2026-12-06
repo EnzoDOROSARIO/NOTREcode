@@ -199,6 +199,7 @@ integrations.list
 integrations.move
 integrations.retry
 integrations.watch
+kit.catalog
 mcp.approvals.grant
 mcp.approvals.list
 mcp.approvals.revoke

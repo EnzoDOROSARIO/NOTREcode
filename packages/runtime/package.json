@@ -126,6 +126,7 @@
     "@maocode/triggers": "workspace:*",
     "@maocode/tui-mcp": "workspace:*",
     "@maocode/tweet-context": "workspace:*",
+    "@maocode/ui-kit": "workspace:*",
     "@maocode/web-app": "workspace:*",
     "@maocode/web-auth": "workspace:*",
     "@maocode/web-tools": "workspace:*",
