@@ -370,7 +370,11 @@ const ThemeColor = Schema.String.check(Schema.isPattern(/^#[0-9a-f]{6}$/iu))
  * or the system asks for reduced motion, and the decoration draws its still picture otherwise
  * (`docs/guide/animated-themes.md`).
  */
-const ThemeAnimation = Schema.Struct({ fps: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 120 })) })
+const ThemeAnimation = Schema.Struct({
+  fps: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 120 })),
+  /** Its scene keeps moving (fish swim, dunes drift), not only shimmering in place: the theme picker marks it Animated. */
+  continuous: Schema.Boolean,
+})
 
 const ThemeSchemeColors = Schema.Struct({
   colors: Schema.Struct({

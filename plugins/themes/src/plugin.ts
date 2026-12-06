@@ -22,7 +22,10 @@ const glyphReefOf = (nightReef: ThemeContribution): ReadonlyArray<ThemeContribut
               'maocode plugins/themes/src/theme/glyph-reef-scene.ts; picture: Night Reef from anthropics/claude-plugins-official theme-examples @ 893173fb (Apache-2.0, Copyright Anthropic, PBC); colours: dshfiles gallery Night Reef',
             license: 'MIT (colours, code), Apache-2.0 (picture)',
           },
-          dark: { colors: nightReef.dark.colors, decoration: { module: '@maocode/themes/theme/glyph-reef', name: 'glyph-reef', animation: { fps: 60 } } },
+          dark: {
+            colors: nightReef.dark.colors,
+            decoration: { module: '@maocode/themes/theme/glyph-reef', name: 'glyph-reef', animation: { fps: 60, continuous: true } },
+          },
         },
       ]
 
@@ -41,8 +44,14 @@ const koiMosaicOf = (theme: ThemeContribution): ReadonlyArray<ThemeContribution>
         source: `maocode plugins/themes/src/theme/koi-mosaic-scene.ts; ${theme.provenance.source}`,
         license: 'MIT (colours, code), Apache-2.0 (picture)',
       },
-      light: { colors: theme.light.colors, decoration: { module: '@maocode/themes/theme/koi-mosaic', name: 'koi-mosaic', animation: { fps: 60 } } },
-      dark: { colors: night.colors, decoration: { module: '@maocode/themes/theme/koi-mosaic', name: 'koi-mosaic-night', animation: { fps: 60 } } },
+      light: {
+        colors: theme.light.colors,
+        decoration: { module: '@maocode/themes/theme/koi-mosaic', name: 'koi-mosaic', animation: { fps: 60, continuous: true } },
+      },
+      dark: {
+        colors: night.colors,
+        decoration: { module: '@maocode/themes/theme/koi-mosaic', name: 'koi-mosaic-night', animation: { fps: 60, continuous: true } },
+      },
     },
   ]
 }

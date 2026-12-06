@@ -270,6 +270,7 @@ export const themeCatalog = [
         name: 'dracula',
         animation: {
           fps: 60,
+          continuous: false,
         },
       },
     },
@@ -310,6 +311,7 @@ export const themeCatalog = [
         name: 'honu-lagoon',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -350,6 +352,7 @@ export const themeCatalog = [
         name: 'koi-mosaic',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -389,6 +392,7 @@ export const themeCatalog = [
         name: 'koi-pond',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -417,6 +421,7 @@ export const themeCatalog = [
         name: 'koi-pond',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -458,6 +463,7 @@ export const themeCatalog = [
         name: 'halftone-dawn',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -486,6 +492,7 @@ export const themeCatalog = [
         name: 'halftone-dusk',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -527,6 +534,7 @@ export const themeCatalog = [
         name: 'plotter-tide',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -555,6 +563,7 @@ export const themeCatalog = [
         name: 'plotter-tide-night',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -596,6 +605,7 @@ export const themeCatalog = [
         name: 'dither-dunes',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -624,6 +634,7 @@ export const themeCatalog = [
         name: 'dither-dunes-night',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -665,6 +676,7 @@ export const themeCatalog = [
         name: 'paper-garden',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -693,6 +705,7 @@ export const themeCatalog = [
         name: 'paper-garden-kraft',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -733,6 +746,7 @@ export const themeCatalog = [
         name: 'night-reef',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -773,6 +787,7 @@ export const themeCatalog = [
         name: 'snow-pines',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -813,6 +828,7 @@ export const themeCatalog = [
         name: 'braille-stars',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -853,6 +869,7 @@ export const themeCatalog = [
         name: 'teletext-clouds',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -893,6 +910,7 @@ export const themeCatalog = [
         name: 'vector-range',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -933,6 +951,7 @@ export const themeCatalog = [
         name: 'departure-board',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -973,6 +992,7 @@ export const themeCatalog = [
         name: 'blueprint',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -1013,6 +1033,7 @@ export const themeCatalog = [
         name: 'deep-water',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -1053,6 +1074,7 @@ export const themeCatalog = [
         name: 'aurora',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },
@@ -1093,6 +1115,7 @@ export const themeCatalog = [
         name: 'ember',
         animation: {
           fps: 60,
+          continuous: true,
         },
       },
     },

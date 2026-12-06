@@ -26,12 +26,14 @@ In the plugin's theme entry, name the decoration module, the picture, and the fr
 ```ts
 dark: {
   colors: { bg: '#071226', /* …the other sixteen roles */ },
-  decoration: { module: '@my-plugin/theme/my-scene', name: 'my-scene', animation: { fps: 60 } },
+  decoration: { module: '@my-plugin/theme/my-scene', name: 'my-scene', animation: { fps: 60, continuous: true } },
 },
 ```
 
 `animation.fps` (1–120) is the most frames a second it draws. Settings › Appearance › Motion's frame rate can lower it,
-never raise it. Leave `animation` out for a decoration that never moves. Export the module from the plugin's
+never raise it. `animation.continuous` says the scene keeps moving (fish swim, dunes drift): only then does the theme
+picker mark it Animated; a twinkle or shimmer in place says `false`. Leave `animation` out for a decoration that never
+moves. Export the module from the plugin's
 `package.json` (`"./theme/my-scene": "./src/theme/my-scene.ts"`) and run `node --run regen` so the page can load it.
 
 ## 2. The page half: a still picture and a scene

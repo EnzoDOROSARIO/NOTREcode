@@ -22,7 +22,7 @@ export const ThemeCard = Schema.Struct({
   picture: Schema.Boolean,
   /** Each scheme's picture, so the card previews the theme's own scene rather than its swatches alone. */
   scenes: Schema.Struct({ light: Schema.NullOr(Scene), dark: Schema.NullOr(Scene) }),
-  /** Its picture moves (it declares an animation). */
+  /** Its picture keeps moving (its decoration declares `animation.continuous`); a twinkle in place does not count. */
   animated: Schema.Boolean,
 })
 export type ThemeCard = typeof ThemeCard.Type
@@ -67,7 +67,7 @@ const contributed = (entry: ThemeEntry): ThemeCard => {
     dark: swatch(entry.dark),
     picture: entry.light?.decoration !== undefined || entry.dark?.decoration !== undefined,
     scenes: { light: scene(entry.light), dark: scene(entry.dark) },
-    animated: entry.light?.decoration?.animation !== undefined || entry.dark?.decoration?.animation !== undefined,
+    animated: entry.light?.decoration?.animation?.continuous === true || entry.dark?.decoration?.animation?.continuous === true,
   }
 }
 
