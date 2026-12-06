@@ -91,28 +91,30 @@ export const makeTunnelPlugin = (options: TunnelOptions = {}) =>
           Effect.orElseSucceed(() => Option.none<string>()),
         )
 
-      /** Whether Funnel can start now, and the step it needs when not. */
+      /** Whether Funnel can start now, and why: what makes it usable, or the step it needs. */
       const funnelWhy = (binary: string) =>
         Effect.gen(function* () {
           const raw = yield* readTailscale(binary, ['status', '--json'])
           const status = Option.flatMap(raw, text => Schema.decodeUnknownOption(TailnetStatus)(text))
-          if (Option.isNone(status)) return 'Tailscale did not answer: open the Tailscale app, or run `tailscale up`'
-          if (status.value.BackendState !== 'Running') return 'Tailscale is not connected: run `tailscale up`'
+          if (Option.isNone(status)) return { usable: false, why: 'Tailscale did not answer: open the Tailscale app, or run `tailscale up`' }
+          if (status.value.BackendState !== 'Running') return { usable: false, why: 'Tailscale is not connected: run `tailscale up`' }
           const caps = Object.keys(status.value.Self?.CapMap ?? {})
-          return caps.some(cap => cap === 'funnel' || cap.endsWith('/cap/funnel')) ? null : 'Funnel is not allowed on this tailnet yet'
+          return caps.some(cap => cap === 'funnel' || cap.endsWith('/cap/funnel'))
+            ? { usable: true, why: 'Tailscale is connected and this tailnet allows Funnel' }
+            : { usable: false, why: 'Funnel is not allowed on this tailnet yet' }
         }).pipe(Effect.withSpan('tunnel funnel probe'))
 
-      /** Every tunnel this machine has, Funnel first: its program, whether it can start now, and why not. */
+      /** Every tunnel this machine has, Funnel first: its program, whether it can start now, and why. */
       const probe = Effect.gen(function* () {
         const [tailscale, cloudflared] = yield* Effect.all([find('tailscale'), find('cloudflared')], { concurrency: 'unbounded' })
-        const funnel = Option.isNone(tailscale) ? 'tailscale is not installed' : yield* funnelWhy(tailscale.value)
+        const funnel = Option.isNone(tailscale) ? { usable: false, why: 'Tailscale is not installed' } : yield* funnelWhy(tailscale.value)
         return [
-          { id: 'tailscale-funnel' as const, binary: Option.getOrNull(tailscale), usable: funnel === null, why: funnel },
+          { id: 'tailscale-funnel' as const, binary: Option.getOrNull(tailscale), ...funnel },
           {
             id: 'cloudflared' as const,
             binary: Option.getOrNull(cloudflared),
             usable: Option.isSome(cloudflared),
-            why: Option.isSome(cloudflared) ? null : 'cloudflared is not installed',
+            why: Option.isSome(cloudflared) ? 'cloudflared is installed' : 'cloudflared is not installed',
           },
         ]
       })

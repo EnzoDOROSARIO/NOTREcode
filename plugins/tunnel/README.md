@@ -44,15 +44,16 @@ paired device or `@tools` token can open a tunnel.
 
 | Operation       | Kind     | What it does                                                                                    |
 | --------------- | -------- | ----------------------------------------------------------------------------------------------- |
-| `tunnel.status` | query    | The public URL (or null), the provider, who started it and when, and which programs exist here. |
+| `tunnel.status` | query    | The public URL (or null), the provider, who started it and when, and why each can start or not. |
 | `tunnel.start`  | mutation | Starts one tunnel (`provider`: `auto`, `tailscale-funnel`, `cloudflared`); running = same URL.  |
 | `tunnel.stop`   | mutation | Kills the tunnel program; not running is not an error.                                          |
 
 ## Settings (`plugins.builtin.tunnel.config`)
 
 1. `provider`: `auto` (default: the first usable of Funnel and cloudflared), `tailscale-funnel` or `cloudflared`.
-   `tunnel.status` lists both with whether each can start now and why not (not installed, not connected, Funnel not
-   allowed on the tailnet), and Share shows a chooser when both can.
+   `tunnel.status` lists both with whether each can start now and why (installed or not, Tailscale connected or not,
+   Funnel allowed on the tailnet or not), and Share shows a chooser when both can.
+   `mao config set tunnel.provider cloudflared` pins one.
 2. `tailscaleBinary`, `cloudflaredBinary`: the programs to run. Default: `PATH`, then the macOS app and Homebrew paths.
 3. `funnelHttpsPort`: 443, 8443 or 10000; unset, the first of them no `tailscale serve` entry holds.
 4. `readySeconds`: how long a tunnel may take to print its URL. Default 45.

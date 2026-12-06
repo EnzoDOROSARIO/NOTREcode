@@ -37,6 +37,16 @@
         {
           "kind": "unit",
           "file": "plugins/tunnel/test/tunnel.test.ts",
+          "test": "tunnel.status says why each tunnel can or cannot start on this machine"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tunnel/test/tunnel.test.ts",
+          "test": "`tunnel.provider` is a described setting whose default is auto"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tunnel/test/tunnel.test.ts",
           "test": "refuses, running nothing, outside `mao serve`, with sign-in off, or with no tunnel program"
         },
         {

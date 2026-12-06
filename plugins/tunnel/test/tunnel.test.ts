@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, CurrentInvocation, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
 import { makeTunnelPlugin, TunnelFailed, tunnelStart, tunnelStatus, tunnelStop } from '@maocode/tunnel'
+import { tunnelBuiltin } from '@maocode/tunnel/builtin'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 
 /**
@@ -106,7 +107,7 @@ const scene = (options: {
     const cloudflaredBinary = options.cloudflared === undefined ? missing : yield* fakeProgram({ dir, name: 'cloudflared', prints: options.cloudflared })
     const kernel = yield* makeKernel([
       runtimeFixture({ serving: options.serving ?? true, signIn: options.signIn ?? true }),
-      makeTunnelPlugin({ tailscaleBinary, cloudflaredBinary, readySeconds: 5, ...(options.provider === undefined ? {} : { provider: options.provider }) }),
+      makeTunnelPlugin({ tailscaleBinary, cloudflaredBinary, readySeconds: 5, provider: options.provider ?? 'auto' }),
     ])
     const calls = fs.readFileString(path.join(dir, 'calls.log')).pipe(
       Effect.orElseSucceed(() => ''),
@@ -122,6 +123,11 @@ const failureOf = <A, R>(effect: Effect.Effect<A, unknown, R>) =>
     return Option.isSome(decoded) ? decoded.value : yield* Effect.die(`expected TunnelFailed, got ${String(failure)}`)
   })
 
+/** A JSON Schema's `provider` property, as the settings registry reads it: its description and default. */
+const SettingField = Schema.Struct({
+  properties: Schema.Struct({ provider: Schema.Struct({ description: Schema.String, default: Schema.optionalKey(Schema.String) }) }),
+})
+
 const asOwner = { participant: { id: 'owner', kind: 'human' as const }, scope: {}, correlationId: 'test' }
 
 describe('tunnel', () => {
@@ -132,8 +138,8 @@ describe('tunnel', () => {
       assert.strictEqual(idle.url, null)
       assert.deepStrictEqual(yield* kernel.invoke(webPublicOrigin, {}), { origin: null })
       assert.deepStrictEqual(idle.providers, [
-        { id: 'tailscale-funnel', usable: true, why: null },
-        { id: 'cloudflared', usable: true, why: null },
+        { id: 'tailscale-funnel', usable: true, why: 'Tailscale is connected and this tailnet allows Funnel' },
+        { id: 'cloudflared', usable: true, why: 'cloudflared is installed' },
       ])
       assert.strictEqual(idle.preferred, 'tailscale-funnel')
       assert.deepStrictEqual(yield* calls, ['tailscale status --json'], 'reading the status only asks Tailscale whether Funnel may start')
@@ -226,6 +232,27 @@ describe('tunnel', () => {
       assert.strictEqual(off.reason, 'funnel-off', 'its start shows the one step instead of “nothing installed”')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it.live('tunnel.status says why each tunnel can or cannot start on this machine', () =>
+    Effect.gen(function* () {
+      const none = yield* (yield* scene({})).kernel.invoke(tunnelStatus, {})
+      assert.deepStrictEqual(none.providers, [
+        { id: 'tailscale-funnel', usable: false, why: 'Tailscale is not installed' },
+        { id: 'cloudflared', usable: false, why: 'cloudflared is not installed' },
+      ])
+      assert.strictEqual(none.preferred, null)
+      const off = yield* (yield* scene({ tailscale: funnelOff, funnelAllowed: false })).kernel.invoke(tunnelStatus, {})
+      assert.deepStrictEqual(off.providers[0], { id: 'tailscale-funnel', usable: false, why: 'Funnel is not allowed on this tailnet yet' })
+      assert.strictEqual(off.preferred, 'tailscale-funnel', 'an installed Funnel that needs allowing is still what Turn on tries, for its enable link')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it('`tunnel.provider` is a described setting whose default is auto', () => {
+    const document = Schema.toJsonSchemaDocument(tunnelBuiltin.config).schema
+    const provider = Schema.decodeUnknownSync(SettingField)(document).properties.provider
+    assert.strictEqual(provider.default, 'auto')
+    assert.match(provider.description, /auto/)
+  })
 
   it.live('refuses, running nothing, outside `mao serve`, with sign-in off, or with no tunnel program', () =>
     Effect.gen(function* () {

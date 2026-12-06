@@ -3,7 +3,9 @@ import { Schema } from 'effect'
 /** `plugins.builtin.tunnel.config`, decoded once; everything optional, so a boot with no config runs both programs from `PATH`. */
 export const TunnelOptions = Schema.Struct({
   provider: Schema.optionalKey(Schema.Literals(['auto', 'tailscale-funnel', 'cloudflared'])).annotate({
-    description: 'The tunnel Make reachable starts: `auto` (default) takes the first usable of Tailscale Funnel and cloudflared.',
+    description:
+      'The tunnel Make reachable starts: `auto` takes the first usable of Tailscale Funnel and cloudflared; `tailscale-funnel` or `cloudflared` always that one. `mao tunnel status` says which can start here.',
+    default: 'auto',
   }),
   tailscaleBinary: Schema.optionalKey(Schema.String).annotate({
     description: 'The tailscale program Funnel runs through. Default: `tailscale` from `PATH`, then the macOS app.',

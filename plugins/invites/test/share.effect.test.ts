@@ -352,6 +352,22 @@ describe('Share', () => {
     }),
   )
 
+  it.effect('both tunnels usable shows a chooser beside Turn on, and Turn on starts the one picked; one usable shows none', () =>
+    Effect.gen(function* () {
+      const pickCloudflare = SelectFieldEvents.Changed({ value: 'cloudflared' })
+      const single = yield* openSheetWith(fromThisComputer)
+      single.expect(Locator.attr('data-share', 'make-reachable')).toExist()
+      assert.throws(() => single.childEmit(SelectField, 'reach-provider', pickCloudflare), /.+/u, 'one usable tunnel: no chooser')
+      const both = { ...offline, usable: ['tailscale-funnel' as const, 'cloudflared' as const] }
+      const s = yield* openSheetWith(ShareMessage.Loaded({ ...shared, reach: both }))
+      s.childEmit(SelectField, 'reach-provider', pickCloudflare)
+      s.expect(Locator.attr('data-share', 'reach')).toHaveText(/Cloudflare tunnel gives this server a public https address/)
+      s.click(Locator.attr('data-share', 'make-reachable'))
+      s.expectHas(SetReach.make({ on: true, provider: 'cloudflared' }))
+      s.resolve(SetReach, ShareMessage.ReachFailed({ message: 'settled', link: null }))
+    }),
+  )
+
   it.effect('a tailnet without Funnel answers its one-click Allow Funnel link in the row', () =>
     Effect.gen(function* () {
       const s = yield* openSheetWith(fromThisComputer)

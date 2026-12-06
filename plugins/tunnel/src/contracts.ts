@@ -17,8 +17,8 @@ export const TunnelStatus = Schema.Struct({
     Schema.Struct({
       id: TunnelProvider,
       usable: Schema.Boolean,
-      /** `tailscale is not installed`, `Funnel is not allowed on this tailnet yet`…; null when usable. */
-      why: Schema.NullOr(Schema.String),
+      /** Why it can start (`cloudflared is installed`) or the step it needs (`Funnel is not allowed on this tailnet yet`). */
+      why: Schema.String,
     }),
   ),
   /** What tunnel.start with no provider tries first: `tunnel.provider`, else the first usable, else the one whose next step it shows. */
@@ -38,7 +38,7 @@ export const tunnelStatus = defineOperation({
   id: 'tunnel.status',
   kind: 'query',
   description:
-    'Whether this server is reachable from the internet: the public https URL a Tailscale Funnel or cloudflared quick tunnel answers on, who started it and when, and which of the two programs this machine has. Read-only.',
+    'Whether this server is reachable from the internet: the public https URL a Tailscale Funnel or cloudflared quick tunnel answers on, who started it and when, and for each of the two whether it can start on this machine and why (Tailscale installed and Funnel allowed on the tailnet; cloudflared installed). Read-only.',
   input: Schema.Struct({}),
   output: TunnelStatus,
 })

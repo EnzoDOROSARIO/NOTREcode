@@ -208,7 +208,7 @@ const reachOf = Effect.fn('share reach read')(function* (client: KernelClient['S
 
   const tunnel = status.value
   const usable = tunnel.providers.filter(each => each.usable).map(each => each.id)
-  const why = tunnel.providers.find(each => !each.usable && each.why !== null)?.why ?? null
+  const why = tunnel.providers.find(each => !each.usable)?.why ?? null
   const reach: Reach = { origin, running: tunnel.url !== null, tunnel: true, provider: tunnel.provider ?? tunnel.preferred ?? 'none', usable, why }
   return reach
 })

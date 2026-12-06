@@ -25,11 +25,7 @@ export const tunnelBuiltin = {
     const { tunnelStart, tunnelStatus, tunnelStop } = await import('./contracts.ts')
     const status = {
       _tag: 'Text' as const,
-      lines: [
-        '{url|default:not reachable from the internet}',
-        '[[{provider} · started {startedAt|time}]]',
-        { each: 'providers', lines: ['{id}: {why|default:can start}'] },
-      ],
+      lines: ['{url|default:not reachable from the internet}', '[[{provider} · started {startedAt|time}]]', { each: 'providers', lines: ['{id}: {why}'] }],
     }
     const exposure = whenLoaded(
       exposeTools({
