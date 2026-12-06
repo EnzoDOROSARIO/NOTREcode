@@ -1,7 +1,7 @@
 import * as BrowserSocket from '@effect/platform-browser/BrowserSocket'
 import { pluginsList } from '@maocode/runtime/plugin-switch-contracts'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { connect } from '@maocode/transport/client'
+import { type ClientError, connect, type TransportClient } from '@maocode/transport/client'
 import { LoginStore, type StoredSession } from '@maocode/web-auth/login-store'
 import { Effect, Option, Schema } from 'effect'
 import { disabledPluginServing } from './plugin-off.ts'
@@ -232,17 +232,11 @@ type SessionProblem = 'served' | 'expired' | 'exposure' | 'unreachable' | 'broke
 const wsOrigin = globalThis.location.origin.replace(/^http/, 'ws')
 
 /**
- * One throwaway connection before the app mounts, on the kept session: it proves the token is still accepted and that
- * the server's `server.expose` names `@ui` (every UI operation is refused otherwise, with the command the sign-in screen
- * shows). It loads with this module, on the sign-in path, so the page's first load pays nothing for it.
+ * What one `ui.contributions` call on the kept session says about it: accepted, and the server's `server.expose` names
+ * `@ui` (every UI operation is refused otherwise, with the command the sign-in screen shows), or why not.
  */
-const probe = (token: string): Effect.Effect<SessionProblem> =>
-  Effect.scoped(
-    connect(wsOrigin, { token, client: { kind: 'web', name: 'maocode web', platform: navigator.platform.slice(0, 40) } }).pipe(
-      Effect.flatMap(client => client.invoke(uiContributions, {})),
-    ),
-  ).pipe(
-    Effect.provide(BrowserSocket.layerWebSocketConstructor),
+const verdictOf = (call: Effect.Effect<unknown, ClientError>): Effect.Effect<SessionProblem> =>
+  call.pipe(
     Effect.as<SessionProblem>('served'),
     Effect.catchTag('Unauthenticated', () => Effect.succeed<SessionProblem>('expired')),
     // `by: 'credential'` is the resolver's answer that this session was revoked or expired (the transport keeps the
@@ -260,6 +254,37 @@ const probe = (token: string): Effect.Effect<SessionProblem> =>
       PlanDrift: () => Effect.succeed<SessionProblem>('broken'),
     }),
   )
+
+/**
+ * One throwaway connection before the app mounts, on the kept session. Only the strict path pays for it (`strictNext`):
+ * a normal load checks on the shell's own connection instead (`check`), so the composer never waits for a second socket.
+ */
+const probe = (token: string): Effect.Effect<SessionProblem> =>
+  verdictOf(
+    Effect.scoped(
+      connect(wsOrigin, { token, client: { kind: 'web', name: 'maocode web', platform: navigator.platform.slice(0, 40) } }).pipe(
+        Effect.flatMap(client => client.invoke(uiContributions, {})),
+      ),
+    ).pipe(Effect.provide(BrowserSocket.layerWebSocketConstructor)),
+  )
+
+/** The same verdict on a connection the page already holds: the shell's, once it is welcomed. */
+const check = (client: TransportClient): Effect.Effect<SessionProblem> => verdictOf(client.invoke(uiContributions, {}))
+
+/**
+ * The next load of this tab takes the strict path: the throwaway probe before anything mounts, so a session the shell's
+ * own check refused gets the sign-in screen that names why. Per tab, and spent by the load that reads it, so it can
+ * never loop.
+ */
+const strictKey = 'maocode.strictBoot'
+
+const strictNext = (): void => globalThis.sessionStorage.setItem(strictKey, '1')
+
+const takeStrict = (): boolean => {
+  const strict = globalThis.sessionStorage.getItem(strictKey) !== null
+  globalThis.sessionStorage.removeItem(strictKey)
+  return strict
+}
 
 /**
  * The sign-in screen for a kept session the probe answered `exposure`: the turned-off plugin that would serve the UI
@@ -285,6 +310,9 @@ export class LoginSession {
   static readonly clear = LoginStore.clear
   static readonly signIn = signIn
   static readonly probe = probe
+  static readonly check = check
+  static readonly strictNext = strictNext
+  static readonly takeStrict = takeStrict
   static readonly unservedUi = unservedUi
   static readonly request = requestAccess
   static readonly poll = pollAccess

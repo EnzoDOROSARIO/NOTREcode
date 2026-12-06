@@ -128,7 +128,29 @@ const servedConnection = async () => {
     return showLogin({ mode: 'signin' })
   }
   viewer.participant = Option.some(session.value.participant.id)
-  const problem = await Effect.runPromise(LoginSession.probe(session.value.token))
+  const token = session.value.token
+  // The normal load: the shell mounts on its own connection and the kept session is checked on it, so the composer never
+  // waits for a throwaway socket (one round of handshake, Welcome and `ui.contributions` less: `bench/tti`). A refusal
+  // reloads this tab onto the strict path below, which probes before anything mounts and names the reason.
+  if (!LoginSession.takeStrict()) {
+    const strictReload = () => {
+      LoginSession.strictNext()
+      globalThis.location.reload()
+    }
+    mountShell(
+      kernelClientLayer({ url: wsOrigin, token }).pipe(
+        Layer.provide(BrowserSocket.layerWebSocketConstructor),
+        Layer.tapError(error => Effect.sync(() => (error._tag === 'Disconnected' ? undefined : strictReload()))),
+        Layer.orDie,
+      ),
+      Effect.flatMap(KernelClient, LoginSession.check).pipe(
+        Effect.map(problem => (problem === 'served' || problem === 'unreachable' ? undefined : strictReload())),
+      ),
+    )
+    watchSession(token)
+    return
+  }
+  const problem = await Effect.runPromise(LoginSession.probe(token))
   if (problem === 'expired') {
     LoginSession.clear()
     if (await enterLocal()) return
@@ -147,7 +169,6 @@ const servedConnection = async () => {
       error: 'this page and the server do not agree on what they can call',
       hint: 'Reload the page; if it persists, update maocode so the served page and the server come from one build.',
     })
-  const token = session.value.token
   mountShell(kernelClientLayer({ url: wsOrigin, token }).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor), Layer.orDie))
   watchSession(token)
 }
@@ -178,8 +199,9 @@ const watchSession = (token: string) => {
 /**
  * The shell root (`shell/root.ts`) on the page's registry, for the page's lifetime: its Commands get the connection and
  * the layout store, and the WebMCP glue (`page-agent.ts`) is a chunk of its own, fetched only once that plugin is on.
+ * `connected` runs beside the shell once its connection is welcomed (the served page checks its kept session there).
  */
-const mountShell = (resources: Layer.Layer<KernelClient>) => {
+const mountShell = (resources: Layer.Layer<KernelClient>, connected: Effect.Effect<void, never, KernelClient> = Effect.void) => {
   // `?setup` is the first run as a page of its own, on the same connection; it loads only on its path.
   if (new URLSearchParams(globalThis.location.search).has('setup')) {
     Effect.runFork(Effect.promise(() => import('./setup-page.ts')).pipe(Effect.flatMap(setup => setup.mountSetupPage({ container, resources }))))
@@ -202,7 +224,14 @@ const mountShell = (resources: Layer.Layer<KernelClient>) => {
     Effect.scoped(
       islandDevtools().pipe(
         Effect.flatMap(services),
-        Effect.flatMap(context => adoptViewer.pipe(Effect.provide(context), Effect.andThen(mounted(context)), Effect.andThen(Effect.never))),
+        Effect.flatMap(context =>
+          adoptViewer.pipe(
+            Effect.andThen(Effect.forkScoped(connected)),
+            Effect.provide(context),
+            Effect.andThen(mounted(context)),
+            Effect.andThen(Effect.never),
+          ),
+        ),
       ),
     ),
   )
