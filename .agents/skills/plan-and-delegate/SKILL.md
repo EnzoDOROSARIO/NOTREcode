@@ -108,6 +108,8 @@ A read-only audit by the strongest model over the landed range (`<base>::main@or
 4. Model tiers are interchangeable for plan chunks; quality of the plan decides the result.
 5. Before calling a subagent provider unavailable, check DSH's `subagent-model-selection-settings.allowedModels` and add
    the route there: "not allowed for this Session" is that gate, not an outage.
+6. Spread a batch over accounts: never start every helper on one subscription account. A batch on one account ends
+   together when its window empties (it happened); give parallel helpers different accounts or providers up front.
 
 ## 8. Lander refusals (2026-12-04/05: 13 landings, 9 refusals)
 
@@ -156,3 +158,10 @@ A read-only audit by the strongest model over the landed range (`<base>::main@or
 5. **The relay never moves a landing branch.** The lander relay and its auto-fixer never push to, rebase or add to an
    `l-*` branch; on a refusal they message the lead with the failing assertion and stop. The lead fixes the stack and
    re-queues by change id (plans/09, 2026-12-06).
+6. **Read every result when its notice arrives.** A child's or a workflow's completion notice carries its return value:
+   read it in that turn and act on it (land, re-dispatch, record), never "later"; a finished workflow's results once sat
+   unread for two hours. Every recap lists the unlanded tips (workspace, change id, what blocks each).
+7. **A landed commit is never rewritten.** Never pass `--ignore-immutable`; a fix to something on `main@origin` is a new
+   revision on top, even a one-line typo.
+8. **Mark the plan row in the landing push.** The slice's own plan row and resume line say built (with the change id)
+   in the same push that lands it; a row left `open` sends the next helper to build it again.

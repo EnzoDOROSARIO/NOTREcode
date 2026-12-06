@@ -10,7 +10,9 @@ settings, APIs) registered into official registries, a React client half placed 
 behavior is an **operation** in the kernel, extended by **contributions** in fixed phases, contracted with **Effect
 Schema**, configured by a decoded **config Schema**, persisted through `@maocode/storage-sqlite`, and displayed by an
 **Effect UI island** (`src/ui/<feature>.ts`, contributed as data from `src/ui-metadata.ts`). The migration is a re-target,
-not a copy: port the behavior and its tests, keep provenance, drop the plumbing Cordis/dshx owned.
+not a copy: port the behavior and its tests, keep provenance, drop the plumbing Cordis/dshx owned. A port is not good
+because dshfiles shipped it: its UI goes through `replicate-best` against the best product for the need (the Files
+panel port was rebuilt from GitHub and VS Code on 2026-12-06), and its visual council, like any new screen.
 
 Read [references/concept-map.md](references/concept-map.md) for the expanded mapping with source evidence, and
 [references/worklog-prompt-stash.md](references/worklog-prompt-stash.md) for a migration that was actually done with this

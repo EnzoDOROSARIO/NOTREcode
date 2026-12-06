@@ -54,3 +54,7 @@ Run each from the repo root and require exit 0:
 2. After the push, record what landed in the wave's queue or plan, with the commit ids.
 3. Update the chunk's row in the roadmap at `plans/work/README.md#roadmap-agreed-work-not-yet-done` in the same push:
    its state, and remove the row when the whole item is done.
+4. Mark the landed slice in its own plan in the same push: the slice row's state (built, change id) and the plan's
+   "Resume here" line.
+5. Lander test selection can skip a red it should have run (a test reached through a generated table, not an import):
+   the batch's unit set runs once on the integrated tree whatever the selection picked.

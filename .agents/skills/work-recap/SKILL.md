@@ -21,7 +21,7 @@ One line per item in product wording. Follow the changelog skill, or embed or li
 
 ### In flight
 
-Who, where and current state; include the next wake if known, otherwise say unknown.
+Who, where and current state; include the next wake if known, otherwise say unknown. Include finished children and workflows whose results nobody read yet, and every unlanded tip (which workspace, what blocks it).
 
 ### Not finished / blocked
 

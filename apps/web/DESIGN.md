@@ -48,7 +48,9 @@ keeps its geometry (see "Panels").
     most one primary action; its destructive action comes last and separated by a divider, never beside Send.
 11. **Unknown is not empty.** Four states, four sentences: not read yet, reading, read-and-nothing, failed. A blank
     box means nothing and no one can tell which of the four it was. The mapping is in "Components" and every one of
-    the four offers one recovery.
+    the four offers one recovery. Stale is not failed: a read the server refuses for this person, or one that is only
+    old, keeps the last value it had marked as stale (or hides the row), never a red error line, unless the person can
+    act on it.
 
 ## Type
 
