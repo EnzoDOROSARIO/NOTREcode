@@ -1,0 +1,54 @@
+# land-line
+
+The lead's landing helper, versioned: it takes one finished line (a helper's stack, named by its tip **commit id**),
+puts it on today's `main@origin`, resolves the conflicts every line has, and hands it to the fleet lander.
+
+```sh
+MAOCODE_FLEET_DIR=~/dev/maocode-threads tooling/land-line/land-line.sh <tip-commit-id> <bookmark> [--forget-workspace <name>]
+```
+
+## What it does, in order
+
+1. **Refuses a bookmark as the tip.** Bookmarks move under you (editor extensions, other workspaces, a fixer's push);
+   the commit you named is pinned by a private `land-line-<bookmark>` bookmark that only this script's rewrites move, never followed by change id (a fixer's git rebase keeps jj's change-id header, so its copy of the line looks like the line's newest version).
+2. **Forgets the helper's workspace only on request** (`--forget-workspace`), and only when its `@` is empty and no
+   process has its folder as working directory (`lsof`). A helper that may still be resumed keeps its workspace
+   (plan-and-delegate §10.3).
+3. **Rebases** each root of `main@origin..<tip>` onto `main@origin`.
+4. **Resolves the routine conflicts**, first commit first, up to twelve rounds. The shared hand-edited files that used to
+   conflict at every landing are gone: the research index is generated, capture stamps are one file per group and size
+   budgets are set here, never by a helper.
+
+   | Conflicted path                                                                                      | Resolution                                                 |
+   | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+   | the four budget files (web, thin TUI graph, docklayout, SDK client)                                  | main's side; step 6 sets them from the measured build      |
+   | `*.png`, `apps/web/artifacts/capture-stamps/*`                                                       | main's side; step 7 refuses the line if a picture is stale |
+   | `tooling/ui-scenes/index.json`, `docs/research/README.md`, `*.gen.ts`, `*.gen.json`, `*/generated/*` | main's copy, then `node --run regen` once                  |
+   | anything else                                                                                        | stops with `UNHANDLED <file>`: a real conflict is yours    |
+
+5. **Regenerates the scene index** (`node tooling/ui-scenes/main.ts --print`) and commits it when it moved.
+6. **Sets the size budgets from the integrated build**: the web entry and initial chunks (`apps/web/src/bundle-size.ts`),
+   the docklayout eager chunk (`packages/docklayout/test/print-bundle-size.ts`), the thin TUI import graph and the SDK
+   client (their tests print the measurement when they fail). A budget within 60 B of its measurement moves to the next
+   hundred above it, in one `build:` commit with a `Budget-Raise:` trailer per number.
+7. **Refuses stale captures**: `node --run captures:check` must say every committed capture shows its current UI.
+8. **Pushes** the tip as `<bookmark>`, appends it to `$MAOCODE_FLEET_DIR/land-remote.txt`, runs `land-remote.sh` and
+   prints the lander's verdict. On a refusal it also prints the size of main's **known reds**
+   (`$MAOCODE_FLEET_DIR/known-reds.txt`, see the plan-and-delegate skill §11) so you can tell main's reds from the line's.
+
+## Environment
+
+| Variable               | Meaning                                                                                   |
+| ---------------------- | ----------------------------------------------------------------------------------------- |
+| `MAOCODE_FLEET_DIR`    | required: the folder holding `land-remote.sh`, `land-remote.txt` and `land-queue.log`     |
+| `LAND_LINE_REPO`       | the jj workspace to work in; defaults to the current one (`jj workspace root`)            |
+| `LAND_LINE_AFTER_LAND` | a shell command run after a `PUSHED` verdict (e.g. restart a live server on the new main) |
+| `LAND_LINE_ON_REFUSAL` | a shell command run after any other verdict, with `$B` set (e.g. fetch the gate logs)     |
+
+Machine names, addresses and paths live in those variables, never in this directory.
+
+Exit codes: 0 landed, 1 bad tip, 2 conflicts left, 3 stale captures, 4 push refused, 5 the lander refused, 64 usage.
+
+Provenance: ported from the lead's scratch `land1.sh` (2026-12-06). Its two merge resolvers (`union.py` for Markdown
+indexes, `stamps3.py` for the capture stamps) were not ported: the files they merged are generated or split now. Machine
+paths moved into the environment and the workspace removal became opt-in and guarded.
