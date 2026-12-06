@@ -61,7 +61,7 @@ export const session = <A, E>(
       enabledByDefault: true,
       config: AgentLoopSettings,
       threadSettings: ThreadSettings.fields,
-      load: async config => [agentLoopPlugin({ ...config, defaultModel: 'scripted/default' })],
+      load: async config => [agentLoopPlugin({ ...config, defaultModel: config.defaultModel ?? 'scripted/default' })],
     }),
   ]
   const accounts = options.accounts

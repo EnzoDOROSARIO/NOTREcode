@@ -42,7 +42,7 @@ describe('the agent directory', () => {
             const toolIds = (id: string) => agents.find(agent => agent.id === id)?.tools.map(tool => tool.operationId) ?? []
             assert.isAbove(toolIds('default').length, 9, 'the default agent has the plugins’ optional tools besides tools-core')
             assert.deepStrictEqual(toolIds('reviewer'), toolIds('default'), 'a new agent starts with @default’s tools')
-            assert.deepInclude(listed, { name: 'Code reviewer', glyph: 'search', tone: 2, enabled: true, reasoningEffort: 'high', modelPinned: false })
+            assert.deepInclude(listed, { name: 'Code reviewer', glyph: 'search', tone: 2, enabled: true, reasoningEffort: 'high', model: null })
             assert.include(listed?.systemPrompt ?? '', 'Role: review the change.', 'the brief follows the system prompt')
 
             const taken = yield* Effect.flip(kernel.invoke(agentsSave, { agent: reviewer, create: true }))
@@ -68,7 +68,19 @@ describe('the agent directory', () => {
             yield* kernel.invoke(agentsEnable, { handle: 'reviewer', enabled: false })
             assert.deepInclude(
               (yield* kernel.invoke(agentsList, {})).find(agent => agent.id === 'reviewer'),
-              { enabled: false, modelPinned: true },
+              { enabled: false, model: 'scripted/default' },
+            )
+            // Owner round 51: the default agent's model has one home, the installation's model setup picked, so the
+            // panel shows it and a save there changes what new threads start on.
+            const defaultSaved = yield* kernel.invoke(agentsSave, { agent: { handle: 'default', model: 'scripted/fast' } })
+            assert.deepStrictEqual(defaultSaved.changed, ['model'])
+            const defaultModel = yield* kernel.invokeEncoded('config.get', { key: 'agent-loop.defaultModel' })
+            assert.include(JSON.stringify(defaultModel), '"value":"scripted/fast"')
+            const agentsSetting = yield* kernel.invokeEncoded('config.get', { key: 'agent-loop.agents' })
+            assert.notInclude(JSON.stringify(agentsSetting), 'scripted/fast', 'the default agent keeps no second copy in agent-loop.agents')
+            assert.deepInclude(
+              (yield* kernel.invoke(agentsList, {})).find(agent => agent.id === 'default'),
+              { model: 'scripted/fast' },
             )
 
             const builtIn = yield* Effect.flip(kernel.invoke(agentsRemove, { handle: 'default', confirm: true }))

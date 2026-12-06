@@ -91,8 +91,6 @@ export const AgentInfo = Schema.Struct({
   reasoningEffort: Schema.optionalKey(Schema.NullOr(ReasoningEffort)),
   /** The agent preset its threads run with when the thread chose none. */
   preset: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  /** True when the agent names its own model; false when `model` is the loop's `defaultModel`. */
-  modelPinned: Schema.optionalKey(Schema.Boolean),
   description: Schema.String,
   model: Schema.NullOr(Schema.String),
   /** The account that pays for `model`; null: `models.account` picks. */

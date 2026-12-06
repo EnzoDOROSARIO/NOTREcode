@@ -336,8 +336,8 @@ const approvalSentence = (options: { readonly agent: ResolvedAgent; readonly ope
  * The agent's own account and fallbacks, when the turn runs on the agent's own model: a model a person, the thread or a
  * preset picked has none of the agent's routes. Switched-off routes are skipped.
  */
-const routesOf = (agent: Pick<ResolvedAgent, 'model' | 'modelPinned' | 'account' | 'fallbacks'>, model: string) => {
-  if (!agent.modelPinned || agent.model !== model) return {}
+const routesOf = (agent: Pick<ResolvedAgent, 'model' | 'account' | 'fallbacks'>, model: string) => {
+  if (agent.model !== model) return {}
   const fallbacks = agent.fallbacks.flatMap(route =>
     route.enabled === false ? [] : [route.account === undefined ? { model: route.model } : { model: route.model, account: route.account }],
   )

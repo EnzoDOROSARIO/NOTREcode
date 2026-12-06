@@ -143,8 +143,10 @@ export const AgentLoopSettings = Schema.Struct({
   defaultAgent: Schema.optionalKey(Schema.String).annotate({
     description: 'The agent `agent.run` uses without `agent`. Defaults to `default`, which exists even when `agents` does not list it.',
   }),
-  /** Model for agents that name none. */
-  defaultModel: Schema.optionalKey(ModelId).annotate({ description: 'Model for agents that name none.' }),
+  /** The default agent's own model: the installation's first usable one, picked at setup. */
+  defaultModel: Schema.optionalKey(ModelId).annotate({
+    description: 'The model the default agent (@default) runs on; every other agent names its own (`mao agents save --agent.model`).',
+  }),
   /**
    * How much the model may think before it answers. `low` is the cheapest and fastest, `medium` balances, `high` spends
    * the most output tokens and time on reasoning. Unset sends no effort, so the provider's own default applies.

@@ -77,7 +77,7 @@ const Draft = Schema.Struct({
   tone: Schema.NullOr(Schema.Number),
   description: Schema.String,
   instructions: Schema.String,
-  /** Empty: the harness default model, with no fallbacks. */
+  /** Empty: no model yet; the editor asks to pick one. */
   routes: Schema.Array(Route),
   reasoningEffort: Schema.String,
   preset: Schema.String,
@@ -104,7 +104,7 @@ const glyphChoices: ReadonlyArray<AgentGlyph> = ['', ...agentGlyphNames]
 /** A stored glyph the directory draws; anything else (a hand-edited file) falls back to the name's first letter. */
 const glyphOf = (glyph: string | undefined): AgentGlyph => agentGlyphNames.find(name => name === glyph) ?? ''
 
-/** What the loop answers for an agent, as the form's fields. A model the agent does not pin is the harness default, and its fallbacks only follow its own model. */
+/** What the loop answers for an agent, as the form's fields: the model it runs on first, then its fallbacks. */
 const draftOf = (agent: AgentInfo): Draft => ({
   handle: agent.id,
   name: agent.name ?? agent.id,
@@ -113,7 +113,7 @@ const draftOf = (agent: AgentInfo): Draft => ({
   description: agent.description,
   instructions: agent.instructions ?? '',
   routes:
-    agent.modelPinned === true && agent.model !== null
+    agent.model !== null
       ? [
           { model: agent.model, account: agent.account ?? '', enabled: true },
           ...(agent.fallbacks ?? []).map(route => ({ model: route.model, account: route.account ?? '', enabled: route.enabled !== false })),
@@ -500,7 +500,10 @@ const agentOf = (model: AgentsModel, handle: string): AgentInfo | undefined => m
 /** One step of the editor: show `handle` (or a new draft), or ask first when edits would be lost. */
 const openEditor = (model: AgentsModel, target: { readonly handle: string; readonly creating: boolean; readonly draft?: Draft }): AgentsModel => {
   const agent = agentOf(model, target.handle)
-  const draft = target.draft ?? (agent === undefined ? emptyDraft : draftOf(agent))
+  // A new agent starts on the default agent's model, so it names one from its first save (owner round 51).
+  const seeded = model.agents.find(entry => entry.isDefault)?.model ?? null
+  const fresh = seeded === null ? emptyDraft : { ...emptyDraft, routes: [{ model: seeded, account: '', enabled: true }] }
+  const draft = target.draft ?? (agent === undefined ? fresh : draftOf(agent))
   return {
     ...model,
     selected: target.creating ? '' : target.handle,
@@ -521,7 +524,7 @@ const openEditor = (model: AgentsModel, target: { readonly handle: string; reado
 const rowLine = (agent: AgentInfo): string =>
   agent.enabled === false
     ? 'Off · mentions ignore it'
-    : [agent.model ?? 'no model', agent.reasoningEffort ?? '', agent.description].filter(part => part !== '').join(' · ')
+    : [agent.model ?? 'Pick a model', agent.reasoningEffort ?? '', agent.description].filter(part => part !== '').join(' · ')
 
 const styles = {
   root: css.class({
@@ -1353,7 +1356,7 @@ const routesRow = AgentsDef.fragment((h, model: AgentsModel) => {
     h,
     h.span.attr('id', 'agent-models-label').children('Models'),
     routes.length === 0
-      ? h.p.attr('data-agent-routes-empty', '').class(styles.quiet).children('The harness default model')
+      ? null
       : h.ol
           .attr('aria-labelledby', 'agent-models-label')
           .attr('data-agent-routes', '')

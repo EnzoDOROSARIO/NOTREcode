@@ -373,7 +373,6 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
             instructions: agent.instructions,
             reasoningEffort: agent.reasoningEffort ?? null,
             preset: agent.presetId ?? null,
-            modelPinned: agent.modelPinned,
             description: agent.description,
             model: agent.model ?? null,
             account: agent.account ?? null,

@@ -24,6 +24,9 @@ import { AgentTemplates } from './templates.ts'
 /** The loop's setting the directory writes: the agents are configuration, so they export, import and diff like any. */
 const agentsSetting = 'agent-loop.agents'
 
+/** The default agent's model: the installation's, which setup seeds with the first usable model. */
+const defaultModelSetting = 'agent-loop.defaultModel'
+
 /** A stored definition as configuration holds it: the directory edits its own keys and keeps every other one. */
 const StoredAgents = Schema.Array(Schema.Record(Schema.String, Schema.Json))
 type StoredAgent = Readonly<Record<string, Schema.Json>>
@@ -83,6 +86,12 @@ const withDraft = (stored: StoredAgent, draft: AgentDraft): StoredAgent => {
     return value === undefined ? [] : [[key, value] as const]
   })
   return Object.fromEntries([...kept, ...written])
+}
+
+/** The definition with `model` set, or left out for `undefined`. */
+const withModel = (stored: StoredAgent, model: Schema.Json | undefined): StoredAgent => {
+  const kept = Object.entries(stored).filter(([key]) => key !== 'model')
+  return Object.fromEntries(model === undefined ? kept : [...kept, ['model', model]])
 }
 
 /** The owned keys whose value differs, in form order: what an `edited` line names. */
@@ -160,6 +169,24 @@ export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => 
   })
   const knownHandles = Effect.map(handles, known => known.native)
 
+  const installationModel = Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const read = yield* kernel
+      .invokeEncoded('config.get', { key: defaultModelSetting, project: null })
+      .pipe(Effect.flatMap(Schema.decodeUnknownEffect(ConfigLayers)), Effect.mapError(failure(`reading ${defaultModelSetting}`)))
+    return read.settings[0]?.layers.find(entry => entry.source === 'installation')?.value
+  })
+
+  const writeInstallationModel = (model: Schema.Json | undefined) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      yield* (
+        typeof model === 'string'
+          ? kernel.invokeEncoded('config.set', { key: defaultModelSetting, value: model, scope: 'installation' })
+          : kernel.invokeEncoded('config.unset', { key: defaultModelSetting, scope: 'installation' })
+      ).pipe(Effect.mapError(failure(`saving ${defaultModelSetting}`)))
+    })
+
   const write = (agents: ReadonlyArray<StoredAgent>) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
@@ -182,10 +209,18 @@ export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => 
       })
     if (input.create !== true && !known.native.includes(agent.handle)) return yield* unknownAgent(agent.handle, known.native)
     const stored = yield* installationAgents
-    const before = stored.find(entry => entry['id'] === agent.handle) ?? { id: agent.handle }
+    const found = stored.find(entry => entry['id'] === agent.handle) ?? { id: agent.handle }
+    // The default agent's model has one home, the installation's `defaultModel` setup picked: a copy in its definition
+    // moves there on its next save.
+    const ownsModel = agent.handle === builtInHandle
+    const before = ownsModel ? withModel(found, found['model'] ?? (yield* installationModel)) : found
     const after = withDraft(before, agent)
-    const next = stored.some(entry => entry['id'] === agent.handle) ? stored.map(entry => (entry['id'] === agent.handle ? after : entry)) : [...stored, after]
     const changed = changedKeys(before, after)
+    const definition = ownsModel ? withModel(after, undefined) : after
+    const next = stored.some(entry => entry['id'] === agent.handle)
+      ? stored.map(entry => (entry['id'] === agent.handle ? definition : entry))
+      : [...stored, definition]
+    if (ownsModel && (changed.includes('model') || found['model'] !== undefined)) yield* writeInstallationModel(after['model'])
     yield* write(next)
     const at = yield* Clock.currentTimeMillis
     const created = input.create === true

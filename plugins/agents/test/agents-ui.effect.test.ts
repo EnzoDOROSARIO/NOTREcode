@@ -30,7 +30,6 @@ const agents = [
     description: 'Names what breaks.',
     reasoningEffort: 'high',
     instructions: 'Rank it.',
-    modelPinned: true,
     fallbacks: [{ model: 'scripted/fast', enabled: false }],
   }),
   agent('codex', { external: true, available: true, description: 'Codex through `codex exec --json`.' }),
@@ -111,7 +110,8 @@ describe('the Agents panel', () => {
             tone: null,
             description: '',
             instructions: '',
-            routes: [],
+            // A new agent starts on the default agent's model: no agent runs on an invisible default.
+            routes: [{ model: 'scripted/default', account: '', enabled: true }],
             reasoningEffort: '',
             preset: '',
             enabled: true,
@@ -184,6 +184,32 @@ describe('the Agents panel', () => {
     assert.deepStrictEqual(shape(fallbackGroups({ models, accounts, routes, query: 'KIMI' })), [['OpenCode Go Alex', ['go-alex|opencode-go/kimi-k3']]])
     assert.deepStrictEqual(shape(fallbackGroups({ models, accounts, routes, query: 'alex glm' })), [['OpenCode Go Alex', ['go-alex|opencode-go/glm-5.3']]])
   })
+
+  // Owner round 51: "Why do we have a default model at all, and why can't I even see it?" The default agent read "The
+  // harness default model" while it ran on the installation's model. It shows that model as its own; with none, the
+  // editor offers only the picker.
+  it.effect('the default agent shows the model it runs on, and an agent with none offers Pick a model', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AgentsNoDeps, {})
+      const unset = agent('bare', { name: 'Bare', model: null })
+      s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, AgentsMessage.Loaded({ ...loaded, agents: [...agents, unset] }))
+      s.click(rowButton('default'))
+      s.expectExact(LoadUsage.make({ handle: 'default' })).resolve(
+        LoadUsage,
+        AgentsMessage.UsageLoaded({ handle: 'default', usage: { total: 0, lastUsedAt: null, threads: [] } }),
+      )
+      s.expect(Locator.attr('data-agent-route', '0')).toHaveAttribute('data-route-model', 'scripted/default')
+      s.expect(Locator.text('The harness default model')).toBeAbsent()
+      s.click(rowButton('bare'))
+      s.expectExact(LoadUsage.make({ handle: 'bare' })).resolve(
+        LoadUsage,
+        AgentsMessage.UsageLoaded({ handle: 'bare', usage: { total: 0, lastUsedAt: null, threads: [] } }),
+      )
+      s.expect(Locator.attr('data-agent-route', '0')).toBeAbsent()
+      s.expect(Locator.attr('data-agent-action', 'add-model')).toHaveText('Pick a model')
+      s.expect(Locator.attr('data-agent-line', 'bare')).toHaveText('Pick a model')
+    }),
+  )
 
   it.effect('Start thread asks the page for a new thread that runs the agent', () =>
     Effect.gen(function* () {

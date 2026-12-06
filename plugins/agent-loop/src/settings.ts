@@ -83,8 +83,6 @@ export interface ResolvedAgent {
   readonly reasoningEffort: ReasoningEffort | undefined
   /** The preset id the agent names for threads that chose none; `preset` below is the one a turn resolved. */
   readonly presetId: string | undefined
-  /** The agent names its own model, rather than following `defaultModel`. */
-  readonly modelPinned: boolean
   readonly description: string
   readonly model: string | undefined
   /** The account that pays for the agent's own model; `undefined`: `models.account` picks. */
@@ -177,9 +175,9 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     instructions: definition.instructions ?? '',
     reasoningEffort: definition.reasoningEffort,
     presetId: definition.preset,
-    modelPinned: definition.model !== undefined,
     description: definition.description ?? (definition.id === defaultAgentId ? 'The default coding agent.' : definition.id),
-    model: definition.model ?? settings.defaultModel,
+    // The installation's model is the default agent's own; every other agent runs only on the model it names.
+    model: definition.model ?? (definition.id === defaultAgentId ? settings.defaultModel : undefined),
     account: definition.account,
     fallbacks: definition.fallbacks ?? [],
     systemPrompt: withInstructions(definition.systemPrompt ?? defaultSystemPrompt, definition.instructions ?? ''),
@@ -227,7 +225,10 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     return Effect.fail(
       new AgentModelMissing({
         agent: agent.id,
-        hint: `Run \`mao setup\` to connect a model, or \`mao config set agent-loop.defaultModel <provider/model>\` (\`mao models list\` shows the ids); a call may also pass model.`,
+        hint:
+          agent.id === defaultAgentId
+            ? `Run \`mao setup\` to connect a model, or \`mao config set agent-loop.defaultModel <provider/model>\` (\`mao models list\` shows the ids); a call may also pass model.`
+            : `Pick a model for @${agent.id} in the Agents panel, or \`mao agents save --agent.handle ${agent.id} --agent.model <provider/model>\` (\`mao models list\` shows the ids); a call may also pass model.`,
       }),
     )
   }
