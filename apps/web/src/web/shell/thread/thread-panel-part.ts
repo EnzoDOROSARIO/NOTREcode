@@ -559,7 +559,7 @@ const styles = {
     alignItems: 'center',
     justifyContent: 'center',
     padding: 2,
-    backgroundColor: 'scrim',
+    backgroundColor: 'backdrop',
     pointerEvents: 'none',
   }),
   dropCard: css.class({

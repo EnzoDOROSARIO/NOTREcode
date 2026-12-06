@@ -160,7 +160,7 @@ const styles = {
   // A phone dims the page behind the sheet, and a tap on the dimmed page closes it (the popover's outside press). A desktop
   // draws no layer to press: a press on the model chip reaches the chip and closes the picker (owner round 17, r17-img5),
   // and one anywhere else is the kit's outside press.
-  layer: css.class({ position: 'fixed', inset: 0, pointerEvents: 'none', phone: { backgroundColor: 'scrim', pointerEvents: 'auto' } }),
+  layer: css.class({ position: 'fixed', inset: 0, pointerEvents: 'none', phone: { backgroundColor: 'backdrop', pointerEvents: 'auto' } }),
   positioner: css.class({ outline: 'none' }),
   // DSH's two panes side by side: the list on the left, the model under the pointer on the right. In the top layer above
   // the composer card, as tall as the room above the card allows (`--available-height`, the popover's positioning), so a

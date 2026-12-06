@@ -21,7 +21,7 @@ import { ShellChrome, shellStyles } from './chrome.ts'
 
 const styles = {
   viewport: css.class({ position: 'fixed', inset: 0, display: 'grid', placeItems: 'center' }),
-  backdrop: css.class({ position: 'fixed', inset: 0, backgroundColor: 'scrim' }),
+  backdrop: css.class({ position: 'fixed', inset: 0, backgroundColor: 'backdrop' }),
   popup: css.class({
     position: 'relative',
     display: 'flex',

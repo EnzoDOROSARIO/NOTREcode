@@ -47,7 +47,7 @@ export const shellStyles = {
   drawerOnly: css.class({ display: 'none', phone: { display: 'inline-flex' } }),
   scrim: css.class({
     display: 'none',
-    phone: { '[data-sidebar="open"] &': { position: 'fixed', inset: 0, zIndex: 10, display: 'block', backgroundColor: 'scrim' } },
+    phone: { '[data-sidebar="open"] &': { position: 'fixed', inset: 0, zIndex: 10, display: 'block', backgroundColor: 'backdrop' } },
   }),
   // The phone's app menu (New thread, threads, then the rail foot's items as rows), a drawer from the left; the sidebars are docks.
   sidebar: css.class({

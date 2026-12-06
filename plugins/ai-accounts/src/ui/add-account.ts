@@ -232,7 +232,7 @@ export class CopyCommand extends Command.Service<CopyCommand>()('add-account/Cop
 
 const styles = {
   viewport: css.class({ position: 'fixed', inset: 0, display: 'grid', placeItems: 'center', padding: 2, phone: { padding: 0, placeItems: 'stretch' } }),
-  backdrop: css.class({ position: 'fixed', inset: 0, backgroundColor: 'scrim' }),
+  backdrop: css.class({ position: 'fixed', inset: 0, backgroundColor: 'backdrop' }),
   popup: css.class({
     display: 'flex',
     flexDirection: 'column',

@@ -35,7 +35,7 @@ const tones = { default: buttonClasses.secondary, primary: buttonClasses.primary
 
 const styles = {
   viewport: css.class({ position: 'fixed', inset: 0, display: 'grid', placeItems: 'center', phone: { alignItems: 'end' } }),
-  backdrop: css.class({ position: 'fixed', inset: 0, backgroundColor: 'scrim' }),
+  backdrop: css.class({ position: 'fixed', inset: 0, backgroundColor: 'backdrop' }),
   popup: css.class({
     display: 'flex',
     flexDirection: 'column',

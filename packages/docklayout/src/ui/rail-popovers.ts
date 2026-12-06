@@ -21,7 +21,7 @@ const styles = {
     border: 0,
     backgroundColor: 'transparent',
     overflow: 'visible',
-    phone: { '&::backdrop': { backgroundColor: 'scrim' } },
+    phone: { '&::backdrop': { backgroundColor: 'backdrop' } },
   }),
   // A phone's sheet places itself at the window's foot: the kit's placement steps aside.
   positioner: css.class({ phone: { display: 'contents' } }),

@@ -188,7 +188,7 @@ const styles = {
     fontWeight: 'medium',
   }),
   note: css.class({ paddingInline: 1.25, paddingBlock: 0.75, color: 'fg-muted', fontSize: 'sm' }),
-  backdrop: css.class({ position: 'fixed', inset: 0, zIndex: 40, backgroundColor: 'scrim' }),
+  backdrop: css.class({ position: 'fixed', inset: 0, zIndex: 40, backgroundColor: 'backdrop' }),
   sheet: css.class({
     position: 'fixed',
     insetInline: 0,

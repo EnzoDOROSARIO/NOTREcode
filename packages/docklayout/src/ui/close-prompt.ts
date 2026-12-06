@@ -21,7 +21,7 @@ const styles = {
     alignItems: 'center',
     justifyContent: 'center',
     padding: 2,
-    backgroundColor: 'scrim',
+    backgroundColor: 'backdrop',
   }),
   prompt: css.class({
     display: 'flex',

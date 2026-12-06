@@ -67,7 +67,7 @@ export const styles = {
     borderTopStyle: 'solid',
     borderTopColor: 'border',
     '&:first-child': { borderTopWidth: 0 },
-    phone: { '&:has(> details[open])::before': { content: '""', position: 'fixed', inset: 0, zIndex: 49, backgroundColor: 'scrim' } },
+    phone: { '&:has(> details[open])::before': { content: '""', position: 'fixed', inset: 0, zIndex: 49, backgroundColor: 'backdrop' } },
   }),
   override: css.class({
     display: 'flex',

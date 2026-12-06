@@ -259,7 +259,7 @@ rule, truncating each status word to a dot and letting the row menu overlap the 
 ## Phone
 
 1. `phone` condition = ≤ 767 px. One layout area at a time: the switcher lists every panel (the sidebars' first); the
-   app's controls are a menu drawer from the left on the drawer curve; scrim `scrim`.
+   app's controls are a menu drawer from the left on the drawer curve; backdrop `backdrop`.
 2. 44 px for every control (`phoneTargets`), 16 px input text, safe-area padding on the composer and sheets.
 3. Sheets are bottom sheets, full width; menus become full-width lists.
 4. No horizontal page overflow: long ids, paths and code scroll inside their own block; a copyable command scrolls on

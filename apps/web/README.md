@@ -150,7 +150,7 @@ A plugin's view is the plugin's own code, built by the plugin's own toolchain, s
 
 1. **Readable, prefixed variables.** The preset maps every token group to an authored name (`tokenVariables`) and the CSS factory emits them with `tokenVariableNames: 'authored'`, so the stylesheet declares `--mao-color-fg`, `--mao-space-2`, `--mao-radius-md` and their siblings instead of hashes. Light is the base; the dark values ship under `@media (prefers-color-scheme: dark)` (plans/09-decisions.md "Plugin styling contract").
 2. **The contract.** Plugins use these families, in plain CSS, Tailwind (`text-[var(--mao-color-fg)]`, or a `@theme` mapping) or their own YumCSS build:
-   - colors: `--mao-color-{bg,bg-sidebar,bg-raised,bg-muted,bg-code,bg-hover,bg-active,border,border-strong,fg,fg-muted,fg-subtle,backdrop,scrim,accent,success,success-subtle,success-ink,warning,danger,danger-ink,focus}`
+   - colors: `--mao-color-{bg,bg-sidebar,bg-raised,bg-muted,bg-code,bg-hover,bg-active,border,border-strong,fg,fg-muted,fg-subtle,backdrop,accent,success,success-subtle,success-ink,warning,danger,danger-ink,focus}`
    - spacing (8 px scale, quarter steps): `--mao-space-{px,0,0-25,0-5,0-75,1,1-25,1-5,1-75,2,3,4}` and the negative pulls `--mao-space-{neg-1,neg-1-5}` (a token's `0.5` becomes `0-5`, `-1` becomes `neg-1`)
    - radii: `--mao-radius-{px,xs,sm,md,lg,xl,full,round}`; fonts: `--mao-font-{sans,mono}`
    - more colors (added 2026-11-25): `--mao-color-{bg-inverse,fg-inverse,accent-fg,accent-subtle,accent-ink,warning-subtle,warning-ink,danger-subtle}`

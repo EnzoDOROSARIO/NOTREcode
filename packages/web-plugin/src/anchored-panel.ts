@@ -7,7 +7,7 @@ import { css } from '@maocode/design/css'
  * repository… draw it with the kit's Popover. Its own module, so only the lazy popovers load it.
  */
 export const anchoredPanel = {
-  layer: css.class({ position: 'fixed', inset: 0, pointerEvents: 'none', phone: { backgroundColor: 'scrim', pointerEvents: 'auto' } }),
+  layer: css.class({ position: 'fixed', inset: 0, pointerEvents: 'none', phone: { backgroundColor: 'backdrop', pointerEvents: 'auto' } }),
   popup: css.class({
     display: 'flex',
     flexDirection: 'column',

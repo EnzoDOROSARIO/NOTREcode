@@ -44,14 +44,15 @@ export const colorTokens = {
   /**
    * DSH's washes: hover is its text ink at 6 % (light) / 7 % (dark); active is its selected-row wash
    * (`--dshx-selected-wash`) as ink over the page, 8 % / 10 %, since its 10 / 12 % press wash puts `fg-subtle` under 4.5:1.
-   * Then its one scrim per scheme.
+   * Then the one backdrop behind every overlay, dialog and drop mask, softer than DSH's own mask (black at 24 % light,
+   * 50 % dark; owner round 38 item 9: the page behind should stay readable).
    */
   '$shade-hover': 'rgb(27 26 25 / 0.06)',
   '$shade-active': 'rgb(27 26 25 / 0.08)',
   '$light-hover': 'rgb(234 231 228 / 0.07)',
   '$light-active': 'rgb(234 231 228 / 0.1)',
-  '$scrim-light': 'rgb(27 26 25 / 0.32)',
-  '$scrim-dark': 'rgb(0 0 0 / 0.5)',
+  '$backdrop-light': 'rgb(27 26 25 / 0.18)',
+  '$backdrop-dark': 'rgb(0 0 0 / 0.4)',
   // Indigo: DSH's accent (hue 268 / 270); the subtle steps are its 12 % wash composited on the page, so a cell can paint them.
   '$indigo-50': '#e7e9f5',
   '$indigo-500': '#3b5bd4',
@@ -213,8 +214,7 @@ const defaultColors = {
   'fg-muted': ['colors.$tone-9', 'colors.$tone-dark-9'],
   'fg-subtle': ['colors.$tone-8', 'colors.$tone-dark-8'],
   'fg-inverse': ['colors.$tone-0', 'colors.$tone-dark-0'],
-  backdrop: ['colors.$scrim-light', 'colors.$scrim-dark'],
-  scrim: ['colors.$scrim-light', 'colors.$scrim-dark'],
+  backdrop: ['colors.$backdrop-light', 'colors.$backdrop-dark'],
   accent: ['colors.$indigo-500', 'colors.$indigo-300'],
   'accent-fg': ['colors.$tone-0', 'colors.$tone-dark-0'],
   'accent-subtle': ['colors.$indigo-50', 'colors.$indigo-950'],
@@ -350,7 +350,7 @@ export const themeColorPairs = {
 
 /**
  * A semantic color that paints an opaque `#rrggbb`: every one a terminal cell can carry. The translucent hover and
- * scrim values are excluded, so asking a non-terminal renderer for them is a type error rather than a silent black.
+ * backdrop values are excluded, so asking a non-terminal renderer for them is a type error rather than a silent black.
  */
 export const opaqueSemanticColorNames = [
   'bg',

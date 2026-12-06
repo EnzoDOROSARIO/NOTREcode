@@ -1071,7 +1071,7 @@ const styles = {
     paddingInline: 2,
     phone: { paddingTop: 4, paddingInline: 1 },
   }),
-  scrim: css.class({ position: 'absolute', inset: 0, borderWidth: 0, padding: 0, backgroundColor: 'scrim', cursor: 'default' }),
+  scrim: css.class({ position: 'absolute', inset: 0, borderWidth: 0, padding: 0, backgroundColor: 'backdrop', cursor: 'default' }),
   captureCard: css.class({
     position: 'relative',
     display: 'flex',

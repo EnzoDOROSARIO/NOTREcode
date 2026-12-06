@@ -300,7 +300,7 @@ const styles = {
       $raw: { paddingBottom: 'env(safe-area-inset-bottom)' },
     },
   }),
-  layer: css.class({ position: 'fixed', inset: 0, pointerEvents: 'none', phone: { backgroundColor: 'scrim', pointerEvents: 'auto' } }),
+  layer: css.class({ position: 'fixed', inset: 0, pointerEvents: 'none', phone: { backgroundColor: 'backdrop', pointerEvents: 'auto' } }),
   /** The Settings section's frame: the same parts, with the page's border. */
   inline: css.class({ display: 'flex', flexDirection: 'column', borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg' }),
   header: css.class({

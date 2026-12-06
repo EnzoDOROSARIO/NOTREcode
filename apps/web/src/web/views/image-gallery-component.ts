@@ -68,7 +68,7 @@ const side = css.class({
 const thumbBox = { width: '64px', height: '44px', borderRadius: 'sm', phone: { width: '48px', height: '36px' } } as const
 
 const styles = {
-  backdrop: css.class({ position: 'fixed', inset: 0, backgroundColor: 'scrim' }),
+  backdrop: css.class({ position: 'fixed', inset: 0, backgroundColor: 'backdrop' }),
   viewport: css.class({ position: 'fixed', inset: 0, display: 'grid', placeItems: 'center' }),
   popup: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, maxWidth: '92vw', maxHeight: '92vh' }),
   image: css.class({ display: 'block', maxWidth: '88vw', maxHeight: '80vh', objectFit: 'contain', borderRadius: 'lg', backgroundColor: 'bg' }),
