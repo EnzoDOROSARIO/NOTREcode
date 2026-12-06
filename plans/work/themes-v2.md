@@ -1,0 +1,73 @@
+# Themes v2: a theme can change the whole look, be forked, diffed, previewed and shared
+
+Owner, 2026-12-06: "can we make 100% custom themes that drastically change the look? should themes carry layouts/slots or
+stay separate while plugins can ship themes? easy theme export, base a theme on another with quick diffs, theme previews
+with screenshots". The blind three-seat review scored theming 3 / 4 / 4. Composability and the ranked order:
+[composability](composability.md); profile export of the picked theme: [portability](portability.md). Status tags as in
+[plans/README.md](../README.md).
+
+## 1. Where we are (main `vsqqklou`, 2026-12-06)
+
+Landed today: the animated theme contract (`qxqszpun`: a decoration module, a frame budget, Motion and reduced motion),
+Koi Pond at 60 fps, Glyph Reef (`musuxkrq`), an animated theme moving once picked (`oxlktwxz`), Appearance showing Light,
+Dark and System first with themes folded (`qqvppoqw`), one softer overlay backdrop (`rrvwnurw`), a missing theme chunk
+falling back to the theme's colours. In progress, not on main (⚠ not inspected here): round 40's design kit
+(`agent-web-ux-r40-design`), themes (`agent-web-ux-r40-themes`) and round 41's UI-kit viewer (`agent-web-ux-r41-kit`).
+Their kit is what T5 references; this plan does not define the kit's components.
+
+### Review claims, verified
+
+| # | Claim (seat) | Verdict | Evidence |
+| - | ------------ | ------- | -------- |
+| 1 | `ThemeEntry` is 17 hex colours per scheme plus a decoration; no type, radius, spacing, density, shadow, motion or component overrides (all) | ✓ | `packages/runtime-contracts/src/ui.ts:372-408` |
+| 2 | A decoration `module` must be a bundled `./theme/*` export; a third-party scene draws nothing (Opus, Sol) | ✓ (by reading) ⚠ (not run) | `ui.ts:364`; `apps/web/src/web/theme-painter.ts:70-75` looks only in `themeDecorations` (`theme-decorations.gen.ts`, four first-party rows) and returns false otherwise |
+| 3 | Built-in names fixed in code (Opus) | ✓ | `apps/web/src/web/theme.ts:13`, `packages/design/src/tokens.ts:189` (`themeNames`), `themeColorPairs` :345 |
+| 4 | The profile's theme parser recognises only built-in words (Sol) | ✓ | `apps/web/src/web/theme.ts:114-125` (`themeWords`: contrast, warm, graphite, default) |
+| 5 | Layout lives on the profile, not the theme (Flash) | ✓ | `packages/runtime/src/config.ts:281-283` |
+| 6 | The TUI resolves its own palette (Sol) | ✓ | `apps/tui/src/app/theme.ts` (roles → `DesignStyle`, dark only); both read `packages/design/src/tokens.ts` |
+| 7 | No theme export, import, `extends` or diff (all) | ✓ | `plugins/themes/src/` holds `builtin.ts`, `plugin.ts`, `catalog.gen.ts`, `theme/`, `vendor/`; no such operation |
+| 8 | Previews are catalog screenshots only (Opus, Flash) | ✓ | theme cards show the theme's own picture (`tsvkoxzm`, in flight), no capture of the real UI per theme |
+| 9 | Spacing is a fixed scale in code (inferred) | ✓ | `packages/design/src/tokens.ts:166-184` `spacingTokens` |
+
+## 2. Decisions
+
+| #   | Decision | Status |
+| --- | -------- | ------ |
+| T1  | **Full token roles.** A theme scheme carries optional role groups beside `colors`: `type` (UI and mono family, a size ramp step, weights, line height), `radius` (control, row, popover, card; clamped to DSH's scale by default, `unclamped: true` to leave it), `spacing` (density: `compact` / `cozy` / `comfortable` as a multiplier over `spacingTokens`), `shadow` (none / quiet / raised, per elevation), `motion` (duration scale, easing set, `none`). Every role is optional: an absent role keeps the default, so today's 17-colour themes stay valid. Values are typed and bounded (no free CSS strings), so a theme cannot break layout or inject CSS. | `PREFERRED` |
+| T2  | **`extends`.** `ThemeEntry.extends: <theme id>` resolves the parent first, then the child's roles over it, one level per step, cycles refused at decode. A theme forked in Settings is a child with only its overrides. | `PREFERRED` |
+| T3  | **Themes are data, with operations on every channel.** `themes.export` (one theme, resolved or as authored, `mao1.` share string reusing the `config.export` envelope), `themes.import` (preview first, then `apply`), `themes.diff` (two themes or a theme against its parent: one row per role key, `from` → `to`), `themes.fork` (writes a child with `extends`). A user theme lives in the installation's config, not in a plugin file. | `PREFERRED` |
+| T4  | **Previews from deterministic captures.** `themes.preview` renders the sandbox's fixed scenes (thread, composer, Settings, a panel) with the scripted model and the capture clock at 1280 px and 390 px, light and dark, and returns PNGs from `apps/web/test/scene-captures.ts`'s runner. Previews are cached by theme content hash, so the same theme never renders twice; a diff view shows parent and child side by side. Live preview in Settings paints the theme into one scoped container (no reload). | `PREFERRED` |
+| T5  | **Component variants by reference, not by code.** A theme may pick a variant per kit component from a closed set the kit declares (`button: "flat" \| "outline" \| "solid"`, `row: "lined" \| "plain"`, `panelHeader: …`). The kit (round 40/41 work) owns the variants and their CSS; a theme only names them. Free per-component CSS overrides are `REJECTED` (they fork the shell and break every update). | `PREFERRED` |
+| T6  | **Third-party decorations load from the plugin's own folder.** The painter tries the bundled map, then `ui.module` for an installed plugin's decoration, under the same frame budget, Motion and reduced-motion rules. Shared with composability P8. | `PREFERRED` |
+| T7  | **Layout stays separate from themes.** A theme never carries a layout, slot arrangement or plugin set: switching colours must not move a person's dock (all three seats agreed). | `DECIDED` (owner ask, review consensus) |
+| T8  | **A "look" is a pack.** A pack bundles a theme, a docklayout preset and a kit variant set, and a profile may name a look; applying a look shows each part and can take only some. Plugins ship themes, layout presets and looks as declared data. | `PREFERRED` |
+| T9  | **The TUI reads the same tokens.** The TUI maps `colors` (it already does through `tokens.ts`) and ignores roles a terminal cannot paint (radius, shadow, motion), named in `themes.describe` as "web only". | `PREFERRED` |
+| T10 | Theme marketplace listing with preview images (marketplace M6's theme step) consumes T3 and T4; no separate design. | `PREFERRED` |
+| T11 | Arbitrary fonts loaded from the network in a theme | `DEFERRED` ([31](../31-deferred.md)): CSP, privacy and first paint; local and system font families only |
+
+## 3. Performance gates
+
+Floor from [composability §3](composability.md#3-performance-gates-todays-numbers-are-the-floor). Theme-specific:
+
+1. Web entry stays ≤ 71 023 B gz and initial ≤ 340 062 B gz (measured 2026-12-06, Apple M4): role resolution is a
+   pure function over the decoded theme, in the theme chunk, not the entry.
+2. Switching theme repaints with one `data-theme` change and one custom-property block; no layout of the panels changes
+   unless density or type changed. Bench: `bench/web-frame` gets a "switch theme" step; floor recorded by T1's slice.
+3. An animated decoration keeps its declared fps and stops off screen (already enforced by `qxqszpun`).
+4. `themes.preview` never runs on the page: it is a server job, cached, off the boot path.
+
+## 4. Slices (failing-first)
+
+| Slice | What | Fails first | Depends | State |
+| ----- | ---- | ----------- | ------- | ----- |
+| T1a | Role groups in `ThemeSchemeColors` (rename to `ThemeScheme`), decode bounds | `packages/runtime-contracts/test/theme-entry.test.ts`: a theme with `radius.control: 5` and `spacing.density: "compact"` decodes; `radius.control: 40` without `unclamped` fails; free CSS strings fail | — | open |
+| T1b | `packages/design` resolves roles to custom properties; the shell reads radius, spacing, type, shadow, motion through them | `packages/design/test/theme-roles.test.ts`: a compact theme yields the scaled steps; a default theme yields today's values byte for byte | T1a | open |
+| T2 | `extends` resolution and cycle refusal | same test file: child over parent; a cycle fails decode with both ids | T1a | open |
+| T3 | `themes.export/import/diff/fork` in `plugins/themes` | `plugins/themes/test/portable.test.ts`: export → import round trip equal; diff of a fork lists only overridden keys; import of a theme with an unknown parent previews the error | T2 | open |
+| T4 | `themes.preview` over the scene runner, cached by hash; Settings › Appearance shows the four captures | `apps/web/test/theme-preview.system.test.ts` (runs on cachyos): two calls, one render; a changed token changes the hash | T3 | open |
+| T5 | Kit variant references | waits on the round 40/41 kit landing | kit | blocked |
+| T6 | Third-party decoration from `ui.module` | `apps/web/test/theme-painter.test.ts`: an installed plugin's decoration paints | — | open |
+| T7 | Profile theme words accept any registered theme id | `apps/web/test/theme.test.ts`: a profile naming a plugin's `koi-pond` picks it (today: falls to default) | — | open |
+| T8 | Looks as packs (theme + layout preset + kit variants) | `plugins/plugin-manager/test/look-pack.test.ts`: apply a look, undo restores all three | T3, portability R2 | open |
+
+Resume here: nothing built; T1a, T6 and T7 are independent and can start now.
