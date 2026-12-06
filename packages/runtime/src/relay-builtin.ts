@@ -18,7 +18,29 @@ export const relayBuiltin = (): BuiltinPlugin =>
     description: 'Reach this installation from a phone or a helper through an end-to-end encrypted relay: QR and code pairing, devices, revocation.',
     enabledByDefault: false,
     config: RelayOptions,
-    manifest: { tags: ['remote'], area: 'advanced', name: 'Relay', capabilities: { operations: ['devices.*', 'relay.*', 'pairing.*'], permissions: ['net'] } },
+    manifest: {
+      tags: ['remote'],
+      area: 'advanced',
+      name: 'Relay',
+      capabilities: { operations: ['devices.*', 'relay.*', 'pairing.*'], permissions: ['net'] },
+      // Turned on, it still reaches nobody until it knows which relay to dial: Enable leads straight here.
+      onboarding: [
+        {
+          id: 'relay-url',
+          title: 'Choose the relay to dial',
+          hint: 'relay.url is the wss:// address of the relay this installation keeps a connection to and your phone or another installation joins; it only forwards encrypted bytes. maocode hosts no public relay: deploy the Cloudflare relay in deploy/ (wss://<worker host>) or run the Node relay on a machine both sides reach, then paste its address.',
+          check: { operation: 'relay.status', path: 'url' },
+          action: {
+            operation: 'config.set',
+            input: { key: 'relay.url', value: '{{url}}' },
+            label: 'Use this relay',
+            prompts: [{ key: 'url', label: 'Relay address (wss://…)' }],
+          },
+          command: 'mao config set relay.url wss://<relay host>',
+          unattended: 'leave',
+        },
+      ],
+    },
     load: async config => [
       (await loadPlugin('@maocode/relay')).relayPlugin({ ...config, expandExposure: exposureOf, adminExposure: adminOperations }),
       (await loadPlugin('@maocode/pairing')).pairingPlugin(),

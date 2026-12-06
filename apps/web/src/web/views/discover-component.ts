@@ -22,7 +22,7 @@ import { PluginTag, pluginTagTitles } from '@maocode/runtime-contracts/plugin-ta
 import { InlineMarkdown } from '@maocode/web-plugin/markdown'
 import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { SelectField } from '@maocode/web-plugin/select-field'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Option, Schema, Stream } from 'effect'
 import { srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { IslandEvents } from '../effect-ui/island.ts'
@@ -88,6 +88,8 @@ export const DiscoverMessage = UiSchema.TaggedEnum({
   Toggle: { id: Schema.String, enable: Schema.Boolean, undo: Schema.optionalKey(Schema.Boolean) },
   /** The write landed: `adds` names what enabling put on screen (its panels, then a count of its commands). */
   Toggled: { id: Schema.String, result: ChangeResult, enable: Schema.Boolean, adds: Schema.Array(Schema.String), undo: Schema.Boolean },
+  /** The current setup step writes one setting: Settings opens searched for it. */
+  SetUpPressed: { key: Schema.String },
   ToastExpired: { id: Schema.Number },
   FailedWrite: { message: Schema.String },
   /** Install a plugin only the public catalog lists, from the source it names, with the permissions granted so far. */
@@ -351,6 +353,7 @@ type DiscoverModel = typeof DiscoverModel.Type
 const isOn = (entry: MarketEntry) => entry.status === 'enabled'
 
 const styles = {
+  setUp: css.class({ alignSelf: 'flex-start', phone: { minHeight: '44px' } }),
   grid: css.class({
     display: 'grid',
     gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))',
@@ -1056,11 +1059,32 @@ const stepsView = (h: Html.H<DiscoverMessage>, steps: ReadonlyArray<OnboardingSt
   if (model.stepsError !== '') return h.p.attrs({ id: 'discover-steps', role: 'alert' }).class(panelClasses.note).children(model.stepsError)
   if (!model.stepsLoaded) return h.p.attrs({ id: 'discover-steps', role: 'status' }).class(panelClasses.note).children('Reading setup steps…')
   if (steps.length === 0) return null
+  const key = settingOf(steps.find(step => step.status === 'todo'))
   return h.section
     .attr('id', 'discover-steps')
     .class(panelClasses.section)
-    .children(h.h3.class(panelClasses.sectionTitle).children('Setup'), render(h, CatalogView.guidedSteps(DiscoverSteps.guided(steps))))
+    .children(
+      h.h3.class(panelClasses.sectionTitle).children('Setup'),
+      render(h, CatalogView.guidedSteps(DiscoverSteps.guided(steps))),
+      key === null
+        ? null
+        : h.button
+            .attr('type', 'button')
+            .attr('id', 'discover-set-up')
+            .attr('data-setting', key)
+            .class(`${buttonClasses.primarySm} ${styles.setUp}`)
+            .on('click', DiscoverMessage.SetUpPressed({ key }))
+            .children(`Set up ${key}…`),
+    )
 }
+
+const SettingWrite = Schema.Struct({ key: Schema.NonEmptyString })
+
+/** The setting a step's action writes (`config.set`), which Set up… opens Settings on; null for any other action. */
+const settingOf = (step: OnboardingStepStatus | undefined): string | null =>
+  step?.action?.operation === 'config.set'
+    ? Option.getOrNull(Option.map(Schema.decodeUnknownOption(SettingWrite)(step.action.input), write => write.key))
+    : null
 
 /** A badge or a category on the page: a press filters the grid by it (Steam's tags are links into the store). */
 const facetButton = (h: Html.H<DiscoverMessage>, facet: string, label: string) =>
@@ -1457,11 +1481,19 @@ export const DiscoverNoDeps = DiscoverDef.make({
       $.model.pending === null ? $.evolve({ pending: id, notice: null, toast: null }).run(Toggle.make({ id, enable, undo: undo ?? false })) : $,
     // Linear's and Gmail's toast: what happened and Undo, never the file and generation the write produced.
     // The write answered; the plugins may still be loading their new generation. The catalog read decides (`settled`).
-    Toggled: ($, { id, enable, adds, undo }) =>
-      $.evolve({
+    Toggled: ($, { id, enable, adds, undo }) => {
+      const entry = $.model.entries.find(each => each.id === id)
+      const next = $.evolve({
         grant: null,
-        settling: { id, enable, installed: $.model.entries.find(each => each.id === id)?.kind === 'index', adds: [...adds], undo, reads: 0 },
-      }).run(LoadCatalog.make({ refresh: false }), LoadSteps.make()),
+        settling: { id, enable, installed: entry?.kind === 'index', adds: [...adds], undo, reads: 0 },
+      }).run(LoadCatalog.make({ refresh: false }), LoadSteps.make())
+      // A plugin turned on that still needs setup opens on its page, where its Setup steps are: never a dead end.
+      if (!enable || undo || entry === undefined || entry.onboarding === 0 || id === $.model.selected) return next
+      PageUrl.write({ discover: id }, 'push')
+      toTop()
+      return next.evolve({ selected: id, gallery: null, anatomy: null, impact: null, detailError: '' }).run(...openReads(entry, $.model.shots))
+    },
+    SetUpPressed: ($, { key }) => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'general', query: key } })),
     ShotOpened: ($, { index }) => $.evolve({ gallery: index }),
     GalleryStepped: ($, { delta }) => {
       const entry = $.model.entries.find(each => each.id === $.model.selected)

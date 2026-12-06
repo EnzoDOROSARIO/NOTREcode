@@ -18,6 +18,7 @@ import {
   ExpireToast,
   Toggle,
 } from '../src/web/views/discover-component.ts'
+import { IslandEvents } from '../src/web/effect-ui/island.ts'
 
 /**
  * Discover as the marketplace (owner round 28 item 5; docs/research/marketplace-2026-12-05.md): every plugin
@@ -380,6 +381,47 @@ describe('Discover marketplace', () => {
         .toExist()
         .expect(Locator.text('Store a model key'))
         .toExist()
+    }),
+  )
+
+  // Owner round 36, item 4: relay turned on still said 'relay.url is not set' with nowhere to go.
+  it.effect('turning on a plugin that needs setup opens its page on Setup, and Set up… runs Settings on the setting', () =>
+    Effect.gen(function* () {
+      const relay = entry('relay', { status: 'disabled', onboarding: 1 })
+      const s = yield* scene()
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [relay, goals] }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .click(HtmlLocator.role('button', { name: 'Enable Relay' }))
+        .resolve(Toggle, DiscoverMessage.Toggled({ id: 'relay', result: changed('relay'), enable: true, adds: [], undo: false }))
+        .expect(Locator.attr('id', 'discover-detail'))
+        .toExist()
+        .resolve(LoadAnatomy, DiscoverMessage.AnatomyLoaded({ id: 'relay', anatomy: { ...anatomy, id: 'relay' } }))
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [{ ...relay, status: 'enabled' }, goals] }))
+        .resolve(
+          LoadSteps,
+          DiscoverMessage.LoadedSteps({
+            steps: [
+              {
+                plugin: 'relay',
+                id: 'relay-url',
+                title: 'Choose the relay to dial',
+                status: 'todo',
+                optional: false,
+                unattended: 'leave',
+                hint: 'relay.url is the wss:// address of the relay',
+                command: 'mao config set relay.url wss://<relay host>',
+                action: { operation: 'config.set', input: { key: 'relay.url', value: '{{url}}' }, label: 'Use this relay', prompts: [] },
+              },
+            ],
+          }),
+        )
+        .expect(Locator.text('Choose the relay to dial'))
+        .toExist()
+        .keepPending(ExpireToast)
+        .click(HtmlLocator.role('button', { name: 'Set up relay.url…' }))
+        .emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'general', query: 'relay.url' } }))
+        .resolve(LoadImpact, DiscoverMessage.ImpactLoaded({ id: 'relay', impact: { id: 'relay', core: false, turnsOff: [], degrades: [], ui: [] } }))
+        .resolve(ExpireToast.make({ id: 1 }), DiscoverMessage.ToastExpired({ id: 1 }))
     }),
   )
 
