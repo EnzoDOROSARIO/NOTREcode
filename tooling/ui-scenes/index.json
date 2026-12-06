@@ -8433,6 +8433,952 @@
     ]
   },
   {
+    "plugin": "participants",
+    "file": "plugins/participants/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "participants-empty",
+        "label": "A fresh installation: your default name, and nobody else yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "participants.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "participant": "local",
+                "installation": null,
+                "kind": "human",
+                "name": "local",
+                "defaultName": "local",
+                "source": "default",
+                "nickname": null,
+                "color": "cobalt",
+                "avatar": null,
+                "initials": "LO",
+                "updatedAt": null,
+                "handle": null
+              }
+            }
+          },
+          {
+            "operation": "participants.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "local",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "local",
+                    "defaultName": "local",
+                    "source": "default",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": null,
+                    "initials": "LO",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "participants-loading",
+        "label": "Reading your profile",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "participants-error",
+        "label": "The read was refused",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "participants.get",
+            "reply": {
+              "ok": false,
+              "error": "ParticipantsStorageFailure: profiles could not be read: database is locked"
+            }
+          },
+          {
+            "operation": "participants.list",
+            "reply": {
+              "ok": false,
+              "error": "ParticipantsStorageFailure: profiles could not be read: database is locked"
+            }
+          }
+        ]
+      },
+      {
+        "id": "participants-populated",
+        "label": "A name, a picture and a color, and the people and agents you share threads with, one nicknamed",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "participants.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "participant": "local",
+                "installation": null,
+                "kind": "human",
+                "name": "Alexandre Stahmer",
+                "defaultName": "local",
+                "source": "custom",
+                "nickname": null,
+                "color": "cobalt",
+                "avatar": {
+                  "hash": "sha256:5d8f",
+                  "mediaType": "image/png"
+                },
+                "initials": "AS",
+                "updatedAt": 1796490000000,
+                "handle": null
+              }
+            }
+          },
+          {
+            "operation": "participants.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "local",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Alexandre Stahmer",
+                    "defaultName": "local",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:5d8f",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "AS",
+                    "updatedAt": 1796490000000,
+                    "handle": null
+                  },
+                  {
+                    "participant": "agent:reviewer",
+                    "installation": null,
+                    "kind": "agent",
+                    "name": "Code reviewer",
+                    "defaultName": "reviewer",
+                    "source": "nickname",
+                    "nickname": "Code reviewer",
+                    "color": "green",
+                    "avatar": null,
+                    "initials": "CR",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "agent:default",
+                    "installation": null,
+                    "kind": "agent",
+                    "name": "default",
+                    "defaultName": "agent:default",
+                    "source": "default",
+                    "nickname": null,
+                    "color": "ink",
+                    "avatar": null,
+                    "initials": "DE",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "token:ci",
+                    "installation": null,
+                    "kind": "service",
+                    "name": "CI token",
+                    "defaultName": "ci",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "ink",
+                    "avatar": null,
+                    "initials": "CI",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "guest:inv_7k2:2",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Guest 2",
+                    "defaultName": "Guest 2",
+                    "source": "default",
+                    "nickname": null,
+                    "color": "green",
+                    "avatar": null,
+                    "initials": "G2",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "device:phone",
+                    "installation": null,
+                    "kind": "device",
+                    "name": "Alexandre’s iPhone",
+                    "defaultName": "phone",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": null,
+                    "initials": "AI",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAFEElEQVR42rXUUYqzaBqG4V5OL2DWoIiILWKQICGIIiLx4zNaiiQkVFFUkSJBEUVRZin3MmYVs4gWcjDTB01Xz/w/3MfPdfS+vygpikCRKBlKjlKglCgVSo1yQjmjXFCuKK8obyjvKB8onyg3lC+UO8oDpUFpUTqUHmVAGVEmlBllQfknv6gpqkCVqBlqjlqglqgVao16Qj2jXlCvqK+ob6jvqB+on6g31C/UO+oDtUFtUTvUHnVAHVEn1Bl1QV0BLUUTaBItQ8vRCrQSrUKr0U5oZ7QL2hXtFe0N7R3tA+0T7Yb2hXZHe6A1aC1ah9ajDWgj2oQ2oy1oK6Cn6AJdomfoOXqBXqJX6DX6Cf2MfkG/or+iv6G/o3+gf6Lf0L/Q7+gP9Aa9Re/Qe/QBfUSf0Gf0BX0FjBRDYEiMDCPHKDBKjAqjxjhhnDEuGFeMV4w3jHeMD4xPjBvGF8Yd44HRYLQYHUaPMWCMGBPGjLFgrICZYgpMiZlh5pgFZolZYdaYJ8wz5gXzivnKv//1n8wb5hfmHfOB2WC2mB1mjzlgjpgT5oy5YK6AlWIJLImVYeVYBVaJVWHVWCesM9blD9P/nXXHemA1WC1Wh9VjDVgj1oQ1Yy1YK2Cn2AJbYmfYOXaBXWJX2DX2Cfv8p+vP7Ad2g91id9g99oA9Yk/YM/aCvQJOiiNwJE6Gk+MUOCVOhVPjnP5i/ZnT4LQ4HU6PM+CMOBPOjLPgrMAmZSPYSDYZm5xNwaZkU7Gp2XwP2DRsWjYdm57NwGZkM7GZ2SxsVsBNcQWuxM1wc9wCt8StcGvc7wFug9vidrg97oA74k64M+6CuwLblK1gK9lmbHO2BduSbcW2Zvs9YNuwbdl2bHu2A9uR7cR2ZruwXQEvxRN4Ei/Dy/EKvBKvwqvxvgd4DV6L1+H1eAPeiDfhzXgL3grsUnaCnWSXscvZFexKdhW7mt33gF3DrmXXsevZDexGdhO7md3CbgX2KXvBXrLP2OfsC/Yl+4p9zf57wL5h37Lv2PfsB/Yj+4n9zH5hvwJ+ii/wJX6Gn+MX+CV+hV/jn/D/6g78B36D3+J3+D3+gD/iT/gz/oK/AkFKIAgkQUaQExQEJUFFUBOcCM4Ef37JwZ3gQdAQtAQdQU8wEIwEE8FMsBCsQJgSCkJJmBHmhAVhSVgR1oQnwjPhhfBK+MdfFN4IvwjvhA/ChrAl7Ah7woFwJJwIZ8KFcAWilEgQSaKMKCcqiEqiiqgmOhGdiS5EV6JXojeid6IPok+iG9EX0Z3oQdQQtUQdUU80EI1EE9FMtBCtQJwSC2JJnBHnxAVxSVwR18Qn4jPxhfhK/Er8RvxO/EH8SXwj/iK+Ez+IG+KWuCPuiQfikXginokX4hVIUhJBIkkykpykIClJKpKa5ERyJrmQXEleSd5I3kk+SD5JbiRfJHeSB0lD0pJ0JD3JQDKSTCQzyUKyAoeUg+AgOWQccg4Fh5JDxaHm13/89s0OLYeOQ89h4DBymDjMHBYOKyBShEBIRIbIEQWiRFR/Y/2Z6BA9YkCMiAkxIxbECsgUKZASmSFzZIEs//b6M9kjB+SInJAzckGuwDHlKDhKjhnHnGPxP64/Ow4cR44Tx5njwnEF8pRckEvyjDz/v9af5SP5RD6TL+Qr8JLyIniRvGQ/YP3Zy8TLzMvCywpUKZWgkj9s/Vk1Uy1UK1Cn1OIHrz+rF+oVOKU/Zf3ZaQV+3vqznw78DrLy9NTqIXgpAAAAAElFTkSuQmCC"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "participants-phone",
+        "label": "The same profile on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "participants.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "participant": "local",
+                "installation": null,
+                "kind": "human",
+                "name": "Alexandre Stahmer",
+                "defaultName": "local",
+                "source": "custom",
+                "nickname": null,
+                "color": "cobalt",
+                "avatar": {
+                  "hash": "sha256:5d8f",
+                  "mediaType": "image/png"
+                },
+                "initials": "AS",
+                "updatedAt": 1796490000000,
+                "handle": null
+              }
+            }
+          },
+          {
+            "operation": "participants.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "local",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Alexandre Stahmer",
+                    "defaultName": "local",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:5d8f",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "AS",
+                    "updatedAt": 1796490000000,
+                    "handle": null
+                  },
+                  {
+                    "participant": "agent:reviewer",
+                    "installation": null,
+                    "kind": "agent",
+                    "name": "Code reviewer",
+                    "defaultName": "reviewer",
+                    "source": "nickname",
+                    "nickname": "Code reviewer",
+                    "color": "green",
+                    "avatar": null,
+                    "initials": "CR",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "agent:default",
+                    "installation": null,
+                    "kind": "agent",
+                    "name": "default",
+                    "defaultName": "agent:default",
+                    "source": "default",
+                    "nickname": null,
+                    "color": "ink",
+                    "avatar": null,
+                    "initials": "DE",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "token:ci",
+                    "installation": null,
+                    "kind": "service",
+                    "name": "CI token",
+                    "defaultName": "ci",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "ink",
+                    "avatar": null,
+                    "initials": "CI",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "guest:inv_7k2:2",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Guest 2",
+                    "defaultName": "Guest 2",
+                    "source": "default",
+                    "nickname": null,
+                    "color": "green",
+                    "avatar": null,
+                    "initials": "G2",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "device:phone",
+                    "installation": null,
+                    "kind": "device",
+                    "name": "Alexandre’s iPhone",
+                    "defaultName": "phone",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": null,
+                    "initials": "AI",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAFEElEQVR42rXUUYqzaBqG4V5OL2DWoIiILWKQICGIIiLx4zNaiiQkVFFUkSJBEUVRZin3MmYVs4gWcjDTB01Xz/w/3MfPdfS+vygpikCRKBlKjlKglCgVSo1yQjmjXFCuKK8obyjvKB8onyg3lC+UO8oDpUFpUTqUHmVAGVEmlBllQfknv6gpqkCVqBlqjlqglqgVao16Qj2jXlCvqK+ob6jvqB+on6g31C/UO+oDtUFtUTvUHnVAHVEn1Bl1QV0BLUUTaBItQ8vRCrQSrUKr0U5oZ7QL2hXtFe0N7R3tA+0T7Yb2hXZHe6A1aC1ah9ajDWgj2oQ2oy1oK6Cn6AJdomfoOXqBXqJX6DX6Cf2MfkG/or+iv6G/o3+gf6Lf0L/Q7+gP9Aa9Re/Qe/QBfUSf0Gf0BX0FjBRDYEiMDCPHKDBKjAqjxjhhnDEuGFeMV4w3jHeMD4xPjBvGF8Yd44HRYLQYHUaPMWCMGBPGjLFgrICZYgpMiZlh5pgFZolZYdaYJ8wz5gXzivnKv//1n8wb5hfmHfOB2WC2mB1mjzlgjpgT5oy5YK6AlWIJLImVYeVYBVaJVWHVWCesM9blD9P/nXXHemA1WC1Wh9VjDVgj1oQ1Yy1YK2Cn2AJbYmfYOXaBXWJX2DX2Cfv8p+vP7Ad2g91id9g99oA9Yk/YM/aCvQJOiiNwJE6Gk+MUOCVOhVPjnP5i/ZnT4LQ4HU6PM+CMOBPOjLPgrMAmZSPYSDYZm5xNwaZkU7Gp2XwP2DRsWjYdm57NwGZkM7GZ2SxsVsBNcQWuxM1wc9wCt8StcGvc7wFug9vidrg97oA74k64M+6CuwLblK1gK9lmbHO2BduSbcW2Zvs9YNuwbdl2bHu2A9uR7cR2ZruwXQEvxRN4Ei/Dy/EKvBKvwqvxvgd4DV6L1+H1eAPeiDfhzXgL3grsUnaCnWSXscvZFexKdhW7mt33gF3DrmXXsevZDexGdhO7md3CbgX2KXvBXrLP2OfsC/Yl+4p9zf57wL5h37Lv2PfsB/Yj+4n9zH5hvwJ+ii/wJX6Gn+MX+CV+hV/jn/D/6g78B36D3+J3+D3+gD/iT/gz/oK/AkFKIAgkQUaQExQEJUFFUBOcCM4Ef37JwZ3gQdAQtAQdQU8wEIwEE8FMsBCsQJgSCkJJmBHmhAVhSVgR1oQnwjPhhfBK+MdfFN4IvwjvhA/ChrAl7Ah7woFwJJwIZ8KFcAWilEgQSaKMKCcqiEqiiqgmOhGdiS5EV6JXojeid6IPok+iG9EX0Z3oQdQQtUQdUU80EI1EE9FMtBCtQJwSC2JJnBHnxAVxSVwR18Qn4jPxhfhK/Er8RvxO/EH8SXwj/iK+Ez+IG+KWuCPuiQfikXginokX4hVIUhJBIkkykpykIClJKpKa5ERyJrmQXEleSd5I3kk+SD5JbiRfJHeSB0lD0pJ0JD3JQDKSTCQzyUKyAoeUg+AgOWQccg4Fh5JDxaHm13/89s0OLYeOQ89h4DBymDjMHBYOKyBShEBIRIbIEQWiRFR/Y/2Z6BA9YkCMiAkxIxbECsgUKZASmSFzZIEs//b6M9kjB+SInJAzckGuwDHlKDhKjhnHnGPxP64/Ow4cR44Tx5njwnEF8pRckEvyjDz/v9af5SP5RD6TL+Qr8JLyIniRvGQ/YP3Zy8TLzMvCywpUKZWgkj9s/Vk1Uy1UK1Cn1OIHrz+rF+oVOKU/Zf3ZaQV+3vqznw78DrLy9NTqIXgpAAAAAElFTkSuQmCC"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "plugin": "plans",
+    "file": "plugins/plans/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "plans-empty",
+        "label": "No plan yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "plans.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          }
+        ]
+      },
+      {
+        "id": "plans-loading",
+        "label": "Reading the plans",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "plans-error",
+        "label": "The read was refused",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "plans.list",
+            "reply": {
+              "ok": false,
+              "error": "PlansStorageFailure: the plans could not be read: database is locked"
+            }
+          }
+        ]
+      },
+      {
+        "id": "plans-populated",
+        "label": "Three plans; the open one waits at a production gate",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "plans.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "p-gate",
+                  "threadId": "t1",
+                  "title": "Upgrade the workspace to Effect 4.1",
+                  "runId": "run-p-gate",
+                  "owner": "local",
+                  "createdBy": "local",
+                  "createdAt": 1796486400000,
+                  "updatedAt": 1796489820000,
+                  "state": "waitingApproval",
+                  "currentStep": "deploy",
+                  "steps": 4
+                },
+                {
+                  "id": "p-park",
+                  "threadId": "t1",
+                  "title": "Port the billing exporter to the new client",
+                  "runId": "run-p-park",
+                  "owner": "local",
+                  "createdBy": "local",
+                  "createdAt": 1796486400000,
+                  "updatedAt": 1796488440000,
+                  "state": "waiting",
+                  "currentStep": "tests",
+                  "steps": 3
+                },
+                {
+                  "id": "p-done",
+                  "threadId": "t1",
+                  "title": "Rename the storage adapters",
+                  "runId": "run-p-done",
+                  "owner": "local",
+                  "createdBy": "local",
+                  "createdAt": 1796486400000,
+                  "updatedAt": 1796479200000,
+                  "state": "completed",
+                  "currentStep": null,
+                  "steps": 2
+                }
+              ]
+            }
+          },
+          {
+            "operation": "plans.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "plan": {
+                  "plan": {
+                    "id": "p-gate",
+                    "threadId": "t1",
+                    "title": "Upgrade the workspace to Effect 4.1",
+                    "runId": "run-p-gate",
+                    "owner": "local",
+                    "createdBy": "local",
+                    "createdAt": 1796486400000,
+                    "updatedAt": 1796489820000
+                  },
+                  "run": {
+                    "runId": "run-p-gate",
+                    "kind": "plan.run",
+                    "threadId": "t1",
+                    "state": "waitingApproval",
+                    "reason": null,
+                    "pendingApproval": {
+                      "key": "plan.p-gate.deploy",
+                      "reason": "production"
+                    },
+                    "pendingWait": null,
+                    "createdAt": 1796486400000,
+                    "updatedAt": 1796489820000,
+                    "input": {},
+                    "output": null,
+                    "pin": {
+                      "identity": "scene",
+                      "plugins": ["plans@0.1.0"]
+                    },
+                    "activities": [],
+                    "redrives": 0
+                  },
+                  "definition": {
+                    "title": "Upgrade the workspace to Effect 4.1",
+                    "steps": [
+                      {
+                        "key": "bump",
+                        "title": "Bump effect and @effect/* to 4.1",
+                        "condition": {
+                          "_tag": "Checks",
+                          "checks": ["typecheck"]
+                        }
+                      },
+                      {
+                        "key": "migrate",
+                        "title": "Migrate the removed Schema APIs",
+                        "condition": {
+                          "_tag": "Judge",
+                          "criteria": "No call to a removed 4.0 API remains."
+                        }
+                      },
+                      {
+                        "key": "tests",
+                        "title": "Make the unit suite pass",
+                        "condition": {
+                          "_tag": "Checks"
+                        }
+                      },
+                      {
+                        "key": "deploy",
+                        "title": "Deploy to production",
+                        "condition": {
+                          "_tag": "Approval",
+                          "reason": "production",
+                          "note": "The diff is in the thread’s review panel; CI is green on the upgrade branch."
+                        }
+                      }
+                    ]
+                  },
+                  "steps": [
+                    {
+                      "key": "bump",
+                      "title": "Bump effect and @effect/* to 4.1",
+                      "condition": {
+                        "_tag": "Checks",
+                        "checks": ["typecheck"]
+                      },
+                      "state": "done",
+                      "rounds": 1,
+                      "receiptId": null,
+                      "rollback": null
+                    },
+                    {
+                      "key": "migrate",
+                      "title": "Migrate the removed Schema APIs",
+                      "condition": {
+                        "_tag": "Judge",
+                        "criteria": "No call to a removed 4.0 API remains."
+                      },
+                      "state": "done",
+                      "rounds": 4,
+                      "receiptId": null,
+                      "rollback": null
+                    },
+                    {
+                      "key": "tests",
+                      "title": "Make the unit suite pass",
+                      "condition": {
+                        "_tag": "Checks"
+                      },
+                      "state": "done",
+                      "rounds": 2,
+                      "receiptId": null,
+                      "rollback": null
+                    },
+                    {
+                      "key": "deploy",
+                      "title": "Deploy to production",
+                      "condition": {
+                        "_tag": "Approval",
+                        "reason": "production",
+                        "note": "The diff is in the thread’s review panel; CI is green on the upgrade branch."
+                      },
+                      "state": "waiting",
+                      "rounds": 0,
+                      "receiptId": null,
+                      "rollback": null
+                    }
+                  ]
+                },
+                "phase": "waiting",
+                "steps": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "plans-parked",
+        "label": "A plan parked on its round cap, asking for more rounds",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "plans.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "p-gate",
+                  "threadId": "t1",
+                  "title": "Upgrade the workspace to Effect 4.1",
+                  "runId": "run-p-gate",
+                  "owner": "local",
+                  "createdBy": "local",
+                  "createdAt": 1796486400000,
+                  "updatedAt": 1796489820000,
+                  "state": "waitingApproval",
+                  "currentStep": "deploy",
+                  "steps": 4
+                },
+                {
+                  "id": "p-park",
+                  "threadId": "t1",
+                  "title": "Port the billing exporter to the new client",
+                  "runId": "run-p-park",
+                  "owner": "local",
+                  "createdBy": "local",
+                  "createdAt": 1796486400000,
+                  "updatedAt": 1796488440000,
+                  "state": "waiting",
+                  "currentStep": "tests",
+                  "steps": 3
+                },
+                {
+                  "id": "p-done",
+                  "threadId": "t1",
+                  "title": "Rename the storage adapters",
+                  "runId": "run-p-done",
+                  "owner": "local",
+                  "createdBy": "local",
+                  "createdAt": 1796486400000,
+                  "updatedAt": 1796479200000,
+                  "state": "completed",
+                  "currentStep": null,
+                  "steps": 2
+                }
+              ]
+            }
+          },
+          {
+            "operation": "plans.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "plan": {
+                  "plan": {
+                    "id": "p-park",
+                    "threadId": "t1",
+                    "title": "Port the billing exporter to the new client",
+                    "runId": "run-p-park",
+                    "owner": "local",
+                    "createdBy": "local",
+                    "createdAt": 1796486400000,
+                    "updatedAt": 1796488440000
+                  },
+                  "run": {
+                    "runId": "run-p-park",
+                    "kind": "plan.run",
+                    "threadId": "t1",
+                    "state": "waiting",
+                    "reason": "step tests used its 20 rounds; the last 3 changed nothing",
+                    "pendingApproval": null,
+                    "pendingWait": {
+                      "key": "plan.p-park.tests.extend",
+                      "kind": "event",
+                      "until": null,
+                      "event": "plan.extend"
+                    },
+                    "createdAt": 1796486400000,
+                    "updatedAt": 1796488440000,
+                    "input": {},
+                    "output": null,
+                    "pin": {
+                      "identity": "scene",
+                      "plugins": ["plans@0.1.0"]
+                    },
+                    "activities": [],
+                    "redrives": 0
+                  },
+                  "definition": {
+                    "title": "Port the billing exporter to the new client",
+                    "steps": [
+                      {
+                        "key": "port",
+                        "title": "Port the exporter to the new client",
+                        "condition": {
+                          "_tag": "Checks",
+                          "checks": ["typecheck"]
+                        }
+                      },
+                      {
+                        "key": "tests",
+                        "title": "Make the exporter suite pass",
+                        "condition": {
+                          "_tag": "Checks",
+                          "checks": ["unit"]
+                        }
+                      },
+                      {
+                        "key": "review",
+                        "title": "Review the exporter diff",
+                        "condition": {
+                          "_tag": "Approval",
+                          "reason": "requested-by-user"
+                        }
+                      }
+                    ]
+                  },
+                  "steps": [
+                    {
+                      "key": "port",
+                      "title": "Port the exporter to the new client",
+                      "condition": {
+                        "_tag": "Checks",
+                        "checks": ["typecheck"]
+                      },
+                      "state": "done",
+                      "rounds": 6,
+                      "receiptId": null,
+                      "rollback": null
+                    },
+                    {
+                      "key": "tests",
+                      "title": "Make the exporter suite pass",
+                      "condition": {
+                        "_tag": "Checks",
+                        "checks": ["unit"]
+                      },
+                      "state": "waiting",
+                      "rounds": 20,
+                      "receiptId": null,
+                      "rollback": null
+                    },
+                    {
+                      "key": "review",
+                      "title": "Review the exporter diff",
+                      "condition": {
+                        "_tag": "Approval",
+                        "reason": "requested-by-user"
+                      },
+                      "state": "pending",
+                      "rounds": 0,
+                      "receiptId": null,
+                      "rollback": null
+                    }
+                  ]
+                },
+                "phase": "waiting",
+                "steps": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "plans-phone",
+        "label": "The gate on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "plans.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "p-gate",
+                  "threadId": "t1",
+                  "title": "Upgrade the workspace to Effect 4.1",
+                  "runId": "run-p-gate",
+                  "owner": "local",
+                  "createdBy": "local",
+                  "createdAt": 1796486400000,
+                  "updatedAt": 1796489820000,
+                  "state": "waitingApproval",
+                  "currentStep": "deploy",
+                  "steps": 4
+                },
+                {
+                  "id": "p-park",
+                  "threadId": "t1",
+                  "title": "Port the billing exporter to the new client",
+                  "runId": "run-p-park",
+                  "owner": "local",
+                  "createdBy": "local",
+                  "createdAt": 1796486400000,
+                  "updatedAt": 1796488440000,
+                  "state": "waiting",
+                  "currentStep": "tests",
+                  "steps": 3
+                },
+                {
+                  "id": "p-done",
+                  "threadId": "t1",
+                  "title": "Rename the storage adapters",
+                  "runId": "run-p-done",
+                  "owner": "local",
+                  "createdBy": "local",
+                  "createdAt": 1796486400000,
+                  "updatedAt": 1796479200000,
+                  "state": "completed",
+                  "currentStep": null,
+                  "steps": 2
+                }
+              ]
+            }
+          },
+          {
+            "operation": "plans.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "plan": {
+                  "plan": {
+                    "id": "p-gate",
+                    "threadId": "t1",
+                    "title": "Upgrade the workspace to Effect 4.1",
+                    "runId": "run-p-gate",
+                    "owner": "local",
+                    "createdBy": "local",
+                    "createdAt": 1796486400000,
+                    "updatedAt": 1796489820000
+                  },
+                  "run": {
+                    "runId": "run-p-gate",
+                    "kind": "plan.run",
+                    "threadId": "t1",
+                    "state": "waitingApproval",
+                    "reason": null,
+                    "pendingApproval": {
+                      "key": "plan.p-gate.deploy",
+                      "reason": "production"
+                    },
+                    "pendingWait": null,
+                    "createdAt": 1796486400000,
+                    "updatedAt": 1796489820000,
+                    "input": {},
+                    "output": null,
+                    "pin": {
+                      "identity": "scene",
+                      "plugins": ["plans@0.1.0"]
+                    },
+                    "activities": [],
+                    "redrives": 0
+                  },
+                  "definition": {
+                    "title": "Upgrade the workspace to Effect 4.1",
+                    "steps": [
+                      {
+                        "key": "bump",
+                        "title": "Bump effect and @effect/* to 4.1",
+                        "condition": {
+                          "_tag": "Checks",
+                          "checks": ["typecheck"]
+                        }
+                      },
+                      {
+                        "key": "migrate",
+                        "title": "Migrate the removed Schema APIs",
+                        "condition": {
+                          "_tag": "Judge",
+                          "criteria": "No call to a removed 4.0 API remains."
+                        }
+                      },
+                      {
+                        "key": "tests",
+                        "title": "Make the unit suite pass",
+                        "condition": {
+                          "_tag": "Checks"
+                        }
+                      },
+                      {
+                        "key": "deploy",
+                        "title": "Deploy to production",
+                        "condition": {
+                          "_tag": "Approval",
+                          "reason": "production",
+                          "note": "The diff is in the thread’s review panel; CI is green on the upgrade branch."
+                        }
+                      }
+                    ]
+                  },
+                  "steps": [
+                    {
+                      "key": "bump",
+                      "title": "Bump effect and @effect/* to 4.1",
+                      "condition": {
+                        "_tag": "Checks",
+                        "checks": ["typecheck"]
+                      },
+                      "state": "done",
+                      "rounds": 1,
+                      "receiptId": null,
+                      "rollback": null
+                    },
+                    {
+                      "key": "migrate",
+                      "title": "Migrate the removed Schema APIs",
+                      "condition": {
+                        "_tag": "Judge",
+                        "criteria": "No call to a removed 4.0 API remains."
+                      },
+                      "state": "done",
+                      "rounds": 4,
+                      "receiptId": null,
+                      "rollback": null
+                    },
+                    {
+                      "key": "tests",
+                      "title": "Make the unit suite pass",
+                      "condition": {
+                        "_tag": "Checks"
+                      },
+                      "state": "done",
+                      "rounds": 2,
+                      "receiptId": null,
+                      "rollback": null
+                    },
+                    {
+                      "key": "deploy",
+                      "title": "Deploy to production",
+                      "condition": {
+                        "_tag": "Approval",
+                        "reason": "production",
+                        "note": "The diff is in the thread’s review panel; CI is green on the upgrade branch."
+                      },
+                      "state": "waiting",
+                      "rounds": 0,
+                      "receiptId": null,
+                      "rollback": null
+                    }
+                  ]
+                },
+                "phase": "waiting",
+                "steps": []
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "plugin-manager",
     "file": "plugins/plugin-manager/ui/scenes.ts",
     "scenes": [
@@ -12815,6 +13761,17 @@
             }
           },
           {
+            "operation": "fs.mentions",
+            "reply": {
+              "ok": true,
+              "output": {
+                "paths": ["src/upload.ts", "test/upload.test.ts", "src/upload-queue.ts"],
+                "total": 3,
+                "truncated": false
+              }
+            }
+          },
+          {
             "operation": "fs.readText",
             "reply": {
               "ok": true,
@@ -12823,6 +13780,97 @@
                 "text": "import { Effect, Schedule } from 'effect'\nimport { upload } from './src/upload.ts'\n\n/** How long a dropped upload waits before its next try, doubling up to a minute. */\nconst backoff = Schedule.exponential('500 millis').pipe(Schedule.upTo('1 minute'))\n\n/**\n * Uploads one file, retrying a dropped connection: the queue keeps the path, the workspace\n * keeps the file, so a retry never reads a half-written copy.\n */\nexport const uploadWithRetry = (path: string) =>\n  upload(path).pipe(\n    Effect.retry({ schedule: backoff, while: error => error._tag === 'ConnectionDropped' }),\n    Effect.withSpan('upload retry', { attributes: { path } }),\n  )\n",
                 "bytes": 646,
                 "modifiedAt": 1796489400000
+              }
+            }
+          },
+          {
+            "operation": "reviews.threadDiff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "scene-thread",
+                "base": "zzzzzzzz",
+                "source": "jj",
+                "files": [
+                  {
+                    "path": "retry.ts",
+                    "oldPath": null,
+                    "status": "modified",
+                    "additions": 2,
+                    "deletions": 1,
+                    "binary": false,
+                    "fingerprint": "f1",
+                    "viewed": false,
+                    "hunks": [
+                      {
+                        "header": "@@ -2,4 +2,5 @@",
+                        "oldStart": 2,
+                        "oldLines": 4,
+                        "newStart": 2,
+                        "newLines": 5,
+                        "lines": [
+                          {
+                            "kind": "context",
+                            "text": "import { upload } from './src/upload.ts'",
+                            "oldLine": 2,
+                            "newLine": 2
+                          },
+                          {
+                            "kind": "context",
+                            "text": "",
+                            "oldLine": 3,
+                            "newLine": 3
+                          },
+                          {
+                            "kind": "delete",
+                            "text": "const delay = Schedule.spaced('1 second')",
+                            "oldLine": 4,
+                            "newLine": null
+                          },
+                          {
+                            "kind": "add",
+                            "text": "/** How long a dropped upload waits before its next try, doubling up to a minute. */",
+                            "oldLine": null,
+                            "newLine": 4
+                          },
+                          {
+                            "kind": "add",
+                            "text": "const backoff = Schedule.exponential('500 millis').pipe(Schedule.upTo('1 minute'))",
+                            "oldLine": null,
+                            "newLine": 5
+                          },
+                          {
+                            "kind": "context",
+                            "text": "",
+                            "oldLine": 5,
+                            "newLine": 6
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "path": "src/upload.ts",
+                    "oldPath": null,
+                    "status": "added",
+                    "additions": 12,
+                    "deletions": 0,
+                    "binary": false,
+                    "fingerprint": "f2",
+                    "viewed": false,
+                    "hunks": []
+                  }
+                ],
+                "stats": {
+                  "files": 2,
+                  "additions": 14,
+                  "deletions": 1,
+                  "binary": 0
+                },
+                "repos": [],
+                "comments": [],
+                "truncated": false,
+                "note": null
               }
             }
           }
@@ -12878,6 +13926,17 @@
             }
           },
           {
+            "operation": "fs.mentions",
+            "reply": {
+              "ok": true,
+              "output": {
+                "paths": ["src/upload.ts", "test/upload.test.ts", "src/upload-queue.ts"],
+                "total": 3,
+                "truncated": false
+              }
+            }
+          },
+          {
             "operation": "fs.readText",
             "reply": {
               "ok": true,
@@ -12886,6 +13945,97 @@
                 "text": "import { Effect, Schedule } from 'effect'\nimport { upload } from './src/upload.ts'\n\n/** How long a dropped upload waits before its next try, doubling up to a minute. */\nconst backoff = Schedule.exponential('500 millis').pipe(Schedule.upTo('1 minute'))\n\n/**\n * Uploads one file, retrying a dropped connection: the queue keeps the path, the workspace\n * keeps the file, so a retry never reads a half-written copy.\n */\nexport const uploadWithRetry = (path: string) =>\n  upload(path).pipe(\n    Effect.retry({ schedule: backoff, while: error => error._tag === 'ConnectionDropped' }),\n    Effect.withSpan('upload retry', { attributes: { path } }),\n  )\n",
                 "bytes": 646,
                 "modifiedAt": 1796489400000
+              }
+            }
+          },
+          {
+            "operation": "reviews.threadDiff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "scene-thread",
+                "base": "zzzzzzzz",
+                "source": "jj",
+                "files": [
+                  {
+                    "path": "retry.ts",
+                    "oldPath": null,
+                    "status": "modified",
+                    "additions": 2,
+                    "deletions": 1,
+                    "binary": false,
+                    "fingerprint": "f1",
+                    "viewed": false,
+                    "hunks": [
+                      {
+                        "header": "@@ -2,4 +2,5 @@",
+                        "oldStart": 2,
+                        "oldLines": 4,
+                        "newStart": 2,
+                        "newLines": 5,
+                        "lines": [
+                          {
+                            "kind": "context",
+                            "text": "import { upload } from './src/upload.ts'",
+                            "oldLine": 2,
+                            "newLine": 2
+                          },
+                          {
+                            "kind": "context",
+                            "text": "",
+                            "oldLine": 3,
+                            "newLine": 3
+                          },
+                          {
+                            "kind": "delete",
+                            "text": "const delay = Schedule.spaced('1 second')",
+                            "oldLine": 4,
+                            "newLine": null
+                          },
+                          {
+                            "kind": "add",
+                            "text": "/** How long a dropped upload waits before its next try, doubling up to a minute. */",
+                            "oldLine": null,
+                            "newLine": 4
+                          },
+                          {
+                            "kind": "add",
+                            "text": "const backoff = Schedule.exponential('500 millis').pipe(Schedule.upTo('1 minute'))",
+                            "oldLine": null,
+                            "newLine": 5
+                          },
+                          {
+                            "kind": "context",
+                            "text": "",
+                            "oldLine": 5,
+                            "newLine": 6
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "path": "src/upload.ts",
+                    "oldPath": null,
+                    "status": "added",
+                    "additions": 12,
+                    "deletions": 0,
+                    "binary": false,
+                    "fingerprint": "f2",
+                    "viewed": false,
+                    "hunks": []
+                  }
+                ],
+                "stats": {
+                  "files": 2,
+                  "additions": 14,
+                  "deletions": 1,
+                  "binary": 0
+                },
+                "repos": [],
+                "comments": [],
+                "truncated": false,
+                "note": null
               }
             }
           }

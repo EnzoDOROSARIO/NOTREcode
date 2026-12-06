@@ -105,6 +105,7 @@ not a decision: decisions go to a status-tagged row in `plans/*.md`, adopt / ada
 | [ui-kit-viewer-2026-12-06.md](ui-kit-viewer-2026-12-06.md)                           | The component kit viewer: Panda Studio's token pages, shadcn's preview + code + props, Ladle's toolbar and actions log, Radix's per-theme repaint                                                                                      |
 | [files-panel-2026-12-06.md](files-panel-2026-12-06.md)                               | How VS Code, GitHub's code view, Zed and GitHub mobile lay out a tree, a file, Go to file, find, changes against the base and editing, and what the rebuilt Files panel copied                                                         |
 | [web-tti-cursors-2026-12-06.md](web-tti-cursors-2026-12-06.md)                       | What delays the served page's composer on a laptop and a throttled phone, what was cut, what is next; the perfect-cursors port for remote carets                                                                                       |
+| [backend-without-ui-2026-12-06.md](backend-without-ui-2026-12-06.md)                 | Which operations had no web surface, ranked by user value; what the Plans panel and Settings › Profile copied from GitHub Actions, Linear and messengers; the operation-namespace audit                                                |
 
 The distilled checklist agents apply while building UI is the `ux-patterns` skill
 ([.agents/skills/ux-patterns/SKILL.md](../../.agents/skills/ux-patterns/SKILL.md)); the multiplayer research feeds
