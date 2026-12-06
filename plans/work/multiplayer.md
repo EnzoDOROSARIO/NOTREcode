@@ -1,4 +1,6 @@
-> Status (2026-12-05): **Proposed**, for the lead to validate with the maocode lead. Decisions marked `OPEN` in §6.
+> Status (2026-12-06): M1–M3 built; M4 (guest-clean thread) and M5 (approval receipt) built 2026-12-06. The web design is
+> §8, the slices from M6 on are §9, decisions §6 and §10. Research: [multiplayer-web-2026-12-06](../../docs/research/multiplayer-web-2026-12-06.md).
+> Resume here: §9 M6 (approval binding), then M7 (people comments on a message).
 
 # Multiplayer UX: presence, follow, comments, roles, conflicts (plan, 2026-12-05)
 
@@ -111,6 +113,7 @@ Value first, then cost. Each slice: operations, web/TUI parts, proof. Two-browse
 | M10 | **Voice / huddle**                       | Deferred: link out to an external call; no media stack in maocode.                                                                                                                                                                                                                                                       | —                                                                                                     | —                                                                                                                         | —    |
 
 Order: M3 (cheap, fixes a real race), M1, M2, M5, M4, M6, M7, M8, then M9. M1–M3 can run in parallel (disjoint files).
+M1–M3 shipped as above; the rows from M4 on are superseded by §9 (2026-12-06 council order).
 
 ## 6. Decisions (`DECIDED` 2026-12-05, maocode lead)
 
@@ -132,3 +135,115 @@ Order: M3 (cheap, fixes a real race), M1, M2, M5, M4, M6, M7, M8, then M9. M1–
 1. Screen or video sharing (Tuple, huddles): page-state follow covers the pairing need without a media stack.
 2. Merge dialogs: conflicts stay structural (single authority, per-field LWW, CRDT for text).
 3. Mirroring another person's layout.
+
+## 8. The web design (2026-12-06, after two outside rounds and a council)
+
+Process and every answer: [multiplayer-web-2026-12-06](../../docs/research/multiplayer-web-2026-12-06.md). One thread,
+three people (owner Sam at 1280 px, member Lee at 1280 px, viewer Guest 2 at 390 px) and two agents (Builder, Tester).
+
+### 8.1 What each person sees
+
+| Region               | Owner (Sam)                                                                                         | Member (Lee)                                                                          | Viewer / commenter (Guest 2, phone)                                                                  |
+| -------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Thread header        | "N watching" avatars (palette colour + initials), agents as square glyphs; Share; run state          | same, no Share unless `manage`                                                         | same avatars (44 px chip); no Share                                                                  |
+| Timeline             | messages with authors, tool calls, approvals; comment counts on messages                             | same                                                                                  | same, read-only; commenter gets Comment on a message                                                 |
+| Approval             | Reject / Approve; after anyone answers: "Approved by Lee" (M5)                                       | same (holds `approve`)                                                                | "Waiting for approval", then the receipt (M4, M5)                                                    |
+| Composer             | shared draft, named carets, "Lee is typing"; while a run runs the primary action is "Queue for Builder"; Steer explicit | same; a steer right after Sam sent asks inline "Sam sent 6 s ago · Steer anyway / Queue" | "View only" line (M4); commenter: a Comment bar                                                      |
+| Thread list          | (later) up to 3 avatars per occupied row, typing dot                                                 | same                                                                                  | only the invited thread                                                                              |
+| Inbox                | For you (mentions, replies) · Needs action (approvals you may decide) · Agents                       | same                                                                                  | For you only                                                                                         |
+
+### 8.2 Presence and cursors
+
+1. One fixed 8-colour palette, contrast-checked in light and dark, picked from the participant id (tldraw's presence
+   colours); initials always drawn, so colour is never the only cue. The participants plugin already stores a stable
+   avatar colour: the palette maps onto it.
+2. Carets stay on shared surfaces only (composer draft, spaces pages, plan drafts: M7 of the old table). No cursors in
+   the timeline: a reading place is a message, shown in the header popover ("Bea · message 12").
+3. Thread rows show presence last (§9 M11): all three council seats ranked it lowest. "Hide where I am" hides the
+   person from rows and typing dots as well as the header.
+
+### 8.3 Follow and observe
+
+Built (M2): click an avatar to follow; your own key or scroll stops it with Resume. Next: "Present" (Figma Spotlight,
+Live Share Focus) offers everyone a banner "Sam is presenting · Follow / Ignore" (D7: never forced). Following an agent
+follows its current tool call once runs publish one (needs a presence seam in the agent loop).
+
+### 8.4 Comments and mentions
+
+1. A `comments` plugin (D4): a comment thread anchored by `{ kind: message | toolCall | diffLine | planStep, id,
+   excerpt, rev }`; v1 anchors messages only (council, 3/3). Replies, Resolve, @mention.
+2. People-only by construction: stored outside thread messages; the agent context builder never reads them (enforced
+   server-side, tested). "Quote in message" stages the comment in the person's own next message, privately, never in
+   the shared draft (Sol: another collaborator could send it first).
+3. Entry: a Comment action in the message's `timeline.message.meta` slot (hover/focus on desktop, the touch action
+   menu on phone), a count when comments exist (visible without hover); a popover on desktop, a full-width sheet on
+   phone, excerpt on top, focus back to the message on close.
+4. An edited or forked message marks the comment Outdated and keeps its excerpt (GitHub).
+5. @agent in a comment does nothing by design; the box says People only.
+
+### 8.5 Shared composer etiquette
+
+D8 stands (shared draft, each send attributed). Added: while a run runs the primary button names what happens ("Queue
+for Builder"), Steer stays explicit and needs the `steer` right; the server accepts one send per draft revision (a
+double press is one message, both typists see the same receipt); a steer right after someone else's send or edit asks
+inline, never a modal; a send whose revision holds Lee's text reads "Sent by Sam · with Lee" (D19).
+
+### 8.6 Roles and permissions UX
+
+1. Presets viewer / commenter / member / owner (D5 adds `comment` between `read` and `queue`).
+2. The page offers only what the person may do (M4): rights read with `threads.access`, so no refused control is ever
+   drawn; unknown rights (no members plugin) refuse nothing on the page and the server decides.
+3. Share in the thread header (Google Docs' share dialog): people with role, effective rights and where they come from,
+   last seen and live dot, Remove (confirm; ends the session now and asks what to do with that person's queued
+   messages), guests grouped, links with role, expiry and Revoke.
+4. Human-only, never an agent tool: approve, reject, send to the agent, invite, change a role, remove.
+5. An owner-readable audit line for approvals, removals, steers and role changes (Linear's activity; old M8).
+
+### 8.7 Notifications and inbox
+
+For you (mentions, replies to your comments) · Needs action (approvals in threads where you hold `approve` and you own
+it, were mentioned or flagged; cleared for everyone once decided) · Agents (finished, errors). The badge counts For you
+and Needs action. Each row opens at its anchor. Out-of-app delivery reuses the inbox's push and desktop channels.
+
+### 8.8 Phone
+
+An invitation opens on its thread (built) and, once anchors exist, on its anchor; an approval the person may decide
+shows the agent, the command and the working directory with 44 px Approve / Reject, bound to the request id (a changed
+request reads "Changed, review again"); the receipt replaces the buttons (M5). A viewer reads "View only" (M4), a
+commenter gets a Comment bar, comments open as sheets.
+
+## 9. Slices from M6 (failing test first for each)
+
+| #   | Slice                                    | Failing-first test                                                                                                                                  | Status         |
+| --- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| M4  | Guest-clean thread                       | `apps/web/test/guest-thread.effect.test.ts`, `members-viewer.system.test.ts` (viewer: View only, no Approve, no alert)                             | built 12-06    |
+| M5  | Everyone reads who answered an approval  | `plugins/runs/test/answered-by.test.ts`, `run-control.effect.test.ts`, `multiplayer-approval.system.test.ts`                                        | built 12-06    |
+| M6  | Approval bound to its request        | unit: approving after the request changed (tool, arguments, cwd) is refused "Changed, review again"; the decision clears the row's waiting state; browser 390: cwd above the buttons | next (council round 2, 3/3) |
+| M7  | People comments on a message + mentions  | unit: a comment never appears in the agent's context (`agent.context` of the thread); two-browser: Lee comments, Sam's For you lists it, Resolve     |                |
+| M8  | Commenter role + Share sheet             | denial per op family for `comment`; browser: a commenter sees Comment and no composer; Remove ends the guest's session; no New thread / + for a guest |                |
+| M9  | Composer: Queue for <agent>, one send per revision, inline steer guard | unit: two sends of one draft revision → one message; browser: Lee's steer after Sam changed the draft asks inline                         |                |
+| M10 | Inbox For you / Needs action / Agents    | unit: an approval reaches only eligible deciders and clears for all once answered                                                                  |                |
+| M11 | Coloured avatars + presence on rows      | unit: `presence.overview` lists only readable threads and never hidden people; browser: Lee's avatar on the row Sam sees                          |                |
+| M12 | Present (spotlight)                      | two-browser: Lee accepts Sam's banner and follows across two threads                                                                                |                |
+| M13 | Comment anchors on diff lines and tool calls | unit: an edited line marks the comment Outdated with its excerpt                                                                               |                |
+
+Not this round: the guest's "New thread" tab and "+" it cannot use (hide by `threads.create` exposure), the thread row
+lagging the receipt, the owner's name when no profile names it.
+
+## 10. Decisions (2026-12-06)
+
+| #   | Question                               | Decision                                                                                                 | Status    |
+| --- | -------------------------------------- | -------------------------------------------------------------------------------------------------------- | --------- |
+| D11 | First two slices                       | Guest-clean thread, then the approval receipt (council 3/3)                                              | `DECIDED` |
+| D12 | Comment anchors in v1                  | Messages only, with a generic anchor shape (council 3/3)                                                 | `DECIDED` |
+| D13 | A driver lease or private drafts       | No: D8's shared draft stays; Queue by default while a run runs, explicit Steer (both outside agents dropped the lease in round 2) | `DECIDED` |
+| D14 | Rights on the page                     | The page draws only what `threads.access` allows; unknown rights refuse nothing (M4)                     | `DECIDED` |
+| D15 | Who learns who approved                | Everyone watching, from the lifecycle event's `answered`; the receipt outlives the turn (M5)            | `DECIDED` |
+| D16 | Viewer Flag on approvals               | No: viewers stay read-only, a commenter's comment is the flag (council round 2, 3/3)                     | `DECIDED` |
+| D17 | Default role of an invitation          | Opus: named → commenter, anonymous link → viewer; Flash: commenter; Sol: viewer (split after two rounds)  | `OPEN`    |
+| D18 | Steer guard trigger                    | "The draft or the run changed since you read" (a revision token), not a timer (council round 2, 3/3)  | `DECIDED` |
+| D19 | "Sent by Sam · with Lee" on co-typed sends | Yes, only when Lee's text is in the sent revision; two names then "+N" (council round 2, 3/3)     | `DECIDED` |
+| D20 | Presence on thread rows                | Last (council 3/3); Flash would cut it for now                                                           | `DECIDED` |
+| D21 | Approval binding before comments       | Yes: Share widens who approves, so a decision binds to the request shown first (council round 2, 3/3)    | `DECIDED` |
+| D22 | Tool arguments on a viewer's approval card | Opus and Flash: redact for anyone without `approve` (they may hold secrets); not done in M4            | `OPEN`    |
+| D23 | Receipt name                           | Store a name snapshot with the id so a rename never rewrites history; keep each decision in the transcript | `DECIDED` |

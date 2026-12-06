@@ -36,6 +36,7 @@ not a decision: decisions go to a status-tagged row in `plans/*.md`, adopt / ada
 | [panels-n8-2026-12-06.md](panels-n8-2026-12-06.md)                               | What Portals, Thread browser and Update maocode copied from VS Code Ports, ngrok, Browserbase, Playwright and VS Code/Raycast updates                                                                     |
 | [host-picker-2026-12-06.md](host-picker-2026-12-06.md)                           | How Grafana, Netdata and Tailscale pick, mark unreachable, rename and remove machines, for the Host panel picker and fleet Forget                                                                         |
 | [dock-r33-2026-12-06.md](dock-r33-2026-12-06.md)                                 | Round 33's dock items: closing a sidebar view, menu placement, status chips, the bottom panel's minimise, right-sidebar semantics, menu shortcuts, named layouts (JetBrains Layouts, Arc spaces, VS Code) |
+| [multiplayer-web-2026-12-06.md](multiplayer-web-2026-12-06.md)                   | What each person sees when people and agents share a thread: today's capture, two outside rounds, the council's slices and what was built                                                                 |
 
 The distilled checklist agents apply while building UI is the `ux-patterns` skill
 ([.agents/skills/ux-patterns/SKILL.md](../../.agents/skills/ux-patterns/SKILL.md)); the multiplayer research feeds
