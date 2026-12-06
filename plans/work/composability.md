@@ -115,3 +115,10 @@ Group A runs now (three disjoint workspaces); B after P0 lands its floor; C afte
 lands, since it reshapes the same shell files.
 
 Resume here: nothing built from this plan; next P0, R1 and P8 in parallel.
+
+## Owner decisions (2026-12-06)
+
+| #   | Decision                                                                                                                                                                                                                                                                      | Status    |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| D9  | Improve every "ships too much" case found (CLI deps, runtime built-ins, web plugin screens, generated SDK/TUI tables, default-on plugins); startup, first paint and memory no worse than today.                                                                                | `DECIDED` |
+| D10 | The plugin catalog may stay baked in as the **default registry**, but registries are pluggable sources: a person adds source URLs (like shadcn registries or manga-reader extension sources), each listed, trusted and removable, with the catalog merged and labelled by source. | `DECIDED` |

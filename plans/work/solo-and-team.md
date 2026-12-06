@@ -59,3 +59,10 @@ switch between the two is config editing. Multiplayer features themselves: [mult
 | M8 | `daily` preset removed | `plugins/plugin-manager/test/presets.test.ts` | — | open |
 
 Resume here: nothing built; M7, M4 and M8 are independent and can start now.
+
+## Owner decisions (2026-12-06)
+
+| #   | Decision                                                                                                                                                                                          | Status    |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| M1  | Keep the name `minimal` (more explicit than `solo`): `minimal` becomes the true solo default described in M1 (multiplayer plugins off, switched on at the first share/invite/pair). No `solo` id. | `DECIDED` |
+| M8  | Delete the `daily` preset (duplicate of `essentials`).                                                                                                                                            | `DECIDED` |

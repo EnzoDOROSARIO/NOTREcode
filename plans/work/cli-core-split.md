@@ -80,3 +80,12 @@ skew (S13), in-process trust (S14). Left for C0's follow-up: the compiled-binary
    `mao` in a terminal (prompted) or only on explicit commands.
 4. Which plugins beyond `distribution.json` `core` must work offline from the binary alone (e.g. `threads`, `agent-loop`,
    `models` for a first turn with no pack)?
+
+## Owner decisions (2026-12-06)
+
+| #   | Decision                                                                                                                                                                                                                  | Status    |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| S8  | Release-binary terminals use Bun's PTY (built in `vsqqklou`); node-pty is not shipped beside the binary.                                                                                                                  | `DECIDED` |
+| S11 | Thin binary + signed standard pack beside it, installed as a pair.                                                                                                                                                       | `DECIDED` |
+| S12 | Startup must be no slower than today (hard gate). Sizes: no fixed number; reduce as far as measurements allow (the lead's ≤ 60 MB core / ≤ 30 s setup is a target, not a gate).                                           | `DECIDED` |
+| S15 | Offline from the binary alone: threads, models, the agent loop and its core tools (read/write/edit/shell, like pi's minimal toolset), terminal, config, the web shell. Anything else may come from the pack or on demand. | `DECIDED` |
