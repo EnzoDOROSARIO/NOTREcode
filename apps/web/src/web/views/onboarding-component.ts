@@ -20,12 +20,14 @@ import { buttonClasses } from '../ui/button-classes.ts'
 import { Ui } from '../ui/parts.ts'
 import { Accounts } from '@maocode/ai-accounts/ui/accounts'
 import { configSet } from '@maocode/config/contracts'
+import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { ProjectPicker } from '@maocode/threads/project-picker'
 import { modeLabels, PageTheme, themeModes } from '../theme.ts'
 import { PageUrl } from '../url-state.ts'
 import { SetupFirstVisit } from '../setup-first-visit.ts'
 import { type SetupScreen, SetupScreens } from './setup-screens.ts'
-import { ThemeCards } from './theme-cards.ts'
+import { ThemeCardView } from './theme-card-view.ts'
+import { ThemeCard, ThemeCards } from './theme-cards.ts'
 
 const CloneDialog = Component.lazy('CloneDialog', () => import('@maocode/workspace-jj/clone-dialog').then(module => module.CloneDialog))
 
@@ -110,6 +112,10 @@ const OnboardingModel = Schema.Struct({
   screen: Schema.String,
   /** The scheme the theme screen shows picked. */
   theme: Schema.Literals(themeModes),
+  /** Every theme the theme screen offers (the built-in ones, then the plugins'), as Settings › Appearance's cards. */
+  themes: Schema.Array(ThemeCard),
+  /** The theme the theme screen shows picked. */
+  themeName: Schema.String,
   /** The project screen's folder: `''` is the server's own; the first thread starts in it. */
   project: Schema.String,
   /** The folders trusted from the project screen this visit. */
@@ -132,6 +138,8 @@ export const OnboardingMessage = UiSchema.TaggedEnum({
   Loaded: {
     report: OnboardingReport,
     features: Schema.optionalKey(Schema.Record(Schema.String, MarketEntry)),
+    /** The themes to offer, from `ui.contributions` (absent when it refused: the built-in ones stay). */
+    themes: Schema.optionalKey(Schema.Array(ThemeCard)),
   },
   Failed: { message: Schema.String },
   Answered: { key: Schema.String, value: Schema.String },
@@ -156,6 +164,7 @@ export const OnboardingMessage = UiSchema.TaggedEnum({
   UrlMoved: { screen: Schema.String },
   Placed: {},
   ThemePicked: { mode: Schema.Literals(themeModes) },
+  ThemeNamePicked: { name: Schema.String },
   ThemeSaved: { mode: Schema.Literals(themeModes) },
   /** Skip on a setup screen: every step it still asks is skipped, then the next screen. */
   ScreenSkipped: {},
@@ -180,14 +189,22 @@ type Kernel = Context.Service.Shape<typeof KernelClient>
  */
 const readReport = (client: Kernel) =>
   Effect.all(
-    { report: client.invoke(onboardingStatus, {}), catalog: client.invoke(pluginsCatalog, {}).pipe(Effect.result) },
+    {
+      report: client.invoke(onboardingStatus, {}),
+      catalog: client.invoke(pluginsCatalog, {}).pipe(Effect.result),
+      // The theme screen's cards, as Settings › Appearance reads them.
+      themes: client.invoke(uiContributions, {}).pipe(
+        Effect.map(entries => ThemeCards.of(entries)),
+        Effect.orElseSucceed(() => ThemeCards.of([])),
+      ),
+    },
     { concurrency: 'unbounded' },
   ).pipe(
     Effect.match({
-      onSuccess: ({ report, catalog }) =>
+      onSuccess: ({ report, catalog, themes }) =>
         catalog._tag === 'Success'
-          ? OnboardingMessage.Loaded({ report, features: Object.fromEntries(catalog.success.entries.map(entry => [entry.id, entry])) })
-          : OnboardingMessage.Loaded({ report }),
+          ? OnboardingMessage.Loaded({ report, themes, features: Object.fromEntries(catalog.success.entries.map(entry => [entry.id, entry])) })
+          : OnboardingMessage.Loaded({ report, themes }),
       onFailure: error => OnboardingMessage.Failed({ message: describeError(error) }),
     }),
   )
@@ -272,19 +289,25 @@ export class ResumeSetup extends Command.Service<ResumeSetup>()('onboarding/Resu
   )
 }
 
-/** The theme screen's pick: painted at once, and saved as `web.theme` like Settings › Appearance saves it. */
+/**
+ * The theme screen's pick, a scheme or a theme: painted at once (a plugin's theme through the page's own painter chunk,
+ * with its colours and picture), and saved as `web.theme` like Settings › Appearance saves it.
+ */
 export class SaveSetupTheme extends Command.Service<SaveSetupTheme>()('onboarding/SaveSetupTheme', {
-  args: { mode: Schema.Literals(themeModes) },
+  args: { mode: Schema.optionalKey(Schema.Literals(themeModes)), name: Schema.optionalKey(Schema.String) },
   success: OnboardingMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ mode }: { readonly mode: (typeof themeModes)[number] }) => {
-        const theme = { ...PageTheme.stored(), mode }
-        return Effect.sync(() => PageTheme.apply(theme)).pipe(
+      return (asked: { readonly mode?: (typeof themeModes)[number] | undefined; readonly name?: string | undefined }) => {
+        const stored = PageTheme.stored()
+        const theme = { ...stored, mode: asked.mode ?? stored.mode, name: asked.name ?? stored.name }
+        return Effect.promise(() => import('../theme-painter.ts')).pipe(
+          Effect.flatMap(painter => painter.paintTheme({ theme, current: () => true })),
+          Effect.provideService(KernelClient, client),
           Effect.andThen(client.invoke(configSet, { key: 'web.theme', value: theme })),
-          Effect.as(OnboardingMessage.ThemeSaved({ mode })),
+          Effect.as(OnboardingMessage.ThemeSaved({ mode: theme.mode })),
           Effect.catch(error => failed(error)),
         )
       }
@@ -1032,9 +1055,9 @@ const skipButton = (h: H, label: string) =>
     .children(label)
 
 /** The previews' colours: the theme this browser paints, in each scheme (Settings › Appearance's own swatches). */
-const previewSwatches = () => {
-  const cards = ThemeCards.of([])
-  const card = cards.find(each => each.id === PageTheme.stored().name) ?? cards[0]
+const previewSwatches = (model: Model) => {
+  const cards = model.themes
+  const card = cards.find(each => each.id === model.themeName) ?? cards[0]
   return { light: card?.light ?? null, dark: card?.dark ?? null }
 }
 
@@ -1050,8 +1073,23 @@ const previewHalf = (h: H, swatch: ReturnType<typeof previewSwatches>['light']) 
           h.span.class(page.previewLine).style({ width: '30%', backgroundColor: swatch.accent }),
         )
 
-const themeScreen = (h: H, model: Model) => {
-  const swatches = previewSwatches()
+const themeScreen = (h: H, model: Model) => [modeCards(h, model), themeCards(h, model)]
+
+/** Every theme as Settings › Appearance's card, its own picture in it (owner round 37). */
+const themeCards = (h: H, model: Model) =>
+  h.div
+    .attr('id', 'setup-theme-cards')
+    .class(ThemeCardView.grid)
+    .attr('role', 'radiogroup')
+    .attr('aria-label', 'Theme')
+    .children(
+      ...model.themes.map(card =>
+        ThemeCardView.card(h, { card, chosen: model.themeName === card.id, onPick: OnboardingMessage.ThemeNamePicked({ name: card.id }) }),
+      ),
+    )
+
+const modeCards = (h: H, model: Model) => {
+  const swatches = previewSwatches(model)
   return h.div
     .class(page.themes)
     .attr('role', 'group')
@@ -1239,7 +1277,7 @@ const screenBody = (h: H, model: Model, screens: ReadonlyArray<SetupScreen>, scr
         h.p.class(page.lead).children('Connect your accounts, pick a project and try a first task. Every step can be skipped and found again in Settings.'),
       ]
     case 'theme':
-      return [themeScreen(h, model)]
+      return themeScreen(h, model)
     case 'accounts':
       return accountsScreen(h, screen)
     case 'project':
@@ -1493,6 +1531,8 @@ export const OnboardingNoDeps = OnboardingDef.make({
       error: '',
       screen: $.props.screen ?? '',
       theme: PageTheme.stored().mode,
+      themes: ThemeCards.of([]),
+      themeName: PageTheme.stored().name,
       project: '',
       trusted: [],
       cloning: null,
@@ -1502,8 +1542,8 @@ export const OnboardingNoDeps = OnboardingDef.make({
       resumed: ($.props.screen ?? '') !== '',
     }).run(LoadOnboarding.make()),
   update: {
-    Loaded: ($, { report, features }) => {
-      const loaded = $.evolve({ report, features: features ?? {}, running: '', error: '' })
+    Loaded: ($, { report, features, themes }) => {
+      const loaded = $.evolve({ report, features: features ?? {}, running: '', error: '', themes: current => themes ?? current })
       const place = report.resume?.screen ?? ''
       if ($.model.layout !== 'page' || $.model.resumed || place === '') return loaded
       return loaded.evolve({ screen: place, resumed: true }).run(ResumeSetup.make({ screen: place }))
@@ -1548,6 +1588,7 @@ export const OnboardingNoDeps = OnboardingDef.make({
     UrlMoved: ($, { screen }) => $.evolve({ screen, error: '' }),
     Placed: $ => $.evolve({}),
     ThemePicked: ($, { mode }) => $.evolve({ theme: mode }).run(SaveSetupTheme.make({ mode })),
+    ThemeNamePicked: ($, { name }) => $.evolve({ themeName: name }).run(SaveSetupTheme.make({ name })),
     ThemeSaved: ($, { mode }) => $.evolve({ theme: mode }),
     ScreenSkipped: $ => {
       const screens = SetupScreens.of($.model.report)

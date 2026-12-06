@@ -3,6 +3,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import type { OnboardingReport, OnboardingStepStatus } from '@maocode/plugin-manager/contracts'
+import { themeCatalog } from '@maocode/themes'
 import { Effect } from 'effect'
 import {
   LeaveSetup,
@@ -15,6 +16,7 @@ import {
   SaveSetupTheme,
   SkipOnboardingStep,
 } from '../src/web/views/onboarding-component.ts'
+import { ThemeCards } from '../src/web/views/theme-cards.ts'
 
 /**
  * The full-page setup flow (`?setup`, owner round 34 item 12; Raycast's and Linear's first run): the first-run card's
@@ -124,6 +126,24 @@ describe('the setup page', () => {
         .resolve(SaveSetupTheme, OnboardingMessage.ThemeSaved({ mode: 'dark' }))
         .expect(button(/^Dark/u))
         .toHaveAttribute('aria-pressed', 'true')
+    }),
+  )
+
+  it.effect('scene: the theme screen offers every theme as a card with its own picture; picking one paints and saves it (owner round 37)', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('theme')
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given, themes: ThemeCards.of(themeCatalog) }))
+        .expect(Locator.attr('data-theme-name', 'koi-mosaic'))
+        .toExist()
+        .expect(Locator.attr('data-theme-scene', 'koi-pond'))
+        .toExist()
+        .expect(Locator.attr('data-theme-animated'))
+        .toExist()
+        .click(Locator.attr('data-theme-name', 'koi-pond'))
+        .expectExact(SaveSetupTheme.make({ name: 'koi-pond' }))
+        .resolve(SaveSetupTheme, OnboardingMessage.ThemeSaved({ mode: 'system' }))
+        .expect(Locator.attr('data-theme-name', 'koi-pond'))
+        .toHaveAttribute('aria-checked', 'true')
     }),
   )
 

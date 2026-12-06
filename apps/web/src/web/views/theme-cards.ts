@@ -10,6 +10,9 @@ import { Schema } from 'effect'
 const Swatch = Schema.Struct({ bg: Schema.String, panel: Schema.String, text: Schema.String, muted: Schema.String, line: Schema.String, accent: Schema.String })
 type Swatch = typeof Swatch.Type
 
+/** The decoration a scheme draws: the module and the picture it names, which the card draws still (owner round 37). */
+const Scene = Schema.Struct({ module: Schema.String, name: Schema.String })
+
 export const ThemeCard = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
@@ -17,6 +20,10 @@ export const ThemeCard = Schema.Struct({
   dark: Schema.NullOr(Swatch),
   /** It draws a picture behind the conversation (a scene, the koi pond, a night sky). */
   picture: Schema.Boolean,
+  /** Each scheme's picture, so the card previews the theme's own scene rather than its swatches alone. */
+  scenes: Schema.Struct({ light: Schema.NullOr(Scene), dark: Schema.NullOr(Scene) }),
+  /** Its picture moves (it declares an animation). */
+  animated: Schema.Boolean,
 })
 export type ThemeCard = typeof ThemeCard.Type
 
@@ -27,7 +34,15 @@ const builtIn = (name: (typeof themeNames)[number]): ThemeCard => {
     const painted = semanticColors.themes[name][scheme]
     return { bg: painted.bg, panel: painted['bg-sidebar'], text: painted.fg, muted: painted['fg-muted'], line: painted.border, accent: painted.accent }
   }
-  return { id: name, title: builtInTitles[name], light: swatch('light'), dark: swatch('dark'), picture: false }
+  return {
+    id: name,
+    title: builtInTitles[name],
+    light: swatch('light'),
+    dark: swatch('dark'),
+    picture: false,
+    scenes: { light: null, dark: null },
+    animated: false,
+  }
 }
 
 type ThemeEntry = Extract<UiContribution, { readonly _tag: 'Theme' }>
@@ -44,12 +59,15 @@ const contributed = (entry: ThemeEntry): ThemeCard => {
           line: scheme.colors.line,
           accent: scheme.colors.accent,
         }
+  const scene = (scheme: ThemeEntry['light']) => (scheme?.decoration === undefined ? null : { module: scheme.decoration.module, name: scheme.decoration.name })
   return {
     id: entry.id,
     title: entry.title,
     light: swatch(entry.light),
     dark: swatch(entry.dark),
     picture: entry.light?.decoration !== undefined || entry.dark?.decoration !== undefined,
+    scenes: { light: scene(entry.light), dark: scene(entry.dark) },
+    animated: entry.light?.decoration?.animation !== undefined || entry.dark?.decoration?.animation !== undefined,
   }
 }
 

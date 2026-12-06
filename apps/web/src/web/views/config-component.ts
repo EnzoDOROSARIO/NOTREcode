@@ -31,6 +31,7 @@ import { type Shape, SettingShape, type SourceItem } from './setting-shape.ts'
 import { SettingSource } from '@maocode/runtime-contracts/settings'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
+import { ThemeCardView } from './theme-card-view.ts'
 import { ThemeCard, ThemeCards } from './theme-cards.ts'
 import { FrameRate } from '../theme.ts'
 import { SelectField } from '@maocode/web-plugin/select-field'
@@ -626,52 +627,6 @@ const styles = {
   }),
   modeIcon: css.class({ width: '20px', height: '20px', color: 'fg-muted' }),
   modeCheck: css.class({ position: 'absolute', top: '6px', right: '6px', width: '14px', height: '14px', color: 'fg' }),
-  // The theme picker: a card per theme, its preview split light | dark like GitHub's and VS Code's pickers, so a theme
-  // made for one scheme reads as such; the chosen one outlined as the mode cards are.
-  themes: css.class({
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(144px, 1fr))',
-    gap: 1.5,
-    margin: 0,
-    paddingBlock: 1.5,
-    phone: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
-  }),
-  theme: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 0.75,
-    minHeight: '44px',
-    padding: 0.75,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg-raised',
-    color: 'fg',
-    font: 'inherit',
-    fontSize: 'sm',
-    textAlign: 'left',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
-    '&[aria-checked="true"]': { borderColor: 'fg', outlineWidth: '1px', outlineStyle: 'solid', outlineColor: 'fg' },
-  }),
-  themePreview: css.class({
-    display: 'flex',
-    height: '64px',
-    overflow: 'hidden',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'sm',
-  }),
-  themeHalf: css.class({ display: 'grid', gridTemplateColumns: '28% minmax(0, 1fr)', flex: '1 1 0px', minWidth: 0 }),
-  themeSide: css.class({ borderRightWidth: '1px', borderRightStyle: 'solid' }),
-  themeBody: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, padding: 0.75 }),
-  themeLine: css.class({ height: '4px', borderRadius: 'xs' }),
-  themeAccent: css.class({ width: '20px', height: '8px', marginTop: 'auto', borderRadius: 'xs' }),
-  themeName: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, overflowWrap: 'anywhere' }),
-  themeGlyph: css.class({ flex: 'none', width: '12px', height: '12px', color: 'fg-muted' }),
   // The Motion switch and its frame rate on one line that never wraps; a phone puts the line under the row's words.
   motionLine: css.class({ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'nowrap', whiteSpace: 'nowrap', minWidth: 0 }),
   frameRate: css.class({ display: 'inline-flex', alignItems: 'center', gap: 1, flex: 'none' }),
@@ -1067,55 +1022,6 @@ const portableView = ConfigDef.fragment((h, model: ConfigModel) =>
   ),
 )
 
-/** One half of a theme card's preview: the page, its sidebar, two lines of text and the accent, in one scheme's colours. */
-const themeHalfView = ConfigDef.fragment((h, swatch: ThemeCard['light'], scheme: 'light' | 'dark') =>
-  swatch === null
-    ? []
-    : h.span
-        .class(styles.themeHalf)
-        .attr('data-theme-preview', scheme)
-        .style({ backgroundColor: swatch.bg })
-        .children(
-          h.span.class(styles.themeSide).style({ backgroundColor: swatch.panel, borderRightColor: swatch.line }),
-          h.span
-            .class(styles.themeBody)
-            .children(
-              h.span.class(styles.themeLine).style({ backgroundColor: swatch.text, width: '80%' }),
-              h.span.class(styles.themeLine).style({ backgroundColor: swatch.muted, width: '55%' }),
-              h.span.class(styles.themeAccent).style({ backgroundColor: swatch.accent }),
-            ),
-        ),
-)
-
-/** A theme as a card of the picker: its preview, light | dark (or the one scheme it is made for), and its name. */
-const themeCardView = ConfigDef.fragment((h, card: ThemeCard, chosen: boolean) =>
-  h.button
-    .key(card.id)
-    .attr('type', 'button')
-    .attr('role', 'radio')
-    .attr('aria-checked', String(chosen))
-    .attr('data-theme-name', card.id)
-    .class(styles.theme)
-    .on('click', () => ConfigMessage.ChoseTheme({ name: card.id }))
-    .children(
-      h.span
-        .class(styles.themePreview)
-        .attr('aria-hidden', 'true')
-        .children(themeHalfView(h, card.light, 'light'), themeHalfView(h, card.dark, 'dark')),
-      h.span
-        .class(styles.themeName)
-        .children(
-          card.title,
-          card.picture
-            ? h.span
-                .class(classes(iconMasks.image, styles.themeGlyph))
-                .attr('data-tip', 'Draws a picture behind the conversation')
-                .attr('aria-label', 'Draws a picture behind the conversation')
-            : [],
-        ),
-    ),
-)
-
 /**
  * The fold the themes sit under, kept with the plugin groups' open state. Owner round 38 item 11: Appearance is Light,
  * Dark and System (DSH's three cards, macOS's Appearance); the themes are a second choice most people make once, so they
@@ -1174,11 +1080,13 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
         ),
       themesOpen
         ? h.div
-            .class(styles.themes)
+            .class(ThemeCardView.grid)
             .attr('role', 'radiogroup')
             .attr('aria-label', 'Theme')
             .attr('id', fieldId(info.key, ['name']))
-            .children(model.themes.map(card => themeCardView(h, card, chosenName === card.id)))
+            .children(
+              model.themes.map(card => ThemeCardView.card(h, { card, chosen: chosenName === card.id, onPick: ConfigMessage.ChoseTheme({ name: card.id }) })),
+            )
         : [],
       motionShape === undefined
         ? []
