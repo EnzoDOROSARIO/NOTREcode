@@ -7698,6 +7698,9 @@ importers:
       '@types/three':
         specifier: 0.170.0
         version: 0.170.0
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/thread-notify:
     dependencies:

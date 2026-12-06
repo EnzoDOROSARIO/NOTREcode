@@ -1,4 +1,5 @@
 import { defineThemeDecoration } from '@maocode/web-plugin/theme-decoration'
+import { glassLayer } from './glass.ts'
 
 /**
  * The Koi Pond theme: koipond's Natural look (`../vendor/koipond`, MIT, see its NOTICE.md), the koi under teal water,
@@ -24,8 +25,7 @@ export default defineThemeDecoration(({ host, moving, frameRate }) => {
     backgroundPosition: 'center',
     backgroundRepeat: 'no-repeat',
   })
-  const glass = document.createElement('div')
-  Object.assign(glass.style, { position: 'absolute', inset: '0', backgroundColor: '#176068', opacity: '0.1' })
+  const glass = glassLayer('#176068', 0.1)
   host.append(picture, glass)
   let live = true
   let stopMotion: (() => void) | undefined

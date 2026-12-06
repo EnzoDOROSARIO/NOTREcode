@@ -1,4 +1,5 @@
 import { defineThemeDecoration } from '@maocode/web-plugin/theme-decoration'
+import { glassLayer } from './glass.ts'
 
 /**
  * Claude Code's `theme-examples` scenes (vendored unchanged under `../vendor/theme-examples`, Apache-2.0, see its
@@ -68,10 +69,7 @@ export default defineThemeDecoration(({ host, name, moving, frameRate }) => {
   picture.dataset['themeScene'] = name
   fill(picture)
   picture.style.objectFit = 'cover'
-  const glass = document.createElement('div')
-  fill(glass)
-  glass.style.backgroundColor = scene.glass[0]
-  glass.style.opacity = String(scene.glass[1])
+  const glass = glassLayer(scene.glass[0], scene.glass[1])
   // A chunk gone after a rebuild (the scene's builder or its motion) leaves what is drawn so far: never a dead page.
   const missing = (part: string) => (error: unknown) =>
     console.warn(`The "${name}" theme shows ${part}: a part of it did not load (${String(error)}). Reload the page to see it whole.`)
