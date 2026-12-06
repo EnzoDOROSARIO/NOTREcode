@@ -569,6 +569,9 @@ export const adminOperations: ReadonlyArray<string> = [
   // Switching a server off or on (its configuration kept) is the same owner decision as adding or removing it.
   'mcp.servers.disable',
   'mcp.servers.enable',
+  // The Edit form reads one server's stored configuration: its command, URL, headers and env, credentials shown as
+  // `secret:` references. The owner's setup like adding it, so never a guest read beside `mcp.servers.list`.
+  'mcp.servers.config',
   // Signing in to a remote server stores its tokens as this installation's secrets: an owner decision like adding it.
   'mcp.servers.login',
   'mcp.servers.loginComplete',
