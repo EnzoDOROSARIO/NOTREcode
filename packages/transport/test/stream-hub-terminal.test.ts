@@ -55,10 +55,7 @@ describe('a shared source that ended', () => {
     Effect.gen(function* () {
       const hub = yield* makeStreamHub()
       const feed = yield* upstream
-      const watch = Effect.gen(function* () {
-        const delivered = yield* Ref.make<string | undefined>(undefined)
-        return hub.subscribe({ key: 'feed', operationId: 'test.watch', source: feed.source, delivered })
-      })
+      const watch = Effect.sync(() => hub.subscribe({ key: 'feed', operationId: 'test.watch', source: feed.source }))
 
       // A stays subscribed across the end of the source: its handler holds on the gate, so A is still attached.
       const gate = yield* Deferred.make<void>()
@@ -120,10 +117,7 @@ describe('a shared source that ended', () => {
     Effect.gen(function* () {
       const hub = yield* makeStreamHub()
       const feed = yield* upstream
-      const watch = Effect.gen(function* () {
-        const delivered = yield* Ref.make<string | undefined>(undefined)
-        return hub.subscribe({ key: 'feed', operationId: 'test.watch', source: feed.source, delivered })
-      })
+      const watch = Effect.sync(() => hub.subscribe({ key: 'feed', operationId: 'test.watch', source: feed.source }))
 
       // A stays subscribed across the failure of the source, like the consumer of a socket that has not drained yet.
       const gate = yield* Deferred.make<void>()
@@ -171,10 +165,7 @@ describe('a shared source that ended', () => {
     Effect.gen(function* () {
       const hub = yield* makeStreamHub()
       const feed = yield* upstream
-      const watch = Effect.gen(function* () {
-        const delivered = yield* Ref.make<string | undefined>(undefined)
-        return hub.subscribe({ key: 'feed', operationId: 'test.watch', source: feed.source, delivered })
-      })
+      const watch = Effect.sync(() => hub.subscribe({ key: 'feed', operationId: 'test.watch', source: feed.source }))
 
       // A run whose queue ends finishes on its own: the hub does not interrupt what already stopped.
       const saw = yield* Queue.unbounded<number>()

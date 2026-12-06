@@ -1,10 +1,11 @@
 import { Cause, Effect, Exit, Option, Queue, Ref, Scope, Semaphore, Schema, Stream } from 'effect'
-import { OperationFailed, type WireError } from '@maocode/kernel'
+import { OperationFailed, StreamStopped, type WireError } from '@maocode/kernel'
 import { defectCorrelationId } from './protocol.ts'
 
 /**
- * A consumer that fell further behind than the hub buffers, so it stopped getting elements. `cursor` is the last one it
- * actually received (null when it received none): with a cursor it resumes by subscribing again from there.
+ * A consumer that fell further behind than the hub buffers, so it stopped getting elements. `cursor` is the last one the
+ * hub queued for it (null when none carried a cursor): it still reads every queued element before this failure, so it
+ * resumes by subscribing again from there, missing nothing and receiving nothing twice.
  */
 // audit-justified error-hint: control flow inside the transport; the server answers it with a Lagged frame or an OperationFailed whose hint says to subscribe again
 export class StreamConsumerLagged extends Schema.TaggedError<StreamConsumerLagged>()('StreamConsumerLagged', {
@@ -28,8 +29,11 @@ type HubEvent =
 
 interface Subscriber {
   readonly queue: Queue.Queue<HubEvent, StreamConsumerLagged>
-  /** The last cursor this consumer's socket received, kept by its connection: where a lagged consumer resumes. */
-  readonly delivered: Ref.Ref<string | undefined>
+  /**
+   * The cursor of the last element queued for this consumer: where it resumes once dropped. A dropped queue still drains
+   * what it holds, so this is also the last element it will have received.
+   */
+  queued: string | undefined
 }
 
 interface Entry {
@@ -52,7 +56,6 @@ export interface StreamHubShape {
     readonly key: string
     readonly operationId: string
     readonly source: Stream.Stream<SharedElement, WireError>
-    readonly delivered: Ref.Ref<string | undefined>
   }) => Stream.Stream<SharedElement, WireError | StreamConsumerLagged>
 }
 
@@ -66,8 +69,11 @@ const defaultBuffer = 256
 const offer =
   (subscriber: Subscriber) =>
   (event: HubEvent): boolean => {
-    if (Queue.offerUnsafe(subscriber.queue, event)) return true
-    Queue.failCauseUnsafe(subscriber.queue, Cause.fail(new StreamConsumerLagged({ cursor: Ref.getUnsafe(subscriber.delivered) ?? null })))
+    if (Queue.offerUnsafe(subscriber.queue, event)) {
+      if (event._tag === 'Element' && event.element.cursor !== undefined) subscriber.queued = event.element.cursor
+      return true
+    }
+    Queue.failCauseUnsafe(subscriber.queue, Cause.fail(new StreamConsumerLagged({ cursor: subscriber.queued ?? null })))
     return false
   }
 
@@ -153,10 +159,10 @@ export const makeStreamHub = (options: { readonly buffer?: number } = {}): Effec
         if (retired) yield* Scope.close(entry.scope, Exit.void)
       })
 
-    const subscribe: StreamHubShape['subscribe'] = ({ key, operationId, source, delivered }) =>
+    const subscribe: StreamHubShape['subscribe'] = ({ key, operationId, source }) =>
       Stream.unwrap(
         Effect.gen(function* () {
-          const subscriber: Subscriber = { queue: yield* Queue.bounded<HubEvent, StreamConsumerLagged>(buffer), delivered }
+          const subscriber: Subscriber = { queue: yield* Queue.bounded<HubEvent, StreamConsumerLagged>(buffer), queued: undefined }
           const entry = yield* lock.withPermit(attach({ key, subscriber, source, operationId }))
           return Stream.fromQueue(subscriber.queue).pipe(
             Stream.takeWhile(event => event._tag !== 'End'),
@@ -169,16 +175,21 @@ export const makeStreamHub = (options: { readonly buffer?: number } = {}): Effec
     return { subscribe }
   })
 
+/** The `StreamStopped` a fanout operation declares, as it crosses the wire inside `OperationFailed`. */
+export const encodeStopped = Schema.encodeSync(StreamStopped)
+
 /**
  * The failure a subscriber reads when the run it shared died: the id the hub logged the cause under, never the cause. A
  * stack names paths and library internals, and this error crosses to every subscriber of that run.
  */
-const defectOf = (operationId: string, correlationId: string): OperationFailed =>
-  new OperationFailed({
+const defectOf = (operationId: string, correlationId: string): OperationFailed => {
+  const hint = 'Subscribe again: the shared stream this consumer followed stopped with an unexpected failure.'
+  return new OperationFailed({
     operationId,
-    error: { message: 'the stream failed without a wire error', cause: correlationId },
-    hint: 'Subscribe again: the shared stream this consumer followed stopped with an unexpected failure.',
+    error: encodeStopped(new StreamStopped({ message: 'the stream failed without a wire error', correlationId, hint })),
+    hint,
   })
+}
 
 /**
  * What makes two subscriptions the same read, so they may share one encoded source: the operation, the exact input (a

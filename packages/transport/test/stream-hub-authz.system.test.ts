@@ -129,25 +129,24 @@ describe('the stream hub drops only the subscriber that fell behind', () => {
       const source = Stream.fromQueue(upstream)
       const element = (output: number): SharedElement => ({ output, cursor: String(output), encoded: JSON.stringify(output) })
 
-      // Reading one element is the slow subscriber's whole budget: it records the cursor its socket would receive, then
-      // stays there until the test lets it go, so the hub buffers behind it.
-      const slowDelivered = yield* Ref.make<string | undefined>(undefined)
+      // Reading one element is the slow subscriber's whole budget: it stays there until the test lets it go, so the hub
+      // buffers behind it.
+      const slowSeen = yield* Queue.unbounded<number>()
       const took = yield* Deferred.make<void>()
       const release = yield* Deferred.make<void>()
       const slowExit = yield* Deferred.make<Exit.Exit<void, unknown>>()
-      const slow = hub.subscribe({ key: 'feed', operationId: 'test.shared.feed', source, delivered: slowDelivered })
+      const slow = hub.subscribe({ key: 'feed', operationId: 'test.shared.feed', source })
       yield* Effect.forkScoped(
         slow.pipe(
           Stream.runForEach(item =>
-            Ref.set(slowDelivered, item.cursor).pipe(Effect.andThen(Deferred.succeed(took, undefined)), Effect.andThen(Deferred.await(release))),
+            Queue.offer(slowSeen, Number(item.output)).pipe(Effect.andThen(Deferred.succeed(took, undefined)), Effect.andThen(Deferred.await(release))),
           ),
           Effect.exit,
           Effect.flatMap(exit => Deferred.succeed(slowExit, exit)),
         ),
       )
       const fastSeen = yield* Queue.unbounded<number>()
-      const fastDelivered = yield* Ref.make<string | undefined>(undefined)
-      const fast = hub.subscribe({ key: 'feed', operationId: 'test.shared.feed', source, delivered: fastDelivered })
+      const fast = hub.subscribe({ key: 'feed', operationId: 'test.shared.feed', source })
       yield* Effect.forkScoped(fast.pipe(Stream.runForEach(item => Queue.offer(fastSeen, Number(item.output)))))
 
       // One element per step, each awaited at the fast subscriber, so the hub offers into a queue that keeps draining:
@@ -172,7 +171,8 @@ describe('the stream hub drops only the subscriber that fell behind', () => {
       yield* Deferred.succeed(release, undefined)
       const lag = exitError(yield* Deferred.await(slowExit))
       assert.instanceOf(lag, StreamConsumerLagged, 'only the subscriber that fell behind is told the hub dropped it')
-      assert.strictEqual(lag instanceof StreamConsumerLagged ? lag.cursor : 'none', '1', 'it resumes at the last cursor its socket received')
+      assert.deepStrictEqual(Array.from(yield* Queue.takeAll(slowSeen)), [1, 2, 3, 4, 5], 'it still reads what the hub queued before dropping it')
+      assert.strictEqual(lag instanceof StreamConsumerLagged ? lag.cursor : 'none', '5', 'so it resumes after the last of those: nothing twice, nothing missed')
     }),
   )
 })

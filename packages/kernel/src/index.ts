@@ -24,6 +24,7 @@ export {
   ResolutionError,
   resolutionError,
   resolutionErrorKinds,
+  StreamStopped,
   WireError,
   type InvokeError,
   type ResolutionErrorKind,

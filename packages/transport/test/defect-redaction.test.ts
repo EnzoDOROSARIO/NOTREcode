@@ -119,9 +119,13 @@ describe('a defect at the server', () => {
         assert.notInclude(failure ?? '', stackFrame, 'the frame carries no stack frame')
         assert.strictEqual(frame._tag === 'Failure' ? frame.error._tag : 'none', 'OperationFailed')
         const wire =
-          frame._tag === 'Failure' ? Schema.decodeUnknownOption(Schema.Struct({ error: Schema.Struct({ cause: Schema.String }) }))(frame.error) : Option.none()
+          frame._tag === 'Failure'
+            ? Schema.decodeUnknownOption(Schema.Struct({ error: Schema.Struct({ _tag: Schema.Literal('StreamStopped'), correlationId: Schema.String }) }))(
+                frame.error,
+              )
+            : Option.none()
         assert.isTrue(Option.isSome(wire), 'the failure names why it stopped')
-        const id = Option.isSome(wire) ? wire.value.error.cause : ''
+        const id = Option.isSome(wire) ? wire.value.error.correlationId : ''
         assert.match(id, correlationId, 'the cause is an id to look up, not the stack')
 
         const logs = yield* installation.defectLogs

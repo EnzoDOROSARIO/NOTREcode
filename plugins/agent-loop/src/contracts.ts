@@ -1,5 +1,5 @@
 import { BusLagged } from '@maocode/events-bus'
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation, StreamStopped } from '@maocode/kernel'
 import { ModelId, ReasoningEffort } from '@maocode/models/contracts'
 import { RunState, StoppedBy } from '@maocode/runs/contracts'
 import { MessageAttachmentFailed, ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@maocode/threads/contracts'
@@ -360,9 +360,17 @@ export const agentEvents = defineOperation({
     after: Schema.optionalKey(Count),
   }),
   output: AgentEventsOutput,
+  /** The transport ends a shared watcher with it only when the run it followed died: a slow one is resumed (`resume`). */
+  error: StreamStopped,
   // Progress only, never the state a subscriber must reconstruct: one shared run per (thread, run) serves every
   // watcher, each of which sees the events from the moment it subscribed, as it did with a source of its own.
   fanout: true,
+  // A watcher slower than a fast model (a page rendering every reasoning delta) falls behind the shared run: the
+  // transport resumes it after the bus offset it last received instead of stopping it.
+  resume: {
+    cursor: output => String(output._tag === 'Delivery' ? output.cursor : output.resumeCursor),
+    from: (input, cursor) => ({ ...input, after: Number(cursor) }),
+  },
 })
 
 const ToolRef = Schema.Struct({ operationId: Schema.String, toolName: Schema.String })

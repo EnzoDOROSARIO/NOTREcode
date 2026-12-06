@@ -13,15 +13,16 @@ import {
   OperationDenied,
   OperationFailed,
   type PinRef,
+  StreamStopped,
   WireError,
 } from '@maocode/kernel'
-import { Cause, Deferred, Duration, Effect, Fiber, FiberMap, Latch, Option, Queue, Ref, Schema, Stream } from 'effect'
+import { Cause, Deferred, Duration, Effect, Fiber, FiberMap, Latch, Option, Queue, Schema, Stream } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { Authenticate, type Authenticated } from './authenticate.ts'
 import { type ConnectionHandle, type ConnectionRegistry, httpClientKey, type SessionTransport, type TrackedCall } from './connections.ts'
 import { Unauthenticated } from './errors.ts'
-import { makeStreamHub, StreamConsumerLagged, streamKey, type StreamHubShape, type SharedElement } from './stream-hub.ts'
+import { encodeStopped, makeStreamHub, StreamConsumerLagged, streamKey, type StreamHubShape, type SharedElement } from './stream-hub.ts'
 import { ensureExposed, type Exposure } from './exposure.ts'
 import { contractFingerprint } from './contracts.ts'
 import {
@@ -362,8 +363,6 @@ const sourceOf = (options: {
   readonly request: Request
   readonly cursor: string | undefined
   readonly hub: StreamHubShape
-  /** Where this connection records the cursor its socket received, so the hub can resume the consumer from it. */
-  readonly delivered: Ref.Ref<string | undefined>
   /** How often the credential is rechecked while this subscriber is open; its refusal ends the subscriber alone. */
   readonly credentialRecheck: Duration.Input
 }) =>
@@ -389,7 +388,6 @@ const sourceOf = (options: {
           key,
           operationId: options.request.operation,
           source: elementsOf('shared', options.dispatch, options.request, prepared),
-          delivered: options.delivered,
         }),
       )
     }),
@@ -660,41 +658,35 @@ const serveConnection = (options: {
     const fail = (id: string) => (error: WireError) => send({ _tag: 'Failure', id, error })
     // One payload per element, whatever the connection: the id and cursor are this subscriber's own.
     const element =
-      (id: string, delivered: Ref.Ref<string | undefined>) =>
+      (id: string) =>
       ({ encoded, cursor }: SharedElement) =>
-        sendText(Frames.encodeElement({ id, output: encoded, cursor })).pipe(
-          // What this consumer actually received: the hub resumes it here if it falls behind, so a lag costs a re-read.
-          Effect.andThen(cursor === undefined ? Effect.void : Ref.set(delivered, cursor)),
-        )
+        sendText(Frames.encodeElement({ id, output: encoded, cursor }))
     const gates = new Map<string, CreditGate>()
-    /** Where a consumer the hub had to drop resumes, or a failure when its socket received nothing to resume from. */
-    const lagged = (frame: Extract<ClientFrame, { readonly _tag: 'Stream' }>, error: StreamConsumerLagged): Effect.Effect<ServerFrame> =>
-      error.cursor === null
-        ? Effect.succeed({
-            _tag: 'Failure',
-            id: frame.id,
-            error: new OperationFailed({
-              operationId: frame.operation,
-              error: { message: 'this subscriber fell behind the shared stream before it received an element' },
-              hint: 'Subscribe again: the first subscribe on this connection starts a shorter request, so it keeps up.',
-            }),
-          })
-        : Effect.succeed({ _tag: 'Lagged', id: frame.id, cursor: error.cursor })
+    /** Where a consumer the hub had to drop resumes, or a failure when nothing it was given carried a cursor. */
+    const lagged = (frame: Extract<ClientFrame, { readonly _tag: 'Stream' }>, error: StreamConsumerLagged): Effect.Effect<ServerFrame> => {
+      if (error.cursor !== null) return Effect.succeed({ _tag: 'Lagged', id: frame.id, cursor: error.cursor })
+      const hint = 'Subscribe again; an operation that declares a resume contract (kernel `resume`) is resumed from its last element instead of stopped.'
+      const message = 'this subscriber fell behind the shared stream before it received an element it could resume from'
+      return Effect.succeed({
+        _tag: 'Failure',
+        id: frame.id,
+        error: new OperationFailed({ operationId: frame.operation, error: encodeStopped(new StreamStopped({ message, hint })), hint }),
+      })
+    }
     const streamed = (frame: Extract<ClientFrame, { readonly _tag: 'Stream' }>) => {
       const request = requestOf(frame)
       const credit = frame.credit
       const gate = !flow || credit === undefined ? undefined : makeCreditGate(credit)
       if (gate !== undefined) gates.set(frame.id, gate)
       return Effect.gen(function* () {
-        const delivered = yield* Ref.make<string | undefined>(undefined)
         // A legacy client cannot resume a dropped stream, so it keeps its own source and its own backpressure.
         if (gate === undefined)
           return yield* stream(dispatch, request, frame.cursor).pipe(
-            Stream.runForEach(element(frame.id, delivered)),
+            Stream.runForEach(element(frame.id)),
             Effect.as<ServerFrame>({ _tag: 'Complete', id: frame.id }),
           )
-        const source = sourceOf({ dispatch, request, cursor: frame.cursor, hub: options.hub, delivered, credentialRecheck: options.credentialRecheck })
-        const ended = flowControlled({ source, gate, buffer: options.streamBuffer, element: element(frame.id, delivered) }).pipe(
+        const source = sourceOf({ dispatch, request, cursor: frame.cursor, hub: options.hub, credentialRecheck: options.credentialRecheck })
+        const ended = flowControlled({ source, gate, buffer: options.streamBuffer, element: element(frame.id) }).pipe(
           Effect.map((result): ServerFrame =>
             result._tag === 'Lagged' ? { _tag: 'Lagged', id: frame.id, cursor: result.cursor } : { _tag: 'Complete', id: frame.id },
           ),

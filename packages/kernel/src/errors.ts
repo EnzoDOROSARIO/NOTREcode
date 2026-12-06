@@ -86,6 +86,18 @@ export class OperationFailed extends Schema.TaggedError<OperationFailed>()('Oper
 }) {}
 
 /**
+ * A stream the transport ended for one subscriber, not the operation's own failure: the shared run it followed died
+ * (`correlationId` is the id the server logged the cause under), or it fell behind before it received an element it
+ * could resume from. An operation the transport shares (`fanout`) declares it in its error Schema, so the subscriber
+ * reads it typed, with its recovery, instead of as an undeclared error.
+ */
+export class StreamStopped extends Schema.TaggedError<StreamStopped>()('StreamStopped', {
+  message: Schema.String,
+  correlationId: Schema.optional(Schema.String),
+  hint: Schema.String,
+}) {}
+
+/**
  * Why a generation was refused, in the error itself: a log line, `Cause.pretty` or a host that only forwards `message`
  * still names what failed instead of printing a bare tag. The full list stays in `errors`, each with its own hint.
  */
