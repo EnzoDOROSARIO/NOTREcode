@@ -105,7 +105,7 @@ const triggersBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
       tags: ['agents', 'integrations'],
       area: 'models',
       requires: { plugins: ['threads', 'runs'] },
-      capabilities: { operations: ['triggers.*', 'wake.me'], permissions: ['process', 'net'] },
+      capabilities: { operations: ['triggers.*', 'wake.*'], permissions: ['process', 'net'] },
     },
     load: async config => {
       const { triggersPlugin } = await loadPlugin('@maocode/triggers')

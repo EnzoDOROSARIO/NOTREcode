@@ -512,7 +512,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     id: 'threads',
     description: 'Threads, messages and presence.',
     enabledByDefault: true,
-    manifest: { tags: ['collaboration'], area: 'general' },
+    manifest: { tags: ['collaboration'], area: 'general', capabilities: { operations: ['threads.*', 'messages.*', 'projects.*'] } },
     config: ThreadsConfig,
     threadSettings: ['autoArchive'],
     // Imported lazily: presence's XState machine stays out of the CLI's shared chunk.
@@ -674,7 +674,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     id: 'mcp',
     description: 'Tool exposure (tools.list), MCP servers as mcp.<server>.<tool> operations (mcp.servers.*), events.watch, and the MCP endpoint.',
     enabledByDefault: true,
-    manifest: { tags: ['integrations', 'agents'], area: 'models', hosts: ['mcp'] },
+    manifest: { tags: ['integrations', 'agents'], area: 'models', hosts: ['mcp'], capabilities: { operations: ['mcp.*', 'tools.*', 'events.*'] } },
     config: McpConfig,
     load: async config => {
       const mcp = await import('@maocode/mcp/plugin')
@@ -870,7 +870,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
       tags: ['remote', 'observability'],
       area: 'advanced',
       name: 'Server clients',
-      capabilities: { operations: ['server.clients', 'server.activity', 'server.history', 'clients.disconnect', 'clients.revoke', 'clients.rename'] },
+      capabilities: { operations: ['server.*', 'clients.*'] },
     },
     load: async config => [(await loadPlugin('@maocode/server-clients')).makeServerClientsPlugin(config)],
   }),

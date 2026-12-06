@@ -135,6 +135,7 @@ const toolsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   builtin({
     id: 'tools',
     description: 'File and shell tools, scoped to the project (or the thread workspace when workspace-jj records one).',
+    manifest: { capabilities: { operations: ['fs.*', 'shell.*', 'workspace.root'] } },
     enabledByDefault: withProject(options, 'tools'),
     config: ToolsConfig,
     load: async config => {
@@ -235,7 +236,7 @@ const workspaceEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   builtin({
     id: 'workspace',
     description: 'One JJ workspace per thread; file and shell tools resolve inside it. The VCS graph of each thread’s folder.',
-    manifest: { requires: { plugins: ['threads', 'tools'] } },
+    manifest: { requires: { plugins: ['threads', 'tools'] }, capabilities: { operations: ['workspaces.*', 'vcs.*', 'thread.*'] } },
     // Without a project each thread's workspace comes from its own folder: only the automatic workspace needs the project.
     enabledByDefault: options.enabled.has('workspace'),
     config: WorkspaceConfig,
@@ -397,7 +398,7 @@ const codeIntelEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   builtin({
     id: 'code-intel',
     description: 'Format-on-write and language-server diagnostics on file edits; code.diagnostics and code.symbols.',
-    manifest: { requires: { plugins: ['tools'] } },
+    manifest: { requires: { plugins: ['tools'] }, capabilities: { operations: ['code.*'] } },
     enabledByDefault: withProject(options, 'code-intel'),
     config: CodeIntelSettings,
     load: async config => {
@@ -410,7 +411,7 @@ const agentLoopEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   builtin({
     id: 'agent-loop',
     description: 'The native agent loop (agent.run and the agent.turn run kind).',
-    manifest: { requires: { plugins: ['runs', 'threads', 'models'] } },
+    manifest: { requires: { plugins: ['runs', 'threads', 'models'] }, capabilities: { operations: ['agent.*', 'questions.*', 'turns.*', 'context.*'] } },
     enabledByDefault: options.enabled.has('agent-loop'),
     config: AgentLoopSettings,
     threadSettings: ThreadSettings.fields,
@@ -517,7 +518,7 @@ const aiAccountsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
     config: AiAccountsOptions,
     manifest: {
       name: 'AI accounts',
-      capabilities: { operations: ['accounts.*'], permissions: ['fs', 'process'] },
+      capabilities: { operations: ['accounts.*', 'harness.*', 'releases.*'], permissions: ['fs', 'process'] },
       onboarding: [
         {
           // First, like Raycast's import from the launcher you used before (plans/work/marketplace-plan.md D10): the

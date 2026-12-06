@@ -72,7 +72,11 @@ export const tracingBuiltin = (): BuiltinPlugin =>
       'One span per operation call, kept in a local trace store (traces.list, traces.get, runs.inspect) and optionally exported to an OpenTelemetry collector.',
     enabledByDefault: false,
     config: TracingConfig,
-    manifest: { tags: ['observability'], area: 'data', capabilities: { operations: ['traces.*', 'runs.inspect'], permissions: ['net', 'secrets'] } },
+    manifest: {
+      tags: ['observability'],
+      area: 'data',
+      capabilities: { operations: ['traces.*', 'analytics.*', 'runs.inspect'], permissions: ['net', 'secrets'] },
+    },
     // Imported lazily: with tracing off (the default) a boot never evaluates the store, the OTLP encoder or the inspector.
     load: async config => {
       const { makeTracingPlugin } = await import('@maocode/observability/tracing')
