@@ -1,3 +1,4 @@
+import { Subscription } from '@effect/ui'
 import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
@@ -123,6 +124,39 @@ describe('the Files panel', () => {
         .toHaveAttribute('aria-expanded', 'true')
         .expect(Locator.attr('data-files-status'))
         .toHaveText(/src\/index\.ts:2/u)
+    }),
+  )
+
+  // VS Code reloads an open file an agent or a build changed under it, keeps the reader's place, and refreshes the tree;
+  // a file being edited keeps the person's draft (Save then offers Reload or Overwrite).
+  it.effect('follows the open file and the open folders on disk, reloading in place and never over a draft', () =>
+    Effect.gen(function* () {
+      const fileKey = Subscription.keyOf('files-watch', ['t1', 'src/index.ts'])
+      const changed = (path: string) => FilesMessage.Watched({ path, event: { _tag: 'Changed' } })
+      const s = yield* HtmlScene.make(FilesNoDeps, {})
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 2 }))
+        .expectHas(OpenFile)
+        .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
+        .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text: 'a\nb\nc\n', bytes: 6 }))
+        .resolve(HtmlCommand.ScrollIntoView, { found: true })
+      assert.includeMembers([...s.subscriptions], [fileKey, Subscription.keyOf('files-watch', ['t1', '']), Subscription.keyOf('files-watch', ['t1', 'src'])])
+      s.subscription(fileKey, FilesMessage.Watched({ path: 'src/index.ts', event: { _tag: 'Ready' } }))
+        .expectNone()
+        .subscription(fileKey, changed('src/index.ts'))
+        .expectExact(OpenFile.make({ thread: 't1', path: 'src/index.ts' }))
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text: 'a\nB\nc\n', bytes: 6 }))
+        .expectNone()
+        .expect(Locator.attr('data-files-line', '2'))
+        .toHaveText(/B/u)
+        .subscription(Subscription.keyOf('files-watch', ['t1', 'src']), changed('src'))
+        .expectExact(ListFolder.make({ thread: 't1', path: 'src' }))
+        .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: [...src, { name: 'new.ts', kind: 'file', ignored: false }], truncated: false }))
+        .expect(Locator.attr('data-files-file', 'src/new.ts'))
+        .toExist()
+        .click(Locator.attr('data-files-action', 'edit'))
+        .subscription(fileKey, changed('src/index.ts'))
+        .expectNone()
     }),
   )
 

@@ -10,7 +10,7 @@ import { iconMasks } from '@maocode/web-plugin/icons'
 import { PanelParts } from '@maocode/web-plugin/panel'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { Effect, Schema, Stream } from 'effect'
-import { FsEntry, fsList, fsReadImage, fsReadText, fsWrite } from '../contracts.ts'
+import { FsEntry, fsList, fsReadImage, fsReadText, FsWatchEvent, fsWatch, fsWrite } from '../contracts.ts'
 
 /**
  * The Files panel (`plans/work/dsh-gap-2026-12-04.md` row 4), ported from dshfiles' `editor` panel and laid out like it:
@@ -78,6 +78,9 @@ export const FilesMessage = UiSchema.TaggedEnum({
   ClickedReload: {},
   ClickedOverwrite: {},
   Scrolled: {},
+  /** `fs.watch` on the open file or an open folder: `Changed` reloads it in place. */
+  Watched: { path: Schema.String, event: FsWatchEvent },
+  WatchFailed: {},
 })
 type FilesMessage = typeof FilesMessage.Type
 
@@ -103,6 +106,8 @@ const FilesModel = Schema.Struct({
   saving: Schema.Boolean,
   conflict: Schema.Boolean,
   notice: Schema.String,
+  /** The open file is being read again after a change on disk: keep the reader's place, scroll nowhere. */
+  reloading: Schema.Boolean,
 })
 type FilesModel = typeof FilesModel.Type
 
@@ -203,6 +208,26 @@ export class SaveFile extends Command.Service<SaveFile>()('files-island/SaveFile
     }),
   )
 }
+
+/**
+ * What the panel follows on disk (`fs.watch`): the open file and every open folder already listed, so an agent's write,
+ * a build or another editor shows here without Refresh. A refused or failed watch leaves Refresh as the way.
+ */
+const watchedPaths = (model: FilesModel): ReadonlyArray<string> =>
+  model.thread === ''
+    ? []
+    : [...new Set([...model.expanded.filter(folder => model.dirs[folder]?.status === 'loaded'), ...(model.file === '' ? [] : [model.file])])]
+
+const watching = ([thread, path]: ReadonlyArray<string | number | boolean | null>) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const watched = String(path)
+      return client
+        .stream(fsWatch, watched === '' ? { thread: String(thread) } : { thread: String(thread), path: watched })
+        .pipe(Stream.map(event => FilesMessage.Watched({ path: watched, event })))
+    }),
+  ).pipe(Stream.catchCause(() => Stream.make(FilesMessage.WatchFailed())))
 
 const lineRef = Html.ref('FilesSelectedLine', 'div')
 const cursorRef = Html.ref('FilesTreeCursor', 'button')
@@ -603,6 +628,7 @@ export const FilesNoDeps = FilesDef.make({
       saving: false,
       conflict: false,
       notice: '',
+      reloading: false,
     }).run(StartFiles.make()),
   update: {
     Started: ($, { thread, file, line }) => {
@@ -663,8 +689,10 @@ export const FilesNoDeps = FilesDef.make({
     },
     Opened: ($, { path, text, bytes }) => {
       if (path !== $.model.file) return $
-      const opened = $.evolve({ doc: 'text', text, bytes, error: '' })
-      return $.model.line > 0 ? opened.run(HtmlCommand.scrollIntoView(lineRef, () => FilesMessage.Scrolled(), { block: 'center' })) : opened
+      const opened = $.evolve({ doc: 'text', text, bytes, error: '', reloading: false })
+      return $.model.line > 0 && !$.model.reloading
+        ? opened.run(HtmlCommand.scrollIntoView(lineRef, () => FilesMessage.Scrolled(), { block: 'center' }))
+        : opened
     },
     OpenedImage: ($, { path, src, bytes }) => (path === $.model.file ? $.evolve({ doc: 'image', image: src, bytes, text: '', error: '' }) : $),
     OpenedBinary: ($, { path }) => (path === $.model.file ? $.evolve({ doc: 'binary', text: '', bytes: 0, error: '' }) : $),
@@ -687,8 +715,19 @@ export const FilesNoDeps = FilesDef.make({
     ClickedOverwrite: $ =>
       $.evolve({ saving: true, conflict: false }).run(SaveFile.make({ thread: $.model.thread, path: $.model.file, text: $.model.draft, overwrite: true })),
     Scrolled: $ => $,
+    Watched: ($, { path, event }) => {
+      if (event._tag === 'Ready') return $
+      const relisted = $.model.dirs[path]?.status === 'loaded' ? $.run(listFolder($.model, path)) : $
+      // A draft stays the person's: Save finds the change on disk and offers Reload or Overwrite.
+      if (path !== $.model.file || $.model.editing || $.model.doc === 'loading' || $.model.doc === 'none') return relisted
+      return relisted.evolve({ reloading: true }).run(OpenFile.make({ thread: $.model.thread, path }))
+    },
+    WatchFailed: $ => $,
   },
-  subscriptions: () => [Subscription.make('filesUrl', filesUrl.changes.pipe(Stream.map(values => FilesMessage.ReadUrl(values))))],
+  subscriptions: ({ model }) => [
+    Subscription.make('filesUrl', filesUrl.changes.pipe(Stream.map(values => FilesMessage.ReadUrl(values)))),
+    ...watchedPaths(model).map(path => Subscription.make('files-watch', [model.thread, path], watching)),
+  ],
   view: (h, model) => {
     if (model.refusal !== '')
       return h.section
