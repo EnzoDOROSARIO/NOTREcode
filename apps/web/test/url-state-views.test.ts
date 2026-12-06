@@ -105,7 +105,7 @@ describe('a view writes the choice it owns to the URL', () => {
 
       // Back: the address bar names the list again, and the panel follows it without another click.
       globalThis.history.replaceState(null, '', '/')
-      panel.send(DiscoverMessage.OpenedByUrl({ id: '', query: '', tag: '', state: 'all' }))
+      panel.send(DiscoverMessage.OpenedByUrl({ id: '', query: '', tag: '', state: 'all', layout: 'grid', group: 'none' }))
       assert.isNull(panel.model.selected)
 
       // A reload boots on the URL: the plugin page it names is open without a click.
@@ -129,7 +129,7 @@ describe('a view writes the choice it owns to the URL', () => {
 
       // Back: the address bar names an earlier search, and the panel follows it without another keystroke.
       globalThis.history.replaceState(null, '', '/?discoverQ=git')
-      panel.send(DiscoverMessage.OpenedByUrl({ id: '', query: 'git', tag: '', state: 'all' }))
+      panel.send(DiscoverMessage.OpenedByUrl({ id: '', query: 'git', tag: '', state: 'all', layout: 'grid', group: 'none' }))
       assert.deepInclude(panel.model, { query: 'git', tag: '', state: 'all' })
 
       // A reload boots on the URL.
@@ -137,6 +137,24 @@ describe('a view writes the choice it owns to the URL', () => {
       const reloaded = yield* Story.make(DiscoverNoDeps, {})
       reloaded.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] })).resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
       assert.deepInclude(reloaded.model, { query: 'review', tag: 'agents', state: 'off' })
+    }),
+  )
+
+  it.effect("Discover's layout and grouping ride the URL, and a reload puts them back (owner round 34 item 4)", () =>
+    Effect.gen(function* () {
+      const panel = yield* Story.make(DiscoverNoDeps, {})
+      panel.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] })).resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+      panel.send(DiscoverMessage.LayoutPicked({ layout: 'list' }))
+      panel.send(DiscoverMessage.GroupPicked({ group: 'state' }))
+      assert.include(search(), 'discoverView=list')
+      assert.include(search(), 'discoverGroup=state')
+      panel.send(DiscoverMessage.LayoutPicked({ layout: 'grid' }))
+      assert.notInclude(search(), 'discoverView=', 'the default layout is no parameter')
+
+      globalThis.history.replaceState(null, '', '/?discoverView=list&discoverGroup=category')
+      const reloaded = yield* Story.make(DiscoverNoDeps, {})
+      reloaded.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] })).resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+      assert.deepInclude(reloaded.model, { layout: 'list', group: 'category' })
     }),
   )
 

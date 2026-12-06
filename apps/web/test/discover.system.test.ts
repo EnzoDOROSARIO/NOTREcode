@@ -132,6 +132,17 @@ describe('web: Discover', () => {
             yield* shoot('04-refused')
             // Nothing was written: the plugin other plugins need is still on.
             yield* seeState(page, depended.id, 'enabled')
+
+            // A list grouped by state (owner round 34 item 4), as the address bar keeps it.
+            yield* click(page, '#discover-back')
+            yield* click(page, '[data-discover-layout="list"]')
+            yield* click(page, '#discover-group')
+            yield* click(page, '[data-value="state"]')
+            yield* seeVisible(page, '#discover-plugins section[data-group="on"]')
+            const url = yield* Effect.promise(() => page.evaluate(() => globalThis.location.search))
+            assert.include(url, 'discoverView=list')
+            assert.include(url, 'discoverGroup=state')
+            yield* shoot('05-list-grouped')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')

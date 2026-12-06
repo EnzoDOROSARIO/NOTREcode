@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { assert, describe, it } from '@effect/vitest'
+import { afterEach, assert, describe, it } from '@effect/vitest'
 import type { MarketEntry, PluginAnatomy } from '@maocode/plugin-manager/contracts'
 import { Effect } from 'effect'
 import {
@@ -92,6 +92,8 @@ const thumb = DiscoverMessage.ShotLoaded({ file: backlogShot, src: png })
 
 const scene = () => HtmlScene.make(DiscoverNoDeps, {})
 const card = (id: string) => Locator.attr('data-plugin', id)
+
+afterEach(() => globalThis.history.replaceState(null, '', '/'))
 
 describe('Discover marketplace', () => {
   it.effect('shows every plugin the build catalogs as a card with its pitch and features, never "no catalog"', () =>
@@ -468,6 +470,41 @@ describe('Discover marketplace', () => {
         .expect(card('goals'))
         .toBeAbsent()
       assert.include(globalThis.location.search, 'discoverTag=core')
+    }),
+  )
+  it.effect('a list shows one row per plugin and reads no screenshot; groups split the plugins by state or category (owner round 34 item 4)', () =>
+    Effect.gen(function* () {
+      const s = yield* scene()
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(LoadShot, thumb)
+        .click(Locator.attr('data-discover-layout', 'list'))
+        .expect(Locator.attr('data-layout', 'list'))
+        .toExist()
+        .expect(Locator.inside(card('backlog'), Locator.attr('data-thumb')))
+        .toBeAbsent()
+      // Grouped, as a link names it: by state, then by category.
+      globalThis.history.replaceState(null, '', '/?discoverView=list&discoverGroup=state')
+      const byState = yield* scene()
+      byState
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .expect(Locator.inside(Locator.attr('data-group', 'on'), card('goals')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-group', 'off'), card('backlog')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-group', 'on'), Locator.tag('h3')))
+        .toHaveText('Enabled2')
+      globalThis.history.replaceState(null, '', '/?discoverGroup=category')
+      const byCategory = yield* scene()
+      byCategory
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(LoadShot, thumb)
+        .expect(Locator.inside(Locator.attr('data-group', 'collaboration'), card('threads')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-group', 'agents'), card('goals')))
+        .toExist()
     }),
   )
 })

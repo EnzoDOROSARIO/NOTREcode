@@ -261,6 +261,8 @@ const discover = (): Surface => {
               query: PageUrl.read().discoverQ,
               tag: PageUrl.read().discoverTag,
               state: PageUrl.read().discoverState,
+              layout: PageUrl.read().discoverView,
+              group: PageUrl.read().discoverGroup,
             }),
           )
         }

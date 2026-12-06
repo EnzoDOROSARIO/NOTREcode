@@ -21,13 +21,14 @@ import { matchesMarketQuery } from '@maocode/plugin-manager/market-match'
 import { PluginTag, pluginTagTitles } from '@maocode/runtime-contracts/plugin-tag'
 import { InlineMarkdown } from '@maocode/web-plugin/markdown'
 import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
+import { SelectField } from '@maocode/web-plugin/select-field'
 import { Effect, Schema, Stream } from 'effect'
 import { srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { IslandEvents } from '../effect-ui/island.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { DiscoverStateFilter, PageUrl } from '../url-state.ts'
+import { DiscoverGroup, DiscoverLayout, DiscoverStateFilter, PageUrl } from '../url-state.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { DiscoverSteps } from './discover-panel.ts'
 import { render } from './discover-render.ts'
@@ -60,11 +61,13 @@ export const DiscoverMessage = UiSchema.TaggedEnum({
   Searched: { query: Schema.String },
   TagPicked: { tag: Schema.String },
   StatePicked: { state: Schema.String },
+  LayoutPicked: { layout: Schema.String },
+  GroupPicked: { group: Schema.String },
   Selected: { id: Schema.String },
   /** Back to the list from a plugin's page. */
   Closed: {},
-  /** The address bar moved (Back or Forward): the plugin page, search, category and state it names now. */
-  OpenedByUrl: { id: Schema.String, query: Schema.String, tag: Schema.String, state: Schema.String },
+  /** The address bar moved (Back or Forward): the plugin page, search, category, state, layout and grouping it names now. */
+  OpenedByUrl: { id: Schema.String, query: Schema.String, tag: Schema.String, state: Schema.String, layout: Schema.String, group: Schema.String },
   AnatomyLoaded: { id: Schema.String, anatomy: PluginAnatomy },
   ImpactLoaded: { id: Schema.String, impact: PluginImpact },
   /** A detail read refused: the page still stands, the section says why. */
@@ -234,6 +237,8 @@ const DiscoverModel = Schema.Struct({
   query: Schema.String,
   tag: Schema.String,
   state: DiscoverStateFilter,
+  layout: DiscoverLayout,
+  group: DiscoverGroup,
   /** Where the public catalog stands; `null` until the catalog answered. */
   index: Schema.NullOr(MarketIndexStatus),
   /** The permissions a plugin being installed asks for, waiting for the person to allow them. */
@@ -386,6 +391,13 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   tagCount: css.class({ color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
+  row: css.class({ position: 'relative' }),
+  // A phone row keeps the name, the pitch and the switch: the badges would squeeze the name to a few letters.
+  rowMeta: css.class({ phone: { display: 'none' } }),
+  rowPitch: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  groups: css.class({ display: 'flex', flexDirection: 'column', gap: 2.5, minWidth: 0 }),
+  groupTitle: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, margin: 0, fontSize: 'md', fontWeight: 'medium', color: 'fg' }),
+  viewControls: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, marginInlineStart: 'auto', phone: { marginInlineStart: 0 } }),
   // A chip nothing matches under the other filters stays in place, quiet, so the bar never reflows as they change.
   tagEmpty: css.class({ '&[data-empty]': { opacity: 0.55 } }),
   tagRule: css.class({ alignSelf: 'stretch', width: '1px', marginInline: 0.5, backgroundColor: 'border', flex: 'none' }),
@@ -578,6 +590,81 @@ const cardView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: Discove
       ),
     )
 
+/** VS Code's Extensions list: the letter, the name and one line of pitch, the badges, the switch; the row opens the page. */
+const rowView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: DiscoverModel) =>
+  h.li
+    .key(entry.id)
+    .class(`${panelClasses.row} ${styles.row}`)
+    .attr('data-plugin', entry.id)
+    .attr('data-state', entry.status)
+    .children(
+      h.span.attr('aria-hidden', 'true').class(styles.glyph).children(glyphOf(entry)),
+      h.div.class(panelClasses.rowMain).children(
+        h.button
+          .attr('type', 'button')
+          .attr('id', `discover-open-${entry.id}`)
+          .attr('data-card-title', '')
+          .class(styles.open)
+          .on('click', DiscoverMessage.Selected({ id: entry.id }))
+          .children(h.span.class(styles.openText).children(entry.name)),
+        h.p.class(styles.rowPitch).children(InlineMarkdown(h, entry.pitch ?? entry.description)),
+      ),
+      h.div
+        .class(`${styles.meta} ${styles.rowMeta}`)
+        .children(
+          entry.core ? null : h.span.class(isOn(entry) ? panelClasses.chipSuccess : panelClasses.chip).children(stateWord(entry)),
+          signatureBadge(h, entry),
+          entry.tags[0] === undefined ? null : h.span.children(pluginTagTitles[entry.tags[0]]),
+        ),
+      switchButton(h, entry, { pending: model.pending === entry.id, page: false }),
+    )
+
+const stateGroups = [
+  { key: 'on', title: 'Enabled' },
+  { key: 'off', title: 'Disabled' },
+  { key: 'available', title: 'Not installed' },
+] as const
+
+/** The groups the plugins fall in: one unnamed group, their first category (in the catalog's order), or their state. */
+const groupsOf = (model: DiscoverModel, visible: ReadonlyArray<MarketEntry>) => {
+  if (model.group === 'state') return stateGroups.map(group => ({ ...group, entries: visible.filter(entry => stateMatches(group.key, entry)) }))
+  if (model.group === 'none') return [{ key: '', title: '', entries: visible }]
+  const order: ReadonlyArray<string> = PluginTag.literals
+  const rank = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length)
+  return [...new Set(visible.map(entry => entry.tags[0] ?? 'other'))]
+    .toSorted((left, right) => rank(left) - rank(right))
+    .map(key => ({ key, title: facetTitle(key) === key ? 'Other' : facetTitle(key), entries: visible.filter(entry => (entry.tags[0] ?? 'other') === key) }))
+}
+
+/** The plugins as cards or rows, under a title per group when they are grouped. */
+const pluginsView = (h: Html.H<DiscoverMessage>, model: DiscoverModel, visible: ReadonlyArray<MarketEntry>) => {
+  const items = (entries: ReadonlyArray<MarketEntry>) =>
+    model.layout === 'list'
+      ? h.ul.class(panelClasses.list).children(...entries.map(entry => rowView(h, entry, model)))
+      : h.ul.class(styles.grid).children(...entries.map(entry => cardView(h, entry, model)))
+  return h.div
+    .attr('id', 'discover-plugins')
+    .attr('data-layout', model.layout)
+    .class(styles.groups)
+    .children(
+      ...groupsOf(model, visible)
+        .filter(group => group.entries.length > 0)
+        .map(group =>
+          group.key === ''
+            ? items(group.entries)
+            : h.section
+                .key(group.key)
+                .attr('data-group', group.key)
+                .attr('aria-label', group.title)
+                .class(panelClasses.section)
+                .children(
+                  h.h3.class(styles.groupTitle).children(group.title, h.span.class(styles.tagCount).children(String(group.entries.length))),
+                  items(group.entries),
+                ),
+        ),
+    )
+}
+
 /**
  * A badge a card wears, as a filter beside the categories (owner round 34 item 3): Core, and the public catalog's
  * signature verdicts. The URL's `discoverTag` holds a category or one of these.
@@ -726,6 +813,32 @@ const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
         ],
         onPick: state => DiscoverMessage.StatePicked({ state }),
       }),
+      h.div.class(styles.viewControls).children(
+        PanelParts.segmented(h, {
+          label: 'Layout',
+          value: model.layout,
+          marker: 'data-discover-layout',
+          options: [
+            { value: 'grid', label: 'Grid' },
+            { value: 'list', label: 'List' },
+          ],
+          onPick: layout => DiscoverMessage.LayoutPicked({ layout }),
+        }),
+        SelectField(h, {
+          key: 'discover-group',
+          props: {
+            id: 'discover-group',
+            label: 'Group by',
+            value: model.group,
+            options: [
+              { value: 'none', label: 'No groups' },
+              { value: 'category', label: 'By category' },
+              { value: 'state', label: 'By state' },
+            ],
+          },
+          onEmit: { Changed: ({ value }) => DiscoverMessage.GroupPicked({ group: value }) },
+        }),
+      ),
     ),
     indexNote(h, model.index),
     tagBar(h, model),
@@ -738,10 +851,7 @@ const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
           action: { label: 'Clear filters', onPress: DiscoverMessage.TagPicked({ tag: '' }) },
           marker: 'data-discover-empty',
         })
-      : h.ul
-          .attr('id', 'discover-plugins')
-          .class(styles.grid)
-          .children(...visible.map(entry => cardView(h, entry, model))),
+      : pluginsView(h, model, visible),
   ]
 }
 
@@ -916,7 +1026,7 @@ const thumbsInFlight = 6
  * each answer asks for the next ones, so the whole grid fills in without a read per card at once.
  */
 const thumbReads = (model: DiscoverModel) => {
-  if (!model.loaded || model.selected !== null) return []
+  if (!model.loaded || model.selected !== null || model.layout !== 'grid') return []
   const busy = Object.values(model.shots).filter(loading).length
   return visibleOf(model)
     .flatMap(entry => {
@@ -957,6 +1067,8 @@ const DiscoverDef = Html.component({ name: 'Discover', model: DiscoverModel, mes
 
 const stateOf = (value: string): DiscoverModel['state'] => (value === 'on' || value === 'off' || value === 'available' ? value : 'all')
 
+const groupOf = (value: string): DiscoverModel['group'] => (value === 'category' || value === 'state' ? value : 'none')
+
 export const DiscoverNoDeps = DiscoverDef.make({
   init: $ =>
     $.set({
@@ -969,6 +1081,8 @@ export const DiscoverNoDeps = DiscoverDef.make({
       query: PageUrl.read().discoverQ,
       tag: PageUrl.read().discoverTag,
       state: PageUrl.read().discoverState,
+      layout: PageUrl.read().discoverView,
+      group: PageUrl.read().discoverGroup,
       index: null,
       grant: null,
       selected: PageUrl.read().discover === '' ? null : PageUrl.read().discover,
@@ -1016,6 +1130,16 @@ export const DiscoverNoDeps = DiscoverDef.make({
       PageUrl.write({ discoverState: picked === 'all' ? null : picked })
       return withThumbs($.evolve({ state: picked }))
     },
+    LayoutPicked: ($, { layout }) => {
+      const picked = layout === 'list' ? 'list' : 'grid'
+      PageUrl.write({ discoverView: picked === 'grid' ? null : picked })
+      return withThumbs($.evolve({ layout: picked }))
+    },
+    GroupPicked: ($, { group }) => {
+      const picked = groupOf(group)
+      PageUrl.write({ discoverGroup: picked === 'none' ? null : picked })
+      return $.evolve({ group: picked })
+    },
     Selected: ($, { id }) => {
       PageUrl.write({ discover: id }, 'push')
       toTop()
@@ -1031,8 +1155,8 @@ export const DiscoverNoDeps = DiscoverDef.make({
       toTop()
       return withThumbs($.evolve({ selected: null, notice: null }))
     },
-    OpenedByUrl: ($, { id, query, tag, state }) => {
-      const filtered = $.evolve({ query, tag, state: stateOf(state) })
+    OpenedByUrl: ($, { id, query, tag, state, layout, group }) => {
+      const filtered = $.evolve({ query, tag, state: stateOf(state), layout: layout === 'list' ? 'list' : 'grid', group: groupOf(group) })
       if (id === ($.model.selected ?? '')) return withThumbs(filtered)
       const next = filtered.evolve({ selected: id === '' ? null : id, notice: null, anatomy: null, impact: null, detailError: '' })
       return id === ''
@@ -1070,7 +1194,14 @@ export const DiscoverNoDeps = DiscoverDef.make({
       Stream.merge(Stream.make(undefined), PageUrl.changes).pipe(
         Stream.map(() => {
           const url = PageUrl.read()
-          return DiscoverMessage.OpenedByUrl({ id: url.discover, query: url.discoverQ, tag: url.discoverTag, state: url.discoverState })
+          return DiscoverMessage.OpenedByUrl({
+            id: url.discover,
+            query: url.discoverQ,
+            tag: url.discoverTag,
+            state: url.discoverState,
+            layout: url.discoverView,
+            group: url.discoverGroup,
+          })
         }),
       ),
     ),
