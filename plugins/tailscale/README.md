@@ -5,7 +5,11 @@ when asked, and Taildrop as a drop target. Off by default, because it spawns the
 tailnet.
 
 It never runs `tailscale funnel`, `up`, `down`, `set` or an ACL call. The only subcommands it runs are `status`, `serve`
-and `file cp`, and a test asserts that every recorded call stays inside that list.
+and `file cp`, and a test asserts that every recorded call stays inside that list. `serve` runs only on an explicit
+request; Funnel would need its own owner opt-in (maocode lead, 2026-12-05).
+
+Not built yet: `mao fleet add --tailnet`, adding a tailnet machine to the fleet from this plugin's machine list (the
+decided second slice).
 
 ## Tailnet machines (`tailscale.machines`)
 
