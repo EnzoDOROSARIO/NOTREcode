@@ -1297,12 +1297,12 @@ const updateComposer = (model: Model, key: KeyPress): Next => {
     return submit(model, 'next-step')
   }
   if (key.id === 'meta+return' || key.id === 'ctrl+s') return submit(model, 'now')
-  // Esc with nothing open never touches the draft.
-  if (key.id === 'escape') return stay(model)
+  // Esc ends a walk through the prompts with the draft it started from; with nothing open it never touches the draft.
+  if (key.id === 'escape') return stay(PromptHistory.abandon(model) ?? model)
   // ctrl+1..ctrl+3 pick a starter row, but only on an empty draft: a key never eats what the user typed.
   const starter = /^ctrl\+([1-3])$/u.exec(key.id)
   if (starter !== null && model.composer.text === '') return pickStarter(model, Number(starter[1]) - 1)
-  // Up on the first line walks the prompts this thread sent; inside a multi-line draft it moves the caret. Down the same.
+  // Up on the first line walks the prompts this thread sent, Down on the last line walks back; elsewhere they move the caret.
   if (key.id === 'up' || key.id === 'down') {
     const walked = key.id === 'up' ? PromptHistory.previous(model) : PromptHistory.next(model)
     if (walked !== undefined) return stay(walked)

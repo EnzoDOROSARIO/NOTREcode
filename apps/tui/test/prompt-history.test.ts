@@ -97,6 +97,56 @@ describe('the composer prompt history', () => {
     assert.strictEqual(tui.model.composer.caret, text.length)
   })
 
+  it('Escape ends a walk and gives back the exact draft it started from', () => {
+    const tui = drive(base({ composer: { text: 'half a thought', caret: 4 } }))
+    tui.press('up', 'up')
+    assert.strictEqual(tui.model.composer.text, 'one')
+    tui.press('escape')
+    assert.deepStrictEqual(tui.model.composer, { text: 'half a thought', caret: 4 }, 'the scratch draft and its caret come back')
+    assert.strictEqual(tui.model.drafts.walk, undefined, 'the walk is over')
+    tui.press('escape')
+    assert.strictEqual(tui.model.composer.text, 'half a thought', 'a second Esc with no walk leaves the draft alone')
+  })
+
+  it('moves through a recalled multi-line prompt and walks on only from its first or last line', () => {
+    const tui = drive(base({ messages: [message('m1', 1, 'one'), message('m2', 2, 'line a\nline b')] }))
+    tui.type('dr')
+    tui.press('up')
+    assert.strictEqual(tui.model.composer.text, 'line a\nline b')
+    tui.press('up')
+    assert.strictEqual(tui.model.composer.text, 'line a\nline b', 'up from the last line moves the caret into the prompt')
+    assert.strictEqual(tui.model.composer.caret, 'line a'.length)
+    tui.press('down')
+    assert.strictEqual(tui.model.composer.text, 'line a\nline b', 'down from the first line moves the caret, it does not walk')
+    tui.press('up', 'up')
+    assert.strictEqual(tui.model.composer.text, 'one', 'up on the first line walks on')
+    tui.press('down')
+    assert.strictEqual(tui.model.composer.text, 'line a\nline b')
+    tui.press('down')
+    assert.strictEqual(tui.model.composer.text, 'dr', 'down on the last line walks forward, back to the draft')
+  })
+
+  it('walks from the first line of a multi-line draft and gives that draft back', () => {
+    const text = 'keep this line\nand this one'
+    const tui = drive(base({ composer: { text, caret: 0 } }))
+    tui.press('up')
+    assert.strictEqual(tui.model.composer.text, 'two', 'up on the first line recalls, as it does on a one-line draft')
+    tui.press('down')
+    assert.deepStrictEqual(tui.model.composer, { text, caret: 0 })
+  })
+
+  it('draws a recalled multi-line prompt at 80x24 and 120x40', async () => {
+    for (const size of [
+      { width: 80, height: 24 },
+      { width: 120, height: 40 },
+    ]) {
+      const tui = drive(base({ messages: [message('m1', 1, 'one'), message('m2', 2, 'Fix the watcher test:\nkeep the retry, drop the sleep')] }, size))
+      tui.type('dr')
+      tui.press('up', 'up')
+      await expect(tui.screen).toMatchFileSnapshot(`./__screens__/flow-prompt-history-multiline-${size.width}x${size.height}.txt`)
+    }
+  })
+
   it('never recalls a prompt another participant sent', () => {
     const tui = drive(base({ messages: [message('m1', 1, 'mine'), message('m2', 2, 'theirs', other), message('m3', 3, 'an answer', agent)] }))
     tui.press('up')

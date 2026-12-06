@@ -21,4 +21,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││ two                                                  │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default                 enter send · ctrl+j newline · tab focus
+ local  ● idle  default         esc back to draft · enter send · ctrl+j newline

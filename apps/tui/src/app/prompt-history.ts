@@ -67,6 +67,14 @@ const showing = (model: Model, prompt: string, walk: HistoryWalk | undefined, se
   drafts: draftsWith(model, walk, search),
 })
 
+/**
+ * Whether the caret is on the composer's first (or last) line: the edit boundary where Up (or Down) walks the history. Off
+ * it, the arrows move the caret through the lines, of a draft or of a recalled prompt alike (Claude Code's recall; Codex
+ * keeps the arrows for the caret away from a boundary too).
+ */
+const onFirstLine = (model: Model): boolean => !model.composer.text.slice(0, model.composer.caret).includes('\n')
+const onLastLine = (model: Model): boolean => !model.composer.text.slice(model.composer.caret).includes('\n')
+
 /** The draft the composer holds now, as a walk keeps it. */
 const draftNow = (model: Model) => ({ text: model.composer.text, caret: model.composer.caret, pastes: model.pastes })
 
@@ -79,15 +87,14 @@ const rewind = (model: Model, walk: HistoryWalk): Model => ({
 })
 
 /**
- * One prompt back. `undefined` when the key belongs to the caret instead — a multi-line draft keeps Up and Down for
- * moving between its lines — and the model unchanged at the oldest prompt, which is where the walk ends.
+ * One prompt back. `undefined` when the key belongs to the caret instead — the caret is below the first line — and the
+ * model unchanged at the oldest prompt, which is where the walk ends.
  */
 const previous = (model: Model): Model | undefined => {
   const sent = prompts(model)
-  if (sent.length === 0) return undefined
+  if (sent.length === 0 || !onFirstLine(model)) return undefined
   const walk = walkOf(model)
   if (walk === undefined) {
-    if (model.composer.text.includes('\n')) return undefined
     const newest = sent[0]
     return newest === undefined ? undefined : showing(model, newest, { thread: model.selected, index: 0, draft: draftNow(model) }, undefined)
   }
@@ -96,15 +103,21 @@ const previous = (model: Model): Model | undefined => {
 }
 
 /**
- * One prompt forward, and past the newest one the unsent draft the walk started from. `undefined` while no walk runs: then
- * Down moves the caret, as it always did.
+ * One prompt forward, and past the newest one the unsent draft the walk started from. `undefined` while no walk runs or
+ * the caret is above the last line: then Down moves the caret, as it always did.
  */
 const next = (model: Model): Model | undefined => {
   const walk = walkOf(model)
-  if (walk === undefined) return undefined
+  if (walk === undefined || !onLastLine(model)) return undefined
   if (walk.index === 0) return rewind(model, walk)
   const forward = prompts(model)[walk.index - 1]
   return forward === undefined ? model : showing(model, forward, { ...walk, index: walk.index - 1 }, undefined)
+}
+
+/** Esc during a walk: the exact draft it started from, caret and pastes included. `undefined` when no walk runs. */
+const abandon = (model: Model): Model | undefined => {
+  const walk = walkOf(model)
+  return walk === undefined ? undefined : rewind(model, walk)
 }
 
 /** What the status line shows while the search is open: the query, which match of how many, and the match. */
@@ -180,6 +193,7 @@ export class PromptHistory {
   static readonly searching = searching
   static readonly previous = previous
   static readonly next = next
+  static readonly abandon = abandon
   static readonly open = open
   static readonly close = close
   static readonly take = take

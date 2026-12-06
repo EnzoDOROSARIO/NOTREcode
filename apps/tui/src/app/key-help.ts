@@ -170,6 +170,8 @@ const composerHints = (model: Model): ReadonlyArray<KeyHint> => {
   const steering = isSteering(model)
   const commands = model.composer.text.startsWith('/') && !model.slash.dismissed
   return [
+    // A walk through the sent prompts unwinds with Esc, so the footer says the draft is still there to come back to.
+    ...(PromptHistory.walking(model) ? [hint(keys.escape, 'back to draft')] : []),
     hint(keys.enter, steering ? 'next step' : 'send'),
     ...(steering ? [hint('meta+enter', 'now')] : []),
     hint(keys.newline, 'newline'),
@@ -465,7 +467,7 @@ const editorHelp: ReadonlyArray<HelpRow> = [
   { keys: 'meta+enter, ctrl+s', what: 'steer now (interrupts the model call)' },
   { keys: keys.newline, what: 'newline in the composer' },
   { keys: keys.editor, what: 'edit the draft in $VISUAL or $EDITOR; save and quit to bring it back' },
-  { keys: keys.upDown, what: 'a prompt this thread sent: up on the first line, down on the last, the unsent draft after the newest one' },
+  { keys: keys.upDown, what: 'a prompt this thread sent: up on the first line, down on the last, the unsent draft after the newest one or on esc' },
   { keys: 'ctrl+r', what: 'search the prompts this thread sent: enter puts the match in the composer, esc keeps the draft' },
   { keys: keys.word, what: 'by word; cmd+←/→ moves to the start/end of the line; shift+arrows select' },
   { keys: 'home/end, ctrl+e', what: 'line start/end; ctrl+a or cmd+a selects the whole draft' },
