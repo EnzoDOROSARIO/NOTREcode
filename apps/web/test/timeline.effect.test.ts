@@ -6,6 +6,7 @@ import { Menu, MenuEvents, PreviewCard, PreviewCardEvents } from '@effect/ui-kit
 import { Effect } from 'effect'
 import type { Item } from '../src/web/timeline.ts'
 import { ReachEdge } from '@maocode/web-plugin/reach-edge'
+import { CodeHighlight } from '@maocode/web-plugin/markdown'
 import { CopyMessage, MentionCards, RevealQuote, RunPageCommand, Timeline, TimelineEvents, TimelineMessage } from '../src/web/views/timeline-component.ts'
 import { type TimelineFacts, timelineChannels } from '../src/web/views/timeline-facts.ts'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
@@ -68,6 +69,8 @@ const opened = (panel: string, seed: Partial<TimelineFacts> = {}) =>
     timelineChannels.of(panel).publish(facts(seed))
     const s = yield* HtmlScene.make(Timeline, { panel })
     s.expectMount(MentionCards({}))
+    // The answer's closed `ts` fence is coloured by the one highlighter (`@maocode/web-plugin/highlight`).
+    if (seed.items === undefined) s.expectMount(CodeHighlight({ code: 'export const add = (a: number, b: number) => a + b', language: 'ts' }))
     return s
   })
 

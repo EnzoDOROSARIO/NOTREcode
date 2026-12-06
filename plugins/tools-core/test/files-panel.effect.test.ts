@@ -4,7 +4,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import FilesIsland, { Files, FilesMessage, FilesNoDeps, filesUrl, ListFolder, OpenFile, SaveFile, StartFiles } from '../src/ui/files.ts'
+import FilesIsland, { Files, FilesMessage, FilesNoDeps, filesUrl, HighlightFile, ListFolder, OpenFile, SaveFile, StartFiles } from '../src/ui/files.ts'
 import { filesMentionSource, filesOpenCommand, filesPanel, filesPathOpener } from '../src/ui-metadata.ts'
 import { UiContribution } from '@maocode/runtime-contracts/ui'
 import { pathOpening } from '@maocode/web-plugin/path-openers'
@@ -82,6 +82,27 @@ describe('the Files panel', () => {
         .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text: 'const a = 1\nconst b = 2\n', bytes: 24 }))
         .expect(Locator.attr('data-files-line'))
         .toHaveCount(2)
+        // The one highlighter the timeline's code blocks use (`@maocode/web-plugin/highlight`) colours the file in place.
+        .expectExact(HighlightFile.make({ path: 'src/index.ts', text: 'const a = 1\nconst b = 2\n' }))
+        .resolve(
+          HighlightFile,
+          FilesMessage.Highlighted({
+            path: 'src/index.ts',
+            text: 'const a = 1\nconst b = 2\n',
+            lines: [
+              [
+                { text: 'const', tone: 'keyword' },
+                { text: ' a = ', tone: null },
+                { text: '1', tone: 'constant' },
+              ],
+              [{ text: 'const b = 2', tone: null }],
+            ],
+          }),
+        )
+        .expect(Locator.inside(Locator.attr('data-files-line', '1'), Locator.attr('data-tone', 'keyword')))
+        .toHaveText('const')
+        .expect(Locator.attr('data-files-line', '1'))
+        .toHaveText(/const a = 1/u)
         .expect(Locator.attr('data-files-file', 'src/index.ts'))
         .toHaveAttribute('aria-current', 'true')
         .click(Locator.attr('aria-label', 'Line 2'))
@@ -101,6 +122,7 @@ describe('the Files panel', () => {
         .click(Locator.attr('data-files-file', 'README.md'))
         .resolve(filesUrl.writing, undefined)
         .resolve(OpenFile, FilesMessage.Opened({ path: 'README.md', text: '# Hello\n', bytes: 8 }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'README.md', text: '# Hello\n', lines: null }))
         .click(Locator.attr('data-files-folder', 'src'))
         .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
       first.expect(Locator.attr('data-files-viewer', 'README.md')).toExist()
@@ -119,6 +141,7 @@ describe('the Files panel', () => {
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
         .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
         .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text: 'a\nb\nc\n', bytes: 6 }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'src/index.ts', text: 'a\nb\nc\n', lines: null }))
         .resolve(HtmlCommand.ScrollIntoView, { found: true })
         .expect(Locator.attr('data-files-node', 'src'))
         .toHaveAttribute('aria-expanded', 'true')
@@ -139,6 +162,7 @@ describe('the Files panel', () => {
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
         .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
         .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text: 'a\nb\nc\n', bytes: 6 }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'src/index.ts', text: 'a\nb\nc\n', lines: null }))
         .resolve(HtmlCommand.ScrollIntoView, { found: true })
       assert.includeMembers([...s.subscriptions], [fileKey, Subscription.keyOf('files-watch', ['t1', '']), Subscription.keyOf('files-watch', ['t1', 'src'])])
       s.subscription(fileKey, FilesMessage.Watched({ path: 'src/index.ts', event: { _tag: 'Ready' } }))
@@ -146,6 +170,7 @@ describe('the Files panel', () => {
         .subscription(fileKey, changed('src/index.ts'))
         .expectExact(OpenFile.make({ thread: 't1', path: 'src/index.ts' }))
         .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text: 'a\nB\nc\n', bytes: 6 }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'src/index.ts', text: 'a\nB\nc\n', lines: null }))
         .expectNone()
         .expect(Locator.attr('data-files-line', '2'))
         .toHaveText(/B/u)
@@ -166,6 +191,7 @@ describe('the Files panel', () => {
       s.click(Locator.attr('data-files-file', 'README.md'))
         .resolve(filesUrl.writing, undefined)
         .resolve(OpenFile, FilesMessage.Opened({ path: 'README.md', text: '# Hello\n', bytes: 8 }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'README.md', text: '# Hello\n', lines: null }))
         .click(Locator.attr('data-files-action', 'edit'))
         .expect(Locator.attr('data-files-action', 'save'))
         .toBeDisabled()
@@ -180,6 +206,7 @@ describe('the Files panel', () => {
         .click(Locator.attr('data-files-action', 'overwrite'))
         .expectExact(SaveFile.make({ thread: 't1', path: 'README.md', text: '# Hello, world\n', overwrite: true }))
         .resolve(SaveFile, FilesMessage.Saved({ path: 'README.md', text: '# Hello, world\n' }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'README.md', text: '# Hello, world\n', lines: null }))
         .expect(Locator.attr('data-files-viewer', 'README.md'))
         .toHaveText(/Hello, world/u)
         .expect(Locator.attr('data-files-state'))

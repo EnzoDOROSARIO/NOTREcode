@@ -1,7 +1,7 @@
 import { Component, Mount } from '@effect/ui'
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import { Mentions, type MentionSpan } from '@maocode/runtime-contracts/mention-tokens'
 import { copyText } from './clipboard.ts'
 import { MermaidDiagram, MermaidDocument } from './diagram-frame.ts'
@@ -25,6 +25,7 @@ import {
   topHeadingStyle,
 } from './markdown-blocks.ts'
 import { buttonClasses } from './button-classes.ts'
+import { Highlight, type Token } from './highlight.ts'
 
 /**
  * Markdown as Effect UI elements, for a `prose` container (`markdown-blocks.ts`): paragraphs, headings, lists, quotes,
@@ -158,6 +159,34 @@ const inline = <Msg>(h: Html.H<Msg>, text: string, refs: MarkdownRefs<Msg> | und
       return label
     })
 
+/** One token as a node: a coloured span, or bare text in the code's own colour. */
+const tokenNode = (document: Document, token: Token): Node => {
+  if (token.tone === null) return document.createTextNode(token.text)
+  const span = document.createElement('span')
+  span.className = Highlight.toneClasses[token.tone]
+  span.textContent = token.text
+  return span
+}
+
+/**
+ * A closed fence's code, coloured once the highlighter has its grammar (`highlight.ts`): the plain text the view drew
+ * stays until then, and stays for good when the highlighter leaves it plain. The text never changes, only its spans, so
+ * a copy and a selection read exactly what the view drew.
+ */
+export const CodeHighlight = Mount.make('CodeHighlight', { args: { code: Schema.String, language: Schema.String } }, (element: Element, args) =>
+  Highlight.lines(args).pipe(
+    Effect.tap(lines =>
+      Effect.sync(() => {
+        if (lines === null || element.textContent !== args.code) return
+        const document = element.ownerDocument
+        element.replaceChildren(
+          ...lines.flatMap((line, index) => [...(index === 0 ? [] : [document.createTextNode('\n')]), ...line.map(token => tokenNode(document, token))]),
+        )
+      }),
+    ),
+  ),
+)
+
 /** A fenced block: its language and its copy button in a bar, the code below, one frame around both. */
 const codeFrameOf = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Code' }>) =>
   h.div
@@ -170,7 +199,18 @@ const codeFrameOf = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Code' }>
           h.span.attr('data-code-language', '').children(item.language),
           h.button.class(buttonClasses.secondarySm).attr('type', 'button').attr('data-copy-code', '').attr('aria-label', 'Copy the code').children('Copy'),
         ),
-      h.pre.class(codeBlock).attr('data-language', item.language).children(h.code.children(item.text)),
+      h.pre
+        .class(codeBlock)
+        .attr('data-language', item.language)
+        .children(
+          // A fence still streaming changes on every token: it is coloured once its closing fence arrives.
+          item.open === true || Highlight.languageOf(item.language) === undefined
+            ? h.code.children(item.text)
+            : h.code
+                .key(`code:${item.language}:${item.text}`)
+                .onMount(CodeHighlight({ code: item.text, language: item.language }).pipe(Mount.map(() => Component.noop)))
+                .children(item.text),
+        ),
       h.span.class(srOnly).attr('role', 'status').attr('aria-live', 'polite').attr('data-copy-status', '').children(''),
     )
 

@@ -1,0 +1,193 @@
+import { css } from '@maocode/design/css'
+import { Effect } from 'effect'
+import type { HighlighterCore, LanguageRegistration } from 'shiki/core'
+
+/**
+ * The one syntax highlighter every web view draws code with (golden rule 15): the timeline's fenced blocks and the Files
+ * viewer. Adopted from dshfiles' `plugin-ui/src/shiki-slim.ts` (MIT): shiki's core with the JavaScript regex engine (no
+ * 620 kB Oniguruma WASM) and a curated grammar list, each grammar its own chunk, loaded the first time a block names it.
+ * Nothing here is in the page's entry chunk: shiki and every grammar arrive through dynamic imports.
+ *
+ * The colours are the page's own tokens, not a theme's: shiki's CSS-variables theme names each token's role
+ * (`var(--shiki-token-keyword)`), and each role maps to one class below, so light, dark and every built-in theme follow.
+ * Tokens become elements in the caller's view, never HTML.
+ */
+
+/** Code larger than this stays plain: a viewer, not an IDE, and a long answer or a big file stays fast. */
+export const highlightLimits = { bytes: 200_000, lines: 5_000 } as const
+
+type Grammar = () => Promise<{ readonly default: ReadonlyArray<LanguageRegistration> }>
+
+const typescript: Grammar = () => import('@shikijs/langs/typescript')
+const tsx: Grammar = () => import('@shikijs/langs/tsx')
+const shellscript: Grammar = () => import('@shikijs/langs/shellscript')
+const markdown: Grammar = () => import('@shikijs/langs/markdown')
+const yaml: Grammar = () => import('@shikijs/langs/yaml')
+const docker: Grammar = () => import('@shikijs/langs/docker')
+
+/**
+ * Grammars by the name shiki registers them under. JavaScript reuses the TypeScript grammars, which highlight it
+ * correctly; grammars that embed others (HTML, Vue, GraphQL) stay out because each drags a second large grammar along.
+ */
+const grammars = new Map(
+  Object.entries({
+    typescript,
+    tsx,
+    json: () => import('@shikijs/langs/json'),
+    jsonc: () => import('@shikijs/langs/jsonc'),
+    css: () => import('@shikijs/langs/css'),
+    scss: () => import('@shikijs/langs/scss'),
+    markdown,
+    yaml,
+    toml: () => import('@shikijs/langs/toml'),
+    ini: () => import('@shikijs/langs/ini'),
+    shellscript,
+    nix: () => import('@shikijs/langs/nix'),
+    rust: () => import('@shikijs/langs/rust'),
+    go: () => import('@shikijs/langs/go'),
+    python: () => import('@shikijs/langs/python'),
+    sql: () => import('@shikijs/langs/sql'),
+    make: () => import('@shikijs/langs/make'),
+    diff: () => import('@shikijs/langs/diff'),
+    docker,
+  }),
+)
+
+/** A fence's language or a file's extension, lower-cased, to the grammar that draws it. */
+const aliases = new Map(
+  Object.entries({
+    ts: 'typescript',
+    mts: 'typescript',
+    cts: 'typescript',
+    typescript: 'typescript',
+    js: 'typescript',
+    mjs: 'typescript',
+    cjs: 'typescript',
+    javascript: 'typescript',
+    tsx: 'tsx',
+    jsx: 'tsx',
+    json: 'json',
+    jsonc: 'jsonc',
+    json5: 'jsonc',
+    css: 'css',
+    scss: 'scss',
+    md: 'markdown',
+    markdown: 'markdown',
+    yml: 'yaml',
+    yaml: 'yaml',
+    toml: 'toml',
+    ini: 'ini',
+    sh: 'shellscript',
+    bash: 'shellscript',
+    zsh: 'shellscript',
+    shell: 'shellscript',
+    shellscript: 'shellscript',
+    console: 'shellscript',
+    nix: 'nix',
+    rs: 'rust',
+    rust: 'rust',
+    go: 'go',
+    py: 'python',
+    python: 'python',
+    sql: 'sql',
+    make: 'make',
+    makefile: 'make',
+    mk: 'make',
+    diff: 'diff',
+    patch: 'diff',
+    docker: 'docker',
+    dockerfile: 'docker',
+  }),
+)
+
+/** The grammar for a fence's language (`ts`) or a file path (`src/a.ts`, `Dockerfile`); undefined for anything else. */
+const languageOf = (hint: string): string | undefined => {
+  const name = (hint.split('/').at(-1) ?? '').toLowerCase()
+  if (name === '') return undefined
+  const dot = name.lastIndexOf('.')
+  return aliases.get(name) ?? (dot > 0 ? aliases.get(name.slice(dot + 1)) : undefined)
+}
+
+/** The roles shiki's CSS-variables theme names, as the page colours them. */
+const Tones = ['keyword', 'string', 'comment', 'constant', 'function', 'parameter', 'punctuation', 'link'] as const
+export type Tone = (typeof Tones)[number]
+
+/** One run of text in one colour; `tone: null` is the code's own text colour. */
+export interface Token {
+  readonly text: string
+  readonly tone: Tone | null
+}
+
+/**
+ * GitHub's code palette, read from the page's tokens: keywords in the danger ink (GitHub's red), strings in the accent
+ * ink (its navy), functions violet, constants azure, parameters amber, comments and punctuation muted.
+ */
+const toneClasses = {
+  keyword: css.class({ color: 'danger-ink' }),
+  string: css.class({ color: 'accent-ink' }),
+  comment: css.class({ color: 'fg-subtle' }),
+  constant: css.class({ color: 'agent-1' }),
+  function: css.class({ color: 'agent-4' }),
+  parameter: css.class({ color: 'warning-ink' }),
+  punctuation: css.class({ color: 'fg-muted' }),
+  link: css.class({ color: 'accent-ink', textDecoration: 'underline' }),
+} satisfies Readonly<Record<Tone, string>>
+
+const toneByVariable: ReadonlyMap<string, Tone> = new Map([
+  ['var(--shiki-token-keyword)', 'keyword'],
+  ['var(--shiki-token-string)', 'string'],
+  ['var(--shiki-token-string-expression)', 'string'],
+  ['var(--shiki-token-comment)', 'comment'],
+  ['var(--shiki-token-constant)', 'constant'],
+  ['var(--shiki-token-function)', 'function'],
+  ['var(--shiki-token-parameter)', 'parameter'],
+  ['var(--shiki-token-punctuation)', 'punctuation'],
+  ['var(--shiki-token-link)', 'link'],
+])
+
+const theme = 'maocode'
+
+let core: Promise<HighlighterCore> | undefined
+
+/** One highlighter for the page, made on the first block that asks; grammars join it as blocks name them. */
+const highlighter = (): Promise<HighlighterCore> => {
+  core ??= Promise.all([import('shiki/core'), import('shiki/engine/javascript')]).then(([shiki, engine]) =>
+    shiki.createHighlighterCore({
+      themes: [shiki.createCssVariablesTheme({ name: theme, variablePrefix: '--shiki-', fontStyle: false })],
+      langs: [],
+      engine: engine.createJavaScriptRegexEngine(),
+    }),
+  )
+  return core
+}
+
+const tokensOf = async (code: string, language: string): Promise<ReadonlyArray<ReadonlyArray<Token>>> => {
+  const shiki = await highlighter()
+  if (!shiki.getLoadedLanguages().includes(language)) {
+    const grammar = grammars.get(language)
+    if (grammar === undefined) return []
+    await shiki.loadLanguage(...(await grammar()).default)
+  }
+  return shiki
+    .codeToTokensBase(code, { lang: language, theme })
+    .map(line => line.map(token => ({ text: token.content, tone: toneByVariable.get(token.color ?? '') ?? null })))
+}
+
+/**
+ * `code` as lines of tokens in `language` (a fence's name or a file path), or null when it stays plain: a language this
+ * list has no grammar for, code over `highlightLimits`, or a grammar or chunk that failed to load.
+ */
+const lines = Effect.fn('code highlight')(function* (input: { readonly code: string; readonly language: string }) {
+  const language = languageOf(input.language)
+  if (language === undefined || input.code.length > highlightLimits.bytes) return null
+  if (input.code.split('\n', highlightLimits.lines + 2).length > highlightLimits.lines + 1) return null
+  const tokens = yield* Effect.tryPromise(() => tokensOf(input.code, language)).pipe(Effect.orElseSucceed(() => []))
+  return tokens.length === 0 ? null : tokens
+})
+
+export class Highlight {
+  static readonly tones = Tones
+  static readonly languageOf = languageOf
+  static readonly lines = lines
+  static readonly toneClasses = toneClasses
+}

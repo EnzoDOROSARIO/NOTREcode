@@ -8,7 +8,7 @@ import { Effect, Schema } from 'effect'
 import { InlineRefs } from '@maocode/web-plugin/inline-refs'
 import { linkTarget, parseBlocks } from '@maocode/web-plugin/markdown-blocks'
 import { MermaidDiagram } from '@maocode/web-plugin/diagram-frame'
-import { type MarkdownRefs, markdownNodes } from '@maocode/web-plugin/markdown'
+import { CodeHighlight, type MarkdownRefs, markdownNodes } from '@maocode/web-plugin/markdown'
 
 /** The timeline's Markdown on Effect UI (`views/markdown-view.ts`): the parser's blocks drawn as elements, never HTML. */
 const Prose = Html.component({
@@ -73,6 +73,20 @@ describe('markdown on Effect UI', () => {
       s.expectMount(MermaidDiagram({ source: 'flowchart LR\n  A --> B' }))
       s.expect(Locator.attr('data-mermaid', 'ready')).toHaveAttribute('sandbox', '')
       s.expect(Locator.attr('data-mermaid', 'ready')).toHaveAttribute('aria-label', 'Diagram')
+    }),
+  )
+
+  // One highlighter for every view (`@maocode/web-plugin/highlight`): a closed fence in a language it knows is coloured
+  // once its text is final; a fence still streaming, or in a language it does not know, stays plain text.
+  it.effect('highlights a closed fence in a language the highlighter knows, and leaves a streaming or unknown one plain', () =>
+    Effect.gen(function* () {
+      const closed = yield* drawn('```ts\nconst a = 1\n```')
+      closed.expectMount(CodeHighlight({ code: 'const a = 1', language: 'ts' }))
+      closed.expect(Locator.attr('data-language', 'ts')).toHaveText('const a = 1')
+      const streaming = yield* drawn('```ts\nconst a = 1')
+      streaming.expect(Locator.attr('data-language', 'ts')).toHaveText('const a = 1')
+      const unknown = yield* drawn('```text\nplain words\n```')
+      unknown.expect(Locator.attr('data-language', 'text')).toHaveText('plain words')
     }),
   )
 

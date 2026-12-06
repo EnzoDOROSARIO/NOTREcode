@@ -6,6 +6,7 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, phoneTargets, truncate } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
+import { Highlight, type Tone } from '@maocode/web-plugin/highlight'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { PanelParts } from '@maocode/web-plugin/panel'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
@@ -41,6 +42,9 @@ const DirState = Schema.Struct({
 type DirState = typeof DirState.Type
 
 const DocStatus = Schema.Literals(['none', 'loading', 'text', 'image', 'binary', 'failed'])
+
+/** The open file's text as the one highlighter coloured it: lines of tokens (`@maocode/web-plugin/highlight`). */
+const HighlightedLines = Schema.Array(Schema.Array(Schema.Struct({ text: Schema.String, tone: Schema.NullOr(Schema.Literals(Highlight.tones)) })))
 
 /** VS Code's explorer keys the tree answers; Enter and Space stay the focused row button's own press. */
 const TreeKey = Schema.Literals(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'])
@@ -78,6 +82,8 @@ export const FilesMessage = UiSchema.TaggedEnum({
   ClickedReload: {},
   ClickedOverwrite: {},
   Scrolled: {},
+  /** The highlighter's lines for `text` of `path`, or null when the file stays plain (unknown language, too large). */
+  Highlighted: { path: Schema.String, text: Schema.String, lines: Schema.NullOr(HighlightedLines) },
   /** `fs.watch` on the open file or an open folder: `Changed` reloads it in place. */
   Watched: { path: Schema.String, event: FsWatchEvent },
   WatchFailed: {},
@@ -106,6 +112,8 @@ const FilesModel = Schema.Struct({
   saving: Schema.Boolean,
   conflict: Schema.Boolean,
   notice: Schema.String,
+  /** The open file's coloured lines, null while the highlighter has none for its text. */
+  highlighted: Schema.NullOr(HighlightedLines),
   /** The open file is being read again after a change on disk: keep the reader's place, scroll nowhere. */
   reloading: Schema.Boolean,
 })
@@ -229,6 +237,19 @@ const watching = ([thread, path]: ReadonlyArray<string | number | boolean | null
     }),
   ).pipe(Stream.catchCause(() => Stream.make(FilesMessage.WatchFailed())))
 
+/** The open file coloured by the one highlighter the timeline's code blocks use; it reads the language from the path. */
+export class HighlightFile extends Command.Service<HighlightFile>()('files-island/HighlightFile', {
+  args: { path: Schema.String, text: Schema.String },
+  success: FilesMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ path, text }: { readonly path: string; readonly text: string }) =>
+      Highlight.lines({ code: text, language: path }).pipe(Effect.map(lines => FilesMessage.Highlighted({ path, text, lines }))),
+    ),
+  )
+}
+
 const lineRef = Html.ref('FilesSelectedLine', 'div')
 const cursorRef = Html.ref('FilesTreeCursor', 'button')
 
@@ -279,6 +300,9 @@ const openFile = ($: Step, file: string, line: number): Step => {
 }
 
 const loadingDir: DirState = { status: 'loading', entries: [], truncated: false, error: '' }
+
+/** Colours `text` when the highlighter knows the file's language: nothing runs for a file it leaves plain. */
+const highlight = ($: Step, path: string, text: string): Step => (Highlight.languageOf(path) === undefined ? $ : $.run(HighlightFile.make({ path, text })))
 
 /** Opens a folder (listing it the first time) or closes it. */
 const toggleFolder = ($: Step, path: string): Step => {
@@ -510,6 +534,19 @@ const folderRows = (h: H, model: FilesModel, folder: string, depth: number, curs
   return [...rows, ...empty, ...more]
 }
 
+/** One line as the highlighter coloured it, or its plain text while it has no colours for it. */
+const lineText = (
+  h: H,
+  text: string,
+  tokens: ReadonlyArray<{ readonly text: string; readonly tone: Tone | null }> | undefined,
+): View.Children<FilesMessage> => {
+  if (text === '') return [' ']
+  if (tokens === undefined || tokens.map(token => token.text).join('') !== text) return [text]
+  return tokens.map(token =>
+    token.tone === null ? token.text : h.span.attr('data-tone', token.tone).class(Highlight.toneClasses[token.tone]).children(token.text),
+  )
+}
+
 const viewer = (h: H, model: FilesModel) => {
   const lines = model.text.split('\n')
   if (lines.at(-1) === '' && lines.length > 1) lines.pop()
@@ -533,7 +570,7 @@ const viewer = (h: H, model: FilesModel) => {
             .class(styles.gutter)
             .on('click', FilesMessage.ClickedLine({ line: number }))
             .children(String(number)),
-          h.span.class(styles.text).children(text === '' ? ' ' : text),
+          h.span.class(styles.text).children(...lineText(h, text, model.highlighted?.[index])),
         )
       }),
       lines.length > drawnLines
@@ -629,6 +666,7 @@ export const FilesNoDeps = FilesDef.make({
       conflict: false,
       notice: '',
       reloading: false,
+      highlighted: null,
     }).run(StartFiles.make()),
   update: {
     Started: ($, { thread, file, line }) => {
@@ -689,7 +727,11 @@ export const FilesNoDeps = FilesDef.make({
     },
     Opened: ($, { path, text, bytes }) => {
       if (path !== $.model.file) return $
-      const opened = $.evolve({ doc: 'text', text, bytes, error: '', reloading: false })
+      const opened = highlight(
+        $.evolve({ doc: 'text', text, bytes, error: '', reloading: false, highlighted: text === $.model.text ? $.model.highlighted : null }),
+        path,
+        text,
+      )
       return $.model.line > 0 && !$.model.reloading
         ? opened.run(HtmlCommand.scrollIntoView(lineRef, () => FilesMessage.Scrolled(), { block: 'center' }))
         : opened
@@ -706,8 +748,22 @@ export const FilesNoDeps = FilesDef.make({
     ClickedCancel: $ => $.evolve({ editing: false, draft: '', conflict: false, notice: '' }),
     Saved: ($, { path, text }) =>
       path === $.model.file
-        ? $.evolve({ saving: false, editing: false, conflict: false, text, draft: '', bytes: new TextEncoder().encode(text).length, notice: 'Saved' })
+        ? highlight(
+            $.evolve({
+              saving: false,
+              editing: false,
+              conflict: false,
+              text,
+              draft: '',
+              bytes: new TextEncoder().encode(text).length,
+              notice: 'Saved',
+              highlighted: null,
+            }),
+            path,
+            text,
+          )
         : $,
+    Highlighted: ($, { path, text, lines }) => (path === $.model.file && text === $.model.text ? $.evolve({ highlighted: lines }) : $),
     SaveConflict: $ => $.evolve({ saving: false, conflict: true }),
     SaveFailed: ($, { message }) => $.evolve({ saving: false, notice: message }),
     ClickedReload: $ =>
@@ -810,6 +866,8 @@ export const FilesNoDeps = FilesDef.make({
   },
 })
 
-export const Files = FilesNoDeps.pipe(Component.provide([StartFiles.layer, ListFolder.layer, OpenFile.layer, SaveFile.layer], { local: true }))
+export const Files = FilesNoDeps.pipe(
+  Component.provide([StartFiles.layer, ListFolder.layer, OpenFile.layer, SaveFile.layer, HighlightFile.layer], { local: true }),
+)
 
 export default { component: Files, events: IslandEvents } satisfies IslandModule

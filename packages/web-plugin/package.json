@@ -49,6 +49,7 @@
     "./theme-decoration": "./src/theme-decoration.ts",
     "./markdown": "./src/markdown.ts",
     "./markdown-blocks": "./src/markdown-blocks.ts",
+    "./highlight": "./src/highlight.ts",
     "./inline-refs": "./src/inline-refs.ts",
     "./operation-form": "./src/operation-form.ts",
     "./settings-form": "./src/settings-form.ts"
@@ -61,10 +62,13 @@
     "@maocode/runtime-contracts": "workspace:*",
     "@maocode/transport": "workspace:*",
     "@maocode/ui-control": "workspace:*",
+    "@shikijs/langs": "4.6.0",
     "effect": "catalog:",
-    "pele": "1.8.0"
+    "pele": "1.8.0",
+    "shiki": "4.6.0"
   },
   "devDependencies": {
+    "@effect/platform-node": "catalog:",
     "happy-dom": "catalog:"
   }
 }
