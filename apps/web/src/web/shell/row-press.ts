@@ -78,11 +78,22 @@ const pointerEvents = Stream.callback<PointerEvent>(queue =>
   ),
 )
 
-/** The phone switcher item around `target` (`data-wb-switch`, the docklayout's), as its panel id. */
-const switcherAt = (target: EventTarget | null): string | undefined => {
+/** What a held finger opens a menu on: a phone switcher tab, a rail view or a rail folder (the docklayout's attributes). */
+export type MenuTarget =
+  | { readonly _tag: 'Switch'; readonly panel: string }
+  | { readonly _tag: 'RailTab'; readonly panel: string }
+  | { readonly _tag: 'RailFolder'; readonly folder: string }
+
+const menuTargetAt = (target: EventTarget | null): MenuTarget | undefined => {
   if (!(target instanceof Element)) return undefined
-  const item = target.closest('[data-wb-switch]')
-  return item?.getAttribute('data-wb-switch') ?? undefined
+  const item = target.closest('[data-wb-switch], [data-wb-rail-item]')
+  if (item === null) return undefined
+  const panel = item.getAttribute('data-wb-switch')
+  if (panel !== null) return { _tag: 'Switch', panel }
+  const folder = item.getAttribute('data-wb-rail-folder')
+  if (folder !== null) return { _tag: 'RailFolder', folder }
+  const railPanel = item.getAttribute('data-wb-rail-item')
+  return railPanel === null ? undefined : { _tag: 'RailTab', panel: railPanel }
 }
 
 /**
@@ -121,5 +132,8 @@ const heldOn = <A>(at: (target: EventTarget | null) => A | undefined): Stream.St
 export const longPress = (lookup: RowLookup): Stream.Stream<RowPressed> =>
   heldOn(target => rowAt(lookup, target)).pipe(Stream.map(pressed => ({ row: pressed.target, from: pressed.from })))
 
-/** A finger resting on a phone switcher tab opens that tab's menu (Rename, Pin, Close…), as iOS's and Android's tab switchers do. */
-export const tabLongPress: Stream.Stream<string> = heldOn(switcherAt).pipe(Stream.map(pressed => pressed.target))
+/**
+ * A finger resting on a phone switcher tab or a rail item opens the menu its right click opens (Rename, Pin, Close…), as
+ * iOS's and Android's tab switchers do: iOS Safari never fires `contextmenu` on a long press.
+ */
+export const menuLongPress: Stream.Stream<MenuTarget> = heldOn(menuTargetAt).pipe(Stream.map(pressed => pressed.target))

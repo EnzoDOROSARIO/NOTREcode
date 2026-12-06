@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { RowKind } from '@maocode/runtime-contracts/ui'
 import { Effect, Fiber, Ref, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { longPress, tabLongPress } from '../src/web/shell/row-press.ts'
+import { longPress, menuLongPress, type MenuTarget } from '../src/web/shell/row-press.ts'
 
 /**
  * A quick tap on a row opened its actions sheet 500 ms later (dogfood 2026-12-05 d-phone #1): the lift came before the
@@ -57,18 +57,27 @@ describe('a row long press', () => {
   )
 })
 
-/** iOS sends no context menu on a long press: a finger held on a phone switcher tab opens its tab menu (Rename, Pin, Close…). */
-describe('a phone switcher tab long press', () => {
-  const touch = (target: Element, type: string) =>
-    target.dispatchEvent(new PointerEvent(type, { pointerType: 'touch', bubbles: true, isPrimary: true, clientX: 10, clientY: 10 }))
+/**
+ * iOS Safari never fires `contextmenu` on a long press, so the menus a right click opens — a phone switcher tab's (Rename,
+ * Pin, Close…), a rail view's and a rail folder's — open from a held finger instead, and a drag past the slop is a scroll.
+ */
+describe('a menu long press on a switcher tab or a rail item', () => {
+  const touch = (target: Element, type: string, at = 10) =>
+    target.dispatchEvent(new PointerEvent(type, { pointerType: 'touch', bubbles: true, isPrimary: true, clientX: at, clientY: 10 }))
 
-  const held = (lift: (target: Element) => void) =>
+  const markup = [
+    '<nav role="tablist"><div><button data-wb-switch="p2"><span id="switch-title">Release notes</span></button></div></nav>',
+    '<div data-wb-tab="p3" data-wb-rail-item="p3"><span id="rail-title">Files</span></div>',
+    '<div data-wb-rail-item="f1" data-wb-rail-folder="f1"><span id="folder-title">Tools</span></div>',
+  ].join('')
+
+  const held = (id: string, lift: (target: Element) => void) =>
     Effect.gen(function* () {
-      document.body.innerHTML = '<nav role="tablist"><div><button data-wb-switch="p2"><span id="tab-title">Release notes</span></button></div></nav>'
-      const target = document.getElementById('tab-title') ?? document.body
-      const seen = yield* Ref.make<ReadonlyArray<string>>([])
-      const fiber = yield* tabLongPress.pipe(
-        Stream.runForEach(panel => Ref.update(seen, all => [...all, panel])),
+      document.body.innerHTML = markup
+      const target = document.getElementById(id) ?? document.body
+      const seen = yield* Ref.make<ReadonlyArray<MenuTarget>>([])
+      const fiber = yield* menuLongPress.pipe(
+        Stream.runForEach(pressed => Ref.update(seen, all => [...all, pressed])),
         Effect.forkChild,
       )
       yield* Effect.yieldNow
@@ -81,13 +90,21 @@ describe('a phone switcher tab long press', () => {
 
   it.effect('a tap shows the tab, never its menu', () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* held(target => touch(target, 'pointerup')), [])
+      assert.deepStrictEqual(yield* held('switch-title', target => touch(target, 'pointerup')), [])
     }),
   )
 
-  it.effect('a finger held past 500 ms names the tab whose menu opens', () =>
+  it.effect('a finger that drifts past the slop is a scroll, not a long press', () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* held(() => undefined), ['p2'])
+      assert.deepStrictEqual(yield* held('rail-title', target => touch(target, 'pointermove', 40)), [])
+    }),
+  )
+
+  it.effect('a finger held past 500 ms names the switcher tab, the rail view or the rail folder whose menu opens', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* held('switch-title', () => undefined), [{ _tag: 'Switch', panel: 'p2' }])
+      assert.deepStrictEqual(yield* held('rail-title', () => undefined), [{ _tag: 'RailTab', panel: 'p3' }])
+      assert.deepStrictEqual(yield* held('folder-title', () => undefined), [{ _tag: 'RailFolder', folder: 'f1' }])
     }),
   )
 })
