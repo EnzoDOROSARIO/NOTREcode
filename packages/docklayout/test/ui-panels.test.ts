@@ -408,7 +408,7 @@ describe('layout update', () => {
           expect(bottom.previousElementSibling?.querySelector('[data-wb-tab="p0"]')).not.toBeNull()
           expect(bottom.querySelector('[data-wb-tab="p2"]')).not.toBeNull()
           expect(bottom.querySelector('[data-wb-bottom-splitter]')?.getAttribute('aria-label')).toBe('Resize the bottom panel')
-          expect(bottom.querySelector('[data-wb-bottom-toggle]')?.getAttribute('aria-label')).toBe('Hide the bottom panel')
+          expect(bottom.querySelector('[data-wb-bottom-toggle]')?.getAttribute('aria-label')).toBe('Minimise the bottom panel')
         }),
       ),
     ))

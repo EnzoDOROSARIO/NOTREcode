@@ -446,7 +446,6 @@ const styles = {
     minHeight: 0,
     '&[data-collapsed="true"] [role="tabpanel"]': { display: 'none' },
   }),
-  bottomToggle: css.class({ '&[data-collapsed="true"]': { transform: 'rotate(180deg)' } }),
   rail: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -739,6 +738,10 @@ const glyphs = {
   }),
   sidebar: css.class(maskBase, {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'/%3E%3Cpath d='M9 4v16'/%3E%3C/svg%3E")`,
+  }),
+  // Lucide `panel-bottom`: the bottom panel's own toggle, as VS Code's layout controls draw it.
+  panelBottom: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'/%3E%3Cpath d='M3 15h18'/%3E%3C/svg%3E")`,
   }),
 }
 
@@ -1545,14 +1548,14 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                   ? null
                   : h.button
                       .attr('type', 'button')
-                      .class(styles.iconButton, styles.bottomToggle)
+                      .class(styles.iconButton)
                       .attr('data-wb-bottom-toggle', '')
                       .attr('data-collapsed', String(placement.bottom.collapsed))
-                      .attr('aria-label', placement.bottom.collapsed ? 'Show the bottom panel' : 'Hide the bottom panel')
+                      .attr('aria-label', placement.bottom.collapsed ? 'Restore the bottom panel' : 'Minimise the bottom panel')
                       .attr('aria-expanded', String(!placement.bottom.collapsed))
-                      .attr('data-tip', model.phone ? undefined : placement.bottom.collapsed ? 'Show panel (Ctrl+Alt+J)' : 'Hide panel (Ctrl+Alt+J)')
+                      .attr('data-tip', model.phone ? undefined : placement.bottom.collapsed ? 'Restore panel (Ctrl+Alt+J)' : 'Minimise panel (Ctrl+Alt+J)')
                       .on('click', wrap(LayoutMessage.ToggledBottom()))
-                      .children(glyph('tabs')),
+                      .children(glyph('panelBottom')),
               ),
           ),
           h.div
