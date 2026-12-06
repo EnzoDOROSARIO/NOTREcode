@@ -103,6 +103,8 @@ maocode has no users yet. Until the first public release, a change does not keep
 6. Tests use `@effect/vitest` against real implementations. No mocks.
 7. **Tests are fast and deterministic.** `pnpm run test:unit` (in-process) is the inner loop; `pnpm run test:system` covers real processes, browsers and workerd. Default timeout is 10 s; a longer one is set per test with the reason. No fixed sleeps: wait on signals (Deferred, Queue, events, a child's ready line) and make timers (leases, probation, polls) configurable or drive them with `TestClock`. No wall-clock or performance assertions: speed claims live in `bench/` scripts. Spawn a process only when the claim is cross-process, and share it across tests.
 8. **A flaky test is quarantined, never deleted or silently rerun.** `tooling/quarantine/quarantine.json` names its file, test, owner, reason, start day and [plans/17](plans/17-verification-debt.md) row; the `quarantine` project runs it in CI's non-gating `quarantine` job, and an entry with no owner or older than 14 days fails the unit suite ([verification/README.md](verification/README.md#quarantined-tests)).
+9. **Main stays green: a test that turns red on main is fixed or quarantined the same day**, by whoever leads the work that day. A red left on main makes every helper chase a failure it did not cause.
+10. **The bundled CLI path is tested, not only the source run.** A change to the CLI, its boot or its loaders is checked on the bundle `node apps/cli/build.ts --no-binaries` produces (what `mao-update` builds), because generated tables, lazy chunks and snapshots behave differently there (`command-boot.ts` trusts its snapshot only in a bundle).
 
 ## Performance: measure first
 
