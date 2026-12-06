@@ -1,5 +1,9 @@
-import { Schema } from 'effect'
+import { definePlugin } from '@maocode/kernel'
+import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { RuntimeConfig } from './config.ts'
+import { PluginControl } from './plugin-control.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const DoctorSettings = Schema.Struct({
   toolchainUpgrade: Schema.optionalKey(Schema.Boolean).annotate({
@@ -25,8 +29,25 @@ export const doctorBuiltin = (): BuiltinPlugin =>
       area: 'advanced',
       capabilities: { operations: ['installation.doctor', 'toolchain.*'], permissions: ['fs', 'process'] },
     },
-    load: async settings => [
-      (await import('./doctor-plugin.ts')).doctorPlugin,
-      (await import('./toolchain-plugin.ts')).toolchainPlugin({ upgrades: settings.toolchainUpgrade ?? false }),
-    ],
+    load: async settings => {
+      const [{ doctorPlugin }, { toolchainExposures, toolchainOperations, toolchainPlugin }] = await Promise.all([
+        import('./doctor-plugin.ts'),
+        loadPlugin('@maocode/toolchain'),
+      ])
+      return [
+        doctorPlugin,
+        definePlugin({
+          id: 'toolchain',
+          version: '0.1.0',
+          operations: toolchainOperations,
+          setup: Effect.gen(function* () {
+            const config = yield* RuntimeConfig
+            const plugin = toolchainPlugin({ upgrades: settings.toolchainUpgrade ?? false, project: config.project })
+            // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.
+            const mcp = (yield* (yield* PluginControl).active).builtin.includes('mcp')
+            return [...(yield* plugin.setup), ...(mcp ? [toolchainExposures] : [])]
+          }),
+        }),
+      ]
+    },
   })

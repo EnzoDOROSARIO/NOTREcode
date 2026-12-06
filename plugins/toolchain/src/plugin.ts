@@ -2,13 +2,15 @@ import { contribute, definePlugin } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { PluginControl } from './plugin-control.ts'
-import { toolchainPlan, toolchainRequirements, toolchainUpgrade } from './toolchain-contracts.ts'
-import { ToolchainOperations } from './toolchain-operations.ts'
+import { toolchainPlan, toolchainRequirements, toolchainUpgrade } from './contracts.ts'
+import { ToolchainOperations } from './operations.ts'
 import { Toolchain } from './toolchain.ts'
 
-/** `mao toolchain …`: the generated commands, MCP tools, agent tools and palette actions of the toolchain operations. */
-const exposures = exposeTools({
+/**
+ * `mao toolchain …`: the generated commands, MCP tools, agent tools and palette actions of the toolchain operations. The
+ * loader adds it only while the mcp built-in is active: `tools.exposed` is that plugin's operation.
+ */
+export const toolchainExposures = exposeTools({
   name: 'toolchain',
   entries: [
     {
@@ -63,33 +65,35 @@ const exposures = exposeTools({
   ],
 })
 
+/** The operations the plugin declares, so a loader that wraps it declares the same ones. */
+export const toolchainOperations = [toolchainRequirements, toolchainPlan, toolchainUpgrade]
+
 /**
  * The developer tools a host is held to, as operations every channel reaches: the same `Toolchain` the doctor's `tools`
  * check reads, so a person, an agent and the doctor see one table, and the fix side of that check (`toolchain.plan`,
- * `toolchain.upgrade`). Loaded by the `doctor` built-in beside the doctor; `upgrades` is its `toolchainUpgrade` setting.
+ * `toolchain.upgrade`). Loaded by the `doctor` built-in beside the doctor; `upgrades` is its `toolchainUpgrade` setting
+ * and `project` the directory whose `package.json` may raise a floor.
  */
-export const toolchainPlugin = (settings: { readonly upgrades: boolean }) =>
+export const toolchainPlugin = (settings: { readonly upgrades: boolean; readonly project: string | null }) =>
   definePlugin({
     id: 'toolchain',
     version: '0.1.0',
-    operations: [toolchainRequirements, toolchainPlan, toolchainUpgrade],
+    operations: toolchainOperations,
     setup: Effect.gen(function* () {
-      const control = yield* PluginControl
       const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
       // A host without a process service (a Worker, a browser) has no toolchain to read or raise.
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner)
-      const contributions = [
-        contribute(toolchainRequirements).impl({ name: 'runtime', run: () => Toolchain.table.pipe(Effect.provideContext(services)) }),
+      const project = settings.project
+      return [
+        contribute(toolchainRequirements).impl({ name: 'toolchain', run: () => Toolchain.table({ project }).pipe(Effect.provideContext(services)) }),
         contribute(toolchainPlan).impl({
-          name: 'runtime',
-          run: () => ToolchainOperations.plan({ spawner, upgrades: settings.upgrades }).pipe(Effect.provideContext(services)),
+          name: 'toolchain',
+          run: () => ToolchainOperations.plan({ spawner, project, upgrades: settings.upgrades }).pipe(Effect.provideContext(services)),
         }),
         contribute(toolchainUpgrade).impl({
-          name: 'runtime',
-          run: input => ToolchainOperations.upgrade({ spawner, upgrades: settings.upgrades, input }).pipe(Effect.provideContext(services)),
+          name: 'toolchain',
+          run: input => ToolchainOperations.upgrade({ spawner, project, upgrades: settings.upgrades, input }).pipe(Effect.provideContext(services)),
         }),
       ]
-      // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.
-      return (yield* control.active).builtin.includes('mcp') ? [...contributions, exposures] : contributions
     }),
   })

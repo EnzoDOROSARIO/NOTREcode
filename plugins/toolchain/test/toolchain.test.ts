@@ -3,8 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import type { DoctorFinding } from '../src/doctor-contracts.ts'
-import { Toolchain } from '../src/toolchain.ts'
+import { Toolchain, type ToolsFinding } from '../src/toolchain.ts'
 
 /** What a tool prints when nothing above its cwd says otherwise: the version this machine has. */
 const machineVersion = '9.9.9'
@@ -176,7 +175,7 @@ describe('toolchain requirements', () => {
 
   it.effect('skips when this host cannot spawn a process, instead of calling every tool missing', () =>
     Effect.gen(function* () {
-      const finding: DoctorFinding = yield* Toolchain.read({ spawner: Option.none() })
+      const finding: ToolsFinding = yield* Toolchain.read({ spawner: Option.none() })
       assert.strictEqual(finding.status, 'skipped')
       assert.include(finding.summary, 'cannot spawn')
       assert.isNull(finding.hint)

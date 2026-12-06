@@ -1,9 +1,15 @@
 import { boundedOutput } from '@maocode/kernel/bounded-output'
 import { Duration, Effect, FileSystem, Option, Path, Schema, type PlatformError, type Scope } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
-import { RuntimeConfig } from './config.ts'
-import type { DoctorFinding } from './doctor-contracts.ts'
-import type { ToolchainRequirements } from './toolchain-contracts.ts'
+import type { ToolchainRequirements } from './contracts.ts'
+
+/** The `tools` row of `mao doctor`, in the shape of the doctor's `DoctorFinding`, which the doctor appends as it is. */
+export interface ToolsFinding {
+  readonly check: 'tools'
+  readonly status: 'ok' | 'warn' | 'fail' | 'skipped'
+  readonly summary: string
+  readonly hint: string | null
+}
 
 /**
  * One tool the harness needs on the machine it runs on, and the oldest release that still works. `Toolchain.requirements`
@@ -85,10 +91,10 @@ const atLeast = /^>=\s*(\d+\.\d+\.\d+)$/u
 const pnpmPin = /^pnpm@(\d+\.\d+\.\d+)(?:\+.+)?$/u
 
 /** What to write so this check can read a field, in the user's words: the field names itself, so nobody greps a regex. */
-const readableShape: Readonly<Record<string, string>> = {
+const readableShape = {
   'engines.node': 'Write `engines.node` as `>=x.y.z`: the oldest Node this project works with.',
   packageManager: 'Write `packageManager` as `pnpm@x.y.z`: the release this project pins.',
-}
+} satisfies Readonly<Record<FloorField, string>>
 
 /** `major.minor.patch` and nothing else: a banner's suffix (`2.43.0.windows.1`) and a leading `v` are not the floor. */
 const versionPattern = /(?:^|[^\d.])(\d+\.\d+\.\d+)/u
@@ -148,7 +154,7 @@ const floorsIn = (deps: { readonly file: string; readonly manifest: unknown }): 
     if (value === undefined) return
     const floor = pattern.exec(value)?.[1]
     if (floor === undefined) {
-      unreadable.push({ field, value, hint: readableShape[field] ?? `Write ${field} as a bare version.` })
+      unreadable.push({ field, value, hint: readableShape[field] })
       return
     }
     // Only a floor above the manifest's is a raise: a project never talks this build below what its own code relies on.
@@ -166,31 +172,28 @@ const floorsIn = (deps: { readonly file: string; readonly manifest: unknown }): 
  * The floors the project root carries in its `package.json`, read through the `FileSystem` this process has: a project
  * that pins no floor, or has no manifest, answers `none` and the manifest decides alone.
  */
-const readProjectFloors = (deps: {
+const readProjectFloors = Effect.fn('toolchain read project floors')(function* (deps: {
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   readonly project: string
-}): Effect.Effect<Option.Option<ProjectFloors>> =>
-  Effect.gen(function* () {
-    const file = deps.path.join(deps.project, 'package.json')
-    if (!(yield* deps.fs.exists(file).pipe(Effect.orElseSucceed(() => false)))) return Option.none<ProjectFloors>()
-    const text = yield* deps.fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
-    return floorsIn({ file, manifest: Option.getOrUndefined(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))(text)) })
-  })
+}) {
+  const file = deps.path.join(deps.project, 'package.json')
+  if (!(yield* deps.fs.exists(file).pipe(Effect.orElseSucceed(() => false)))) return Option.none<ProjectFloors>()
+  const text = yield* deps.fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
+  return floorsIn({ file, manifest: Option.getOrUndefined(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))(text)) })
+})
 
 /**
- * The floors this runtime's project raises. The project comes from the config a boot provides, so the doctor's `tools`
- * check applies them without a caller handing it a path; a host without that service (a Worker, a browser, a test that
- * reads a row list) answers no project floors, and the manifest decides alone.
+ * The floors the project this runtime acts on raises: the boot hands its project directory to the plugin and the doctor,
+ * so neither asks the caller for a path. No project, or a host without a file service (a Worker, a browser), answers no
+ * project floors, and the manifest decides alone.
  */
-const currentProjectFloors: Effect.Effect<Option.Option<ProjectFloors>> = Effect.gen(function* () {
-  const config = yield* Effect.serviceOption(RuntimeConfig)
-  const project = Option.flatMap(config, each => Option.fromNullishOr(each.project))
-  if (Option.isNone(project)) return Option.none<ProjectFloors>()
+const projectFloorsAt = Effect.fn('toolchain project floors')(function* (project: string | null | undefined) {
+  if (project === undefined || project === null) return Option.none<ProjectFloors>()
   const fs = yield* Effect.serviceOption(FileSystem.FileSystem)
   const path = yield* Effect.serviceOption(Path.Path)
   if (Option.isNone(fs) || Option.isNone(path)) return Option.none<ProjectFloors>()
-  return yield* readProjectFloors({ fs: fs.value, path: path.value, project: project.value })
+  return yield* readProjectFloors({ fs: fs.value, path: path.value, project })
 })
 
 /** The manifest with a project's floors applied: a floor raises a row's minimum, and never lowers one. */
@@ -367,11 +370,12 @@ export class Toolchain {
    * table.
    */
   static readonly effective = (deps: {
+    readonly project?: string | null | undefined
     readonly requirements?: ReadonlyArray<ToolRequirement> | undefined
     readonly checkout?: boolean | undefined
   }): Effect.Effect<{ readonly floors: Option.Option<ProjectFloors>; readonly requirements: ReadonlyArray<ToolRequirement> }> =>
     Effect.gen(function* () {
-      const floors = yield* currentProjectFloors
+      const floors = yield* projectFloorsAt(deps.project)
       const checkout = deps.checkout ?? (yield* runsFromCheckout)
       const requirements = withProjectFloors(Toolchain.forInstallation({ requirements: deps.requirements ?? Toolchain.requirements, checkout }), floors)
       return { floors, requirements }
@@ -396,21 +400,22 @@ export class Toolchain {
     )
 
   /** `toolchain.requirements`: the effective rows, each naming the `package.json` field that raised it. */
-  static readonly table: Effect.Effect<ToolchainRequirements> = Effect.map(Toolchain.effective({}), effective => {
-    const project = Option.getOrUndefined(effective.floors)
-    return {
-      projectFile: project?.file ?? null,
-      requirements: effective.requirements.map(requirement => ({
-        tool: requirement.tool,
-        minimum: requirement.minimum,
-        required: requirement.required,
-        why: requirement.why,
-        upgrade: requirement.upgrade,
-        raisedBy: raisedFor(requirement, project)?.field ?? null,
-      })),
-      unreadable: (project?.unreadable ?? []).map(range => ({ field: range.field, value: range.value, hint: range.hint })),
-    }
-  })
+  static readonly table = (deps: { readonly project?: string | null | undefined }): Effect.Effect<ToolchainRequirements> =>
+    Effect.map(Toolchain.effective(deps), effective => {
+      const project = Option.getOrUndefined(effective.floors)
+      return {
+        projectFile: project?.file ?? null,
+        requirements: effective.requirements.map(requirement => ({
+          tool: requirement.tool,
+          minimum: requirement.minimum,
+          required: requirement.required,
+          why: requirement.why,
+          upgrade: requirement.upgrade,
+          raisedBy: raisedFor(requirement, project)?.field ?? null,
+        })),
+        unreadable: (project?.unreadable ?? []).map(range => ({ field: range.field, value: range.value, hint: range.hint })),
+      }
+    })
 
   /**
    * The `tools` finding of a report, from the rows a machine answered: `ok` when every tool that matters meets its
@@ -418,7 +423,7 @@ export class Toolchain {
    * reason the floor exists and the upgrade path, because a version warning with no next step is a dead end (AGENTS.md
    * 4).
    */
-  static readonly finding = (rows: ReadonlyArray<ToolRow>, project?: ProjectFloors | undefined): DoctorFinding => {
+  static readonly finding = (rows: ReadonlyArray<ToolRow>, project?: ProjectFloors | undefined): ToolsFinding => {
     const problems = rows.filter(isProblem)
     const raised = project === undefined ? [] : Object.entries(project.raised)
     const unreadable = project?.unreadable ?? []
@@ -462,9 +467,10 @@ export class Toolchain {
    */
   static readonly read = (deps: {
     readonly spawner: Option.Option<ProcessSpawner>
+    readonly project?: string | null | undefined
     readonly requirements?: ReadonlyArray<ToolRequirement> | undefined
     readonly checkout?: boolean | undefined
-  }): Effect.Effect<DoctorFinding> =>
+  }): Effect.Effect<ToolsFinding> =>
     Option.match(deps.spawner, {
       onNone: () =>
         Effect.succeed({

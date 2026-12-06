@@ -1,8 +1,8 @@
 import { CallerGrant, callerRootedAtOwner, CurrentInvocation } from '@maocode/kernel'
 import { Effect, Option } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
-import { type ToolchainPlan, type ToolchainUpgrade, ToolchainUpgradeRefused, toolchainUpgrade } from './toolchain-contracts.ts'
-import { ToolchainFix } from './toolchain-fix.ts'
+import { type ToolchainPlan, type ToolchainUpgrade, ToolchainUpgradeRefused, toolchainUpgrade } from './contracts.ts'
+import { ToolchainFix } from './fix.ts'
 import { Toolchain, type ToolRow } from './toolchain.ts'
 
 type ProcessSpawner = ChildProcessSpawner.ChildProcessSpawner['Service']
@@ -45,8 +45,9 @@ const personOnly = Effect.gen(function* () {
   return yield* refusal
 })
 
-const readHost = Effect.fn('toolchain read host')(function* (spawner: ProcessSpawner) {
-  const effective = yield* Toolchain.effective({})
+const readHost = Effect.fn('toolchain read host')(function* (deps: { readonly spawner: ProcessSpawner; readonly project: string | null }) {
+  const spawner = deps.spawner
+  const effective = yield* Toolchain.effective({ project: deps.project })
   const [rows, managers] = yield* Effect.all([Toolchain.probe({ spawner, requirements: effective.requirements }), ToolchainFix.managers({ spawner })], {
     concurrency: 2,
   })
@@ -77,9 +78,13 @@ const tailOf = (text: string) => (text.length <= outputTailCharacters ? text : t
  * person chose and reads the version again, because an exit code is not proof that the tool on `PATH` changed.
  */
 export class ToolchainOperations {
-  static readonly plan = Effect.fn('toolchain plan')(function* (deps: { readonly spawner: Option.Option<ProcessSpawner>; readonly upgrades: boolean }) {
+  static readonly plan = Effect.fn('toolchain plan')(function* (deps: {
+    readonly spawner: Option.Option<ProcessSpawner>
+    readonly project: string | null
+    readonly upgrades: boolean
+  }) {
     if (Option.isNone(deps.spawner)) return { skipped: true, managers: [], tools: [], plans: [], upgrades: deps.upgrades } satisfies ToolchainPlan
-    const host = yield* readHost(deps.spawner.value)
+    const host = yield* readHost({ spawner: deps.spawner.value, project: deps.project })
     return {
       skipped: false,
       managers: host.managers,
@@ -97,12 +102,13 @@ export class ToolchainOperations {
 
   static readonly upgrade = Effect.fn('toolchain upgrade')(function* (deps: {
     readonly spawner: Option.Option<ProcessSpawner>
+    readonly project: string | null
     readonly upgrades: boolean
     readonly input: UpgradeInput
   }) {
     yield* personOnly
     const spawner = yield* spawnerOf(deps.spawner)
-    const host = yield* readHost(spawner)
+    const host = yield* readHost({ spawner, project: deps.project })
     const row = host.rows.find(each => each.tool === deps.input.tool)
     if (row === undefined)
       return yield* refused(`${deps.input.tool} is not a tool this build holds to a floor`, `Name one of ${host.rows.map(each => each.tool).join(', ')}.`)

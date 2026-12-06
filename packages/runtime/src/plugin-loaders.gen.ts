@@ -76,6 +76,7 @@ type PluginModules = {
   '@maocode/team': typeof import('@maocode/team')
   '@maocode/thread-notify': typeof import('@maocode/thread-notify')
   '@maocode/threads': typeof import('@maocode/threads')
+  '@maocode/toolchain': typeof import('@maocode/toolchain')
   '@maocode/triggers': typeof import('@maocode/triggers')
   '@maocode/tui-mcp': typeof import('@maocode/tui-mcp')
   '@maocode/web-app': typeof import('@maocode/web-app')
@@ -162,6 +163,7 @@ export const pluginLoaders: PluginLoaders = {
   '@maocode/team': () => import('@maocode/team'),
   '@maocode/thread-notify': () => import('@maocode/thread-notify'),
   '@maocode/threads': () => import('@maocode/threads'),
+  '@maocode/toolchain': () => import('@maocode/toolchain'),
   '@maocode/triggers': () => import('@maocode/triggers'),
   '@maocode/tui-mcp': () => import('@maocode/tui-mcp'),
   '@maocode/web-app': () => import('@maocode/web-app'),

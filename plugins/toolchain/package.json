@@ -1,0 +1,20 @@
+{
+  "name": "@maocode/toolchain",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts",
+    "./toolchain": "./src/toolchain.ts"
+  },
+  "dependencies": {
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "toolchain"
+  }
+}

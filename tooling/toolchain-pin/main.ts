@@ -1,7 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path, Schema } from 'effect'
-import { Toolchain } from '../../packages/runtime/src/toolchain.ts'
+import { Toolchain } from '../../plugins/toolchain/src/toolchain.ts'
 import { pinDrift } from './check.ts'
 
 /**
@@ -22,7 +22,7 @@ const program = Effect.gen(function* () {
   if (drift.length === 0) return yield* Console.log(`jj: CI installs the release Toolchain.requirements floors, ${workflowFile} pins it.`)
   for (const item of drift) yield* Console.error(`drift: ${item.problem}\n  fix: ${item.fix}`)
   return yield* new JjPinDrift({
-    message: `${drift.length} disagreement(s) between ${workflowFile} and the jj floor in packages/runtime/src/toolchain.ts.`,
+    message: `${drift.length} disagreement(s) between ${workflowFile} and the jj floor in plugins/toolchain/src/toolchain.ts.`,
     hint: 'Change the file each line names: raise JJ_VERSION in the workflow to the floor, or lower the floor with the tests it names. Do not delete the pin.',
   })
 })

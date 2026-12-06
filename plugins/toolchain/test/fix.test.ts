@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, Option } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import type { ToolRow } from '../src/toolchain.ts'
-import { type PackageManager, ToolchainFix } from '../src/toolchain-fix.ts'
+import { type PackageManager, ToolchainFix } from '../src/fix.ts'
 
 /** Every manager a plan can name, in this build's preference order: the package manager a host has first comes first. */
 const everyManager: ReadonlyArray<PackageManager> = ['nix', 'brew', 'corepack', 'fnm', 'cargo', 'apt-get', 'dnf', 'pacman', 'winget']

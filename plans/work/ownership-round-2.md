@@ -142,6 +142,7 @@ limits from tools-core; `mcp.surface.core` setting.
 | slice | state |
 | --- | --- |
 | S2 usage → observability, processes → processes | landed in this run |
-| S1, S3–S9, S2 rest | not started |
+| S6 toolchain → `plugins/toolchain` (R3; the `doctor` built-in still loads it and its `tools` check reads it lazily) | landed 2026-12-06 |
+| S1, S3–S5, S6 accounts check, S7–S9, S2 rest | not started |
 
 Resume here: S2's portals, accounts, elsewhere, then health; then S1(a).

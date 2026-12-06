@@ -10,8 +10,8 @@ import { InvalidConfig, loadConfig, RuntimeConfig, RuntimeProfile } from './conf
 import { type DoctorFinding, installationDoctor } from './doctor-contracts.ts'
 import { nodeDns } from './lazy-dns.ts'
 import { PluginControl } from './plugin-control.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 import { runtimeInfo } from './runtime-plugin.ts'
-import { Toolchain } from './toolchain.ts'
 import { trustStatus } from './trust.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
@@ -419,7 +419,8 @@ export const doctorPlugin = definePlugin({
     // The tools this build drives on the host, each against the floor the manifest declares: a machine can be broken in a
     // way no config file explains.
     const toolsCheck = Effect.fn('doctor tools')(function* () {
-      return yield* Toolchain.read({ spawner })
+      const { Toolchain } = yield* Effect.promise(() => loadPlugin('@maocode/toolchain'))
+      return yield* Toolchain.read({ spawner, project: config.project })
     })
 
     /**

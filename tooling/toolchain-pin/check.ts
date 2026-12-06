@@ -1,4 +1,4 @@
-import { Toolchain, type ToolRequirement } from '../../packages/runtime/src/toolchain.ts'
+import { Toolchain, type ToolRequirement } from '../../plugins/toolchain/src/toolchain.ts'
 
 /**
  * One tool, two numbers. `.github/workflows/ci.yml` installs jj from a release tarball by hand, because the runner has
@@ -48,7 +48,7 @@ export const pinDrift = (input: { readonly workflow: string; readonly requiremen
     return [
       {
         problem: 'Toolchain.requirements lists no jj row, so CI and the floor have nothing left to agree on',
-        fix: 'Put the jj row back in `Toolchain.requirements` (packages/runtime/src/toolchain.ts): the workflow installs a tool the manifest no longer describes.',
+        fix: 'Put the jj row back in `Toolchain.requirements` (plugins/toolchain/src/toolchain.ts): the workflow installs a tool the manifest no longer describes.',
       },
     ]
   }
@@ -56,7 +56,7 @@ export const pinDrift = (input: { readonly workflow: string; readonly requiremen
   if (!exactRelease.test(floor.minimum)) {
     drift.push({
       problem: `the jj floor ${floor.minimum} is not an exact release (major.minor.patch), and the workflow installs jj from a tarball URL built out of a release tag`,
-      fix: `Name a released jj version as the floor in \`Toolchain.requirements\` (packages/runtime/src/toolchain.ts), not ${floor.minimum}.`,
+      fix: `Name a released jj version as the floor in \`Toolchain.requirements\` (plugins/toolchain/src/toolchain.ts), not ${floor.minimum}.`,
     })
   }
   const pins = pinnedJj(input.workflow)
@@ -99,7 +99,7 @@ export const pinDrift = (input: { readonly workflow: string; readonly requiremen
     if (exactRelease.test(pinned) && Toolchain.compareVersions(pinned, floor.minimum) < 0) {
       drift.push({
         problem: `CI installs jj ${pinned}, below the jj floor ${floor.minimum} in \`Toolchain.requirements\`, so the tests CI runs on a release this build does not support`,
-        fix: `Raise \`JJ_VERSION\` in .github/workflows/ci.yml to ${floor.minimum} or newer; lowering the floor instead means editing packages/runtime/src/toolchain.ts and the workspace tests it names, not the pin.`,
+        fix: `Raise \`JJ_VERSION\` in .github/workflows/ci.yml to ${floor.minimum} or newer; lowering the floor instead means editing plugins/toolchain/src/toolchain.ts and the workspace tests it names, not the pin.`,
       })
     }
   }

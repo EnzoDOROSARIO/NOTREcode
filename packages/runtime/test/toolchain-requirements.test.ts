@@ -2,8 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@maocode/kernel'
 import { Effect, Layer, Path, Schema } from 'effect'
 import { local } from '../src/index.ts'
-import { ToolchainRequirements } from '../src/toolchain-contracts.ts'
-import { Toolchain } from '../src/toolchain.ts'
+import { ToolchainRequirements } from '@maocode/toolchain/contracts'
+import { Toolchain } from '@maocode/toolchain/toolchain'
 import { environment, platform, scratch } from './harness.ts'
 
 /**

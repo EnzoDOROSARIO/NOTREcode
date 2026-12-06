@@ -108,6 +108,7 @@
     "@maocode/themes",
     "@maocode/threads",
     "@maocode/timestamps",
+    "@maocode/toolchain",
     "@maocode/tools-core",
     "@maocode/triggers",
     "@maocode/tui-mcp",

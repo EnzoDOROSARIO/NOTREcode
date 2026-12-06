@@ -1,12 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem } from 'effect'
-import { Toolchain, type ToolRequirement } from '../../../packages/runtime/src/toolchain.ts'
+import { Toolchain, type ToolRequirement } from '../../../plugins/toolchain/src/toolchain.ts'
 import { pinDrift } from '../check.ts'
 
 /**
  * `.github/workflows/ci.yml` installs jj by hand from a release tarball, while `Toolchain.requirements` holds the jj
- * floor this build's workspace tests need (`packages/runtime/src/toolchain.ts`). Two numbers for one tool drift in both
+ * floor this build's workspace tests need (`plugins/toolchain/src/toolchain.ts`). Two numbers for one tool drift in both
  * directions: CI can install a release below the floor, and the floor can name a release the workflow has no way to
  * install. These hold the workflow CI runs, unchanged, to the floor the build reads, and pin each direction with the
  * one-line fixture that shows it.
@@ -136,7 +136,7 @@ describe('toolchain-pin', () => {
   it('fails when the manifest lists no jj row at all', () => {
     const drift = pinDrift({ workflow: jjStep({ pinned: '0.46.0' }), requirements: [] })
     assert.lengthOf(drift, 1)
-    assert.include(drift[0]?.fix, 'packages/runtime/src/toolchain.ts')
+    assert.include(drift[0]?.fix, 'plugins/toolchain/src/toolchain.ts')
   })
 
   it.effect('holds the workflow CI runs to the jj floor this build reads', () =>

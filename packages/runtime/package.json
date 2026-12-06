@@ -120,6 +120,7 @@
     "@maocode/thread-titles": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/timestamps": "workspace:*",
+    "@maocode/toolchain": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "@maocode/transport": "workspace:*",
     "@maocode/triggers": "workspace:*",

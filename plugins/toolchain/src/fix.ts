@@ -1,7 +1,7 @@
 import { boundedOutput } from '@maocode/kernel/bounded-output'
 import { Duration, Effect, Option, type PlatformError } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
-import type { PackageManagerName } from './toolchain-contracts.ts'
+import type { PackageManagerName } from './contracts.ts'
 import { Toolchain, type ToolRow } from './toolchain.ts'
 
 /**
