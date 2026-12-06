@@ -37,31 +37,26 @@ An assistant recommendation is not a decision until the user accepts it. Do not 
 17. [16-stack-review.md](16-stack-review.md) — dependency and stack review, verdicts and exit criteria.
 18. [17-verification-debt.md](17-verification-debt.md) — every claim no test proves, with its test, periodic check or manual command.
 19. [18-kernel-scope.md](18-kernel-scope.md) — what the kernel may and may not know, and the prioritized scope changes.
-20. [19-docs-site.md](19-docs-site.md) — `CANDIDATE`: migrate the docs site to Astro Starlight (search, versions, preview deploys), keeping the generated reference as the source of truth.
+20. [19-docs-site.md](19-docs-site.md) — the docs site on Astro Starlight: phases 0–2 built (site, plugin catalog, profile builder, local only); guide split, versions, deploy and previews `CANDIDATE`.
 21. [20-build.md](20-build.md) — build step: sources vs rolldown bundles vs per-package builds and turbo, measured; what ships bundled.
 22. [21-dogfood.md](21-dogfood.md) — dogfooding (X-1): the daily flow run on maocode itself, every friction ranked, fixed or assigned.
 23. [22-dsh-ports.md](22-dsh-ports.md) — native ports of the DSH plugins: every dshfiles package ranked by value × cost (ported, port next, covered, compat, drop).
-24. [24-user-preferences.md](24-user-preferences.md) — the user's own software preferences (DSH web profile, Zed/Ghostty configuration, agent instructions), each with its evidence and verdict: default, alex profile, web-shell/TUI handoff, VISION or skip.
-25. [25-dshfiles-dx-review.md](25-dshfiles-dx-review.md) — dshfiles' developer experience (lint ratchet, skills index, scripts, CI, hooks, test harness) against maocode's: adopt / adapt / reject per item, what landed.
-26. [26-tool-context.md](26-tool-context.md) — what each channel (agent loop, MCP, WebMCP, code mode) puts in a model's context, measured; the progressive surface (core + tools.search/describe/call) that keeps every tool reachable.
-27. [29-install-less-sharing.md](29-install-less-sharing.md) — `DEFERRED`: helping with one folder from a browser link (what a tab can do, security model, WebContainer alternatives with licenses); the three reusable pieces that landed.
-28. [30-effect-ui.md](30-effect-ui.md) — `DECIDED` 2026-11-26: the web UI migrates from Foldkit to Effect UI (strangler, islands until the full Effect UI shell); Effect UI's own terminal target `OPEN`, a custom renderer over our TUI `CANDIDATE`.
-29. [upstream-issues.md](upstream-issues.md) — upstream bugs, how maocode copes with each, and the draft issue to file.
-30. [VISION.md](../VISION.md) — every capability we want, one line each with its status, and the intent check against the original conversation.
-31. [31-deferred.md](31-deferred.md) — the index of every deferred, candidate and open item from the plans that had no versioned home (portals, spaces, team space, invites, secrets, runtimes, onboarding, obvious, lazy boot, ui parity, remote visibility, profiles, delta, and the assists, ACP, notifications, sharing, browser UI, features and queue holds).
-
-32. [32-plans-as-steps.md](32-plans-as-steps.md) — `DECIDED` 2026-11-28: a plan is steps with win conditions (checks, an event, a judge through `decide.ask`, or a rare human gate that must name its reason); `goals` stays its own plugin.
-33. [Working plans](work/README.md) — versioned snapshots from 2026-11-26 and 2026-11-27, with landed chunks and open work.
-34. [Dropped ideas](dropped/README.md) — every idea the owner or the lead dropped or rejected, one line each with why and when, so the live plans carry current intent only.
+24. [23-dshfiles-review.md](23-dshfiles-review.md) — everything dshfiles has (plugins, apps, tools, skills, CI, docs) and what maocode takes from it, reviewed 2026-11-25.
+25. [23-starwatch.md](23-starwatch.md) — `CANDIDATE` saved-links triage plugin (Starboard source, optional model pass, digest first).
+26. [24-star-scout.md](24-star-scout.md) — recently active starred repositories worth adopting, porting or reading, scoped to maocode.
+27. [24-user-preferences.md](24-user-preferences.md) — the user's own software preferences (DSH web profile, Zed/Ghostty configuration, agent instructions), each with its evidence and verdict: default, alex profile, web-shell/TUI handoff, VISION or skip.
+28. [25-dshfiles-dx-review.md](25-dshfiles-dx-review.md) — dshfiles' developer experience (lint ratchet, skills index, scripts, CI, hooks, test harness) against maocode's: adopt / adapt / reject per item, what landed.
+29. [26-tool-context.md](26-tool-context.md) — what each channel (agent loop, MCP, WebMCP, code mode) puts in a model's context, measured; the progressive surface (core + tools.search/describe/call) that keeps every tool reachable.
+30. [29-install-less-sharing.md](29-install-less-sharing.md) — `DEFERRED`: helping with one folder from a browser link (what a tab can do, security model, WebContainer alternatives with licenses); the three reusable pieces that landed.
+31. [30-effect-ui.md](30-effect-ui.md) — `DECIDED` 2026-11-26: the web UI migrates from Foldkit to Effect UI (strangler, islands until the full Effect UI shell); Effect UI's own terminal target (OpenTUI) `REJECTED`, our TUI renderer `DECIDED`, Effect UI components on that renderer `CANDIDATE`.
+32. [upstream-issues.md](upstream-issues.md) — upstream bugs, how maocode copes with each, and the draft issue to file.
+33. [VISION.md](../VISION.md) — every capability we want, one line each with its status, and the intent check against the original conversation.
+34. [31-deferred.md](31-deferred.md) — the index of every deferred, candidate and open item from the plans that had no versioned home (portals, spaces, team space, invites, secrets, runtimes, onboarding, obvious, lazy boot, ui parity, remote visibility, profiles, delta, and the assists, ACP, notifications, sharing, browser UI, features and queue holds).
+35. [32-plans-as-steps.md](32-plans-as-steps.md) — `DECIDED` 2026-11-28: a plan is steps with win conditions (checks, an event, a judge through `decide.ask`, or a rare human gate that must name its reason); `goals` stays its own plugin.
+36. [Working plans](work/README.md) — the roadmap of agreed work not yet done and the working plans (2026-11-26 to 2026-12-05) that still hold open chunks.
+37. [Dropped ideas](dropped/README.md) — every idea the owner or the lead dropped or rejected, one line each with why and when, so the live plans carry current intent only.
 
 ## Sources
 
 1. `T:<line>` references point to `full.md`, the full export of the design conversation, kept in version control history at commit `ffcaa5b0` (`jj file show -r ffcaa5b0 full.md`). The same commit holds the earlier `VISION.md` and `SOURCE.md`.
 2. [sources/research-hook-composition.md](sources/research-hook-composition.md) — how other harnesses and plugin systems compose hooks.
-
-- [13-cli.md](13-cli.md): CLI design survey and command surface
-- [14-gap-audit.md](14-gap-audit.md): Requirements vs code, principle gaps, waves
-- [15-inspiration.md](15-inspiration.md): Ideas from other projects: adopt / adapt / reject
-- [17-verification-debt.md](17-verification-debt.md): every claim no test proves, with its test, periodic check or manual command
-- [23-starwatch.md](23-starwatch.md): `CANDIDATE` saved-links triage plugin (Starboard source, optional model pass, digest first)
-- [24-star-scout.md](24-star-scout.md): recently active starred repos worth adopting, porting or reading, scoped to maocode
