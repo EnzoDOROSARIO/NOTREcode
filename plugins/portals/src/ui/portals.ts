@@ -666,7 +666,7 @@ const leftChip = PortalsDef.fragment((h, model: PortalsModel, row: PortalRow) =>
   const tone = row.status === 'open' ? panelClasses.chipSuccess : row.status === 'expired' ? panelClasses.chipWarning : panelClasses.chip
   return h.span
     .attr('data-portal-left', text)
-    .attr('title', row.closedAt === null ? `until ${moment(row.expiresAt)}` : `closed ${moment(row.closedAt)}`)
+    .attr('data-tip', row.closedAt === null ? `until ${moment(row.expiresAt)}` : `closed ${moment(row.closedAt)}`)
     .class(tone)
     .children(text)
 })
