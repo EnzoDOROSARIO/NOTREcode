@@ -55,8 +55,8 @@ describe('the thread header on a phone', () => {
             locator: page.locator('header [data-wb-slot="thread.header.actions"]:not(:has([data-wb-body-loading]))').first(),
             state: 'attached',
           })
-          // Settled: the account's mark drawn, and presence answered without the finished turn's agent (a mid-turn answer
-          // lists it until the next heartbeat).
+          // Settled: the account's mark drawn, and presence answered without the finished turn's agent (presence announces
+          // the run's end, so the chip drops it within a second).
           for (const settled of ['header button[data-route-sheet-trigger]', 'header [data-presence="alone"]'])
             yield* waitStep({ page, step: `the header settled (${settled})`, locator: page.locator(settled), state: 'attached' })
           // Row one is the drawer button and the title: the title reads, and it is not a 90 px stub beside the controls.

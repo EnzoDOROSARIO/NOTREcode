@@ -1031,9 +1031,11 @@ export interface LayoutViewInputs<M, RV = never> {
     /**
      * A budget, a header bar's: how many items the slot draws before it folds the rest by rank, and which `part` to draw,
      * `shown` the items within it or `folded` the rest, for the host's own menu (the thread header's ⋯). A pinned item
-     * (`SlotItem.pinned`) is always shown and takes none of the budget. Default none: every item draws, and a row wraps.
+     * (`SlotItem.pinned`) takes none of the budget and is shown while the bar has room for it: on a phone the host measures
+     * how many fit (`pinnedShown`, by rank; default all) and the rest fold too, each staying mounted in a hidden `data-wb-slot-spilled`
+     * marker in the bar, so its work goes on and the measure knows it. Default none: every item draws, and a row wraps.
      */
-    readonly fold?: { readonly wide: number; readonly phone: number; readonly part: 'shown' | 'folded' } | undefined
+    readonly fold?: { readonly wide: number; readonly phone: number; readonly part: 'shown' | 'folded'; readonly pinnedShown?: number | undefined } | undefined
   }
 }
 
@@ -2662,24 +2664,32 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         item => item.command === undefined && slotWhenHolds({ when: item.when, params: slot.input }),
       )
       const items = slot.item === undefined ? ordered : ordered.filter(item => item.id === slot.item)
-      const draw = (item: (typeof items)[number]) => {
+      const body = (item: (typeof items)[number]) => {
         const key = slotItemKey(item)
-        return h.div
-          .key(item.id)
-          .class(styles.slot)
-          .attr('data-wb-slot-item', item.id)
-          .children(hostedBody({ key, instance: `${key}#${slot.key ?? 'default'}`, input: slot.input, loading: slot.loading }))
+        return hostedBody({ key, instance: `${key}#${slot.key ?? 'default'}`, input: slot.input, loading: slot.loading })
       }
+      const draw = (item: (typeof items)[number]) => h.div.key(item.id).class(styles.slot).attr('data-wb-slot-item', item.id).children(body(item))
       const fold = slot.fold
       if (fold === undefined) return h.div.class(styles.slot).attr('data-wb-slot', slot.name).children(items.map(draw))
-      // A pinned item stays in the bar and takes none of the budget (`SlotItem.pinned`).
+      // A pinned item takes none of the budget (`SlotItem.pinned`) and stays in the bar while a phone's bar has room for it.
       const budget = model.phone ? fold.phone : fold.wide
       const budgeted = items.filter(item => item.pinned !== true)
-      const inBar = (item: (typeof items)[number]) => item.pinned === true || budgeted.indexOf(item) < budget
+      const pinned = items.filter(item => item.pinned === true)
+      const pinnedShown = model.phone ? (fold.pinnedShown ?? pinned.length) : pinned.length
+      const spilled = (item: (typeof items)[number]) => item.pinned === true && pinned.indexOf(item) >= pinnedShown
+      const inBar = (item: (typeof items)[number]) => (item.pinned === true ? !spilled(item) : budgeted.indexOf(item) < budget)
+      // Moved to the menu, a pinned item stays mounted out of sight and out of the tab order: its work goes on (presence
+      // keeps renewing this page's watch) and its state survives the move back, while the menu draws it for the reader.
+      const marker = (item: (typeof items)[number]) => h.div.key(item.id).attr('data-wb-slot-spilled', item.id).attr('hidden', '').children(body(item))
+      if (fold.part === 'folded')
+        return h.div
+          .class(styles.slot)
+          .attr('data-wb-slot', slot.name)
+          .children(items.filter(item => !inBar(item)).map(draw))
       return h.div
         .class(styles.slot)
         .attr('data-wb-slot', slot.name)
-        .children(items.filter(item => inBar(item) === (fold.part === 'shown')).map(draw))
+        .children(items.flatMap(item => (inBar(item) ? [draw(item)] : spilled(item) ? [marker(item)] : [])))
     }
 
     if (inputs.slot !== undefined) return slotView(inputs.slot)

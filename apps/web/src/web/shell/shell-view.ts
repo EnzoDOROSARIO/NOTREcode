@@ -121,10 +121,13 @@ export const makeShellView = (options: ShellViewOptions) => {
       readonly item?: string
       readonly loading?: string
       readonly part?: 'shown' | 'folded'
+      /** How many pinned items a phone's bar has room for (`ThreadPanelModel.headerFit`); `null` keeps them all. */
+      readonly pinnedShown?: number | null
     },
   ) => {
     const budget = slotBudget(input.name)
-    const fold = budget === undefined || input.part === undefined ? undefined : { ...budget, part: input.part }
+    const pinnedShown = input.pinnedShown ?? undefined
+    const fold = budget === undefined || input.part === undefined ? undefined : { ...budget, part: input.part, pinnedShown }
     return layoutView(h, model.panels, { wrap: toPanels, slot: { ...input, fold } })
   }
 
@@ -206,7 +209,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       .style({ display: 'contents' })
       .children(
         slot(h, model, { name: shellSlots.threadHeaderLead, input, key, part: 'folded' }),
-        slot(h, model, { name: shellSlots.threadHeader, input, key, part: 'folded' }),
+        slot(h, model, { name: shellSlots.threadHeader, input, key, part: 'folded', pinnedShown: model.threads[options.panel]?.headerFit ?? null }),
       )
   }
 
@@ -287,7 +290,9 @@ export const makeShellView = (options: ShellViewOptions) => {
       // Plugin header actions (`thread.header.actions`), ordered by their before/after; slot keys name the panel too.
       // What passes their budget folds into the thread's ⋯ (`headerChips`); a phone's header folds them all.
       headerSlot: (): Content | null =>
-        threadId === '' ? null : slot(h, model, { name: shellSlots.threadHeader, input: { threadId }, key: `${panel}:${threadId}`, part: 'shown' }),
+        threadId === ''
+          ? null
+          : slot(h, model, { name: shellSlots.threadHeader, input: { threadId }, key: `${panel}:${threadId}`, part: 'shown', pinnedShown: item.headerFit }),
       headerLead: (): Content | null =>
         threadId === '' ? null : slot(h, model, { name: shellSlots.threadHeaderLead, input: { threadId }, key: `${panel}:${threadId}`, part: 'shown' }),
       // The first-run checklist sits on the empty page of the current New thread tab only; another machine's browser

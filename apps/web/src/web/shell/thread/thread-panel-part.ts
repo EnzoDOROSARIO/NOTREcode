@@ -14,6 +14,7 @@ import { PickedFile } from '../../views/attachments.ts'
 import { QueueChange } from '../../views/queue-change.ts'
 import { threadHeaderChannels } from '../../views/thread-header-facts.ts'
 import { ComposerBar } from './composer-bar.ts'
+import { FitHeader } from './header-fit.ts'
 import { HoldsMessage, HoldsModel, HoldsPart } from './holds-part.ts'
 import { ReviewCardMessage, ReviewCardModel, ReviewCardPart } from './review-card-part.ts'
 import { RunControlMessage, RunControlModel, RunControlPart } from './run-control-part.ts'
@@ -78,6 +79,8 @@ export const ThreadPanelModel = Schema.Struct({
   queue: Schema.Number,
   /** A file drag is over this panel: its drop mask says where the files go. */
   dropping: Schema.Boolean,
+  /** How many pinned header chips a phone's bar has room for (`header-fit.ts`); `null`: all, on a wide page or unmeasured. */
+  headerFit: Schema.NullOr(Schema.Number),
 })
 export type ThreadPanelModel = typeof ThreadPanelModel.Type
 
@@ -118,6 +121,8 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   DragLeft: {},
   /** Files dropped on the panel: they join the composer's tray, as picked or pasted ones do. */
   DroppedFiles: { files: Schema.Array(PickedFile) },
+  /** The phone header measured how many pinned chips fit (`FitHeader`); the rest move into the thread's ⋯. */
+  HeaderFitted: { pinned: Schema.NullOr(Schema.Number) },
 })
 
 /**
@@ -336,6 +341,7 @@ const init = (): ThreadPanelStep => {
       queue: 0,
       dropping: false,
       columnWidth: readColumnWidth(),
+      headerFit: null,
     },
     commands: wrapped(opened.commands, fromThreadView),
   }
@@ -441,6 +447,8 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       return { model: model.dropping ? model : { ...model, dropping: true }, commands: [] }
     case 'DragLeft':
       return { model: model.dropping ? { ...model, dropping: false } : model, commands: [] }
+    case 'HeaderFitted':
+      return { model: model.headerFit === message.pinned ? model : { ...model, headerFit: message.pinned }, commands: [] }
     case 'DroppedFiles': {
       const settled = { ...model, dropping: false }
       return acceptsFiles(settled)
@@ -603,8 +611,9 @@ const styles = {
     // A phone draws the drawer, the title and the ⋯ on one line, as DSH's phone top bar does: the chips are in the ⋯.
     // Its 44 px targets space themselves, so the gap is half (a pinned chip's gap is title width it does not get).
     // The pinned chips share what the title leaves (`title`'s 96 px floor) and drop whole from the end when it runs out,
-    // the priority+ bar of GitHub's and Linear's phone headers: they wrap onto a second line the 44 px row clips. A
-    // module chip's words (`data-header-chip-label`, as `headerChip.label` for an island) fold to its mark.
+    // the priority+ bar of GitHub's and Linear's phone headers: `header-fit.ts` measures how many fit and the rest move
+    // into the thread's ⋯; the 44 px row still clips a frame drawn before that measure. A module chip's words
+    // (`data-header-chip-label`, as `headerChip.label` for an island) fold to its mark.
     phone: {
       minHeight: '52px',
       paddingInline: 1,
@@ -909,31 +918,34 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
     runId: runControl.runId,
     runActive: runActive(model),
   })
-  return h.header.class(classes(styles.header, phoneTargets)).children(
-    inputs.region(ThreadRegions.header, {
-      'core:lead': () => inputs.lead(),
-      // The start group, then everything after it at the bar's end as DSH's does.
-      'core:lead-actions': () => h.div.class(styles.headerLead).attr('data-part', 'header-lead').children(inputs.headerLead()),
-      'core:trail': () => inputs.trail(),
-      'core:title': () =>
-        h.h1
-          .attr('id', scopedId('thread-title'))
-          .class(classes(styles.title, truncate))
-          .children(threadView.threadId === '' ? '' : threadView.title),
-      'core:actions': () => inputs.headerSlot(),
-      'core:run-state': () =>
-        h.span
-          .attr('id', scopedId('run-state'))
-          .class(styles.runState)
-          .attr('data-state', runControl.state)
-          .attr('aria-live', 'polite')
-          .children(
-            ...(words === undefined
-              ? [h.span.class(srOnly).children(runControl.state)]
-              : [h.span.class(runDot(runControl.state)), h.span.class(styles.runWords).children(words)]),
-          ),
-    }),
-  )
+  return h.header
+    .class(classes(styles.header, phoneTargets))
+    .onMount(FitHeader({}).pipe(Mount.map(pinned => inputs.wrap(ThreadPanelMessage.HeaderFitted({ pinned })))))
+    .children(
+      inputs.region(ThreadRegions.header, {
+        'core:lead': () => inputs.lead(),
+        // The start group, then everything after it at the bar's end as DSH's does.
+        'core:lead-actions': () => h.div.class(styles.headerLead).attr('data-part', 'header-lead').children(inputs.headerLead()),
+        'core:trail': () => inputs.trail(),
+        'core:title': () =>
+          h.h1
+            .attr('id', scopedId('thread-title'))
+            .class(classes(styles.title, truncate))
+            .children(threadView.threadId === '' ? '' : threadView.title),
+        'core:actions': () => inputs.headerSlot(),
+        'core:run-state': () =>
+          h.span
+            .attr('id', scopedId('run-state'))
+            .class(styles.runState)
+            .attr('data-state', runControl.state)
+            .attr('aria-live', 'polite')
+            .children(
+              ...(words === undefined
+                ? [h.span.class(srOnly).children(runControl.state)]
+                : [h.span.class(runDot(runControl.state)), h.span.class(styles.runWords).children(words)]),
+            ),
+      }),
+    )
 }
 
 const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {

@@ -79,8 +79,8 @@ describe('web: budgets', () => {
             // The chip never squeezes the title to an ellipsis on a phone: the model chip gives way first. A wide screen
             // names the thread in its tab only (DESIGN.md, Panels 1).
             if (phone(viewport)) {
-              // Measured once the header settled: every pinned chip drawn and presence past its first answer (one read
-              // mid-turn still lists the turn's agent until the next heartbeat; the title keeps its floor either way).
+              // Measured once the header settled: every pinned chip drawn and presence past its first answer (the title
+              // keeps its floor whatever presence lists, and chips past the room move into the ⋯).
               yield* seeAttached(page, 'header [data-wb-slot="thread.header.actions"]:not(:has([data-wb-body-loading]))')
               yield* seeAttached(page, 'header button[data-route-sheet-trigger]')
               yield* seeAttached(page, 'header [data-presence]:not([data-presence="reading"])')
@@ -159,7 +159,32 @@ describe('web: budgets', () => {
           assert.isAtLeast(title, 96, `the title keeps room for a few words (${title}px)`)
           const menu = yield* Effect.promise(() => page.locator('#thread-menu').evaluate(element => element.getBoundingClientRect().right))
           assert.isAtMost(menu, phoneView.width, 'the thread menu stays on screen')
+          // The chips that do not fit move into the ⋯ (GitHub's and Linear's phone bars) instead of wrapping onto a line the
+          // 44 px bar clips, where they stayed in the tab order unseen: every control left in the bar is whole inside it.
+          const clipped = yield* Effect.promise(() =>
+            page
+              .locator('header [data-wb-slot="thread.header.actions"]')
+              .first()
+              .evaluate(slot => {
+                const bar = slot.getBoundingClientRect()
+                return [...slot.querySelectorAll('button, a[href], input, [tabindex]:not([tabindex="-1"])')]
+                  .filter(control => control.getClientRects().length > 0)
+                  .filter(control => {
+                    const box = control.getBoundingClientRect()
+                    return box.top < bar.top - 1 || box.bottom > bar.bottom + 1 || box.right > bar.right + 1 || box.left < bar.left - 1
+                  })
+                  .map(control => control.getAttribute('aria-label') ?? control.textContent ?? control.tagName)
+              }),
+          )
+          assert.deepStrictEqual(clipped, [], 'no control is clipped by the bar')
+          const spilled = yield* Effect.promise(() =>
+            page.locator('header [data-wb-slot-spilled]').evaluateAll(markers => markers.map(marker => marker.getAttribute('data-wb-slot-spilled') ?? '')),
+          )
+          assert.isNotEmpty(spilled, 'four pinned chips do not fit beside the title on a 390 px phone')
           yield* paths.shoot(page, 'budgets-phone-05-every-chip.png')
+          yield* Effect.promise(() => page.locator('#thread-menu').click())
+          for (const id of spilled) yield* seeVisible(page, `[data-wb-slot-item="${id}"]`)
+          yield* paths.shoot(page, 'budgets-phone-06-menu-chips.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Boots the dev server and Chromium, two CLI writes and a turn that parks on its approval.

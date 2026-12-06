@@ -9,7 +9,7 @@ import { emptyDocument, labelBody, layoutHost } from './ui-host.ts'
 
 /** `slots.test.ts` on the Effect UI layout part: the same slot budgets, drawn by the part's view in a scene. */
 
-type Fold = { readonly wide: number; readonly phone: number; readonly part: 'shown' | 'folded' }
+type Fold = { readonly wide: number; readonly phone: number; readonly part: 'shown' | 'folded'; readonly pinnedShown?: number }
 
 /** The thread header's budget as the shell declares it: five in the bar on a wide page, none on a phone. */
 const header = { wide: 5, phone: 0 }
@@ -95,6 +95,20 @@ describe('docked slot budgets', () => {
       const folded = yield* testSlot('thread.header.actions', { phone: true, pinned: [4], fold: { ...header, part: 'folded' } })
       for (const rank of [1, 2, 3, 5]) folded.expect(item(rank)).toExist()
       folded.expect(item(4)).toBeAbsent()
+    }),
+  )
+
+  // The priority+ bar of GitHub's and Linear's phone headers: pinned items the host measured no room for move into its
+  // menu, by rank, instead of wrapping onto a line the bar clips; the bar keeps each mounted in a hidden marker naming it.
+  it.effect('folds the pinned items past the room the host measured, leaving a marker for each in the bar', () =>
+    Effect.gen(function* () {
+      const fold = { ...header, pinnedShown: 1 }
+      const shown = yield* testSlot('thread.header.actions', { phone: true, pinned: [2, 4], fold: { ...fold, part: 'shown' } })
+      shown.expect(item(2)).toExist().expect(item(4)).toBeAbsent().expect(Locator.attr('data-wb-slot-spilled', 'item-4')).toExist()
+      const folded = yield* testSlot('thread.header.actions', { phone: true, pinned: [2, 4], fold: { ...fold, part: 'folded' } })
+      folded.expect(item(4)).toExist().expect(item(2)).toBeAbsent()
+      const wide = yield* testSlot('thread.header.actions', { pinned: [2, 4], fold: { ...fold, part: 'shown' } })
+      wide.expect(item(4)).toExist().expect(Locator.attr('data-wb-slot-spilled', 'item-4')).toBeAbsent()
     }),
   )
 

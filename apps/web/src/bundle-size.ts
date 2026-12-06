@@ -893,7 +893,10 @@ import { type BuiltChunk, buildWeb } from './build.ts'
 // 71 416 / 337 079 once stacked on A6.
 // Initial 337 200 → 337 500 for multiplayer M10 (the thread view's `agents.ofThread` read and the inbox's tab counts in
 // the contracts it loads): 71 410 / 337 447 on this Mac.
-export const webBudgets = { entryGzipBytes: 71_500, initialGzipBytes: 337_500 } as const
+// Entry 71 500 → 71 600 and initial 337 500 → 338 500 for the phone header's fit (`shell/thread/header-fit.ts`, measured
+// on the header it draws) and `api.stream` for plugin modules: 71 543 / 338 400 on this Mac against main's 71 417 /
+// 337 556 (already over). `api.Stream` is a curated set: the whole namespace measured 352 056 initial.
+export const webBudgets = { entryGzipBytes: 71_600, initialGzipBytes: 338_500 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
