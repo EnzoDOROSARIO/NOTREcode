@@ -33,6 +33,7 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { ThemeCard, ThemeCards } from './theme-cards.ts'
 import { FrameRate } from '../theme.ts'
+import { SelectField } from '@maocode/web-plugin/select-field'
 
 const { applyAt, invalidText, isWide, omitIn, parseText, problemOf, at: shapeAt, of: shapeOf } = SettingShape
 
@@ -671,6 +672,10 @@ const styles = {
   themeAccent: css.class({ width: '20px', height: '8px', marginTop: 'auto', borderRadius: 'xs' }),
   themeName: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, overflowWrap: 'anywhere' }),
   themeGlyph: css.class({ flex: 'none', width: '12px', height: '12px', color: 'fg-muted' }),
+  // The Motion switch and its frame rate on one line that never wraps; a phone puts the line under the row's words.
+  motionLine: css.class({ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'nowrap', whiteSpace: 'nowrap', minWidth: 0 }),
+  frameRate: css.class({ display: 'inline-flex', alignItems: 'center', gap: 1, flex: 'none' }),
+  frameRateLabel: css.class({ color: 'fg-muted', fontSize: 'sm' }),
   themeFold: css.class({
     alignItems: 'center',
     boxSizing: 'border-box',
@@ -786,6 +791,15 @@ const motionShown = (value: Schema.Json): Schema.Json =>
     onNone: () => value,
     onSome: theme => (theme.motion === undefined ? { ...theme, motion: true } : value),
   })
+
+const motionOn = (value: Schema.Json): boolean =>
+  Option.match(Schema.decodeUnknownOption(ThemeValue)(value), { onNone: () => true, onSome: theme => theme.motion !== false })
+
+/** The saved frame cap as the select's value; `''` is Auto, each decoration at its own. */
+const frameRateOf = (value: Schema.Json): string =>
+  Option.match(Schema.decodeUnknownOption(ThemeValue)(value), { onNone: () => '', onSome: theme => (theme.fps === undefined ? '' : String(theme.fps)) })
+
+const frameRateOptions = [{ value: '', label: 'Auto' }, ...FrameRate.literals.map(rate => ({ value: String(rate), label: `${rate} fps` }))]
 
 /** `web.theme` as the form shows it once a choice lands on what it read: the value the page's theme command saves. */
 const themeAfter = (
@@ -1176,45 +1190,37 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
                 .children('Motion'),
             ),
             h.div.class(styles.control).children(
-              shapeControl({
-                h,
-                shape: motionShape,
-                root: motionShown(root),
-                path: ['motion'],
-                key: info.key,
-                label: `${info.key} motion`,
-                invalid: model.errors[info.key] !== undefined,
-                idOf: path => fieldId(info.key, path),
-                draftOf: path => model.drafts[draftKey(info.key, path)],
-                events: {
-                  edited: (path, text) => ConfigMessage.EditedAt({ key: info.key, path, text }),
-                  committed: (path, text) => ConfigMessage.CommittedAt({ key: info.key, path, text }),
-                  set: (_path, value) => ConfigMessage.ChoseTheme({ motion: value === true }),
-                  unset: () => ConfigMessage.ChoseTheme({ motion: false }),
-                },
-              }),
-              // The cap sits beside the switch it tunes (DSH's and macOS's Reduce motion rows keep their options together).
-              fpsShape === undefined
-                ? []
-                : shapeControl({
-                    h,
-                    shape: fpsShape,
-                    root,
-                    path: ['fps'],
-                    key: info.key,
-                    label: 'Frame rate',
-                    optional: true,
-                    unsetLabel: 'Auto',
-                    invalid: model.errors[info.key] !== undefined,
-                    idOf: path => fieldId(info.key, path),
-                    draftOf: path => model.drafts[draftKey(info.key, path)],
-                    events: {
-                      edited: (path, text) => ConfigMessage.EditedAt({ key: info.key, path, text }),
-                      committed: (_path, text) => ConfigMessage.ChoseTheme({ fps: Option.getOrNull(decodeFrameRate(text)) }),
-                      set: (_path, value) => ConfigMessage.ChoseTheme({ fps: Option.getOrNull(decodeFrameRate(String(value))) }),
-                      unset: () => ConfigMessage.ChoseTheme({ fps: null }),
-                    },
-                  }),
+              h.div.class(styles.motionLine).children(
+                shapeControl({
+                  h,
+                  shape: motionShape,
+                  root: motionShown(root),
+                  path: ['motion'],
+                  key: info.key,
+                  label: `${info.key} motion`,
+                  invalid: model.errors[info.key] !== undefined,
+                  idOf: path => fieldId(info.key, path),
+                  draftOf: path => model.drafts[draftKey(info.key, path)],
+                  events: {
+                    edited: (path, text) => ConfigMessage.EditedAt({ key: info.key, path, text }),
+                    committed: (path, text) => ConfigMessage.CommittedAt({ key: info.key, path, text }),
+                    set: (_path, value) => ConfigMessage.ChoseTheme({ motion: value === true }),
+                    unset: () => ConfigMessage.ChoseTheme({ motion: false }),
+                  },
+                }),
+                // The cap tunes the switch beside it, so it shows only while motion is on (macOS's Reduce motion keeps its
+                // options together): a compact select, Auto first, never a segmented row that wraps (owner round 40).
+                fpsShape === undefined || !motionOn(root)
+                  ? []
+                  : h.span.class(styles.frameRate).children(
+                      h.span.class(styles.frameRateLabel).attr('aria-hidden', 'true').children('Frame rate'),
+                      SelectField(h, {
+                        key: fieldId(info.key, ['fps']),
+                        props: { id: fieldId(info.key, ['fps']), label: 'Frame rate', value: frameRateOf(root), options: frameRateOptions },
+                        onEmit: event => ConfigMessage.ChoseTheme({ fps: Option.getOrNull(decodeFrameRate(event.value)) }),
+                      }),
+                    ),
+              ),
             ),
           ),
       model.errors[info.key] === undefined

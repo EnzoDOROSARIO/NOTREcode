@@ -3,7 +3,7 @@ import { ThemeColors } from '@maocode/design/theme'
 import { themeCatalog } from '@maocode/themes'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem } from 'effect'
-import { openMenu, openSession, platform, seeAttached, seeGone, seeVisible, type Viewport } from './dev-session.ts'
+import { openMenu, openSession, pickOption, platform, seeAttached, seeGone, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * Settings › Appearance's theme picker (owner round 20 item 9, dshfiles' Appearance presets and gallery): every built-in
@@ -130,8 +130,17 @@ describe('Settings › Appearance themes', () => {
           // motion: the scene still rests.
           yield* seeAttached(page, `${panel} #setting-web-theme--motion[aria-checked="true"]`)
           // The frame cap sits beside Motion and is saved with the theme.
-          yield* Effect.promise(() => page.locator(`${panel} #setting-web-theme--fps [data-setting-option="15"]`).click())
-          yield* seeAttached(page, `${panel} #setting-web-theme--fps [data-setting-option="15"][aria-pressed="true"]`)
+          // Frame rate is a compact select beside the switch while motion is on, on one line (owner round 40).
+          yield* pickOption(page, 'setting-web-theme--fps', '15')
+          yield* seeText(page, `${panel} #setting-web-theme--fps`, '15 fps')
+          const line = yield* Effect.promise(() =>
+            page.locator(`${panel} #setting-web-theme--motion`).evaluate(motion => {
+              const fps = document.getElementById('setting-web-theme--fps')?.getBoundingClientRect()
+              const own = motion.getBoundingClientRect()
+              return fps === undefined ? Number.NaN : Math.abs(fps.top + fps.height / 2 - (own.top + own.height / 2))
+            }),
+          )
+          assert.isAtMost(line, 2, 'the frame rate sits on the switch’s line')
           yield* Effect.promise(() => page.waitForFunction(() => localStorage.getItem('maocode.theme')?.includes('"fps":15') === true))
           yield* Effect.promise(() => page.locator(`${panel} #setting-web-theme--motion`).scrollIntoViewIfNeeded())
           yield* shoot('03b-motion-frame-rate')

@@ -835,22 +835,31 @@ describe('Settings › Config on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: the frame rate offers Auto, which takes the cap back out so each decoration draws at its own', () =>
-    Effect.gen(function* () {
-      const theme = info({ key: 'web.theme', jsonSchema: jsonOf(WebTheme) })
-      const segment = (name: string) => Locator.inside(Locator.attr('id', fieldId('web.theme', ['fps'])), HtmlLocator.role('button', { name }))
-      const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(
-        LoadConfig,
-        loaded({ infos: [theme], values: [setting({ key: 'web.theme', value: { mode: 'dark', name: 'night-reef', motion: true, fps: 15 } })] }),
-      )
-        .expect(segment('15'))
-        .toHaveAttribute('aria-pressed', 'true')
-        .click(segment('Auto'))
-        .emitted(ConfigEvents.ThemeChose({ fps: null }))
-        .expect(segment('Auto'))
-        .toHaveAttribute('aria-pressed', 'true')
-    }),
+  it.effect(
+    'scene: Motion is one switch; while it is on, Frame rate is a compact select whose Auto takes the cap back out; off, it is gone (owner round 40)',
+    () =>
+      Effect.gen(function* () {
+        const theme = info({ key: 'web.theme', jsonSchema: jsonOf(WebTheme) })
+        const fps = fieldId('web.theme', ['fps'])
+        const motion = Locator.attr('id', fieldId('web.theme', ['motion']))
+        const s = yield* HtmlScene.make(ConfigNoDeps, every)
+        s.resolve(
+          LoadConfig,
+          loaded({ infos: [theme], values: [setting({ key: 'web.theme', value: { mode: 'dark', name: 'night-reef', motion: true, fps: 15 } })] }),
+        )
+        const picked = selectProps(s.get(row('web.theme')), fps)
+        assert.deepStrictEqual(
+          picked?.options.map(option => option.label),
+          ['Auto', '15 fps', '24 fps', '30 fps', '60 fps'],
+        )
+        assert.strictEqual(picked?.value, '15')
+        // No segmented control wraps beside the switch any more.
+        s.expect(Locator.attr('data-setting-option')).toHaveCount(0)
+        s.childEmit(SelectField, fps, SelectFieldEvents.Changed({ value: '' })).emitted(ConfigEvents.ThemeChose({ fps: null }))
+        assert.strictEqual(selectProps(s.get(row('web.theme')), fps)?.value, '')
+        s.click(motion).emitted(ConfigEvents.ThemeChose({ motion: false }))
+        assert.isUndefined(selectProps(s.get(row('web.theme')), fps), 'off, there is no frame rate to pick')
+      }),
   )
 
   it.effect('scene: Motion reads on with nothing saved, as the page moves an animated theme, and turning it off saves false', () =>
