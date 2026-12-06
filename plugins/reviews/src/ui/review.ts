@@ -3,6 +3,7 @@ import { Html } from '@effect/ui/html'
 import { Button, Menu, MenuTrigger } from '@effect/ui-kit'
 import { iconMasks, isMask } from '@maocode/web-plugin/icons'
 import { pageMenuItems } from '@maocode/web-plugin/menu-items'
+import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
 import { type DiffFile, type DiffLine } from '../contracts.ts'
 import { ThreadDiff, reviewsMarkViewed, reviewsThreadComment, reviewsThreadDiff } from '../thread-diff.ts'
 import { Effect, Schema, Stream } from 'effect'
@@ -67,6 +68,8 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   ClosedFileMenu: {},
   /** A plugin's file entry picked (`MenuItem` on `file`): the page runs its command (no `page.`), filled for the file. */
   PickedFileEntry: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
+  /** The diff head's open pressed: the page runs the opener a plugin declares for the file (`PathOpener`), at its line. */
+  OpenedFile: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
 })
 
 /** The parameters this panel reads: the thread whose change set it shows. */
@@ -780,6 +783,35 @@ const hunkView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, hunk:
 const pathText = (file: FileRow): string => (file.status === 'renamed' && file.oldPath !== null ? `${file.oldPath} → ${file.path}` : file.path)
 const countText = (file: FileRow): ReadonlyArray<string> => (file.additions + file.deletions === 0 ? [] : [`+${file.additions} -${file.deletions}`])
 
+/** The line the diff head opens a file at: the first added line of the hunk `n` is on, else where that hunk starts. */
+const openLineOf = (file: FileRow, hunk: number): number => {
+  const shown = file.hunks[hunk] ?? file.hunks[0]
+  if (shown === undefined) return 1
+  return shown.lines.find(line => line.kind === 'add')?.newLine ?? Math.max(1, shown.newStart)
+}
+
+/**
+ * The diff head's open, VS Code's Open File on a diff editor: the file as the workspace holds it, at the hunk `n` is on,
+ * through the opener a plugin declares for its path (`PathOpener`, the one a linked path in an answer runs). A deleted
+ * file has nothing to open, and nothing is drawn while no plugin opens a path.
+ */
+const openButton = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => {
+  if (file.status === 'deleted') return []
+  const line = openLineOf(file, model.hunk)
+  const opening = pagePathOpeners.opening({ path: file.path, line, threadId: model.threadId })
+  if (opening === undefined) return []
+  return [
+    h.button
+      .attr('type', 'button')
+      .attr('data-review-open', file.path)
+      .attr('data-tip', opening.title)
+      .attr('aria-label', `${opening.title}: ${file.path}:${String(line)}`)
+      .class(buttonClasses.iconSm)
+      .on('click', () => ReviewMessage.OpenedFile({ command: opening.command.replace(/^page\./u, ''), input: opening.input }))
+      .children(h.span.class(iconMasks.file).attr('aria-hidden', 'true')),
+  ]
+})
+
 /**
  * The ⋯ after a file's row and its menu: the entries plugins add to a file (`MenuItem` on `file`, VS Code's
  * `scm/resourceState/context`), filled with its path and the thread. Nothing is drawn while no plugin adds one.
@@ -991,6 +1023,7 @@ const diffView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, fi
         h.span.class(styles.fileTitle).children(pathText(file)),
         ...countText(file).map(counts => h.span.class(styles.counts).children(counts)),
         ...(file.binary ? [h.span.class(styles.binary).children('bin')] : []),
+        ...openButton(h, model, file),
         h.label.class(file.viewed ? styles.viewedOn : styles.viewed).children(
           h.input
             .attr('type', 'checkbox')
@@ -1116,6 +1149,7 @@ export const ReviewNoDeps = ReviewDef.make({
     ToggledFileMenu: ($, { path }) => $.evolve({ menu: $.model.menu === path ? '' : path }),
     ClosedFileMenu: $ => $.evolve({ menu: '' }),
     PickedFileEntry: ($, { command, input }) => $.evolve({ menu: '' }).emit(IslandEvents.RunCommand({ command, input })),
+    OpenedFile: ($, { command, input }) => $.evolve({}).emit(IslandEvents.RunCommand({ command, input })),
     DraftedComment: ($, { body }) => $.evolve({ draft: body }),
     SubmittedComment: $ => {
       const editing = $.model.editing

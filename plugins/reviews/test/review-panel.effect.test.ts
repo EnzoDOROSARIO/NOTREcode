@@ -4,6 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { IslandEvents } from '@maocode/web-plugin'
 import { pageMenuItems } from '@maocode/web-plugin/menu-items'
+import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
 import { Effect } from 'effect'
 import type { ThreadDiff } from '../src/thread-diff.ts'
 import Island, { Review, ReviewNoDeps, ReviewMessage, LoadImage, LoadThreadDiff, MarkViewed, RevealHunk } from '../src/ui/review.ts'
@@ -249,6 +250,65 @@ describe("a changed file's menu lists the plugins' entries", () => {
         .expect(Locator.attr('data-file-menu-item', 'plugin:host-open/editor'))
         .toBeAbsent()
     }).pipe(Effect.scoped),
+  )
+
+  it.effect('the diff head opens the file at the hunk `n` is on, through the opener a plugin declares for it', () =>
+    Effect.gen(function* () {
+      pagePathOpeners.provide(() => [
+        {
+          _tag: 'PathOpener',
+          plugin: 'host-open',
+          id: 'editor',
+          title: 'Open in editor',
+          command: 'page.hostopen.path',
+          input: { thread: '{threadId}', path: '{path}', line: '{line}' },
+        },
+      ])
+      yield* Effect.addFinalizer(() => Effect.sync(() => pagePathOpeners.provide(() => [])))
+      const twoHunks: ThreadDiff = {
+        ...twoFiles({ a: false, b: false }),
+        files: [
+          {
+            ...fileOf('a.ts', 'fa', false),
+            hunks: [
+              ...fileOf('a.ts', 'fa', false).hunks,
+              {
+                header: '@@ -20,2 +21,3 @@',
+                oldStart: 20,
+                oldLines: 2,
+                newStart: 21,
+                newLines: 3,
+                lines: [
+                  { kind: 'context', text: 'x', oldLine: 20, newLine: 21 },
+                  { kind: 'add', text: 'y', oldLine: null, newLine: 22 },
+                ],
+              },
+            ],
+          },
+        ],
+      }
+      const s = yield* HtmlScene.make(ReviewNoDeps, {})
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ diff: twoHunks }))
+        .expectMount(RevealHunk({ hunk: 0, reveal: 0 }))
+        .expect(Locator.attr('data-review-open'))
+        .toHaveAttribute('aria-label', 'Open in editor: a.ts:2')
+        .click(Locator.attr('data-review-open'))
+        .emitted(IslandEvents.RunCommand({ command: 'hostopen.path', input: { thread: 't1', path: 'a.ts', line: 2 } }))
+        .keydown(Locator.attr('data-review-hunks'), 'n')
+        .expectMount(RevealHunk({ hunk: 1, reveal: 1 }))
+        .click(Locator.attr('data-review-open'))
+        .emitted(IslandEvents.RunCommand({ command: 'hostopen.path', input: { thread: 't1', path: 'a.ts', line: 22 } }))
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('no open button while no plugin opens a path', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ReviewNoDeps, {})
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ diff: twoFiles({ a: false, b: false }) }))
+        .expectMount(RevealHunk({ hunk: 0, reveal: 0 }))
+        .expect(Locator.attr('data-review-open'))
+        .toBeAbsent()
+    }),
   )
 
   it.effect('no ⋯ while no plugin adds a file entry', () =>
