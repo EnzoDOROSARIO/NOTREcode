@@ -15,6 +15,13 @@ import { Link, type Scheme } from '../sandbox/model.ts'
 /** Whether this run rewrites the committed captures (golden rule 9): a test run must not churn them. */
 export const capturing = globalThis.process?.env.MAOCODE_SCREENSHOTS === '1'
 
+/**
+ * The plugins whose scenes a capture run retakes (`MAOCODE_SCENE_PLUGINS=health,budgets`), every plugin when unset: a change
+ * retakes the groups `captures:check` names stale instead of rewriting a hundred pictures it did not touch.
+ */
+export const capturedPlugin = (plugin: string, only = globalThis.process?.env.MAOCODE_SCENE_PLUGINS ?? '') =>
+  only.trim() === '' || only.split(',').some(each => each.trim() === plugin)
+
 /** The viewport a capture is taken at: a phone scene is 390 × 844, every other 1280 × 800. */
 export const captureViewport = (width: '1280' | '390') => (width === '390' ? { width: 390, height: 844 } : { width: 1280, height: 800 })
 

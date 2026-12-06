@@ -6,7 +6,18 @@ import { CaptureFreshness } from '../../../tooling/capture-freshness/freshness.t
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { sceneIsland } from '../sandbox/islands.ts'
 import { sandboxIndex, serveSandbox } from '../sandbox/serve.ts'
-import { captureFile, captureLink, capturing, capturePicture, captureViewport, captureScheme, islandShows, sceneClock, sceneReady } from './scene-captures.ts'
+import {
+  captureFile,
+  captureLink,
+  capturedPlugin,
+  capturing,
+  capturePicture,
+  captureViewport,
+  captureScheme,
+  islandShows,
+  sceneClock,
+  sceneReady,
+} from './scene-captures.ts'
 import { writeScreenshot } from './screenshot-write.ts'
 
 /**
@@ -116,7 +127,7 @@ describe('the scene captures', () => {
           // The phone captures of this run: a phone page is its scene's island, so no two of them may be the same picture.
           const phone: Array<{ readonly scene: string; readonly file: string; readonly bytes: Uint8Array }> = []
           // A plugin with no web island (the TUI Config screen) declares terminal scenes: the web viewer cannot mount them.
-          const mounted = index.filter(entry => sceneIsland(entry.scenes.plugin) !== undefined)
+          const mounted = index.filter(entry => sceneIsland(entry.scenes.plugin) !== undefined && capturedPlugin(entry.scenes.plugin))
           const drawn = mounted.flatMap(entry => entry.scenes.scenes)
           for (const found of drawn) {
             const viewport = found.viewport === 'phone' ? '390' : '1280'
@@ -149,7 +160,8 @@ describe('the scene captures', () => {
           if (capturing) for (const capture of written) assert.isTrue(yield* fs.exists(capture.file), `${capture.file} exists after writing it`)
           // Every scene was just retaken from the UI on disk: the stamp `captures:check` compares the next change against.
           if (capturing) yield* CaptureFreshness.stamp({ root: path.resolve(root, '../..'), kind: 'scene', plugins: mounted.map(entry => entry.scenes.plugin) })
-          assert.isAtLeast(phone.length, 2, 'the index declares more than one phone scene to compare')
+          // A run narrowed to a few plugins compares the phone pictures it took; the whole run needs two to compare at all.
+          if (capturedPlugin('')) assert.isAtLeast(phone.length, 2, 'the index declares more than one phone scene to compare')
           // Every phone capture is its own picture, in this run and in the committed file: nine identical list screenshots
           // were what a scene below the fold left behind, and a name-only check could not tell them apart.
           for (const [one, other] of phone.flatMap((one, here) => phone.slice(here + 1).map(other => [one, other] as const))) {
