@@ -83,4 +83,23 @@ only, checked on main `wntxnksu`.
 | R10 | `--install` | `apps/cli/test/config-import-install.test.ts` on a scratch home | R1 | open |
 | R12 | A picked theme that cannot paint says so (themes-v2 T13, council Q4 Flash) | `apps/web/test/config.effect.test.ts` (a picked theme no plugin draws says so under Appearance) | — | ◐ Settings › General › Appearance names it: with the Themes plugin off, the notice offers Enable (the off-plugin Enable button); with no plugin drawing it, it says to pick another; missing: the page itself (outside Settings) shows nothing, and a third-party theme's own plugin is not named while it is off (its contribution is gone) |
 
+## 6. Where a settings change lands (owner question, 2026-12-06)
+
+Facts on main and the council's answers verbatim: [research](../../docs/research/agent-names-and-config-save-2026-12-06.md). Today `config.set` and `plugins.enable` write the installation file unless a scope is named, a profile is never a write target, and the active profile sits above the installation, so editing a key the profile sets is written and silently masked.
+
+| ID  | Decision | Status |
+| --- | -------- | ------ |
+| R13 | **Autosave, live, no draft** (VS Code and Chrome profiles; Opus and Sol both dropped their draft overlays). Undo replaces the draft: a per-layer change log with Undo last. | `DECIDED` (owner question, council 2026-12-06) |
+| R14 | **A change lands where it wins.** The layer that already sets the key, else the key's natural scope, declared on its setting Schema: portable keys (model, approvals, plugin switches, agent settings) go to the active user profile, machine keys (paths, ports, accounts, installs, theme, keybindings) to the installation, the project only when chosen. With a built-in profile active, a portable write offers **Create profile and save** inline once (forks it, applies, activates), never a modal per toggle. Disagreement kept: Sol routes every portable key to the profile, Opus warns it bloats profiles. | `PREFERRED` |
+| R15 | **The target shows before the write.** One "Saving to <profile> ▾" picker on Settings and Plugins; an origin chip per setting across default, installation, profile, project and thread; a write a stronger layer masks names that layer and offers to write there instead; the CLI echoes the target and takes `--scope installation|profile|project`. | `PREFERRED` |
+| R16 | **Try a plugin or setting** for a session or a thread, then "Keep in <profile>?" (Opus: the thread layer; Sol: a session overlay cleared on restart). | `CANDIDATE` |
+
+| Slice | What | Fails first | Depends | State |
+| ----- | ---- | ----------- | ------- | ----- |
+| S1 | A masked write says so | `plugins/config/test/config.test.ts`: with a user profile that sets `x` active, `config.set x` (installation) answers a `note` naming the profile and the fix (today: `note: null`) | — | open |
+| S2 | `profile` is a write scope | `plugins/config/test/profiles.test.ts`: `config.set { scope: 'profile' }` writes the active user profile's document; on a built-in it fails with the Create profile hint | — | open |
+| S3 | Natural scope on the Schema | `plugins/config/test/config.test.ts`: a setting declared `portable` lands in the active profile and one declared `machine` in the installation when no layer sets it | S2 | open |
+| S4 | Saving-to picker and origin chips | `apps/web/test/config.effect.test.ts`: the settings page names the target, and a masked row names the winning layer | S1, S3 | open |
+| S5 | Undo last change | `plugins/config/test/config.test.ts`: `config.undo` restores the previous value in the layer written | R13 | open |
+
 Resume here (2026-12-06, r42-port): R1 done, R2a/R2c skills done, R4 and R5 partial (rows above say what is missing); slice ids name the decision they build; next: R2b themes after themes-v2 T3, a plugin-manager packs round-trip test, compositions, and the web profile diff view.
