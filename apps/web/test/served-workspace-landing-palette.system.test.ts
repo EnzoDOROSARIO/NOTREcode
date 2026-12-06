@@ -137,11 +137,22 @@ const paletteRow = (page: Page, row: { readonly query: string; readonly value: s
     yield* clickOn(page, selector)
   })
 
-/** A tool's generated form, opened from its palette row. */
+/** A tool's generated form, opened from its palette row: operation forms are listed only under the `>` tab since 9bdfc461e8. */
 const openTool = (page: Page, operation: string) =>
   Effect.gen(function* () {
-    yield* paletteRow(page, { query: operation, value: `tool:${operation}` })
+    yield* paletteRow(page, { query: `> ${operation}`, value: `tool:${operation}` })
     yield* seen(page, `#tool-form[data-operation="${operation}"]`)
+  })
+
+/**
+ * The queued entry's row once the queue landed it on its own clock: the Landing queue folds landed entries behind its
+ * "Done · n" disclosure since f70ac68dc9, so the row shows after this panel instance unfolds it.
+ */
+const landedRow = (page: Page, entry: string) =>
+  Effect.gen(function* () {
+    yield* seen(page, '#queue-panel [data-queue-done-toggle][aria-expanded="false"]', 120_000)
+    yield* clickOn(page, '#queue-panel [data-queue-done-toggle]')
+    yield* seen(page, `#queue-panel [data-queue-section="done"] [data-queue-entry="${entry}"][data-queue-state="landed"]`)
   })
 
 /** Runs the form: a short form asks one field at a time, so Next moves through the steps left before Run. */
@@ -366,15 +377,15 @@ describe('web: the owner completes the existing workspace-to-queue flow from the
           assert.include(queued[0]?.target ?? '', '#main', 'the entry names the project base it lands on')
 
           yield* paletteRow(page, { query: 'Open Landing queue', value: 'action:panel.open:integration-queue' })
-          yield* seen(page, `#queue-panel [data-queue-entry="${queued[0]?.id ?? ''}"]`)
-          assert.include(
-            yield* textOf(page, `[data-queue-entry="${queued[0]?.id ?? ''}"] [data-queue-thread]`),
-            `thread ${thread.slice(0, 8)}`,
-            "the panel's own read shows the entry the palette queued",
-          )
+          yield* landedRow(page, queued[0]?.id ?? '')
+          // The queue names an entry by its thread's title since f70ac68dc9; the thread id stays on the row.
+          const entryThread = `[data-queue-entry="${queued[0]?.id ?? ''}"] [data-queue-thread="${thread}"]`
+          assert.include(yield* textOf(page, entryThread), title, "the panel's own read shows the entry the palette queued")
           yield* shoot(page, 'served-workspace-palette-desktop-03-queued.png')
 
-          // A narrowed credential typing the same ids from outside the page: refused, and it lands nothing.
+          // A narrowed credential typing the same ids from outside the page: refused, and it lands nothing. The landing
+          // already replaced the snapshot revision, so the proof compares with the revisions the queue left.
+          const beforeRefused = (yield* statusOf({ ...owner, thread })).revisions.map(revision => revision.description)
           for (const operation of ['workspaces.snapshot', 'integrations.enqueue']) {
             const input = operation === 'workspaces.snapshot' ? { thread, message: 'sneaky snapshot' } : { thread }
             const refused = yield* invoke({ ...narrowed, operation, input })
@@ -383,7 +394,7 @@ describe('web: the owner completes the existing workspace-to-queue flow from the
           }
           assert.deepStrictEqual(
             (yield* statusOf({ ...owner, thread })).revisions.map(revision => revision.description),
-            ['', message],
+            beforeRefused,
             'the refused snapshot wrote no revision',
           )
           assert.strictEqual((yield* queueOf({ ...owner, thread })).length, 1, 'the refused enqueue queued nothing')
@@ -417,7 +428,7 @@ describe('web: the owner completes the existing workspace-to-queue flow from the
           assert.isAtMost(afterPhone.revisions.length, beforePhone.revisions.length, 'and adds no revision')
           yield* Effect.promise(() => small.keyboard.press('Escape'))
           yield* paletteRow(small, { query: 'Open Landing queue', value: 'action:panel.open:integration-queue' })
-          yield* seen(small, `#queue-panel [data-queue-entry="${queued[0]?.id ?? ''}"]`)
+          yield* landedRow(small, queued[0]?.id ?? '')
           yield* shoot(small, 'served-workspace-palette-phone-02-queued.png')
 
           assert.strictEqual(yield* countOf(small, '#tool-form [role="alert"]'), 0, 'no form refused a call the owner made')
