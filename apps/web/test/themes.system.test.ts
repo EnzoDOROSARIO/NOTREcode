@@ -96,20 +96,22 @@ describe('Settings › Appearance themes', () => {
           yield* Effect.promise(() => page.locator(`${panel} [data-theme-name="koi-pond"]`).scrollIntoViewIfNeeded())
           yield* Effect.promise(() => page.mouse.move(0, 0))
           yield* shoot('01-koi-pond-light')
-          // The picture shows through the conversation's pane only, under its reading veil.
+          // The picture shows through the conversation's pane only. A new thread lays no fading band over it (owner round
+          // 40: dshfiles' blurred hero band read as a smudge): the composer card is its own surface, and the chips under
+          // it sit on a small one.
           yield* Effect.promise(() => page.locator('[role="tab"]:has-text("New thread")').first().click())
           yield* seeVisible(page, '[data-thread-panel]', 20_000)
-          // A new thread lays one veil (dshfiles' hero band), never two overlapping boxes with a seam over the composer.
-          const veils = yield* Effect.promise(() =>
-            page.evaluate(
-              () =>
-                [...document.querySelectorAll('[data-thread-panel] *')].filter(element => {
-                  const band = getComputedStyle(element, '::before')
-                  return !['none', 'normal'].includes(band.content) && band.maskImage !== 'none'
-                }).length,
-            ),
+          const surfaces = yield* Effect.promise(() =>
+            page.evaluate(() => ({
+              bands: [...document.querySelectorAll('[data-thread-panel] *')].filter(element => {
+                const band = getComputedStyle(element, '::before')
+                return !['none', 'normal'].includes(band.content) && band.maskImage !== 'none'
+              }).length,
+              chips: getComputedStyle(document.querySelector('[data-thread-panel] [data-part="start-bar-row"]') ?? document.body).backgroundColor,
+            })),
           )
-          assert.strictEqual(veils, 1, 'one reading veil on a new thread')
+          assert.strictEqual(surfaces.bands, 0, 'no fading band over the picture')
+          assert.notInclude(['rgba(0, 0, 0, 0)', 'transparent'], surfaces.chips, 'the chips under the composer sit on a surface')
           yield* shoot('02-koi-pond-thread')
           yield* Effect.promise(() => page.locator('[role="tab"]:has-text("Settings")').first().click())
           yield* openThemes(page)

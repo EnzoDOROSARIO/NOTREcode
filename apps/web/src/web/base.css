@@ -81,10 +81,11 @@
 /*
  * A contributed theme's decoration (`theme-painter.ts`) sits fixed behind the page and shows only through the
  * conversation's pane, as dshfiles' backdrop does: the layout lets it through there, and every other pane, the sidebar
- * and the composer stay opaque. The reading veil is dshfiles' band (`plugin-ui` `readingVeilCss`): the theme's own
- * background under the timeline column and 48 px either side, its sides fading over 32 px, so the scene shows bright
- * beside the text and quiet under it, from the top of the timeline to the composer seat and the chips under it. The band
- * follows the column, so a resized column keeps it.
+ * and the composer stay opaque. Text stays readable on a quiet surface, the way Arc lays its page on a card over its
+ * coloured frame and Raycast its window over the wallpaper: a thread's column is one sheet, the theme's background at
+ * 92 % with a hairline either side, 12 px wider than the column, from the top of the timeline to the chips under the
+ * composer. It follows the column, so a resized column keeps it. No mask and no blur: dshfiles' blurred, fading band
+ * read as a smudge over the art (owner round 40), and a filter over a moving scene costs every frame.
  */
 #mao-theme-decoration {
   position: fixed;
@@ -104,33 +105,47 @@
 :root[data-decorated] [data-thread-panel] [id^='thread-scroll'] > :first-child {
   min-height: 100%;
 }
-:root[data-decorated] [data-thread-panel] [id^='thread-scroll'] > :first-child,
-:root[data-decorated] [data-thread-panel] > :has(> [data-part='composer-dock']) {
+:root[data-decorated] [data-thread-panel]:not([data-thread-empty='true']) [id^='thread-scroll'] > :first-child,
+:root[data-decorated] [data-thread-panel]:not([data-thread-empty='true']) > :has(> [data-part='composer-dock']) {
   position: relative;
   isolation: isolate;
 }
-:root[data-decorated] [data-thread-panel] [id^='thread-scroll'] > :first-child::before,
-:root[data-decorated] [data-thread-panel] > :has(> [data-part='composer-dock'])::before {
+:root[data-decorated] [data-thread-panel]:not([data-thread-empty='true']) [id^='thread-scroll'] > :first-child::before,
+:root[data-decorated] [data-thread-panel]:not([data-thread-empty='true']) > :has(> [data-part='composer-dock'])::before {
   content: '';
   position: absolute;
-  inset: 0 -48px;
+  inset: 0 -12px;
   z-index: -1;
   pointer-events: none;
-  background-color: color-mix(in srgb, var(--mao-color-bg) 70%, transparent);
-  mask-image: linear-gradient(90deg, transparent 0, black 32px, black calc(100% - 32px), transparent 100%);
+  background-color: color-mix(in srgb, var(--mao-color-bg) 92%, transparent);
+  border-inline: 1px solid color-mix(in srgb, var(--mao-color-border) 70%, transparent);
+}
+/* Its header is the sheet's toolbar, across the pane: its buttons never sit on the art. */
+:root[data-decorated] [data-thread-panel]:not([data-thread-empty='true']) > header {
+  background-color: color-mix(in srgb, var(--mao-color-bg) 92%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--mao-color-border) 70%, transparent);
 }
 /*
- * A new thread is only a composer in the middle (dshfiles' hero fade, plugin-ui `HERO_FADE`): one band around it, fading
- * out over 100 px above and below so the picture shows round the hero. The composer's band carries it alone: the empty
- * timeline's band sits in its scroll box, which clips it, and the two overlapping drew a seam over the composer.
+ * A new thread is only a composer in the middle, as Raycast's bar floats over the desktop: no sheet, the picture whole
+ * round the composer card; what sits above it (suggestions, the recent threads a phone lists) lies on one card, and the
+ * chips under the composer on a small surface of their own.
  */
-:root[data-decorated] [data-thread-panel][data-thread-empty='true'] [id^='thread-scroll'] > :first-child::before {
-  content: none;
+:root[data-decorated] [data-thread-panel][data-thread-empty='true'] [id^='thread-scroll'] > :first-child:has(:is(button, a, p, li)) {
+  position: relative;
+  isolation: isolate;
 }
-:root[data-decorated] [data-thread-panel][data-thread-empty='true'] > :has(> [data-part='composer-dock'])::before {
-  inset: -130px -48px;
-  mask-image:
-    linear-gradient(90deg, transparent 0, black 32px, black calc(100% - 32px), transparent 100%),
-    linear-gradient(180deg, transparent 0, black 100px, black calc(100% - 100px), transparent 100%);
-  mask-composite: intersect;
+:root[data-decorated] [data-thread-panel][data-thread-empty='true'] [id^='thread-scroll'] > :first-child:has(:is(button, a, p, li))::before {
+  content: '';
+  position: absolute;
+  inset: 4px 12px;
+  z-index: -1;
+  pointer-events: none;
+  border: 1px solid color-mix(in srgb, var(--mao-color-border) 70%, transparent);
+  border-radius: 8px;
+  background-color: color-mix(in srgb, var(--mao-color-bg) 92%, transparent);
+}
+:root[data-decorated] [data-thread-panel][data-thread-empty='true'] [data-part='start-bar-row'] {
+  align-self: flex-start;
+  border-radius: 6px;
+  background-color: color-mix(in srgb, var(--mao-color-bg) 88%, transparent);
 }
