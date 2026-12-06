@@ -257,9 +257,11 @@ const ChecksError = Schema.Union([
  *
  * `Selected.files` are the files to run; `recorded` counts the ones the record knows, and `unrecorded` names the ones
  * that run only because no record exists for them (Vitest's own rule: a test file without a record always runs). An
- * empty `files` is the one answer that runs nothing: the change touches no unit test file and no module one loaded.
+ * empty `files` is the one answer that runs nothing: the change touches no unit test file and no module one loaded, and
+ * the checkout has none of the tree guards.
  * `added` names what the answer carries that no recorded import edge can: `table-readers`, the files that read a
  * contribution table (a plugin's command, a generated index, a features list), selected from the shape of the change.
+ * `tree-guards`: the files that check the tree by reading it (`tree-guards.ts`), selected for every change.
  * `Full` names why the answer is the whole `unit` project, and the paths that decided it.
  */
 export const Selection = Schema.Union([
@@ -267,7 +269,7 @@ export const Selection = Schema.Union([
     files: Schema.Array(Schema.String),
     recorded: Schema.Number,
     unrecorded: Schema.Array(Schema.String),
-    added: Schema.optionalKey(Schema.Array(Schema.Literals(['table-readers']))),
+    added: Schema.optionalKey(Schema.Array(Schema.Literals(['table-readers', 'tree-guards']))),
   }),
   Schema.TaggedStruct('Full', {
     reason: Schema.Literals(['toolchain', 'added', 'deleted', 'no-record', 'unrecorded-input']),

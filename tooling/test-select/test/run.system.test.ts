@@ -57,7 +57,8 @@ const config = `import { defineConfig } from 'vitest/config'\n\nexport default d
 
 /**
  * A test file that reads the CLI's contribution table and imports no plugin command — the shape of
- * `apps/cli/test/contract.test.ts` when a plugin adds `mao fleet drain`: `cliTree` and `commandTable` reach the
+ * `apps/cli/test/contract.test.ts` when a plugin adds `mao fleet drain` (the fixture names it `w1.test.ts`, the table
+ * reader that is no tree guard, so only the table rule can select it): `cliTree` and `commandTable` reach the
  * contributed commands through generated indexes and dynamic imports, so the record has no edge to a plugin's
  * `src/cli/*.ts` and an import graph can never select this file for that change.
  */
@@ -123,6 +124,7 @@ const build = Effect.gen(function* () {
   yield* copy('tooling/test-select/main.ts')
   yield* copy('plugins/project-checks/src/test-select.ts')
   yield* copy('plugins/project-checks/src/contracts.ts')
+  yield* copy('plugins/project-checks/src/tree-guards.ts')
   yield* write('.gitignore', 'node_modules/\nexecuted.marker\n')
   yield* write('package.json', manifest)
   yield* write('vitest.config.ts', config)
@@ -134,7 +136,7 @@ const build = Effect.gen(function* () {
   // command: the record names the plugin source from the first, never from the second.
   yield* write('plugins/fleet/src/cli/fleet.ts', moduleFile('fleet', 5))
   yield* write('plugins/fleet/test/fleet.test.ts', pluginTest('fleet'))
-  yield* write('apps/cli/test/contract.test.ts', tableReadingTest)
+  yield* write('apps/cli/test/w1.test.ts', tableReadingTest)
   // The workspace's installed links: the fixture resolves vitest and every package the entry imports through this
   // checkout's `node_modules`, so the copy behaves like an installation and not like a mock.
   yield* fs.makeDirectory(path.join(root, 'node_modules'), { recursive: true })
@@ -265,13 +267,13 @@ describe('node --run test:select', () => {
     () =>
       Effect.gen(function* () {
         // The record names the plugin source through `fleet.test.ts`, which imports it, and never through
-        // `contract.test.ts`, which reads the command table: a contributed command is reached by a generated index and a
+        // `w1.test.ts`, which reads the command table: a contributed command is reached by a generated index and a
         // dynamic import, so no import edge exists to follow. Landing on that record alone is how main went red.
-        expect([...(yield* loadedBy('apps/cli/test/contract.test.ts'))], 'the record').not.toContain('plugins/fleet/src/cli/fleet.ts')
+        expect([...(yield* loadedBy('apps/cli/test/w1.test.ts'))], 'the record').not.toContain('plugins/fleet/src/cli/fleet.ts')
         yield* fixture.write('plugins/fleet/src/cli/fleet.ts', moduleFile('fleet', 9))
         expect(yield* selected).toStrictEqual({
           _tag: 'Selected',
-          files: ['apps/cli/test/contract.test.ts', 'plugins/fleet/test/fleet.test.ts'],
+          files: ['apps/cli/test/w1.test.ts', 'plugins/fleet/test/fleet.test.ts'],
           recorded: 2,
           unrecorded: [],
           added: ['table-readers'],

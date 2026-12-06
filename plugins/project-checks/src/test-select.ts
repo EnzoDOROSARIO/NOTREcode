@@ -1,6 +1,7 @@
 import { Duration, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type Selection, TestSelectFailed, type TestSelection } from './contracts.ts'
+import { segmentPattern, treeGuardsIn } from './tree-guards.ts'
 
 export { type Selection, TestSelectFailed, type TestSelection }
 
@@ -366,16 +367,7 @@ const tableReaders: ReadonlyArray<string> = [
   'tooling/agents-md/test/*.test.ts',
 ]
 
-/** A `tableReaders` name as a matcher: `*` stays inside one path segment, which is the whole of the globbing needed. */
-const tableReaderPattern = (pattern: string) =>
-  new RegExp(
-    `^${pattern
-      .split('*')
-      .map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-      .join('[^/]*')}$`,
-  )
-
-const tableReaderPatterns = tableReaders.map(tableReaderPattern)
+const tableReaderPatterns = tableReaders.map(segmentPattern)
 
 /**
  * Whether a changed path can change what a contribution table says without any import edge to show it: a plugin's CLI
@@ -510,12 +502,16 @@ export const select = (input: {
           unknown.map(change => change.path),
         )
       const universe = yield* unitFiles(root)
-      const readers = tableReadersFor({ changed: changes.map(change => change.path), universe })
+      const tables = tableReadersFor({ changed: changes.map(change => change.path), universe })
+      // The tree guards read the tree instead of importing it, so no record names them for any change: they always run.
+      const guards = treeGuardsIn(universe)
+      const readers = [...new Set([...tables, ...guards])]
       const { files, unrecorded } = selectedBy({ records: records.value.files, changed: changes, universe, cwd: root, readers })
       const answer = { _tag: 'Selected' as const, files, recorded: files.length - unrecorded.length, unrecorded }
       // The receipt: what the answer carries that no recorded import edge can, so a reader can tell a file the shape of
       // the change selected from a file the record named.
-      return readers.length === 0 ? answer : { ...answer, added: ['table-readers' as const] }
+      const receipt = [...(tables.length > 0 ? (['table-readers'] as const) : []), ...(guards.length > 0 ? (['tree-guards'] as const) : [])]
+      return receipt.length === 0 ? answer : { ...answer, added: receipt }
     })
     return { root, base, selection }
   }).pipe(
