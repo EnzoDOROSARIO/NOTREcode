@@ -381,7 +381,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
             systemPrompt: agent.systemPrompt,
             tools,
             approvalMode: agent.approvalMode,
-            maxSteps: agent.maxSteps,
+            maxSteps: agent.maxSteps ?? null,
             isDefault: agent.isDefault,
           }
           return info

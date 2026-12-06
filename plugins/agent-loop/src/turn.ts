@@ -400,7 +400,12 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         yield* Ref.set(lastModel, change ?? last)
         return change
       })
-    const params = { cache: cache.enabled ? { key: input.threadId, ttl: cache.ttl ?? null } : null, maxSteps: agent.maxSteps, approvalMode: agent.approvalMode }
+    // The journal takes a JSON value: a step with no configured cap records `maxSteps: null`, never undefined.
+    const params = {
+      cache: cache.enabled ? { key: input.threadId, ttl: cache.ttl ?? null } : null,
+      maxSteps: agent.maxSteps ?? null,
+      approvalMode: agent.approvalMode,
+    }
 
     const modelStep = (step: number, key: string) =>
       Effect.gen(function* () {
@@ -672,23 +677,25 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     let seenThrough = 0
     let reviewRound = 0
     let stopContinues = 0
+    // A configured cap, or none: an unconfigured loop runs until the model stops (the budgets plugin bounds the spend).
+    const stepCap = agent.maxSteps
     // A stop check's reason is posted by the loop itself, so the model reads it as input rather than as its own words.
     const stopper: Invocation = { ...as, participant: { id: 'agent-loop/stop-check', kind: 'service' } }
     for (let step = 1; ; step++) {
-      if (step > agent.maxSteps) {
+      if (stepCap !== undefined && step > stepCap) {
         yield* activity(
           `step:${step}:limit`,
           ({ idempotencyKey }) =>
             postOnce({
               threadId: input.threadId,
-              parts: [{ _tag: 'Text', text: `Stopped after ${agent.maxSteps} model calls (maxSteps). Send a message or call agent.run to continue.` }],
+              parts: [{ _tag: 'Text', text: `Stopped after ${stepCap} model calls (maxSteps). Send a message or call agent.run to continue.` }],
               key: idempotencyKey,
               as,
             }).pipe(Effect.map(message => message.seq)),
           { output: Seq },
         )
         yield* StepRecords.outsideReplay(Effect.andThen(deps.markEnded(runId), deps.publish({ _tag: 'TurnFinished', ...base, step, stopReason: 'max-steps' })))
-        return { steps: agent.maxSteps, stopReason: 'max-steps', seenThrough } satisfies TurnOutput
+        return { steps: stepCap, stopReason: 'max-steps', seenThrough } satisfies TurnOutput
       }
       const answer = yield* activity(`step:${step}:model`, ({ idempotencyKey }) => modelStep(step, idempotencyKey), {
         output: ModelStep,

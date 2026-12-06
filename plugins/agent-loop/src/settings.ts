@@ -94,7 +94,8 @@ export interface ResolvedAgent {
   readonly systemPrompt: string
   readonly tools: ReadonlyArray<string>
   readonly approvalMode: AgentApprovalMode
-  readonly maxSteps: number
+  /** Model calls this agent may make in one turn; `undefined`: no cap, the loop runs until the model stops. */
+  readonly maxSteps: number | undefined
   readonly isDefault: boolean
   /** The participant the agent acts as: messages it posts and tools it calls carry this id. */
   readonly participantId: string
@@ -160,7 +161,9 @@ const compactionOf = (compactionSettings: CompactionSettings = {}): ResolvedComp
 
 export const resolveSettings = (settings: AgentLoopSettings) => {
   const defaultId = settings.defaultAgent ?? defaultAgentId
-  const maxSteps = settings.maxSteps ?? 50
+  // No step cap unless one is configured (owner decision 2026-12-06): a turn ends when the model stops, and the budgets
+  // plugin bounds what it spends. The old default of 50 model calls stopped long tasks for no reason anyone chose.
+  const maxSteps = settings.maxSteps
   const configured = settings.agents ?? []
   // The native agent keeps its id: `defaultAgent` selects an agent by id (a configured one, or a runtime agent another
   // plugin serves), it never renames this one. A selection this loop does not serve is marked default by its own plugin.

@@ -102,7 +102,8 @@ export const AgentInfo = Schema.Struct({
   systemPrompt: Schema.String,
   tools: Schema.Array(AgentTool),
   approvalMode: AgentApprovalMode,
-  maxSteps: PositiveCount,
+  /** Model calls one turn may make before the loop stops; null: no cap, the loop runs until the model stops. */
+  maxSteps: Schema.NullOr(PositiveCount),
   isDefault: Schema.Boolean,
   /** True for an agent a CLI runs (`agent-runtimes`): a native model id cannot run on it, and its ids cannot run natively. */
   external: Schema.optionalKey(Schema.Boolean),

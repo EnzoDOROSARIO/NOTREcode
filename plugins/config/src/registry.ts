@@ -276,7 +276,7 @@ const builtinFieldNotes = {
   'agent-loop.agents': { description: 'Agent presets: model, system prompt, tools, approval mode, steps.' },
   'agent-loop.defaultAgent': { description: 'The agent agent.run uses without one.', default: 'default' },
   'agent-loop.defaultModel': { description: 'Model for agents that name none.' },
-  'agent-loop.maxSteps': { description: 'Model calls per run before the loop stops; agents may set their own.' },
+  'agent-loop.maxSteps': { description: 'Model calls per run before the loop stops; unset: no cap; use budgets to limit spend. Agents may set their own.' },
   'agent-loop.compaction': { description: 'Automatic compaction before a prompt outgrows the context window.' },
   'agent-loop.memory': { description: 'The memory digest included in every system prompt.' },
   'checkpoints.eachTurn': { description: 'Take a checkpoint at every agent turn start.', default: true },

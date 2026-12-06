@@ -68,7 +68,7 @@ const withPreset = (agent: ResolvedAgent, preset: PresetOverlay | undefined): Re
         ...agent,
         systemPrompt: preset.instructions.trim() === '' ? agent.systemPrompt : `${agent.systemPrompt}\n\n${preset.instructions}`,
         approvalMode: preset.approvals === 'ask' ? 'ask' : agent.approvalMode,
-        maxSteps: preset.maxSteps === null ? agent.maxSteps : Math.min(agent.maxSteps, preset.maxSteps),
+        maxSteps: preset.maxSteps === null ? agent.maxSteps : agent.maxSteps === undefined ? preset.maxSteps : Math.min(agent.maxSteps, preset.maxSteps),
         preset: { id: preset.id, tools: preset.tools },
       }
 

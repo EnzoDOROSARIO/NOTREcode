@@ -66,6 +66,7 @@ const AgentDefinition = Schema.Struct({
   /** Operation ids the agent may call as tools. Streaming operations are never offered. */
   tools: Schema.optionalKey(Schema.Array(Schema.String)),
   approvalMode: Schema.optionalKey(AgentApprovalMode),
+  /** Model calls per turn before the loop stops; unset follows the loop's `maxSteps`, which is itself no cap. */
   maxSteps: Schema.optionalKey(PositiveCount),
   /**
    * The catalog beyond `tools`: `@exposed` (what plugins mark, `tools.list`), operation ids, `prefix.*`, and `!pattern`
@@ -152,8 +153,10 @@ export const AgentLoopSettings = Schema.Struct({
     description:
       'How much the model may think before it answers: low is cheapest and fastest, medium balances, high spends the most output tokens and time. Unset sends no effort and the provider decides.',
   }),
-  /** Model calls per run before the loop stops; agents may set their own. */
-  maxSteps: Schema.optionalKey(PositiveCount).annotate({ description: 'Model calls per run before the loop stops; agents may set their own.' }),
+  /** Model calls per run before the loop stops; unset: no cap; use budgets to limit spend. Agents may set their own. */
+  maxSteps: Schema.optionalKey(PositiveCount).annotate({
+    description: 'Model calls per run before the loop stops; unset: no cap; use budgets to limit spend. Agents may set their own.',
+  }),
   /** How the tool catalog reaches the model for agents that set no `deferred` of their own. Default `auto`. */
   deferred: Schema.optionalKey(DeferredMode).annotate({
     description: 'How the tool catalog reaches the model for agents that set no `deferred` of their own. Default `auto`.',

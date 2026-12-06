@@ -79,7 +79,7 @@ Settings (all optional):
 ```ts
 agentLoopPlugin({
   defaultModel: 'anthropic/claude-sonnet-4-5',
-  maxSteps: 50,
+  maxSteps: 50, // optional: unset means no step cap, and the budgets plugin bounds the spend
   agents: [{ id: 'reviewer', model: 'deepseek/deepseek-chat', systemPrompt: 'Review only.', tools: ['fs.read', 'fs.grep'], approvalMode: 'ask' }],
   compaction: {
     contextWindow: 200_000,

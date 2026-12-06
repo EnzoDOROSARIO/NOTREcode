@@ -719,6 +719,36 @@ describe('agent loop', () => {
     }),
   )
 
+  // No cap unless one is configured (owner decision 2026-12-06): spend is bounded by the budgets plugin, not by a step count.
+  live(
+    'a turn with no configured maxSteps runs past 50 model calls instead of stopping at a default cap',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: model },
+            turns: [
+              ...Array.from({ length: 51 }, () => ({ toolCalls: [{ name: 'fs_glob', params: { pattern: '*.md' } }] })),
+              { text: ['finished after 51 tool calls'] },
+            ],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* startThread('keep working')
+            const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
+            assert.strictEqual(run.state, 'completed')
+            const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
+            assert.deepInclude(detail.output, { steps: 52, stopReason: 'stop' })
+            assert.notInclude(JSON.stringify(yield* messagesOf(threadId)), 'maxSteps')
+          }),
+        )
+      }),
+    30_000,
+  )
+
   live("an agent with approvalMode 'ask' runs queries freely and asks before each mutation, even without approval guards", () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
