@@ -223,7 +223,7 @@ const pageDependencies = [
   'effect/http',
   'effect/socket',
   'effect/sql',
-  '@maocode/web-plugin > pele/lazy',
+  '@maocode/diagrams > pele/lazy',
   // The one syntax highlighter (`highlight.ts`): shiki's core, its engine and each grammar, all loaded on first use.
   '@maocode/web-plugin > shiki/core',
   '@maocode/web-plugin > shiki/engine/javascript',
