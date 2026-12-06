@@ -1,6 +1,7 @@
 import { resolveSlot } from '@maocode/docklayout/order'
 import { createRegistry, slotItemKey } from '@maocode/docklayout/ui/body'
 import { slotWhenHolds } from '@maocode/runtime-contracts/slot-when'
+import { pageMenuItems } from '@maocode/web-plugin/menu-items'
 import { pagePanels } from '@maocode/web-plugin/page-panels'
 import { pageSlots, pageTurns } from '@maocode/web-plugin/page-sources'
 import { Effect, Stream, Struct } from 'effect'
@@ -42,6 +43,9 @@ pageSlots.provide({
   version: pageRegistry.version,
   subscribe: pageRegistry.subscribe,
 })
+
+// The entries plugins add to a context menu, which a plugin's own menu (a thread row's) lists after its entries.
+pageMenuItems.provide(pageRegistry.menuItems)
 
 // The turns a plugin's thread list follows, read from `agent.events` only once a view subscribes.
 pageTurns.provide(() => Stream.unwrap(Effect.promise(() => import('./turn-steps.ts')).pipe(Effect.map(module => module.turnSteps))))

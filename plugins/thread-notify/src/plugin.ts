@@ -20,7 +20,7 @@ import {
   threadsUnsubscribe,
 } from './contracts.ts'
 import { makeWatchStore, type WatchRecord } from './store.ts'
-import { subscriptionsCommand, subscriptionsPanel } from './ui-metadata.ts'
+import { subscriptionsCommand, subscriptionsMenuItem, subscriptionsPanel } from './ui-metadata.ts'
 import { defaultPreviewChars, notifyGoalExtension, notifyQuestionExtension, type NotifyTurnData, notifyTurnExtension, WatchModel } from './watch-model.ts'
 
 export interface ThreadNotifyOptions {
@@ -102,7 +102,7 @@ const notifierInvocation = (subscriber: string, runId: string): Invocation => ({
  * loads when the panel is first opened — the Subscriptions panel (`ui/subscriptions.ts`) lists both directions and
  * mutes or stops one pair.
  */
-const subscriptionsUi = contributeUi({ plugin: 'thread-notify', entries: [subscriptionsPanel, subscriptionsCommand] })
+const subscriptionsUi = contributeUi({ plugin: 'thread-notify', entries: [subscriptionsPanel, subscriptionsCommand, subscriptionsMenuItem] })
 
 /**
  * Turns of threads an agent created or asked to watch report back to the creator: each `agent.turn` run end sends one

@@ -6,9 +6,18 @@ import { Effect } from 'effect'
 import { type TabFacts, TabMenuView } from '../src/web/shell/tab-menu-view.ts'
 
 /**
- * A plugin's page command that declares `menu: 'thread'` is an entry of a thread's ⋯ menu (rule 16: declared as data, no
- * plugin named in the shell), run with that thread's id: thread-notify's Subscriptions… is the first one.
+ * A plugin's `MenuItem` on the `tab` menu is an entry of a tab's menu and of a thread's ⋯ (rule 16: declared as data, no
+ * plugin named in the shell), run with its input filled from the tab: thread-notify's Subscriptions… is the first one.
  */
+
+const subscriptions = {
+  value: 'plugin:thread-notify/subscriptions',
+  label: 'Subscriptions…',
+  icon: 'now',
+  group: 'plugin',
+  command: 'page.threadnotify.subscriptions',
+  input: { threadId: 't1' },
+} as const
 
 const facts = (over: Partial<TabFacts>): TabFacts => ({
   panel: 'p1',
@@ -21,25 +30,31 @@ const facts = (over: Partial<TabFacts>): TabFacts => ({
   place: 'main',
   maximized: false,
   copiable: false,
-  pluginEntries: [{ command: 'page.threadnotify.subscriptions', label: 'Subscriptions…' }],
+  pluginEntries: [subscriptions],
   ...over,
 })
 
-describe("a thread's ⋯ menu lists the plugins' thread entries", () => {
-  it.effect('a declared entry is drawn under its title and runs its command with the thread', () =>
+describe("a tab's menu lists the plugins' entries", () => {
+  it.effect('a contributed entry is drawn under its title and runs its page command with its filled input', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TabMenuView, { facts: facts({}), submenu: '', header: false })
-      s.expect(Locator.attr('data-tab-menu-item', 'plugin:page.threadnotify.subscriptions'))
+      s.expect(Locator.attr('data-tab-menu-item', 'plugin:thread-notify/subscriptions'))
         .toHaveText('Subscriptions…')
-        .childEmit(Menu, 'tab-menu', MenuEvents.Picked({ value: 'plugin:page.threadnotify.subscriptions' }))
+        .childEmit(Menu, 'tab-menu', MenuEvents.Picked({ value: 'plugin:thread-notify/subscriptions' }))
         .emitted({ _tag: 'Ran', command: { id: 'page.threadnotify.subscriptions', input: { threadId: 't1' } } })
     }),
   )
 
-  it.effect('a tab that is not a thread lists none', () =>
+  it.effect('a tab that is not a thread lists the entries that need no thread', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TabMenuView, { facts: facts({ threadId: '', pluginEntries: [] }), submenu: '', header: false })
-      s.expect(Locator.attr('data-tab-menu-item', 'plugin:page.threadnotify.subscriptions')).toBeAbsent()
+      const share = { ...subscriptions, value: 'plugin:share/tab', label: 'Share view', command: 'page.share.view', input: { panel: 'p1' } }
+      const s = yield* HtmlScene.make(TabMenuView, { facts: facts({ threadId: '', pluginEntries: [share] }), submenu: '', header: false })
+      s.expect(Locator.attr('data-tab-menu-item', 'plugin:thread-notify/subscriptions'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-tab-menu-item', 'plugin:share/tab'))
+        .toHaveText('Share view')
+        .childEmit(Menu, 'tab-menu', MenuEvents.Picked({ value: 'plugin:share/tab' }))
+        .emitted({ _tag: 'Ran', command: { id: 'page.share.view', input: { panel: 'p1' } } })
     }),
   )
 })

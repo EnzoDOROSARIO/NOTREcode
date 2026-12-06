@@ -282,6 +282,14 @@ The members settings tab (`plugins/members/ui/settings.html`) is the worked exam
    (`shell.rail-foot`) takes them: the backlog's Board is `rank: 100`, between the page's own Install (200), theme (500),
    Settings (600) and connection dot (700); the item's `id` is the button's element id. On a phone the same items are
    the menu drawer's rows. `plugins/backlog/src/ui-metadata.ts` (`boardLauncher`) is the worked example.
+8. **A context menu entry needs no code either**: a `MenuItem` adds an entry to one of the page's menus (VS Code's
+   `menus`): `tab` (a tab's menu and the thread's ⋯; facts `{panel}`, `{threadId}`), `thread.row` (`{threadId}`),
+   `message` (a message's ⋯; `{threadId}`, `{messageId}`, `{text}`, its first 500 characters, and `{title}`, its first
+   line) and `file` (a changed or produced file's row; `{path}`, `{threadId}`). Its `input` names those facts as
+   templates and a pick runs its page command with them filled; an entry naming a fact the menu has empty right now (a
+   tab that is not a thread) is left out, and a template naming a fact its menu never has is refused when it decodes.
+   Entries sort by `group` (`open`, `copy`, `move`, `plugin`), `rank` and id, after the menu's own.
+   `plugins/backlog/src/ui-metadata.ts` (`addMessageMenuItem`) is the worked example.
 
 Try it in the dev app: `MAOCODE_WEB_PLUGINS=docs/guide/hello-panel/src/plugin.ts pnpm --filter @maocode/web run dev`
 (`MAOCODE_WEB_ENABLE=members` also turns on a built-in that is off by default).

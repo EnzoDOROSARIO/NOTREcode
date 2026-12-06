@@ -1,6 +1,6 @@
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { Option, Schema } from 'effect'
-import type { PageCommand, RowKind, SlotCommand, UiContribution, ToolView } from '@maocode/runtime-contracts/ui'
+import type { MenuItem, PageCommand, RowKind, SlotCommand, UiContribution, ToolView } from '@maocode/runtime-contracts/ui'
 import { Params, slotItemKey } from './params.ts'
 
 /**
@@ -131,6 +131,9 @@ export interface Registry<R = never> {
   /** A plugin's typed page command (`PageCommand`): data the shell's palette and page tools list beside its own. */
   readonly registerPageCommand: (command: PageCommand) => () => void
   readonly pageCommands: () => ReadonlyArray<PageCommand>
+  /** A plugin's context menu entry (`MenuItem`): data the menus it names read when they open. */
+  readonly registerMenuItem: (item: MenuItem) => () => void
+  readonly menuItems: () => ReadonlyArray<MenuItem>
   /** A plugin's row kind (`RowKind`): what a focused list row stands for, so Mod+. lists its actions. */
   readonly registerRowKind: (kind: RowKind) => () => void
   readonly rowKinds: () => ReadonlyArray<RowKind>
@@ -173,6 +176,7 @@ export const createRegistry = <R = never>(): Registry<R> => {
   const items = new Map<string, SlotItem<R>>()
   const toolViews = new Map<string, ToolView>()
   const pageCommands = new Map<string, PageCommand>()
+  const menuItems = new Map<string, MenuItem>()
   const rowKinds = new Map<string, RowKind>()
   const settingsSections = new Map<string, SettingsSectionEntry>()
   const bodies = new Map<string, Body<R>>()
@@ -263,6 +267,8 @@ export const createRegistry = <R = never>(): Registry<R> => {
     // A command has no body either: the shell builds its action from the data each time it lists the page's commands.
     registerPageCommand: command => register(pageCommands, command.id, command),
     pageCommands: () => [...pageCommands.values()],
+    registerMenuItem: item => register(menuItems, `${item.plugin}:${item.id}`, item),
+    menuItems: () => [...menuItems.values()],
     registerRowKind: kind => register(rowKinds, `${kind.plugin}:${kind.id}`, kind),
     rowKinds: () => [...rowKinds.values()],
     registerSettingsSection: section => register(settingsSections, section.id, section),

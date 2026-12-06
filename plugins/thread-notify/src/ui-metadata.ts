@@ -23,8 +23,8 @@ export const subscriptionsPanel = {
 } satisfies UiContribution
 
 /**
- * Subscriptions… in a thread's ⋯ menu (owner-approved 2026-12-05): the panel bound to that thread, the way Slack's
- * channel menu opens its notification settings for that one channel. Also a palette row and a WebMCP tool.
+ * Subscriptions… (owner-approved 2026-12-05): the panel bound to one thread, the way Slack's channel menu opens its
+ * notification settings for that one channel. Also a palette row and a WebMCP tool.
  */
 export const subscriptionsCommand = {
   _tag: 'PageCommand',
@@ -35,6 +35,17 @@ export const subscriptionsCommand = {
   input: PageCommands.input(Schema.Struct({ threadId: Schema.NonEmptyString })),
   authority: 'any',
   readOnly: true,
-  menu: 'thread',
   run: { _tag: 'OpenPanel', kind: 'subscriptions', params: { thread: '{input.threadId}' } },
+} satisfies UiContribution
+
+/** The command as an entry of a thread tab's menu and of the thread's ⋯ (a tab that is not a thread leaves it out). */
+export const subscriptionsMenuItem = {
+  _tag: 'MenuItem',
+  plugin: 'thread-notify',
+  id: 'subscriptions',
+  menu: 'tab',
+  title: 'Subscriptions…',
+  icon: 'now',
+  command: 'page.threadnotify.subscriptions',
+  input: { threadId: '{threadId}' },
 } satisfies UiContribution

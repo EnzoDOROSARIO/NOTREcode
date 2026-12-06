@@ -630,6 +630,7 @@ const kindWords = {
   'page-command': 'Page command',
   'setting-control': 'Setting control',
   'row-kind': 'Row kind',
+  'menu-item': 'Menu entry',
   theme: 'Theme',
 } satisfies Record<string, string>
 

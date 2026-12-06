@@ -4,7 +4,7 @@ import { Menu } from '@effect/ui-kit'
 import { Effect, Schema } from 'effect'
 import { classes, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { iconMasks, isMask } from '@maocode/web-plugin/icons'
 import { PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
 
 /**
@@ -37,8 +37,17 @@ const TabFacts = Schema.Struct({
   maximized: Schema.Boolean,
   /** Its kind may open a second instance with its own state (Open another in a tab); a thread keeps one tab. */
   copiable: Schema.Boolean,
-  /** The plugins' page commands that declare `menu: 'thread'`: listed for a thread tab, run with its `threadId`. */
-  pluginEntries: Schema.Array(Schema.Struct({ command: Schema.String, label: Schema.String })),
+  /** The plugins' `tab` menu entries, filled from this tab (`pageMenuItems`), after its own Copy and before Close. */
+  pluginEntries: Schema.Array(
+    Schema.Struct({
+      value: Schema.String,
+      label: Schema.String,
+      icon: Schema.UndefinedOr(Schema.String),
+      group: Schema.String,
+      command: Schema.String,
+      input: Schema.Record(Schema.String, Schema.Json),
+    }),
+  ),
 })
 export type TabFacts = typeof TabFacts.Type
 
@@ -142,8 +151,14 @@ const sectionsOf = (facts: TabFacts): ReadonlyArray<ReadonlyArray<Entry>> => [
           { value: 'mention', label: '@Mention thread', icon: 'at' },
           { value: 'status', label: 'Change status', icon: 'circleCheck', entries: statusEntries },
           { value: 'copy', label: 'Copy', icon: 'copy', entries: copyEntries },
-          ...facts.pluginEntries.map(entry => ({ value: `plugin:${entry.command}`, label: entry.label, icon: 'command' }) satisfies Entry),
         ] satisfies ReadonlyArray<Entry>,
+      ]),
+  ...(facts.pluginEntries.length === 0
+    ? []
+    : [
+        facts.pluginEntries.map(
+          entry => ({ value: entry.value, label: entry.label, icon: entry.icon !== undefined && isMask(entry.icon) ? entry.icon : 'command' }) satisfies Entry,
+        ),
       ]),
   [
     { value: 'close', label: 'Close tab', icon: 'close' },
@@ -190,8 +205,10 @@ const commandOf = (facts: TabFacts, value: string): PaletteCommand | undefined =
       return option === '' ? undefined : run('thread.copy', { ...thread, what: option })
     case 'layout':
       return option === '' ? undefined : run('tab.layout', { ...tab, action: option })
-    case 'plugin':
-      return option === '' ? undefined : { id: option, input: thread }
+    case 'plugin': {
+      const entry = facts.pluginEntries.find(each => each.value === value)
+      return entry === undefined ? undefined : { id: entry.command, input: entry.input }
+    }
     case 'rail': {
       const side = facts.place === 'right' ? 'right' : 'left'
       if (option === 'hide') return run('rail.hide', { panel: facts.panel, hidden: true })

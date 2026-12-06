@@ -3,6 +3,7 @@ import type { Html } from '@effect/ui/html'
 import { Layouts, type Panel } from '@maocode/docklayout/tree'
 import { Bodies } from '@maocode/docklayout/ui/body'
 import { loadChunk } from '@maocode/web-plugin/chunk-load'
+import { pageMenuItems } from '@maocode/web-plugin/menu-items'
 import { toasts } from '@maocode/web-plugin/toast'
 import { Effect, Layer, Schema } from 'effect'
 import { describeError } from '../errors.ts'
@@ -66,13 +67,7 @@ const factsOf = (model: ShellModel, panel: Panel, anchor: string): TabFacts | nu
     place: dock ?? (Layouts.isFloating(layout, group.id) ? 'floating' : 'main'),
     maximized: layout.maximized === group.id,
     copiable: Bodies.copiable(pageRegistry.kind(panel.kind), panel.params),
-    pluginEntries:
-      threadId === ''
-        ? []
-        : pageRegistry
-            .pageCommands()
-            .filter(command => command.menu === 'thread')
-            .map(command => ({ command: command.id, label: command.title })),
+    pluginEntries: pageMenuItems.entries({ menu: 'tab', facts: { panel: panel.id, threadId } }),
   }
 }
 

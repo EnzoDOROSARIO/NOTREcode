@@ -419,9 +419,54 @@ const PanelAction = Schema.Struct({
 })
 export type PanelAction = typeof PanelAction.Type
 
+/**
+ * The context menus a plugin adds entries to, each with the facts its input templates may name: a tab's (also the
+ * thread's ⋯ in its header; `{threadId}` is empty on a tab that is not a thread), a thread list row's, a message's ⋯
+ * (`{text}` its first 500 characters, `{title}` its first line cut to 120), and a changed or produced file's row.
+ */
+export const menuFacts = {
+  tab: ['panel', 'threadId'],
+  'thread.row': ['threadId'],
+  message: ['threadId', 'messageId', 'text', 'title'],
+  file: ['path', 'threadId'],
+} as const satisfies Record<string, ReadonlyArray<string>>
+export type MenuName = keyof typeof menuFacts
+
+/** The `{name}` templates in a JSON value's strings, at any depth. */
+const templateNames = (value: Schema.Json): ReadonlyArray<string> => {
+  if (typeof value === 'string') return [...value.matchAll(/\{([A-Za-z]+)\}/gu)].flatMap(match => (match[1] === undefined ? [] : [match[1]]))
+  if (Array.isArray(value)) return value.flatMap(templateNames)
+  return value !== null && typeof value === 'object' ? Object.values(value).flatMap(templateNames) : []
+}
+
+/**
+ * One entry a plugin adds to a context menu (VS Code's `menus`, opencode's `MenuItem`): its words, an icon the page knows,
+ * and the page command it runs with `input`, whose `{fact}` templates the menu fills from what it is open on. The menu
+ * sorts the entries by `group` (`open`, `copy`, `move`, then `plugin`, the default), `rank` and id, after its own; an
+ * entry whose template names a fact the menu has empty right now (a tab that is not a thread) is left out.
+ */
+const MenuItem = Schema.TaggedStruct('MenuItem', {
+  plugin: Schema.NonEmptyString,
+  id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/u)),
+  menu: Schema.Literals(['tab', 'thread.row', 'message', 'file']),
+  title: Schema.NonEmptyString,
+  icon: Schema.optionalKey(Schema.String),
+  group: Schema.optionalKey(Schema.Literals(['open', 'copy', 'move', 'plugin'])),
+  rank: Schema.optionalKey(Schema.Number),
+  command: CommandSource.fields.command,
+  input: JsonObject,
+}).check(
+  Schema.makeFilter(item => {
+    const known: ReadonlyArray<string> = menuFacts[item.menu]
+    const unknown = templateNames(item.input).filter(name => !known.includes(name))
+    return unknown.length === 0 ? undefined : `the ${item.menu} menu has no {${unknown.join('}, {')}}; it fills ${known.map(name => `{${name}}`).join(', ')}`
+  }),
+)
+
 /** A UI contribution as data: what `ui.contributions` lists, so the TUI and the palette can reflect it too. */
 export const UiContribution = Schema.Union([
   ThemeEntry,
+  MenuItem,
   Schema.TaggedStruct('PanelKind', {
     plugin: Schema.NonEmptyString,
     id: Schema.NonEmptyString,
@@ -692,11 +737,6 @@ export const UiContribution = Schema.Union([
     destructive: Schema.optionalKey(Schema.Boolean),
     /** `true`: it acts on the focused thread; its rows are listed and it runs only while a thread tab is focused. */
     needsThread: Schema.optionalKey(Schema.Boolean),
-    /**
-     * `thread`: also an entry of a thread's ⋯ menu (and its tab's), under its title, run with `{ threadId }` of that
-     * thread: `{input.threadId}` in the run names it. Absent: the palette and WebMCP only.
-     */
-    menu: Schema.optionalKey(Schema.Literals(['thread'])),
     run: PageCommandRun,
     palette: Schema.optionalKey(Schema.Array(PageCommandRow)),
     rows: Schema.optionalKey(PageCommandRows),
@@ -716,6 +756,7 @@ export type SettingsSection = Extract<UiContribution, { readonly _tag: 'Settings
 export type MentionSource = Extract<UiContribution, { readonly _tag: 'MentionSource' }>
 export type RowKind = Extract<UiContribution, { readonly _tag: 'RowKind' }>
 export type ThemeContribution = Extract<UiContribution, { readonly _tag: 'Theme' }>
+export type MenuItem = Extract<UiContribution, { readonly _tag: 'MenuItem' }>
 export type PaletteScope = typeof PaletteScope.Type
 export type MentionChip = typeof MentionChip.Type
 
@@ -723,7 +764,7 @@ export const uiContributions = defineOperation({
   id: 'ui.contributions',
   kind: 'query',
   description:
-    "The UI plugins contribute: panel kinds (dockable views, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, Settings pages, the composer's `/` commands, its `@` mention sources, the row kinds a list's focused row stands for, typed page commands (`page.<plugin>.<name>`) and themes (colours per scheme and an optional decoration). Plugins add entries with `contributeUi`. Read-only.",
+    "The UI plugins contribute: panel kinds (dockable views, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, Settings pages, the composer's `/` commands, its `@` mention sources, the row kinds a list's focused row stands for, typed page commands (`page.<plugin>.<name>`), context menu entries that run one, and themes (colours per scheme and an optional decoration). Plugins add entries with `contributeUi`. Read-only.",
   input: Schema.Struct({ slot: Schema.optionalKey(SlotName) }),
   output: Schema.Array(UiContribution),
 })
