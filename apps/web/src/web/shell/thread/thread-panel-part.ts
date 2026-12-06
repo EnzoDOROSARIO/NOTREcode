@@ -705,9 +705,10 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     '&[aria-pressed="true"]': { backgroundColor: 'bg-hover', borderColor: 'border', color: 'fg' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
-    // A phone's line keeps the title its 200 px: Replay waits in the thread's ⋯ (`tab-menu-view.ts`), and only Back to live,
-    // the way out of a replay, takes a 44 px target beside it.
-    phone: { minWidth: '44px', minHeight: '44px', '&[aria-pressed="false"]': { display: 'none' } },
+    // A pane as narrow as a phone keeps the title its 200 px: Replay waits in the thread's ⋯ (`tab-menu-view.ts`), and only
+    // Back to live, the way out of a replay, stays beside it, with a 44 px target on a phone.
+    phone: { minWidth: '44px', minHeight: '44px' },
+    '@container (inline-size < 30rem)': { '&[aria-pressed="false"]': { display: 'none' } },
   }),
   replayNote: css.class({ margin: 0, paddingBlock: 0.75, color: 'fg-muted', fontSize: 'sm' }),
   runState: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', gap: 0.75, color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
@@ -882,8 +883,8 @@ const styles = {
     minWidth: 0,
     overflowX: 'auto',
     scrollbarWidth: 'none',
-    // On a phone the end group shrinks too (its model chip); this one still gives way first, all of it.
-    phone: { flexShrink: 1000 },
+    // In a pane as narrow as a phone the end group shrinks too (its model chip); this one still gives way first, all of it.
+    '@container (inline-size < 30rem)': { flexShrink: 1000 },
   }),
   // A pane narrower than a phone (a sidebar, a stacked half) keeps one row: the folder chip folds into ⋯ and the model
   // chip draws its short name (`paneTight`), so Send stays in the card.
