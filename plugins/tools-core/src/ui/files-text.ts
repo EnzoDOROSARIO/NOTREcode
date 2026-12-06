@@ -55,6 +55,48 @@ const lineChanges = (hunks: ReadonlyArray<{ readonly newStart: number; readonly 
   return { added, deletedBefore }
 }
 
+/**
+ * One change as VS Code's quick diff counts them: a run of added and removed lines with no kept line between them (a
+ * git hunk's context can hold several). `marked` are the current lines its gutter mark covers (its added lines, or the
+ * line its removed lines sat above), `after` the line its peek opens under.
+ */
+export interface ChangeBlock {
+  readonly kind: 'added' | 'modified' | 'deleted'
+  readonly marked: ReadonlyArray<number>
+  readonly after: number
+  readonly deleted: ReadonlyArray<DeletedLine>
+  readonly added: ReadonlyArray<{ readonly text: string; readonly newLine: number }>
+}
+
+const changeBlocks = (hunks: ReadonlyArray<{ readonly newStart: number; readonly newLines: number; readonly lines: ReadonlyArray<HunkLine> }>) => {
+  const blocks: Array<ChangeBlock> = []
+  for (const hunk of hunks) {
+    let deleted: Array<DeletedLine> = []
+    let added: Array<{ readonly text: string; readonly newLine: number }> = []
+    let next = hunk.newStart
+    const close = (anchor: number) => {
+      if (deleted.length === 0 && added.length === 0) return
+      const marked = added.length > 0 ? added.map(line => line.newLine) : [anchor]
+      const kind = added.length === 0 ? 'deleted' : deleted.length === 0 ? 'added' : 'modified'
+      blocks.push({ kind, marked, after: marked.at(-1) ?? anchor, deleted, added })
+      deleted = []
+      added = []
+    }
+    for (const line of hunk.lines) {
+      if (line.kind === 'delete') {
+        if (line.oldLine !== null) deleted.push({ text: line.text, oldLine: line.oldLine })
+        continue
+      }
+      const at = line.newLine ?? next
+      next = at + 1
+      if (line.kind === 'add') added.push({ text: line.text, newLine: at })
+      else close(at)
+    }
+    close(Math.max(next, hunk.newStart + hunk.newLines))
+  }
+  return blocks
+}
+
 /** One match of the find box: its line (1-based) and its character range on that line. */
 export interface Match {
   readonly line: number
@@ -170,6 +212,7 @@ const changedTree = <F extends { readonly path: string }>(files: ReadonlyArray<F
 export class FilesText {
   static readonly resolveLink = resolveLink
   static readonly changedTree = changedTree
+  static readonly changeBlocks = changeBlocks
   static readonly findMatches = findMatches
   static readonly splitPieces = splitPieces
   static readonly lineChanges = lineChanges

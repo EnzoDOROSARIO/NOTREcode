@@ -15,7 +15,7 @@ import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { Effect, Schema, Stream } from 'effect'
 import { FsEntry, fsList, fsMentions, fsReadImage, fsReadText, FsWatchEvent, fsWatch, fsWrite } from '../contracts.ts'
 import { FilesPackage } from './files-package.ts'
-import { type ChangedFolder, type DeletedLine, FilesText, type Match } from './files-text.ts'
+import { type ChangeBlock, type ChangedFolder, type DeletedLine, FilesText, type Match } from './files-text.ts'
 
 /**
  * The Files panel (`plans/work/dsh-gap-2026-12-04.md` row 4), ported from dshfiles' `editor` panel and laid out like it:
@@ -138,6 +138,14 @@ export const FilesMessage = UiSchema.TaggedEnum({
   ClickedChangesAs: { as: ChangesAs },
   /** A folder of the changed-files tree opened or closed. */
   ClickedChangeFolder: { path: Schema.String },
+  /** A change's gutter mark pressed: its peek opens under it, or closes when it was open (VS Code's quick diff). */
+  ClickedChangeMarker: { index: Schema.Int },
+  /** The peek's ↑ or ↓: the previous or next change, wrapping at the ends. */
+  ClickedPeekStep: { step: Schema.Literals(['previous', 'next']) },
+  /** The peek's × or Esc. */
+  ClickedPeekClose: {},
+  /** The peek's Open diff: the whole change drawn inline, at this change. */
+  ClickedPeekDiff: {},
   /** The file bar's Preview or Source, for a file the viewer can draw as a document (GitHub's Preview and Code). */
   ClickedView: { view: FileView },
   /** A relative link in a rendered Markdown file: the file it names opens here, at its line when it names one. */
@@ -249,6 +257,9 @@ const FilesModel = Schema.Struct({
   changesAs: ChangesAs,
   /** The changed-files tree's closed folders: every folder starts open, as VS Code's Source Control tree does. */
   changesClosed: Schema.Array(Schema.String),
+  /** The change the quick diff peek shows (its index among the open file's changes), and whether it is open. */
+  peek: Schema.Int,
+  peekOpen: Schema.Boolean,
 })
 type FilesModel = typeof FilesModel.Type
 
@@ -445,6 +456,8 @@ export class HighlightFile extends Command.Service<HighlightFile>()('files-islan
 }
 
 const lineRef = Html.ref('FilesSelectedLine', 'div')
+const peekRef = Html.ref('FilesPeek', 'div')
+const markerRef = Html.ref('FilesPeekMarker', 'button')
 const cursorRef = Html.ref('FilesTreeCursor', 'button')
 const queryRef = Html.ref('FilesQuery', 'input')
 const findRef = Html.ref('FilesFind', 'input')
@@ -515,6 +528,8 @@ const openFile = ($: Step, file: string, line: number): Step => {
   return $.evolve({
     file,
     line,
+    peek: 0,
+    peekOpen: false,
     doc: 'loading',
     error: '',
     editing: false,
@@ -761,7 +776,8 @@ const styles = {
   }),
   bannerText: css.class({ flex: '1 1 200px', minWidth: 0 }),
   bannerActions: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
-  body: css.class({ position: 'relative', flex: '1 1 0px', minHeight: 0, overflow: 'auto', backgroundColor: 'bg' }),
+  // A size container, so a peek inside the code is as wide as what shows of it (`100cqi`), however long the lines.
+  body: css.class({ position: 'relative', flex: '1 1 0px', minHeight: 0, overflow: 'auto', backgroundColor: 'bg', containerType: 'inline-size' }),
   code: css.class(codeBase),
   line: css.class({ display: 'flex', _hover: { backgroundColor: 'bg-hover' } }),
   lineSelected: css.class({ display: 'flex', backgroundColor: 'accent-subtle' }),
@@ -817,20 +833,71 @@ const styles = {
   }),
   /** Zed's and VS Code's gutter bar: a 3 px edge beside each line the change added. */
   gutterAdded: css.class({ borderRightColor: 'success' }),
-  /** Where lines were removed: a small red wedge at the top of the line that followed them. */
-  removedMark: css.class({
-    position: 'absolute',
-    top: '-3px',
-    right: 0,
-    width: 0,
-    height: 0,
-    borderTopWidth: '3px',
-    borderBottomWidth: '3px',
-    borderRightWidth: '6px',
-    borderLeftWidth: 0,
+  /**
+   * VS Code's quick diff mark, at the gutter's edge and staying there as the code scrolls sideways: a 3 px bar (5 px on
+   * hover) the change's colour; a press opens its peek. Its box is wider than its bar, so a pointer finds it.
+   */
+  marker: css.class({
+    position: 'sticky',
+    insetInlineStart: '44px',
+    zIndex: 2,
+    flex: 'none',
+    alignSelf: 'stretch',
+    boxSizing: 'border-box',
+    width: '8px',
+    marginInlineStart: '-8px',
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    backgroundImage: 'linear-gradient(currentColor, currentColor)',
+    backgroundRepeat: 'no-repeat',
+    backgroundPosition: 'right center',
+    backgroundSize: '3px 100%',
+    cursor: 'pointer',
+    _hover: { backgroundSize: '5px 100%' },
+    _focusVisible: { outline: '2px solid', outlineColor: 'accent', outlineOffset: '-1px' },
+    phone: { width: '16px', marginInlineStart: '-16px', insetInlineStart: '36px' },
+  }),
+  peek: css.class({
+    position: 'sticky',
+    insetInlineStart: 0,
+    zIndex: 2,
+    boxSizing: 'border-box',
+    width: '100cqi',
+    marginBlock: 0.5,
+    borderTopWidth: '2px',
+    borderBottomWidth: '1px',
+    borderInlineWidth: 0,
     borderStyle: 'solid',
-    borderColor: 'transparent',
-    borderRightColor: 'danger',
+    borderBottomColor: 'border',
+    backgroundColor: 'bg-raised',
+    _focusVisible: { outline: '2px solid', outlineColor: 'accent', outlineOffset: '-2px' },
+  }),
+  peekBar: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    height: '32px',
+    paddingInlineStart: '12px',
+    paddingInlineEnd: '4px',
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    fontFamily: 'sans',
+    fontSize: 'md',
+    phone: { height: '48px' },
+  }),
+  peekTitle: css.class({ flex: 'none', fontWeight: 'medium', color: 'fg' }),
+  peekSpacer: css.class({ flex: '1 1 0px' }),
+  peekBody: css.class({ maxHeight: '240px', overflow: 'auto', paddingBlock: 0.5 }),
+  gutterPeekAdded: css.class({
+    flex: 'none',
+    boxSizing: 'border-box',
+    width: '52px',
+    paddingRight: 2,
+    color: 'success-ink',
+    textAlign: 'end',
+    fontVariantNumeric: 'tabular-nums',
   }),
   diffButton: css.class({ fontFamily: 'mono', fontSize: 'xs', gap: 0.75, fontVariantNumeric: 'tabular-nums' }),
   additions: css.class({ color: 'success-ink' }),
@@ -1111,6 +1178,12 @@ const matchesByLine = (matches: ReadonlyArray<Match>) => {
 const changeOf = (model: FilesModel, path = model.file): ChangedFile | undefined =>
   model.changes.status === 'loaded' ? model.changes.files.find(file => file.path === path) : undefined
 
+/** The open file's changes as VS Code's quick diff counts them; none while editing (the draft's lines have moved). */
+const blocksOf = (model: FilesModel) => {
+  const change = model.editing ? undefined : changeOf(model)
+  return change === undefined ? [] : FilesText.changeBlocks(change.hunks)
+}
+
 /** A base line the change removed, drawn back above where it was (Zed's expanded hunk): its old number, struck in red. */
 const deletedRows = (h: H, at: number, deleted: ReadonlyArray<DeletedLine>) =>
   deleted.map(line =>
@@ -1124,6 +1197,146 @@ const deletedRows = (h: H, at: number, deleted: ReadonlyArray<DeletedLine>) =>
         h.span.class(styles.text).children(line.text === '' ? ' ' : line.text),
       ),
   )
+
+const markerLabel = { added: 'added', modified: 'changed', deleted: 'removed' } as const
+
+/** VS Code's quick diff colours: added green, modified blue, removed a red wedge where the lines were. */
+const markerTone = {
+  added: css.class({ color: 'success' }),
+  modified: css.class({ color: 'accent' }),
+  deleted: css.class({
+    color: 'danger',
+    backgroundImage: 'linear-gradient(to bottom left, currentColor 50%, transparent 50%)',
+    backgroundPosition: 'right top',
+    backgroundSize: '7px 7px',
+    _hover: { backgroundSize: '9px 9px' },
+  }),
+} as const
+
+/** The peek's top edge takes its change's colour, as VS Code's peek does. */
+const peekEdge = {
+  added: css.class({ borderTopColor: 'success' }),
+  modified: css.class({ borderTopColor: 'accent' }),
+  deleted: css.class({ borderTopColor: 'danger' }),
+} as const
+
+/**
+ * A change's gutter mark (VS Code's quick diff decorations): a bar beside its added (green) or changed (blue) lines, a
+ * red wedge where lines were removed; pressed, it opens the change's peek under it. The first line of a change is its
+ * one tab stop.
+ */
+const changeMarker = (
+  h: H,
+  input: { readonly model: FilesModel; readonly blocks: ReadonlyArray<ChangeBlock>; readonly index: number; readonly line: number; readonly removed: number },
+) => {
+  const block = input.blocks[input.index]
+  if (block === undefined) return null
+  const first = block.marked[0] === input.line
+  const open = input.model.peekOpen && input.model.peek === input.index
+  const button = h.button
+  return (first && input.index === input.model.peek ? button.ref(markerRef) : button)
+    .attr('type', 'button')
+    .attr('data-files-change-marker', String(input.index))
+    .attr('data-files-change-kind', block.kind)
+    .attr('data-files-removed-above', input.removed > 0 ? String(input.removed) : undefined)
+    .attr('tabindex', first ? '0' : '-1')
+    .attr('aria-expanded', String(open))
+    .attr(
+      'aria-label',
+      `Show change ${input.index + 1} of ${input.blocks.length}: ${block.added.length} ${markerLabel[block.kind]}, ${block.deleted.length} removed`,
+    )
+    .class(classes(styles.marker, markerTone[block.kind]))
+    .on('click', FilesMessage.ClickedChangeMarker({ index: input.index }))
+}
+
+/** One line of a peek: its number on its side and its text, tinted as removed or added. */
+const peekLine = (
+  h: H,
+  input: {
+    readonly kind: 'add' | 'delete'
+    readonly number: number
+    readonly text: string
+    readonly tokens?: ReadonlyArray<{ readonly text: string; readonly tone: Tone | null }> | undefined
+  },
+) =>
+  h.div
+    .key(`${input.kind}-${input.number}`)
+    .attr(input.kind === 'add' ? 'data-files-peek-added' : 'data-files-peek-removed', String(input.number))
+    .class(input.kind === 'add' ? styles.lineAdded : styles.lineDeleted)
+    .children(
+      h.span
+        .attr('aria-hidden', 'true')
+        .class(input.kind === 'add' ? styles.gutterPeekAdded : styles.gutterDeleted)
+        .children(`${input.kind === 'add' ? '+' : '−'}${input.number}`),
+      h.span.class(styles.text).children(...lineText(h, input.text, input.tokens, { ranges: [], current: -1 })),
+    )
+
+/**
+ * VS Code's quick diff peek, under the change it shows: which change of how many, ↑ ↓ to the others, Open diff and ×
+ * (Esc); inside, the lines the change removed (base numbers) and the ones it added. No revert: this panel reads.
+ */
+const peekZone = (h: H, input: { readonly model: FilesModel; readonly block: ChangeBlock; readonly count: number }) =>
+  h.div
+    .key('peek')
+    .ref(peekRef)
+    .attr('role', 'region')
+    .attr('tabindex', '-1')
+    .attr('aria-label', `Change ${input.model.peek + 1} of ${input.count}`)
+    .attr('data-files-peek', String(input.model.peek))
+    .class(classes(styles.peek, peekEdge[input.block.kind]))
+    .on('keydown', payload => (payload.key === 'Escape' ? FilesMessage.ClickedPeekClose() : panelKey(payload)), { preventDefault: true })
+    .children(
+      h.div.class(classes(styles.peekBar, phoneTargets)).children(
+        h.span.class(styles.peekTitle).children(`Change ${input.model.peek + 1} of ${input.count}`),
+        h.span
+          .class(styles.changeCounts)
+          .children(
+            h.span.class(styles.additions).children(`+${input.block.added.length}`),
+            h.span.class(styles.deletions).children(`−${input.block.deleted.length}`),
+          ),
+        h.span.class(styles.peekSpacer),
+        h.button
+          .attr('type', 'button')
+          .attr('data-files-action', 'peek-previous')
+          .attr('aria-label', 'Previous change')
+          .attr('data-tip', 'Previous change')
+          .class(buttonClasses.iconSm)
+          .disabled(input.count < 2)
+          .on('click', FilesMessage.ClickedPeekStep({ step: 'previous' }))
+          .children(h.span.attr('aria-hidden', 'true').class(classes(iconMasks.chevronDown, styles.flip))),
+        h.button
+          .attr('type', 'button')
+          .attr('data-files-action', 'peek-next')
+          .attr('aria-label', 'Next change')
+          .attr('data-tip', 'Next change')
+          .class(buttonClasses.iconSm)
+          .disabled(input.count < 2)
+          .on('click', FilesMessage.ClickedPeekStep({ step: 'next' }))
+          .children(h.span.attr('aria-hidden', 'true').class(iconMasks.chevronDown)),
+        h.button
+          .attr('type', 'button')
+          .attr('data-files-action', 'peek-diff')
+          .class(buttonClasses.ghostSm)
+          .on('click', FilesMessage.ClickedPeekDiff())
+          .children('Open diff'),
+        h.button
+          .attr('type', 'button')
+          .attr('data-files-action', 'peek-close')
+          .attr('aria-label', 'Close (Esc)')
+          .attr('data-tip', 'Close (Esc)')
+          .class(buttonClasses.iconSm)
+          .on('click', FilesMessage.ClickedPeekClose())
+          .children(h.span.attr('aria-hidden', 'true').class(iconMasks.close)),
+      ),
+      h.div
+        .class(styles.peekBody)
+        .children(
+          ...input.block.deleted.map(line => peekLine(h, { kind: 'delete', number: line.oldLine, text: line.text })),
+          ...input.block.added.map(line =>
+            peekLine(h, { kind: 'add', number: line.newLine, text: line.text, tokens: input.model.highlighted?.[line.newLine - 1] }),
+          ),
+        ),
+    )
 
 const editorRef = Html.ref('FilesEditor', 'textarea')
 
@@ -1161,6 +1374,11 @@ const viewer = (h: H, model: FilesModel) => {
   const marks = change === undefined ? undefined : FilesText.lineChanges(change.hunks)
   const inline = model.diff && marks !== undefined
   const drawn = lines.slice(0, drawnLines)
+  const blocks = inline || change === undefined ? [] : FilesText.changeBlocks(change.hunks)
+  // Lines removed at the end of the file mark the last line, as VS Code draws them under it.
+  const blockAt = new Map(blocks.flatMap((block, index) => block.marked.map(line => [Math.min(line, drawn.length), index] as const)))
+  const peeked = model.peekOpen ? blocks[model.peek] : undefined
+  const peekAfter = peeked === undefined ? 0 : Math.min(peeked.after, drawn.length)
   return (
     h.div
       .attr('data-files-viewer', model.file)
@@ -1178,6 +1396,7 @@ const viewer = (h: H, model: FilesModel) => {
           const selected = number === model.line
           const added = marks?.added.has(number) === true
           const removedAbove = marks?.deletedBefore.get(number)
+          const block = blockAt.get(number)
           const row = h.div
             .key(String(number))
             .attr('data-files-line', String(number))
@@ -1189,18 +1408,17 @@ const viewer = (h: H, model: FilesModel) => {
               h.button
                 .attr('type', 'button')
                 .attr('aria-label', `Line ${number}`)
-                .class(classes(selected ? styles.gutterSelected : inline && added ? styles.gutterOnAdded : styles.gutter, added && styles.gutterAdded))
+                .class(
+                  classes(selected ? styles.gutterSelected : inline && added ? styles.gutterOnAdded : styles.gutter, inline && added && styles.gutterAdded),
+                )
                 .on('click', FilesMessage.ClickedLine({ line: number }))
-                .children(
-                  !inline && removedAbove !== undefined
-                    ? h.span.attr('data-files-removed-above', String(removedAbove.length)).attr('aria-hidden', 'true').class(styles.removedMark)
-                    : null,
-                  String(number),
-                ),
+                .children(String(number)),
+              block === undefined ? null : changeMarker(h, { model, blocks, index: block, line: number, removed: removedAbove?.length ?? 0 }),
               h.span
                 .class(styles.text)
                 .children(...lineText(h, text, model.highlighted?.[index], { ranges: found.get(number) ?? [], current: model.findIndex })),
             ),
+            peeked !== undefined && number === peekAfter ? peekZone(h, { model, block: peeked, count: blocks.length }) : null,
           ]
         }),
         ...(inline ? deletedRows(h, drawn.length + 1, marks.deletedBefore.get(drawn.length + 1) ?? []) : []),
@@ -1767,6 +1985,8 @@ export const FilesNoDeps = FilesDef.make({
       view: 'preview',
       changesAs: 'list',
       changesClosed: [],
+      peek: 0,
+      peekOpen: false,
     }).run(StartFiles.make()),
   update: {
     Started: ($, { thread, file, line, diff, view, changesAs }) => {
@@ -1791,6 +2011,27 @@ export const FilesNoDeps = FilesDef.make({
     ClickedLink: ($, { path, line }) => pickPath($, { path, line, diff: false }),
     ClickedChangesAs: ($, { as }) => $.evolve({ changesAs: as }).run(filesUrl.save({ changesAs: as === 'tree' ? 'tree' : '' })),
     ClickedChangeFolder: ($, { path }) => toggleFolder($.evolve({ cursor: path }), path),
+    ClickedChangeMarker: ($, { index }) =>
+      $.model.peekOpen && $.model.peek === index
+        ? $.evolve({ peekOpen: false })
+        : $.evolve({ peek: index, peekOpen: true }).run(HtmlCommand.focus(peekRef, () => FilesMessage.FocusedQuery(), { preventScroll: true })),
+    ClickedPeekStep: ($, { step }) => {
+      const count = blocksOf($.model).length
+      if (count === 0) return $
+      const index = ($.model.peek + (step === 'next' ? 1 : -1) + count) % count
+      return $.evolve({ peek: index, peekOpen: true }).run(
+        HtmlCommand.focus(peekRef, () => FilesMessage.FocusedQuery(), { preventScroll: true }),
+        HtmlCommand.scrollIntoView(peekRef, () => FilesMessage.Scrolled(), { block: 'nearest' }),
+      )
+    },
+    ClickedPeekClose: $ => $.evolve({ peekOpen: false }).run(HtmlCommand.focus(markerRef, () => FilesMessage.FocusedQuery(), { preventScroll: true })),
+    ClickedPeekDiff: $ => {
+      const line = blocksOf($.model)[$.model.peek]?.marked[0] ?? $.model.line
+      return $.evolve({ peekOpen: false, diff: true, line }).run(
+        filesUrl.save({ diff: '1', line: String(line) }),
+        HtmlCommand.scrollIntoView(lineRef, () => FilesMessage.Scrolled(), { block: 'center' }),
+      )
+    },
     ClickedRun: ($, { command }) => $.emit(IslandEvents.RunCommand({ command: 'terminal.run', input: { thread: $.model.thread, text: command } })),
     LoadedChanges: ($, { files, note }) => $.evolve({ changes: { status: 'loaded', files: [...files], note } }),
     ChangesFailed: ($, { message }) => $.evolve({ changes: { status: 'failed', files: [], note: message } }),

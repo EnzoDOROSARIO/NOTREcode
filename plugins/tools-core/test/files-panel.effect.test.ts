@@ -426,6 +426,85 @@ describe('the Files panel', () => {
     }),
   )
 
+  // VS Code's quick diff: the gutter marks each change (green added, blue changed, a red wedge where lines went); a press
+  // opens a peek under it with the removed and added lines, which of how many, ↑ ↓, Open diff and × / Esc. No revert.
+  it.effect('peeks at a change from its gutter mark: the lines it removed and added, the others with ↑ ↓, Open diff', () =>
+    Effect.gen(function* () {
+      const text = 'a\nB\nc\nd\nE\n'
+      const change = {
+        path: 'src/index.ts',
+        status: 'modified',
+        additions: 2,
+        deletions: 1,
+        binary: false,
+        hunks: [
+          {
+            newStart: 1,
+            newLines: 5,
+            lines: [
+              { kind: 'context', text: 'a', oldLine: 1, newLine: 1 },
+              { kind: 'delete', text: 'b', oldLine: 2, newLine: null },
+              { kind: 'add', text: 'B', oldLine: null, newLine: 2 },
+              { kind: 'context', text: 'c', oldLine: 3, newLine: 3 },
+              { kind: 'context', text: 'd', oldLine: 4, newLine: 4 },
+              { kind: 'add', text: 'E', oldLine: null, newLine: 5 },
+            ],
+          },
+        ],
+      } as const
+      const peek = Locator.attr('data-files-peek')
+      const s = yield* HtmlScene.make(FilesNoDeps, {})
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 0, diff: false, view: 'source', changesAs: 'list' }))
+        .resolve(LoadChanges, FilesMessage.LoadedChanges({ files: [change], note: '' }))
+        .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
+        .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text, bytes: text.length }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'src/index.ts', text, lines: null }))
+        .expect(Locator.attr('data-files-change-marker'))
+        .toHaveCount(2)
+        .expect(Locator.inside(Locator.attr('data-files-line', '2'), Locator.attr('data-files-change-marker', '0')))
+        .toHaveAttribute('data-files-change-kind', 'modified')
+        .expect(Locator.inside(Locator.attr('data-files-line', '5'), Locator.attr('data-files-change-marker', '1')))
+        .toHaveAttribute('data-files-change-kind', 'added')
+        .expect(peek)
+        .toBeAbsent()
+        .click(Locator.attr('data-files-change-marker', '0'))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(peek)
+        .toHaveAttribute('aria-label', 'Change 1 of 2')
+        .expect(Locator.inside(peek, Locator.attr('data-files-peek-removed', '2')))
+        .toHaveText(/b/u)
+        .expect(Locator.inside(peek, Locator.attr('data-files-peek-added', '2')))
+        .toHaveText(/B/u)
+        .expect(Locator.text('Revert'))
+        .toBeAbsent()
+        .click(Locator.attr('data-files-action', 'peek-next'))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .resolve(HtmlCommand.ScrollIntoView, { found: true })
+        .expect(peek)
+        .toHaveAttribute('data-files-peek', '1')
+        .expect(Locator.inside(peek, Locator.attr('data-files-peek-added', '5')))
+        .toHaveText(/E/u)
+        .keydown(peek, 'Escape')
+        .expectDefaultPrevented()
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(peek)
+        .toBeAbsent()
+        .click(Locator.attr('data-files-change-marker', '1'))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .click(Locator.attr('data-files-action', 'peek-diff'))
+        .expectHas(filesUrl.save({ diff: '1', line: '5' }))
+        .resolve(filesUrl.writing, undefined)
+        .resolve(HtmlCommand.ScrollIntoView, { found: true })
+        .expect(Locator.attr('data-files-viewer', 'src/index.ts'))
+        .toHaveAttribute('data-files-diff', 'true')
+        .expect(Locator.attr('data-files-viewer', 'src/index.ts'))
+        .toHaveAttribute('data-files-selected-line', '5')
+        .expect(peek)
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('without the reviews plugin it draws no change marks and keeps working', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(FilesNoDeps, {})
