@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { panelsOf, stateOf } from './all-kinds-session.ts'
-import { openSession, platform, seeAttached, seeText, webmcpBrowser, type Viewport } from './dev-session.ts'
+import { openSession, platform, pointAtServer, seeAttached, seeText, webmcpBrowser, type Viewport } from './dev-session.ts'
 import { pairedTools } from './paired-page.ts'
 import { stopSupervisorOnClose } from './scratch-supervisor.ts'
 import { writeScreenshotReported } from './screenshot-write.ts'
@@ -64,29 +64,6 @@ const call = (options: { readonly home: string; readonly url: string; readonly e
     })
     const code = yield* child.exitCode
     if (code !== 0) return yield* Effect.die(new Error(`mao ${options.args.join(' ')} exited ${code}: ${out} ${err}`))
-  })
-
-/**
- * The page the Vite server built, connected to this `mao serve`: only the transport's meta tag changes. The page is opened
- * with service workers blocked, since a document the app's offline worker answers skips this route and keeps the dev
- * runtime's address: the panels then read that runtime's empty fleet.
- */
-const pointAtServer = (page: Page, wsUrl: string) =>
-  Effect.gen(function* () {
-    const devUrl = page.url()
-    yield* Effect.promise(async () => {
-      await page.route('**/*', async route => {
-        if (route.request().resourceType() !== 'document') return route.continue()
-        const response = await route.fetch()
-        const body = (await response.text()).replace(/(<meta name="maocode-ws" content=")[^"]*(")/u, `$1${wsUrl}$2`)
-        await route.fulfill({ response, body })
-      })
-      await page.goto('about:blank')
-      await page.goto(devUrl)
-    })
-    yield* seeAttached(page, '#connection[data-status="connected"]')
-    const served = yield* Effect.promise(() => page.locator('meta[name="maocode-ws"]').getAttribute('content'))
-    assert.strictEqual(served, wsUrl, 'the page talks to this mao serve, not the dev runtime')
   })
 
 const shoot = (page: Page, plugin: string, name: string) =>

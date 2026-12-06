@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openSession, platform, seeAttached, seeText, webmcpBrowser, type Viewport } from './dev-session.ts'
+import { openSession, platform, pointAtServer, seeAttached, seeText, webmcpBrowser, type Viewport } from './dev-session.ts'
 import { pairedTools } from './paired-page.ts'
 import { stopSupervisorOnClose } from './scratch-supervisor.ts'
 import { writeScreenshotReported } from './screenshot-write.ts'
@@ -65,25 +65,6 @@ const call = (options: { readonly home: string; readonly url: string; readonly e
     if (code !== 0) return yield* Effect.die(new Error(`mao ${options.args.join(' ')} exited ${code}: ${out} ${err}`))
   })
 
-/** The page the Vite server built, connected to this `mao serve`: only the transport's meta tag changes. */
-const pointAtServer = (page: Page, wsUrl: string) =>
-  Effect.promise(async () => {
-    const devUrl = page.url()
-    await page.route('**/*', async route => {
-      if (route.request().resourceType() !== 'document') return route.continue()
-      const response = await route.fetch()
-      const body = (await response.text()).replace(/(<meta name="maocode-ws" content=")[^"]*(")/u, `$1${wsUrl}$2`)
-      await route.fulfill({ response, body })
-    })
-    await page.evaluate(async () => {
-      const registrations = await navigator.serviceWorker?.getRegistrations?.()
-      await Promise.all((registrations ?? []).map(registration => registration.unregister()))
-    })
-    await page.goto('about:blank')
-    await page.goto(devUrl)
-    await page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 })
-  })
-
 const shoot = (page: Page, name: string) =>
   Effect.gen(function* () {
     if (!screenshots) return
@@ -140,7 +121,7 @@ describe('web: secret sharing machine picker', () => {
           })
 
           for (const viewport of viewports) {
-            const page = yield* openAt(viewport, '/')
+            const page = yield* openAt(viewport, '/', { serviceWorkers: 'block' })
             yield* pointAtServer(page, `ws://127.0.0.1:${port}`)
             const tools = yield* pairedTools(page, viewport)
             yield* tools.call('page.layout.open', { kind: 'secrets' })

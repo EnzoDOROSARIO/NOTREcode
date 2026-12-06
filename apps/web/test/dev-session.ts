@@ -358,6 +358,30 @@ export const seeText = (page: Page, selector: string, text: string) =>
 export const seeAttached = (page: Page, selector: string) =>
   waitStep({ page, step: `see ${selector} attached`, locator: page.locator(selector), state: 'attached' })
 
+/**
+ * Reloads a page the dev server built so it talks to another server (a `mao serve`): only the transport's meta tag
+ * changes, so the app under test is the real one. Open the page with `openAt(…, { serviceWorkers: 'block' })`: a
+ * worker answers navigations before a Playwright route (playwright#1090).
+ */
+export const pointAtServer = (page: Page, wsUrl: string) =>
+  Effect.gen(function* () {
+    const devUrl = page.url()
+    yield* Effect.promise(async () => {
+      await page.route('**/*', async route => {
+        if (route.request().resourceType() !== 'document') return route.continue()
+        const response = await route.fetch()
+        const body = (await response.text()).replace(/(<meta name="maocode-ws" content=")[^"]*(")/u, `$1${wsUrl}$2`)
+        await route.fulfill({ response, body })
+      })
+      await page.goto('about:blank')
+      await page.goto(devUrl)
+    })
+    // The wide layout shows the connection dot; a phone hides it until its drawer opens, so wait on presence.
+    yield* seeAttached(page, '#connection[data-status="connected"]')
+    const served = yield* Effect.promise(() => page.locator('meta[name="maocode-ws"]').getAttribute('content'))
+    if (served !== wsUrl) return yield* Effect.die(new Error(`the page talks to ${String(served)}, not this mao serve at ${wsUrl}`))
+  })
+
 /** Waits for every element `selector` matches to leave the page. */
 export const seeGone = (page: Page, selector: string) => waitStep({ page, step: `see ${selector} gone`, locator: page.locator(selector), state: 'detached' })
 

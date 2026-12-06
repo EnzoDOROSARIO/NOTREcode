@@ -3,7 +3,7 @@ import { Host } from '@maocode/host'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openSession, platform, seeAttached, seeText, webmcpBrowser, type Viewport } from './dev-session.ts'
+import { openSession, platform, pointAtServer, seeAttached, seeText, webmcpBrowser, type Viewport } from './dev-session.ts'
 import { pairedTools } from './paired-page.ts'
 import { seePopoverContract } from './popover-contract.ts'
 import { stopSupervisorOnClose } from './scratch-supervisor.ts'
@@ -120,52 +120,6 @@ const loginToken = (options: { readonly home: string; readonly url: string; read
     )
     return yield* Schema.decodeUnknownEffect(Schema.Struct({ token: Schema.String }))(answer)
   }).pipe(Effect.map(answer => answer.token))
-
-/** The app registers a service worker on every load, and a worker answers navigations before a Playwright route. */
-const dropServiceWorker = (page: Page) =>
-  Effect.promise(() =>
-    page
-      .evaluate(async () => {
-        const registrations = await navigator.serviceWorker?.getRegistrations?.()
-        await Promise.all((registrations ?? []).map(registration => registration.unregister()))
-        const keys = await caches?.keys?.()
-        await Promise.all((keys ?? []).map(key => caches.delete(key)))
-      })
-      .catch(() => undefined),
-  )
-
-/**
- * The page the Vite server built, connected to this `mao serve` instead of the dev runtime: only the transport's meta
- * tag changes, so the app under test is the real one. The navigation goes through the route on a fresh load (a reload
- * may be answered from the page's own cache); a worker that grabbed the first load is dropped and asked again.
- */
-const pointAtServer = (page: Page, wsUrl: string) =>
-  Effect.gen(function* () {
-    const devUrl = page.url()
-    const navigate = () =>
-      Effect.promise(async () => {
-        await page.route('**/*', async route => {
-          if (route.request().resourceType() !== 'document') return route.continue()
-          const response = await route.fetch()
-          const body = (await response.text()).replace(/(<meta name="maocode-ws" content=")[^"]*(")/u, `$1${wsUrl}$2`)
-          await route.fulfill({ response, body })
-        })
-        await page.goto(devUrl)
-        // The wide layout shows the connection dot; a phone hides it until its drawer opens, so wait on presence.
-        await page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 })
-        return page.locator('meta[name="maocode-ws"]').getAttribute('content')
-      })
-    yield* dropServiceWorker(page)
-    yield* Effect.promise(() => page.goto('about:blank'))
-    let meta = yield* navigate()
-    if (meta !== wsUrl) {
-      yield* Effect.promise(() => page.goto(devUrl))
-      yield* dropServiceWorker(page)
-      yield* Effect.promise(() => page.goto('about:blank'))
-      meta = yield* navigate()
-    }
-    if (meta !== wsUrl) return yield* Effect.die(new Error(`the page still points at ${String(meta)}, not ${wsUrl}`))
-  })
 
 /**
  * On a touch screen every control of the panel and the chip is a 44 px target; on a desktop the panel keeps DSH's
@@ -300,7 +254,7 @@ describe('web: server clients', () => {
           })
 
           for (const viewport of viewports) {
-            const page = yield* openAt(viewport, '/')
+            const page = yield* openAt(viewport, '/', { serviceWorkers: 'block' })
             yield* pointAtServer(page, `ws://127.0.0.1:${port}`)
             if (viewport.width < 768) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
             // Nothing remote is connected yet: the status bar shows nothing, not an empty chip.
