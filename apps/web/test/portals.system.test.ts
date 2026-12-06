@@ -164,15 +164,9 @@ describe('web: portals', () => {
             yield* shoot('portals-05-status')
             if (phone(viewport)) {
               yield* seeTouchTarget(page, '[data-statusbar] [data-portals-status] button')
-              // A phone shows one panel: its switcher's Portals tab brings back the panel this test left. The palette
-              // cannot here — it lists a panel that shows a thread only while one is focused, and the thread list is
-              // what a phone shows instead, so "Open Portals" there is the operation's row, not the panel's.
-              yield* Effect.promise(() =>
-                page
-                  .locator('[data-wb-switch]', { hasText: /^Portals$/u })
-                  .first()
-                  .click(),
-              )
+              // A phone shows one panel: the palette brings the Portals panel back from the thread list, on the thread
+              // the list replaced (the palette offers a view that follows a thread while that thread is off screen).
+              yield* openFromPalette(page, 'Open Portals')
             }
             yield* seeAttached(page, '[data-portal][data-status="open"]')
 

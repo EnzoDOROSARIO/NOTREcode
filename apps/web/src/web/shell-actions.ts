@@ -427,7 +427,7 @@ export const panelOpenAction = action({
   },
   palette: query =>
     registry.kinds().flatMap(kind =>
-      supersededKinds.has(kind.id) || (showsThread(kind) && query.threadId === '') || (kind.needs ?? []).length > 0
+      supersededKinds.has(kind.id) || (showsThread(kind) && query.followedThreadId === '') || (kind.needs ?? []).length > 0
         ? []
         : [
             {

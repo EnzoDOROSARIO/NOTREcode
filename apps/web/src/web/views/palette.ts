@@ -77,6 +77,11 @@ export const paletteInitial: PaletteState = { open: false, query: '', tool: '', 
 /** What the shell reads for the palette's rows: the thread it acts on and what that thread can do now. */
 export const PaletteContext = Schema.Struct({
   threadId: Schema.String,
+  /**
+   * The thread a view that follows one opens on: the last thread tab focused, on screen or not. A phone showing its
+   * thread list still opens Portals or the VCS graph on it, as `panel.open` does.
+   */
+  followedThreadId: Schema.String,
   runId: Schema.String,
   busy: Schema.Boolean,
   /** The thread's last turn failed: Retry runs it again. */

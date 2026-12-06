@@ -55,6 +55,7 @@ const entry = (id: string, label: string, place: IslandEntry['place'], onLoad: (
 const everything = {
   query: '',
   threadId: 't1',
+  followedThreadId: 't1',
   runId: '',
   busy: false,
   runFailed: false,

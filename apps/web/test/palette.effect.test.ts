@@ -30,6 +30,7 @@ import { loadPaletteTools, type PaletteTool } from '../src/web/views/palette-too
 
 const context: PaletteContext = {
   threadId: 't1',
+  followedThreadId: 't1',
   runId: '',
   busy: false,
   runFailed: false,

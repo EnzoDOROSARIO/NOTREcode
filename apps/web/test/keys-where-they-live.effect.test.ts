@@ -19,6 +19,7 @@ import { bootShell } from './fixtures/shell-root.ts'
 
 const context: PaletteContext = {
   threadId: 't1',
+  followedThreadId: 't1',
   runId: '',
   busy: false,
   runFailed: false,

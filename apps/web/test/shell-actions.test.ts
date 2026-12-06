@@ -17,6 +17,7 @@ import { bootModel } from './fixtures/shell-root.ts'
 const everything: PaletteQuery = {
   query: '',
   threadId: 't1',
+  followedThreadId: 't1',
   runId: 'run-1',
   busy: true,
   runFailed: true,
@@ -132,6 +133,19 @@ describe('shell actions: one list for the palette and WebMCP', () => {
       }
     } finally {
       removeUsage()
+    }
+  })
+
+  it('offers a view that follows a thread while that thread is off screen (a phone showing its thread list), not once no thread was focused', async () => {
+    const actions = (await Effect.runPromise(loadShellActions))()
+    const remove = registry.registerKind({ id: 'test.follows', title: 'Follower', plugin: 'test', params: ['threadId'] })
+    const labels = (context: Pick<PaletteQuery, 'threadId' | 'followedThreadId'>) =>
+      PaletteRows.rows({ query: 'follower', context: { ...everything, ...context }, actions }).map(row => row.label)
+    try {
+      assert.include(labels({ threadId: '', followedThreadId: 't1' }), 'Open Follower')
+      assert.notInclude(labels({ threadId: '', followedThreadId: '' }), 'Open Follower')
+    } finally {
+      remove()
     }
   })
 

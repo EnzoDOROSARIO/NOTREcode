@@ -440,6 +440,7 @@ export const makeShellView = (options: ShellViewOptions) => {
     const review = item?.reviewCard.review ?? null
     return {
       threadId: item?.threadView.threadId ?? '',
+      followedThreadId: ShellRead.currentThreadId(model),
       runId,
       busy: item?.threadView.busy ?? false,
       runFailed: item?.runControl.state === 'failed' && runId !== '',

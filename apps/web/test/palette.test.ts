@@ -30,6 +30,7 @@ const threadRow = (id: string, title: string, state = 'idle'): ScopedRows => ({
 
 const context: PaletteContext = {
   threadId: 't1',
+  followedThreadId: 't1',
   runId: 'run-1',
   busy: true,
   runFailed: false,

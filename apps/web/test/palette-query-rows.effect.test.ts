@@ -20,6 +20,7 @@ import { PaletteRows } from '../src/web/views/palette-rows.ts'
 
 const context: PaletteContext = {
   threadId: '',
+  followedThreadId: '',
   runId: '',
   busy: false,
   runFailed: false,
