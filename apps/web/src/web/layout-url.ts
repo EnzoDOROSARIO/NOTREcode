@@ -69,7 +69,12 @@ const viewGroup = (layout: Layout): Group | undefined => {
  * the kind it lands on, opened in the main area when this layout has no tab of it. A returned document is a copy; the
  * same document comes back untouched when the URL names none of them.
  */
-export const applyThreadUrl = (document: LayoutDocument, url: Pick<PageUrlState, 'thread' | 'panel' | 'view'>): LayoutDocument => {
+export const applyThreadUrl = (
+  document: LayoutDocument,
+  url: Pick<PageUrlState, 'thread' | 'panel' | 'view'>,
+  /** `reuseBlank`: the thread takes a blank New thread tab instead of opening beside it (a guest page, which cannot start one). */
+  options: { readonly reuseBlank?: boolean } = {},
+): LayoutDocument => {
   const threadId = url.thread
   const panelId = url.panel
   const view = url.view
@@ -78,6 +83,13 @@ export const applyThreadUrl = (document: LayoutDocument, url: Pick<PageUrlState,
     const open = Object.values(document.layout.panels).filter(panel => panel.kind === 'thread' && threadOf(panel) === threadId)
     const hinted = open.find(panel => panel.id === panelId) ?? open[0]
     if (hinted !== undefined) return focusPanel(document, hinted.id)
+    const blank =
+      options.reuseBlank === true ? Object.values(document.layout.panels).find(panel => panel.kind === 'thread' && threadOf(panel) === '') : undefined
+    if (blank !== undefined)
+      return focusPanel(
+        { ...document, layout: { ...document.layout, panels: { ...document.layout.panels, [blank.id]: { ...blank, params: { ...blank.params, threadId } } } } },
+        blank.id,
+      )
     const group = threadGroup(document.layout, panelId)
     if (group === undefined) return document
     const opened = openTab(document, { group, kind: 'thread', params: { threadId } })

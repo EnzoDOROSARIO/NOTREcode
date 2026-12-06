@@ -77,7 +77,7 @@ describe('tab operations', () => {
  * The layout part with its view, the store answered by the scene; `newTab` is what a `+` opens. A marker shows while a
  * tab's menu is open, as the shell draws the menu itself from `menu`, and always for the `labelled` tab (a title field).
  */
-const host = (options: { readonly phone?: boolean; readonly labelled?: string } = {}) => {
+const host = (options: { readonly phone?: boolean; readonly labelled?: string; readonly newTab?: boolean } = {}) => {
   const registry = createRegistry<IslandParams>()
   registerDemoKinds(registry)
   const part = makeLayoutPart({ registry, defaultDocument: emptyDocument, newTab: { kind: 'thread', params: { threadId: 't9' } } })
@@ -95,6 +95,7 @@ const host = (options: { readonly phone?: boolean; readonly labelled?: string } 
     view: (h, model) =>
       view(h, model, {
         wrap: message => message,
+        newTab: options.newTab !== false,
         tabLabel: panel =>
           model.menu === `tab:${panel.id}` || options.labelled === panel.id ? h.span.attr('data-menu-open', panel.id).children('menu') : null,
       }),
@@ -143,6 +144,20 @@ describe('strip controls', () => {
         .toHaveCount(2)
         .expect(tabsIn('g1'))
         .toHaveCount(1)
+    }),
+  )
+
+  // Multiplayer M8: an invitation's guest may not start a thread, so its page draws no `+` it would be refused.
+  it.effect('draws no `+` when the host says a new tab is not offered', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(host({ newTab: false }), {})
+      s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout: twoGroups(), states: {} }, notice: '' }))
+        .expect(Locator.attr('data-wb-tab', 'p0'))
+        .toHaveCount(1)
+        .expect(Locator.attr('data-wb-new-tab', 'g1'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-wb-new-tab', 'g3'))
+        .toBeAbsent()
     }),
   )
 

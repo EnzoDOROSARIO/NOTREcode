@@ -3,7 +3,8 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { OperationDenied } from '@maocode/kernel'
-import { Effect } from 'effect'
+import { Effect, Option } from 'effect'
+import { viewer } from '@maocode/web-plugin/viewer'
 import { unlessNotExposed } from '../src/web/errors.ts'
 import { commentBar } from '@maocode/comments/ui-metadata'
 import { resolveSlot } from '@maocode/docklayout/order'
@@ -57,6 +58,19 @@ describe('a guest thread offers only what the person may do', () => {
     assert.deepStrictEqual(composer('comment'), ['core:notices', 'core:composer', 'comments.bar'])
     assert.deepStrictEqual(composer('view'), ['core:notices', 'core:composer', 'core:reader'])
     assert.deepStrictEqual(composer(''), ['core:notices', 'core:composer', 'core:reader'])
+  })
+
+  // M8: the `@guest` ceiling never holds threads.create, so a guest's page offers no New thread, palette row or `+`.
+  it('an invitation guest is told apart by its participant, and may not start threads', () => {
+    try {
+      assert.isFalse(viewer.guest(), 'unknown: an owner page until the transport answers')
+      viewer.participant = Option.some('local')
+      assert.isFalse(viewer.guest())
+      viewer.participant = Option.some('guest:inv_a:1')
+      assert.isTrue(viewer.guest())
+    } finally {
+      viewer.participant = Option.none()
+    }
   })
 
   it('a read the credential may not make is quiet; any other failure is said', () => {

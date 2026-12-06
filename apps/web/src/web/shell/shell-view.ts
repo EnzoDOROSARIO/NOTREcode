@@ -671,6 +671,8 @@ export const makeShellView = (options: ShellViewOptions) => {
                   PanelActions.of({ registry, panel, threadId: ShellRead.currentThreadId(model), run: command => ShellMessage.PressedCommand({ command }) }),
                 // A thread tab's Edit title: the field in place of its title (`tab-menu.ts`).
                 tabLabel: panel => (model.tabTitle?.panel === panel.id ? TabMenu.titleField(h, model.tabTitle) : null),
+                // An invitation's guest may not start a thread: no `+` the server would refuse (M8).
+                newTab: !viewer.guest(),
                 // Everything moved into the sidebars or closed: the main area offers a new thread instead of a blank.
                 emptyMain: () =>
                   region(h, model, {
@@ -679,13 +681,15 @@ export const makeShellView = (options: ShellViewOptions) => {
                     key: 'empty-main',
                     core: {
                       'core:new-thread': () =>
-                        ShellChrome.button(h, {
-                          label: 'New thread',
-                          icon: 'plus',
-                          variant: 'secondary',
-                          onClick: ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } }),
-                          id: 'main-new-thread',
-                        }),
+                        viewer.guest()
+                          ? null
+                          : ShellChrome.button(h, {
+                              label: 'New thread',
+                              icon: 'plus',
+                              variant: 'secondary',
+                              onClick: ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } }),
+                              id: 'main-new-thread',
+                            }),
                     },
                   }),
                 // DSH's sidebar head over the left rail and the thread list: hide or show it, back, forward, new, palette.

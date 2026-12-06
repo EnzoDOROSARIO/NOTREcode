@@ -37,6 +37,17 @@ describe('the thread in the URL', () => {
     assert.strictEqual(Object.keys(focused.layout.panels).length, Object.keys(elsewhere.panels).length)
   })
 
+  // Multiplayer M8: a guest cannot start a thread, so its invitation's link takes the blank New thread tab instead of
+  // opening beside one it could never use.
+  it('a guest page opens the linked thread in the blank New thread tab', () => {
+    const opened = applyThreadUrl(documentOf(base), { ...PageUrl.initial, thread: 't1' }, { reuseBlank: true })
+    assert.deepStrictEqual(opened.layout.panels['p1']?.params, { threadId: 't1' })
+    assert.strictEqual(Object.keys(opened.layout.panels).length, 2, 'no tab added')
+    assert.strictEqual(opened.layout.groups['g1']?.active, 'p1')
+    const owner = applyThreadUrl(documentOf(base), { ...PageUrl.initial, thread: 't1' })
+    assert.deepStrictEqual(owner.layout.panels['p1']?.params, { threadId: '' }, 'an owner keeps the New thread tab')
+  })
+
   it('focuses the panel a link names and leaves the layout alone without a thread or panel', () => {
     const focused = applyThreadUrl(documentOf(base), { ...PageUrl.initial, panel: 'p2' })
     assert.strictEqual(focused.layout.groups['g1']?.active, 'p2')

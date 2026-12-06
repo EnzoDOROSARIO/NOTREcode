@@ -1293,6 +1293,8 @@ const ThreadListDef = Html.component({
   props: Schema.Struct({}),
   model: Schema.Struct({
     compact: Schema.Boolean,
+    /** False for an invitation's guest, read once: no New thread, project `+` or Add project it would be refused. */
+    startsThreads: Schema.Boolean,
     threads: Schema.Array(Thread),
     next: Schema.NullOr(Schema.String),
     /**
@@ -1379,6 +1381,7 @@ const makeThreadList = (compact: boolean) =>
     init: $ =>
       $.set({
         compact,
+        startsThreads: !viewer.guest(),
         threads: [],
         next: null,
         empty: [],
@@ -2096,13 +2099,18 @@ const makeThreadList = (compact: boolean) =>
 
       /** t3code's Add project: the folder picker, beside the project picker it adds to. */
       const addProject = () =>
-        h.span.key('add-project').children(
-          ProjectPicker(h, {
-            key: 'add-project',
-            props: { id: 'add-project', mode: 'add', project: '', threadId: '' },
-            onEmit: event => (event._tag === 'Added' ? ThreadListMessage.AddedProject({ path: event.path }) : undefined),
-          }),
-        )
+        !model.startsThreads
+          ? null
+          : h.span
+              .key('add-project')
+              .attr('data-add-project', '')
+              .children(
+                ProjectPicker(h, {
+                  key: 'add-project',
+                  props: { id: 'add-project', mode: 'add', project: '', threadId: '' },
+                  onEmit: event => (event._tag === 'Added' ? ThreadListMessage.AddedProject({ path: event.path }) : undefined),
+                }),
+              )
 
       /**
        * DSH's row menu, one for the list: the open row's actions with their icons and keys, Snooze › and More › as
@@ -2566,14 +2574,16 @@ const makeThreadList = (compact: boolean) =>
        */
       const projectActions = (group: ThreadProjectGroup) =>
         h.span.class(styles.projectActions).children(
-          h.button
-            .attr('type', 'button')
-            .class(styles.rowIcon)
-            .attr('data-project-new', group.key === '' ? 'none' : group.key)
-            .attr('aria-label', group.key === '' ? 'New thread' : `New thread in ${group.label}`)
-            .attr('data-tip', group.key === '' ? 'New thread' : `New thread in ${group.label}`)
-            .on('click', group.key === '' ? ThreadListMessage.StartedNew() : ThreadListMessage.StartedIn({ project: group.key }))
-            .children(h.span.class(iconMasks.compose).attr('aria-hidden', 'true')),
+          !model.startsThreads
+            ? null
+            : h.button
+                .attr('type', 'button')
+                .class(styles.rowIcon)
+                .attr('data-project-new', group.key === '' ? 'none' : group.key)
+                .attr('aria-label', group.key === '' ? 'New thread' : `New thread in ${group.label}`)
+                .attr('data-tip', group.key === '' ? 'New thread' : `New thread in ${group.label}`)
+                .on('click', group.key === '' ? ThreadListMessage.StartedNew() : ThreadListMessage.StartedIn({ project: group.key }))
+                .children(h.span.class(iconMasks.compose).attr('aria-hidden', 'true')),
           group.key === '' || !model.known.includes(group.key)
             ? null
             : h.button
@@ -2854,12 +2864,14 @@ const makeThreadList = (compact: boolean) =>
           // grouping, Select threads). The compact landing leaves both to the dock's own list: the rows are what it is for.
           model.compact ? null : h.div.class(styles.toolbar).children(projectPicker(), addProject(), filtersMenu()),
           // Only a phone keeps this row: a wide page starts a thread from the sidebar head (owner round 7).
-          h.div.class(styles.phoneOnly).children(
-            Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
-              .attr('id', 'new-thread')
-              .class(classes(buttonClasses.ghost, styles.newThread))
-              .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'), 'New thread'),
-          ),
+          !model.startsThreads
+            ? null
+            : h.div.class(styles.phoneOnly).children(
+                Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
+                  .attr('id', 'new-thread')
+                  .class(classes(buttonClasses.ghost, styles.newThread))
+                  .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'), 'New thread'),
+              ),
           model.error === ''
             ? h.p.attr('id', 'thread-list-error').children('')
             : h.p.attr('id', 'thread-list-error').class(inlineError).attr('role', 'alert').children(model.error),

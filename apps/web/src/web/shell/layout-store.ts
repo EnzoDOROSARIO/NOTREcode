@@ -33,14 +33,14 @@ const deviceId = (storage: Storage): string => {
  * the link's state to the restored layout, and the shell writes the focused thread back from its own Model
  * (`shell-subscriptions.ts`), so a thread a panel just created is in the URL too. `url-state.ts` owns the vocabulary.
  */
-const withThreadUrl = (kernel: LayoutStoreShape): LayoutStoreShape => ({
+const withThreadUrl = (kernel: LayoutStoreShape, options: { readonly reuseBlank: boolean }): LayoutStoreShape => ({
   ...kernel,
   load: kernel.load.pipe(
     Effect.map(document => {
       const url = PageUrl.read()
-      if (document !== null) return applyThreadUrl(document, url)
+      if (document !== null) return applyThreadUrl(document, url, options)
       const fallback = ShellLayout.defaultDocument()
-      const applied = applyThreadUrl(fallback, url)
+      const applied = applyThreadUrl(fallback, url, options)
       return applied === fallback ? null : applied
     }),
   ),
@@ -56,12 +56,16 @@ export const layoutStoreLayer = Layer.effect(
   KernelClient.use(client =>
     Effect.sync(() => {
       const storage = globalThis.localStorage
-      const store = Option.match(viewer.participant, {
-        onNone: () => kernelStore({ device: deviceId(storage), invoke: client.invoke }),
-        onSome: participant =>
-          participant.startsWith('guest:') ? guestStore(participant, storage) : kernelStore({ device: deviceId(storage), invoke: client.invoke }),
-      })
-      return LayoutStore.of(withThreadUrl(store))
+      const guest = viewer.guest()
+      const store = Option.match(
+        Option.filter(viewer.participant, () => guest),
+        {
+          onNone: () => kernelStore({ device: deviceId(storage), invoke: client.invoke }),
+          onSome: participant => guestStore(participant, storage),
+        },
+      )
+      // A guest cannot start a thread: its invitation's thread takes the blank New thread tab.
+      return LayoutStore.of(withThreadUrl(store, { reuseBlank: guest }))
     }),
   ),
 )

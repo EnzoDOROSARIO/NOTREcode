@@ -1,4 +1,5 @@
 import { DockSide, DropTarget, Layouts, type Panel, type RailEdit, Rails } from '@maocode/docklayout/tree'
+import { viewer } from '@maocode/web-plugin/viewer'
 import { GroupAction, LayoutMessage } from '@maocode/docklayout/ui/model'
 import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
 import type { PageCommand, PanelPlacement } from '@maocode/runtime-contracts/ui'
@@ -650,6 +651,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       draft: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100_000))),
     }),
     run: call => {
+      if (viewer.guest()) return 'An invitation’s guest acts only on the thread it was invited to: ask its owner to start a thread for you.'
       const group = call.input.group
       const agent = call.input.agent
       const project = call.input.project
@@ -681,7 +683,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         }),
       ]
     },
-    palette: () => [{ label: 'New thread', keywords: 'create compose conversation', input: empty }],
+    palette: () => (viewer.guest() ? [] : [{ label: 'New thread', keywords: 'create compose conversation', input: empty }]),
   }),
   action({
     name: 'tab.new',

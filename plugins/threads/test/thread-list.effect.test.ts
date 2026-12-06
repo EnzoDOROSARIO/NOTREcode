@@ -5,7 +5,8 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { Subscription } from '@effect/ui'
-import { Effect } from 'effect'
+import { Effect, Option } from 'effect'
+import { viewer } from '@maocode/web-plugin/viewer'
 import { IslandEvents } from '@maocode/web-plugin'
 import { pageMenuItems } from '@maocode/web-plugin/menu-items'
 import { shellChannel } from '@maocode/web-plugin/shell-channel'
@@ -96,6 +97,21 @@ const pick = (s: LoadedScene, threadId: string, value: string) => {
 const listOption = (s: LoadedScene, value: string) => {
   s.childEmit(Menu, 'list-filters', MenuEvents.Picked({ value }))
 }
+
+// Multiplayer M8: an invitation's guest acts only on its thread; its list offers no New thread, no project `+`, no Add project.
+describe('a guest’s thread list', () => {
+  it.effect('offers no way to start a thread or add a project to an invitation’s guest', () =>
+    Effect.gen(function* () {
+      const owner = yield* loadedScene([thread('a', 2)])
+      owner.expect(Locator.attr('id', 'new-thread')).toHaveCount(1)
+      viewer.participant = Option.some('guest:inv_a:1')
+      const guest = yield* loadedScene([thread('a', 2)])
+      guest.expect(Locator.attr('id', 'new-thread')).toBeAbsent()
+      guest.expect(Locator.attr('data-project-new')).toBeAbsent()
+      guest.expect(Locator.attr('data-add-project')).toBeAbsent()
+    }).pipe(Effect.ensuring(Effect.sync(() => void (viewer.participant = Option.none())))),
+  )
+})
 
 describe('the thread list pages and searches', () => {
   it.effect('replaces the first page, appends the next one without duplicates, and reads the clock after each', () =>

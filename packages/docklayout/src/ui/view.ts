@@ -977,6 +977,11 @@ export interface LayoutViewInputs<M, RV = never> {
   /** The shown panel's own actions, from its kind; none draws nothing. */
   readonly panelActions?: (panel: Panel) => ReadonlyArray<PanelHeaderAction<M>>
   readonly wrap: (message: LayoutMessage) => M
+  /**
+   * Whether the strips end with a `+` that opens a new tab (default true): false for a host whose person may not open what
+   * it opens, such as an invitation's guest, who may not start a thread.
+   */
+  readonly newTab?: boolean
   /** Drawn instead of a tab's title when it answers one: the host's field that edits a title in place. */
   readonly tabLabel?: (panel: Panel) => LayoutChild<M, RV> | null | undefined
   /** Draws a panel whose kind has no body (the shell's own views). */
@@ -1703,7 +1708,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                       return entry === undefined ? [] : [tab(group, entry)]
                     }),
                   ),
-                newTabButton(group, false),
+                inputs.newTab === false ? null : newTabButton(group, false),
               ),
             h.div
               .class(styles.actions)

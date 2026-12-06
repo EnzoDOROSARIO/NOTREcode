@@ -1,4 +1,5 @@
 import { Component, type View } from '@effect/ui'
+import { viewer } from '@maocode/web-plugin/viewer'
 import type { Html } from '@effect/ui/html'
 import type { BadgeCount } from '@maocode/docklayout/ui/view'
 import { CountBadge } from '@maocode/web-plugin/count-badge'
@@ -450,13 +451,15 @@ const sidebarTop = <M>(h: Html.H<M>, options: { readonly collapsed: boolean; rea
         icon: 'arrowRight',
         onClick: options.wrap(ShellMessage.PaletteCommandRan({ command: { id: 'page.history.forward', input: {} } })),
       }),
-      topButton(h, {
-        id: 'sidebar-new-thread',
-        label: 'New thread',
-        icon: 'compose',
-        onClick: options.wrap(ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } })),
-        command: pageCommandId('thread.new'),
-      }),
+      !viewer.guest()
+        ? topButton(h, {
+            id: 'sidebar-new-thread',
+            label: 'New thread',
+            icon: 'compose',
+            onClick: options.wrap(ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } })),
+            command: pageCommandId('thread.new'),
+          })
+        : null,
       topButton(h, {
         id: 'sidebar-palette',
         label: 'Command palette',
