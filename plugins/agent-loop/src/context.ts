@@ -1,7 +1,7 @@
 import { CurrentInvocation, Kernel, withInvocation } from '@maocode/kernel'
 import { instructionsResolve } from '@maocode/instructions/contracts'
 import type { ModelMessage } from '@maocode/models/contracts'
-import { type Message, messagesList } from '@maocode/threads/contracts'
+import { type Message, messagesList, PromptRead } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { Effect, Option } from 'effect'
 import type { AgentContext } from './context-contracts.ts'
@@ -121,9 +121,14 @@ export const assemblePrompt = (input: {
   readonly frozen?: FrozenPrefixes | undefined
   /** Within a model step, share the live digest with the injection collector. */
   readonly readMemory?: ReturnType<typeof memoryForPrompt>
+  /**
+   * The history goes into a model's prompt (a turn), not to whoever asked (`agent.context`): read as `PromptRead`, so the
+   * model gets the thread as stored even when the person who started the turn reads its calls redacted (multiplayer D24).
+   */
+  readonly forModel?: boolean
 }) =>
   Effect.gen(function* () {
-    const messages = input.messages ?? (yield* threadMessages(input.threadId))
+    const messages = input.messages ?? (yield* threadMessages(input.threadId).pipe(Effect.provideService(PromptRead, input.forModel === true)))
     const instructions = yield* instructionsFor(input.threadId)
     const readMemory =
       input.readMemory ?? memoryForPrompt({ threadId: input.threadId, project: input.project, role: input.role, maxBytes: input.memory.maxBytes })

@@ -14,8 +14,18 @@ import {
   withInvocation,
 } from '@maocode/kernel'
 import { type EventBusShape, EventTopic } from '@maocode/events-bus'
-import { runsGet, runsList } from '@maocode/runs/contracts'
-import { type Thread, type ThreadsEvent, threadsGet, threadsList, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
+import { type RunTimeline, runsGet, runsList, runsTimeline } from '@maocode/runs/contracts'
+import {
+  PromptRead,
+  redactedResult,
+  redactToolContent,
+  type Thread,
+  type ThreadsEvent,
+  threadsGet,
+  threadsList,
+  threadsSearch,
+  threadsWatch,
+} from '@maocode/threads/contracts'
 import { Clock, Effect, Option, Ref, Schema, Stream } from 'effect'
 import { MembersFailure, type Right, type Visibility } from './contracts.ts'
 import { type Decision, Policy, type Snapshot, type ThreadFacts } from './policy.ts'
@@ -104,12 +114,42 @@ const Target = Schema.Struct({
 type Target = typeof Target.Type
 const decodeTarget = Schema.decodeUnknownOption(Target)
 
-const Element = Schema.Struct({
-  _tag: Schema.optionalKey(Schema.String),
+const ElementRefs = {
   threadId: Schema.optionalKey(Schema.String),
   runId: Schema.optionalKey(Schema.String),
+}
+/** A feed element names its thread or run at the top (`runs.watch`) or in its `event` (an `agent.events` delivery). */
+const Element = Schema.Struct({
+  _tag: Schema.optionalKey(Schema.String),
+  ...ElementRefs,
+  event: Schema.optionalKey(Schema.Struct(ElementRefs)),
 })
 const decodeElement = Schema.decodeUnknownOption(Element)
+
+/**
+ * The reads and streams that hand a thread's tool calls or their results to a caller: its messages (paged, live,
+ * exported), the agent's live progress, the prompt the next model call would send, and a run's own views (`runs.inspect`
+ * reads `runs.get` and `runs.timeline` as its caller, and is named for any field of its own).
+ */
+const toolContentOperations: ReadonlySet<string> = new Set([
+  'messages.list',
+  'messages.watch',
+  'threads.export',
+  'agent.events',
+  'agent.context',
+  'runs.get',
+  'runs.record',
+  'runs.inspect',
+])
+
+/** A step's failure text is what the tool answered, so a timeline keeps the step and its status and drops the text. */
+const redactTimeline = (timeline: RunTimeline): RunTimeline => ({
+  ...timeline,
+  entries: timeline.entries.map(entry =>
+    entry.kind === 'activity' && entry.detail !== null && entry.name.includes(':tool:') ? { ...entry, detail: redactedResult } : entry,
+  ),
+  failures: timeline.failures.map(failure => (failure.reason === null ? failure : { ...failure, reason: redactedResult })),
+})
 
 /** Just the references a draft carries, so members never depends on the drafts package. */
 const DraftThread = Schema.Struct({
@@ -399,6 +439,16 @@ export const makeAccess = (options: AccessOptions) => {
       Effect.catch(error => Effect.succeed(Verdict.deny(`${error.message}; refused rather than risk showing a thread to the wrong person. ${error.hint}`))),
     )
 
+  /** The thread one feed element is about: `undefined` when it names none, `missing` when the thread it names is gone. */
+  const threadOfElement = (decoded: typeof Element.Type | undefined) =>
+    Effect.gen(function* () {
+      const named = decoded?.threadId ?? decoded?.event?.threadId
+      const runId = decoded?.runId ?? decoded?.event?.runId
+      const threadId = named ?? (runId === undefined ? undefined : yield* threadOfRun(runId))
+      const thread = threadId === undefined || threadId === null ? undefined : yield* factsOf(threadId)
+      return { thread, missing: typeof threadId === 'string' && thread === undefined }
+    })
+
   /** Whether the caller may read what one feed element is about; an element about no thread (a lag notice) always passes. */
   const visible = (options_: { readonly element: unknown; readonly invocation: Invocation; readonly operation: string }) =>
     Effect.gen(function* () {
@@ -406,11 +456,26 @@ export const makeAccess = (options: AccessOptions) => {
       if (exempt(snapshot, options_.invocation)) return true
       const element = Option.getOrUndefined(decodeElement(options_.element))
       if (element?._tag === 'Lagged') return true
-      const threadId = element?.threadId ?? (element?.runId === undefined ? undefined : yield* threadOfRun(element.runId))
-      const thread = threadId === undefined || threadId === null ? undefined : yield* factsOf(threadId)
-      if (typeof threadId === 'string' && thread === undefined) return false
+      const { thread, missing } = yield* threadOfElement(element)
+      if (missing) return false
       return decide({ snapshot, invocation: options_.invocation, operation: options_.operation, right: 'read', thread, project: thread?.project ?? null })
         .allowed
+    }).pipe(Effect.orElseSucceed(() => false))
+
+  /**
+   * Whether the caller may approve the tool calls an output shows (multiplayer D24): decided like `runs.approve` on the
+   * thread the call names, else on the thread the element names. Fails closed: a decision that cannot be made redacts.
+   * A read for a model's prompt (`PromptRead`, a turn's own history) is whole: it never reaches a person's screen.
+   */
+  const approves = (refs: { readonly target: Target | undefined; readonly element: typeof Element.Type | undefined }) =>
+    Effect.gen(function* () {
+      const invocation = yield* CurrentInvocation
+      if (invocation.participant === lookup || (yield* PromptRead)) return true
+      const snapshot = yield* current
+      if (exempt(snapshot, invocation)) return true
+      const target = yield* targetOf(refs.target, invocation)
+      const named = target.thread ?? (yield* threadOfElement(refs.element)).thread
+      return decide({ snapshot, invocation, operation: 'runs.approve', right: 'approve', thread: named, project: named?.project ?? target.project }).allowed
     }).pipe(Effect.orElseSucceed(() => false))
 
   const readableFacts = (options_: { readonly facts: ThreadFacts; readonly snapshot: Snapshot; readonly invocation: Invocation; readonly operation: string }) =>
@@ -542,6 +607,35 @@ export const makeAccess = (options: AccessOptions) => {
   const rightOf = (operation: string): Right => options.operationRights[operation] ?? 'read'
 
   const contributions: ReadonlyArray<EachContribution> = [
+    // Multiplayer D24: a caller without `approve` on the thread reads every tool call's arguments and results as the
+    // markers, on every read and stream path and every channel (web, MCP and CLI call these as that caller). The output
+    // is redacted in its JSON form, the shape that leaves the process, and read back into the operation's own type.
+    contributeEach({
+      select: operation => toolContentOperations.has(operation.id),
+      build: operation => {
+        const codec = Schema.toCodecJson(operation.output)
+        return {
+          phase: 'finalize',
+          name: `redact-tool-content-${operation.id}`,
+          band: 'policy',
+          map: (output, input) =>
+            Effect.flatMap(approves({ target: Option.getOrUndefined(decodeTarget(input)), element: Option.getOrUndefined(decodeElement(output)) }), whole =>
+              whole
+                ? Effect.succeed(output)
+                : // Fails closed: an output that cannot be read back redacted ends the call rather than leave whole.
+                  Schema.encodeUnknownEffect(codec)(output).pipe(Effect.map(redactToolContent), Effect.flatMap(Schema.decodeEffect(codec)), Effect.orDie),
+            ),
+        }
+      },
+    }),
+    whenLoaded(
+      contribute(runsTimeline).finalize({
+        name: 'redact-tool-content-runs.timeline',
+        band: 'policy',
+        map: (output, input) =>
+          Effect.map(approves({ target: { runId: input.runId }, element: undefined }), whole => (whole ? output : redactTimeline(output))),
+      }),
+    ),
     contributeEach({
       select: operation => isGuarded(operation.id),
       build: operation => ({

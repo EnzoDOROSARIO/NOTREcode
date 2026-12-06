@@ -184,6 +184,19 @@ export const makePortableThreadsPlugin = (
         )
       }
       const publishThread = (thread: Thread) => Effect.as(live.bus.publish(threadsTopic, thread), thread)
+      /** Every message of a thread as the caller reads it, oldest first: `messages.list` with its guards and views. */
+      const readableMessages = (thread: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const all: Array<Message> = []
+          let cursor: number | undefined
+          while (true) {
+            const page = yield* kernel.invoke(messagesList, cursor === undefined ? { thread, limit: 500 } : { thread, limit: 500, cursor })
+            all.push(...page.messages)
+            if (page.next === null) return all
+            cursor = page.next
+          }
+        })
       const changeThread = <E>(change: (at: number) => Effect.Effect<Thread, E>) =>
         Clock.currentTimeMillis.pipe(Effect.flatMap(change), Effect.flatMap(publishThread), Semaphore.withPermit(live.writes))
 
@@ -506,6 +519,10 @@ export const makePortableThreadsPlugin = (
               return yield* publishThread(created)
             }).pipe(Semaphore.withPermit(live.writes)),
         }),
+        /**
+         * A fork copies what its caller reads (`messages.list` as that caller), not the store: a reader whose view of the
+         * thread is redacted (a tool call's arguments for someone who cannot approve it, multiplayer D24) forks that view.
+         */
         contribute(threadsFork).impl({
           name: 'sqlite',
           strength: 'default',
@@ -514,7 +531,7 @@ export const makePortableThreadsPlugin = (
               const invocation = yield* CurrentInvocation
               const identity = yield* ForkIdentity
               const source = yield* store.getThread(input.threadId)
-              const all = yield* store.listMessages({ thread: source.id, cursor: undefined, order: 'asc', limit: -1 })
+              const all = yield* readableMessages(source.id)
               const atSeq = input.atSeq
               const kept = atSeq === undefined ? all : all.filter(message => message.seq <= atSeq)
               const forkedAt = kept.at(-1)?.seq ?? 0

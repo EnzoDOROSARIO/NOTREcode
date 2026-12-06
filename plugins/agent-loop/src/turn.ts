@@ -359,6 +359,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
       mode,
       dropTools: deps.settings.droppedTools(agent, input.model),
       frozen: cache.enabled ? deps.prefixes : undefined,
+      forModel: true,
     }
     // A replay never calls the model, and must not take over the abort a live drive of the same run registered.
     const replaying = scope.mode === 'replay'

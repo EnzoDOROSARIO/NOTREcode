@@ -58,6 +58,7 @@ export const defaultOperationRights = {
   'runs.watch': 'read',
   'runs.timeline': 'read',
   'runs.children': 'read',
+  'runs.inspect': 'read',
   // Shared drafts: decided on the thread the draft belongs to, resolved through `drafts.get` (a draft linked to no
   // thread is a guest's refusal, never an open document).
   'drafts.get': 'read',

@@ -219,6 +219,8 @@ const multiplayerSession = (invite: InviteAsk) =>
       (instance: Browser) => Effect.promise(() => instance.close()),
     )
     const pageErrors: Array<string> = []
+    /** Every websocket frame and HTTP body each page received, raw: what reached that person's browser. */
+    const traffic = new Map<Page, Array<string>>()
     const shoot = (page: Page, name: string) =>
       Effect.gen(function* () {
         if (!screenshots) return
@@ -244,6 +246,17 @@ const multiplayerSession = (invite: InviteAsk) =>
           (current: Page) => Effect.promise(() => current.close()),
         )
         page.on('pageerror', error => pageErrors.push(`${label}: ${error.message}`))
+        const received: Array<string> = []
+        traffic.set(page, received)
+        page.on('websocket', socket =>
+          socket.on('framereceived', frame => received.push(typeof frame.payload === 'string' ? frame.payload : frame.payload.toString('utf8'))),
+        )
+        page.on('response', response => {
+          response.text().then(
+            body => received.push(body),
+            () => undefined,
+          )
+        })
         page.setDefaultTimeout(60_000)
         return page
       })
@@ -305,7 +318,9 @@ const multiplayerSession = (invite: InviteAsk) =>
         assert.strictEqual(overflow.scroll, overflow.client, 'the phone page does not scroll sideways at 390 px')
       })
 
-    return { outside, shoot, pageErrors, ownerParked, guestOnPhone, receipt, noSidewaysScroll }
+    const receivedBy = (page: Page) => (traffic.get(page) ?? []).join('\n')
+
+    return { outside, shoot, pageErrors, ownerParked, guestOnPhone, receipt, noSidewaysScroll, receivedBy }
   })
 
 describe('web: multiplayer approval receipt', () => {
@@ -341,10 +356,11 @@ describe('web: multiplayer approval receipt', () => {
       240_000,
     )
 
-    // D22 and M6 (plans/work/multiplayer.md): a link's viewer (D17's default) reads the call redacted; the owner reads
-    // it with its agent and directory, and approves the request the card showed.
+    // D22, D24 and M6 (plans/work/multiplayer.md): a link's viewer (D17's default) reads the call redacted, and the
+    // server never sends the arguments to the viewer's browser at all; the owner reads them with the agent and directory,
+    // and approves the request the card showed.
     it.effect(
-      'a viewer reads the arguments redacted while the owner reads them with the directory and approves',
+      'a viewer reads the arguments redacted, never receives them on the wire, while the owner reads them and approves',
       () =>
         Effect.gen(function* () {
           const session = yield* multiplayerSession({ target: 'anyone' })
@@ -363,6 +379,12 @@ describe('web: multiplayer approval receipt', () => {
 
           yield* Effect.promise(() => owner.locator('#approve').click())
           yield* session.receipt(viewer, '')
+          yield* session.receipt(owner, '')
+          // D24: every frame and body that reached the viewer's browser, before and after the decision; the owner's page,
+          // captured the same way, proves the capture sees the arguments when they are sent.
+          assert.include(session.receivedBy(owner), 'sk-live-123', 'the owner’s socket carries the arguments')
+          assert.notInclude(session.receivedBy(viewer), 'sk-live-123', 'nothing the viewer’s browser received carries them')
+          assert.include(session.receivedBy(viewer), '[redacted:arguments]', 'the viewer receives the call, redacted')
           yield* session.noSidewaysScroll(viewer)
           assert.deepStrictEqual(session.pageErrors, [], 'no page errors on any page')
         }).pipe(Effect.scoped),
