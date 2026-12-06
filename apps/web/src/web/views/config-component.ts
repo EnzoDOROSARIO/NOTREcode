@@ -74,6 +74,8 @@ export const ConfigMessage = UiSchema.TaggedEnum({
   /** A field's `(default)` entry: the value at `path` is taken back out and the setting saved. */
   UnsetAt: { key: Schema.String, path: Schema.Array(Schema.String) },
   Reset: { key: Schema.String },
+  /** The notice's Undo: the last saved edit's setting written back as it was before. */
+  Undid: {},
   Saved: { key: Schema.String, notice: Schema.String },
   Refused: { key: Schema.String, message: Schema.String },
   Export: {},
@@ -334,6 +336,8 @@ const ConfigModel = Schema.Struct({
   /** A setting's whole value as the form last edited it, until the next read: a second edit builds on the first. */
   pending: Schema.Record(Schema.String, Schema.Json),
   notice: Schema.String,
+  /** What the last write replaced, for the notice's Undo: its value, or none when it was the default. */
+  undo: Schema.NullOr(Schema.Struct({ key: Schema.String, value: Schema.optionalKey(Schema.Json) })),
   exported: Schema.String,
   importText: Schema.String,
   preview: Schema.NullOr(ImportResult),
@@ -431,6 +435,13 @@ const writeOf = (model: ConfigModel, key: string, value: Schema.Json | undefined
   return value === undefined ? UnsetConfigValue.make({ key }) : SetConfigValue.make({ key, value })
 }
 
+/** What a write to `key` replaces: the value a file layer sets, or nothing when the setting is at its default. */
+const undoOf = (model: ConfigModel, key: string): ConfigModel['undo'] => {
+  const setting = model.settings.find(entry => entry.key === key)
+  if (setting === undefined) return null
+  return setting.modified ? { key, value: setting.value } : { key }
+}
+
 /** A setting's whole value after an edit: refused (reason under the row, nothing sent) or saved and read again. */
 const applyRoot = (model: ConfigModel, key: string, root: Schema.Json): ConfigStep => {
   const info = infoOf(model, key)
@@ -441,7 +452,7 @@ const applyRoot = (model: ConfigModel, key: string, root: Schema.Json): ConfigSt
     return { model: { ...model, notice: '', drafts, pending: { ...model.pending, [key]: root }, errors: { ...model.errors, [key]: problem } } }
   }
   return {
-    model: { ...model, drafts, pending: { ...model.pending, [key]: root }, errors: withoutKey(model.errors, key) },
+    model: { ...model, drafts, pending: { ...model.pending, [key]: root }, errors: withoutKey(model.errors, key), undo: undoOf(model, key) },
     command: writeOf(model, key, root),
   }
 }
@@ -473,6 +484,7 @@ const reset = (apply: ConfigSetter & { readonly model: ConfigModel }, key: strin
       pending: withoutKey(apply.model.pending, key),
       drafts: withoutPrefix(apply.model.drafts, `${key}::`),
       errors: withoutKey(apply.model.errors, key),
+      undo: undoOf(apply.model, key),
     })
     .run(writeOf(apply.model, key, undefined))
 
@@ -515,6 +527,7 @@ const fieldBase = {
 
 const styles = {
   toolbar: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }),
+  notice: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
   group: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0 }),
   groupHead: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0 }),
   // The title and its count on one line; the description and the id below, as before.
@@ -783,13 +796,47 @@ const refusalSentence = (message: string): string => {
     .trim()
 }
 
+const layerWords = {
+  default: 'Default',
+  installation: 'Installation',
+  profile: 'Profile',
+  project: 'Project',
+  thread: 'Thread',
+  env: 'Environment',
+} satisfies Record<EffectiveSetting['source'], string>
+
+/** The strongest loaded layer that sets the value at `path` inside a setting, in a person's words. */
+const layerOf = (setting: EffectiveSetting, path: ReadonlyArray<string>): string | undefined => {
+  const layer = setting.layers.findLast(each => each.active && SettingShape.getIn(each.value, path) !== null)
+  return layer === undefined ? undefined : layerWords[layer.source]
+}
+
 const sourceText = (setting: EffectiveSetting) => `Set in ${setting.source}${setting.hasDefault ? ` · default ${show(setting.default)}` : ''}`
 
-const matches = (props: SettingsFormProps, setting: EffectiveSetting) => {
+/** The words a shape's nested fields carry (their keys, titles and descriptions), so a search finds a setting by what is inside it. */
+const nestedWords = (shape: Shape): ReadonlyArray<string> => {
+  switch (shape.kind) {
+    case 'object':
+      return shape.fields.flatMap(field => [field.name, field.title, field.description, ...nestedWords(field.shape)])
+    case 'nullable':
+      return nestedWords(shape.inner)
+    case 'list':
+      return nestedWords(shape.item)
+    case 'record':
+      return nestedWords(shape.value)
+    case 'union':
+      return shape.variants.flatMap(variant => [variant.label, ...nestedWords(variant.shape)])
+    default:
+      return []
+  }
+}
+
+const matches = (props: SettingsFormProps, setting: EffectiveSetting, info: SettingInfo | undefined) => {
   if (props.plugin !== '' && setting.plugin !== props.plugin) return false
   if (props.modifiedOnly && !setting.modified) return false
   if (props.omit?.includes(setting.key) === true) return false
-  const haystack = `${SettingsGroups.labelOf(setting.key)} ${setting.key} ${setting.plugin} ${setting.description}`.toLowerCase()
+  const nested = info === undefined || props.query === '' ? [] : nestedWords(shapeFor(info))
+  const haystack = [SettingsGroups.labelOf(setting.key), setting.key, setting.plugin, setting.description, ...nested].join(' ').toLowerCase()
   return props.query
     .toLowerCase()
     .split(/\s+/)
@@ -869,6 +916,7 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
           // With no default of its own, an unset setting reads Default, and picking Default unsets it again.
           optional: !info.hasDefault,
           sourceOf: sourceOf(model),
+          layerOf: path => layerOf(setting, path),
           idOf: path => fieldId(info.key, path),
           draftOf: path => model.drafts[draftKey(info.key, path)],
           events: {
@@ -896,6 +944,27 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
             .children('The conversation reads at this size, in the thread and in the composer.'),
     )
 })
+
+/** The last save's one line, with Undo while it can still write back what it replaced (Linear's and Notion's undo toast). */
+const noticeView = ConfigDef.fragment((h, model: ConfigModel) =>
+  model.notice === ''
+    ? h.p.attr('id', 'config-notice')
+    : h.div
+        .class(styles.notice)
+        .attr('role', 'status')
+        .children(
+          h.p.attr('id', 'config-notice').class(settingsNote).children(model.notice),
+          model.undo === null
+            ? []
+            : h.button
+                .attr('type', 'button')
+                .attr('id', 'config-undo')
+                .attr('aria-label', `Undo the change to ${model.undo.key}`)
+                .class(buttonClasses.ghostXs)
+                .on('click', () => ConfigMessage.Undid())
+                .children('Undo'),
+        ),
+)
 
 const portableView = ConfigDef.fragment((h, model: ConfigModel) =>
   h.div.class(styles.portable).children(
@@ -1187,6 +1256,7 @@ export const ConfigNoDeps = ConfigDef.make({
       errors: {},
       pending: {},
       notice: '',
+      undo: null,
       exported: '',
       importText: '',
       preview: null,
@@ -1245,6 +1315,13 @@ export const ConfigNoDeps = ConfigDef.make({
     // A whole setting's Default is its Reset: the value leaves the config file.
     UnsetAt: ($, { key, path }) => (path.length === 0 ? reset($, key) : step($, unsetAt($.model, key, path))),
     Reset: ($, { key }) => reset($, key),
+    Undid: $ => {
+      const undo = $.model.undo
+      if (undo === null) return $
+      return $.evolve({ undo: null, pending: withoutKey($.model.pending, undo.key), errors: withoutKey($.model.errors, undo.key) }).run(
+        writeOf($.model, undo.key, undo.value),
+      )
+    },
     Saved: ($, { key, notice }) =>
       $.evolve({
         notice,
@@ -1253,7 +1330,7 @@ export const ConfigNoDeps = ConfigDef.make({
       }).run(LoadConfig.make(), ...$.model.outside.map(id => LoadOutside.make({ id }))),
     Refused: ($, { key, message }) =>
       // A value that was not saved cannot sit under the notice of one that was: the form keeps only what is still true.
-      $.evolve({ notice: '', errors: { ...$.model.errors, [key]: refusalSentence(message) } }),
+      $.evolve({ notice: '', undo: null, errors: { ...$.model.errors, [key]: refusalSentence(message) } }),
     Export: $ => $.run(ExportConfig.make()),
     Exported: ($, { text }) => $.evolve({ exported: text, error: '' }),
     ImportTyped: ($, { value }) => $.evolve({ importText: value, preview: null }),
@@ -1281,8 +1358,8 @@ export const ConfigNoDeps = ConfigDef.make({
   view: (h, model) => {
     const props = h.props
     const locked = lockedSwitches(model.plugins)
-    const visible = model.settings.filter(setting => !locked.has(setting.key) && matches(props, setting))
     const byKey = new Map(model.plugins.flatMap(plugin => plugin.settings).map(info => [info.key, info] as const))
+    const visible = model.settings.filter(setting => !locked.has(setting.key) && matches(props, setting, byKey.get(setting.key)))
     const groups = model.plugins
       .map(plugin => ({ plugin, rows: visible.filter(setting => setting.plugin === plugin.id) }))
       .filter(group => group.rows.length > 0)
@@ -1300,9 +1377,7 @@ export const ConfigNoDeps = ConfigDef.make({
         .attr('data-config-plugin', props.plugin)
         .class(settingsPanel)
         .children(
-          model.notice === ''
-            ? h.p.attr('id', 'config-notice')
-            : h.p.attr('id', 'config-notice').class(settingsNote).attr('role', 'status').children(model.notice),
+          noticeView(h, model),
           groups.map(rows),
           model.error === '' ? [] : h.p.attr('id', 'config-error').class(inlineError).attr('role', 'alert').children(model.error),
         )
@@ -1324,9 +1399,7 @@ export const ConfigNoDeps = ConfigDef.make({
         searching || model.version === null ? [] : aboutView(h, model.version),
         searching ? [] : generalView(h, model, byKey),
         searching || grouped.length === 0 ? [] : h.h3.class(styles.topicTitle).attr('id', 'config-every').children('Plugins and runtime'),
-        model.notice === ''
-          ? h.p.attr('id', 'config-notice')
-          : h.p.attr('id', 'config-notice').class(settingsNote).attr('role', 'status').children(model.notice),
+        noticeView(h, model),
         grouped.map(group => {
           // A group draws its rows once somebody opens it, or while a search or the Modified switch asks for what matches.
           const open = searching || model.expanded.includes(group.plugin.id)

@@ -51,16 +51,51 @@ export const styles = {
     phone: { minHeight: '44px' },
   }),
   jsonState: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
-  // A per-kind override: one row with a hairline between rows (VS Code's object-setting table), opened in place.
-  override: css.class({
-    display: 'flex',
-    flexDirection: 'column',
+  // An object's overrides, folded to `1 of 3 kinds overridden` until opened (VS Code's settings editor groups).
+  overrides: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
+  overridesCount: css.class({ flex: '1 1 auto', minWidth: 0, color: 'fg-muted', fontSize: 'sm' }),
+  overridesBody: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, paddingTop: 0.5, paddingInlineStart: '20px' }),
+  // A per-kind override: one row with a hairline between rows (VS Code's object-setting table), its Reset at the end of
+  // its line; a phone's open kind lifts into a sheet over a scrim (iOS Settings' detail sheet).
+  overrideRow: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    alignItems: 'start',
+    columnGap: 1,
     minWidth: 0,
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: 'border',
     '&:first-child': { borderTopWidth: 0 },
+    phone: { '&:has(> details[open])::before': { content: '""', position: 'fixed', inset: 0, zIndex: 49, backgroundColor: 'scrim' } },
   }),
+  override: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: 0,
+    phone: {
+      '&[open]': {
+        position: 'fixed',
+        insetInline: 0,
+        bottom: 0,
+        zIndex: 50,
+        maxHeight: '80dvh',
+        overflowY: 'auto',
+        paddingInline: 2,
+        paddingBottom: 3,
+        borderTopWidth: '1px',
+        borderTopStyle: 'solid',
+        borderTopColor: 'border',
+        borderTopLeftRadius: 'lg',
+        borderTopRightRadius: 'lg',
+        backgroundColor: 'bg-raised',
+        boxShadow: 'popover',
+      },
+      '&[open] > summary': { position: 'sticky', top: 0, zIndex: 1, backgroundColor: 'bg-raised' },
+    },
+  }),
+  overrideLayer: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs' }),
+  modifiedDot: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'full', backgroundColor: 'accent' }),
   overrideHead: css.class({
     display: 'flex',
     alignItems: 'center',

@@ -47,6 +47,8 @@ interface FieldContext<Msg> {
   readonly sourceOf?: ((source: SettingSource) => ReadonlyArray<SourceItem> | undefined) | undefined
   /** What an optional choice's way back to its default reads (`Auto`); it then sits in the row as one more choice. */
   readonly unsetLabel?: string | undefined
+  /** The layer a value at `path` comes from (`Project`), when the read says; an override names it on its line. */
+  readonly layerOf?: ((path: ReadonlyArray<string>) => string | undefined) | undefined
   readonly events: FieldEvents<Msg>
 }
 
@@ -635,10 +637,15 @@ const overrideSummary = (shape: ObjectShape, value: Schema.Json): string => {
   return parts.length === 0 ? 'Nothing set yet' : parts.join(' · ')
 }
 
+/** The accent dot a value that differs from its default carries (VS Code's settings editor marks a modified row). */
+const modifiedDot = <Msg>(h: Html.H<Msg>) => h.span.class(styles.modifiedDot).attr('data-modified-dot', '').attr('aria-label', 'Modified')
+
 /**
- * The overrides a person set, one folded line each (VS Code's settings editor lists an object setting's items, Raycast's
- * preferences a row per field): its name and what it changes; opened, its fields and Remove. A new, empty one opens.
- * The kinds nobody overrides draw no box: one Add override picks among them (VS Code's Add Item).
+ * The overrides of an object, folded to one line until opened (VS Code's settings editor lists an object setting's items
+ * under its name, Raycast's preferences a row per field): how many kinds are overridden, with a Modified dot while any
+ * is. Opened, each kind set is one folded line, its name, what it changes, the layer it comes from and its Reset; opened
+ * again, its fields, the unset ones showing their default as a placeholder. A new, empty one opens. The kinds nobody
+ * overrides draw no box: one Add override picks among them (VS Code's Add Item). On a phone a kind opens as a sheet.
  */
 const overridesView = <Msg>(
   context: FieldContext<Msg>,
@@ -647,60 +654,83 @@ const overridesView = <Msg>(
   label: string,
 ): ReadonlyArray<Control<Msg>> => {
   const h = context.h
+  if (fields.length === 0) return []
   const set = fields.filter(field => getIn(context.root, [...path, field.name]) !== null)
   const unset = fields.filter(field => !set.includes(field))
+  const marker = `${context.key}${path.length === 0 ? '' : `/${path.join('/')}`}`
+  const kinds = set.map(field => {
+    const at = [...path, field.name]
+    const value = getIn(context.root, at)
+    const kind = `${context.key}/${at.join('/')}`
+    const empty = overrideSummary(field.shape, value) === 'Nothing set yet'
+    const layer = context.layerOf?.(at)
+    return h.div
+      .key(field.name)
+      .class(styles.overrideRow)
+      .children(
+        h.details
+          .class(styles.override)
+          .attr('data-setting-override', kind)
+          .attr('open', empty || context.invalid ? '' : undefined)
+          .children(
+            h.summary
+              .class(styles.overrideHead)
+              .attr('data-tip', field.name)
+              .children(
+                h.span.class(styles.overrideChevron).attr('aria-hidden', 'true'),
+                modifiedDot(h),
+                h.span.class(styles.subName).children(fieldTitle(field)),
+                h.span.class(styles.overrideSummary).attr('data-setting-override-summary', kind).children(overrideSummary(field.shape, value)),
+                layer === undefined ? null : h.span.class(styles.overrideLayer).attr('data-setting-override-layer', kind).children(layer),
+              ),
+            h.div.class(styles.overrideBody).children(objectView(context, field.shape, at, `${label} ${field.name}`)),
+          ),
+        h.button
+          .attr('type', 'button')
+          .class(styles.smallButton)
+          .attr('aria-label', `Reset the ${fieldTitle(field)} override`)
+          .on('click', () => context.events.unset(at))
+          .children('Reset'),
+      )
+  })
   return [
-    ...set.map(field => {
-      const at = [...path, field.name]
-      const value = getIn(context.root, at)
-      const marker = `${context.key}/${at.join('/')}`
-      const empty = overrideSummary(field.shape, value) === 'Nothing set yet'
-      return h.details
-        .key(field.name)
-        .class(styles.override)
-        .attr('data-setting-override', marker)
-        .attr('open', empty || context.invalid ? '' : undefined)
-        .children(
-          h.summary
-            .class(styles.overrideHead)
-            .attr('data-tip', field.name)
-            .children(
-              h.span.class(styles.overrideChevron).attr('aria-hidden', 'true'),
-              h.span.class(styles.subName).children(fieldTitle(field)),
-              h.span.class(styles.overrideSummary).attr('data-setting-override-summary', marker).children(overrideSummary(field.shape, value)),
-            ),
-          h.div.class(styles.overrideBody).children(
-            objectView(context, field.shape, at, `${label} ${field.name}`),
-            h.button
-              .attr('type', 'button')
-              .class(styles.smallButton, styles.addButton)
-              .attr('aria-label', `Remove the ${fieldTitle(field)} override`)
-              .on('click', () => context.events.unset(at))
-              .children('Remove'),
+    h.details
+      .key('$overrides')
+      .class(styles.overrides)
+      .attr('data-setting-overrides', marker)
+      .attr('open', context.invalid ? '' : undefined)
+      .children(
+        h.summary
+          .class(styles.overrideHead)
+          .attr('data-setting-overrides-summary', marker)
+          .children(
+            h.span.class(styles.overrideChevron).attr('aria-hidden', 'true'),
+            set.length === 0 ? null : modifiedDot(h),
+            h.span.class(styles.overridesCount).children(`${set.length} of ${fields.length} ${fields.length === 1 ? 'kind' : 'kinds'} overridden`),
           ),
-        )
-    }),
-    ...(unset.length === 0
-      ? []
-      : [
-          h.div.class(styles.pickAdd).children(
-            SelectField(h, {
-              key: context.idOf([...path, '$add']),
-              props: {
-                id: context.idOf([...path, '$add']),
-                label: `Add a ${label} override`,
-                value: '',
-                placeholder: 'Add override…',
-                wide: true,
-                options: unset.map(field => ({ value: field.name, label: fieldTitle(field) })),
-              },
-              onEmit: event => {
-                const field = unset.find(entry => entry.name === event.value)
-                return field === undefined ? undefined : context.events.set([...path, field.name], defaultFor(field.shape))
-              },
-            }),
-          ),
-        ]),
+        h.div.class(styles.overridesBody).children(
+          ...kinds,
+          unset.length === 0
+            ? null
+            : h.div.class(styles.pickAdd).children(
+                SelectField(h, {
+                  key: context.idOf([...path, '$add']),
+                  props: {
+                    id: context.idOf([...path, '$add']),
+                    label: `Add a ${label} override`,
+                    value: '',
+                    placeholder: 'Add override…',
+                    wide: true,
+                    options: unset.map(field => ({ value: field.name, label: fieldTitle(field) })),
+                  },
+                  onEmit: event => {
+                    const field = unset.find(entry => entry.name === event.value)
+                    return field === undefined ? undefined : context.events.set([...path, field.name], defaultFor(field.shape))
+                  },
+                }),
+              ),
+        ),
+      ),
   ]
 }
 
@@ -758,6 +788,7 @@ export const shapeControl = <Msg>(options: {
   readonly placeholderOf?: ((path: ReadonlyArray<string>) => string | undefined) | undefined
   readonly sourceOf?: ((source: SettingSource) => ReadonlyArray<SourceItem> | undefined) | undefined
   readonly unsetLabel?: string | undefined
+  readonly layerOf?: ((path: ReadonlyArray<string>) => string | undefined) | undefined
   readonly events: FieldEvents<Msg>
 }): Control<Msg> =>
   control(
@@ -772,6 +803,7 @@ export const shapeControl = <Msg>(options: {
       placeholderOf: options.placeholderOf,
       sourceOf: options.sourceOf,
       unsetLabel: options.unsetLabel,
+      layerOf: options.layerOf,
       events: options.events,
     },
     options.shape,

@@ -594,10 +594,89 @@ describe('Settings › Config on Effect UI', () => {
       s.childEmit(SelectField, fieldId('x.cli', ['$add']), SelectFieldEvents.Changed({ value: 'codex' }))
         .expectExact(SetConfigValue.make({ key: 'x.cli', value: { ...value, codex: { binary: '' } } }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.cli', message: 'scene' }))
-        // A refused save keeps the last edit on show, so Remove takes Claude out of that.
-        .click(HtmlLocator.role('button', { name: 'Remove the Claude override' }))
+        // A refused save keeps the last edit on show, so Reset takes Claude out of that.
+        .click(HtmlLocator.role('button', { name: 'Reset the Claude override' }))
         .expectExact(SetConfigValue.make({ key: 'x.cli', value: { codex: { binary: '' } } }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.cli', message: 'scene' }))
+    }),
+  )
+
+  /**
+   * The lead's review of round 33 item 15 (VS Code's settings editor, Raycast's preferences): an object of per-kind
+   * overrides folds to one line saying how many kinds are overridden, each set kind and the group carry a Modified dot,
+   * each kind says the layer it comes from and has its own Reset.
+   */
+  it.effect('scene: per-kind overrides fold under “1 of 3 kinds overridden”, each kind with its dot, its layer and its Reset', () =>
+    Effect.gen(function* () {
+      const override = Schema.Struct({ binary: Schema.String, args: Schema.optionalKey(Schema.Array(Schema.String)) })
+      const cli = info({
+        key: 'x.cli',
+        jsonSchema: jsonOf(Schema.Struct({ claude: Schema.optionalKey(override), codex: Schema.optionalKey(override), vibe: Schema.optionalKey(override) })),
+      })
+      const value = { claude: { binary: '/opt/claude' } }
+      const layers = [{ source: 'project' as const, active: true, value, location: '/repo/.maocode/config.json' }]
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
+      s.resolve(LoadConfig, loaded({ infos: [cli], values: [setting({ key: 'x.cli', value, modified: true, source: 'project', layers })] }))
+        .click(Locator.attr('id', 'config-group-x'))
+        .expect(Locator.attr('data-setting-overrides', 'x.cli'))
+        .toHaveAttribute('open', false)
+        .expect(Locator.attr('data-setting-overrides-summary', 'x.cli'))
+        .toHaveText('1 of 3 kinds overridden')
+        .expect(Locator.inside(Locator.attr('data-setting-overrides-summary', 'x.cli'), Locator.attr('data-modified-dot', '')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-setting-override', 'x.cli/claude'), Locator.attr('data-modified-dot', '')))
+        .toExist()
+        .expect(Locator.attr('data-setting-override-layer', 'x.cli/claude'))
+        .toHaveText('Project')
+        .click(HtmlLocator.role('button', { name: 'Reset the Claude override' }))
+        .expectExact(SetConfigValue.make({ key: 'x.cli', value: {} }))
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.cli', message: 'scene' }))
+    }),
+  )
+
+  it.effect('scene: the search reads nested keys and descriptions, so “binary” finds the CLI overrides', () =>
+    Effect.gen(function* () {
+      const override = Schema.Struct({ binary: Schema.String.annotate({ description: 'The executable to run instead.' }) })
+      const cli = info({ key: 'x.cli', jsonSchema: jsonOf(Schema.Struct({ claude: Schema.optionalKey(override) })) })
+      const values = [setting({ key: 'x.cli', value: {} }), pollValue]
+      const byKey = yield* HtmlScene.make(ConfigNoDeps, { ...every, query: 'binary' })
+      byKey
+        .resolve(LoadConfig, loaded({ infos: [cli, poll], values }))
+        .expect(Locator.attr('id', 'config-count'))
+        .toHaveText('1 of 2 settings')
+        .expect(row('x.cli'))
+        .toExist()
+      const byDescription = yield* HtmlScene.make(ConfigNoDeps, { ...every, query: 'executable' })
+      byDescription
+        .resolve(LoadConfig, loaded({ infos: [cli, poll], values }))
+        .expect(Locator.attr('id', 'config-count'))
+        .toHaveText('1 of 2 settings')
+    }),
+  )
+
+  it.effect('scene: a saved edit offers Undo, which writes back what was there before', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
+      s.resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
+        .click(Locator.attr('id', 'config-group-x'))
+        .change(Locator.attr('id', 'setting-runs-pollIntervalMillis'), '250')
+        .expectExact(SetConfigValue.make({ key: 'runs.pollIntervalMillis', value: 250 }))
+        .resolve(SetConfigValue, ConfigMessage.Saved({ key: 'runs.pollIntervalMillis', notice: 'Saved runs.pollIntervalMillis.' }))
+        .resolve(
+          LoadConfig,
+          loaded({ infos: [poll], values: [setting({ key: 'runs.pollIntervalMillis', value: 250, modified: true, source: 'installation' })] }),
+        )
+        .expect(Locator.attr('id', 'config-notice'))
+        .toHaveText('Saved runs.pollIntervalMillis.')
+        .expect(Locator.attr('id', 'config-undo'))
+        .toHaveAccessibleName('Undo the change to runs.pollIntervalMillis')
+        // It was the default before: Undo takes the value back out.
+        .click(Locator.attr('id', 'config-undo'))
+        .expectExact(UnsetConfigValue.make({ key: 'runs.pollIntervalMillis' }))
+        .resolve(UnsetConfigValue, ConfigMessage.Saved({ key: 'runs.pollIntervalMillis', notice: 'Reset runs.pollIntervalMillis.' }))
+        .expect(Locator.attr('id', 'config-undo'))
+        .toBeAbsent()
+        .resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
     }),
   )
 

@@ -835,7 +835,13 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * effect, its outline and its toast load with its first use (`shell/locate-ui.ts`), and the sidebar menu reuses the
  * layout's labels. ~100 B over this Mac.
  */
-export const webBudgets = { entryGzipBytes: 66_090, initialGzipBytes: 325_600 } as const
+/*
+ * Initial 325 600 → 325 710 on 2026-12-06 for the lead's review of round 33 item 15: the shared settings renderer folds
+ * an object's overrides under a count with Modified dots, a layer and a Reset per kind, searches nested keys and offers
+ * Undo. `node apps/web/src/bundle-size.ts` on this Mac: initial 325 605 B gz against main@origin uoutknmz's 325 494
+ * (entry unchanged, 65 991); the renderer is already a shared chunk the Settings code loads, nothing of it moves later.
+ */
+export const webBudgets = { entryGzipBytes: 66_090, initialGzipBytes: 325_710 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
