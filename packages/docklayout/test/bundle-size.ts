@@ -274,7 +274,13 @@ const pureCalls = [
  * the lazy `keys.ts`. `node packages/docklayout/test/print-bundle-size.ts` measures 34 703 B on its parent and 34 944 B
  * after (+241); ~100 B over this Mac for Linux.
  */
-export const layoutBudgets = { eagerGzipBytes: 35_050 } as const
+/*
+ * 35 050 → 35 160 on 2026-12-06 rebasing round 33's dock line onto main@origin eb4637dc5 (the panels line's sidebar
+ * header right-click menu, its Hide entry and the rail's Hidden section, in the first frame). `node
+ * packages/docklayout/test/print-bundle-size.ts` measures 35 027 B on the combined tip; ~100 B over this Mac + ~30 B for
+ * the lander.
+ */
+export const layoutBudgets = { eagerGzipBytes: 35_160 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

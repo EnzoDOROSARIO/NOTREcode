@@ -849,7 +849,22 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * rail item's menu, the checklist, the toast and its key glyphs already load with their first use; dropping the shell
  * update's `Layouts` import and the sidebar menu's second Remove from strip trimmed it from +342 B gz.
  */
-export const webBudgets = { entryGzipBytes: 66_420, initialGzipBytes: 326_030 } as const
+/*
+ * Entry 65 790 → 66 360 and initial 325 290 → 325 990 on 2026-12-06 for owner round 33's dock line (closing a sidebar
+ * view shows nothing, menus placed in the window with their keys, status chips going to the open panel, the bottom
+ * panel's minimise, named layouts' shown name and Ctrl+Alt+1…9, the right sidebar's toggle). main@origin mlxoxsqn already
+ * measured entry 65 812 / initial 325 324 B gz on this Mac (over its 65 790 budget before this line); the line's tip
+ * measures 66 257 / 325 893 (+445 / +569). Each piece is in the layout's synchronous update or first frame (its own
+ * budget notes in packages/docklayout/test/bundle-size.ts); the key table, menu placement and palette rows load lazily.
+ * ~100 B over this Mac.
+ */
+/*
+ * Entry 66 420 → 66 910 and initial 326 030 → 326 650 on 2026-12-06 rebasing the dock line (above) onto main@origin
+ * 2356a2cb5, which landed the lead's review of round 33 items 9 and 15 (66 420 / 326 030). `node
+ * apps/web/src/bundle-size.ts` on this Mac measures entry 66 810 / initial 326 542 B gz on the rebased line's tip; ~100 B
+ * over this Mac.
+ */
+export const webBudgets = { entryGzipBytes: 66_910, initialGzipBytes: 326_650 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
