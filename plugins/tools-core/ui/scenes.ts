@@ -42,9 +42,68 @@ const text = [
 
 const list = (output: typeof root) => ({ operation: 'fs.list', reply: { ok: true as const, output } })
 
+/** The thread's change against its base: retry.ts gained its backoff and lost a fixed delay, src/upload.ts is new. */
+const threadDiff = {
+  operation: 'reviews.threadDiff',
+  reply: {
+    ok: true as const,
+    output: {
+      threadId: 'scene-thread',
+      base: 'zzzzzzzz',
+      source: 'jj',
+      files: [
+        {
+          path: 'retry.ts',
+          oldPath: null,
+          status: 'modified',
+          additions: 2,
+          deletions: 1,
+          binary: false,
+          fingerprint: 'f1',
+          viewed: false,
+          hunks: [
+            {
+              header: '@@ -2,4 +2,5 @@',
+              oldStart: 2,
+              oldLines: 4,
+              newStart: 2,
+              newLines: 5,
+              lines: [
+                { kind: 'context', text: "import { upload } from './src/upload.ts'", oldLine: 2, newLine: 2 },
+                { kind: 'context', text: '', oldLine: 3, newLine: 3 },
+                { kind: 'delete', text: "const delay = Schedule.spaced('1 second')", oldLine: 4, newLine: null },
+                { kind: 'add', text: '/** How long a dropped upload waits before its next try, doubling up to a minute. */', oldLine: null, newLine: 4 },
+                { kind: 'add', text: "const backoff = Schedule.exponential('500 millis').pipe(Schedule.upTo('1 minute'))", oldLine: null, newLine: 5 },
+                { kind: 'context', text: '', oldLine: 5, newLine: 6 },
+              ],
+            },
+          ],
+        },
+        {
+          path: 'src/upload.ts',
+          oldPath: null,
+          status: 'added',
+          additions: 12,
+          deletions: 0,
+          binary: false,
+          fingerprint: 'f2',
+          viewed: false,
+          hunks: [],
+        },
+      ],
+      stats: { files: 2, additions: 14, deletions: 1, binary: 0 },
+      repos: [],
+      comments: [],
+      truncated: false,
+      note: null,
+    },
+  },
+}
+
 const opened = [
   list(root),
   { operation: 'fs.readText', reply: { ok: true as const, output: { path: 'retry.ts', text, bytes: text.length, modifiedAt: 1_796_489_400_000 } } },
+  threadDiff,
 ]
 
 export default defineScenes({

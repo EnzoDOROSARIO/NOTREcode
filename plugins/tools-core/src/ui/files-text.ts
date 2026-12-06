@@ -1,7 +1,61 @@
 /**
- * The Files panel's text work, kept pure so a test reads it without a page: where a search matches in the open file, and
- * how one line's highlighted tokens split around those matches.
+ * The Files panel's text work, kept pure so a test reads it without a page: where a search matches in the open file, how
+ * one line's highlighted tokens split around those matches, and which lines a change against the base added or removed.
  */
+
+/** One line of a hunk, as `reviews.threadDiff` reports it: its kind and its number on each side. */
+export interface HunkLine {
+  readonly kind: 'context' | 'add' | 'delete'
+  readonly text: string
+  readonly oldLine: number | null
+  readonly newLine: number | null
+}
+
+/** A deleted line drawn back in the file: its text and its number in the base. */
+export interface DeletedLine {
+  readonly text: string
+  readonly oldLine: number
+}
+
+/** What a file's change against its base did to the file as it is now (Zed's and VS Code's gutter). */
+export interface LineChanges {
+  /** The current file's lines the change added. */
+  readonly added: ReadonlySet<number>
+  /** The base's lines the change removed, by the current line they sat above (the line after the last one for the end). */
+  readonly deletedBefore: ReadonlyMap<number, ReadonlyArray<DeletedLine>>
+}
+
+/**
+ * Where each hunk's added and deleted lines fall in the file as it is now: an added line by its new number, a deleted run
+ * above the next line the hunk keeps or adds (or the line after the hunk when it ends with the deletion).
+ */
+export const lineChanges = (
+  hunks: ReadonlyArray<{ readonly newStart: number; readonly newLines: number; readonly lines: ReadonlyArray<HunkLine> }>,
+): LineChanges => {
+  const added = new Set<number>()
+  const deletedBefore = new Map<number, Array<DeletedLine>>()
+  for (const hunk of hunks) {
+    let pending: Array<DeletedLine> = []
+    let next = hunk.newStart
+    const flush = (anchor: number) => {
+      if (pending.length === 0) return
+      deletedBefore.set(anchor, [...(deletedBefore.get(anchor) ?? []), ...pending])
+      pending = []
+    }
+    for (const line of hunk.lines) {
+      if (line.kind === 'delete') {
+        if (line.oldLine !== null) pending.push({ text: line.text, oldLine: line.oldLine })
+        continue
+      }
+      const at = line.newLine ?? next
+      flush(at)
+      if (line.kind === 'add') added.add(at)
+      next = at + 1
+    }
+    flush(Math.max(next, hunk.newStart + hunk.newLines))
+  }
+  return { added, deletedBefore }
+}
 
 /** One match of the find box: its line (1-based) and its character range on that line. */
 export interface Match {

@@ -13,6 +13,7 @@ import FilesIsland, {
   ListFolder,
   OpenFile,
   parseQuery,
+  LoadChanges,
   SaveFile,
   SearchFiles,
   StartFiles,
@@ -34,11 +35,15 @@ const root = [
 
 const src = [{ name: 'index.ts', kind: 'file', ignored: false }] as const
 
+/** A thread with nothing changed against its base yet. */
+const unchanged = FilesMessage.LoadedChanges({ files: [], note: '' })
+
 /** A panel of thread `t1` with its root folder listed. */
 const opened = (thread = 't1') =>
   Effect.map(HtmlScene.make(FilesNoDeps, {}), s =>
     s
-      .resolve(StartFiles, FilesMessage.Started({ thread, file: '', line: 0 }))
+      .resolve(StartFiles, FilesMessage.Started({ thread, file: '', line: 0, diff: false }))
+      .resolve(LoadChanges, unchanged)
       .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false })),
   )
 
@@ -89,7 +94,7 @@ describe('the Files panel', () => {
         .expectExact(ListFolder.make({ thread: 't1', path: 'src' }))
         .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
         .click(Locator.attr('data-files-file', 'src/index.ts'))
-        .expectExact(filesUrl.save({ file: 'src/index.ts', line: '' }, 'push'), OpenFile.make({ thread: 't1', path: 'src/index.ts' }))
+        .expectExact(filesUrl.save({ file: 'src/index.ts', line: '', diff: '' }, 'push'), OpenFile.make({ thread: 't1', path: 'src/index.ts' }))
         .resolve(filesUrl.writing, undefined)
         .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text: 'const a = 1\nconst b = 2\n', bytes: 24 }))
         .expect(Locator.attr('data-files-line'))
@@ -170,7 +175,7 @@ describe('the Files panel', () => {
         .keydown(query, 'ArrowUp')
         .keydown(query, 'Enter')
         .expectExact(
-          filesUrl.save({ file: 'src/index.ts', line: '2' }, 'push'),
+          filesUrl.save({ file: 'src/index.ts', line: '2', diff: '' }, 'push'),
           OpenFile.make({ thread: 't1', path: 'src/index.ts' }),
           ListFolder.make({ thread: 't1', path: 'src' }),
         )
@@ -234,11 +239,92 @@ describe('the Files panel', () => {
     }),
   )
 
+  // The thread's change against its base (reviews.threadDiff): VS Code's explorer letters and folder dots, Zed's gutter
+  // bars and expanded hunks, GitHub's `+N −M` and its pull request file tree. Without the reviews plugin, none of it.
+  it.effect('shows what the thread changed against its base: tree letters, gutter marks, the change inline and a changed-files list', () =>
+    Effect.gen(function* () {
+      const text = 'a\nB2\nc\n'
+      const change = {
+        path: 'src/index.ts',
+        status: 'modified',
+        additions: 1,
+        deletions: 2,
+        binary: false,
+        hunks: [
+          {
+            newStart: 1,
+            newLines: 3,
+            lines: [
+              { kind: 'context', text: 'a', oldLine: 1, newLine: 1 },
+              { kind: 'delete', text: 'b', oldLine: 2, newLine: null },
+              { kind: 'delete', text: 'b again', oldLine: 3, newLine: null },
+              { kind: 'add', text: 'B2', oldLine: null, newLine: 2 },
+              { kind: 'context', text: 'c', oldLine: 4, newLine: 3 },
+            ],
+          },
+        ],
+      } as const
+      const s = yield* HtmlScene.make(FilesNoDeps, {})
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: '', line: 0, diff: false }))
+        .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
+        .resolve(LoadChanges, FilesMessage.LoadedChanges({ files: [change], note: '' }))
+        .expect(Locator.attr('data-files-holds-changes'))
+        .toHaveCount(1)
+        .click(Locator.attr('data-files-action', 'changed'))
+        .expect(Locator.attr('data-files-tree'))
+        .toBeAbsent()
+        .click(Locator.attr('data-files-change', 'src/index.ts'))
+        .expectExact(
+          filesUrl.save({ file: 'src/index.ts', line: '', diff: '1' }, 'push'),
+          OpenFile.make({ thread: 't1', path: 'src/index.ts' }),
+          ListFolder.make({ thread: 't1', path: 'src' }),
+        )
+        .resolve(filesUrl.writing, undefined)
+        .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text, bytes: text.length }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'src/index.ts', text, lines: null }))
+        .expect(Locator.attr('data-files-viewer', 'src/index.ts'))
+        .toHaveAttribute('data-files-diff', 'true')
+        .expect(Locator.attr('data-files-deleted'))
+        .toHaveCount(2)
+        .expect(Locator.attr('data-files-deleted', '3'))
+        .toHaveText(/b again/u)
+        .expect(Locator.attr('data-files-line', '2'))
+        .toHaveAttribute('data-files-added', 'true')
+        .expect(Locator.attr('data-files-action', 'diff'))
+        .toHaveText(/\+1\s*−2/u)
+        .click(Locator.attr('data-files-action', 'diff'))
+        .expectExact(filesUrl.save({ diff: '' }))
+        .resolve(filesUrl.writing, undefined)
+        .expect(Locator.attr('data-files-deleted'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-files-removed-above', '2'))
+        .toExist()
+        .click(Locator.attr('data-files-action', 'changed'))
+        .expect(Locator.attr('data-files-status', 'modified'))
+        .toHaveText('M')
+    }),
+  )
+
+  it.effect('without the reviews plugin it draws no change marks and keeps working', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(FilesNoDeps, {})
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: '', line: 0, diff: false }))
+        .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
+        .resolve(LoadChanges, FilesMessage.ChangesFailed({ message: 'reviews.threadDiff: no such operation' }))
+        .expect(Locator.attr('data-files-action', 'changed'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-files-file', 'README.md'))
+        .toExist()
+    }),
+  )
+
   // VS Code's breadcrumbs and GitHub's path: each folder of the open file is a button that shows it in the tree.
   it.effect('names the open file by its path, one button per folder that reveals the folder in the tree', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(FilesNoDeps, {})
-      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 0 }))
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 0, diff: false }))
+        .resolve(LoadChanges, unchanged)
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
         .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
         .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text: 'a\n', bytes: 2 }))
@@ -282,7 +368,8 @@ describe('the Files panel', () => {
   it.effect('opens the file its opener named with its folders revealed, and scrolls to the line', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(FilesNoDeps, {})
-      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 2 }))
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 2, diff: false }))
+        .resolve(LoadChanges, unchanged)
         .expectHas(OpenFile)
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
         .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
@@ -303,7 +390,8 @@ describe('the Files panel', () => {
       const fileKey = Subscription.keyOf('files-watch', ['t1', 'src/index.ts'])
       const changed = (path: string) => FilesMessage.Watched({ path, event: { _tag: 'Changed' } })
       const s = yield* HtmlScene.make(FilesNoDeps, {})
-      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 2 }))
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 2, diff: false }))
+        .resolve(LoadChanges, unchanged)
         .expectHas(OpenFile)
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
         .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
@@ -314,7 +402,8 @@ describe('the Files panel', () => {
       s.subscription(fileKey, FilesMessage.Watched({ path: 'src/index.ts', event: { _tag: 'Ready' } }))
         .expectNone()
         .subscription(fileKey, changed('src/index.ts'))
-        .expectExact(OpenFile.make({ thread: 't1', path: 'src/index.ts' }))
+        .expectExact(OpenFile.make({ thread: 't1', path: 'src/index.ts' }), LoadChanges.make({ thread: 't1' }))
+        .resolve(LoadChanges, unchanged)
         .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text: 'a\nB\nc\n', bytes: 6 }))
         .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'src/index.ts', text: 'a\nB\nc\n', lines: null }))
         .expectNone()
@@ -352,6 +441,7 @@ describe('the Files panel', () => {
         .click(Locator.attr('data-files-action', 'overwrite'))
         .expectExact(SaveFile.make({ thread: 't1', path: 'README.md', text: '# Hello, world\n', overwrite: true }))
         .resolve(SaveFile, FilesMessage.Saved({ path: 'README.md', text: '# Hello, world\n' }))
+        .resolve(LoadChanges, unchanged)
         .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'README.md', text: '# Hello, world\n', lines: null }))
         .expect(Locator.attr('data-files-viewer', 'README.md'))
         .toHaveText(/Hello, world/u)

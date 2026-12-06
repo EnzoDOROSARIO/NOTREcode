@@ -12,7 +12,7 @@ import { PanelParts } from '@maocode/web-plugin/panel'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { Effect, Schema, Stream } from 'effect'
 import { FsEntry, fsList, fsMentions, fsReadImage, fsReadText, FsWatchEvent, fsWatch, fsWrite } from '../contracts.ts'
-import { findMatches, type Match, splitPieces } from './files-text.ts'
+import { type DeletedLine, findMatches, lineChanges, type Match, splitPieces } from './files-text.ts'
 
 /**
  * The Files panel (`plans/work/dsh-gap-2026-12-04.md` row 4), ported from dshfiles' `editor` panel and laid out like it:
@@ -26,7 +26,51 @@ import { findMatches, type Match, splitPieces } from './files-text.ts'
  */
 
 /** This panel's shareable state: the open file and the selected line (`p.tools-core.<panel>.file`). */
-export const filesUrl = PanelUrl.make({ plugin: 'tools-core', fields: { file: Schema.String, line: Schema.String }, defaults: { file: '', line: '' } })
+export const filesUrl = PanelUrl.make({
+  plugin: 'tools-core',
+  fields: { file: Schema.String, line: Schema.String, diff: Schema.String },
+  defaults: { file: '', line: '', diff: '' },
+})
+
+/**
+ * One file of the thread's change against its base, as `reviews.threadDiff` answers: the fields this panel draws. The
+ * panel calls it by id, so the reviews plugin stays optional (it builds on tools-core); without it there are no change
+ * marks and nothing else changes.
+ */
+const ChangedFile = Schema.Struct({
+  path: Schema.String,
+  status: Schema.Literals(['added', 'modified', 'deleted', 'renamed']),
+  additions: Schema.Int,
+  deletions: Schema.Int,
+  binary: Schema.Boolean,
+  hunks: Schema.Array(
+    Schema.Struct({
+      newStart: Schema.Int,
+      newLines: Schema.Int,
+      lines: Schema.Array(
+        Schema.Struct({
+          kind: Schema.Literals(['context', 'add', 'delete']),
+          text: Schema.String,
+          oldLine: Schema.NullOr(Schema.Int),
+          newLine: Schema.NullOr(Schema.Int),
+        }),
+      ),
+    }),
+  ),
+})
+type ChangedFile = typeof ChangedFile.Type
+
+const ThreadChanges = Schema.Struct({ source: Schema.String, files: Schema.Array(ChangedFile), note: Schema.NullOr(Schema.String) })
+
+const ChangesState = Schema.Struct({
+  status: Schema.Literals(['unknown', 'loading', 'loaded', 'failed']),
+  files: Schema.Array(ChangedFile),
+  /** Why there is nothing to compare (no workspace yet), or why the read failed. */
+  note: Schema.String,
+})
+
+/** VS Code's and GitHub's status letters for a changed file. */
+const statusLetter = { added: 'A', modified: 'M', deleted: 'D', renamed: 'R' } as const
 
 /** Lines drawn at most: a viewer, not a pager; the status line says how many more the file has. */
 export const drawnLines = 5000
@@ -64,11 +108,19 @@ const isFindKey = Schema.is(FindKey)
 
 export const FilesMessage = UiSchema.TaggedEnum({
   /** The panel's thread, file and line as it opened: params first, then its URL state. */
-  Started: { thread: Schema.String, file: Schema.String, line: Schema.Int },
+  Started: { thread: Schema.String, file: Schema.String, line: Schema.Int, diff: Schema.Boolean },
   /** The panel was opened without a thread: its one line is the hint that names it. */
   Refused: { hint: Schema.String },
   /** Back or Forward moved this panel's URL state. */
-  ReadUrl: { file: Schema.String, line: Schema.String },
+  ReadUrl: { file: Schema.String, line: Schema.String, diff: Schema.String },
+  /** The thread's change against its base (`reviews.threadDiff`), or why it could not be read. */
+  LoadedChanges: { files: Schema.Array(ChangedFile), note: Schema.String },
+  ChangesFailed: { message: Schema.String },
+  /** The file bar's `+12 −03`: the deleted lines drawn back in the file, the added ones tinted (Zed's expanded hunks). */
+  ClickedDiff: {},
+  /** The tree column shows every file, or only the changed ones (GitHub's pull request file tree). */
+  ClickedTreeMode: { mode: Schema.Literals(['all', 'changed']) },
+  PickedChange: { path: Schema.String },
   Listed: { path: Schema.String, entries: Schema.Array(FsEntry), truncated: Schema.Boolean },
   ListFailed: { path: Schema.String, message: Schema.String },
   ClickedFolder: { path: Schema.String },
@@ -156,6 +208,10 @@ const FilesModel = Schema.Struct({
   findOpen: Schema.Boolean,
   findQuery: Schema.String,
   findIndex: Schema.Int,
+  changes: ChangesState,
+  /** The open file's change drawn inline: this panel's URL state, so a shared link shows it too. */
+  diff: Schema.Boolean,
+  treeMode: Schema.Literals(['all', 'changed']),
 })
 type FilesModel = typeof FilesModel.Type
 
@@ -187,7 +243,7 @@ export class StartFiles extends Command.Service<StartFiles>()('files-island/Star
           const thread = params['threadId'] ?? ''
           if (thread === '') return FilesMessage.Refused({ hint: 'Open Files from a thread: it shows that thread’s workspace.' })
           const file = url.file === '' ? (params['path'] ?? '') : url.file
-          return FilesMessage.Started({ thread, file, line: lineOf(url.file === '' ? (params['line'] ?? '') : url.line) })
+          return FilesMessage.Started({ thread, file, line: lineOf(url.file === '' ? (params['line'] ?? '') : url.line), diff: url.diff === '1' })
         })
     }),
   )
@@ -282,6 +338,30 @@ const watching = ([thread, path]: ReadonlyArray<string | number | boolean | null
         .pipe(Stream.map(event => FilesMessage.Watched({ path: watched, event })))
     }),
   ).pipe(Stream.catchCause(() => Stream.make(FilesMessage.WatchFailed())))
+
+/**
+ * The thread's change against its base, by operation id (`reviews.threadDiff`): the reviews plugin builds on tools-core,
+ * so tools-core cannot import its contract; the answer decodes through the fields this panel draws.
+ */
+export class LoadChanges extends Command.Service<LoadChanges>()('files-island/LoadChanges', {
+  args: { thread: Schema.String },
+  success: FilesMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ thread }) =>
+        client.invokeById('reviews.threadDiff', { threadId: thread }).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(ThreadChanges)),
+          Effect.match({
+            onSuccess: changes => FilesMessage.LoadedChanges({ files: changes.files, note: changes.source === 'none' ? (changes.note ?? '') : '' }),
+            onFailure: error => FilesMessage.ChangesFailed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
 
 /** Paths Go to file lists at most: past that, typing more is faster than scrolling. */
 const resultLimit = 50
@@ -408,12 +488,21 @@ const goToLine = ($: Step, line: number): Step =>
     HtmlCommand.scrollIntoView(lineRef, () => FilesMessage.Scrolled(), { block: 'center' }),
   )
 
-/** A Go to file pick: the file opens (at `line` when the query named one) and the query clears, as Quick Open closes. */
-const pickPath = ($: Step, path: string, line: number): Step => {
+/**
+ * A Go to file or Changes pick: the file opens (at `line` when the query named one, with its change drawn when `diff`)
+ * and the query clears, as Quick Open closes.
+ */
+const pickPath = ($: Step, pick: { readonly path: string; readonly line: number; readonly diff: boolean }): Step => {
   if (dirty($.model)) return $.evolve({ notice: 'Save or cancel the edit first.' })
-  if (path === $.model.file && $.model.doc !== 'failed') return line > 0 ? goToLine($, line) : $.evolve({ ...clearedQuery, pane: 'file' })
-  const saved = $.evolve({ ...clearedQuery, cursor: path, pane: 'file' }).run(filesUrl.save({ file: path, line: line > 0 ? String(line) : '' }, 'push'))
-  return openFile(saved, path, line)
+  const diff = pick.diff ? '1' : ''
+  if (pick.path === $.model.file && $.model.doc !== 'failed') {
+    const here = $.evolve({ diff: pick.diff }).run(filesUrl.save({ diff }))
+    return pick.line > 0 ? goToLine(here, pick.line) : here.evolve({ ...clearedQuery, pane: 'file' })
+  }
+  const saved = $.evolve({ ...clearedQuery, cursor: pick.path, pane: 'file', diff: pick.diff }).run(
+    filesUrl.save({ file: pick.path, line: pick.line > 0 ? String(pick.line) : '', diff }, 'push'),
+  )
+  return openFile(saved, pick.path, pick.line)
 }
 
 /** Colours `text` when the highlighter knows the file's language: nothing runs for a file it leaves plain. */
@@ -566,6 +655,7 @@ const styles = {
   line: css.class({ display: 'flex', _hover: { backgroundColor: 'bg-hover' } }),
   lineSelected: css.class({ display: 'flex', backgroundColor: 'accent-subtle' }),
   gutter: css.class({
+    position: 'relative',
     flex: 'none',
     width: '52px',
     paddingRight: 2,
@@ -604,6 +694,45 @@ const styles = {
   }),
   preview: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2, padding: 3, minHeight: '100%' }),
   image: css.class({ maxWidth: '100%', maxHeight: '70vh', objectFit: 'contain' }),
+  lineAdded: css.class({ display: 'flex', backgroundColor: 'success-subtle' }),
+  lineDeleted: css.class({ display: 'flex', backgroundColor: 'danger-subtle', color: 'fg-muted', userSelect: 'none' }),
+  gutterDeleted: css.class({
+    flex: 'none',
+    boxSizing: 'border-box',
+    width: '52px',
+    paddingRight: 2,
+    color: 'danger-ink',
+    textAlign: 'end',
+    fontVariantNumeric: 'tabular-nums',
+  }),
+  /** Zed's and VS Code's gutter bar: a 3 px edge beside each line the change added. */
+  gutterAdded: css.class({ $raw: { boxShadow: 'inset -3px 0 0 var(--mao-color-success)' } }),
+  /** Where lines were removed: a small red wedge at the top of the line that followed them. */
+  removedMark: css.class({
+    position: 'absolute',
+    top: '-3px',
+    right: 0,
+    width: '6px',
+    height: '6px',
+    backgroundColor: 'danger',
+    $raw: { clipPath: 'polygon(100% 0, 100% 100%, 0 50%)' },
+  }),
+  diffButton: css.class({ fontFamily: 'mono', fontSize: 'xs', gap: 0.75, fontVariantNumeric: 'tabular-nums' }),
+  additions: css.class({ color: 'success-ink' }),
+  deletions: css.class({ color: 'danger-ink' }),
+  letter: css.class({ flex: 'none', width: '14px', marginInlineStart: 'auto', fontFamily: 'mono', fontSize: 'xs', textAlign: 'center', color: 'fg-muted' }),
+  letterAdded: css.class({ color: 'success-ink' }),
+  letterDeleted: css.class({ color: 'danger-ink' }),
+  folderDot: css.class({
+    flex: 'none',
+    width: '6px',
+    height: '6px',
+    marginInlineStart: 'auto',
+    marginInlineEnd: '4px',
+    borderRadius: 'full',
+    backgroundColor: 'fg-subtle',
+  }),
+  changeCounts: css.class({ flex: 'none', display: 'inline-flex', gap: 0.5, fontFamily: 'mono', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   findBox: css.class({
     position: 'absolute',
     top: '46px',
@@ -702,6 +831,22 @@ type H = Html.H<FilesMessage>
 
 const icon = (h: H, mask: string) => h.span.attr('aria-hidden', 'true').class(classes(mask, styles.icon))
 
+/** VS Code's explorer decoration: a changed file's status letter at the end of its row. */
+const changeLetter = (h: H, model: FilesModel, path: string) => {
+  const change = changeOf(model, path)
+  return change === undefined
+    ? null
+    : h.span
+        .attr('data-files-status', change.status)
+        .attr('aria-label', statusLabel[change.status])
+        .class(letterClass(change.status))
+        .children(statusLetter[change.status])
+}
+
+/** A folder with a changed file somewhere under it carries VS Code's quiet dot, so a closed folder still says so. */
+const holdsChanges = (model: FilesModel, folder: string) =>
+  model.changes.status === 'loaded' && model.changes.files.some(file => file.path.startsWith(`${folder}/`))
+
 /** Where a row at `depth` starts: 12 px a level, VS Code's explorer step with its chevron. */
 const indentOf = (depth: number) => 6 + depth * 12
 
@@ -736,6 +881,7 @@ const folderRows = (h: H, model: FilesModel, folder: string, depth: number, curs
                 h.span.attr('aria-hidden', 'true').class(classes(open ? iconMasks.chevronDown : iconMasks.chevron, styles.chevron)),
                 icon(h, iconMasks.folder),
                 h.span.class(truncate).children(entry.name),
+                holdsChanges(model, path) ? h.span.attr('data-files-holds-changes', '').attr('aria-label', 'holds changes').class(styles.folderDot) : null,
               ),
             open
               ? h.ul
@@ -769,7 +915,7 @@ const folderRows = (h: H, model: FilesModel, folder: string, depth: number, curs
             .class(classes(active ? styles.rowActive : styles.row, entry.ignored && styles.rowIgnored))
             .style({ paddingInlineStart: indent })
             .on('click', FilesMessage.ClickedFile({ path }))
-            .children(h.span.class(styles.spacer), icon(h, iconMasks.file), h.span.class(truncate).children(entry.name)),
+            .children(h.span.class(styles.spacer), icon(h, iconMasks.file), h.span.class(truncate).children(entry.name), changeLetter(h, model, path)),
         ),
     ]
   })
@@ -808,34 +954,69 @@ const matchesByLine = (matches: ReadonlyArray<Match>) => {
   return byLine
 }
 
+/** The open file's change against its base, once the thread's change set is read; undefined while unknown or unchanged. */
+const changeOf = (model: FilesModel, path = model.file): ChangedFile | undefined =>
+  model.changes.status === 'loaded' ? model.changes.files.find(file => file.path === path) : undefined
+
+/** A base line the change removed, drawn back above where it was (Zed's expanded hunk): its old number, struck in red. */
+const deletedRows = (h: H, at: number, deleted: ReadonlyArray<DeletedLine>) =>
+  deleted.map(line =>
+    h.div
+      .key(`-${at}-${line.oldLine}`)
+      .attr('data-files-deleted', String(line.oldLine))
+      .attr('aria-label', `Removed line ${line.oldLine}`)
+      .class(styles.lineDeleted)
+      .children(
+        h.span.attr('aria-hidden', 'true').class(styles.gutterDeleted).children(`−${line.oldLine}`),
+        h.span.class(styles.text).children(line.text === '' ? ' ' : line.text),
+      ),
+  )
+
 const viewer = (h: H, model: FilesModel) => {
   const lines = model.text.split('\n')
   if (lines.at(-1) === '' && lines.length > 1) lines.pop()
   const found = model.findOpen ? matchesByLine(findMatches({ text: model.text, query: model.findQuery })) : new Map()
+  const change = changeOf(model)
+  const marks = change === undefined ? undefined : lineChanges(change.hunks)
+  const inline = model.diff && marks !== undefined
+  const drawn = lines.slice(0, drawnLines)
   return h.div
     .attr('data-files-viewer', model.file)
     .attr('data-files-selected-line', String(model.line))
+    .attr('data-files-diff', String(inline))
     .attr('role', 'region')
     .attr('aria-label', model.file)
     .class(styles.code)
     .children(
-      ...lines.slice(0, drawnLines).map((text, index) => {
+      ...drawn.flatMap((text, index) => {
         const number = index + 1
         const selected = number === model.line
+        const added = marks?.added.has(number) === true
+        const removedAbove = marks?.deletedBefore.get(number)
         const row = h.div
           .key(String(number))
           .attr('data-files-line', String(number))
-          .class(selected ? styles.lineSelected : styles.line)
-        return (selected ? row.ref(lineRef) : row).children(
-          h.button
-            .attr('type', 'button')
-            .attr('aria-label', `Line ${number}`)
-            .class(styles.gutter)
-            .on('click', FilesMessage.ClickedLine({ line: number }))
-            .children(String(number)),
-          h.span.class(styles.text).children(...lineText(h, text, model.highlighted?.[index], { ranges: found.get(number) ?? [], current: model.findIndex })),
-        )
+          .attr('data-files-added', String(added))
+          .class(selected ? styles.lineSelected : inline && added ? styles.lineAdded : styles.line)
+        return [
+          ...(inline && removedAbove !== undefined ? deletedRows(h, number, removedAbove) : []),
+          (selected ? row.ref(lineRef) : row).children(
+            h.button
+              .attr('type', 'button')
+              .attr('aria-label', `Line ${number}`)
+              .class(classes(styles.gutter, added && styles.gutterAdded))
+              .on('click', FilesMessage.ClickedLine({ line: number }))
+              .children(
+                !inline && removedAbove !== undefined
+                  ? h.span.attr('data-files-removed-above', String(removedAbove.length)).attr('aria-hidden', 'true').class(styles.removedMark)
+                  : null,
+                String(number),
+              ),
+            h.span.class(styles.text).children(...lineText(h, text, model.highlighted?.[index], { ranges: found.get(number) ?? [], current: model.findIndex })),
+          ),
+        ]
       }),
+      ...(inline ? deletedRows(h, drawn.length + 1, marks.deletedBefore.get(drawn.length + 1) ?? []) : []),
       lines.length > drawnLines
         ? h.p.class(styles.note).children(`${lines.length - drawnLines} more lines are not drawn: open the file in your editor.`)
         : null,
@@ -922,6 +1103,7 @@ const treeColumn = (h: H, model: FilesModel) =>
         .class(classes(styles.treeBar, phoneTargets))
         .children(
           queryField(h, model),
+          changedToggle(h, model),
           h.button
             .attr('type', 'button')
             .attr('data-files-action', 'refresh')
@@ -931,21 +1113,77 @@ const treeColumn = (h: H, model: FilesModel) =>
             .on('click', FilesMessage.ClickedRefresh())
             .children(h.span.attr('aria-hidden', 'true').class(iconMasks.refresh)),
         ),
-      model.query === ''
-        ? h.nav
-            .attr('data-files-tree', '')
-            .attr('aria-label', 'Workspace files')
-            .on('keydown', payload => panelKey(payload) ?? (isTreeKey(payload.key) ? FilesMessage.PressedTreeKey({ key: payload.key }) : undefined), {
-              preventDefault: true,
-            })
-            .class(classes(styles.treeBody, phoneTargets))
-            .children(
-              h.ul
-                .attr('role', 'tree')
-                .class(styles.group)
-                .children(...folderRows(h, model, '', 0, cursorOf(model))),
-            )
-        : results(h, model),
+      model.query === '' && model.treeMode === 'changed' && model.changes.status === 'loaded'
+        ? changedList(h, model)
+        : model.query === ''
+          ? h.nav
+              .attr('data-files-tree', '')
+              .attr('aria-label', 'Workspace files')
+              .on('keydown', payload => panelKey(payload) ?? (isTreeKey(payload.key) ? FilesMessage.PressedTreeKey({ key: payload.key }) : undefined), {
+                preventDefault: true,
+              })
+              .class(classes(styles.treeBody, phoneTargets))
+              .children(
+                h.ul
+                  .attr('role', 'tree')
+                  .class(styles.group)
+                  .children(...folderRows(h, model, '', 0, cursorOf(model))),
+              )
+          : results(h, model),
+    )
+
+/** GitHub's pull request file tree: only the files the thread changed, with their count; pressed again, every file. */
+const changedToggle = (h: H, model: FilesModel) => {
+  if (model.changes.status !== 'loaded' || model.changes.files.length === 0) return null
+  const changed = model.treeMode === 'changed'
+  return h.button
+    .attr('type', 'button')
+    .attr('data-files-action', 'changed')
+    .attr('aria-pressed', String(changed))
+    .attr('aria-label', changed ? 'Show every file' : `Show only the ${model.changes.files.length} changed files`)
+    .attr('data-tip', changed ? 'Show every file' : 'Show only the changed files')
+    .class(classes(buttonClasses.ghostSm, styles.diffButton, changed && styles.pressed))
+    .on('click', FilesMessage.ClickedTreeMode({ mode: changed ? 'all' : 'changed' }))
+    .children(h.span.attr('aria-hidden', 'true').class(iconMasks.filter), String(model.changes.files.length))
+}
+
+const letterClass = (status: ChangedFile['status']) =>
+  classes(styles.letter, status === 'added' && styles.letterAdded, status === 'deleted' && styles.letterDeleted)
+
+const statusLabel = { added: 'added', modified: 'modified', deleted: 'deleted', renamed: 'renamed' } as const
+
+/** The changed files, one row each: name, folder dimmed, `+N −M`, status letter; a deleted file has nothing to open. */
+const changedList = (h: H, model: FilesModel) =>
+  h.ul
+    .attr('role', 'list')
+    .attr('aria-label', 'Changed files')
+    .attr('data-files-changed', '')
+    .class(classes(styles.treeBody, phoneTargets))
+    .children(
+      ...[...model.changes.files]
+        .sort((one, other) => one.path.localeCompare(other.path))
+        .map(file =>
+          h.li.key(file.path).children(
+            h.button
+              .attr('type', 'button')
+              .attr('data-files-change', file.path)
+              .attr('data-tip', `${file.path} (${statusLabel[file.status]})`)
+              .attr('aria-current', file.path === model.file ? 'true' : 'false')
+              .class(file.path === model.file ? styles.rowActive : styles.row)
+              .style({ paddingInlineStart: '8px' })
+              .disabled(file.status === 'deleted')
+              .on('click', FilesMessage.PickedChange({ path: file.path }))
+              .children(
+                icon(h, iconMasks.file),
+                h.span.class(styles.resultName).children(nameOf(file.path)),
+                h.span.class(classes(styles.resultFolder, truncate)).children(folderOf(file.path)),
+                h.span
+                  .class(styles.changeCounts)
+                  .children(h.span.class(styles.additions).children(`+${file.additions}`), h.span.class(styles.deletions).children(`−${file.deletions}`)),
+                h.span.attr('aria-label', statusLabel[file.status]).class(letterClass(file.status)).children(statusLetter[file.status]),
+              ),
+          ),
+        ),
     )
 
 /** Go to file (GitHub's box at the top of the tree, VS Code's ⌘P): a combobox over the ranked paths below it. */
@@ -1071,8 +1309,24 @@ const fileBar = (h: H, model: FilesModel) =>
       .children(h.span.attr('aria-hidden', 'true').class(iconMasks.sidebar)),
     crumbs(h, model),
     h.span.attr('role', 'status').attr('data-files-state', '').class(styles.meta).children(statusOf(model)),
+    diffButton(h, model),
     ...actions(h, model),
   )
+
+/** GitHub's `+12 −3` beside a changed file, pressed to draw its change inline (Zed's expand all hunks). */
+const diffButton = (h: H, model: FilesModel) => {
+  const change = changeOf(model)
+  if (change === undefined || model.doc !== 'text' || model.editing) return null
+  return h.button
+    .attr('type', 'button')
+    .attr('data-files-action', 'diff')
+    .attr('aria-pressed', String(model.diff))
+    .attr('aria-label', `${model.diff ? 'Hide' : 'Show'} the changes against the base: ${change.additions} added, ${change.deletions} removed`)
+    .attr('data-tip', model.diff ? 'Hide the changes' : 'Show the changes against the base')
+    .class(classes(buttonClasses.ghostSm, styles.diffButton, model.diff && styles.pressed))
+    .on('click', FilesMessage.ClickedDiff())
+    .children(h.span.class(styles.additions).children(`+${change.additions}`), h.span.class(styles.deletions).children(`−${change.deletions}`))
+}
 
 const conflictBanner = (h: H) =>
   h.div
@@ -1196,18 +1450,29 @@ export const FilesNoDeps = FilesDef.make({
       findOpen: false,
       findQuery: '',
       findIndex: 0,
+      changes: { status: 'unknown', files: [], note: '' },
+      diff: false,
+      treeMode: 'all',
     }).run(StartFiles.make()),
   update: {
-    Started: ($, { thread, file, line }) => {
-      const started = $.evolve({ thread, dirs: { '': loadingDir } }).run(ListFolder.make({ thread, path: '' }))
+    Started: ($, { thread, file, line, diff }) => {
+      const started = $.evolve({ thread, diff, dirs: { '': loadingDir }, changes: { status: 'loading', files: [], note: '' } }).run(
+        ListFolder.make({ thread, path: '' }),
+        LoadChanges.make({ thread }),
+      )
       return file === '' ? started : openFile(started.evolve({ pane: 'file' }), file, line)
     },
     Refused: ($, { hint }) => $.evolve({ refusal: hint }),
-    ReadUrl: ($, { file, line }) => {
+    ReadUrl: ($, { file, line, diff }) => {
       if ($.model.thread === '' || dirty($.model)) return $
-      if (file === $.model.file) return $.evolve({ line: lineOf(line) })
-      return openFile($, file, lineOf(line))
+      if (file === $.model.file) return $.evolve({ line: lineOf(line), diff: diff === '1' })
+      return openFile($.evolve({ diff: diff === '1' }), file, lineOf(line))
     },
+    LoadedChanges: ($, { files, note }) => $.evolve({ changes: { status: 'loaded', files: [...files], note } }),
+    ChangesFailed: ($, { message }) => $.evolve({ changes: { status: 'failed', files: [], note: message } }),
+    ClickedDiff: $ => $.evolve({ diff: !$.model.diff }).run(filesUrl.save({ diff: $.model.diff ? '' : '1' })),
+    ClickedTreeMode: ($, { mode }) => $.evolve({ treeMode: mode }),
+    PickedChange: ($, { path }) => pickPath($, { path, line: 0, diff: true }),
     Listed: ($, { path, entries, truncated }) =>
       $.evolve({ dirs: { ...$.model.dirs, [path]: { status: 'loaded', entries: [...entries], truncated, error: '' } } }),
     ListFailed: ($, { path, message }) => $.evolve({ dirs: { ...$.model.dirs, [path]: { status: 'failed', entries: [], truncated: false, error: message } } }),
@@ -1281,16 +1546,16 @@ export const FilesNoDeps = FilesDef.make({
           const { path, line } = parseQuery($.model.query)
           if (path === '') return line > 0 && $.model.file !== '' ? goToLine($, line) : $
           const picked = $.model.results[$.model.resultCursor]
-          return picked === undefined ? $ : pickPath($, picked, line)
+          return picked === undefined ? $ : pickPath($, { path: picked, line, diff: false })
         }
       }
     },
-    PickedResult: ($, { path }) => pickPath($, path, parseQuery($.model.query).line),
+    PickedResult: ($, { path }) => pickPath($, { path, line: parseQuery($.model.query).line, diff: false }),
     ClickedFolder: ($, { path }) => toggleFolder($.evolve({ cursor: path }), path),
     ClickedFile: ($, { path }) => {
       if (dirty($.model)) return $.evolve({ notice: 'Save or cancel the edit first.' })
       if (path === $.model.file && $.model.doc !== 'failed') return $.evolve({ cursor: path, pane: 'file' })
-      return openFile($.evolve({ cursor: path, pane: 'file' }).run(filesUrl.save({ file: path, line: '' }, 'push')), path, 0)
+      return openFile($.evolve({ cursor: path, pane: 'file', diff: false }).run(filesUrl.save({ file: path, line: '', diff: '' }, 'push')), path, 0)
     },
     ClickedCrumb: ($, { path }) => {
       const folders = path === '' ? [''] : [...ancestorsOf(`${path}/`)]
@@ -1310,7 +1575,7 @@ export const FilesNoDeps = FilesDef.make({
     ClickedTree: $ => $.evolve({ showTree: !$.model.showTree }),
     ClickedRefresh: $ => {
       const folders = $.model.expanded.filter(folder => $.model.dirs[folder] !== undefined)
-      const relisted = $.run(...folders.map(folder => listFolder($.model, folder)))
+      const relisted = $.run(...folders.map(folder => listFolder($.model, folder)), LoadChanges.make({ thread: $.model.thread }))
       return $.model.file === '' || $.model.editing ? relisted : relisted.run(OpenFile.make({ thread: $.model.thread, path: $.model.file }))
     },
     Opened: ($, { path, text, bytes }) => {
@@ -1346,7 +1611,7 @@ export const FilesNoDeps = FilesDef.make({
               bytes: new TextEncoder().encode(text).length,
               notice: 'Saved',
               highlighted: null,
-            }),
+            }).run(LoadChanges.make({ thread: $.model.thread })),
             path,
             text,
           )
@@ -1364,7 +1629,7 @@ export const FilesNoDeps = FilesDef.make({
       const relisted = $.model.dirs[path]?.status === 'loaded' ? $.run(listFolder($.model, path)) : $
       // A draft stays the person's: Save finds the change on disk and offers Reload or Overwrite.
       if (path !== $.model.file || $.model.editing || $.model.doc === 'loading' || $.model.doc === 'none') return relisted
-      return relisted.evolve({ reloading: true }).run(OpenFile.make({ thread: $.model.thread, path }))
+      return relisted.evolve({ reloading: true }).run(OpenFile.make({ thread: $.model.thread, path }), LoadChanges.make({ thread: $.model.thread }))
     },
     WatchFailed: $ => $,
   },
@@ -1389,7 +1654,9 @@ export const FilesNoDeps = FilesDef.make({
 })
 
 export const Files = FilesNoDeps.pipe(
-  Component.provide([StartFiles.layer, ListFolder.layer, OpenFile.layer, SaveFile.layer, HighlightFile.layer, SearchFiles.layer], { local: true }),
+  Component.provide([StartFiles.layer, ListFolder.layer, OpenFile.layer, SaveFile.layer, HighlightFile.layer, SearchFiles.layer, LoadChanges.layer], {
+    local: true,
+  }),
 )
 
 export default { component: Files, events: IslandEvents } satisfies IslandModule
