@@ -100,13 +100,6 @@
     },
     {
       "kind": "panel",
-      "plugin": "invites",
-      "id": "invite",
-      "title": "Invite people to this thread",
-      "threadView": true
-    },
-    {
-      "kind": "panel",
       "plugin": "launcher",
       "id": "launcher",
       "title": "New tab",
@@ -1313,15 +1306,6 @@
         ],
         "from": [
           "op:invites.create"
-        ]
-      },
-      "web": {
-        "files": [
-          "apps/web/artifacts/generated/panel-invite-desktop.png",
-          "apps/web/artifacts/generated/panel-invite-phone.png"
-        ],
-        "from": [
-          "panel:invite"
         ]
       }
     },

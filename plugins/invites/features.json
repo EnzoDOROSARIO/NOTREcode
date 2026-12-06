@@ -30,15 +30,22 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/invite.system.test.ts",
-          "test": "the owner creates an invite at 1280 and 390 px, copies its link and revokes it"
+          "file": "apps/web/test/invite-collab.system.test.ts",
+          "test": "the owner invites Bea, both share the thread and its composer, the guest is capped, and a revoke ends its access"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/invite-desktop-02-created.png",
-          "phone": "apps/web/artifacts/invite-phone-02-created.png"
+          "desktop": "apps/web/artifacts/invite-desktop-01-invite.png",
+          "phone": "apps/web/artifacts/invite-phone-02-joined.png"
         }
-      ]
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["invites-populated", "invites-phone"],
+          "screenshots": ["apps/web/artifacts/invite-desktop-01-invite.png", "apps/web/artifacts/invite-phone-02-joined.png"],
+          "recordings": []
+        }
+      }
     },
     {
       "id": "joined",
@@ -156,10 +163,19 @@
     },
     {
       "id": "share",
-      "title": "Share in the thread header: who has access, and Remove",
-      "summary": "A person who may manage the thread gets Share in its header (kept on a phone): a sheet with the creator, each person granted rights with the role they add up to and their profile name, and each live invitation's guests. Remove asks first; for a person it takes their grant (threads.unshare), for a guest it revokes the invitation, which takes the grant and ends its browser sessions, so the guest's page gives way to the sign-in screen. Invite people opens the Invite panel. Nobody else sees Share.",
+      "title": "Share in the thread header: invite in two clicks, roles in place, who approves",
+      "summary": "A person who may manage the thread gets Share in its header (kept on a phone), the one place to invite (it replaced the Invite panel): Copy link with who it lets in (anyone with the link or one person) and their role mints the link and copies it in one click, its QR code behind a small button; Invite by name does the same for one named person. Below, the owner, each person and guest with a role select whose last choice removes them (Remove takes a person's grant, or revokes a guest's invitation, ending its browser sessions), every live link with its joined count and end, and who must approve agent changes in other people's turns (D38). Nobody else sees Share.",
       "surfaces": ["web"],
-      "operations": ["threads.access", "invites.list", "invites.revoke", "threads.unshare", "participants.resolve"],
+      "operations": [
+        "threads.access",
+        "invites.list",
+        "invites.create",
+        "invites.revoke",
+        "threads.share",
+        "threads.unshare",
+        "threads.approvals.set",
+        "participants.resolve"
+      ],
       "proof": [
         {
           "kind": "unit",
@@ -169,7 +185,17 @@
         {
           "kind": "unit",
           "file": "plugins/invites/test/share.effect.test.ts",
-          "test": "lists the owner, people with their role and the guests; Remove asks, then ends the guest’s access"
+          "test": "Copy link mints the link for anyone as a viewer and puts it on the clipboard in one click; a second click copies the same link"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/share.effect.test.ts",
+          "test": "a role changes in place, and the last choice removes after asking"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/share-permissions.system.test.ts",
+          "test": "the sharer writes unasked; a member’s turn asks under by-role and Sam allows it; after Never ask it writes unasked"
         },
         {
           "kind": "system",

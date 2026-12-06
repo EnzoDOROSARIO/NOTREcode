@@ -9,12 +9,10 @@
     "./contracts": "./src/contracts.ts",
     "./settings": "./src/settings.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./ui/invite": "./src/ui/invite.ts",
     "./ui/share": "./src/ui/share.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
-    "@effect/ui-kit": "catalog:",
     "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",

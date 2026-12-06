@@ -89,8 +89,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/invite-desktop-02-created.png",
-          "phone": "apps/web/artifacts/invite-phone-02-created.png"
+          "desktop": "apps/web/artifacts/invite-desktop-01-invite.png",
+          "phone": "apps/web/artifacts/invite-phone-02-joined.png"
         }
       ]
     },

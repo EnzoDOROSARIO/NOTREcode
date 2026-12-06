@@ -91,14 +91,40 @@ thread · **Allow once** (⌘⏎).
 
 ## 6. Round 1 answers
 
-Pending at the time of writing: the lead had not answered by the time the first revisions landed; recorded here when it
-does.
+None arrived from the maocode lead (`session-bec16f09…`, idle) during the session: round 1 (`r38-share-approval-r1`,
+12:12) and round 2 with the default plus a council request (`r38-share-approval-r2`, 12:33) both sit in its inbox. This is
+recorded as missing, not as agreement (golden rule 19). The web-ux lead steered the Share layout mid-session (§7).
 
-## 7. Decisions
+## 7. The web-ux lead's steer (12:48), and what changed
 
-Recorded as D38 and D39 in [plans/work/multiplayer.md](../../plans/work/multiplayer.md); the Share layout and approval
-card follow §5 unless round 2 or the council changes them (see §8).
+"How do I quickly invite someone or share a thread?" took the Invite panel, a modal with Role / Can approve / Target /
+Name, a second modal with the link and QR, and a card list with Revoke. The steer, taken as written: Share → one sheet;
+Copy link on top with a role and an anyone / invited toggle; Invite by name below; people and links with role changes and
+Remove inline; QR behind a small button; invite in one or two clicks; fold the Invite panel in; a two-browser test of
+the two-click invite and join. Changed from §5: the link row moved to the top and gained the who-it-lets-in choice and
+Copy link (which mints and copies in one click); the minted link copies itself; the QR button sits beside the minted
+link; live links joined the people list; the Invite panel, its PanelKind, its island and its two scene tests were removed.
 
-## 8. Round 2 and council
+## 8. Decisions
 
-Pending.
+Recorded as D38 (who approves), D39 (allow for this thread), D40 (the approval card) and D41 (Share) in
+[plans/work/multiplayer.md](../../plans/work/multiplayer.md); deferrals (reject with a reason, per-person policy, a command
+prefix allow-list) in [plans/31-deferred.md](../../plans/31-deferred.md).
+
+## 9. Side by side
+
+| Reference                    | maocode before (r38-img1, r38-img2)                       | maocode now                                                                                     |
+| ---------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Docs / Figma share           | owner, "Guests and links", red Remove, Invite people → panel | `apps/web/artifacts/scene-invites-populated-1280-dark.png`, `scene-invites-phone-390-dark.png` |
+| Claude Code / Codex prompt   | "Allow **Fs write**?", temp path, key-values              | `apps/web/artifacts/multiplayer-approval-desktop-03-bound.png`, `multiplayer-approval-phone-01-asked.png` |
+| (none: D38 is ours)          | —                                                         | `apps/web/artifacts/share-permissions/desktop-02-asked.png`, `phone-02-waiting.png`             |
+
+Gaps left on purpose: the sheet's title does not name the thread (Docs' "Share 'Retries'"; `threads.access` carries no
+title); a guest's page that joined after the call was asked has no preview (its call row arrives without the approval's
+call id), it reads "Write a file" with the answers; a link code cannot be shown again once the sheet closes.
+
+## 10. Council
+
+Not convened: this agent could not start subagents, and the council request to the maocode lead got no answer in the
+session. The Share design should get one before it is called final; the request (`r38-share-approval-r2`) has the whole
+default.

@@ -148,7 +148,7 @@ const movedIslands: ReadonlyArray<string> = [
   'plugins/checkpoints/src/ui/checkpoints.ts',
   'plugins/inbox/src/ui/notifications.ts',
   'plugins/instructions/src/ui/instructions.ts',
-  'plugins/invites/src/ui/invite.ts',
+  'plugins/invites/src/ui/share.ts',
   'plugins/mcp/src/ui/servers.ts',
   'plugins/members/src/ui/members.ts',
   'plugins/memory/src/ui/memory.ts',

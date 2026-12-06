@@ -66,6 +66,11 @@
           "kind": "unit",
           "file": "plugins/members/test/agent-approvals.test.ts",
           "test": "only a person who manages the thread changes its policy, never an agent"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/share-permissions.system.test.ts",
+          "test": "the sharer writes unasked; a member’s turn asks under by-role and Sam allows it; after Never ask it writes unasked"
         }
       ]
     },

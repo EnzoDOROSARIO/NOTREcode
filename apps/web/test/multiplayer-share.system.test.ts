@@ -7,12 +7,13 @@ import { platform, type Viewport } from './dev-session.ts'
 import { servedBundle } from './served-app.ts'
 
 /**
- * Multiplayer M8 on the real app (plans/work/multiplayer.md §9): the commenter role and Share, between two browsers. One
- * real `mao serve`; the owner (Sam) at 1280 px and a commenter invitation (Lee) at 390 px on one thread. Lee's page has
+ * Multiplayer M8 on the real app (plans/work/multiplayer.md §9), and owner round 38's "invite in two clicks": Sam at 1280
+ * px opens Share, types Lee and presses Invite — the link is on his clipboard and on the sheet — and Lee opens it at 390 px
+ * and lands on the thread as a commenter (D17's default for one person). Lee's page has
  * the Comment bar where a composer would be, and no New thread, `+` or blank New thread tab: a guest cannot start a
  * thread. Lee comments from the bar and Sam's message counts it. Sam opens Share in the thread header, reads Lee as a
  * commenter, removes her, and Lee's page gives way to the sign-in screen: her session is over.
- * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/multiplayer-share/{phone-01-comment-bar,desktop-00-comment-bar,desktop-01-share,desktop-02-removed,phone-02-removed}.png`.
+ * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/multiplayer-share/{desktop-00-invited,phone-01-comment-bar,desktop-00-comment-bar,desktop-01-share,desktop-02-removed,phone-02-removed}.png`.
  */
 
 const screenshots = globalThis.process?.env.MAOCODE_SCREENSHOTS === '1'
@@ -151,7 +152,6 @@ describe('web: the commenter role and Share', () => {
           const title = 'Retries'
           const thread = Schema.decodeUnknownSync(Created)(yield* owner('threads.create', { title })).id
           yield* owner('messages.send', { thread, parts: [{ _tag: 'Text', text: 'Use a queue for the retries, capped at three.' }] })
-          const invitation = Schema.decodeUnknownSync(MintedLink)(yield* owner('invites.create', { thread, target: 'person', name: 'Lee', role: 'commenter' }))
 
           const browser = yield* Effect.acquireRelease(
             Effect.promise(() => chromium.launch({ args: [...browserArgs] })),
@@ -190,6 +190,17 @@ describe('web: the commenter role and Share', () => {
           yield* Effect.promise(() => sam.goto(samLink))
           yield* connected(sam)
           yield* openThread(sam, desktop, title, thread)
+
+          // Two clicks: Share, then Invite after the name. The link goes onto the clipboard and stays on the sheet.
+          yield* Effect.promise(() => sam.locator('[data-share="open"]').click())
+          yield* Effect.promise(() => sam.locator('[data-share="invite-name"]').fill('Lee'))
+          yield* Effect.promise(() => sam.locator('[data-share="invite"]').click())
+          const minted = sam.locator('[data-share="minted"] input')
+          yield* Effect.promise(() => minted.waitFor({ state: 'visible', timeout: 30_000 }))
+          const invitation = { link: yield* Effect.promise(() => minted.inputValue()) }
+          assert.match(invitation.link, new RegExp(`\\?thread=${thread}#login=`, 'u'), `the link names the thread: ${invitation.link}`)
+          yield* shoot(sam, 'desktop-00-invited.png')
+          yield* Effect.promise(() => sam.locator('[data-share="close"]').click())
 
           // Lee's invitation opens on its thread, in the tab a New thread page would take.
           const lee = yield* open(phone, 'lee phone')
@@ -231,11 +242,13 @@ describe('web: the commenter role and Share', () => {
           // The sheet reads who has access again when it opens: Lee has joined by now.
           const leeRow = sheet.locator('[data-share-invite]', { hasText: 'Lee', hasNotText: 'not joined yet' })
           yield* Effect.promise(() => leeRow.waitFor({ state: 'visible', timeout: 30_000 }))
-          assert.include(yield* Effect.promise(() => leeRow.innerText()), 'Commenter')
-          assert.match(yield* Effect.promise(() => sheet.locator('[data-share-person="owner"]').innerText()), /^Sam\s*Owner$/u, 'the owner by name')
+          assert.include(yield* Effect.promise(() => leeRow.innerText()), 'Can comment')
+          assert.match(yield* Effect.promise(() => sheet.locator('[data-share-person="owner"]').innerText()), /Sam\s*Owner$/u, 'the owner by name')
           yield* shoot(sam, 'desktop-01-share.png')
 
-          yield* Effect.promise(() => leeRow.locator('[data-share="remove"]').click())
+          // Remove access is the last choice of her role select (Docs).
+          yield* Effect.promise(() => leeRow.locator('[data-select-field^="share-role-"]').click())
+          yield* Effect.promise(() => sam.locator('[data-select-option^="share-role-"][data-value="remove"]').click())
           yield* Effect.promise(() => sam.locator('#page-dialog-confirm').click())
           yield* Effect.promise(() => sheet.locator('[data-share="notice"]', { hasText: 'Removed Lee.' }).waitFor({ state: 'visible', timeout: 30_000 }))
           assert.strictEqual(yield* Effect.promise(() => leeRow.count()), 0, 'Lee is gone from the sheet')

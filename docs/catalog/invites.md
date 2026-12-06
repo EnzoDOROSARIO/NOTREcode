@@ -5,7 +5,7 @@ recordings: apps/cli/artifacts/invites-session.txt
 
 Invite people into one thread with a browser link: one person (a single use) or anyone with the link (at most ten live sign-ins), as a viewer who reads or a member who also sends and steers. The invited person opens the link, signs in without an account, lands on that thread, and appears in presence and the co-edited composer. `invites.list` says who joined, and a revoke takes the access away before it ends anything else.
 
-In the web UI, the command palette's **Invite people to this thread** opens the Invite panel for the thread in focus: pick the role and the target, **Create link**, then **Copy** or scan the QR code. The same panel lists the thread's invitations with who joined through each, and **Revoke** asks first.
+In the web UI, **Share** in the thread's header is the one place to invite: **Copy link** (anyone with the link, or one person, with a role) mints the link and copies it in one click, the QR code behind a small button; **Invite by name** does the same for one named person. The same sheet lists everyone with access and every live link with a role you change in place, and its last choice, **Remove access** or **Turn off link**, asks first.
 
 ## Use cases
 

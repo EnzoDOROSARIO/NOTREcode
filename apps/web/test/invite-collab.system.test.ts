@@ -9,7 +9,7 @@ import { stopSupervisorOnClose } from './scratch-supervisor.ts'
 
 /**
  * Two browsers, one thread, one real `mao serve` (plan invite-collab C8): the owner at 1280 px invites one person named
- * Bea from the thread's Invite panel, and a second browser context at 390 px opens the link with no account and lands in
+ * Bea from Share in the thread's header (name, role, Invite), and a second browser context at 390 px opens the link with no account and lands in
  * the same thread. Both composers bind to the thread's one shared draft, text typed in either field reaches the other
  * with a named caret, the guest's Send lands in the owner's timeline as Bea, the guest's `@guest` ceiling refuses an
  * owner-only operation on its own token, and the owner's revoke takes the guest's access away — the page says so and
@@ -24,8 +24,6 @@ import { stopSupervisorOnClose } from './scratch-supervisor.ts'
  *
  * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/invite-{desktop,phone}-0{1-invite,2-joined,3-typing,4-revoked}.png`.
  */
-
-const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 const ownerViewport = { width: 1280, height: 800 }
 const guestViewport = { width: 390, height: 844 }
@@ -131,29 +129,16 @@ const shoot = (page: Page, name: string) =>
     yield* Effect.promise(() => page.screenshot({ path: path.join(directory, name), fullPage: true, animations: 'disabled' }))
   })
 
-/** Opens the thread the Invite panel acts on from the palette, as a person finds it. */
-const openInvitePanel = (page: Page) =>
-  Effect.promise(async () => {
-    await page.keyboard.press(`${modKey}+k`)
-    await page.locator('#palette-input').waitFor({ timeout: 0 })
-    await page.fill('#palette-input', 'Invite people')
-    const row = page.locator('#palette-list [role="option"]', { hasText: 'Invite people to this thread' }).first()
-    await row.waitFor({ timeout: 0 })
-    await row.click()
-    await page.locator('[data-invites-panel] [data-invite="open"]').waitFor({ timeout: 0 })
-  })
-
 const waitFor = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().waitFor({ state: 'attached', timeout: 30_000 }))
 
-/** The sheet's answer to Create: the link, or the refusal text that says why there is none. */
-const createdLink = (page: Page) =>
+/** Share's answer to Invite: the link it minted, or the refusal the sheet says instead. */
+const mintedLink = (page: Page) =>
   Effect.promise(async () => {
-    await page.locator('[data-invite-sheet] [data-invite="link"], [data-invite-sheet] [role="alert"]').first().waitFor({ state: 'attached', timeout: 30_000 })
-    const link = page.locator('[data-invite="link"]')
+    await page.locator('[data-share="minted"] input, [data-share="sheet"] [role="alert"]').first().waitFor({ state: 'attached', timeout: 30_000 })
+    const link = page.locator('[data-share="minted"] input')
     if ((await link.count()) > 0) return link.inputValue()
-    const panel = await page.locator('[data-invites-panel]').innerHTML()
-    const alerts = await page.locator('[role="alert"]').allInnerTexts()
-    throw new Error(`the invitation was refused: ${panel} alerts=${JSON.stringify(alerts)}`)
+    const alerts = await page.locator('[data-share="sheet"] [role="alert"]').allInnerTexts()
+    throw new Error(`the invitation was refused: ${JSON.stringify(alerts)}`)
   })
 
 /**
@@ -349,15 +334,14 @@ describe('web: two browsers, one invitation', () => {
           yield* Effect.promise(() => owner.locator('#threads li[data-thread]').first().locator('button').first().click())
           yield* waitForComposer(owner)
 
-          // The Invite panel: one member for one named person, then the link its guest opens.
-          yield* openInvitePanel(owner)
-          yield* Effect.promise(() => owner.locator('[data-invite="open"]').click())
-          yield* waitFor(owner, '[data-invite-sheet]')
-          yield* Effect.promise(() => owner.locator('[data-invite-role="member"]').click())
-          yield* Effect.promise(() => owner.locator('[data-invite-target="person"]').click())
-          yield* Effect.promise(() => owner.fill('#invite-name', 'Bea'))
-          yield* Effect.promise(() => owner.locator('[data-invite="create"]').click())
-          const inviteLink = yield* createdLink(owner)
+          // Share: one member for one named person, then the link its guest opens.
+          yield* Effect.promise(() => owner.locator('[data-share="open"]').click())
+          yield* waitFor(owner, '[data-share="sheet"]')
+          yield* Effect.promise(() => owner.fill('[data-share="invite-name"]', 'Bea'))
+          yield* Effect.promise(() => owner.locator('[data-select-field="share-invite-role"]').click())
+          yield* Effect.promise(() => owner.locator('[data-select-option="share-invite-role"][data-value="member"]').click())
+          yield* Effect.promise(() => owner.locator('[data-share="invite"]').click())
+          const inviteLink = yield* mintedLink(owner)
           assert.match(
             inviteLink,
             new RegExp(`^${publicUrl.replaceAll('.', '\\.')}/?\\?thread=${thread.id}#login=[A-Za-z0-9_-]{43}$`, 'u'),
@@ -365,7 +349,7 @@ describe('web: two browsers, one invitation', () => {
           )
           yield* shoot(owner, 'invite-desktop-01-invite.png')
           // The sheet is a modal over the whole page, so a person closes it once the link is copied.
-          yield* Effect.promise(() => owner.locator('[data-invite="close"]').click())
+          yield* Effect.promise(() => owner.locator('[data-share="close"]').click())
 
           // A second context holds nothing of the owner's: its own storage, its own credential.
           const guestContext: BrowserContext = yield* Effect.acquireRelease(
@@ -393,9 +377,6 @@ describe('web: two browsers, one invitation', () => {
           yield* Effect.promise(() => guest.locator('#threads li[data-thread]').first().locator('button').first().click())
           yield* waitForComposer(guest)
 
-          // Back to the thread on the owner's page: opening the Invite panel made it a tab of the same group, and the
-          // header's chip heartbeats only on the thread a person is looking at.
-          yield* Effect.promise(() => owner.locator('#threads li[data-thread]').first().locator('button').first().click())
           // Presence names the guest on the owner's chip, and both composers bind to the thread's one shared draft.
           yield* waitFor(owner, '[data-presence="watching"]')
           yield* waitForChipName(owner, 'Bea')
@@ -453,12 +434,15 @@ describe('web: two browsers, one invitation', () => {
             assert.strictEqual(allowed.status, 200, `the owner’s ${operation} succeeds (HTTP ${allowed.status}: ${allowed.body})`)
           }
 
-          // Revoke: the grant goes first on the server, and the guest's page says so and offers the sign-in screen.
-          yield* openInvitePanel(owner)
-          yield* Effect.promise(() => owner.locator('[data-invite="revoke"]').click())
+          // Remove access in Share revokes the invitation: the grant goes first on the server, and the guest's page says so
+          // and offers the sign-in screen.
+          yield* Effect.promise(() => owner.locator('[data-share="open"]').click())
+          const beaRow = owner.locator('[data-share-invite]', { hasText: 'Bea' })
+          yield* Effect.promise(() => beaRow.locator('[data-select-field^="share-role-"]').click())
+          yield* Effect.promise(() => owner.locator('[data-select-option^="share-role-"][data-value="remove"]').click())
           yield* waitFor(owner, '#page-dialog')
           yield* Effect.promise(() => owner.locator('#page-dialog-confirm').click())
-          yield* waitFor(owner, '[data-invite-state="revoked"]')
+          yield* waitFor(owner, '[data-share="notice"]')
           yield* shoot(owner, 'invite-desktop-04-revoked.png')
           yield* waitFor(guest, '#login')
           yield* shoot(guest, 'invite-phone-04-revoked.png')
