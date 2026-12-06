@@ -36,6 +36,14 @@ export const foldedCard = (state: ContextColumnState, input: { readonly card: st
   folded: input.folded ? [...state.folded.filter(card => card !== input.card), input.card] : state.folded.filter(card => card !== input.card),
 })
 
+/**
+ * The place the column takes beside the thread: the 320 px column, or its 40 px toggle. Read from the state above alone
+ * (`shell-read.ts`, `ShellRead.contextColumnPlace`), so the panel draws the box on the first paint and no card's answer can
+ * move the conversation; a pane too narrow for the column shows the strip above the composer instead, which the panel's own
+ * container query settles.
+ */
+export type ContextColumnPlace = 'column' | 'folded'
+
 export const RememberContextColumn = Command.make('RememberContextColumn', { args: { state: ContextColumnState } }, ({ state }) =>
   Effect.sync(() => {
     try {

@@ -10,6 +10,7 @@ import { classes, phoneTargets, srOnly, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { makePanelChannels } from '../effect-ui/panel-channel.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { Ui } from '../ui/parts.ts'
 
 /**
  * The thread's context column (owner round 39): t3code's and Claude's right-side cards beside the conversation. Every card
@@ -20,6 +21,7 @@ import { KernelClient } from '../kernel-client.ts'
  * button with the branch and the top signal, opening a sheet with every card, instead of tabs). The cards that need you
  * come first (`needs`), the order is frozen while the panel stays open (Flash: a card that jumps kills muscle memory), and
  * each card's fold and the column's own are the page's state (`page.context.fold`, `page.context.toggle`), run as commands.
+ * The column's frame is its first render, from that state alone: its cards, loading or empty, never move the thread.
  */
 
 const Cards = Schema.Array(ContextCardView)
@@ -60,7 +62,7 @@ export const ContextColumnEvents = UiSchema.TaggedEnum({ Ran: { command: Schema.
 
 const ContextColumnModel = Schema.Struct({
   cards: Cards,
-  /** Whether a read answered yet: before it the column draws nothing rather than an empty frame. */
+  /** Whether a read answered yet: before it the column draws its frame with its cards loading, never nothing at all. */
   loaded: Schema.Boolean,
   /** Card ids in the order first seen: a card that needs you later is marked, never moved, until the panel opens again. */
   order: Schema.Array(Schema.String),
@@ -480,10 +482,29 @@ const cardsView = (h: H, model: ContextColumnModel, options: { readonly id: stri
   ]
 }
 
+/**
+ * The cards' place while the read is out: the frame is the first paint, so the conversation beside it never moves when they
+ * land (`Ui.skeletonStack`, the page's one loading look).
+ */
+const loadingView = (h: H) =>
+  h.div
+    .attr('data-part', 'context-loading')
+    .attr('aria-busy', 'true')
+    .attr('aria-label', 'Loading the thread context')
+    .class(Ui.skeletonStack)
+    .children(...Ui.skeletonWidths.map(width => h.div.class(classes(Ui.skeletonBar, width))))
+
+/** A thread no card has anything to say about keeps the frame its measure already took, and says why it is empty. */
+const emptyView = (h: H) => h.p.class(Ui.stateText).attr('data-part', 'context-empty').children('Nothing to show for this thread yet.')
+
+/**
+ * The column, drawn from the device's fold and never from its cards: the frame takes its 320 px (or its 40 px toggle) on the
+ * first paint, its cards fill it as they answer, and an empty thread keeps it. A column that waited for `ui.contextCards`
+ * pushed the conversation aside half a second after the thread opened.
+ */
 const columnView = (h: H, model: ContextColumnModel, props: Props) => {
   const id = `context-${props.panel}`
   const cards = ordered(model)
-  if (!model.loaded || cards.length === 0) return h.aside.attr('data-part', 'context-column').attr('data-empty', '').attr('aria-label', 'Thread context')
   const needing = cards.filter(card => card.needs !== null).length
   if (props.open === false)
     return h.aside
@@ -505,6 +526,8 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
       )
   return h.aside
     .attr('data-part', 'context-column')
+    .attr('data-loading', model.loaded ? undefined : '')
+    .attr('data-empty', model.loaded && cards.length === 0 ? '' : undefined)
     .attr('aria-label', 'Thread context')
     .class(styles.column)
     .children(
@@ -520,7 +543,7 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
           .on('click', ContextColumnMessage.PressedToggle({ open: false }))
           .children(h.span.class(classes(styles.icon, iconMasks.sidebar)).attr('aria-hidden', 'true')),
       ),
-      ...cardsView(h, model, { id, folded: props.folded }),
+      ...(model.loaded ? (cards.length === 0 ? [emptyView(h)] : cardsView(h, model, { id, folded: props.folded })) : [loadingView(h)]),
     )
 }
 

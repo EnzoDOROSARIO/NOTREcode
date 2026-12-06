@@ -5,6 +5,7 @@ import { IslandEvents } from '@maocode/web-plugin'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { classes, phoneTargets, srOnly, truncate } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
+import type { ContextColumnPlace } from '../context-column-state.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { buttonClasses } from '../../ui/button-classes.ts'
 import { scopedId } from '../../id-scope.ts'
@@ -555,8 +556,10 @@ const styles = {
   conversation: css.class({ position: 'relative', display: 'flex', flex: 1, flexDirection: 'column', minWidth: 0, minHeight: 0 }),
   /**
    * The column: 320 px (the council's width, t3code's ~300), drawn while the conversation keeps its reading measure beside
-   * it (a pane of 56rem and more); a narrower pane shows the strip above the composer instead. A thread with no card
-   * draws no column, and a folded one keeps its toggle (and the count of cards that need you) in a 40 px strip.
+   * it (a pane of 56rem and more); a narrower pane shows the strip above the composer instead. Its width is the shell's
+   * decision from the device's fold (`data-context-slot`), taken on the first paint: a column that waited for its cards pushed
+   * the conversation aside half a second after the thread opened. A folded one keeps its toggle in a 40 px strip, and a box
+   * nothing drew in (a new thread, a hidden item) takes no room.
    */
   context: css.class({
     flex: 'none',
@@ -565,8 +568,8 @@ const styles = {
     borderLeftWidth: '1px',
     borderLeftStyle: 'solid',
     borderLeftColor: 'border',
-    '&:has([data-part="context-column"][data-folded])': { width: '40px' },
-    '&:not(:has([data-part="context-column"]:not([data-empty])))': { display: 'none' },
+    '&[data-context-slot="folded"]': { width: '40px' },
+    '&:not([data-context-slot]):not(:has([data-part="context-column"]))': { display: 'none' },
     '@container (inline-size < 56rem)': { display: 'none' },
   }),
   /** The strip shows only where the column does not. */
@@ -925,6 +928,11 @@ interface ThreadPanelInputs<M, RS = never> {
    * narrow pane): the cards plugins declare, drawn by the shell, which runs what they ask (`page.context.*`, a card's command).
    */
   readonly context: (part: 'column' | 'strip') => View.Content<M, RS | KernelClient> | null
+  /**
+   * The column's place on this device (`context-column-state.ts`), from the device's fold alone: the panel draws the box it
+   * takes on the first paint, so a card's answer never moves the conversation.
+   */
+  readonly contextColumn: ContextColumnPlace
   /** The first-run checklist, on the empty page only. */
   readonly onboarding: () => View.Content<M, RS> | null
   /** The threads to resume, on a phone's empty page only. */
@@ -1338,9 +1346,12 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                 ),
               ),
             // Drawn on the new-thread page too (its core item draws nothing there): a plugin's item may still fill it.
+            // The place the box takes is the shell's, from state it already has: a new thread has none, an open one is
+            // `folded` or `column` by this device (`page.context.toggle`), never by what its cards answered.
             h.div
               .class(styles.context)
               .attr('data-part', 'context-host')
+              .attr('data-context-slot', model.threadView.threadId === '' ? undefined : inputs.contextColumn)
               .children(inputs.region(ThreadRegions.context, { 'core:context': () => inputs.context('column') })),
           ),
       )

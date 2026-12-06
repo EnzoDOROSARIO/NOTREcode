@@ -296,6 +296,9 @@ export const makeShellView = (options: ShellViewOptions) => {
           : slot(h, model, { name: shellSlots.threadHeader, input: { threadId }, key: `${panel}:${threadId}`, part: 'shown', pinnedShown: item.headerFit }),
       headerLead: (): Content | null =>
         threadId === '' ? null : slot(h, model, { name: shellSlots.threadHeaderLead, input: { threadId }, key: `${panel}:${threadId}`, part: 'shown' }),
+      // The column's place, from this device's fold and before any card answers: the panel draws its box (320 px, or the
+      // 40 px toggle) on the first paint, so the cards' read never moves the conversation beside it.
+      contextColumn: ShellRead.contextColumnPlace(model.contextColumn),
       // The context column and its phone strip: what a card asks (its fold, a row's command) runs as the palette runs it.
       context: (part: 'column' | 'strip'): Content | null =>
         threadId === ''

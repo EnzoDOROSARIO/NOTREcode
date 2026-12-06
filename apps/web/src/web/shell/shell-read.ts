@@ -1,5 +1,6 @@
 import type { Layout, Panel } from '@maocode/docklayout/tree'
 import type { PageUrlState } from '../url-state.ts'
+import type { ContextColumnPlace, ContextColumnState } from './context-column-state.ts'
 import type { ThreadPanelModel } from './thread/thread-panel-part.ts'
 import type { ShellModel } from './shell-model.ts'
 import { ShellLayout, type ShellRegistry, shellKinds } from './shell-layout.ts'
@@ -118,6 +119,13 @@ const showingOf = (model: ShellModel): ReadonlyArray<string> => {
   return settingsOnScreen(model) && !kinds.includes(shellKinds.settings) ? [...kinds, shellKinds.settings] : kinds
 }
 
+/**
+ * The context column's place, from this device's fold alone and never from what its cards answered: the panel draws the box
+ * it names on the first paint, so a card arriving half a second later leaves the conversation where it was. `null` is "as
+ * the pane's width says", and a narrow pane draws the strip above the composer instead.
+ */
+const contextColumnPlace = (state: ContextColumnState): ContextColumnPlace => (state.open === false ? 'folded' : 'column')
+
 /** What the shell's update, subscriptions and view read from its Model. */
 export class ShellRead {
   static readonly focusedPanel = focusedPanel
@@ -134,4 +142,5 @@ export class ShellRead {
   static readonly threadOnScreen = threadOnScreen
   static readonly showingOf = showingOf
   static readonly scopedOwners = scopedOwners
+  static readonly contextColumnPlace = contextColumnPlace
 }

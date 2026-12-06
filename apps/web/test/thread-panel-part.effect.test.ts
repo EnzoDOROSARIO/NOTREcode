@@ -40,6 +40,7 @@ const Host = Html.component({ name: 'ThreadPanelHost', model: ThreadPanelModel, 
     ThreadPanelPart.view(h, model, {
       trail: () => h.span.attr('data-trail', ''),
       context: () => null,
+      contextColumn: 'column',
       lead: () =>
         h.button
           .attr('id', 'show-other')
@@ -82,6 +83,8 @@ describe('the thread panel part drawn by an Effect UI host', () => {
       yield* appeared(element, '[data-part="composer-dock"]')
       for (const gone of ['#wake-button', '[data-branches-island]', '#open-palette']) assert.isNull(element.querySelector(gone), `${gone} left the header`)
       assert.strictEqual(threadHeaderChannels.of(panel).current().threadId, 't1')
+      // The column's box is the shell's decision, drawn before any card answers: an open thread names its place up front.
+      assert.strictEqual(element.querySelector('[data-part="context-host"]')?.getAttribute('data-context-slot'), 'column')
 
       const other = element.querySelector('#show-other')
       assert.instanceOf(other, HTMLElement)

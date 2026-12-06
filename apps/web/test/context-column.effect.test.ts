@@ -107,10 +107,38 @@ describe('the context column', () => {
     }),
   )
 
-  it.effect('draws nothing for a thread no card has anything to say about', () =>
+  it.effect('draws its frame with its cards still loading, so opening a thread never moves the thread beside it', () =>
+    Effect.gen(function* () {
+      // The first render, before the read answers: the frame is already there, and its cards take their place inside it.
+      const scene = yield* HtmlScene.make(ContextColumnNoDeps, props)
+      scene.expect(Locator.attr('data-part', 'context-column')).toHaveAttribute('data-loading', '')
+      scene.expect(Locator.attr('data-part', 'context-loading')).toHaveAttribute('aria-busy', 'true')
+      scene.expect(Locator.attr('data-part', 'context-column')).toHaveAttribute('data-empty', false)
+      scene.expect(Locator.attr('data-context-card')).toBeAbsent()
+      scene.subscription(Subscription.keyOf('read', ['t1', null]), ContextColumnMessage.Refresh())
+      scene.expectHas(LoadCards.make({ threadId: 't1', since: null }))
+      scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [where] }))
+      scene.expect(Locator.attr('data-part', 'context-column')).toHaveAttribute('data-loading', false)
+      scene.expect(Locator.attr('data-part', 'context-loading')).toBeAbsent()
+      scene.expect(Locator.attr('data-context-card', 'host-open.where')).toExist()
+    }),
+  )
+
+  it.effect('folds to its toggle on the first render, before any card answers', () =>
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, open: false })
+      scene.expect(Locator.attr('data-part', 'context-column')).toHaveAttribute('data-folded', '')
+      scene.expect(Locator.attr('data-part', 'context-open')).toExist()
+      scene.expect(Locator.attr('data-part', 'context-loading')).toBeAbsent()
+    }),
+  )
+
+  it.effect('keeps its frame, and says so, for a thread no card has anything to say about', () =>
     Effect.gen(function* () {
       const scene = yield* loaded([])
+      // Hiding the frame once the read came back empty would move the thread as late as the frame's first paint did.
       scene.expect(Locator.attr('data-part', 'context-column')).toHaveAttribute('data-empty', '')
+      scene.expect(Locator.attr('data-part', 'context-empty')).toHaveText('Nothing to show for this thread yet.')
       scene.expect(Locator.attr('data-context-card')).toBeAbsent()
     }),
   )
