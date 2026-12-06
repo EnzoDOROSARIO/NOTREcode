@@ -11,7 +11,7 @@ import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
  * scene at 390 px.
  */
 
-const now = 1_766_000_000_000
+const now = 1_796_490_000_000
 
 const failure = (input: {
   readonly key: string
@@ -111,6 +111,17 @@ export default defineScenes({
     {
       id: 'health-populated',
       label: 'Background failures, one of them recovered',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [
+        { operation: 'health.list', reply: list([usage, inbox]) },
+        { operation: 'installation.doctor', reply: { ok: true, output: doctor } },
+        { operation: 'tui.pair', reply: lease },
+      ],
+    },
+    {
+      id: 'health-populated-doctor',
+      label: 'What Run doctor found, worst first',
       state: 'populated',
       viewport: 'desktop',
       fixtures: [

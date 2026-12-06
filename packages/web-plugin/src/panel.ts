@@ -525,6 +525,13 @@ export class PanelParts {
               : h.button.attr('type', 'button').class(segmentAction).on('click', options.action.onPress).children(options.action.label),
           )
 
+  /** Prose whose `command` spans are code: a hint's backticks are markup, never characters a person reads. */
+  static readonly inlineCode = <M>(h: Pick<Html.H<M>, 'code'>, text: string) =>
+    text
+      .split(/(`[^`]+`)/u)
+      .filter(piece => piece !== '')
+      .map(piece => (piece.length > 2 && piece.startsWith('`') && piece.endsWith('`') ? h.code.class(panelClasses.code).children(piece.slice(1, -1)) : piece))
+
   /** Not read yet (DESIGN.md, "Four states"): the word, its quiet mark and a Retry, so a first read never claims "none". */
   static readonly unknown = <M>(h: Html.H<M>, options: { readonly retry: M; readonly label?: string }) =>
     h.div

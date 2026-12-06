@@ -77,12 +77,12 @@ describe('Health actions', () => {
     Effect.gen(function* () {
       const command = commandOf(commandable)
       const s = yield* HtmlScene.make(HealthNoDeps, {})
-      s.resolve(LoadHealth, HealthMessage.Loaded({ entries: [commandable] }))
+      s.resolve(LoadHealth, HealthMessage.Loaded({ entries: [commandable], now: at }))
         .expect(inEntry(commandable.key, Locator.attr('data-copy-hint', command)))
         .toExist()
-        .expect(inEntry(commandable.key, HtmlLocator.role('button', { name: command })))
-        .toHaveText(command)
-        .click(inEntry(commandable.key, HtmlLocator.role('button', { name: command })))
+        .expect(inEntry(commandable.key, Locator.inside(Locator.attr('data-copy-hint', command), Locator.text(command, { exact: true }))))
+        .toExist()
+        .click(inEntry(commandable.key, HtmlLocator.role('button', { name: `Copy ${command}` })))
         .expectExact(CopyHint.make({ text: command }))
         .resolve(CopyHint, HealthMessage.CopiedHint({ text: command }))
         .expect(Locator.text(`Copied ${command}.`))
@@ -93,7 +93,8 @@ describe('Health actions', () => {
   it.effect('a hint with no command stays plain text: no copy button, and the prose is still shown', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HealthNoDeps, {})
-      s.resolve(LoadHealth, HealthMessage.Loaded({ entries: [proseOnly] }))
+      s.resolve(LoadHealth, HealthMessage.Loaded({ entries: [proseOnly], now: at }))
+        .click(Locator.attr('data-health-toggle', proseOnly.key))
         .expect(inEntry(proseOnly.key, Locator.text(proseOnly.hint)))
         .toExist()
         .expect(inEntry(proseOnly.key, Locator.attr('data-copy-hint')))
@@ -105,7 +106,7 @@ describe('Health actions', () => {
     Effect.gen(function* () {
       const command = commandOf(commandable)
       const s = yield* Story.make(HealthNoDeps, {})
-      s.resolve(LoadHealth, HealthMessage.Loaded({ entries: [commandable] }))
+      s.resolve(LoadHealth, HealthMessage.Loaded({ entries: [commandable], now: at }))
       s.send(HealthMessage.ClickedCopyHint({ text: command })).expectExact(CopyHint.make({ text: command }))
       s.resolve(CopyHint, HealthMessage.Failed({ message: `Could not copy ${command} — select it and copy it by hand.` }))
       assert.include(s.model.error, `Could not copy ${command}`)
@@ -113,29 +114,17 @@ describe('Health actions', () => {
     }),
   )
 
-  it.effect('Re-check on one finding reads the list again, and the row it was about comes back', () =>
+  it.effect('one Re-check over the list reads it again, and no row carries a button row of its own', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HealthNoDeps, {})
-      s.resolve(LoadHealth, HealthMessage.Loaded({ entries: [commandable] }))
-        .expect(inEntry(commandable.key, Locator.attr('data-health-action', 'recheck')))
-        .toHaveText('Re-check')
-        .click(inEntry(commandable.key, HtmlLocator.role('button', { name: 'Re-check' })))
-        .expectExact(LoadHealth)
-        .resolve(LoadHealth, HealthMessage.Loaded({ entries: [] }))
-        .expect(Locator.attr('data-health', commandable.key))
+      s.resolve(LoadHealth, HealthMessage.Loaded({ entries: [commandable, proseOnly], now: at }))
+        .expect(inEntry(commandable.key, HtmlLocator.role('button', { name: 'Re-check' })))
         .toBeAbsent()
-    }),
-  )
-
-  it.effect('Re-check all reads the whole list again, and adds no entry of its own', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(HealthNoDeps, {})
-      s.resolve(LoadHealth, HealthMessage.Loaded({ entries: [commandable, proseOnly] }))
-        .expect(HtmlLocator.role('button', { name: 'Re-check all' }))
-        .toExist()
-        .click(HtmlLocator.role('button', { name: 'Re-check all' }))
+        .expect(Locator.attr('id', 'health-summary'))
+        .toHaveText('1 failing · 1 recovered')
+        .click(HtmlLocator.role('button', { name: 'Re-check' }))
         .expectExact(LoadHealth)
-        .resolve(LoadHealth, HealthMessage.Loaded({ entries: [proseOnly] }))
+        .resolve(LoadHealth, HealthMessage.Loaded({ entries: [proseOnly], now: at }))
         .expect(Locator.attr('data-health', commandable.key))
         .toBeAbsent()
     }),
@@ -144,7 +133,7 @@ describe('Health actions', () => {
   it.effect('the doctor’s checks come back ordered: fails, then warns, then oks, then the checks that never ran', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HealthNoDeps, {})
-      s.resolve(LoadHealth, HealthMessage.Loaded({ entries: [] }))
+      s.resolve(LoadHealth, HealthMessage.Loaded({ entries: [], now: at }))
         .click(HtmlLocator.role('button', { name: 'Run doctor' }))
         .expectExact(RunDoctor.make({}))
         .resolve(
@@ -170,7 +159,7 @@ describe('Health actions', () => {
   it.effect('a doctor finding’s hint names its command too, so the fix it offers is one tap from the report', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HealthNoDeps, {})
-      s.resolve(LoadHealth, HealthMessage.Loaded({ entries: [] }))
+      s.resolve(LoadHealth, HealthMessage.Loaded({ entries: [], now: at }))
         .click(HtmlLocator.role('button', { name: 'Run doctor' }))
         .resolve(
           RunDoctor,
@@ -180,7 +169,7 @@ describe('Health actions', () => {
             ]),
           }),
         )
-        .click(Locator.inside(Locator.attr('data-doctor-check', 'database'), Locator.attr('data-copy-hint', 'mao installation backup')))
+        .click(Locator.inside(Locator.attr('data-doctor-check', 'database'), HtmlLocator.role('button', { name: 'Copy mao installation backup' })))
         .expectExact(CopyHint.make({ text: 'mao installation backup' }))
         .resolve(CopyHint, HealthMessage.CopiedHint({ text: 'mao installation backup' }))
         .expect(Locator.text('Copied mao installation backup.'))

@@ -16,7 +16,7 @@ import { sandboxIndex, serveSandbox } from '../sandbox/serve.ts'
  */
 
 const wide = { width: 1280, height: 800 } as const
-const healthScenes = ['health-empty', 'health-loading', 'health-error', 'health-populated', 'health-phone']
+const healthScenes = ['health-empty', 'health-loading', 'health-error', 'health-populated', 'health-populated-doctor', 'health-phone']
 
 /** Opens a page on a viewer URL and returns it with the page errors it reported. */
 const openPage = (browser: Awaited<ReturnType<typeof chromium.launch>>, url: string) =>
@@ -103,7 +103,7 @@ describe('the scene viewer in the browser', () => {
           yield* Effect.promise(() => page.locator('#scene-frame #health-list').waitFor({ timeout: 10_000 }))
           const text = yield* Effect.promise(() => page.locator('#scene-frame').innerText())
           assert.include(text, 'usage.record')
-          assert.include(text, 'the usage write failed')
+          assert.include(text, 'The usage write failed')
           assert.include(text, 'inbox.observer')
           assert.include(text, 'Run doctor')
           // The scene's caption sits above its frame and the frame takes the stage's width: a long caption once stood beside

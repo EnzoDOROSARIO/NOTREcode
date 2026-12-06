@@ -46,6 +46,7 @@ describe('Health scenes', () => {
         'health-loading loading desktop',
         'health-error error desktop',
         'health-populated populated desktop',
+        'health-populated-doctor populated desktop',
         'health-phone phone phone',
       ],
     )
@@ -55,6 +56,7 @@ describe('Health scenes', () => {
       'health-loading',
       'health-phone',
       'health-populated',
+      'health-populated-doctor',
     ])
   })
 
@@ -65,8 +67,8 @@ describe('Health scenes', () => {
       populated.entries.map(entry => `${entry.key} ${entry.state} ${entry.count}`),
       ['usage.record|the usage write failed failing 3', 'inbox.observer|the observer threw recovered 1'],
     )
-    // The island reads `entries` straight into its Loaded message: the same shape, by construction.
-    assert.strictEqual(Schema.decodeUnknownSync(HealthMessage)({ _tag: 'Loaded', entries: populated.entries })._tag, 'Loaded')
+    // The island reads `entries` straight into its Loaded message, beside the clock it read them at: the same shape.
+    assert.strictEqual(Schema.decodeUnknownSync(HealthMessage)({ _tag: 'Loaded', entries: populated.entries, now: 0 })._tag, 'Loaded')
   })
 
   it('the populated scene answers installation.doctor, and its report decodes as the doctor’s own output', () => {

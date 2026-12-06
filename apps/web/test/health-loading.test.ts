@@ -41,12 +41,12 @@ describe('Health while the read is in flight', () => {
       // The read is meant to stay in flight — that is the state this scene shows — and the scene ends by acknowledging it.
       s.expect(Locator.attr('data-health-loading'))
         .toExist()
-        .expect(Locator.text('No background failure reported'))
+        .expect(Locator.attr('data-health-empty'))
         .toBeAbsent()
-        .expect(HtmlLocator.role('status'))
+        .expect(Locator.attr('id', 'health-summary'))
         .toHaveText('Reading the background failures…')
         .expectHas(LoadHealth)
-        .resolve(LoadHealth, HealthMessage.Loaded({ entries: [] }))
+        .resolve(LoadHealth, HealthMessage.Loaded({ entries: [], now: 0 }))
     }),
   )
 
@@ -54,9 +54,9 @@ describe('Health while the read is in flight', () => {
     Effect.gen(function* () {
       const kernel = yield* SceneKernel.make({ scene: 'health-loading', fixtures: [], park: operation => operation === healthList.id })
       const s = yield* HtmlScene.make(healthOn(kernel), {})
-      s.expect(Locator.text('No background failure reported')).toBeAbsent()
-      s.resolve(LoadHealth, HealthMessage.Loaded({ entries: [] }))
-      s.expect(Locator.text('No background failure reported')).toExist()
+      s.expect(Locator.attr('data-health-empty')).toBeAbsent()
+      s.resolve(LoadHealth, HealthMessage.Loaded({ entries: [], now: 0 }))
+      s.expect(Locator.attr('data-health-empty')).toExist()
     }),
   )
 
@@ -68,7 +68,7 @@ describe('Health while the read is in flight', () => {
       s.resolve(LoadHealth, HealthMessage.Failed({ message: 'HealthStoreError: database is locked — check the SQLite file' }))
       s.expect(Locator.attr('data-health-loading')).toBeAbsent()
       s.expect(HtmlLocator.role('alert')).toHaveText('HealthStoreError: database is locked — check the SQLite file')
-      s.expect(Locator.text('No background failure reported')).toBeAbsent()
+      s.expect(Locator.attr('data-health-empty')).toBeAbsent()
     }),
   )
 })

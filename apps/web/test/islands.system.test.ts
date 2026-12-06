@@ -366,7 +366,7 @@ describe('web: registry islands', () => {
             yield* openSettings(page, viewport)
             yield* islandSection(page, 'health')
             yield* seeAttached(page, '#health-list')
-            yield* seeText(page, '#health-list', 'spans could not be posted')
+            yield* seeText(page, '#health-list', 'could not be posted')
             yield* shoot('health-01-panel')
             if (phone(viewport)) yield* Effect.forEach(healthActions, selector => seeTouchTarget(page, selector), { discard: true })
             yield* clickSelector(page, '[data-health-action="dismiss"]')
@@ -429,9 +429,9 @@ describe('web: Settings islands', () => {
           yield* openSettings(page, desktop)
           yield* islandSection(page, 'health')
           yield* seeAttached(page, '#health-panel')
-          yield* seeAttached(page, '#health-empty')
-          // The empty state says what lands here, and the Run doctor action is the panel's one write-free action.
-          yield* seeText(page, '#health-empty', 'No background failure reported')
+          yield* seeAttached(page, '[data-health-empty]')
+          // The kit's empty state, and the Run doctor action is the panel's one write-free action.
+          yield* seeText(page, '[data-health-empty]', 'No background failures')
           yield* seeAttached(page, '[data-action="doctor"]')
 
           // The second island: its own tab, its own host slot, and the first one is no longer drawn.

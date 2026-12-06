@@ -45,7 +45,7 @@ describe('the TUI scene picker', () => {
     const health = listed.find(group => group.screen.id === 'health')
     assert.deepStrictEqual(
       health?.scenes.map(entry => entry.scene.id),
-      ['health-empty', 'health-loading', 'health-error', 'health-populated', 'health-phone'],
+      ['health-empty', 'health-loading', 'health-error', 'health-populated', 'health-populated-doctor', 'health-phone'],
       'the Health scenes open the Health screen, in declaration order',
     )
     assert.deepStrictEqual(
@@ -80,10 +80,17 @@ describe('the TUI scene picker', () => {
     const rows = Sandbox.rows(listed)
     assert.deepStrictEqual(
       rows.map(entry => `${entry.screen.id} ${entry.scene.id}`),
-      ['health health-empty', 'health health-loading', 'health health-error', 'health health-populated', 'health health-phone'],
+      [
+        'health health-empty',
+        'health health-loading',
+        'health health-error',
+        'health health-populated',
+        'health health-populated-doctor',
+        'health health-phone',
+      ],
     )
-    assert.strictEqual(Sandbox.move(rows, 0, -1), 4, 'up from the first row wraps to the last')
-    assert.strictEqual(Sandbox.move(rows, 4, 1), 0, 'down from the last row wraps to the first')
+    assert.strictEqual(Sandbox.move(rows, 0, -1), 5, 'up from the first row wraps to the last')
+    assert.strictEqual(Sandbox.move(rows, 5, 1), 0, 'down from the last row wraps to the first')
     assert.strictEqual(Sandbox.selectedScene(listed, 3)?.scene.id, 'health-populated')
     assert.strictEqual(Sandbox.selectedScene(listed, 99), undefined, 'no row is selected on an index nobody drew')
   })
@@ -91,18 +98,18 @@ describe('the TUI scene picker', () => {
   it('draws one header per screen, the selected scene marked, and the keys', () => {
     const frame = picker({ selected: 3 })
     const drawn = lines(frame)
-    assert.strictEqual(drawn[0], 'maocode TUI scenes · 5 screens · 5 scenes')
+    assert.strictEqual(drawn[0], 'maocode TUI scenes · 5 screens · 6 scenes')
     assert.include(frame, '  Health  /health')
-    assert.include(frame, '    › health-populated  populated  Background failures, one of them recovered')
+    assert.match(frame, /^ {4}› health-populated +populated +Background failures, one of them recovered/mu)
     assert.include(frame, '    (no scenes declared)')
     assert.strictEqual(drawn.at(-1), '↑↓ move · enter open · q quit')
     assert.notInclude(frame, '› health-empty', 'only the selected scene carries the marker')
   })
 
   it('scrolls the window to keep the selected row visible', () => {
-    const frame = picker({ selected: 4, rows: 9 })
+    const frame = picker({ selected: 5, rows: 9 })
     assert.include(frame, '› health-phone')
-    assert.include(frame, 'health-empty')
+    assert.include(frame, 'health-error')
     assert.notInclude(frame, '  Health  /health', 'the window scrolled the screen header out to show the last row')
     assert.notInclude(frame, '  Checkpoints  /checkpoints', 'the window holds the rows around the selection, not the whole list')
   })

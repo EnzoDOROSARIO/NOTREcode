@@ -3,9 +3,12 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { HealthEntry, healthDismiss, healthList } from '@maocode/observability/health'
 import { DoctorReport, installationDoctor } from '@maocode/runtime/doctor-contracts'
-import { Effect, Schema } from 'effect'
+import { Clock, Effect, Schema } from 'effect'
 import { copyText } from '@maocode/web-plugin/clipboard'
-import { classes, inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
+import { classes, settingsPanel } from '../../design/common.ts'
+import { iconMasks } from '@maocode/web-plugin/icons'
+import { PanelParts, panelClasses, panelIcons } from '@maocode/web-plugin/panel'
+import { TextKit } from '@maocode/runtime-contracts/text'
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
 import { describeError } from '../../errors.ts'
@@ -14,17 +17,19 @@ import { buttonClasses } from '../../ui/button-classes.ts'
 
 /**
  * The Health section (`plans/work/ui-parity.md` §4.8): the background failures `health.list` folds by `source|problem` —
- * failed usage records, inbox observers and deliveries, trace exports — each with its recovery hint and a Dismiss
- * (`health.dismiss`), plus "Run doctor" (`installation.doctor`) and what every check found. A failure that only reached
- * a log now reaches the person who can fix it. An Effect UI island (`effect-ui/island.ts`) opened as a Settings tab.
+ * failed usage records, inbox observers and deliveries, trace exports — and what `installation.doctor` finds. An Effect
+ * UI island (`effect-ui/island.ts`) opened as a Settings tab.
  *
- * Golden rule 11 makes the hint the next step: a hint that names a command in backticks draws that command as a copy
- * button, so the fix is one tap away instead of retyped from the screen, and every finding — one row or the whole
- * report — can be read again once its cause is fixed. A hint that names no command stays plain text.
+ * It replicates Sentry's issue stream and GitHub's checks list (docs/research/panels-b14-2026-12-06.md): one row per
+ * failure titled by what broke, its source in mono and how often and how lately it happened under it, a state chip at
+ * the end; a failing row opens on its hint, the command that fixes it as a block to copy, its last error and Dismiss, a
+ * recovered row folds until pressed. The page's two actions (Re-check, Run doctor) sit once at the top, and the doctor's
+ * report is a checks list, worst first, each with its status glyph.
  */
 
 export const HealthMessage = UiSchema.TaggedEnum({
-  Loaded: { entries: Schema.Array(HealthEntry) },
+  /** The list, and the clock it was read at: every "2m ago" a row says is measured from it. */
+  Loaded: { entries: Schema.Array(HealthEntry), now: Schema.Number },
   LoadedDoctor: { report: DoctorReport },
   ClickedDismiss: { key: Schema.String },
   Dismissed: { key: Schema.String, removed: Schema.Boolean },
@@ -32,8 +37,10 @@ export const HealthMessage = UiSchema.TaggedEnum({
   /** A hint's command, onto the clipboard. */
   ClickedCopyHint: { text: Schema.String },
   CopiedHint: { text: Schema.String },
-  /** The list read again: `key` is the finding the person was looking at, `null` for the whole list. */
-  ClickedRecheck: { key: Schema.NullOr(Schema.String) },
+  /** The list read again: one read for the installation, so it re-checks every row at once. */
+  ClickedRecheck: {},
+  /** A row's head was pressed: its details open, or fold again. */
+  ToggledEntry: { key: Schema.String },
   Failed: { message: Schema.String },
 })
 
@@ -49,9 +56,9 @@ export class LoadHealth extends Command.Service<LoadHealth>()('health-island/Loa
     Effect.gen(function* () {
       const client = yield* KernelClient
       return () =>
-        client.invoke(healthList, { includeRecovered: true }).pipe(
+        Effect.all([client.invoke(healthList, { includeRecovered: true }), Clock.currentTimeMillis]).pipe(
           Effect.match({
-            onSuccess: result => HealthMessage.Loaded({ entries: result.entries }),
+            onSuccess: ([result, now]) => HealthMessage.Loaded({ entries: result.entries, now }),
             onFailure: error => HealthMessage.Failed({ message: describeError(error) }),
           }),
         )
@@ -116,23 +123,50 @@ export class CopyHint extends Command.Service<CopyHint>()('health-island/CopyHin
 }
 
 const styles = {
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
-  row: css.class({
+  bar: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap', minWidth: 0 }),
+  /** The row's head is the disclosure: the whole line is the target, 44 px on a phone like every row. */
+  head: css.class({
+    boxSizing: 'border-box',
     display: 'flex',
-    flexDirection: 'column',
-    gap: 1,
-    paddingBlock: 1.25,
-    paddingInline: 1.75,
-    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    alignItems: 'center',
+    gap: 1.5,
+    width: '100%',
+    minWidth: 0,
+    minHeight: '44px',
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    font: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px', borderRadius: 'sm' },
   }),
-  head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
-  title: css.class({ fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
-  facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
-  problem: css.class({ margin: 0, fontSize: 'sm', overflowWrap: 'anywhere' }),
-  hint: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  caret: css.class({
+    color: 'fg-subtle',
+    transitionProperty: 'transform',
+    transitionDuration: 'fast',
+    '[aria-expanded="true"] > &': { transform: 'rotate(90deg)' },
+  }),
+  body: css.class({ display: 'flex', flexDirection: 'column', gap: 1, paddingInlineStart: '28px', minWidth: 0, phone: { paddingInlineStart: '0px' } }),
+  /** The command a hint names, as a block to copy: GitHub's and Vercel's copyable snippet. */
+  command: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    minWidth: 0,
+    paddingInlineStart: '10px',
+    paddingInlineEnd: '4px',
+    paddingBlock: 0.5,
+    borderRadius: 'md',
+    backgroundColor: 'bg-code',
+  }),
+  commandText: css.class({ flex: '1 1 0', minWidth: 0, fontFamily: 'mono', fontSize: 'xs', whiteSpace: 'nowrap', overflowX: 'auto' }),
+  tap: css.class({ flex: 'none', phone: { minWidth: '44px', minHeight: '44px' } }),
   lastError: css.class({
     margin: 0,
-    padding: 1,
+    paddingBlock: 0.75,
+    paddingInline: 1.25,
     backgroundColor: 'bg-code',
     borderRadius: 'md',
     fontFamily: 'mono',
@@ -141,37 +175,22 @@ const styles = {
     overflowWrap: 'anywhere',
   }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
-  /** A copy button is tapped with a thumb on a phone: 44 px at every width, not only under the phone breakpoint. */
-  tap: css.class({ minWidth: '44px', minHeight: '44px' }),
-  loading: css.class({ display: 'flex', alignItems: 'center', gap: 1, color: 'fg-muted', fontSize: 'sm' }),
-  loadingText: css.class({ overflowWrap: 'anywhere' }),
-  // Loading is the shape of what is coming (the shell's `Loading` primitive), never a spinner.
-  skeleton: css.class({ display: 'flex', flexDirection: 'column', gap: 1, width: '100%' }),
-  skeletonBar: css.class({ height: '12px', borderRadius: 'xs', backgroundColor: 'bg-muted', animation: 'pulse 1.6s ease-in-out infinite' }),
-  skeletonShort: css.class({ width: '54%' }),
-  doctor: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),
-  worst: css.class({ margin: 0, fontWeight: 'medium', fontSize: 'md' }),
-  checks: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 1 }),
-  check: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 0.5,
-    paddingBlock: 0.75,
-    paddingInline: 1.25,
-    backgroundColor: 'bg-muted',
-    borderRadius: 'md',
-  }),
-  checkHead: css.class({ display: 'flex', gap: 1.5, alignItems: 'baseline', flexWrap: 'wrap' }),
-  checkName: css.class({ fontFamily: 'mono', fontSize: 'sm' }),
-  checkStatus: css.class({ color: 'fg-muted', fontSize: 'sm' }),
+  /** The toolbar's actions stay at the end even when there is no summary beside them. */
+  end: css.class({ marginLeft: 'auto' }),
+  section: css.class({ display: 'flex', flexDirection: 'column', gap: 1.25 }),
+  sectionTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
 }
 
 const HealthModel = Schema.Struct({
   entries: Schema.Array(HealthEntry),
+  /** The clock the list was read at: the rows' ages are measured from it, so a redraw never moves them. */
+  now: Schema.Number,
   /** The first `health.list` has not answered yet: the list is unknown, so the view says it is reading, not that it is empty. */
   loading: Schema.Boolean,
   /** The doctor's last report: `null` until Run doctor ran once. */
   doctor: Schema.NullOr(DoctorReport),
+  /** The rows whose fold the person flipped: a failing row starts open, a recovered one folded. */
+  flipped: Schema.Array(Schema.String),
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
@@ -184,10 +203,11 @@ type H = Html.Tags<HealthMessage>
 
 const HealthDef = Html.component({ name: 'Health', model: HealthModel, message: HealthMessage, events: IslandEvents })
 
-/** `2026-11-26 18:02` in UTC: the same moment in every reader's browser. */
-const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
+/** `the usage write failed` → `The usage write failed`: the server writes a clause, the row reads it as a title. */
+const sentence = (text: string): string => (text === '' ? text : `${text.charAt(0).toUpperCase()}${text.slice(1)}`)
 
-const countText = (count: number): string => (count === 1 ? '1 failure(s)' : `${count} failure(s)`)
+/** Whether a row shows its details: what its state opens with, unless the person flipped it. */
+const isOpen = (model: HealthModel, row: HealthRow): boolean => (row.state === 'failing') !== model.flipped.includes(row.key)
 
 /** The command a hint names in backticks — the one line a person pastes — or `null` when the hint is all prose. */
 const commandOf = (hint: string): string | null => {
@@ -195,18 +215,87 @@ const commandOf = (hint: string): string | null => {
   return named === '' ? null : named
 }
 
-/** The hint's command as a copy button, or nothing at all: a hint with no command gets no empty button. */
-const copyHint = (h: H, hint: string) => {
+/** The hint's command as a block to copy, or nothing at all: a hint with no command gets no empty button. */
+const copyBlock = (h: H, hint: string) => {
   const command = commandOf(hint)
   if (command === null) return []
   return [
-    Button(h, { props: { type: 'button' }, onPress: HealthMessage.ClickedCopyHint({ text: command }) })
+    h.div
       .attr('data-copy-hint', command)
-      .attr('data-tip', 'Copy this command')
-      .class(classes(buttonClasses.secondarySm, styles.tap))
-      .children(command),
+      .class(styles.command)
+      .children(
+        h.code.class(styles.commandText).children(command),
+        Button(h, { props: { type: 'button' }, onPress: HealthMessage.ClickedCopyHint({ text: command }) })
+          .attr('aria-label', `Copy ${command}`)
+          .attr('data-tip', 'Copy')
+          .class(classes(buttonClasses.ghostSm, styles.tap))
+          .children(h.span.attr('aria-hidden', 'true').class(iconMasks.copy)),
+      ),
   ]
 }
+
+const stateChip = {
+  failing: { label: 'Failing', tone: panelClasses.chipDanger },
+  recovered: { label: 'Recovered', tone: panelClasses.chipSuccess },
+} satisfies Record<HealthRow['state'], { readonly label: string; readonly tone: string }>
+
+/** One failure, Sentry's row: what broke, its source and how often and how lately, its state; open, what to do next. */
+const entryRow = HealthDef.fragment((h, model: HealthModel, row: HealthRow) => {
+  const open = isOpen(model, row)
+  const bodyId = `health-body-${row.key.replaceAll(/[^a-z0-9-]+/giu, '-')}`
+  return h.li
+    .key(row.key)
+    .class(classes(panelClasses.row, panelClasses.rowStack))
+    .attr('data-health', row.key)
+    .attr('data-health-state', row.state)
+    .attr('data-open', String(open))
+    .children(
+      h.button
+        .attr('type', 'button')
+        .attr('aria-expanded', String(open))
+        .attr('aria-controls', bodyId)
+        .attr('data-health-toggle', row.key)
+        .class(styles.head)
+        .on('click', () => HealthMessage.ToggledEntry({ key: row.key }))
+        .children(
+          h.span.attr('aria-hidden', 'true').class(classes(iconMasks.chevron, styles.caret)),
+          h.span
+            .class(panelClasses.rowMain)
+            .children(
+              h.span.attr('data-health-title', '').class(panelClasses.rowTitle).children(sentence(row.problem)),
+              h.span
+                .class(panelClasses.rowMeta)
+                .children(
+                  h.span.class(panelClasses.mono).children(row.source),
+                  ` · ${TextKit.plural({ count: row.count, one: 'failure' })} · `,
+                  h.span
+                    .attr('data-tip', `First ${TextKit.timestamp({ at: row.firstAt })} · last ${TextKit.timestamp({ at: row.lastAt })}`)
+                    .children(`last ${TextKit.age({ now: model.now, at: row.lastAt, style: 'detail' })}`),
+                ),
+            ),
+          h.span.attr('data-health-chip', row.state).class(stateChip[row.state].tone).children(stateChip[row.state].label),
+        ),
+      open
+        ? h.div
+            .attr('id', bodyId)
+            .class(styles.body)
+            .children(
+              h.p
+                .attr('data-health-hint', '')
+                .class(panelClasses.note)
+                .children(...PanelParts.inlineCode(h, row.hint)),
+              copyBlock(h, row.hint),
+              row.lastError === null ? [] : h.pre.class(styles.lastError).children(row.lastError),
+              h.div.class(styles.actions).children(
+                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HealthMessage.ClickedDismiss({ key: row.key }) })
+                  .attr('data-health-action', 'dismiss')
+                  .class(classes(buttonClasses.ghostSm, styles.tap))
+                  .children('Dismiss'),
+              ),
+            )
+        : [],
+    )
+})
 
 /** How much a check asks of the reader: the failures first, then the warnings, then what passed and what never ran. */
 const statusRank: Record<HealthFinding['status'], number> = { fail: 0, warn: 1, ok: 2, skipped: 3 }
@@ -215,85 +304,86 @@ const statusRank: Record<HealthFinding['status'], number> = { fail: 0, warn: 1, 
 const orderedFindings = (findings: ReadonlyArray<HealthFinding>): ReadonlyArray<HealthFinding> =>
   [...findings].sort((left, right) => statusRank[left.status] - statusRank[right.status])
 
-/** One failure: what broke, how often, what to do next, the last error it carried, and what to do about it. */
-const entryRow = HealthDef.fragment((h, model: HealthModel, row: HealthRow) =>
-  h.li
-    .key(row.key)
-    .class(styles.row)
-    .attr('data-health', row.key)
-    .attr('data-health-state', row.state)
-    .children(
-      h.div
-        .class(styles.head)
-        .children(
-          h.span.class(styles.title).children(row.source),
-          h.span.class(styles.facts).children(`${row.state} · ${countText(row.count)} · first ${moment(row.firstAt)} · last ${moment(row.lastAt)}`),
-        ),
-      h.p.class(styles.problem).children(row.problem),
-      h.p.class(styles.hint).children(row.hint),
-      row.lastError === null ? [] : h.pre.class(styles.lastError).children(row.lastError),
-      h.div.class(styles.actions).children(
-        copyHint(h, row.hint),
-        // The read is per installation, so this reads the whole list again: the row a person just fixed answers first.
-        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HealthMessage.ClickedRecheck({ key: row.key }) })
-          .attr('data-health-action', 'recheck')
-          .class(buttonClasses.secondarySm)
-          .children('Re-check'),
-        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HealthMessage.ClickedDismiss({ key: row.key }) })
-          .attr('data-health-action', 'dismiss')
-          .class(buttonClasses.secondarySm)
-          .children('Dismiss'),
-      ),
-    ),
-)
+const checkChip = {
+  fail: { label: 'Failed', one: 'failed', many: 'failed', tone: panelClasses.chipDanger },
+  warn: { label: 'Warning', one: 'warning', many: 'warnings', tone: panelClasses.chipWarning },
+  ok: { label: 'Passed', one: 'passed', many: 'passed', tone: panelClasses.chipSuccess },
+  skipped: { label: 'Skipped', one: 'skipped', many: 'skipped', tone: panelClasses.chip },
+} satisfies Record<HealthFinding['status'], { readonly label: string; readonly one: string; readonly many: string; readonly tone: string }>
 
-/** What Run doctor found, worst first: the worst finding, then each check with its status, its hint and its command. */
+/** `1 warning · 1 passed · 1 skipped`, worst first: GitHub's checks summary line. */
+const reportSummary = (report: DoctorReport): string =>
+  (['fail', 'warn', 'ok', 'skipped'] as const)
+    .map(status => ({ status, count: report.findings.filter(finding => finding.status === status).length }))
+    .filter(each => each.count > 0)
+    .map(each => TextKit.plural({ count: each.count, one: checkChip[each.status].one, many: checkChip[each.status].many }))
+    .join(' · ')
+
+/** What Run doctor found, GitHub's checks list: a summary, then each check worst first with its status, hint and command. */
 const doctorView = HealthDef.fragment((h, report: DoctorReport) =>
   h.div
     .attr('data-doctor', '')
-    .class(styles.doctor)
+    .class(styles.section)
     .children(
-      h.p
-        .attr('data-doctor-worst', report.worst)
-        .class(styles.worst)
-        .children(report.worst === 'ok' ? 'Everything checked out.' : `Worst finding: ${report.worst}.`),
+      h.div.class(styles.bar).children(
+        h.h3.class(styles.sectionTitle).children('Doctor'),
+        h.p
+          .attr('data-doctor-worst', report.worst)
+          .class(panelClasses.note)
+          .children(report.worst === 'ok' ? 'Everything checked out.' : reportSummary(report)),
+      ),
       h.ul
         .attr('data-doctor-checks', '')
-        .class(styles.checks)
+        .class(panelClasses.list)
         .children(
           ...orderedFindings(report.findings).map(finding =>
             h.li
               .key(finding.check)
               .attr('data-doctor-check', finding.check)
-              .class(styles.check)
+              .class(classes(panelClasses.row, panelClasses.rowStack))
               .children(
                 h.div
-                  .class(styles.checkHead)
+                  .class(panelClasses.rowHead)
                   .children(
-                    h.span.class(styles.checkName).children(finding.check),
-                    h.span.attr('data-doctor-status', finding.status).class(styles.checkStatus).children(finding.status),
+                    h.span
+                      .class(panelClasses.rowMain)
+                      .children(
+                        h.span.class(panelClasses.rowTitle).children(sentence(finding.summary)),
+                        h.span.class(panelClasses.mono).children(finding.check),
+                      ),
+                    h.span.attr('data-doctor-status', finding.status).class(checkChip[finding.status].tone).children(checkChip[finding.status].label),
                   ),
-                h.p.class(styles.problem).children(finding.summary),
-                finding.hint === null ? [] : h.p.class(styles.hint).children(finding.hint),
-                finding.hint === null ? [] : h.div.class(styles.actions).children(copyHint(h, finding.hint)),
+                finding.hint === null ? [] : h.p.class(panelClasses.note).children(...PanelParts.inlineCode(h, finding.hint)),
+                finding.hint === null ? [] : copyBlock(h, finding.hint),
               ),
           ),
         ),
     ),
 )
 
+/** `2 failing · 1 recovered`: what the list holds, before any row is read. */
+const listSummary = (entries: ReadonlyArray<HealthRow>): string => {
+  const failing = entries.filter(entry => entry.state === 'failing').length
+  const recovered = entries.length - failing
+  return [failing === 0 ? '' : `${failing} failing`, recovered === 0 ? '' : `${recovered} recovered`].filter(each => each !== '').join(' · ')
+}
+
 export const HealthNoDeps = HealthDef.make({
-  init: $ => $.set({ entries: [], loading: true, doctor: null, notice: '', error: '', busy: false }).run(LoadHealth.make()),
+  init: $ => $.set({ entries: [], now: 0, loading: true, doctor: null, flipped: [], notice: '', error: '', busy: false }).run(LoadHealth.make()),
   update: {
-    Loaded: ($, { entries }) => $.evolve({ entries, loading: false, busy: false, error: '' }),
+    Loaded: ($, { entries, now }) => $.evolve({ entries, now, loading: false, busy: false, error: '' }),
     LoadedDoctor: ($, { report }) => $.evolve({ doctor: report, busy: false, error: '' }),
     ClickedDismiss: ($, { key }) => $.evolve({ busy: true, notice: '', error: '' }).run(Dismiss.make({ key })),
-    Dismissed: ($, { key, removed }) => $.evolve({ busy: false, notice: removed ? `Dismissed ${key}.` : `${key} was already gone.` }).run(LoadHealth.make()),
+    Dismissed: ($, { key, removed }) => {
+      const title = sentence($.model.entries.find(entry => entry.key === key)?.problem ?? key)
+      return $.evolve({ busy: false, notice: removed ? `Dismissed “${title}”.` : `“${title}” was already gone.` }).run(LoadHealth.make())
+    },
     ClickedDoctor: $ => $.evolve({ busy: true, notice: '', error: '' }).run(RunDoctor.make({})),
     // Copying never leaves the page, so it is not busy: the list stays usable while a read is in flight.
     ClickedCopyHint: ($, { text }) => $.run(CopyHint.make({ text })),
     CopiedHint: ($, { text }) => $.evolve({ notice: `Copied ${text}.`, error: '' }),
     ClickedRecheck: $ => $.evolve({ busy: true, notice: '', error: '' }).run(LoadHealth.make()),
+    ToggledEntry: ($, { key }) => $.evolve({ flipped: flipped => (flipped.includes(key) ? flipped.filter(each => each !== key) : [...flipped, key]) }),
     Failed: ($, { message }) => $.evolve({ busy: false, loading: false, error: message }),
   },
   view: (h, model) =>
@@ -302,50 +392,37 @@ export const HealthNoDeps = HealthDef.make({
       .attr('aria-busy', String(model.busy))
       .class(settingsPanel)
       .children(
-        model.error === '' ? h.p.attr('id', 'health-error') : h.p.attr('id', 'health-error').attr('role', 'alert').class(inlineError).children(model.error),
-        model.notice === '' ? [] : h.p.attr('id', 'health-notice').attr('role', 'status').class(settingsNote).children(model.notice),
+        // The page's two actions, once: Sentry's and GitHub's toolbar over the list, never a button row per item.
+        h.div.class(styles.bar).children(
+          h.p
+            .attr('id', 'health-summary')
+            .class(panelClasses.note)
+            .children(model.loading ? 'Reading the background failures…' : model.entries.length === 0 ? '' : listSummary(model.entries)),
+          h.div.class(classes(styles.actions, styles.end)).children(
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HealthMessage.ClickedRecheck() })
+              .attr('data-action', 'recheck-all')
+              .class(classes(buttonClasses.secondarySm, styles.tap))
+              .children('Re-check'),
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HealthMessage.ClickedDoctor() })
+              .attr('data-action', 'doctor')
+              .class(classes(buttonClasses.secondarySm, styles.tap))
+              .children('Run doctor'),
+          ),
+        ),
+        model.error === '' ? h.p.attr('id', 'health-error') : PanelParts.error(h, { id: 'health-error', message: model.error }),
+        model.notice === '' ? [] : h.p.attr('id', 'health-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
         model.entries.length === 0
           ? model.loading
-            ? // The read is in flight: the list is unknown, so nothing claims there is no failure. Screen readers get the
-              // status too, and Enter/Refresh cannot dismiss it — only the answer replaces it.
-              h.div
-                .attr('id', 'health-loading')
-                .attr('data-health-loading', '')
-                .attr('role', 'status')
-                .class(styles.loading)
-                .children(
-                  h.span.class(styles.loadingText).children('Reading the background failures…'),
-                  h.div
-                    .attr('aria-hidden', 'true')
-                    .class(styles.skeleton)
-                    .children(h.div.class(styles.skeletonBar), h.div.class(styles.skeletonBar).class(styles.skeletonShort)),
-                )
+            ? // The read is in flight: the list is unknown, so nothing claims there is no failure.
+              PanelParts.loading(h, { label: 'Reading the background failures', rows: 2, marker: 'data-health-loading' })
             : // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
               model.error === ''
-              ? h.p
-                  .attr('id', 'health-empty')
-                  .class(settingsNote)
-                  .children('No background failure reported: failed usage records, inbox observers and trace exports land here with what to do next.')
+              ? PanelParts.empty(h, { icon: panelIcons.check, title: 'No background failures', marker: 'data-health-empty' })
               : []
-          : [
-              // One read for the whole list: a person who fixed several causes at once does not tap each row.
-              h.div.class(styles.actions).children(
-                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HealthMessage.ClickedRecheck({ key: null }) })
-                  .attr('data-action', 'recheck-all')
-                  .class(buttonClasses.secondarySm)
-                  .children('Re-check all'),
-              ),
-              h.ul
-                .attr('id', 'health-list')
-                .class(styles.list)
-                .children(...model.entries.map(row => entryRow(h, model, row))),
-            ],
-        h.div.class(styles.actions).children(
-          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HealthMessage.ClickedDoctor() })
-            .attr('data-action', 'doctor')
-            .class(buttonClasses.secondarySm)
-            .children('Run doctor'),
-        ),
+          : h.ul
+              .attr('id', 'health-list')
+              .class(panelClasses.list)
+              .children(...model.entries.map(row => entryRow(h, model, row))),
         model.doctor === null ? [] : doctorView(h, model.doctor),
       ),
 })
