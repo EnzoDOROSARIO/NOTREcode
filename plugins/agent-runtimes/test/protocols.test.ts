@@ -236,10 +236,22 @@ describe('claude code arguments', () => {
       '--input-format',
       'stream-json',
       '--verbose',
+      '--permission-mode',
+      'dontAsk',
     ])
     assert.deepStrictEqual(claudeCodeProtocol.args({ prompt: 'hi', sessionId: 's1', fullAccess: false }).slice(-2), ['--resume', 's1'])
     assert.include(claudeCodeProtocol.stdin('hi') ?? '', '"type":"user"')
     assert.include(claudeCodeProtocol.stdin('hi') ?? '', '"text":"hi"')
+  })
+
+  // daily-drive 2026-12-06 B1: with no mode the headless CLI refused every write on a full-access thread.
+  it("passes Claude Code's own bypass mode on a full-access thread, and the mode that runs reads and refuses the rest otherwise", () => {
+    const modeOf = (fullAccess: boolean) => {
+      const args = claudeCodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess })
+      return args[args.indexOf('--permission-mode') + 1]
+    }
+    assert.strictEqual(modeOf(true), 'bypassPermissions')
+    assert.strictEqual(modeOf(false), 'dontAsk')
   })
 })
 

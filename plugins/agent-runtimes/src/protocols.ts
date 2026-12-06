@@ -315,6 +315,13 @@ const claudeGatewayArgs = (gateway: McpGatewayServer | null | undefined) =>
         `mcp__${gateway.name}`,
       ]
 
+/**
+ * Claude Code's own permission mode for a headless turn, which cannot park a call for a person: `bypassPermissions` on a
+ * full-access thread, else `dontAsk`, which runs the read tools and refuses every call that would prompt. Without a mode
+ * the CLI refused every write even on a full-access thread (daily-drive 2026-12-06 B1).
+ */
+const claudePermissionMode = (fullAccess: boolean) => (fullAccess ? 'bypassPermissions' : 'dontAsk')
+
 const claudeArgs = (input: ExternalProtocolArgs) => [
   '-p',
   '--output-format',
@@ -322,6 +329,8 @@ const claudeArgs = (input: ExternalProtocolArgs) => [
   '--input-format',
   'stream-json',
   '--verbose',
+  '--permission-mode',
+  claudePermissionMode(input.fullAccess),
   ...claudeGatewayArgs(input.mcpGateway),
   ...(input.model == null ? [] : ['--model', input.model]),
   ...(input.sessionId === null ? [] : ['--resume', input.sessionId]),
