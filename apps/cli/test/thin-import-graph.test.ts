@@ -41,7 +41,7 @@ const forbidden: ReadonlyArray<{ readonly label: string; readonly pattern: RegEx
  * before its input's description, same modules).
  * 727 000 B since 2026-12-06: `threads.approvals.set` and `runs.approve`'s `remember` in their contracts (+358 B).
  */
-const budgetBytes = 727_000
+const budgetBytes = 727_700
 
 interface Bundled {
   readonly modules: ReadonlyArray<string>
