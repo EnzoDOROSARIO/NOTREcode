@@ -28,6 +28,9 @@ import {
 } from './contracts.ts'
 import { type ModelProvider, modelsProviders } from './providers-contracts.ts'
 
+/** Providers whose key buys a plan: every catalog row under their prefix is a model the key may call. */
+const planProviders: ReadonlyArray<string> = ['opencode-go']
+
 /** Set on the nested calls a fallback chain makes, so a later model's own chain does not expand again. */
 const InsideFallback = Context.Reference<boolean>('maocode/models/InsideFallback', { defaultValue: () => false })
 
@@ -378,6 +381,29 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
         },
       })
 
+      /**
+       * A plan provider's key reaches every model the plan serves, so its listing is the catalog's rows for it rather than
+       * the one hand row it calls by default. Each joins only when the provider is listed already, as its listed row is.
+       */
+      const planModels = (
+        models: ReadonlyArray<ModelInfo>,
+        rows: ReadonlyMap<string, { readonly price: { readonly inputPerMillion: number } | null }>,
+      ): ReadonlyArray<ModelInfo> =>
+        planProviders.flatMap(provider => {
+          const sibling = models.find(model => model.provider === provider)
+          if (sibling === undefined) return []
+          const listed = new Set(models.map(model => model.id))
+          // An unpriced or free row (a preview) stays out: a budget cannot count what nobody priced.
+          return [...rows]
+            .filter(([id, row]) => id.startsWith(`${provider}/`) && !listed.has(id) && (row.price?.inputPerMillion ?? 0) > 0)
+            .map(([id]) => id)
+            .map((id): ModelInfo =>
+              sibling.keyVariable === undefined
+                ? { id, provider, available: sibling.available, price: null }
+                : { id, provider, available: sibling.available, price: null, keyVariable: sibling.keyVariable },
+            )
+        })
+
       /** A database that cannot be read is a defect, not an unknown model: `models.list` and `models.limits` say so loudly. */
       const catalogRows = Effect.orDie(catalog.rows)
 
@@ -387,15 +413,16 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
         // fills sit next to the hand prices, and it only fills a price the providers left null.
         band: 'outermost',
         map: models =>
-          Effect.map(catalogRows, rows =>
-            models.map((model): ModelInfo => {
+          Effect.map(catalogRows, rows => {
+            const filledOf = (model: ModelInfo): ModelInfo => {
               const row = rows.get(model.id)
               if (row === undefined) return model
               const filled: ModelInfo = { ...model, contextWindow: row.limits.contextWindow, price: model.price ?? row.price }
               // `null` means the catalog lists no output limit: omit the field rather than report one.
               return row.limits.maxOutputTokens === null ? filled : { ...filled, maxOutputTokens: row.limits.maxOutputTokens }
-            }),
-          ),
+            }
+            return [...models, ...planModels(models, rows)].map(filledOf)
+          }),
       })
 
       return [

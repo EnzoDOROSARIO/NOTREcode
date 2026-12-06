@@ -1,6 +1,6 @@
 import { Command, Component, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Button, Menu } from '@effect/ui-kit'
+import { Button, Combobox, Menu } from '@effect/ui-kit'
 import { AgentInfo, agentsList } from '@maocode/agent-loop/contracts'
 import { agentPresetsList } from '@maocode/agent-presets/contracts'
 import { css } from '@maocode/design/css'
@@ -105,7 +105,7 @@ const glyphChoices: ReadonlyArray<AgentGlyph> = ['', ...agentGlyphNames]
 const glyphOf = (glyph: string | undefined): AgentGlyph => agentGlyphNames.find(name => name === glyph) ?? ''
 
 /** What the loop answers for an agent, as the form's fields. A model the agent does not pin is the harness default, and its fallbacks only follow its own model. */
-export const draftOf = (agent: AgentInfo): Draft => ({
+const draftOf = (agent: AgentInfo): Draft => ({
   handle: agent.id,
   name: agent.name ?? agent.id,
   glyph: glyphOf(agent.glyph),
@@ -136,7 +136,7 @@ const fallbackOf = (route: Route) => {
  * The form as the `agents.save` input: `''` is `null` (follow the default), and a new handle comes from the name when left
  * empty. The first route is the agent's model and the account paying for it; the rest are its fallbacks, in order.
  */
-export const saveInputOf = (draft: Draft, creating: boolean): AgentDraft => ({
+const saveInputOf = (draft: Draft, creating: boolean): AgentDraft => ({
   handle: creating && draft.handle.trim() === '' ? handleFrom(draft.name) : draft.handle.trim(),
   name: draft.name.trim(),
   glyph: draft.glyph,
@@ -150,6 +150,61 @@ export const saveInputOf = (draft: Draft, creating: boolean): AgentDraft => ({
   preset: draft.preset === '' ? null : draft.preset,
   enabled: draft.enabled,
 })
+
+/** A model under the account that pays for it, as the fallback menu offers it; `value` is `account|model`. */
+interface FallbackRow {
+  readonly value: string
+  readonly model: string
+  readonly account: string
+}
+
+interface FallbackGroup {
+  readonly key: string
+  readonly title: string
+  readonly rows: ReadonlyArray<FallbackRow>
+}
+
+const routeValue = (account: string, model: string) => `${account}|${model}`
+
+/**
+ * The fallback menu (owner round 51): every model each enabled account can call, one group per account in the main
+ * picker's order (providers as `models.list` lists them, then each provider's accounts in their own order), so OpenCode
+ * Go Mathias and OpenCode Go Alex each offer the plan and the same model can be a route twice. A provider no account
+ * pays for (a local server, a key in the environment) is its own group. Every search word must land in the account name
+ * or the model id; a model already routed through that account is left out.
+ */
+const fallbackGroups = (input: {
+  readonly models: ReadonlyArray<ModelChoice>
+  readonly accounts: ReadonlyArray<PayingAccount>
+  readonly routes: ReadonlyArray<Route>
+  readonly query: string
+}): ReadonlyArray<FallbackGroup> => {
+  const terms = input.query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/u)
+    .filter(term => term !== '')
+  const providers = [...new Set(input.models.map(model => model.provider))]
+  const routed = new Set(input.routes.map(route => routeValue(route.account, route.model)))
+  return providers.flatMap(provider => {
+    const models = input.models.filter(model => model.provider === provider)
+    const payers = input.accounts.filter(account => account.provider === provider)
+    const owners = payers.length === 0 ? [{ id: '', name: provider }] : payers
+    return owners.flatMap(owner => {
+      const rows = models
+        .map(model => ({ value: routeValue(owner.id, model.id), model: model.id, account: owner.id }))
+        .filter(row => !routed.has(row.value) && terms.every(term => `${owner.name} ${row.model}`.toLowerCase().includes(term)))
+      return rows.length === 0 ? [] : [{ key: `${provider}:${owner.id}`, title: owner.name, rows }]
+    })
+  })
+}
+
+/** The editor's pure parts a test reads: the form of an agent, its save input and the fallback menu's groups. */
+export class AgentsForm {
+  static readonly draftOf = draftOf
+  static readonly saveInputOf = saveInputOf
+  static readonly fallbackGroups = fallbackGroups
+}
 
 /** Why the form cannot be saved yet, field by field; empty when it can. */
 interface FormProblems {
@@ -169,13 +224,17 @@ const Usage = Schema.Struct({ total: Schema.Number, lastUsedAt: Schema.NullOr(Sc
 const Preset = Schema.Struct({ id: Schema.String, name: Schema.String })
 /** An API-key account and the provider prefix it pays for: a route on that provider may pin it. */
 const PayingAccount = Schema.Struct({ id: Schema.String, name: Schema.String, provider: Schema.String })
+type PayingAccount = typeof PayingAccount.Type
+/** A model an account can call now, with the provider whose accounts pay for it. */
+const ModelChoice = Schema.Struct({ id: Schema.String, provider: Schema.String })
+type ModelChoice = typeof ModelChoice.Type
 const Tab = Schema.Literals(['settings', 'threads', 'events'])
 type Tab = typeof Tab.Type
 
 export const AgentsMessage = UiSchema.TaggedEnum({
   Loaded: {
     agents: Schema.Array(AgentInfo),
-    models: Schema.Array(Schema.String),
+    models: Schema.Array(ModelChoice),
     accounts: Schema.Array(PayingAccount),
     presets: Schema.Array(Preset),
     now: Schema.Number,
@@ -193,7 +252,8 @@ export const AgentsMessage = UiSchema.TaggedEnum({
   PickedTone: { tone: Schema.NullOr(Schema.Number) },
   TypedDescription: { value: Schema.String },
   TypedInstructions: { value: Schema.String },
-  AddedRoute: { model: Schema.String },
+  AddedRoute: { model: Schema.String, account: Schema.String },
+  TypedRouteQuery: { value: Schema.String },
   MovedRoute: { index: Schema.Number, delta: Schema.Number },
   ToggledRoute: { index: Schema.Number },
   RemovedRoute: { index: Schema.Number },
@@ -232,8 +292,8 @@ export class LoadDirectory extends Command.Service<LoadDirectory>()('agents-pane
           [
             client.invoke(agentsList, {}),
             client.invoke(modelsList, {}).pipe(
-              Effect.map(models => models.flatMap(model => (model.available ? [model.id] : []))),
-              Effect.orElseSucceed((): ReadonlyArray<string> => []),
+              Effect.map(models => models.flatMap(model => (model.available ? [{ id: model.id, provider: model.provider }] : []))),
+              Effect.orElseSucceed((): ReadonlyArray<ModelChoice> => []),
             ),
             client.invoke(accountsList, { enabled: true }).pipe(
               Effect.map(views =>
@@ -406,7 +466,7 @@ const AgentsModel = Schema.Struct({
   /** `false` until the first read answered: the list says "reading", not "no agents". */
   loaded: Schema.Boolean,
   loadError: Schema.String,
-  models: Schema.Array(Schema.String),
+  models: Schema.Array(ModelChoice),
   accounts: Schema.Array(PayingAccount),
   presets: Schema.Array(Preset),
   now: Schema.Number,
@@ -421,6 +481,8 @@ const AgentsModel = Schema.Struct({
   events: Schema.NullOr(Schema.Array(AgentEvent)),
   /** The open menu: a handle for its row menu, `header` for the editor's. */
   menu: Schema.String,
+  /** What the fallback menu's search box holds. */
+  routeQuery: Schema.String,
   /** A save was refused by the form: every problem shows under its field. */
   revealed: Schema.Boolean,
   busy: Schema.Boolean,
@@ -746,7 +808,28 @@ const styles = {
     phone: { width: '44px', height: '44px' },
     touch: { width: '44px', height: '44px' },
   }),
-  modelMenu: css.class({ maxHeight: 'min(320px, 50vh)', overflowY: 'auto' }),
+  modelMenu: css.class({ display: 'flex', flexDirection: 'column', width: '320px', maxHeight: 'min(360px, 60vh)', phone: { width: 'auto' } }),
+  routeSearch: css.class({
+    boxSizing: 'border-box',
+    flex: 'none',
+    width: '100%',
+    height: '32px',
+    marginBottom: 0.5,
+    paddingInline: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    outline: 'none',
+    _focusVisible: { borderColor: 'focus' },
+    phone: { height: '44px', fontSize: 'lg' },
+  }),
+  routeList: css.class({ display: 'flex', flexDirection: 'column', minHeight: 0, overflowY: 'auto' }),
+  routeHeading: css.class({ paddingInline: 1.25, paddingTop: 0.75, paddingBottom: 0.25, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
   aside: css.class({ color: 'fg-muted', fontSize: 'xs', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
   input: css.class({
     boxSizing: 'border-box',
@@ -1194,46 +1277,74 @@ const routeButton = AgentsDef.fragment(
  */
 const routesRow = AgentsDef.fragment((h, model: AgentsModel) => {
   const routes = model.draft.routes
-  const addable = model.models.filter(id => !routes.some(route => route.model === id))
   const providerOf = (id: string) => id.split('/')[0] ?? ''
-  const add = Menu(h, {
+  const groups = fallbackGroups({ models: model.models, accounts: model.accounts, routes, query: model.routeQuery })
+  const offered = groups.flatMap(group => group.rows)
+  const items = offered.map(row => ({ value: row.value, label: row.model }))
+  const add = Combobox(h, {
     key: 'agent-add-model',
     props: {
       open: model.menu === 'add-model',
+      inputValue: model.routeQuery,
+      items,
+      filteredItems: items,
+      value: null,
+      inputInPopup: true,
+      autoHighlight: true,
       id: 'agent-add-model',
-      items: addable.map(id => ({ value: id, label: id })),
       side: 'bottom',
       align: 'start',
-      disabled: addable.length === 0,
+      sideOffset: 4,
     },
     onEmit: {
-      Picked: ({ value }) => AgentsMessage.AddedRoute({ model: value }),
-      Highlighted: () => undefined,
-      RequestedQuery: () => undefined,
-      Settled: () => undefined,
+      Picked: ({ value }) => {
+        const row = offered.find(each => each.value === value)
+        return row === undefined ? undefined : AgentsMessage.AddedRoute({ model: row.model, account: row.account })
+      },
+      RequestedInputValue: ({ inputValue, reason }) => (reason === 'input-change' ? AgentsMessage.TypedRouteQuery({ value: inputValue }) : undefined),
       RequestedOpen: () => AgentsMessage.ToggledMenu({ menu: 'add-model', open: true }),
-      RequestedClose: () => AgentsMessage.ToggledMenu({ menu: 'add-model', open: false }),
+      RequestedClose: ({ reason }) => (reason === 'none' ? undefined : AgentsMessage.ToggledMenu({ menu: 'add-model', open: false })),
+      Highlighted: () => undefined,
+      Settled: () => undefined,
     },
-    view: (menu: MenuParts) =>
+    view: combobox =>
       h.span.children(
-        menu
-          .trigger({ element: h.button })
+        combobox
+          .trigger(h.button)
           .attr('type', 'button')
           .attr('data-agent-action', 'add-model')
           .class(buttonClasses.ghostSm)
-          .children(chromeIcon(h, 'plus'), routes.length === 0 ? 'Choose a model' : 'Add a fallback'),
-        menu.positioner(h.div.class(headerChip.positioner)).children(
-          menu
+          .children(chromeIcon(h, 'plus'), routes.length === 0 ? 'Pick a model' : 'Add a fallback'),
+        combobox.positioner(h.div.class(headerChip.positioner)).children(
+          combobox
             .popup(h.div.class(classes(headerChip.popup, styles.modelMenu)))
-            .attr('aria-label', 'Models')
+            .attr('data-agent-add-menu', '')
             .children(
-              ...addable.map(id =>
-                menu
-                  .item({ element: h.div, value: id })
-                  .class(headerChip.entry)
-                  .attr('data-agent-add-option', id)
-                  .children(h.span.class(truncate).children(id)),
-              ),
+              combobox
+                .input(h.input)
+                .attr('id', 'agent-add-model-search')
+                .attr('aria-label', 'Search models and accounts')
+                .attr('placeholder', 'Search models…')
+                .attr('autocomplete', 'off')
+                .attr('spellcheck', 'false')
+                .attr('data-agent-add-search', '')
+                .class(styles.routeSearch),
+              combobox
+                .list(h.div.class(styles.routeList))
+                .children(
+                  ...groups.flatMap(group => [
+                    h.div.class(styles.routeHeading).attr('aria-hidden', 'true').attr('data-agent-add-group', group.key).children(group.title),
+                    ...group.rows.map(row =>
+                      combobox
+                        .item({ element: h.div, value: row.value })
+                        .class(headerChip.entry)
+                        .attr('data-agent-add-option', row.value)
+                        .attr('aria-label', `${row.model}, ${group.title}`)
+                        .children(h.span.class(truncate).children(row.model)),
+                    ),
+                  ]),
+                ),
+              offered.length === 0 ? h.p.class(styles.quiet).attr('data-agent-add-empty', '').children('No model matches.') : null,
             ),
         ),
       ),
@@ -1252,7 +1363,7 @@ const routesRow = AgentsDef.fragment((h, model: AgentsModel) => {
               const accounts = model.accounts.filter(account => account.provider === providerOf(route.model))
               const primary = index === 0
               return h.li
-                .key(`route-${route.model}`)
+                .key(`route-${route.account}|${route.model}`)
                 .attr('data-agent-route', String(index))
                 .attr('data-route-model', route.model)
                 .attr('data-route-enabled', String(route.enabled))
@@ -1588,6 +1699,7 @@ export const AgentsNoDeps = AgentsDef.make({
       usage: null,
       events: null,
       menu: '',
+      routeQuery: '',
       revealed: false,
       busy: false,
       notice: '',
@@ -1634,10 +1746,11 @@ export const AgentsNoDeps = AgentsDef.make({
     PickedTone: ($, { tone }) => $.set(edit($.model, { tone })),
     TypedDescription: ($, { value }) => $.set(edit($.model, { description: value })),
     TypedInstructions: ($, { value }) => $.set(edit($.model, { instructions: value })),
-    AddedRoute: ($, { model }) =>
-      $.model.draft.routes.some(route => route.model === model)
-        ? $.evolve({ menu: '' })
-        : $.set({ ...edit($.model, { routes: [...$.model.draft.routes, { model, account: '', enabled: true }] }), menu: '' }),
+    AddedRoute: ($, { model, account }) =>
+      $.model.draft.routes.some(route => route.model === model && route.account === account)
+        ? $.evolve({ menu: '', routeQuery: '' })
+        : $.set({ ...edit($.model, { routes: [...$.model.draft.routes, { model, account, enabled: true }] }), menu: '', routeQuery: '' }),
+    TypedRouteQuery: ($, { value }) => $.evolve({ routeQuery: value }),
     MovedRoute: ($, { index, delta }) => $.set(edit($.model, { routes: moved($.model.draft.routes, index, delta) })),
     ToggledRoute: ($, { index }) =>
       $.set(edit($.model, { routes: $.model.draft.routes.map((route, at) => (at === index ? { ...route, enabled: !route.enabled } : route)) })),
@@ -1683,7 +1796,7 @@ export const AgentsNoDeps = AgentsDef.make({
     EventsLoaded: ($, { handle, events }) => (handle === $.model.selected ? $.evolve({ events: [...events] }) : $),
     ClickedStart: ($, { handle }) => $.evolve({ menu: '' }).emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: '', agent: handle } })),
     ClickedThread: ($, { threadId }) => $.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId } })),
-    ToggledMenu: ($, { menu, open }) => $.evolve({ menu: open ? menu : '' }),
+    ToggledMenu: ($, { menu, open }) => $.evolve({ menu: open ? menu : '', routeQuery: '' }),
     PickedMenu: ($, { handle, action }) => {
       const agent = agentOf($.model, handle)
       const closed = $.evolve({ menu: '' })

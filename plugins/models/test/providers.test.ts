@@ -75,6 +75,23 @@ describe('model providers from settings', () => {
     }),
   )
 
+  // Owner round 51: an agent's fallback menu offered Mistral's six models and one OpenCode Go model, because the
+  // OpenCode Go provider listed its single hand row. A plan key reaches every model the plan serves.
+  it.effect('an OpenCode Go key lists every model of the plan, from the bundled catalog', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin, ...modelsPlugins({ accounts: [account('opencode-go', 'alex')] }, FetchHttpClient.layer)]).pipe(
+        Effect.provide(memoryUsageStore),
+      )
+      const plan = (yield* kernel.invoke(modelsList, {})).filter(model => model.provider === 'opencode-go')
+      expect(plan.length).toBeGreaterThan(10)
+      expect(plan.every(model => model.available)).toBe(true)
+      expect(plan.map(model => model.id)).toContain('opencode-go/kimi-k3')
+      expect(new Set(plan.map(model => model.id)).size).toBe(plan.length)
+      const scoped = yield* kernel.invoke(modelsList, { provider: 'mistral' })
+      expect(scoped.some(model => model.provider === 'opencode-go')).toBe(false)
+    }),
+  )
+
   // Settings › Secrets › Add for a provider… pre-fills the variable a provider's key is read from.
   it.effect('models.providers names the variable each provider reads its key from', () =>
     Effect.gen(function* () {

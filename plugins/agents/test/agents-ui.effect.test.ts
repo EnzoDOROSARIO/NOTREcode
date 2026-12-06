@@ -1,11 +1,13 @@
-import { describe, it } from '@effect/vitest'
-import { Menu, MenuEvents } from '@effect/ui-kit'
+import { assert, describe, it } from '@effect/vitest'
+import { Combobox, ComboboxEvents } from '@effect/ui-kit'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import type { AgentInfo } from '@maocode/agent-loop/contracts'
 import { IslandEvents } from '@maocode/web-plugin'
 import { Effect } from 'effect'
-import { AgentsMessage, AgentsNoDeps, draftOf, LoadDirectory, LoadUsage, SaveAgent } from '../src/ui/agents.ts'
+import { AgentsForm, AgentsMessage, AgentsNoDeps, LoadDirectory, LoadUsage, SaveAgent } from '../src/ui/agents.ts'
+
+const { draftOf, fallbackGroups } = AgentsForm
 
 const agent = (id: string, fields: Partial<AgentInfo>): AgentInfo => ({
   id,
@@ -36,7 +38,11 @@ const agents = [
 ]
 const loaded = AgentsMessage.Loaded({
   agents,
-  models: ['scripted/default', 'scripted/fast', 'deepseek/flash'],
+  models: [
+    { id: 'scripted/default', provider: 'scripted' },
+    { id: 'scripted/fast', provider: 'scripted' },
+    { id: 'deepseek/flash', provider: 'deepseek' },
+  ],
   accounts: [
     { id: 'ds-work', name: 'DeepSeek work', provider: 'deepseek' },
     { id: 'ds-home', name: 'DeepSeek home', provider: 'deepseek' },
@@ -126,8 +132,8 @@ describe('the Agents panel', () => {
       const route = (index: number) => Locator.attr('data-agent-route', String(index))
       s.expect(route(0)).toHaveAttribute('data-route-model', 'scripted/default')
       s.expect(route(1)).toHaveAttribute('data-route-enabled', 'false')
-      // Add: only the models not in the list yet; DeepSeek has two accounts, so the row offers them.
-      s.childEmit(Menu, 'agent-add-model', MenuEvents.Picked({ value: 'deepseek/flash' }))
+      // Add: a model under the account that pays for it; DeepSeek has two accounts, so the row still lets it change.
+      s.childEmit(Combobox, 'agent-add-model', ComboboxEvents.Picked({ value: 'ds-work|deepseek/flash', reason: 'item-press' }))
       s.expect(route(2)).toHaveAttribute('data-route-model', 'deepseek/flash')
       s.expect(Locator.attr('data-route-account', '2')).toExist()
       s.expect(Locator.attr('data-route-account', '0')).toBeAbsent()
@@ -140,7 +146,7 @@ describe('the Agents panel', () => {
       const draft = {
         ...draftOf(agents[1] ?? agent('x', {})),
         routes: [
-          { model: 'deepseek/flash', account: '', enabled: true },
+          { model: 'deepseek/flash', account: 'ds-work', enabled: true },
           { model: 'scripted/default', account: '', enabled: true },
           { model: 'scripted/fast', account: '', enabled: true },
         ],
@@ -151,6 +157,33 @@ describe('the Agents panel', () => {
         .resolve(LoadUsage, usage)
     }),
   )
+
+  // Owner round 51: "+ Add a fallback" offered six Mistral ids in one flat list. Every model of every enabled account,
+  // grouped by the account that pays (in the main picker's provider order), searchable, and the same model under two
+  // accounts is two routes: OpenCode Go Mathias first, Alex second.
+  it('the fallback menu groups every model by the account that pays for it, searchable, one route per account', () => {
+    const models = [
+      { id: 'opencode-go/kimi-k3', provider: 'opencode-go' },
+      { id: 'opencode-go/glm-5.3', provider: 'opencode-go' },
+      { id: 'mistral/mistral-large-latest', provider: 'mistral' },
+      { id: 'scripted/default', provider: 'scripted' },
+    ]
+    const accounts = [
+      { id: 'mistral-1', name: 'Mistral 1', provider: 'mistral' },
+      { id: 'go-mathias', name: 'OpenCode Go Mathias', provider: 'opencode-go' },
+      { id: 'go-alex', name: 'OpenCode Go Alex', provider: 'opencode-go' },
+    ]
+    const shape = (groups: ReturnType<typeof fallbackGroups>) => groups.map(group => [group.title, group.rows.map(row => row.value)])
+    assert.deepStrictEqual(shape(fallbackGroups({ models, accounts, routes: [], query: '' })), [
+      ['OpenCode Go Mathias', ['go-mathias|opencode-go/kimi-k3', 'go-mathias|opencode-go/glm-5.3']],
+      ['OpenCode Go Alex', ['go-alex|opencode-go/kimi-k3', 'go-alex|opencode-go/glm-5.3']],
+      ['Mistral 1', ['mistral-1|mistral/mistral-large-latest']],
+      ['scripted', ['|scripted/default']],
+    ])
+    const routes = [{ model: 'opencode-go/kimi-k3', account: 'go-mathias', enabled: true }]
+    assert.deepStrictEqual(shape(fallbackGroups({ models, accounts, routes, query: 'KIMI' })), [['OpenCode Go Alex', ['go-alex|opencode-go/kimi-k3']]])
+    assert.deepStrictEqual(shape(fallbackGroups({ models, accounts, routes, query: 'alex glm' })), [['OpenCode Go Alex', ['go-alex|opencode-go/glm-5.3']]])
+  })
 
   it.effect('Start thread asks the page for a new thread that runs the agent', () =>
     Effect.gen(function* () {
