@@ -261,7 +261,13 @@ const pureCalls = [
  * the synchronous update. `node packages/docklayout/test/print-bundle-size.ts` measures 34 552 B on its parent and
  * 34 626 B after (+74); ~100 B over this Mac for Linux.
  */
-export const layoutBudgets = { eagerGzipBytes: 34_730 } as const
+/*
+ * 34 730 → 34 800 on 2026-12-06 for owner round 33 #10 (menus name their keys, Linear's): the menu entry's printing rule
+ * and the mount loading the key table with the DOM reads; the labels come from the lazy `keys.ts`. `node
+ * packages/docklayout/test/print-bundle-size.ts` measures 34 626 B on its parent and 34 696 B after (+70); ~100 B over
+ * this Mac for Linux.
+ */
+export const layoutBudgets = { eagerGzipBytes: 34_800 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

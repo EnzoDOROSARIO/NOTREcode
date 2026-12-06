@@ -64,3 +64,42 @@ export const commandFor = (code: string, modifiers: Modifiers): KeyCommand | und
   if (!modifiers.ctrlKey || !modifiers.altKey || modifiers.metaKey) return undefined
   return commandIn(modifiers.shiftKey ? shifted : plain, code)
 }
+
+const appleGlyphs: ReadonlyArray<readonly [string, string]> = [
+  ['Ctrl+', '⌃'],
+  ['Alt+', '⌥'],
+  ['Shift+', '⇧'],
+  ['Enter', '↵'],
+  ['ArrowLeft', '←'],
+  ['ArrowRight', '→'],
+  ['ArrowUp', '↑'],
+  ['ArrowDown', '↓'],
+]
+
+/** A binding as a menu prints it beside its entry: Apple keyboards' glyphs (`⌃⌥\`), the typed names elsewhere. */
+const keyLabel = (options: { readonly keys: string; readonly apple: boolean }) =>
+  options.apple ? appleGlyphs.reduce((label, [name, glyph]) => label.replace(name, glyph), options.keys) : options.keys
+
+/**
+ * Names the key beside each entry of a layout menu a key runs (owner round 33, Linear's menus), from this table: the
+ * entry's group action is its command, Dock is Float's. Written as `data-wb-keys`, which the menu's style prints.
+ */
+const labelMenu = (menu: Element) => {
+  const apple = /mac|iphone|ipad/iu.test(`${navigator.platform} ${navigator.userAgent}`)
+  for (const item of menu.querySelectorAll('[data-wb-action]')) {
+    const action = item.getAttribute('data-wb-action')
+    const binding = keyBindings.find(each => each.command === (action === 'dock' ? 'float' : action))
+    if (binding !== undefined) item.setAttribute('data-wb-keys', keyLabel({ keys: binding.keys, apple }))
+  }
+  for (const item of menu.querySelectorAll('[data-wb-dock-toggle]')) {
+    const command = item.getAttribute('data-wb-dock-toggle') === 'left' ? 'toggleLeft' : 'toggleRight'
+    const binding = keyBindings.find(each => each.command === command)
+    if (binding !== undefined) item.setAttribute('data-wb-keys', keyLabel({ keys: binding.keys, apple }))
+  }
+}
+
+/** The keys a layout menu prints beside its entries. */
+export class KeyHints {
+  static readonly label = keyLabel
+  static readonly labelMenu = labelMenu
+}

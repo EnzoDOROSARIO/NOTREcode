@@ -277,6 +277,8 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     '&:focus-visible': { backgroundColor: 'bg-hover' },
     '&[aria-current="true"]': { color: 'accent-ink' },
+    // The key an entry's action runs (`KeyHints.labelMenu`), right-aligned and quiet as in Linear's menus.
+    '&[data-wb-keys]::after': { content: 'attr(data-wb-keys)', marginLeft: 'auto', paddingLeft: 2, color: 'fg-subtle', fontSize: 'xs' },
     touch: { minHeight: '44px' },
     phone: { minHeight: '44px' },
   }),
@@ -815,10 +817,16 @@ const paramsText = (params: Params): Readonly<Record<string, string>> =>
 /** Asks for a body's code once its placeholder is on the page. */
 const ShowBody = Mount.make('LayoutShowBody', { args: { key: Schema.String } }, (_node, { key }) => Effect.succeed(LayoutMessage.ShownBody({ key })))
 
-/** Places an opened menu in the window by its button (flip, shift, size; owner round 33), with the lazy DOM reads. */
+/**
+ * Names the keys beside a menu's entries and places it in the window by its button (flip, shift, size; owner round 33),
+ * with the lazy key table and DOM reads.
+ */
 const PlaceMenu = Mount.make('LayoutPlaceMenu', { args: {} }, (node: HTMLElement) =>
-  Effect.promise(() => import('../dom.ts')).pipe(
-    Effect.map(dom => dom.LayoutDom.placeMenu(node)),
+  Effect.promise(() => Promise.all([import('../keys.ts'), import('../dom.ts')])).pipe(
+    Effect.map(([keys, dom]) => {
+      keys.KeyHints.labelMenu(node)
+      dom.LayoutDom.placeMenu(node)
+    }),
     Effect.as(Component.noop),
   ),
 )
