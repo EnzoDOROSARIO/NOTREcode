@@ -84,6 +84,7 @@ const folderOperations = new Set([
   'fs.readImage',
   'fs.readText',
   'fs.list',
+  'fs.watch',
   'fs.write',
   'fs.edit',
   'fs.applyPatch',

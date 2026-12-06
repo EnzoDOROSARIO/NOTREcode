@@ -2310,6 +2310,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'fs.mentions', reason: 'composer completion source; agents use fs.glob' },
   { _tag: 'Internal', operation: 'fs.list', reason: 'the Files panel tree (one folder a page draws); agents list with fs.glob' },
   { _tag: 'Internal', operation: 'fs.readText', reason: 'the Files panel viewer (one whole file a page shows); agents read with fs.read' },
+  { _tag: 'Internal', operation: 'fs.watch', reason: 'the Files panel live refresh (a file or folder a page shows); agents re-read with fs.read' },
   // A file reference's Show in Finder, and `mao fs reveal <path>` at the machine's own shell; any other caller is refused.
   {
     _tag: 'Tool',

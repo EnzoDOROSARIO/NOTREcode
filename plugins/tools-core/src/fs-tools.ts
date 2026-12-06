@@ -1,5 +1,5 @@
 import { contribute, CurrentInvocation, withInvocation } from '@maocode/kernel'
-import { Effect, FileSystem, Glob, Option, Path } from 'effect'
+import { Deferred, Effect, FileSystem, Glob, Option, Path, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
 import {
   BinaryFile,
@@ -18,6 +18,7 @@ import {
   fsRead,
   fsReadImage,
   fsReadText,
+  fsWatch,
   fsWrite,
   type ImageMediaType,
   InvalidPattern,
@@ -476,5 +477,33 @@ export const fsContributions = (options: { readonly resolve: Resolver; readonly 
         }),
     })
 
-    return [read, readImage, readWhole, write, edit, applyPatch, glob, mentions, grep, list]
+    /**
+     * One file or one folder, followed for a client that shows it. A file is watched through its folder and its events
+     * matched by name: an editor that saves by writing a temporary file and renaming it over replaces the inode a file
+     * watcher would hold. `Ready` waits on the watcher's own installed signal, so a change after it always reports.
+     */
+    const watch = contribute(fsWatch).impl({
+      name: 'watch',
+      strength: 'default',
+      run: input =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const target = yield* resolveIn(input.path ?? '.', input.thread)
+            const info = yield* statOf(target)
+            if (Option.isNone(info)) return yield* notFound(target, 'and watch it')
+            const folder = info.value.type === 'Directory'
+            const watched = folder ? target.absolute : path.dirname(target.absolute)
+            const name = path.basename(target.absolute)
+            const installed = yield* Deferred.make<void>()
+            const changes = fs.watch(watched, { onReady: () => Deferred.doneUnsafe(installed, Effect.void) }).pipe(
+              Stream.filter(event => folder || event.path === watched || path.basename(event.path) === name),
+              Stream.map(() => ({ _tag: 'Changed' as const })),
+              Stream.mapError(toFsFailure(target.relative)),
+            )
+            return Stream.merge(changes, Stream.fromEffect(Deferred.await(installed)).pipe(Stream.map(() => ({ _tag: 'Ready' as const }))))
+          }),
+        ),
+    })
+
+    return [read, readImage, readWhole, write, edit, applyPatch, glob, mentions, grep, list, watch]
   })

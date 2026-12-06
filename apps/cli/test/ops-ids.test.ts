@@ -164,6 +164,7 @@ fs.read
 fs.readImage
 fs.readText
 fs.reveal
+fs.watch
 fs.write
 handoff.brief
 handoff.list

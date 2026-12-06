@@ -882,6 +882,8 @@ export const uiOperations: ReadonlyArray<string> = [
   // The Files panel's tree and viewer: one folder of the thread's workspace, and one whole text file (never outside it).
   'fs.list',
   'fs.readText',
+  // Its live refresh: one file or folder of the thread's workspace it shows, followed while it is open.
+  'fs.watch',
   // WebMCP: whether this page's origin registers tools (plugins/webmcp).
   'webmcp.page',
   // The thread header: the plan chip reads the thread's plan (`todos.get`; writing one stays an agent tool), the preset

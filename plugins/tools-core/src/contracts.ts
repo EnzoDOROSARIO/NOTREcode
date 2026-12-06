@@ -276,6 +276,23 @@ export const fsList = defineOperation({
   error: ListError,
 })
 
+/** What `fs.watch` sends: `Ready` once the watcher is installed (a change after it is never missed), then each change. */
+export const FsWatchEvent = Schema.Union([Schema.TaggedStruct('Ready', {}), Schema.TaggedStruct('Changed', {})])
+export type FsWatchEvent = typeof FsWatchEvent.Type
+
+export const fsWatch = defineOperation({
+  id: 'fs.watch',
+  kind: 'subscription',
+  description:
+    "Follows one file or one folder of the workspace for a client that shows it (the Files panel's live refresh): `Ready` once the watcher is installed, then `Changed` each time the file is written, replaced or removed, or an entry of the folder is added, changed or removed (one level, never recursive). A file is watched through its folder, so a save by rename still reports. `thread` watches in that thread's workspace when the call carries no thread of its own. Read-only.",
+  input: Schema.Struct({
+    path: Schema.optionalKey(RelativePath.annotate({ description: 'File or folder to follow; defaults to the workspace root.' })),
+    thread: Schema.optionalKey(ClientThread),
+  }),
+  output: FsWatchEvent,
+  error: ListError,
+})
+
 export const fsReadText = defineOperation({
   id: 'fs.readText',
   kind: 'query',
@@ -449,6 +466,7 @@ export const toolOperations = [
   fsGrep,
   fsMentions,
   fsList,
+  fsWatch,
   fsReadText,
   fsReveal,
   shellRun,
