@@ -1,10 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentInterrupt } from '@maocode/agent-loop/contracts'
 import { assert, describe, it } from '@effect/vitest'
+import { Host } from '@maocode/host'
 import { contribute, definePlugin } from '@maocode/kernel'
 import { Archive, Codec, type ReplayRecord } from '@maocode/replay'
 import { localConnection } from '@maocode/sdk'
-import { Deferred, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Deferred, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { TuiReplayDivergence } from '../src/replay/divergence.ts'
 import { tuiReplay, type TuiReplayRun } from '../src/replay/player.ts'
@@ -63,6 +64,18 @@ const readFixture = (name: string) =>
 /** The frames a run drew, as one file: each frame's own cells, separated so a diff names the boundary that moved. */
 const framesText = (run: TuiReplayRun): string => run.frames.map(frame => `--- frame ${frame.index} ${frame.width}x${frame.height}\n${frame.text}`).join('\n\n')
 
+/**
+ * The machine the recording answers on, named the way the frames mask it: the first answer's receipt reads the host's
+ * name, so a fixture recorded on one machine would carry that machine's name and replay it everywhere.
+ */
+const maskedMachine = Layer.effect(
+  Host,
+  Effect.gen(function* () {
+    const host = yield* Host
+    return { ...host, hostname: Effect.succeed<string | undefined>('<machine>') }
+  }),
+)
+
 const recordSession = Effect.gen(function* () {
   const home = yield* scratchHome({
     plugins: { builtin: { 'agent-loop': { config: { agents: [{ id: 'default', tools: [], approvalMode: 'ask' }] } } } },
@@ -74,6 +87,7 @@ const recordSession = Effect.gen(function* () {
     capabilities: ['models', 'agent-loop'],
     plugins: [demoPlugin(gate)],
     scripted: [{ text: ['Hello ', 'from the agent.'] }],
+    platform: Layer.merge(NodeServices.layer, maskedMachine),
   })
   yield* Effect.addFinalizer(() => live.close)
   const term = yield* makeTestTerminal({ columns: 80, rows: 24 })

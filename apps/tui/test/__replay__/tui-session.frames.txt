@@ -314,10 +314,10 @@
 ┌─ threads 1 ──────────┐┌─ Say hello ──────────────────────────────────────────┐
 │/ search              ││ local                                                │
 │● Say hello           ││  Say hello                                           │
-│                      ││  ── Model scripted/default ──                        │
 │                      ││                                                      │
 │                      ││ default                                              │
 │                      ││  Hello from the agent.                               │
+│                      ││  ── Answered on <machine> · scripted/default ──      │
 │                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
@@ -340,10 +340,10 @@
 ┌─ threads 1 ──────────────────┐┌─ Say hello ──────────────────────────────────────────────────────────────────────────┐
 │/ search                      ││ local                                                                                │
 │● Say hello                   ││  Say hello                                                                           │
-│                              ││  ── Model scripted/default ──                                                        │
 │                              ││                                                                                      │
 │                              ││ default                                                                              │
 │                              ││  Hello from the agent.                                                               │
+│                              ││  ── Answered on <machine> · scripted/default ──                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
@@ -382,10 +382,10 @@
 ┌─ threads 1 ──────────────────┐┌─ Say hello ──────────────────────────────────────────────────────────────────────────┐
 │/ search                      ││ local                                                                                │
 │› Say hello                   ││  Say hello                                                                           │
-│                              ││  ── Model scripted/default ──                                                        │
 │                              ││                                                                                      │
 │                              ││ default                                                                              │
 │                              ││  Hello from the agent.                                                               │
+│                              ││  ── Answered on <machine> · scripted/default ──                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
