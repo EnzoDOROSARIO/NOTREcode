@@ -891,7 +891,9 @@ import { type BuiltChunk, buildWeb } from './build.ts'
 // Initial 335 900 → 337 200 for multiplayer M9 (the thread view's shared-draft revision, claim, followed turns and held
 // steer; the steer line itself is a lazy chunk): 71 386 / 336 815 on this Mac against 71 400 / 335 619, and
 // 71 416 / 337 079 once stacked on A6.
-export const webBudgets = { entryGzipBytes: 71_500, initialGzipBytes: 337_200 } as const
+// Initial 337 200 → 337 500 for multiplayer M10 (the thread view's `agents.ofThread` read and the inbox's tab counts in
+// the contracts it loads): 71 410 / 337 447 on this Mac.
+export const webBudgets = { entryGzipBytes: 71_500, initialGzipBytes: 337_500 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
