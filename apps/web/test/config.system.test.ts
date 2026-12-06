@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { click, count, fill, openSession, openSettings, platform, seeAttached, seeText, settingsTab, text, type Viewport } from './dev-session.ts'
+import { click, count, fill, openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -41,7 +41,7 @@ const seeInside = (inner: Box | null, outer: Box | null, label: string) => {
 describe('Settings > General', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'edits a setting from its Schema form, filters non-defaults, resets it, and round-trips an export through import',
+      'edits a setting from its Schema form, filters non-defaults and resets it',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession('[]')
@@ -118,25 +118,6 @@ describe('Settings > General', () => {
             yield* Effect.promise(() => page.locator('#config-group-runs').click())
             yield* seeAttached(page, '#config-group-runs[aria-expanded="true"]')
 
-            // Export, then import the share string: the preview shows the changes, Apply writes them.
-            yield* click(page, 'button', 'Export')
-            yield* seeAttached(page, '#config-exported')
-            const exported = yield* Effect.promise(() => page.locator('#config-exported').inputValue())
-            assert.isTrue(exported.startsWith('mao1.'), exported.slice(0, 20))
-
-            yield* click(page, 'button', 'Reset runs.pollIntervalMillis to default')
-            yield* seeText(page, '#config-notice', 'Reset runs.pollIntervalMillis')
-            yield* seeAttached(page, `${row('runs.pollIntervalMillis')}[data-modified="false"]`)
-
-            yield* fill(page, '#config-import', exported)
-            yield* click(page, 'button', 'Preview import')
-            yield* seeText(page, '#config-preview-changes', 'set runs.pollIntervalMillis = 250')
-            yield* seeText(page, '#config-import-hint', 'Nothing was written')
-            yield* shoot('03-import-preview')
-            yield* click(page, 'button', 'Apply import')
-            yield* seeText(page, '#config-import-hint', 'Wrote')
-            yield* seeAttached(page, `${row('runs.pollIntervalMillis')}[data-modified="true"]`)
-            assert.include(yield* text(page, row('runs.pollIntervalMillis')), 'Set in installation')
             // The next viewport starts from the defaults again.
             yield* click(page, 'button', 'Reset runs.pollIntervalMillis to default')
             yield* seeAttached(page, `${row('runs.pollIntervalMillis')}[data-modified="false"]`)

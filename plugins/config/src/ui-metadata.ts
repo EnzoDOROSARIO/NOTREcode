@@ -15,6 +15,20 @@ export const profileSettingsSection = {
   source: { _tag: 'Island', module: '@maocode/config/ui/profiles' },
 } satisfies UiContribution
 
+/** Settings › Export and import: the whole setup to a file or a share string, and an export back in with a preview. */
+export const portableSettingsSection = {
+  _tag: 'SettingsSection',
+  plugin: 'config',
+  id: 'portable',
+  title: 'Export and import',
+  group: 'harness',
+  category: 'models',
+  icon: 'download',
+  keywords: 'export import share backup move setup profile download upload json',
+  description: 'Export the whole setup (settings, plugins, layouts, skills, packs) to a file or a share string, and import one with a preview.',
+  source: { _tag: 'Island', module: '@maocode/config/ui/portable' },
+} satisfies UiContribution
+
 /**
  * Turn on Fleet from the palette while it is off (Tailscale's and Coder's admin pages start "add your first machine" from
  * one switch): `fleet.enabled` is a runtime setting, not a plugin, so neither Discover nor Settings › Plugins can offer

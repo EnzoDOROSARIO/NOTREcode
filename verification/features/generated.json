@@ -360,6 +360,13 @@
     {
       "kind": "settings",
       "plugin": "config",
+      "id": "portable",
+      "title": "Export and import",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
+      "plugin": "config",
       "id": "profile",
       "title": "Profile",
       "threadView": false
@@ -978,10 +985,13 @@
     "config/diff-from-defaults": {
       "web": {
         "files": [
+          "apps/web/artifacts/generated/settings-portable-desktop.png",
+          "apps/web/artifacts/generated/settings-portable-phone.png",
           "apps/web/artifacts/generated/settings-profile-desktop.png",
           "apps/web/artifacts/generated/settings-profile-phone.png"
         ],
         "from": [
+          "settings:portable",
           "settings:profile"
         ]
       }
@@ -1027,10 +1037,13 @@
     "config/settings-browser": {
       "web": {
         "files": [
+          "apps/web/artifacts/generated/settings-portable-desktop.png",
+          "apps/web/artifacts/generated/settings-portable-phone.png",
           "apps/web/artifacts/generated/settings-profile-desktop.png",
           "apps/web/artifacts/generated/settings-profile-phone.png"
         ],
         "from": [
+          "settings:portable",
           "settings:profile"
         ]
       }
@@ -1038,10 +1051,13 @@
     "config/settings-shell": {
       "web": {
         "files": [
+          "apps/web/artifacts/generated/settings-portable-desktop.png",
+          "apps/web/artifacts/generated/settings-portable-phone.png",
           "apps/web/artifacts/generated/settings-profile-desktop.png",
           "apps/web/artifacts/generated/settings-profile-phone.png"
         ],
         "from": [
+          "settings:portable",
           "settings:profile"
         ]
       }
@@ -1059,10 +1075,13 @@
       },
       "web": {
         "files": [
+          "apps/web/artifacts/generated/settings-portable-desktop.png",
+          "apps/web/artifacts/generated/settings-portable-phone.png",
           "apps/web/artifacts/generated/settings-profile-desktop.png",
           "apps/web/artifacts/generated/settings-profile-phone.png"
         ],
         "from": [
+          "settings:portable",
           "settings:profile"
         ]
       }

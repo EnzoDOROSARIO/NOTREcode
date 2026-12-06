@@ -4,7 +4,7 @@ import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { EffectiveSetting, ImportResult, SettingInfo } from '@maocode/config/contracts'
+import type { EffectiveSetting, SettingInfo } from '@maocode/config/contracts'
 import { SecretReference } from '@maocode/runtime-contracts/secret-reference'
 import { settingControlSlot } from '@maocode/runtime-contracts/ui'
 import { pageSlots } from '@maocode/web-plugin/page-sources'
@@ -15,8 +15,6 @@ import {
   ConfigMessage,
   ConfigNoDeps,
   ConfigureOutside,
-  ExportConfig,
-  ImportConfig,
   LoadConfig,
   LoadOutside,
   LoadSource,
@@ -62,29 +60,6 @@ const setting = (fields: Omit<Partial<EffectiveSetting>, 'key' | 'value'> & { re
 
 const loaded = (given: { readonly infos: ReadonlyArray<SettingInfo>; readonly values: ReadonlyArray<EffectiveSetting> }) =>
   ConfigMessage.Loaded({ plugins: [{ id: 'x', description: '', settings: given.infos }], settings: given.values, themes: [] })
-
-const preview: ImportResult = {
-  applied: false,
-  mode: 'merge',
-  changes: [
-    {
-      key: 'runs.pollIntervalMillis',
-      plugin: 'runs',
-      scope: 'installation',
-      action: 'set',
-      from: null,
-      to: 250,
-      apply: 'live',
-    },
-  ],
-  unknownPlugins: [],
-  pendingGrants: [],
-  sections: [],
-  missingSecrets: [],
-  restartRequired: false,
-  hint: 'Nothing was written: Apply writes the changes above.',
-  live: null,
-}
 
 const poll = info({ key: 'runs.pollIntervalMillis', description: 'How often a run checks its work.', jsonSchema: jsonOf(Schema.Int) })
 const pollValue = setting({ key: 'runs.pollIntervalMillis', value: 1000 })
@@ -209,8 +184,6 @@ describe('Settings › Config on Effect UI', () => {
         .expect(row('runs.pollIntervalMillis'))
         .toBeAbsent()
         .expect(Locator.attr('id', 'config-group-trust'))
-        .toBeAbsent()
-        .expect(Locator.attr('id', 'config-export'))
         .toBeAbsent()
     }),
   )
@@ -1050,26 +1023,6 @@ describe('Settings › Config on Effect UI', () => {
     }),
   )
 
-  it.effect('story: export rides one Command, and an import is previewed before it is applied', () =>
-    Effect.gen(function* () {
-      const s = yield* Story.make(ConfigNoDeps, every)
-      assert.deepStrictEqual(s.subscriptions, ['configChanges', 'registry'])
-      s.resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
-        .send(ConfigMessage.Export())
-        .expectExact(ExportConfig)
-        .resolve(ExportConfig, ConfigMessage.Exported({ text: 'mao1.abc' }))
-      assert.strictEqual(s.model.exported, 'mao1.abc')
-      s.send(ConfigMessage.ImportTyped({ value: 'mao1.abc' }))
-        .send(ConfigMessage.Preview())
-        .expectExact(ImportConfig.make({ text: 'mao1.abc', apply: false }))
-        .resolve(ImportConfig, ConfigMessage.Previewed({ result: preview }))
-        .send(ConfigMessage.Apply())
-        .expectExact(ImportConfig.make({ text: 'mao1.abc', apply: true }))
-        .resolve(ImportConfig, ConfigMessage.Previewed({ result: { ...preview, applied: true } }))
-        // An applied import reads the settings again, so the form shows what it wrote.
-        .resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
-    }),
-  )
   describe('a field of a format a plugin draws (SettingControl)', () => {
     const apiKey = info({ key: 'x.apiKey', jsonSchema: jsonOf(Schema.optional(SecretReference)), hasDefault: false })
     const apiKeyValue = setting({ key: 'x.apiKey', value: 'secret:BRAVE', modified: true, source: 'installation' })

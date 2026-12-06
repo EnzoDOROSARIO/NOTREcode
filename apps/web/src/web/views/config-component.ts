@@ -1,19 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import {
-  configChanges,
-  configExport,
-  configGet,
-  configImport,
-  configSchema,
-  configSet,
-  configUnset,
-  EffectiveSetting,
-  ImportResult,
-  PluginSettings,
-  SettingInfo,
-} from '@maocode/config/contracts'
+import { configChanges, configGet, configSchema, configSet, configUnset, EffectiveSetting, PluginSettings, SettingInfo } from '@maocode/config/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { InstallationVersion, installationVersion, type PluginDetail, pluginsConfigure, pluginsInfo } from '@maocode/plugin-manager/contracts'
 import { PluginVersions } from '@maocode/plugin-manager/plugin-versions'
@@ -40,9 +28,9 @@ const { applyAt, invalidText, isWide, omitIn, parseText, problemOf, at: shapeAt,
 
 /**
  * Settings' settings forms as an Effect UI island (`effect-ui/island.ts`): one plugin's settings (`plugin`), or every
- * plugin's with export and import (General and the search results), each from its Schema with what differs from the
- * defaults and a Reset, over `config.schema`, `config.get`, `config.set`, `config.unset`, `config.export` and
- * `config.import`. Settings' list owns the search and the Modified filter and hands them in; it reads and writes through
+ * plugin's (General and the search results), each from its Schema with what differs from the defaults and a Reset,
+ * over `config.schema`, `config.get`, `config.set` and `config.unset`; exporting and importing the whole setup is the
+ * config plugin's own Settings section (`@maocode/config/ui/portable`). Settings' list owns the search and the Modified filter and hands them in; it reads and writes through
  * the page's connection (`plans/30-effect-ui.md`, phase 1).
  */
 const ThemeChoice = {
@@ -80,12 +68,6 @@ export const ConfigMessage = UiSchema.TaggedEnum({
   Undid: {},
   Saved: { key: Schema.String, notice: Schema.String },
   Refused: { key: Schema.String, message: Schema.String },
-  Export: {},
-  Exported: { text: Schema.String },
-  ImportTyped: { value: Schema.String },
-  Preview: {},
-  Previewed: { result: ImportResult },
-  Apply: {},
   /** Another client (the CLI over the transport, an agent) wrote a setting: read them all again. */
   Changed: {},
   /** Plugin UI registered or left: a field a plugin draws (`SettingControl`) draws with its control, or without it. */
@@ -170,48 +152,6 @@ export class UnsetConfigValue extends Command.Service<UnsetConfigValue>()('confi
           Effect.map(result => ConfigMessage.Saved({ key, notice: `Reset ${key}.${result.restartRequired ? ' Applies after a restart.' : ''}` })),
           Effect.catch(error => Effect.succeed(ConfigMessage.Refused({ key, message: describeError(error) }))),
         )
-    }),
-  )
-}
-
-export class ExportConfig extends Command.Service<ExportConfig>()('config-island/ExportConfig', {
-  args: {},
-  success: ConfigMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      return () =>
-        client.invoke(configExport, {}).pipe(
-          Effect.map(result => ConfigMessage.Exported({ text: result.share ?? JSON.stringify(result.document, null, 2) })),
-          Effect.catch(error => Effect.succeed(ConfigMessage.Failed({ message: describeError(error) }))),
-        )
-    }),
-  )
-}
-
-const importPayload = (text: string): Option.Option<{ readonly share: string } | { readonly document: Schema.Json }> => {
-  const trimmed = text.trim()
-  if (trimmed.startsWith('mao1.')) return Option.some({ share: trimmed })
-  return Option.map(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(trimmed), document => ({ document }))
-}
-
-export class ImportConfig extends Command.Service<ImportConfig>()('config-island/ImportConfig', {
-  args: { text: Schema.String, apply: Schema.Boolean },
-  success: ConfigMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      return ({ text, apply }: { readonly text: string; readonly apply: boolean }) =>
-        Option.match(importPayload(text), {
-          onNone: () => Effect.succeed(ConfigMessage.Failed({ message: 'Paste the JSON or the mao1. string that an export produced.' })),
-          onSome: payload =>
-            client.invoke(configImport, apply ? { ...payload, apply: true, confirm: true } : payload).pipe(
-              Effect.map(result => ConfigMessage.Previewed({ result })),
-              Effect.catch(error => Effect.succeed(ConfigMessage.Failed({ message: describeError(error) }))),
-            ),
-        })
     }),
   )
 }
@@ -340,9 +280,6 @@ const ConfigModel = Schema.Struct({
   notice: Schema.String,
   /** What the last write replaced, for the notice's Undo: its value, or none when it was the default. */
   undo: Schema.NullOr(Schema.Struct({ key: Schema.String, value: Schema.optionalKey(Schema.Json) })),
-  exported: Schema.String,
-  importText: Schema.String,
-  preview: Schema.NullOr(ImportResult),
   error: Schema.String,
   /** The page registry's version the form last drew with. */
   registry: Schema.Number,
@@ -350,7 +287,7 @@ const ConfigModel = Schema.Struct({
 type ConfigModel = typeof ConfigModel.Type
 
 /** The Commands the panel runs, and the services their layers provide at mount. */
-type ConfigService = LoadConfig | SetConfigValue | UnsetConfigValue | ExportConfig | ImportConfig | LoadOutside | ConfigureOutside | LoadSource
+type ConfigService = LoadConfig | SetConfigValue | UnsetConfigValue | LoadOutside | ConfigureOutside | LoadSource
 
 /** A step the panel takes: the Model it holds, and the one Command it runs when the step writes something. */
 interface ConfigStep {
@@ -509,26 +446,7 @@ const commitAt = (model: ConfigModel, key: string, path: ReadonlyArray<string>, 
   })
 }
 
-const fieldBase = {
-  boxSizing: 'border-box',
-  width: '100%',
-  minHeight: '32px',
-  paddingBlock: 0.5,
-  paddingInline: 1,
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border',
-  borderRadius: 'md',
-  backgroundColor: 'bg-raised',
-  color: 'fg',
-  font: 'inherit',
-  fontSize: 'md',
-  _focusVisible: { borderColor: 'accent' },
-  phone: { minHeight: '44px' },
-} as const
-
 const styles = {
-  toolbar: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }),
   notice: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
   group: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0 }),
   groupHead: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0 }),
@@ -579,7 +497,6 @@ const styles = {
     // A table, group or list keeps the row's whole width once Reset would squeeze it (a phone, a docked half): Reset wraps under.
     '[data-wide="true"] > &': { flexWrap: 'wrap', '& > :first-child': { flexBasis: '420px' } },
   }),
-  json: css.class(fieldBase, { minHeight: '64px', maxHeight: '160px', overflowY: 'auto', fontFamily: 'mono', fontSize: 'sm', overflowWrap: 'anywhere' }),
   // A font-size row's sample: a card of conversation text across the row, at the size being typed.
   preview: css.class({
     gridColumn: '1 / -1',
@@ -594,8 +511,6 @@ const styles = {
     color: 'fg',
     lineHeight: 'base',
   }),
-  portable: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
-  changes: css.class({ margin: 0, paddingLeft: 3, fontFamily: 'mono', fontSize: 'xs' }),
   // DSH's General: a topic heading over its rows, the rows always shown.
   topic: css.class({ display: 'flex', flexDirection: 'column', margin: 0 }),
   offRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingLeft: 3 }),
@@ -964,64 +879,6 @@ const noticeView = ConfigDef.fragment((h, model: ConfigModel) =>
         ),
 )
 
-const portableView = ConfigDef.fragment((h, model: ConfigModel) =>
-  h.div.class(styles.portable).children(
-    h.div.class(styles.toolbar).children(
-      Button(h, { props: { type: 'button' }, onPress: ConfigMessage.Export() })
-        .attr('id', 'config-export')
-        .class(buttonClasses.secondarySm)
-        .children('Export'),
-      model.exported === ''
-        ? []
-        : h.a
-            .attr('id', 'config-download')
-            .attr('href', `data:application/json;charset=utf-8,${encodeURIComponent(model.exported)}`)
-            .attr('download', 'maocode-config.json')
-            .children('Download'),
-    ),
-    model.exported === ''
-      ? []
-      : h.textarea.attr('id', 'config-exported').attr('aria-label', 'Exported configuration').class(styles.json).attr('rows', '3').value(model.exported),
-    h.textarea
-      .attr('id', 'config-import')
-      .attr('aria-label', 'Configuration to import')
-      .attr('placeholder', 'Paste an export (JSON or mao1. string)')
-      .class(styles.json)
-      .attr('rows', '3')
-      .value(model.importText)
-      .on('input', ({ value }) => ConfigMessage.ImportTyped({ value })),
-    h.div.class(styles.toolbar).children(
-      Button(h, { props: { type: 'button', disabled: model.importText.trim() === '' }, onPress: ConfigMessage.Preview() })
-        .attr('id', 'config-preview')
-        .class(buttonClasses.secondarySm)
-        .children('Preview import'),
-      Button(h, {
-        props: {
-          type: 'button',
-          disabled: model.preview === null || model.preview.applied || model.preview.changes.every(change => change.action === 'unchanged'),
-        },
-        onPress: ConfigMessage.Apply(),
-      })
-        .attr('id', 'config-apply')
-        .class(buttonClasses.secondarySm)
-        .children('Apply import'),
-    ),
-    model.preview === null
-      ? []
-      : h.ul
-          .class(styles.changes)
-          .attr('id', 'config-preview-changes')
-          .children(
-            model.preview.changes.map(change =>
-              h.li.children(`${change.action} ${change.key} = ${change.to === null ? '—' : show(change.to)} [${change.scope}]`),
-            ),
-            model.preview.unknownPlugins.map(plugin => h.li.children(plugin.hint)),
-            model.preview.pendingGrants.map(grant => h.li.children(grant.hint)),
-            model.preview.missingSecrets.map(alias => h.li.children(`missing secret MAOCODE_SECRET_${alias}`)),
-          ),
-    model.preview === null ? [] : h.p.attr('id', 'config-import-hint').class(settingsNote).children(model.preview.hint),
-  ),
-)
 
 /**
  * The fold the themes sit under, kept with the plugin groups' open state. Owner round 38 item 11: Appearance is Light,
@@ -1223,9 +1080,6 @@ export const ConfigNoDeps = ConfigDef.make({
       pending: {},
       notice: '',
       undo: null,
-      exported: '',
-      importText: '',
-      preview: null,
       error: '',
       registry: 0,
     }).run(LoadConfig.make()),
@@ -1297,12 +1151,6 @@ export const ConfigNoDeps = ConfigDef.make({
     Refused: ($, { key, message }) =>
       // A value that was not saved cannot sit under the notice of one that was: the form keeps only what is still true.
       $.evolve({ notice: '', undo: null, errors: { ...$.model.errors, [key]: refusalSentence(message) } }),
-    Export: $ => $.run(ExportConfig.make()),
-    Exported: ($, { text }) => $.evolve({ exported: text, error: '' }),
-    ImportTyped: ($, { value }) => $.evolve({ importText: value, preview: null }),
-    Preview: $ => $.run(ImportConfig.make({ text: $.model.importText, apply: false })),
-    Previewed: ($, { result }) => $.evolve({ preview: result, error: '' }).run(...(result.applied ? [LoadConfig.make()] : [])),
-    Apply: $ => $.run(ImportConfig.make({ text: $.model.importText, apply: true })),
     Changed: $ => $.run(LoadConfig.make()),
     RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
     // Shown as chosen at once; the page's theme command paints it and saves it, and the next read confirms it.
@@ -1431,8 +1279,6 @@ export const ConfigNoDeps = ConfigDef.make({
               .class(settingsNote)
               .children(props.modifiedOnly && props.query.trim() === '' ? 'Nothing differs from the defaults.' : 'No setting matches.')
           : [],
-        searching ? [] : h.h3.class(styles.topicTitle).children('Export and import'),
-        searching ? [] : portableView(h, model),
         model.error === '' ? h.p.attr('id', 'config-error') : h.p.attr('id', 'config-error').class(inlineError).attr('role', 'alert').children(model.error),
       )
   },
@@ -1440,14 +1286,5 @@ export const ConfigNoDeps = ConfigDef.make({
 
 /** Settings › General on Effect UI: its Commands read and write through the page's connection, provided by the island at mount. */
 export const Config = ConfigNoDeps.pipe(
-  Component.provide([
-    LoadConfig.layer,
-    SetConfigValue.layer,
-    UnsetConfigValue.layer,
-    ExportConfig.layer,
-    ImportConfig.layer,
-    LoadOutside.layer,
-    ConfigureOutside.layer,
-    LoadSource.layer,
-  ]),
+  Component.provide([LoadConfig.layer, SetConfigValue.layer, UnsetConfigValue.layer, LoadOutside.layer, ConfigureOutside.layer, LoadSource.layer]),
 )

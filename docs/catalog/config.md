@@ -1,6 +1,6 @@
 ---
 readme: plugins/config/README.md
-screenshots: apps/web/artifacts/config-desktop-01-general.png, apps/web/artifacts/config-desktop-02-modified.png, apps/web/artifacts/config-desktop-03-import-preview.png, apps/web/artifacts/config-phone-02-modified.png, apps/web/artifacts/config-phone-03-import-preview.png
+screenshots: apps/web/artifacts/config-desktop-01-general.png, apps/web/artifacts/config-desktop-02-modified.png, apps/web/artifacts/portable-desktop-02-exported.png, apps/web/artifacts/config-phone-02-modified.png, apps/web/artifacts/portable-phone-03-preview.png
 recordings: apps/cli/artifacts/config-session.txt
 ---
 

@@ -7,9 +7,9 @@ call the same `config.*` operations.
 
 ![Settings › General on a desktop](../../apps/web/artifacts/config-desktop-01-general.png)
 
-| Phone: Modified filter, a refused value                    | Phone: import preview                                            |
-| ---------------------------------------------------------- | ---------------------------------------------------------------- |
-| ![](../../apps/web/artifacts/config-phone-02-modified.png) | ![](../../apps/web/artifacts/config-phone-03-import-preview.png) |
+| Phone: Modified filter, a refused value                    | Phone: Settings › Export and import, an import preview      |
+| ---------------------------------------------------------- | ----------------------------------------------------------- |
+| ![](../../apps/web/artifacts/config-phone-02-modified.png) | ![](../../apps/web/artifacts/portable-phone-03-preview.png) |
 
 Recorded CLI sessions: [`apps/cli/artifacts/config-session.txt`](../../apps/cli/artifacts/config-session.txt), and [`apps/cli/artifacts/config-live.txt`](../../apps/cli/artifacts/config-live.txt) (a running `mao serve` applying `mao config set` from another shell, without a restart).
 

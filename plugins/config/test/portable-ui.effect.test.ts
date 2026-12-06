@@ -1,0 +1,100 @@
+// @vitest-environment happy-dom
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator, Story } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import { CopyShare, type Exported, ExportSetup, ImportSetup, PortableMessage, PortableNoDeps, type Preview } from '../src/ui/portable.ts'
+
+/**
+ * Settings › Export and import as scenes: Export asks for exactly the ticked parts, then offers the file and the share
+ * string; an import is previewed part by part, an unticked part is left out of the apply, and nothing is written before
+ * the person clicks Apply.
+ */
+
+const byId = (id: string) => Locator.attr('id', id)
+
+const exported: Exported = {
+  json: '{"format":"maocode.config"}',
+  share: 'mao1.abc',
+  bytes: 812,
+  settings: 3,
+  secrets: ['CLI_TOKEN'],
+  redacted: [],
+  skipped: [{ section: 'packs', reason: 'plugin-manager is off here.' }],
+}
+
+const preview: Preview = {
+  applied: false,
+  changes: [{ key: 'server.port', scope: 'installation', action: 'set', to: 8080 }],
+  sections: [
+    { section: 'layouts', item: 'Review', action: 'set', hint: null },
+    { section: 'skills', item: 'checklist', action: 'set', hint: null },
+  ],
+  unknownPlugins: [{ id: 'acme', hint: 'acme is not installed here: install it.' }],
+  pendingGrants: [],
+  missingSecrets: ['CLI_TOKEN'],
+  hint: 'Nothing was written. 3 changes would apply.',
+}
+
+describe('Export and import on Effect UI', () => {
+  it.effect('scene: export asks for the ticked parts and offers the file, the share string and what was left out', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PortableNoDeps, {})
+      s.expect(byId('portable-download'))
+        .toBeAbsent()
+        .click(byId('portable-part-packs'))
+        .click(byId('portable-export-run'))
+        .expectExact(ExportSetup.make({ parts: ['plugins', 'layouts', 'skills'] }))
+        .resolve(ExportSetup, PortableMessage.Exported({ exported }))
+        .expect(byId('portable-download'))
+        .toHaveAttribute('download', 'maocode-setup.json')
+        .expect(byId('portable-export-summary'))
+        .toHaveText('3 settings, 812 B · secrets as references only: CLI_TOKEN')
+        .expect(Locator.attr('data-portable-skipped', 'packs'))
+        .toHaveText('Left out packs: plugin-manager is off here.')
+        .click(byId('portable-copy'))
+        .expectExact(CopyShare.make({ text: 'mao1.abc' }))
+        .resolve(CopyShare, PortableMessage.Copied({ ok: true }))
+        .expect(byId('portable-copy'))
+        .toHaveText('Copied')
+    }),
+  )
+
+  it.effect('scene: an import previews every part, an unticked section is left out, and only Apply writes', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PortableNoDeps, {})
+      s.type(byId('portable-import-text'), 'mao1.abc')
+        .click(byId('portable-preview-run'))
+        .expectExact(ImportSetup.make({ text: 'mao1.abc', apply: false, sections: null }))
+        .resolve(ImportSetup, PortableMessage.Previewed({ preview }))
+        .expect(byId('portable-preview-settings'))
+        .toHaveText('set server.port = 8080 [installation]')
+        .expect(byId('portable-preview-notes'))
+        .toHaveText('acme is not installed here: install it.Provide MAOCODE_SECRET_CLI_TOKEN: the import names secret:CLI_TOKEN.')
+        .expect(byId('portable-apply'))
+        .toHaveText('Apply 3 changes')
+        .click(Locator.attr('data-portable-section', 'skills'))
+        .expect(byId('portable-apply'))
+        .toHaveText('Apply 2 changes')
+        .click(byId('portable-apply'))
+        .expectExact(ImportSetup.make({ text: 'mao1.abc', apply: true, sections: ['layouts'] }))
+        .resolve(ImportSetup, PortableMessage.Previewed({ preview: { ...preview, applied: true, hint: 'Wrote 2 changes.' } }))
+        .expect(byId('portable-apply'))
+        .toBeAbsent()
+        .expect(byId('portable-import-hint'))
+        .toHaveText('Wrote 2 changes.')
+    }),
+  )
+
+  it.effect('scene: a dropped file is read and previewed at once, its name kept for the drop zone', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(PortableNoDeps, {})
+      s.send(PortableMessage.FileRead({ name: 'maocode-setup.json', text: '{"format":"maocode.config"}' })).expectExact(
+        ImportSetup.make({ text: '{"format":"maocode.config"}', apply: false, sections: null }),
+      )
+      assert.deepInclude(s.model, { fileName: 'maocode-setup.json', busy: 'preview' })
+      s.resolve(ImportSetup, PortableMessage.Previewed({ preview }))
+      assert.strictEqual(s.model.preview?.hint, preview.hint)
+    }),
+  )
+})

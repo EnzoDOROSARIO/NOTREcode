@@ -17,7 +17,7 @@ import {
   configWrite,
   operations,
 } from './contracts.ts'
-import { fleetSwitchCommand, profileSettingsSection } from './ui-metadata.ts'
+import { fleetSwitchCommand, portableSettingsSection, profileSettingsSection } from './ui-metadata.ts'
 import type { Applied, ConfigChange } from './contracts.ts'
 import {
   profileOperations,
@@ -183,7 +183,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
         contribute(profilesUpdate).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.update(input)) }),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         ...[exposeTools({ name: 'profiles', entries: profileExposures })].map(whenLoaded),
-        contributeUi({ plugin: 'config', entries: [profileSettingsSection, fleetSwitchCommand] }),
+        contributeUi({ plugin: 'config', entries: [profileSettingsSection, portableSettingsSection, fleetSwitchCommand] }),
       ]
     }),
   })
