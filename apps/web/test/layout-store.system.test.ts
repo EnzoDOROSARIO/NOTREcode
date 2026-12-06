@@ -66,6 +66,7 @@ describe('layouts in the kernel', () => {
 
           // A preset: save the split under a name, reset to the default, apply the preset.
           yield* Effect.promise(() => page.locator(`${centerGroup} [data-wb-menu]`).first().click())
+          yield* Effect.promise(() => page.locator('[data-wb-preset-new]').click())
           yield* Effect.promise(() => page.locator('[data-wb-preset-name]').fill('Side by side'))
           yield* paths.shoot(page, 'workbench/desktop-light-07-preset-menu.png')
           yield* Effect.promise(() => page.locator('[data-wb-preset-save]').click())

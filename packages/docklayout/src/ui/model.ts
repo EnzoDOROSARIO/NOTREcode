@@ -2,7 +2,7 @@ import { UiSchema } from '@effect/ui'
 import { Schema } from 'effect'
 import { Gesture, PanelSource } from '../gesture-schema.ts'
 import { RailEdit } from '../layout/rail-edit.ts'
-import { DockSide, DropTarget, LayoutDocumentShape, LayoutShape, Rect } from '../layout/schema.ts'
+import { DockSide, DropTarget, LayoutDocumentShape, LayoutShape, PresetShape, Rect } from '../layout/schema.ts'
 
 /** The keyboard commands (`keys.ts` reads the same literals); defined here so the part pulls no Foldkit module in. */
 export const KeyCommand = Schema.Literals([
@@ -53,6 +53,13 @@ export const layoutsMenu = 'layouts'
  * The layout part's Model on Effect UI (`plans/30-effect-ui.md` §6): the Foldkit Model without `states` and
  * `stored`, because a body is a child component that keeps its own state.
  */
+/**
+ * A saved layout as the menus list it: its name, its panel count, and which docks it fills and how many groups its main
+ * area splits into (the row's small map, JetBrains' and Arc's layout previews). The map is absent for a layout a store
+ * describes without it.
+ */
+const PresetEntry = Schema.Struct({ name: Schema.String, panels: Schema.Int, shape: Schema.optionalKey(PresetShape) })
+
 export const LayoutModel = Schema.Struct({
   layout: LayoutShape,
   /** Body keys (kind ids, `slot:` keys) whose code has loaded: a change redraws what was waiting for it. */
@@ -74,11 +81,14 @@ export const LayoutModel = Schema.Struct({
   saved: Schema.Int,
   notice: Schema.String,
   kinds: Schema.Int,
-  /** The saved layouts listed in the layout menus (read when one opens) and the name typed to save or rename. */
-  presets: Schema.Array(Schema.Struct({ name: Schema.String, panels: Schema.Int })),
+  /** The saved layouts listed in the layout menus (read when one opens), each with its docks' map, and the name typed. */
+  presets: Schema.Array(PresetEntry),
   presetName: Schema.String,
-  /** The menus' name field renames the shown layout (Rename…) instead of saving a new one (Save as new…). */
-  renamingPreset: Schema.Boolean,
+  /**
+   * The menus' name form, asked for only on demand (Linear's inline rename): `new` saves the arrangement under a new name
+   * (Save as new layout…), `rename` renames the shown layout; `null` lists the layouts and their actions.
+   */
+  presetForm: Schema.NullOr(Schema.Literals(['new', 'rename'])),
   /**
    * The named layout shown (JetBrains' checked layout): applied or saved under that name, kept with the device's layout,
    * forgotten by a reset. Switching away saves the arrangement into it.
@@ -218,7 +228,7 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   BodyEmitted: { instance: Schema.String, body: Schema.String, event: Schema.Json },
   ResetLayout: {},
   AppliedDocument: { document: LayoutDocumentShape, preset: Schema.optionalKey(Schema.String) },
-  LoadedPresets: { presets: Schema.Array(Schema.Struct({ name: Schema.String, panels: Schema.Int })) },
+  LoadedPresets: { presets: Schema.Array(PresetEntry) },
   TypedPresetName: { value: Schema.String },
   /** The menus' name field submitted: Save as new… or, while renaming, Rename. */
   SavedPreset: {},
@@ -226,6 +236,10 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   SavedPresetAs: { name: Schema.String },
   /** Rename… in a layout menu: the name field starts on the shown layout's name and renames it. */
   RenamingPreset: {},
+  /** Save as new layout…: the menu asks the new layout's name in place of its list. */
+  NamingPreset: {},
+  /** Cancel or Escape in the name form: back to the list, nothing saved. */
+  CancelledPresetForm: {},
   RenamedPreset: { name: Schema.String },
   /** Deletes the named layout shown; the arrangement stays, unnamed. */
   DeletedPreset: {},

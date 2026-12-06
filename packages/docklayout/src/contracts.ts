@@ -2,6 +2,7 @@ import { defineOperation } from '@maocode/kernel'
 import { uiContextCards, uiContributions, uiModule, uiStatusItems } from '@maocode/runtime-contracts/ui'
 import { Schema } from 'effect'
 import { LayoutDocument, LayoutDocumentInvalid } from './layout/document.ts'
+import { PresetShape } from './layout/schema.ts'
 
 /**
  * The layout's kernel operations: where a device's layout and the named presets are stored, and the UI plugins
@@ -61,7 +62,7 @@ export const layoutReset = defineOperation({
   error: LayoutStorageFailure,
 })
 
-export const PresetSummary = Schema.Struct({ name: PresetName, panels: Schema.Int, updatedAt: Schema.Int })
+export const PresetSummary = Schema.Struct({ name: PresetName, panels: Schema.Int, shape: PresetShape, updatedAt: Schema.Int })
 
 export const layoutPresetsList = defineOperation({
   id: 'docklayout.presets.list',

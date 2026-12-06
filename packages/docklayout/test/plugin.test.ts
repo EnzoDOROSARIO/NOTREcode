@@ -46,7 +46,9 @@ describe('layout plugin', () => {
       yield* sql`INSERT INTO layout_presets (name, document, updated_at) VALUES ('Review', ${text}, 6)`
       const kernel = yield* makeKernel([exposureBase, layoutPlugin()])
       assert.deepStrictEqual(yield* kernel.invoke(layoutGet, { device: 'laptop' }), { document: twoColumns(), updatedAt: 5 })
-      assert.deepStrictEqual(yield* kernel.invoke(layoutPresetsList, {}), { presets: [{ name: 'Review', panels: 2, updatedAt: 6 }] })
+      assert.deepStrictEqual(yield* kernel.invoke(layoutPresetsList, {}), {
+        presets: [{ name: 'Review', panels: 2, shape: { left: false, right: false, bottom: false, main: 2 }, updatedAt: 6 }],
+      })
     }).pipe(Effect.provide(services)),
   )
 
@@ -69,8 +71,9 @@ describe('layout plugin', () => {
       })
       assert.deepStrictEqual(yield* kernel.invoke(layoutPresetsList, {}), {
         presets: [
-          { name: 'Focus', panels: 1, updatedAt: 20 },
-          { name: 'Review', panels: 2, updatedAt: 10 },
+          // Each with the small map the layouts menu draws: two columns, or one group, no dock.
+          { name: 'Focus', panels: 1, shape: { left: false, right: false, bottom: false, main: 1 }, updatedAt: 20 },
+          { name: 'Review', panels: 2, shape: { left: false, right: false, bottom: false, main: 2 }, updatedAt: 10 },
         ],
       })
       assert.deepStrictEqual((yield* kernel.invoke(layoutPresetsGet, { name: 'Review' })).document, twoColumns())

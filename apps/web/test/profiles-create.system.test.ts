@@ -45,6 +45,7 @@ describe('creating a profile from Settings', () => {
           yield* Effect.promise(() => page.locator(centerGroup).nth(1).waitFor({ timeout: 0 }))
           yield* saved(page)
           yield* tap(page, `${centerGroup} [data-wb-menu]`)
+          yield* tap(page, '[data-wb-preset-new]')
           yield* fill(page, '[data-wb-preset-name]', 'Side by side')
           yield* tap(page, '[data-wb-preset-save]')
           yield* tap(page, `${centerGroup} [data-wb-menu]`)

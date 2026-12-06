@@ -20,6 +20,8 @@ import {
 import { contextCardsImpl, statusItemsImpl, uiContextCards, uiContributions, uiModule, uiStatusItems } from '@maocode/runtime-contracts/ui'
 import { LayoutDocument } from './layout/document.ts'
 import { Documents } from './layout/migrate.ts'
+import { Layouts } from './layout/ops.ts'
+import type { PresetShape } from './layout/schema.ts'
 import { makeUiReader } from './serve-ui.ts'
 
 export const migrations: ReadonlyArray<Migration> = [
@@ -72,6 +74,15 @@ const readDocument = (text: string) => parseJson(text).pipe(Effect.flatMap(Docum
 const arrangementOf = (document: LayoutDocument): LayoutDocument => ({ version: document.version, layout: document.layout, states: document.states })
 
 const countPanels = (document: LayoutDocument) => Object.keys(document.layout.panels).length
+
+/** The docks a layout fills and its main area's groups: the layouts menu's small map of each row. */
+const shapeOf = (document: LayoutDocument): PresetShape => {
+  const layout = document.layout
+  const docks = Layouts.docksOf(layout)
+  const bottom = Layouts.bottomOf(layout)
+  const filled = (dock: { readonly group: string | null; readonly collapsed: boolean }) => dock.group !== null && !dock.collapsed
+  return { left: filled(docks.left), right: filled(docks.right), bottom: filled(bottom), main: Math.max(1, Layouts.mainGroups(layout).length) }
+}
 
 const DeviceRow = Schema.Struct({ device: Schema.String, document: Schema.String })
 const decodeDeviceRows = Schema.decodeUnknownEffect(Schema.Array(DeviceRow))
@@ -180,7 +191,7 @@ export const layoutPlugin = (options: LayoutOptions = {}) =>
         Effect.flatMap(rows =>
           Effect.forEach(rows, row =>
             readDocument(row.document).pipe(
-              Effect.map(document => [{ name: row.name, panels: countPanels(document), updatedAt: row.updated_at }]),
+              Effect.map(document => [{ name: row.name, panels: countPanels(document), shape: shapeOf(document), updatedAt: row.updated_at }]),
               // A preset an older or newer build cannot read is skipped from the list, not fatal to it.
               Effect.orElseSucceed(() => []),
             ),
@@ -263,7 +274,7 @@ export const layoutPlugin = (options: LayoutOptions = {}) =>
               const updatedAt = yield* Clock.currentTimeMillis
               yield* sql`INSERT INTO docklayout_presets (name, document, updated_at) VALUES (${input.name}, ${text}, ${updatedAt})
                 ON CONFLICT (name) DO UPDATE SET document = excluded.document, updated_at = excluded.updated_at`.pipe(Effect.mapError(storageFailure))
-              return { name: input.name, panels: countPanels(document), updatedAt }
+              return { name: input.name, panels: countPanels(document), shape: shapeOf(document), updatedAt }
             }),
         }),
         contribute(layoutPresetsApply).impl({

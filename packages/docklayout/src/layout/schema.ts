@@ -254,3 +254,15 @@ export const LayoutDocumentShape = Schema.Struct({
 })
 
 export const emptyLayout: Layout = { root: null, groups: {}, panels: {}, floating: [], active: null, maximized: null, seq: 0 }
+
+/**
+ * Which docks a saved layout fills and how many tab groups its main area splits into: the layouts menu draws it as each
+ * row's small map (JetBrains' and Arc's layout previews), so two layouts read apart before one is applied.
+ */
+export const PresetShape = Schema.Struct({
+  left: Schema.Boolean.annotate({ description: 'The left dock shows a group, open.' }),
+  right: Schema.Boolean.annotate({ description: 'The right dock shows a group, open.' }),
+  bottom: Schema.Boolean.annotate({ description: 'The bottom panel shows a group, open.' }),
+  main: Schema.Int.annotate({ description: 'Tab groups in the main area.' }),
+})
+export type PresetShape = typeof PresetShape.Type

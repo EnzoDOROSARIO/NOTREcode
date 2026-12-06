@@ -118,6 +118,9 @@ export class SaveLayout extends Command.Service<SaveLayout>()('maocode/docklayou
   )
 }
 
+/** The layouts menu's name field, focused as the form opens (Save as new layout…, Rename…). */
+const presetNameField = '[data-wb-preset-name]'
+
 const noPresets = 'This page keeps no named layouts.'
 
 /** Saved layouts in name order: the menu lists them so, and Ctrl+Alt+1…9 counts them so. */
@@ -130,7 +133,13 @@ export class LoadPresets extends Command.Service<LoadPresets>()('maocode/docklay
       return () => {
         if (store.presets === undefined) return Effect.succeed(LayoutMessage.LoadedPresets({ presets: [] }))
         return store.presets.list.pipe(
-          Effect.map(presets => LayoutMessage.LoadedPresets({ presets: byName(presets).map(preset => ({ name: preset.name, panels: preset.panels })) })),
+          Effect.map(presets =>
+            LayoutMessage.LoadedPresets({
+              presets: byName(presets).map(preset =>
+                preset.shape === undefined ? { name: preset.name, panels: preset.panels } : { name: preset.name, panels: preset.panels, shape: preset.shape },
+              ),
+            }),
+          ),
           Effect.catch(error => Effect.succeed(LayoutMessage.PresetDone({ notice: storeNotices.presetList(error) }))),
         )
       }
@@ -530,7 +539,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       kinds: registry.version(),
       presets: [],
       presetName: '',
-      renamingPreset: false,
+      presetForm: null,
       preset: null,
       mainGroup: null,
       recent: [],
@@ -856,7 +865,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     ...model,
     menu: null,
     presetName: '',
-    renamingPreset: false,
+    presetForm: null,
     preset,
     revision: model.revision + 1,
   })
@@ -1077,7 +1086,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         const next = model.menu === message.menu ? null : message.menu
         // The group menu and the status bar's layout chip both list the saved layouts, read as they open.
         if (next?.startsWith('menu:') === true || next === layoutsMenu)
-          return step({ ...model, menu: next, presetName: '', renamingPreset: false }, [LoadPresets.make()])
+          return step({ ...model, menu: next, presetName: '', presetForm: null }, [LoadPresets.make()])
         // A folder's popover opens with its name in its field; the rail `+` with an empty search.
         if (next?.startsWith(folderMenu) === true || next?.startsWith('add:') === true) {
           const menuText = next.startsWith(folderMenu) ? (folderName(model.layout, next.slice(folderMenu.length)) ?? '') : ''
@@ -1092,7 +1101,10 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       case 'SavedPreset': {
         const name = model.presetName.trim()
         if (name === '') return step(model)
-        return layoutUpdate(model, model.renamingPreset ? LayoutMessage.RenamedPreset({ name }) : LayoutMessage.SavedPresetAs({ name }))
+        return layoutUpdate(
+          { ...model, presetForm: null },
+          model.presetForm === 'rename' ? LayoutMessage.RenamedPreset({ name }) : LayoutMessage.SavedPresetAs({ name }),
+        )
       }
       case 'SavedPresetAs': {
         const name = message.name.trim()
@@ -1100,10 +1112,16 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         return step(named(model, name), [SavePreset.make({ name, document: documentOf(model) })])
       }
       case 'RenamingPreset':
-        return model.preset === null ? step(model) : step({ ...model, renamingPreset: true, presetName: model.preset })
+        return model.preset === null
+          ? step(model)
+          : step({ ...model, presetForm: 'rename', presetName: model.preset }, [FocusSelector.make({ selector: presetNameField })])
+      case 'NamingPreset':
+        return step({ ...model, presetForm: 'new', presetName: '' }, [FocusSelector.make({ selector: presetNameField })])
+      case 'CancelledPresetForm':
+        return step({ ...model, presetForm: null, presetName: '' })
       case 'RenamedPreset': {
         const name = message.name.trim()
-        if (model.preset === null || name === '' || name === model.preset) return step({ ...model, menu: null, renamingPreset: false })
+        if (model.preset === null || name === '' || name === model.preset) return step({ ...model, menu: null, presetForm: null })
         return step(named(model, name), [RenamePreset.make({ from: model.preset, to: name })])
       }
       case 'DeletedPreset':

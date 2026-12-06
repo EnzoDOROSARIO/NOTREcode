@@ -70,6 +70,8 @@ describe('web: the dock after the lead’s review of round 33', () => {
           // The shell's own startup lines name this machine's dotfiles: cleared before any screenshot shows them.
           yield* typeInto(page, screen, 'clear')
           yield* click(page, '[data-wb-layout-chip]')
+          // Owner round 38: the name field is asked for, not always in the menu.
+          yield* click(page, '[data-wb-preset-new]')
           yield* fill(page, '[data-wb-preset-name="new"]', 'Review')
           yield* click(page, '[data-wb-preset-save]')
           yield* seeAttached(page, '[data-wb-layout-chip="Review"]')
@@ -99,6 +101,8 @@ describe('web: the dock after the lead’s review of round 33', () => {
 
           // Switching to "Write" saves the arrangement into "Review" first; switching back finds it.
           yield* click(page, '[data-wb-layout-chip]')
+          // Owner round 38: the name field is asked for, not always in the menu.
+          yield* click(page, '[data-wb-preset-new]')
           yield* fill(page, '[data-wb-preset-name="new"]', 'Write')
           yield* click(page, '[data-wb-preset-save]')
           yield* seeAttached(page, '[data-wb-layout-chip="Write"]')

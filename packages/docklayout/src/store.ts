@@ -2,6 +2,7 @@ import type { OperationDef } from '@maocode/kernel'
 import type { ClientError } from '@maocode/web-plugin/errors'
 import { Context, Effect } from 'effect'
 import type { LayoutDocumentMissing, LayoutPresetMissing, LayoutStorageFailure } from './contracts.ts'
+import type { PresetShape } from './layout/schema.ts'
 import type { LayoutDocument, LayoutDocumentInvalid } from './layout/document.ts'
 
 /**
@@ -25,7 +26,7 @@ export interface LayoutStoreShape {
 }
 
 interface PresetStore {
-  readonly list: Effect.Effect<ReadonlyArray<{ readonly name: string; readonly panels: number }>, LayoutStoreFailure>
+  readonly list: Effect.Effect<ReadonlyArray<{ readonly name: string; readonly panels: number; readonly shape?: PresetShape | undefined }>, LayoutStoreFailure>
   readonly get: (name: string) => Effect.Effect<LayoutDocument, LayoutStoreFailure>
   readonly save: (name: string, document: LayoutDocument) => Effect.Effect<void, LayoutStoreFailure>
   readonly remove: (name: string) => Effect.Effect<void, LayoutStoreFailure>

@@ -162,8 +162,61 @@ describe('switching named layouts', () => {
       send(LayoutMessage.ToggledMenu({ menu: 'layouts' }))
       const open = yield* draw(current())
       expect([...open.querySelectorAll('[data-wb-preset]')].map(item => item.getAttribute('data-wb-preset'))).toEqual(['Review', 'Write'])
-      for (const hook of ['data-wb-preset-revert', 'data-wb-preset-name', 'data-wb-preset-rename', 'data-wb-preset-delete', 'data-wb-reset'])
+      for (const hook of ['data-wb-preset-revert', 'data-wb-preset-new', 'data-wb-preset-rename', 'data-wb-preset-delete', 'data-wb-reset'])
         assert.isNotNull(open.querySelector(`[${hook}]`), hook)
+    }).pipe(Effect.scoped),
+  )
+
+  // Owner round 38 (r38-img8): JetBrains' Window › Layouts and VS Code's profile switcher, not a list of rows and a text
+  // field mixed together: the layouts first, each with a small map of its docks and the current one checked; then what
+  // the shown layout can do, each naming it; the default last. The name field appears only once asked for.
+  it.effect('lists the layouts with their maps and a check, then actions that name the shown layout, and asks a name only on demand', () =>
+    Effect.gen(function* () {
+      const { registry, send, current } = setup()
+      send(LayoutMessage.AppliedDocument({ document: layoutDoc('notes'), preset: 'Review' }))
+      send(
+        LayoutMessage.LoadedPresets({
+          presets: [
+            { name: 'Review', panels: 1, shape: { left: true, right: true, bottom: false, main: 2 } },
+            { name: 'Write', panels: 2, shape: { left: true, right: false, bottom: true, main: 1 } },
+          ],
+        }),
+      )
+      send(LayoutMessage.ToggledMenu({ menu: 'layouts' }))
+      const view = makeLayoutView(registry)
+      const draw = (model: LayoutModel) =>
+        Effect.gen(function* () {
+          const element = document.body.appendChild(document.createElement('div'))
+          const Host = Html.component({ name: 'StatusHost', model: LayoutModel, message: LayoutMessage }).make({
+            init: $ => $.set(model),
+            update: $ => $,
+            view: (h, each) => view(h, each, { wrap: message => message, part: 'status' }),
+          })
+          yield* BrowserHost.mountEffect(Host, {}, element, { head: false })
+          return element
+        })
+      const open = yield* draw(current())
+      const rows = [...open.querySelectorAll('[data-wb-preset]')]
+      expect(rows.map(row => row.getAttribute('aria-checked'))).toEqual(['true', 'false'])
+      // A map of each layout's docks instead of a panel count nobody reads; the shown one maps what is on screen now.
+      expect(rows.map(row => row.querySelector('[data-wb-preset-map]')?.getAttribute('data-wb-preset-map'))).toEqual(['main-1', 'left bottom main-1'])
+      expect(rows.map(row => row.textContent?.replace(/⌃⌥\d|Ctrl\+Alt\+\d/u, '').trim())).toEqual(['Review', 'Write'])
+      const label = (hook: string) => open.querySelector(`[${hook}]`)?.textContent?.trim()
+      expect(label('data-wb-preset-new')).toBe('Save as new layout…')
+      expect(label('data-wb-preset-rename')).toBe('Rename “Review”…')
+      expect(label('data-wb-preset-revert')).toBe('Revert “Review” to saved')
+      expect(label('data-wb-preset-delete')).toBe('Delete “Review”')
+      expect(label('data-wb-reset')).toBe('Restore default layout')
+      expect(open.querySelector('[data-wb-preset-name]')).toBeNull()
+      send(LayoutMessage.NamingPreset())
+      const naming = yield* draw(current())
+      expect(naming.querySelector('[data-wb-preset-name="new"]')).not.toBeNull()
+      expect(naming.querySelector('[data-wb-preset]')).toBeNull()
+      send(LayoutMessage.CancelledPresetForm())
+      expect(current().presetForm).toBeNull()
+      expect(current().menu).toBe('layouts')
+      send(LayoutMessage.RenamingPreset())
+      expect(current()).toMatchObject({ presetForm: 'rename', presetName: 'Review' })
     }).pipe(Effect.scoped),
   )
 

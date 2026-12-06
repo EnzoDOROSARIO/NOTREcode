@@ -9,7 +9,17 @@ import { Effect, Layer, Option, Schema } from 'effect'
 import { Layouts } from '../layout/ops.ts'
 import { Rail } from '../layout/rail.ts'
 import { Rails } from '../layout/rail-ops.ts'
-import { type Branch, dockSplitBounds, dockWidthBounds, type DropTarget, type Group, type Panel, type RailFolder, type SplitNode } from '../layout/schema.ts'
+import {
+  type Branch,
+  dockSplitBounds,
+  dockWidthBounds,
+  type DropTarget,
+  type Group,
+  type Panel,
+  type PresetShape,
+  type RailFolder,
+  type SplitNode,
+} from '../layout/schema.ts'
 import { orderSlot } from '../order.ts'
 import { type Body, Bodies, type Params, type Registry, slotItemKey } from './body.ts'
 import { type GroupAction, LayoutMessage, type LayoutModel, layoutsMenu } from './model.ts'
@@ -277,10 +287,13 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     '&:focus-visible': { backgroundColor: 'bg-hover' },
     '&[aria-current="true"]': { color: 'accent-ink' },
+    // A destructive entry (Delete a layout) reads in the danger ink, as Linear's and macOS menus mark one.
+    '&[data-wb-danger]': { color: 'danger-ink' },
     // The key an entry's action runs (`KeyHints.labelMenu`), right-aligned and quiet as in Linear's menus.
     '&[data-wb-keys]::after': { content: 'attr(data-wb-keys)', marginLeft: 'auto', paddingLeft: 2, color: 'fg-subtle', fontSize: 'xs' },
     touch: { minHeight: '44px' },
-    phone: { minHeight: '44px' },
+    // A phone has no Ctrl+Alt to press: its menus leave the key hints out.
+    phone: { minHeight: '44px', '&[data-wb-keys]::after': { display: 'none' } },
   }),
   contents: css.class({ display: 'contents' }),
   grow: css.class({ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
@@ -288,7 +301,49 @@ const styles = {
   dockHandle: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, flex: 1, minWidth: 0 }),
   count: css.class({ color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   menuHeading: css.class({ margin: 0, paddingInline: 1, paddingTop: 1, paddingBottom: 0.5, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
-  presetForm: css.class({ display: 'flex', gap: 0.5, padding: 0.5 }),
+  presetForm: css.class({ display: 'flex', flexDirection: 'column', gap: 1, padding: 1, minWidth: '240px' }),
+  presetFormActions: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 0.5 }),
+  presetFormButton: css.class({
+    minHeight: '28px',
+    paddingInline: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&[type="submit"]': { backgroundColor: 'accent', borderColor: 'accent', color: 'bg' },
+    '&:disabled': { opacity: 0.5, cursor: 'default' },
+    touch: { minHeight: '44px' },
+  }),
+  /** The menu's check column: the shown layout's check, an empty place for the others, so the names line up (macOS). */
+  presetCheck: css.class({ width: '14px', flex: 'none', color: 'accent-ink', fontSize: 'xs', textAlign: 'center' }),
+  presetRow: css.class({ '&[aria-checked="true"] > [data-wb-preset-check]::before': { content: '"✓"' } }),
+  /**
+   * A saved layout's small map (JetBrains' layout previews, Arc's space icons): its frame, the docks it fills as strips
+   * and its main area's groups as columns, so two layouts read apart before one is applied.
+   */
+  presetMap: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    flex: 'none',
+    boxSizing: 'border-box',
+    width: '22px',
+    height: '16px',
+    $raw: { gap: '1px', padding: '1px' },
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'fg-subtle',
+    borderRadius: 'xs',
+  }),
+  presetMapRow: css.class({ display: 'flex', flex: 1, minHeight: 0, $raw: { gap: '1px' } }),
+  presetMapDock: css.class({ width: '4px', flex: 'none', backgroundColor: 'fg-subtle', $raw: { borderRadius: '1px' } }),
+  presetMapMain: css.class({ flex: 1, backgroundColor: 'border-strong', $raw: { borderRadius: '1px' } }),
+  presetMapBottom: css.class({ height: '4px', flex: 'none', backgroundColor: 'fg-subtle', $raw: { borderRadius: '1px' } }),
   statusItems: css.class({ display: 'flex', alignItems: 'center', gap: 0.5 }),
   statusAnchor: css.class({ position: 'relative', display: 'flex' }),
   /** A hidden view's failure: a small danger dot that pulses three times, then stays (still when motion is reduced). */
@@ -1445,14 +1500,82 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .children(titleOf(panel)),
       )
 
+    /** The shown layout's map from the layout itself (fresh), another's from its saved summary; none when not described. */
+    const shapeOf = (preset: (typeof model.presets)[number]): PresetShape | undefined => {
+      if (preset.name !== model.preset) return preset.shape
+      const docks = Layouts.docksOf(model.layout)
+      const bottom = Layouts.bottomOf(model.layout)
+      const filled = (dock: { readonly group: string | null; readonly collapsed: boolean }) => dock.group !== null && !dock.collapsed
+      return { left: filled(docks.left), right: filled(docks.right), bottom: filled(bottom), main: Math.max(1, Layouts.mainGroups(model.layout).length) }
+    }
+
+    const presetMap = (shape: PresetShape | undefined) => {
+      if (shape === undefined) return menuIcon('layout')
+      const words = [shape.left ? 'left' : '', shape.right ? 'right' : '', shape.bottom ? 'bottom' : '', `main-${shape.main}`].filter(word => word !== '')
+      return h.span
+        .class(styles.presetMap)
+        .attr('aria-hidden', 'true')
+        .attr('data-wb-preset-map', words.join(' '))
+        .children(
+          h.span
+            .class(styles.presetMapRow)
+            .children(
+              shape.left ? h.span.class(styles.presetMapDock) : null,
+              ...Array.from({ length: Math.min(shape.main, 3) }, (_, index) => h.span.key(String(index)).class(styles.presetMapMain)),
+              shape.right ? h.span.class(styles.presetMapDock) : null,
+            ),
+          shape.bottom ? h.span.class(styles.presetMapBottom) : null,
+        )
+    }
+
     /**
-     * Saved layouts (`docklayout.presets.*`), in the group menu and the status bar's layout chip alike: switch (the layout
-     * left keeps what it showed), revert the shown one to what it saved, save the arrangement as a new one, rename or
-     * delete the shown one, or go back to the default, which no named layout follows.
+     * Saved layouts (`docklayout.presets.*`), in the group menu and the status bar's layout chip alike, as JetBrains'
+     * Window › Layouts and VS Code's profile switcher order them (owner round 38, r38-img8): the layouts first, each
+     * with its small map, the shown one checked, Ctrl+Alt+1…9 at the end; then what the shown layout can do, each entry
+     * naming it; the default arrangement last. Naming a layout (Save as new layout…, Rename…) replaces the list with a
+     * small form, asked for only then, as Linear renames in place.
      */
     const presetItems = (options: { readonly separated: boolean }): ReadonlyArray<Out> => {
       const shown = model.preset
-      const renaming = model.renamingPreset && shown !== null
+      const form = model.presetForm === 'rename' && shown === null ? null : model.presetForm
+      if (form !== null) {
+        const renaming = form === 'rename'
+        return [
+          h.form
+            .class(styles.presetForm, options.separated && styles.menuSeparated)
+            .attr('aria-label', renaming ? `Rename “${shown ?? ''}”` : 'Save this arrangement as a new layout')
+            .on('submit', wrap(LayoutMessage.SavedPreset()))
+            .children(
+              h.p
+                .class(styles.menuHeading)
+                .attr('id', 'wb-preset-form-title')
+                .children(renaming ? `Rename “${shown ?? ''}”` : 'New layout'),
+              h.input
+                .attr('type', 'text')
+                .class(styles.presetInput)
+                .attr('placeholder', renaming ? 'Layout name' : 'Name, e.g. Review')
+                .attr('aria-labelledby', 'wb-preset-form-title')
+                .attr('data-wb-preset-name', renaming ? 'rename' : 'new')
+                .value(model.presetName)
+                .on('input', ({ value }) => wrap(LayoutMessage.TypedPresetName({ value })))
+                .on('keydown', ({ key }) => (key === 'Escape' ? wrap(LayoutMessage.CancelledPresetForm()) : undefined)),
+              h.div.class(styles.presetFormActions).children(
+                h.button
+                  .attr('type', 'button')
+                  .class(styles.presetFormButton)
+                  .attr('data-wb-preset-cancel', '')
+                  .on('click', wrap(LayoutMessage.CancelledPresetForm()))
+                  .children('Cancel'),
+                h.button
+                  .attr('type', 'submit')
+                  .class(styles.presetFormButton)
+                  .disabled(model.presetName.trim() === '')
+                  .attr('data-wb-preset-save', '')
+                  .children(renaming ? 'Rename' : 'Save'),
+              ),
+            ),
+        ]
+      }
       return [
         h.p
           .class(styles.menuHeading, options.separated && styles.menuSeparated)
@@ -1462,43 +1585,34 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           h.button
             .attr('type', 'button')
             .attr('role', 'menuitemradio')
-            .class(styles.menuItem)
+            .class(styles.menuItem, styles.presetRow)
             .attr('data-wb-preset', preset.name)
             // Ctrl+Alt+1…9 by place, printed here: the list loads after the menu opened and labelled its other keys.
             .attr('data-wb-keys', index < 9 ? `${appleKeys ? '⌃⌥' : 'Ctrl+Alt+'}${index + 1}` : undefined)
+            .attr('data-tip', `${preset.panels} panel${preset.panels === 1 ? '' : 's'}`)
             .attr('aria-checked', String(preset.name === shown))
-            .attr('aria-current', String(preset.name === shown))
             .on('click', wrap(LayoutMessage.ChosePreset({ name: preset.name })))
-            .children(menuIcon('layout'), h.span.class(styles.grow).children(preset.name), h.span.class(styles.count).children(String(preset.panels))),
+            .children(
+              h.span.class(styles.presetCheck).attr('aria-hidden', 'true').attr('data-wb-preset-check', ''),
+              presetMap(shapeOf(preset)),
+              h.span.class(styles.grow).children(preset.name),
+            ),
         ),
-        shown === null
-          ? null
-          : menuItem({ label: 'Revert to saved', message: LayoutMessage.RevertedPreset(), data: ['data-wb-preset-revert', ''], icon: 'revert' }),
-        h.form
-          .class(styles.presetForm)
-          .attr('aria-label', renaming ? 'Rename this layout' : 'Save this layout as a new one')
-          .on('submit', wrap(LayoutMessage.SavedPreset()))
-          .children(
-            h.input
-              .attr('type', 'text')
-              .class(styles.presetInput)
-              .attr('placeholder', renaming ? 'New name' : 'Save as new…')
-              .attr('aria-label', renaming ? 'New name' : 'New layout name')
-              .attr('data-wb-preset-name', renaming ? 'rename' : 'new')
-              .value(model.presetName)
-              .on('input', ({ value }) => wrap(LayoutMessage.TypedPresetName({ value }))),
-            h.button
-              .attr('type', 'submit')
-              .class(styles.menuItem)
-              .disabled(model.presetName.trim() === '')
-              .attr('data-wb-preset-save', '')
-              .children(renaming ? 'Rename' : 'Save'),
-          ),
-        shown === null || renaming
-          ? null
-          : menuItem({ label: 'Rename…', message: LayoutMessage.RenamingPreset(), data: ['data-wb-preset-rename', ''], icon: 'rename' }),
-        shown === null ? null : menuItem({ label: 'Delete', message: LayoutMessage.DeletedPreset(), data: ['data-wb-preset-delete', ''], icon: 'remove' }),
-        menuItem({ label: 'Reset to default', message: LayoutMessage.ResetLayout(), data: ['data-wb-reset', ''], icon: 'reset' }),
+        h.div.class(styles.menuSeparated),
+        menuItem({ label: 'Save as new layout…', message: LayoutMessage.NamingPreset(), data: ['data-wb-preset-new', ''], icon: 'openCopy' }),
+        ...(shown === null
+          ? []
+          : [
+              menuItem({ label: `Rename “${shown}”…`, message: LayoutMessage.RenamingPreset(), data: ['data-wb-preset-rename', ''], icon: 'rename' }),
+              menuItem({ label: `Revert “${shown}” to saved`, message: LayoutMessage.RevertedPreset(), data: ['data-wb-preset-revert', ''], icon: 'revert' }),
+              menuItem({ label: `Delete “${shown}”`, message: LayoutMessage.DeletedPreset(), data: ['data-wb-preset-delete', ''], icon: 'remove' }).attr(
+                'data-wb-danger',
+                '',
+              ),
+            ]),
+        h.div.class(styles.menuSeparated),
+        // JetBrains' Window › Layouts wording (round 44 council: "Reset to default arrangement" read long).
+        menuItem({ label: 'Restore default layout', message: LayoutMessage.ResetLayout(), data: ['data-wb-reset', ''], icon: 'reset' }),
       ]
     }
 
