@@ -21,6 +21,7 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { ThemeCardView } from './theme-card-view.ts'
 import { ThemeCard, ThemeCards } from './theme-cards.ts'
+import { ThemePicker } from './theme-picker.ts'
 import { FrameRate } from '../theme.ts'
 import { SelectField } from '@maocode/web-plugin/select-field'
 
@@ -74,6 +75,13 @@ export const ConfigMessage = UiSchema.TaggedEnum({
   RegistryChanged: { version: Schema.Number },
   /** An Appearance card or the Motion switch: the page's theme command paints and saves it. */
   ChoseTheme: ThemeChoice,
+  /**
+   * The theme the picker's preview pane draws (the pointer or the focus moved to it), `null` for none: the pane alone
+   * repaints, so looking at a theme costs no page repaint until a pick.
+   */
+  HoveredTheme: { name: Schema.NullOr(Schema.String) },
+  /** Appearance's theme search: the list narrows to the themes a word of the query names. */
+  SearchedThemes: { text: Schema.String },
   /** A plugin the settings registry does not list (installed, or a plugin file): its rows, read from `plugins.info`. */
   LoadedOutside: { plugin: PluginSettings, settings: Schema.Array(EffectiveSetting) },
   /** The ids a setting's declared source lists (`x-source`); `null`: it could not be read, and the list stays free text. */
@@ -269,6 +277,10 @@ const ConfigModel = Schema.Struct({
   settings: Schema.Array(EffectiveSetting),
   /** The themes Appearance offers: the built-in ones, then the contributed ones. */
   themes: Schema.Array(ThemeCard),
+  /** The theme the picker's preview pane draws: what the pointer or the keyboard's focus is over, `null` for none. */
+  hovered: Schema.NullOr(Schema.String),
+  /** Appearance's theme search; empty keeps every theme. */
+  themeQuery: Schema.String,
   /** The groups a person opened, by plugin id: presentation only, so it stays out of the address bar. */
   expanded: Schema.Array(Schema.String),
   /** Text a field holds while it is edited, by key; committed on change (Enter or leaving the field). */
@@ -516,47 +528,84 @@ const styles = {
   offRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingLeft: 3 }),
   // The column's gap already parts the topics (DSH's General): a heading adds no space of its own above it.
   topicTitle: css.class({ margin: 0, paddingBottom: 0.5, fontSize: 'lg', fontWeight: 'semibold' }),
-  // DSH's Appearance: three cards, the chosen one with a strong border and a check.
-  modes: css.class({ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1.5, paddingBlock: 1.5, maxWidth: '520px' }),
-  mode: css.class({
-    position: 'relative',
-    display: 'flex',
-    flexDirection: 'column',
+  // Appearance's scheme: one compact segmented control (Light | Dark | System), as macOS's Appearance and Linear's
+  // Interface row draw three choices that are one decision (owner round 41: three cards the size of the themes' cards).
+  segments: css.class({
+    display: 'inline-flex',
     alignItems: 'center',
-    gap: 1,
-    minHeight: '44px',
-    paddingBlock: 1.5,
+    gap: 0.25,
+    marginBlock: 1.5,
+    padding: 0.25,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
-    borderRadius: 'md',
+    borderRadius: 'sm',
     backgroundColor: 'bg-raised',
+  }),
+  segment: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 0.5,
+    minHeight: '28px',
+    paddingBlock: 0.25,
+    paddingInline: 1.5,
+    borderWidth: 0,
+    borderRadius: 'xs',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    phone: { minHeight: '44px' },
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+    // The chosen scheme: the raised surface's own white, as VS Code's and Linear's segmented controls lift the chosen one.
+    '&[aria-checked="true"]': { backgroundColor: 'bg', color: 'fg', boxShadow: 'raised' },
+  }),
+  segmentIcon: css.class({ width: '14px', height: '14px' }),
+  // The theme list and its preview pane: the list scrolls on the left, one theme at a size worth looking at on the right
+  // (Raycast's theme store, VS Code's theme picker beside its preview). A phone stacks the pane above the list.
+  picker: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) 200px',
+    alignItems: 'start',
+    gap: 2,
+    paddingBlock: 1,
+    phone: { gridTemplateColumns: 'minmax(0, 1fr)', gap: 1.5 },
+  }),
+  themeList: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }),
+  themeSearch: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    backgroundColor: 'bg-raised',
+    minHeight: '32px',
+    phone: { minHeight: '44px' },
+  }),
+  themeSearchIcon: css.class({ flex: 'none', width: '14px', height: '14px', color: 'fg-muted' }),
+  themeSearchInput: css.class({
+    flex: 1,
+    minWidth: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
     color: 'fg',
     font: 'inherit',
-    fontSize: 'md',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
-    // The chosen card: a strong border doubled by an outline, so the cards never shift (DSH's selected appearance).
-    '&[aria-checked="true"]': { borderColor: 'fg', outlineWidth: '1px', outlineStyle: 'solid', outlineColor: 'fg' },
+    fontSize: 'sm',
+    outlineWidth: 0,
   }),
-  modeIcon: css.class({ width: '20px', height: '20px', color: 'fg-muted' }),
-  modeCheck: css.class({ position: 'absolute', top: '6px', right: '6px', width: '14px', height: '14px', color: 'fg' }),
+  themeGroup: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
+  themeGroupTitle: css.class({ margin: 0, fontSize: 'xs', fontWeight: 'medium', color: 'fg-muted', textTransform: 'uppercase', letterSpacing: 'open' }),
+  themeEmpty: css.class({ margin: 0, paddingBlock: 1.5, fontSize: 'sm', color: 'fg-muted' }),
   // The Motion switch and its frame rate on one line that never wraps; a phone puts the line under the row's words.
   motionLine: css.class({ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'nowrap', whiteSpace: 'nowrap', minWidth: 0 }),
   frameRate: css.class({ display: 'inline-flex', alignItems: 'center', gap: 1, flex: 'none' }),
   frameRateLabel: css.class({ color: 'fg-muted', fontSize: 'sm' }),
-  themeFold: css.class({
-    alignItems: 'center',
-    boxSizing: 'border-box',
-    maxWidth: '520px',
-    minHeight: '36px',
-    paddingBlock: 0,
-    fontSize: 'md',
-    phone: { minHeight: '44px' },
-  }),
-  themeFoldLabel: css.class({ color: 'fg' }),
-  themeFoldValue: css.class({ marginInlineStart: 'auto', color: 'fg-muted' }),
   // A collapsible group: the whole head is the button, its chevron turning as it opens.
   groupButton: css.class({
     display: 'flex',
@@ -880,13 +929,13 @@ const noticeView = ConfigDef.fragment((h, model: ConfigModel) =>
 )
 
 /**
- * The fold the themes sit under, kept with the plugin groups' open state. Owner round 38 item 11: Appearance is Light,
- * Dark and System (DSH's three cards, macOS's Appearance); the themes are a second choice most people make once, so they
- * fold under one row that names the chosen one (GitHub's Theme preferences, Linear's Interface theme).
+ * General's Appearance: Light, Dark and System as one compact segmented control, then the themes as a short list under
+ * Still and Animated with the one the pointer is over drawn beside it at a size worth looking at, and Motion.
+ *
+ * Owner round 41: the fold named the chosen theme over a row with a chevron, and opening it drew five large cards to a
+ * row with play icons; VS Code's theme quick pick and Raycast's appearance settings instead keep three schemes in one
+ * control, list the themes small, and show one theme large (this list's pane is scoped, so looking costs no page repaint).
  */
-const themesFold = 'web.theme:themes'
-
-/** General's Appearance: Light, Dark and System as cards (a radio group), the themes folded under one row, then Motion. */
 const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, setting: EffectiveSetting) => {
   const root = model.pending[info.key] ?? setting.value
   const chosen = themeModeOf(root)
@@ -894,7 +943,10 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
   const motionShape = shape.kind === 'object' ? shape.fields.find(field => field.name === 'motion')?.shape : undefined
   const fpsShape = shape.kind === 'object' ? shape.fields.find(field => field.name === 'fps')?.shape : undefined
   const chosenName = themeNameOf(root)
-  const themesOpen = model.expanded.includes(themesFold)
+  // The search narrows the list, and with it what the pane may preview: a theme the search kept out cannot be hovered.
+  const shown = ThemePicker.matching(model.themes, model.themeQuery)
+  const groups = ThemePicker.groups(shown)
+  const preview = ThemePicker.previewed(shown, model.hovered, chosenName)
   // A picked theme no plugin draws paints the default: say so, and offer the switch when the Themes plugin is what is off.
   const missing = !model.themes.some(card => card.id === chosenName)
   const themesOff = model.settings.some(each => each.key === 'themes.enabled' && each.value === false)
@@ -905,7 +957,7 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
     .attr('data-modified', String(setting.modified))
     .children(
       h.div
-        .class(styles.modes)
+        .class(styles.segments)
         .attr('role', 'radiogroup')
         .attr('aria-label', 'Appearance')
         .attr('id', fieldId(info.key, ['mode']))
@@ -917,26 +969,10 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
               .attr('role', 'radio')
               .attr('aria-checked', String(chosen === entry.mode))
               .attr('data-theme-mode', entry.mode)
-              .class(styles.mode)
+              .class(styles.segment)
               .on('click', () => ConfigMessage.ChoseTheme({ mode: entry.mode }))
-              .children(
-                h.span.class(classes(entry.icon, styles.modeIcon)).attr('aria-hidden', 'true'),
-                entry.label,
-                chosen === entry.mode ? h.span.class(classes(iconMasks.check, styles.modeCheck)).attr('aria-hidden', 'true') : [],
-              ),
+              .children(h.span.class(classes(entry.icon, styles.segmentIcon)).attr('aria-hidden', 'true'), entry.label),
           ),
-        ),
-      h.button
-        .attr('type', 'button')
-        .attr('id', 'config-themes')
-        .attr('aria-expanded', String(themesOpen))
-        .attr('aria-controls', fieldId(info.key, ['name']))
-        .class(classes(styles.groupButton, styles.themeFold))
-        .on('click', () => ConfigMessage.ToggledGroup({ plugin: themesFold }))
-        .children(
-          h.span.class(classes(iconMasks.chevron, styles.groupChevron)).attr('aria-hidden', 'true'),
-          h.span.class(styles.themeFoldLabel).children('Theme'),
-          h.span.class(styles.themeFoldValue).children(model.themes.find(card => card.id === chosenName)?.title ?? chosenName),
         ),
       missing
         ? h.div
@@ -962,16 +998,55 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
                 : [],
             )
         : [],
-      themesOpen
-        ? h.div
-            .class(ThemeCardView.grid)
-            .attr('role', 'radiogroup')
-            .attr('aria-label', 'Theme')
-            .attr('id', fieldId(info.key, ['name']))
-            .children(
-              model.themes.map(card => ThemeCardView.card(h, { card, chosen: chosenName === card.id, onPick: ConfigMessage.ChoseTheme({ name: card.id }) })),
-            )
-        : [],
+      h.div
+        .class(styles.picker)
+        .attr('id', fieldId(info.key, ['name']))
+        .children(
+          h.div.class(styles.themeList).children(
+            // A search once the list holds more themes than one glance takes (VS Code's theme picker, Raycast's store).
+            ThemePicker.searchable(model.themes)
+              ? h.div
+                  .class(styles.themeSearch)
+                  .attr('role', 'search')
+                  .children(
+                    h.span.class(classes(iconMasks.search, styles.themeSearchIcon)).attr('aria-hidden', 'true'),
+                    h.input
+                      .attr('type', 'text')
+                      .attr('id', 'config-theme-search')
+                      .attr('aria-label', 'Search themes')
+                      .attr('placeholder', 'Search themes…')
+                      .class(styles.themeSearchInput)
+                      .value(model.themeQuery)
+                      .on('input', ({ value }) => ConfigMessage.SearchedThemes({ text: value })),
+                  )
+              : [],
+            groups.length === 0 ? h.p.class(styles.themeEmpty).children(`No theme matches “${model.themeQuery}”.`) : [],
+            groups.map(group =>
+              h.div
+                .key(group.id)
+                .class(styles.themeGroup)
+                .attr('data-theme-group', group.id)
+                .children(
+                  h.p.class(styles.themeGroupTitle).attr('aria-hidden', 'true').children(group.title),
+                  h.div
+                    .class(ThemeCardView.grid)
+                    .attr('role', 'radiogroup')
+                    .attr('aria-label', group.title)
+                    .children(
+                      group.cards.map(card =>
+                        ThemeCardView.card(h, {
+                          card,
+                          chosen: chosenName === card.id,
+                          onPick: ConfigMessage.ChoseTheme({ name: card.id }),
+                          onHover: name => ConfigMessage.HoveredTheme({ name }),
+                        }),
+                      ),
+                    ),
+                ),
+            ),
+          ),
+          preview === null ? [] : ThemeCardView.pane(h, { card: preview }),
+        ),
       motionShape === undefined
         ? []
         : h.div.class(styles.row).children(
@@ -1100,6 +1175,8 @@ export const ConfigNoDeps = ConfigDef.make({
       sources: {},
       settings: [],
       themes: ThemeCards.of([]),
+      hovered: null,
+      themeQuery: '',
       expanded: [],
       drafts: {},
       errors: {},
@@ -1182,6 +1259,9 @@ export const ConfigNoDeps = ConfigDef.make({
     // Shown as chosen at once; the page's theme command paints it and saves it, and the next read confirms it.
     ChoseTheme: ($, { _tag, ...asked }) =>
       $.evolve({ pending: { ...$.model.pending, [themeKey]: themeAfter($.model, asked) } }).emit(ConfigEvents.ThemeChose(asked)),
+    // The pane beside the list alone follows the pointer: the page keeps the theme it has until a card is picked.
+    HoveredTheme: ($, { name }) => $.evolve({ hovered: name }),
+    SearchedThemes: ($, { text }) => $.evolve({ themeQuery: text, hovered: null }),
     Failed: ($, { message }) => $.evolve({ error: message }),
   },
   subscriptions: () => [

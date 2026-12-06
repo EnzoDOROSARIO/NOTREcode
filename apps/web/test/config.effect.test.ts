@@ -24,6 +24,7 @@ import {
 } from '../src/web/views/config-component.ts'
 import { WebTheme } from '../src/web/theme.ts'
 import { ThemeCards } from '../src/web/views/theme-cards.ts'
+import { themeCatalog } from '@maocode/themes'
 
 /** The JSON Schema `config.schema` sends for an Effect Schema (the registry uses `toJsonSchemaDocument(...).schema`). */
 const jsonOf = (schema: Schema.Top): Schema.Json =>
@@ -850,36 +851,109 @@ describe('Settings › Config on Effect UI', () => {
     }),
   )
 
-  it.effect('Appearance shows Light, Dark and System, and keeps the themes folded under one row naming the chosen theme (owner round 38 item 11)', () =>
+  it.effect('Appearance keeps Light, Dark and System in one segmented control, and lists the themes under Still and Animated (owner round 41)', () =>
     Effect.gen(function* () {
       const theme = info({ key: 'web.theme', jsonSchema: jsonOf(WebTheme) })
       const cards = Locator.attr('data-theme-name')
-      const fold = Locator.attr('id', 'config-themes')
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
       s.resolve(
         LoadConfig,
         ConfigMessage.Loaded({
           plugins: [{ id: 'x', description: '', settings: [theme] }],
           settings: [setting({ key: 'web.theme', value: { mode: 'light', name: 'warm' } })],
-          themes: ThemeCards.of([]),
+          themes: ThemeCards.of(themeCatalog),
         }),
       )
         .expect(Locator.attr('data-theme-mode'))
         .toHaveCount(3)
+        // The list is there without a fold to open, under its two headings.
+        .expect(Locator.attr('data-theme-group', 'still'))
+        .toExist()
+        .expect(Locator.attr('data-theme-group', 'animated'))
+        .toExist()
         .expect(cards)
-        .toHaveCount(0)
-        .expect(fold)
-        .toHaveAttribute('aria-expanded', 'false')
-        .expect(fold)
-        .toHaveText(/Theme.*Warm/u)
-        .click(fold)
-        .expect(cards)
-        .toHaveCount(3)
+        .toHaveCount(ThemeCards.of(themeCatalog).length)
         .expect(Locator.attr('data-theme-name', 'warm'))
         .toHaveAttribute('aria-checked', 'true')
-        .click(fold)
+        // The folding row that named the chosen theme is gone: the list shows it.
+        .expect(Locator.attr('id', 'config-themes'))
+        .toBeAbsent()
+        .click(Locator.attr('data-theme-mode', 'dark'))
+        .emitted(ConfigEvents.ThemeChose({ mode: 'dark' }))
+        .click(Locator.attr('data-theme-name', 'koi-pond'))
+        .emitted(ConfigEvents.ThemeChose({ name: 'koi-pond' }))
+    }),
+  )
+
+  it.effect('scene: the pane beside the list previews the theme the pointer is over, and paints nothing until a click', () =>
+    Effect.gen(function* () {
+      const theme = info({ key: 'web.theme', jsonSchema: jsonOf(WebTheme) })
+      const pane = (id: string) => Locator.attr('data-theme-pane', id)
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
+      s.resolve(
+        LoadConfig,
+        ConfigMessage.Loaded({
+          plugins: [{ id: 'x', description: '', settings: [theme] }],
+          settings: [setting({ key: 'web.theme', value: { mode: 'dark', name: 'warm' } })],
+          themes: ThemeCards.of(themeCatalog),
+        }),
+      )
+        // Nothing hovered: the pane shows the theme the page paints.
+        .expect(pane('warm'))
+        .toExist()
+        .fire(Locator.attr('data-theme-name', 'koi-pond'), 'mouseenter')
+        .expect(pane('koi-pond'))
+        .toExist()
+        .expect(pane('warm'))
+        .toBeAbsent()
+        // The pointer leaves: the pane goes back to the chosen theme, and no pick was emitted at any point.
+        .fire(Locator.attr('data-theme-name', 'koi-pond'), 'mouseleave')
+        .expect(pane('warm'))
+        .toExist()
+        .click(Locator.attr('data-theme-name', 'koi-pond'))
+        .emitted(ConfigEvents.ThemeChose({ name: 'koi-pond' }))
+    }),
+  )
+
+  it.effect('scene: past twelve themes Appearance offers a search, which narrows the list to the themes it names', () =>
+    Effect.gen(function* () {
+      const theme = info({ key: 'web.theme', jsonSchema: jsonOf(WebTheme) })
+      const search = Locator.attr('id', 'config-theme-search')
+      const cards = Locator.attr('data-theme-name')
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
+      s.resolve(
+        LoadConfig,
+        ConfigMessage.Loaded({
+          plugins: [{ id: 'x', description: '', settings: [theme] }],
+          settings: [setting({ key: 'web.theme', value: { mode: 'dark', name: 'warm' } })],
+          themes: ThemeCards.of(themeCatalog),
+        }),
+      )
+        .expect(search)
+        .toExist()
+        .type(search, 'koi')
+        .expect(cards)
+        .toHaveCount(2)
+        .expect(Locator.attr('data-theme-name', 'koi-pond'))
+        .toExist()
+        .type(search, 'zzz')
         .expect(cards)
         .toHaveCount(0)
+      // Three built-in themes fit without a search field, which would only take room.
+      const few = yield* HtmlScene.make(ConfigNoDeps, every)
+      few
+        .resolve(
+          LoadConfig,
+          ConfigMessage.Loaded({
+            plugins: [{ id: 'x', description: '', settings: [theme] }],
+            settings: [setting({ key: 'web.theme', value: { mode: 'light', name: 'default' } })],
+            themes: ThemeCards.of([]),
+          }),
+        )
+        .expect(search)
+        .toBeAbsent()
+        .expect(cards)
+        .toHaveCount(3)
     }),
   )
 
