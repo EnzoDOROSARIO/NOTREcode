@@ -290,6 +290,11 @@ The members settings tab (`plugins/members/ui/settings.html`) is the worked exam
    tab that is not a thread) is left out, and a template naming a fact its menu never has is refused when it decodes.
    Entries sort by `group` (`open`, `copy`, `move`, `plugin`), `rank` and id, after the menu's own.
    `plugins/backlog/src/ui-metadata.ts` (`addMessageMenuItem`) is the worked example.
+9. **A file path an answer links to** (`[add](src/add.ts:42)`) opens through a `PathOpener` (opencode's `LinkHandler`):
+   the page command it runs, with `{path}`, `{line}` (a number, left out when the link names none; `:42` and `#L42`
+   both read) and `{threadId}` filled, the `extensions` it claims (without the dot; none: any file) and a `priority`.
+   The highest priority opener that claims a path draws it as a button; with none the path stays code.
+   `plugins/host-open/src/ui-metadata.ts` (`openPathOpener`) is the worked example.
 
 Try it in the dev app: `MAOCODE_WEB_PLUGINS=docs/guide/hello-panel/src/plugin.ts pnpm --filter @maocode/web run dev`
 (`MAOCODE_WEB_ENABLE=members` also turns on a built-in that is off by default).

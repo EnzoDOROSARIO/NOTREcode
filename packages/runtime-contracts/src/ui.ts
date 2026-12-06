@@ -464,9 +464,34 @@ const MenuItem = Schema.TaggedStruct('MenuItem', {
 )
 
 /** A UI contribution as data: what `ui.contributions` lists, so the TUI and the palette can reflect it too. */
+/** The facts a `PathOpener`'s input templates may name. */
+const pathOpenerFacts: ReadonlyArray<string> = ['path', 'line', 'threadId']
+
+/**
+ * What opens a workspace file an answer links to (`[the file](src/a.ts:42)`; opencode's `LinkHandler`, matched by data
+ * instead of a function): the page command it runs with `input`, whose `{path}`, `{line}` (a number, left out when the
+ * link names none) and `{threadId}` the page fills. Of the openers whose `extensions` (without the dot; none: any file)
+ * claim the path, the highest `priority` (default 0) runs; with none the path stays code, as before any opener.
+ */
+const PathOpener = Schema.TaggedStruct('PathOpener', {
+  plugin: Schema.NonEmptyString,
+  id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/u)),
+  title: Schema.NonEmptyString,
+  command: CommandSource.fields.command,
+  input: JsonObject,
+  extensions: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9]{1,16}$/u)))),
+  priority: Schema.optionalKey(Schema.Number),
+}).check(
+  Schema.makeFilter(opener => {
+    const unknown = templateNames(opener.input).filter(name => !pathOpenerFacts.includes(name))
+    return unknown.length === 0 ? undefined : `a path opener fills {path}, {line} and {threadId}, not {${unknown.join('}, {')}}`
+  }),
+)
+
 export const UiContribution = Schema.Union([
   ThemeEntry,
   MenuItem,
+  PathOpener,
   Schema.TaggedStruct('PanelKind', {
     plugin: Schema.NonEmptyString,
     id: Schema.NonEmptyString,
@@ -757,6 +782,7 @@ export type MentionSource = Extract<UiContribution, { readonly _tag: 'MentionSou
 export type RowKind = Extract<UiContribution, { readonly _tag: 'RowKind' }>
 export type ThemeContribution = Extract<UiContribution, { readonly _tag: 'Theme' }>
 export type MenuItem = Extract<UiContribution, { readonly _tag: 'MenuItem' }>
+export type PathOpener = Extract<UiContribution, { readonly _tag: 'PathOpener' }>
 export type PaletteScope = typeof PaletteScope.Type
 export type MentionChip = typeof MentionChip.Type
 
@@ -764,7 +790,7 @@ export const uiContributions = defineOperation({
   id: 'ui.contributions',
   kind: 'query',
   description:
-    "The UI plugins contribute: panel kinds (dockable views, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, Settings pages, the composer's `/` commands, its `@` mention sources, the row kinds a list's focused row stands for, typed page commands (`page.<plugin>.<name>`), context menu entries that run one, and themes (colours per scheme and an optional decoration). Plugins add entries with `contributeUi`. Read-only.",
+    "The UI plugins contribute: panel kinds (dockable views, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, Settings pages, the composer's `/` commands, its `@` mention sources, the row kinds a list's focused row stands for, typed page commands (`page.<plugin>.<name>`), context menu entries that run one, what opens a file path an answer links to, and themes (colours per scheme and an optional decoration). Plugins add entries with `contributeUi`. Read-only.",
   input: Schema.Struct({ slot: Schema.optionalKey(SlotName) }),
   output: Schema.Array(UiContribution),
 })

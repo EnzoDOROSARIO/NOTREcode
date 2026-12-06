@@ -1,6 +1,6 @@
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { Option, Schema } from 'effect'
-import type { MenuItem, PageCommand, RowKind, SlotCommand, UiContribution, ToolView } from '@maocode/runtime-contracts/ui'
+import type { MenuItem, PathOpener, PageCommand, RowKind, SlotCommand, UiContribution, ToolView } from '@maocode/runtime-contracts/ui'
 import { Params, slotItemKey } from './params.ts'
 
 /**
@@ -134,6 +134,9 @@ export interface Registry<R = never> {
   /** A plugin's context menu entry (`MenuItem`): data the menus it names read when they open. */
   readonly registerMenuItem: (item: MenuItem) => () => void
   readonly menuItems: () => ReadonlyArray<MenuItem>
+  /** A plugin's `PathOpener`: what a file path an answer links to opens with. */
+  readonly registerPathOpener: (opener: PathOpener) => () => void
+  readonly pathOpeners: () => ReadonlyArray<PathOpener>
   /** A plugin's row kind (`RowKind`): what a focused list row stands for, so Mod+. lists its actions. */
   readonly registerRowKind: (kind: RowKind) => () => void
   readonly rowKinds: () => ReadonlyArray<RowKind>
@@ -177,6 +180,7 @@ export const createRegistry = <R = never>(): Registry<R> => {
   const toolViews = new Map<string, ToolView>()
   const pageCommands = new Map<string, PageCommand>()
   const menuItems = new Map<string, MenuItem>()
+  const pathOpeners = new Map<string, PathOpener>()
   const rowKinds = new Map<string, RowKind>()
   const settingsSections = new Map<string, SettingsSectionEntry>()
   const bodies = new Map<string, Body<R>>()
@@ -269,6 +273,8 @@ export const createRegistry = <R = never>(): Registry<R> => {
     pageCommands: () => [...pageCommands.values()],
     registerMenuItem: item => register(menuItems, `${item.plugin}:${item.id}`, item),
     menuItems: () => [...menuItems.values()],
+    registerPathOpener: opener => register(pathOpeners, `${opener.plugin}:${opener.id}`, opener),
+    pathOpeners: () => [...pathOpeners.values()],
     registerRowKind: kind => register(rowKinds, `${kind.plugin}:${kind.id}`, kind),
     rowKinds: () => [...rowKinds.values()],
     registerSettingsSection: section => register(settingsSections, section.id, section),

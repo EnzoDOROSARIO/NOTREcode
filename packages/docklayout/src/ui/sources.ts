@@ -554,6 +554,7 @@ const registerContributions = <R>(options: {
     if (entry._tag === 'SlotItem') return [options.registry.registerSlotItem(itemOf(entry))]
     if (entry._tag === 'PageCommand') return [options.registry.registerPageCommand(entry)]
     if (entry._tag === 'MenuItem') return [options.registry.registerMenuItem(entry)]
+    if (entry._tag === 'PathOpener') return [options.registry.registerPathOpener(entry)]
     if (entry._tag === 'SettingControl')
       return [
         options.registry.registerSlotItem(

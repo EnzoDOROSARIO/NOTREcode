@@ -282,11 +282,18 @@ export const prose = css.class({
   '& blockquote': { paddingLeft: 1.5, borderLeftWidth: '3px', borderLeftStyle: 'solid', borderLeftColor: 'border-strong', color: 'fg-muted' },
 })
 
-type LinkTarget = { readonly _tag: 'External'; readonly href: string } | { readonly _tag: 'Path'; readonly path: string } | { readonly _tag: 'Blocked' }
+type LinkTarget =
+  | { readonly _tag: 'External'; readonly href: string }
+  | { readonly _tag: 'Path'; readonly path: string; readonly line: number | undefined }
+  | { readonly _tag: 'Blocked' }
+
+/** A line a path names after it, as editors and GitHub write one: `src/a.ts:42`, `src/a.ts#L42`. */
+const pathLine = /^(.+?)(?::(\d+)|#L(\d+))$/u
 
 /**
- * Only `http(s)` becomes a link. A relative path is a workspace file (kept as inert code until the shell has a file
- * view), and any other scheme (`javascript:`, `data:`, `file:`) is refused rather than drawn as a dead or active link.
+ * Only `http(s)` becomes a link. A relative path is a workspace file, with the line it names (`:42`, `#L42`): the page
+ * draws it through a plugin's opener, or as code when none claims it. Any other scheme (`javascript:`, `data:`,
+ * `file:`) is refused rather than drawn as a dead or active link.
  */
 export const linkTarget = (raw: string): LinkTarget => {
   const url = raw.trim()
@@ -299,5 +306,7 @@ export const linkTarget = (raw: string): LinkTarget => {
     }
   }
   if (url === '' || url.startsWith('#') || url.startsWith('//') || scheme.test(url)) return { _tag: 'Blocked' }
-  return { _tag: 'Path', path: url }
+  const located = pathLine.exec(url)
+  const line = Number(located?.[2] ?? located?.[3] ?? 0)
+  return located === null || line === 0 ? { _tag: 'Path', path: url, line: undefined } : { _tag: 'Path', path: located[1] ?? url, line }
 }

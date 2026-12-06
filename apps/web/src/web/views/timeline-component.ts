@@ -14,7 +14,8 @@ import { ReachEdge } from '@maocode/web-plugin/reach-edge'
 import { Format } from '../format.ts'
 import { iconMasks, isMask } from '@maocode/web-plugin/icons'
 import { pageRegistry } from '../shell/page-registry.ts'
-import { prose } from '@maocode/web-plugin/markdown-blocks'
+import { codeSpan, prose } from '@maocode/web-plugin/markdown-blocks'
+import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
 import { type FileRef, type Item, MessageLines, type SteerStatus, type ToolRow } from '../timeline.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { copyText } from '@maocode/web-plugin/clipboard'
@@ -537,6 +538,16 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   menuLabel: css.class({ flex: 1, minWidth: 0 }),
+  // A linked file a plugin opens: code, in the link colour, underlined on hover, as VS Code's terminal draws a path.
+  pathOpen: css.class({
+    borderWidth: 0,
+    color: 'accent-ink',
+    lineHeight: 'inherit',
+    cursor: 'pointer',
+    textUnderlineOffset: '2px',
+    _hover: { textDecoration: 'underline' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+  }),
   action: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -851,6 +862,21 @@ export const Timeline = TimelineDef.make({
       let index = 0
       return {
         mention: span => chipView(span),
+        // A file the answer links to, as a button running the opener a plugin declares for it (`PathOpener`).
+        path: (target, label) => {
+          const opening = pagePathOpeners.opening({ path: target.path, line: target.line, threadId: facts.threadId })
+          if (opening === undefined) return null
+          return [
+            h.button
+              .attr('type', 'button')
+              .class(classes(codeSpan, styles.pathOpen))
+              .attr('data-path-open', target.path)
+              .attr('data-tip', opening.title)
+              .attr('aria-label', `${opening.title}: ${target.path}${target.line === undefined ? '' : `:${target.line}`}`)
+              .on('click', TimelineMessage.RanCommand({ command: opening.command.replace(/^page\./u, ''), input: opening.input }))
+              .children(...label),
+          ]
+        },
         token: ({ scheme, value }) => {
           index += 1
           const items = slotItems(h, {

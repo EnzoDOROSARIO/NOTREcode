@@ -6,7 +6,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
 import { InlineRefs } from '@maocode/web-plugin/inline-refs'
-import { parseBlocks } from '@maocode/web-plugin/markdown-blocks'
+import { linkTarget, parseBlocks } from '@maocode/web-plugin/markdown-blocks'
 import { MermaidDiagram } from '@maocode/web-plugin/diagram-frame'
 import { type MarkdownRefs, markdownNodes } from '@maocode/web-plugin/markdown'
 
@@ -158,6 +158,52 @@ describe('what a message names', () => {
       s.expect(Locator.text('jj:kxqp')).toExist()
       s.expect(Locator.attr('data-file-path', 'shots/a.png')).toHaveText('the shot')
       s.expect(Locator.attr('data-image')).toBeAbsent()
+    }),
+  )
+})
+
+/**
+ * A file path an answer links to (additions A2): drawn through the refs' `path` with its line read from `:42` or `#L42`,
+ * so the page draws a button when a plugin's opener claims it; with no `path` ref, or a `null` answer, it stays code.
+ */
+describe('a file path an answer links to', () => {
+  const PathProse = Html.component({
+    name: 'PathProse',
+    props: Schema.Struct({ source: Schema.String }),
+    model: Schema.String,
+    message: Refs,
+  }).make({
+    init: $ => $.set($.props.source),
+    update: {},
+    view: (h, source) =>
+      h.div.children(
+        ...markdownNodes(h, source, {
+          ...refs,
+          path: (target, label) =>
+            target.path.endsWith('.md')
+              ? null
+              : [
+                  h.button
+                    .attr('data-opens', target.path)
+                    .attr('data-line', String(target.line ?? ''))
+                    .children(...label),
+                ],
+        }),
+      ),
+  })
+
+  it('reads the line a link names after the path', () => {
+    assert.deepStrictEqual(linkTarget('src/a.ts:42'), { _tag: 'Path', path: 'src/a.ts', line: 42 })
+    assert.deepStrictEqual(linkTarget('src/a.ts#L7'), { _tag: 'Path', path: 'src/a.ts', line: 7 })
+    assert.deepStrictEqual(linkTarget('src/a.ts'), { _tag: 'Path', path: 'src/a.ts', line: undefined })
+  })
+
+  it.effect('draws what the path ref answers, and code where it answers none', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PathProse, { source: 'See [add](src/add.ts:42) and [the notes](NOTES.md).' })
+      s.expect(Locator.attr('data-opens', 'src/add.ts')).toHaveText('add')
+      s.expect(Locator.attr('data-opens', 'src/add.ts')).toHaveAttribute('data-line', '42')
+      s.expect(Locator.attr('data-file-path', 'NOTES.md')).toHaveText('the notes')
     }),
   )
 })

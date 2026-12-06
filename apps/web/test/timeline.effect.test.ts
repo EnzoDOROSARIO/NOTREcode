@@ -517,3 +517,46 @@ describe("a message's ⋯ lists the plugins' entries", () => {
     }).pipe(Effect.scoped),
   )
 })
+
+/** A file an answer links to opens through the plugin whose `PathOpener` claims it (additions A2); with none it stays code. */
+describe('a file an answer links to', () => {
+  const prose: Item = {
+    _tag: 'Prose',
+    key: 'm3:0',
+    messageId: 'm3',
+    author: undefined,
+    authorName: undefined,
+    text: 'See [add](src/add.ts:42).',
+    live: false,
+    at: 0,
+  }
+
+  it.effect('stays code while no plugin opens files', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-path-none', { items: [prose] })
+      s.expect(Locator.attr('data-file-path', 'src/add.ts')).toHaveText('add')
+      s.expect(Locator.attr('data-path-open', 'src/add.ts')).toBeAbsent()
+    }),
+  )
+
+  it.effect("is a button that runs the opener's page command with the path, the line and the thread", () =>
+    Effect.gen(function* () {
+      const dispose = pageRegistry.registerPathOpener({
+        _tag: 'PathOpener',
+        plugin: 'host-open',
+        id: 'editor',
+        title: 'Open in editor',
+        command: 'page.hostopen.path',
+        input: { thread: '{threadId}', path: '{path}', line: '{line}' },
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      const s = yield* opened('t-path-one', { items: [prose] })
+      s.expect(Locator.attr('data-path-open', 'src/add.ts')).toHaveAttribute('data-tip', 'Open in editor')
+      s.click(Locator.attr('data-path-open', 'src/add.ts'))
+      s.expectHas(RunPageCommand.make({ command: 'hostopen.path', input: { thread: 't1', path: 'src/add.ts', line: 42 } })).resolve(
+        RunPageCommand,
+        TimelineMessage.SentCommand(),
+      )
+    }).pipe(Effect.scoped),
+  )
+})

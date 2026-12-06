@@ -631,6 +631,7 @@ const kindWords = {
   'setting-control': 'Setting control',
   'row-kind': 'Row kind',
   'menu-item': 'Menu entry',
+  'path-opener': 'File opener',
   theme: 'Theme',
 } satisfies Record<string, string>
 

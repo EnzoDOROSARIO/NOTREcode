@@ -85,6 +85,8 @@ export interface MarkdownRefs<Msg> {
   readonly image: (image: Extract<InlineRef, { _tag: 'Image' }>, label: View.Children<Msg>) => View.Children<Msg>
   /** An `@kind:target` mention in the text, as the chip the composer drew it with; without it the token stays text. */
   readonly mention?: (span: MentionSpan) => View.Children<Msg>[number]
+  /** A workspace file the text links to, around its label: what opens it (`PathOpener`), `null` to keep it code. */
+  readonly path?: (target: { readonly path: string; readonly line: number | undefined }, label: View.Children<Msg>) => View.Children<Msg> | null
 }
 
 /** One ref drawn by `refs`, around what the text showed for it (`shown`): an unclaimed token keeps `shown`. */
@@ -145,12 +147,14 @@ const inline = <Msg>(h: Html.H<Msg>, text: string, refs: MarkdownRefs<Msg> | und
             .children(...label),
         ]
       if (target._tag === 'Path')
-        return [
-          h.code
-            .class(codeSpan)
-            .attr('data-file-path', target.path)
-            .children(...label),
-        ]
+        return (
+          refs?.path?.({ path: target.path, line: target.line }, label) ?? [
+            h.code
+              .class(codeSpan)
+              .attr('data-file-path', target.path)
+              .children(...label),
+          ]
+        )
       return label
     })
 
