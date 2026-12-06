@@ -116,7 +116,8 @@ describe('the scene captures', () => {
           // The phone captures of this run: a phone page is its scene's island, so no two of them may be the same picture.
           const phone: Array<{ readonly scene: string; readonly file: string; readonly bytes: Uint8Array }> = []
           // A plugin with no web island (the TUI Config screen) declares terminal scenes: the web viewer cannot mount them.
-          const drawn = index.filter(entry => sceneIsland(entry.scenes.plugin) !== undefined).flatMap(entry => entry.scenes.scenes)
+          const mounted = index.filter(entry => sceneIsland(entry.scenes.plugin) !== undefined)
+          const drawn = mounted.flatMap(entry => entry.scenes.scenes)
           for (const found of drawn) {
             const viewport = found.viewport === 'phone' ? '390' : '1280'
             const page = yield* Effect.acquireRelease(
@@ -147,7 +148,7 @@ describe('the scene captures', () => {
           assert.lengthOf(written, drawn.length)
           if (capturing) for (const capture of written) assert.isTrue(yield* fs.exists(capture.file), `${capture.file} exists after writing it`)
           // Every scene was just retaken from the UI on disk: the stamp `captures:check` compares the next change against.
-          if (capturing) yield* CaptureFreshness.stamp({ root: path.resolve(root, '../..'), kind: 'scene' })
+          if (capturing) yield* CaptureFreshness.stamp({ root: path.resolve(root, '../..'), kind: 'scene', plugins: mounted.map(entry => entry.scenes.plugin) })
           assert.isAtLeast(phone.length, 2, 'the index declares more than one phone scene to compare')
           // Every phone capture is its own picture, in this run and in the committed file: nine identical list screenshots
           // were what a scene below the fold left behind, and a name-only check could not tell them apart.

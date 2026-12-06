@@ -112,19 +112,22 @@ const stale = Effect.fn('capture freshness stale')(function* (root: string) {
 
 /**
  * Records that one kind of captures was just retaken from the UI on disk: called by the runner that wrote them (the scene
- * capture suite, proofs:generate), never by hand. `plugins` narrows to the groups the run covered.
+ * capture suite, proofs:generate), never by hand, with the plugins whose pictures it retook. The runner names them,
+ * because proofs:generate writes the index that lists a new target only after its pictures: groups read from that index
+ * left every first-time plugin unstamped.
  */
 const stamp = Effect.fn('capture freshness stamp')(function* (options: {
   readonly root: string
   readonly kind: Kind
-  readonly plugins?: ReadonlyArray<string>
+  readonly plugins: ReadonlyArray<string>
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const stamps = { ...(yield* readStamps(options.root)) }
-  for (const row of yield* groups(options.root))
-    if (row.group.kind === options.kind && (options.plugins === undefined || options.plugins.includes(row.group.plugin)))
-      stamps[row.group.key] = row.fingerprint.key
+  for (const plugin of new Set(options.plugins)) {
+    const fingerprint = yield* GateCache.fingerprint({ root: options.root, globs: sourcesOf(plugin) })
+    if (fingerprint.files > 0) stamps[`${options.kind}:${plugin}`] = fingerprint.key
+  }
   const sorted = Object.fromEntries(Object.entries(stamps).toSorted(([left], [right]) => left.localeCompare(right)))
   yield* fs.writeFileString(path.join(options.root, stampsFile), `${JSON.stringify(sorted, null, 2)}\n`)
 })

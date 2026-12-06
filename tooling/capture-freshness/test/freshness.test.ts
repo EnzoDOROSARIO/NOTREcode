@@ -39,7 +39,7 @@ describe('capture freshness', () => {
           ['panel:demo'],
           'a capture with no stamp is stale',
         )
-        yield* CaptureFreshness.stamp({ root, kind: 'panel' })
+        yield* CaptureFreshness.stamp({ root, kind: 'panel', plugins: ['demo'] })
         assert.deepStrictEqual(yield* CaptureFreshness.stale(root), [], 'stamped right after its captures: fresh')
 
         yield* write('plugins/demo/src/ui/view.ts', 'export const view = 2\n')
@@ -56,10 +56,36 @@ describe('capture freshness', () => {
       }).pipe(Effect.scoped),
     )
 
+    /**
+     * proofs:generate takes the pictures, stamps, and only then writes the index naming the new targets: a stamp read
+     * from the old index skipped every plugin the run covered for the first time, and the next check called its brand-new
+     * pictures stale.
+     */
+    it.effect('stamps a group the runner covered for the first time, before the index names it', () =>
+      Effect.gen(function* () {
+        const { root, write } = yield* scratch
+        yield* write('plugins/fresh/src/ui/view.ts', 'export const view = 1\n')
+        yield* write('apps/web/artifacts/generated/panel-fresh-view-desktop.png', 'png')
+        yield* write('apps/web/artifacts/generated/panel-fresh-view-phone.png', 'png')
+        yield* CaptureFreshness.stamp({ root, kind: 'panel', plugins: ['demo', 'fresh'] })
+        yield* write(
+          'verification/features/generated.json',
+          JSON.stringify({
+            targets: [
+              { kind: 'panel', plugin: 'demo', id: 'demo.view' },
+              { kind: 'panel', plugin: 'fresh', id: 'fresh.view' },
+            ],
+            features: {},
+          }),
+        )
+        assert.deepStrictEqual(yield* CaptureFreshness.stale(root), [])
+      }).pipe(Effect.scoped),
+    )
+
     it.effect('a file outside the plugin UI leaves its captures fresh', () =>
       Effect.gen(function* () {
         const { root, write } = yield* scratch
-        yield* CaptureFreshness.stamp({ root, kind: 'panel' })
+        yield* CaptureFreshness.stamp({ root, kind: 'panel', plugins: ['demo'] })
         yield* write('plugins/demo/src/store.ts', 'export const store = 1\n')
         assert.deepStrictEqual(yield* CaptureFreshness.stale(root), [])
       }).pipe(Effect.scoped),
