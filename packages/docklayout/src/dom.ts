@@ -25,6 +25,13 @@ const nearestEdge = (fx: number, fy: number): { readonly edge: Edge; readonly di
 }
 
 /**
+ * A drop on the layout's edge band: the bottom band is the bottom panel's (owner round 33: a split there looked like
+ * the bottom panel without its hide button), the others split the main area at that edge.
+ */
+const edgeBandTarget = (options: { readonly edge: Edge; readonly bottomTabs: number }): DropTarget =>
+  options.edge === 'bottom' ? { _tag: 'Bottom', index: options.bottomTabs } : { _tag: 'Root', edge: options.edge }
+
+/**
  * Where a tab dragged to (`x`, `y`) would land; `null` outside every target. A tab strip wins over the layout edge
  * band (strips run along the top edge), the band wins over a group's own edges.
  */
@@ -125,7 +132,7 @@ const dropTargetAt = (x: number, y: number): DropTarget | null => {
   const bounds = (root.querySelector('[data-wb-center]') ?? root).getBoundingClientRect()
   const band = nearestEdge((x - bounds.left) / bounds.width, (y - bounds.top) / bounds.height)
   const bandPixels = band.edge === 'left' || band.edge === 'right' ? band.distance * bounds.width : band.distance * bounds.height
-  if (bandPixels < rootZone) return { _tag: 'Root', edge: band.edge }
+  if (bandPixels < rootZone) return edgeBandTarget({ edge: band.edge, bottomTabs: root.querySelectorAll('[data-wb-bottom] [data-wb-tab]').length })
   const group = hit.closest('[data-wb-group]')
   const groupId = group?.getAttribute('data-wb-group')
   // An empty main area (everything docked or closed) takes the tab as its first group.
@@ -211,4 +218,4 @@ const apple = /mac|iphone|ipad/iu.test(`${navigator.platform} ${navigator.userAg
 const copyHeld = (event: MouseEvent | KeyboardEvent) => (apple ? event.metaKey : event.ctrlKey)
 
 /** Reading the drawn layout during a gesture. */
-export const LayoutDom = { dropTargetAt, branchExtent, rootSize, copyHeld, menuPlacement, placeMenu }
+export const LayoutDom = { dropTargetAt, branchExtent, rootSize, copyHeld, menuPlacement, placeMenu, edgeBandTarget }
