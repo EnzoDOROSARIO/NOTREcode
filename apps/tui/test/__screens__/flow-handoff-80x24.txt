@@ -2,7 +2,7 @@
 │/ search              ││ you                                                  │
 │  the handoff brief d…││  the handoff brief drops the last line of every tool │
 │  the handoff brief d…││  result                                              │
-│                      ││  ── Model scripted/default ──                        │
+│                      ││                                                      │
 │ ┌─ Handoff · this thread · 2 ──────────────────────────────────────────────┐ │
 │ │ › ⇢ summarize → default <at> · ⏎ opens it                    │ │
 │ │   ◆ default             scripted/default · h hands off                   │ │

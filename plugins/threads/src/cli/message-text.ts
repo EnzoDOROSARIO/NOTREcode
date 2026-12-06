@@ -38,7 +38,9 @@ const partText = (part: MessagePart): string => {
       const interrupt = part.kind === interruptPartKind ? Interrupts.decode(part.data) : undefined
       if (interrupt !== undefined) return `[${Interrupts.describe(interrupt)}]`
       const change = part.kind === modelChangePartKind ? ModelChanges.decode(part.data) : undefined
-      return change === undefined ? `[${part.kind}]` : `[${ModelChanges.describe(change)}]`
+      if (change === undefined) return `[${part.kind}]`
+      // The first answer's receipt reads after the answer (`body`), as the web and TUI timelines draw it under it.
+      return ModelChanges.receipt(change) === undefined ? `[${ModelChanges.describe(change)}]` : ''
     }
   }
 }
@@ -66,12 +68,15 @@ const authorOf = (message: Message, names?: AuthorNames): string => {
   return name === undefined || name === labelOf(message.author.id) ? tagged : `${name} (${tagged})`
 }
 
+/** The first answer's receipt a message carries, as its closing marker: which machine, account and model answered. */
+const receiptOf = (message: Message): ReadonlyArray<string> => {
+  const change = ModelChanges.changeOf(message)
+  const receipt = change === undefined ? undefined : ModelChanges.receipt(change)
+  return receipt === undefined ? [] : [`[${receipt}]`]
+}
+
 /** The text of one message with its non-text parts as markers: the row's content, before any width applies. */
-const body = (message: Message): string =>
-  message.parts
-    .map(partText)
-    .filter(fragment => fragment !== '')
-    .join(' ')
+const body = (message: Message): string => [...message.parts.map(partText), ...receiptOf(message)].filter(fragment => fragment !== '').join(' ')
 
 /**
  * The layout width every row here is designed for. A terminal is often wider, but a phone client and a pasted

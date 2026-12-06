@@ -1,10 +1,10 @@
 ┌─ threads 1 ──────────────────┐┌─ review the storefront change ───────────────────────────────────────────────────────┐
 │/ search                      ││ you                                                                                  │
 │● review the storefront change││  review the storefront change                                                        │
-│                              ││  ── Model scripted/default ──                                                        │
 │                              ││                                                                                      │
 │                              ││ default                                                                              │
 │                              ││  noted                                                                               │
+│                              ││  ── Answered on <machine> · scripted/default ──                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │              ┌─ Agents · 7 ───────────────────────────────────────────────────────────────────────────┐              │

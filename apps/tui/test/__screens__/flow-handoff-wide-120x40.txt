@@ -1,10 +1,10 @@
 ┌─ threads <n> ──────────────────┐┌─ the handoff brief drops the last line of every tool result ─────────────────────────┐
 │/ search                      ││ you                                                                                  │
 │  the handoff brief drops the…││  the handoff brief drops the last line of every tool result                          │
-│  the handoff brief drops the…││  ── Model scripted/default ──                                                        │
-│                              ││                                                                                      │
+│  the handoff brief drops the…││                                                                                      │
 │                              ││ default                                                                              │
 │                              ││  noted                                                                               │
+│                              ││  ── Answered on <machine> · scripted/default ──                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │

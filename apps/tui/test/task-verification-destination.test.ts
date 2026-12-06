@@ -9,7 +9,7 @@ import { darkTheme } from '../src/app/theme.ts'
 import { view } from '../src/app/view.ts'
 import { Paint } from '../src/render/paint.ts'
 import { runTui } from '../src/runtime.ts'
-import { makeFrames, makeTestTerminal, maskLease, scratchHome, type Seen } from './harness.ts'
+import { makeFrames, makeTestTerminal, maskFrameText, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
 /**
@@ -24,7 +24,7 @@ import { frameMatching } from './screen-frames.ts'
 
 /** Task ids and the pairing lease are minted per run: the recorded frames fold them, so a rerun rewrites nothing. */
 const masked = (text: string) =>
-  maskLease(text)
+  maskFrameText(text)
     .replace(/b:[0-9a-z]{4}\b/gu, 'b:<id>')
     .replace(/task=[0-9a-z]{4}\b/gu, 'task=<id>')
 

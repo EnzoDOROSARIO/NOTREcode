@@ -1,8 +1,8 @@
 ┌─ threads 2 ──────────┐┌─ split the counting between subagents ───────────────┐
 │/ search              ││ you                                                  │
 │  split the counting …││  split the counting between subagents                │
-│  apples              ││  ── Model scripted/default ──                        │
-│                      ││                                                      │
+│  apples              ││                                                      │
+│                      ││ default                                              │
 │ ┌─ Subagents · children · 1 ───────────────────────────────────────────────┐ │
 │ │ › ✓ apples   completed · no agent named · reported · ↩ apples: 3         │ │
 │ │                                                                          │ │

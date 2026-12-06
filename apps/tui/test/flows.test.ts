@@ -7,7 +7,7 @@ import { view } from '../src/app/view.ts'
 import { darkTheme } from '../src/app/theme.ts'
 import { Paint } from '../src/render/paint.ts'
 import { runTui } from '../src/runtime.ts'
-import { demoPlugin, makeFrames, makeTestTerminal, maskLease, replay, scratchHome, type Seen } from './harness.ts'
+import { demoPlugin, makeFrames, makeTestTerminal, maskFrameText, replay, scratchHome, type Seen } from './harness.ts'
 
 /**
  * Key-driven flows against a real local runtime (SQLite, runs, the agent loop) with a scripted model: every call the
@@ -123,7 +123,7 @@ describe('flows', () => {
           yield* snapshot('resized', resized)
           const output = term.output.join('')
           const repaint = output.lastIndexOf('\u001b[2J')
-          assert.strictEqual(maskLease(replay(output.slice(repaint), { columns: 60, rows: 20 })), resized.text, 'the written bytes reproduce the frame')
+          assert.strictEqual(maskFrameText(replay(output.slice(repaint), { columns: 60, rows: 20 })), resized.text, 'the written bytes reproduce the frame')
 
           yield* term.press('ctrl+q')
           yield* Fiber.join(tui)

@@ -1,7 +1,7 @@
 ┌─ threads 1 ──────────┐┌─ say hi ────────────────────────────────── ↑ 3 ──────┐
-│/ search              ││                                                      │
-│  say hi              ││ default                                              │
-│                      ││  The primary answered.                               │
+│/ search              ││ default                                              │
+│  say hi              ││  The primary answered.                               │
+│                      ││  ── Answered on <machine> · scripted/default ──      │
 │                      ││                                                      │
 │                      ││ you                                                  │
 │                      ││  now fail over                                       │

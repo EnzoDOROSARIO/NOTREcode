@@ -8,8 +8,10 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 const Result = Schema.fromJsonString(Schema.Struct({ threadId: Schema.String }))
 
+/** The machine a receipt names is this host's: masked, so the recorded output reads the same on every machine. */
 const placeholders = (dirs: Scratch, text: string) => [
   [dirs.home, '<home>'] as const,
+  ...[...text.matchAll(/\[Answered on (.+?) · scripted\//gu)].flatMap(match => (match[1] === undefined ? [] : [[match[1], '<machine>'] as const])),
   [dirs.project, '<project>'] as const,
   ...[...text.matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu)].map(match => [match[0], '<id>'] as const),
   ...[...text.matchAll(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu)].map(match => [match[0], '<time>'] as const),
@@ -38,7 +40,8 @@ describe('the model a thread runs on, from the CLI', () => {
         const shown = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', thread] })
         assert.isTrue(shown.success, shown.output)
         assert.match(shown.stdout, new RegExp(`^ {2}model +scripted/fast · 1 change\\(s\\): mao threads model ${thread}$`, 'mu'), shown.stdout)
-        assert.include(shown.stdout, '[Model scripted/default]')
+        // The first answer's receipt (lead decision 2026-12-06): the machine, then the model, after the answer's text.
+        assert.match(shown.stdout, /\tOne\. \[Answered on .+ · scripted\/default\]$/mu, shown.stdout)
         assert.include(shown.stdout, '[Model scripted/default → scripted/fast (selected)]')
 
         const model = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'model', thread] })

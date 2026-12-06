@@ -1,8 +1,8 @@
 ┌─ threads 3 ──────────┐┌─ the parser drops the last line ─────────────────────┐
 │/ search              ││ you                                                  │
 │  the parser drops th…││  the parser drops the last line                      │
-│  the parser drops th…││  ── Model scripted/default ──                        │
-│● the parser drops th…││                                                      │
+│  the parser drops th…││                                                      │
+│● the parser drops th…││ default                                              │
 │ ┌─ Best of · open · 3 ─────────────────────────────────────────────────────┐ │
 │ │   ▤ Fix the failing parser test. 2 attempts · open · started <at>… │ │
 │ │ ›   1. candidate 1               the batch’s model · run <id> · no … │ │

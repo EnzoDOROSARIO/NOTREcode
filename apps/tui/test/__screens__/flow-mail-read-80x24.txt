@@ -1,8 +1,8 @@
 ┌─ threads 1 ──────────┐┌─ the parser drops the last line ────────── ↑ 4 ──────┐
-│/ search              ││ default                                              │
-│  the parser drops th…││  noted                                               │
-│                      ││                                                      │
+│/ search              ││  noted                                               │
+│  the parser drops th…││                                                      │
 │                      ││ mail:local                                           │
+│                      ││  Message <id> from   │
 │ ┌─ Mail · 1 ───────────────────────────────────────────────────────────────┐ │
 │ │ › ◉ please triage the flaky test read · local → thread:<id>… │ │
 │ │                                                                          │ │
@@ -10,7 +10,7 @@
 │ │                                                                          │ │
 │ │ [⏎] Read  [r] Answer  [esc] close                                        │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
-│                      ││  }.                                                  │
+│                      ││  ── Answered on <machine> · scripted/default ──      │
 │                      ││                                                      │
 │                      ││ you                                                  │
 │                      ││  go on then                                          │

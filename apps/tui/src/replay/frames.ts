@@ -8,11 +8,37 @@ import type { ColorDepth } from '../render/style.ts'
  * One drawn frame as a replay declares it: the cells as plain text (what a terminal shows) and the bytes the loop wrote
  * to draw it (a diff against the frame before, which is what makes a replay byte-identical rather than merely equal).
  */
+const machineMask = '<machine>'
+
 /**
- * A lease id is random, so a frame that shows one cannot be compared byte for byte with a later run: a capture keeps the
- * chip and masks the id, and a test that needs the id itself reads it from the model.
+ * The first answer's receipt names the machine that answered, which is whichever host ran the capture: masked, and the
+ * spaces after it widened or narrowed by the difference, so a box's right edge stays in its column on every host.
  */
-export const maskLease = (text: string): string => text.replace(/pair [0-9a-f]{8}/gu, 'pair <lease>')
+const maskMachineLine = (line: string): string => {
+  const found = /Answered on (\S+) · /u.exec(line)
+  const machine = found?.[1]
+  if (found === null || machine === undefined || machine === machineMask) return line
+  const start = found.index + 'Answered on '.length
+  const masked = `${line.slice(0, start)}${machineMask}${line.slice(start + machine.length)}`
+  const delta = machineMask.length - machine.length
+  const gap = /( *)(?=│)/u.exec(masked.slice(start + machineMask.length))
+  if (gap === null) return masked
+  const at = start + machineMask.length + gap.index
+  const width = Math.max(0, (gap[1] ?? '').length - delta)
+  return `${masked.slice(0, at)}${' '.repeat(width)}${masked.slice(at + (gap[1] ?? '').length)}`
+}
+
+/**
+ * What changes from run to run in a frame, masked so a capture compares byte for byte with a later run: a lease id is
+ * random (the chip stays, the id is masked; a test that needs the id reads it from the model), and the receipt's machine
+ * is the host's.
+ */
+export const maskFrameText = (text: string): string =>
+  text
+    .replace(/pair [0-9a-f]{8}/gu, 'pair <lease>')
+    .split('\n')
+    .map(maskMachineLine)
+    .join('\n')
 
 export interface TuiFrame {
   readonly index: number

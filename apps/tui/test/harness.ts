@@ -1,4 +1,5 @@
 import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { ModelChanges, modelChangePartKind } from '@maocode/threads/contracts'
 import { type Cause, Deferred, Effect, FileSystem, Option, Path, Queue, Schema, Stream, SubscriptionRef } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { step } from '../src/app/loop.ts'
@@ -9,7 +10,7 @@ import { darkTheme } from '../src/app/theme.ts'
 import type { Frame } from '../src/app/view.ts'
 import { view } from '../src/app/view.ts'
 import { makeRawDecoder } from '../src/input/raw.ts'
-import { maskLease } from '../src/replay/frames.ts'
+import { maskFrameText } from '../src/replay/frames.ts'
 import { Canvas } from '../src/render/screen.ts'
 import { Text } from '../src/render/text.ts'
 
@@ -79,7 +80,7 @@ export const makeTestTerminal = (size: { readonly columns: number; readonly rows
     }
   })
 
-export { maskLease }
+export { maskFrameText }
 
 export interface Seen {
   readonly text: string
@@ -100,11 +101,34 @@ const realSleep = (milliseconds: number): Effect.Effect<void> => Effect.promise(
  */
 const frameWaitMs = 20_000
 
+/**
+ * The model with the first answer's receipt naming `<machine>`: the host's name is folded before layout, where its length
+ * can no longer move a wrap or what an overlay leaves showing, so a frame is the same text on every machine.
+ */
+export const foldMachine = (model: Model): Model | undefined => {
+  let folded = false
+  const messages = model.messages.map(message => ({
+    ...message,
+    parts: message.parts.map(part => {
+      if (part._tag !== 'Extension' || part.kind !== modelChangePartKind) return part
+      const change = ModelChanges.decode(part.data)
+      if (change?.via === undefined) return part
+      folded = true
+      return { ...part, data: { ...change, via: { ...change.via, machine: '<machine>' } } }
+    }),
+  }))
+  return folded ? { ...model, messages } : undefined
+}
+
 /** The frames the TUI drew, as a ref a test waits on: `until` resolves with the first frame (current included) that matches. */
 export const makeFrames = Effect.gen(function* () {
   const ref = yield* SubscriptionRef.make<Seen | null>(null)
+  const textOf = (frame: Frame, model: Model) => {
+    const folded = foldMachine(model)
+    return maskFrameText(Canvas.toPlainText((folded === undefined ? frame : view(folded, darkTheme)).screen))
+  }
   return {
-    onFrame: (frame: Frame, model: Model) => SubscriptionRef.set(ref, { text: maskLease(Canvas.toPlainText(frame.screen)), model, frame }),
+    onFrame: (frame: Frame, model: Model) => SubscriptionRef.set(ref, { text: textOf(frame, model), model, frame }),
     /** Not a speed assertion: a frame that never comes fails with the last frame drawn instead of a bare test timeout. */
     until: (predicate: (seen: Seen) => boolean, options?: { readonly timeoutMs?: number }) =>
       Effect.raceFirst(

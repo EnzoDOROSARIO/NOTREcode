@@ -1,8 +1,8 @@
 ┌─ threads 1 ──────────┐┌─ Ask me one thing ───────────────────────────────────┐
 │/ search              ││ you                                                  │
 │● Ask me one thing    ││  Ask me one thing                                    │
-│                      ││  ── Model scripted/default ──                        │
 │                      ││  ▸ questions.ask question=Which database … … running │
+│                      ││  ── Answered on <machine> · scripted/default ──      │
 │                      ││                                                      │
 │                      ││ ❓ Agent asks                                        │
 │                      ││ Which database should the queue use?                 │

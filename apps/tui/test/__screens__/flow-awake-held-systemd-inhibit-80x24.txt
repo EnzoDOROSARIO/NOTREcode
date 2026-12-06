@@ -1,8 +1,8 @@
 ┌─ threads 1 ──────────┐┌─ Do the thing ───────────────────────────────────────┐
 │/ search              ││ you                                                  │
 │  Do the thing        ││  Do the thing                                        │
-│                      ││  ── Model scripted/default ──                        │
 │                      ││  ▸ demo.wait                               … running │
+│                      ││  ── Answered on <machine> · scripted/default ──      │
 │ ┌─ Awake · 2 ──────────────────────────────────────────────────────────────┐ │
 │ │ › ◐ held by systemd-inhibit one piece of work is holding it · until it … │ │
 │ │   a run in flight           since just now · runs.drive · <id>           │ │

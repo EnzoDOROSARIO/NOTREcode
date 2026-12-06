@@ -1,8 +1,8 @@
 ┌─ threads 1 ──────────┐┌─ split the counting between subagents ───────────────┐
 │/ search              ││ you                                                  │
 │  split the counting …││  split the counting between subagents                │
-│                      ││  ── Model scripted/default ──                        │
 │                      ││                                                      │
+│                      ││ default                                              │
 │ ┌─ Subagents · children · 1 ───────────────────────────────────────────────┐ │
 │ │ › ○ no subagent yet an agent starts one with agent.delegate; `mao tool … │ │
 │ │                                                                          │ │

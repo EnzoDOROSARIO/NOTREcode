@@ -136,8 +136,15 @@ const failedTurnOf = (lastRun: Model['lastRun'] | undefined): Item | undefined =
 /** The items the thread's own messages draw: everything the run has already posted. */
 const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<Item> => {
   const items: Array<Item> = []
+  /** The first answer's receipt, held until its turn ends (the next message a person sends, or the transcript's end), as the web draws it. */
+  let receipt: Item | undefined
+  const settle = () => {
+    if (receipt !== undefined) items.push(receipt)
+    receipt = undefined
+  }
   for (const message of input.messages) {
     if (message.author.kind === 'human') {
+      settle()
       const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
       const files = message.parts.flatMap(part =>
         part._tag === 'AttachmentRef' ? [{ name: part.name ?? part.uri, mediaType: part.mediaType, size: part.size }] : [],
@@ -169,7 +176,9 @@ const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<It
       if (part._tag === 'Extension' && part.kind === compactionKind) items.push({ _tag: 'Notice', key, text: 'Context compacted' })
       if (part._tag === 'Extension' && part.kind === modelChangePartKind) {
         const change = ModelChanges.decode(part.data)
-        if (change !== undefined) items.push({ _tag: 'Notice', key, text: ModelChanges.describe(change) })
+        const first = change === undefined ? undefined : ModelChanges.receipt(change)
+        if (first !== undefined) receipt = { _tag: 'Notice', key: `${message.id}:receipt`, text: first }
+        else if (change !== undefined) items.push({ _tag: 'Notice', key, text: ModelChanges.describe(change) })
       }
       if (part._tag === 'Extension' && part.kind === interruptPartKind) {
         const interrupt = Interrupts.decode(part.data)
@@ -177,6 +186,7 @@ const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<It
       }
     })
   }
+  settle()
   const failed = failedTurnOf(input.lastRun)
   if (failed !== undefined) items.push(failed)
   return items

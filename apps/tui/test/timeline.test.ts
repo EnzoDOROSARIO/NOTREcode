@@ -66,6 +66,35 @@ describe('tui timeline model changes', () => {
     const rows = timelineItems({ ...items(), messages: [changed] })
     assert.deepStrictEqual(rows[0], { _tag: 'Notice', key: `${changed.id}:0`, text: 'Model scripted/default → scripted/fast (selected)' })
   })
+
+  // Lead decision 2026-12-06: the web's first-answer receipt, in the TUI too.
+  it('draws the first answer’s receipt under the answer: the machine, the account and the model that handled it', () => {
+    const first: Message = {
+      ...message(librarian, 'Hello.'),
+      parts: [
+        {
+          _tag: 'Extension',
+          kind: 'agent.model',
+          data: {
+            from: null,
+            to: { model: 'claude/opus', provider: 'claude', effort: null },
+            reason: 'initial',
+            by: 'local',
+            detail: null,
+            runId: 'r1',
+            via: { machine: 'studio', account: 'work' },
+          },
+        },
+        { _tag: 'Text', text: 'Hello.' },
+      ],
+    }
+    const rows = timelineItems({ ...items(), messages: [first] })
+    assert.deepStrictEqual(
+      rows.map(row => row._tag),
+      ['Prose', 'Notice'],
+    )
+    assert.deepStrictEqual(rows[1], { _tag: 'Notice', key: `${first.id}:receipt`, text: 'Answered on studio · work · claude/opus' })
+  })
 })
 
 /** A thread of `count` messages in a model, the shape a long session leaves behind. */

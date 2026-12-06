@@ -1,10 +1,10 @@
 ┌─ threads 1 ──────────┐┌─ Say hello ──────────────────────────────────────────┐
 │/ search              ││ you                                                  │
 │● Say hello           ││  Say hello                                           │
-│                      ││  ── Model scripted/default ──                        │
 │                      ││                                                      │
 │                      ││ default                                              │
 │                      ││  Hello from the agent.                               │
+│                      ││  ── Answered on <machine> · scripted/default ──      │
 │                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │

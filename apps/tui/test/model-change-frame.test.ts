@@ -58,7 +58,11 @@ describe('the TUI names the model a thread runs on, and the swap that changed it
           })
           assert.strictEqual(answered.model.width, width, 'the frame is 80 columns wide')
           assert.strictEqual(answered.model.height, height, 'the frame is 24 rows tall')
-          assert.include(folded(answered), '── Model scripted/default ──', 'the notice row names the model that answered')
+          assert.include(
+            folded(answered),
+            '── Answered on <machine> · scripted/default ──',
+            'the first answer’s receipt names the machine (masked) and the model that answered',
+          )
           assert.include(folded(answered), 'The primary answered.')
           assert.include(folded(answered), 'default · scripted/default', 'the status line names the model the thread runs on')
 

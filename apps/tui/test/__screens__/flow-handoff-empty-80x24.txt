@@ -2,7 +2,7 @@
 │/ search              ││ you                                                  │
 │  the handoff brief d…││  the handoff brief drops the last line of every tool │
 │                      ││  result                                              │
-│                      ││  ── Model scripted/default ──                        │
+│                      ││                                                      │
 │ ┌─ Handoff · this thread · 2 ──────────────────────────────────────────────┐ │
 │ │ › ○ no handoffs yet `mao threads handoff <thread>` makes one             │ │
 │ │   ◆ default         scripted/default · h hands off                       │ │

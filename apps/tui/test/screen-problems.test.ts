@@ -137,7 +137,9 @@ describe('the problems screen', () => {
         )
         assert.include(narrowed.text, 'src/app.ts', 'the row names the file that was read')
         assert.include(narrowed.text, 'boom here', 'and the problem the server published for it')
-        assert.notInclude(narrowed.text, 'src/lib/util.ts', 'a file the query does not name is not read')
+        // The transcript above the screen still shows the write that made that file: the claim is about the screen's rows.
+        const narrowedRows = narrowed.model.overlay._tag === 'Screen' ? narrowed.model.overlay.rows : []
+        assert.notInclude(narrowedRows.map(row => `${row.label} ${row.detail}`).join('\n'), 'src/lib/util.ts', 'a file the query does not name is not read')
         yield* snapshot('problems-filtered', narrowed)
 
         // Enter first keeps the query (the filter line owns the key while it is open), then runs the picked row.

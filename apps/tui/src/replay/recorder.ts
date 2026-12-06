@@ -17,7 +17,7 @@ import type { Frame } from '../app/view.ts'
 import { Canvas } from '../render/screen.ts'
 import { recordingConnection } from './connection.ts'
 import { ReplayUnsettled } from './divergence.ts'
-import { maskLease, type TuiFrame } from './frames.ts'
+import { maskFrameText, type TuiFrame } from './frames.ts'
 import { isInjected } from './messages.ts'
 import { makeRecordWriter } from './writer.ts'
 
@@ -127,7 +127,7 @@ export const startTuiRecording = (options: TuiRecordingOptions): Effect.Effect<T
           const index = (yield* Ref.get(frames)).length
           yield* Ref.update(frames, drawn => [
             ...drawn,
-            { index, width: frame.screen.width, height: frame.screen.height, text: maskLease(Canvas.toPlainText(frame.screen)), bytes },
+            { index, width: frame.screen.width, height: frame.screen.height, text: maskFrameText(Canvas.toPlainText(frame.screen)), bytes },
           ])
           yield* sink.writer.render(index)
         }),

@@ -1,7 +1,7 @@
 ┌─ threads 1 ──────────┐┌─ review the storefront change ───────────────────────┐
 │/ search              ││ you                                                  │
 │● review the storefro…││  review the storefront change                        │
-│                      ││  ── Model scripted/default ──                        │
+│                      ││                                                      │
 │ ┌─ Agents · 7 ─────────────────────────────────────────────────────────────┐ │
 │ │ › ○ designer   model inherit · approvals inherit · all tools · 41 call … │ │
 │ │   ○ drawer     model inherit · approvals inherit · 18 tools              │ │

@@ -1,8 +1,8 @@
 ┌─ threads 1 ──────────┐┌─ where did the build go ─────────────────────────────┐
 │/ search              ││ you                                                  │
 │● where did the build…││  where did the build go                              │
-│                      ││  ── Model scripted/default ──                        │
 │                      ││                                                      │
+│                      ││ default                                              │
 │ ┌─ Activity · 4 ───────────────────────────────────────────────────────────┐ │
 │ │ › ✗ frontend build failed         build · 2m ago · a thread · → mao run… │ │
 │ │   ! release note is still a draft note · 15m ago                         │ │

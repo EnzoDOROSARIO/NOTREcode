@@ -1,9 +1,9 @@
 import { Effect, Ref } from 'effect'
 import { darkTheme } from '../src/app/theme.ts'
 import { view } from '../src/app/view.ts'
-import { maskLease } from '../src/replay/frames.ts'
+import { maskFrameText } from '../src/replay/frames.ts'
 import { Canvas } from '../src/render/screen.ts'
-import type { Seen } from './harness.ts'
+import { foldMachine, type Seen } from './harness.ts'
 
 /**
  * The frame drawn again with a temp root written `<scratch>`. The root's length depends on TMPDIR, so it is folded in the
@@ -12,7 +12,7 @@ import type { Seen } from './harness.ts'
 export const atScratch = (seen: Seen, root: string): string => {
   const fold = (text: string) => text.replaceAll(root, '<scratch>')
   const overlay = seen.model.overlay
-  const redraw = (model: Seen['model']) => maskLease(Canvas.toPlainText(view(model, darkTheme).screen))
+  const redraw = (model: Seen['model']) => maskFrameText(Canvas.toPlainText(view(foldMachine(model) ?? model, darkTheme).screen))
   if (overlay._tag === 'OpResult') return redraw({ ...seen.model, overlay: { ...overlay, text: fold(overlay.text) } })
   if (overlay._tag === 'Screen')
     return redraw({ ...seen.model, overlay: { ...overlay, rows: overlay.rows.map(row => ({ ...row, label: fold(row.label), detail: fold(row.detail) })) } })

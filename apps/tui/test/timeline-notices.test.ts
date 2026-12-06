@@ -162,7 +162,11 @@ const scene = (width: number, height: number) =>
     yield* term.type('say hi')
     yield* term.press('return')
     const opened = yield* frames.until(seen => seen.model.run === null && seen.model.messages.some(message => message.author.kind === 'agent'))
-    assert.include(folded(opened), '── Model scripted/default ──', 'the notice row names the model that answered')
+    assert.include(
+      folded(opened),
+      '── Answered on <machine> · scripted/default ──',
+      'the first answer’s receipt names the machine (masked) and the model that answered',
+    )
     yield* snapshot('model', opened)
 
     // The next call is rate-limited: the chain answers on the fallback, and the row says old → new.

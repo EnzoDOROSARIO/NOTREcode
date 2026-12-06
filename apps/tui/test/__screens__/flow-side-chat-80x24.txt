@@ -1,8 +1,8 @@
 ┌─ threads 2 ──────────┐┌─ the parser drops the last line ─────────────────────┐
 │/ search              ││ you                                                  │
 │  Side chat · the par…││  the parser drops the last line                      │
-│  the parser drops th…││  ── Model scripted/default ──                        │
-│                      ││                                                      │
+│  the parser drops th…││                                                      │
+│                      ││ default                                              │
 │ ┌─ Side chat · side chat · 1 ──────────────────────────────────────────────┐ │
 │ │ › ◧ Side chat · the parser drops the l… reads to seq 0 · a opens a ques… │ │
 │ │                                                                          │ │

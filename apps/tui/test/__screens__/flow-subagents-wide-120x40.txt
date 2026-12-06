@@ -1,10 +1,10 @@
 ┌─ threads 2 ──────────────────┐┌─ split the counting between subagents ───────────────────────────────────────────────┐
 │/ search                      ││ you                                                                                  │
 │  split the counting between …││  split the counting between subagents                                                │
-│  apples                      ││  ── Model scripted/default ──                                                        │
-│                              ││                                                                                      │
+│  apples                      ││                                                                                      │
 │                              ││ default                                                                              │
 │                              ││  Ready.                                                                              │
+│                              ││  ── Answered on <machine> · scripted/default ──                                      │
 │                              ││                                                                                      │
 │                              ││ you                                                                                  │
 │                              ││  Subagent result (1 reported):                                                       │

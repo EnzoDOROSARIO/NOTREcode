@@ -1,13 +1,13 @@
 ┌─ threads 1 ──────────────────┐┌─ tighten the parser ─────────────────────────────────────────────────────────────────┐
 │/ search                      ││ you                                                                                  │
 │  tighten the parser          ││  tighten the parser                                                                  │
-│                              ││  ── Model scripted/default ──                                                        │
 │                              ││  ▸ fs.write path=src/app.ts content=const a = BOOM const b = warn                  ✓ │
 │                              ││  ▸ fs.write path=src/lib/util.ts content=export const gone = BOOM                  ✓ │
 │                              ││  ▸ fs.write path=src/clean.ts content=export const ok = 1                          ✓ │
 │                              ││                                                                                      │
 │                              ││ default                                                                              │
 │                              ││  Written.                                                                            │
+│                              ││  ── Answered on <machine> · scripted/default ──                                      │
 │              ┌─ Problems · src/app.ts · 3 ────────────────────────────────────────────────────────────┐              │
 │              │ / filter                                                                               │              │
 │              │ › ✖ src/app.ts:1:1 boom here      error                                                │              │
