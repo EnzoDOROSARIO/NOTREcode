@@ -7,7 +7,7 @@ import { AskApprovals, ApprovalsMessage, approvalsComponent, LoadApprovals, SetA
 import { threadApprovalsPanel } from '../src/ui-metadata.ts'
 
 /**
- * Who needs approval, in the thread's own settings (owner round 40 council, D43): the policy moved out of Share into a
+ * Who needs approval, in the thread's own settings (owner round 40 council, D39): the policy moved out of Share into a
  * thread panel of its own, the thread menu's place for a conversation's settings, and its default is approval required
  * for everyone but the owner. A manager picks it; letting everyone's agents run unasked asks first; anyone else reads it.
  */

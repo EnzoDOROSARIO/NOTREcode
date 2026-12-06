@@ -26,7 +26,7 @@ import { Invite, invitesCreate, invitesLink, invitesList, invitesReset, invitesR
  * 40 council): on top, invite one person by name; then General access — Restricted, or anyone with the link and its role
  * (an invitation for anyone, D17); then everyone with access, each with a role named by what it allows (View, Comment,
  * Prompt agents; the owner fixed) whose last choice removes them, and a Needs approval mark where the thread's policy asks
- * (D43); and at the foot a Copy link that only copies, its QR code behind a small button. Who needs approval is the
+ * (D39); and at the foot a Copy link that only copies, its QR code behind a small button. Who needs approval is the
  * thread's own setting, linked from here. Roles change in place through `threads.share` (an invitation's guests through
  * their grant pattern); removing a person is `threads.unshare`, a guest or the link `invites.revoke`. Only a person who
  * may manage the thread sees Share.
@@ -47,14 +47,14 @@ const roleOptions: ReadonlyArray<{ readonly value: RoleChoice; readonly label: s
   { value: 'member', label: 'Prompt agents' },
 ]
 
-/** The role a set of rights adds up to: approving rides on prompting (the owner decides who approves, D43). */
+/** The role a set of rights adds up to: approving rides on prompting (the owner decides who approves, D39). */
 const choiceOf = (rights: ReadonlyArray<string>): RoleChoice => {
   if (rights.includes('queue') || rights.includes('steer')) return 'member'
   if (rights.includes('comment')) return 'commenter'
   return 'viewer'
 }
 
-/** Who needs approval (D43), in the words of its thread panel (members' `thread-approvals`), which Share links to. */
+/** Who needs approval (D39), in the words of its thread panel (members' `thread-approvals`), which Share links to. */
 const policyLabel = { everyone: 'Everyone but the owner', 'by-role': 'People who cannot approve', nobody: 'Nobody' } satisfies Record<ApprovalPolicy, string>
 
 /** Whether this thread's policy makes the agent of someone with these rights wait for the owner (`members` asksApproval). */
@@ -380,7 +380,7 @@ const styles = {
   }),
   // The header's end: Copy link, its QR code, then the close.
   headActions: css.class({ display: 'flex', alignItems: 'center', gap: 0.5 }),
-  // A quiet word beside a name, not a pill: Needs approval while the thread's policy makes their agent wait (D43).
+  // A quiet word beside a name, not a pill: Needs approval while the thread's policy makes their agent wait (D39).
   badge: css.class({
     flex: 'none',
     paddingInline: 0.5,

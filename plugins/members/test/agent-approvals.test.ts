@@ -8,7 +8,7 @@ import { makeMembersPlugin } from '../src/plugin.ts'
 import { alice, bob, createThread, database, root } from './harness.ts'
 
 /**
- * Multiplayer permission modes (plans/work/multiplayer.md D38): the person who shares a thread keeps full access, as
+ * Multiplayer permission modes (plans/work/multiplayer.md D48): the person who shares a thread keeps full access, as
  * locally; a workspace change an agent makes in a turn someone else started asks first, by the thread's policy —
  * `everyone` (the default since the round 40 council: every other person's turn asks), `by-role` (a turn asks unless its
  * person may approve it themselves) or `nobody`.
@@ -82,7 +82,7 @@ const setUp = Effect.gen(function* () {
   return { kernel, thread, setPolicy }
 })
 
-describe('who must approve agent changes in a shared thread (multiplayer D38)', () => {
+describe('who must approve agent changes in a shared thread (multiplayer D48)', () => {
   it.effect('by role: a pair who cannot approve is asked, a reviewer who can is not, the sharer never', () =>
     Effect.gen(function* () {
       const { kernel, thread, setPolicy } = yield* setUp

@@ -53,7 +53,7 @@
     {
       "id": "agent-approvals",
       "title": "Who must approve agent changes in a shared thread",
-      "summary": "The person who shares a thread keeps full access, as locally; an agent's file edit or command in a turn someone else started asks first, by the thread's Who needs approval setting: everyone but the owner (the default, D43), people who cannot approve, or nobody. A person who manages the thread picks it in that thread panel (Share links to it) or with threads.approvals.set; Nobody asks first; an agent never can.",
+      "summary": "The person who shares a thread keeps full access, as locally; an agent's file edit or command in a turn someone else started asks first, by the thread's Who needs approval setting: everyone but the owner (the default, D39), people who cannot approve, or nobody. A person who manages the thread picks it in that thread panel (Share links to it) or with threads.approvals.set; Nobody asks first; an agent never can.",
       "surfaces": ["web", "agent", "mcp", "server"],
       "operations": ["threads.approvals.set"],
       "proof": [

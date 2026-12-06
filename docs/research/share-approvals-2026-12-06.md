@@ -59,12 +59,12 @@ Marked _(recall)_ where the anatomy comes from memory of the product rather than
 | Invite where you share       | Docs, Figma, Notion   | a separate Invite panel         | **Copy**: name + role + Invite on the sheet's first row; the minted link appears inline with Copy (Loom).           |
 | Role changed in place        | Docs                  | read-only role text             | **Copy**: a role select per row; "Remove access" is its last option (Docs).                                         |
 | Link state                   | Docs "General access" | mixed into "Guests and links"   | **Adapt**: one "Anyone with the link" row: role · joined of max · expires in; Create link / Revoke.                 |
-| Who approves others' changes | none of them          | nothing                         | **Build** (D38): a select in the sheet, three choices in plain words.                                               |
+| Who approves others' changes | none of them          | nothing                         | **Build** (D48): a select in the sheet, three choices in plain words.                                               |
 | Action-first approval title  | Claude Code           | "Allow **Fs write**?"           | **Copy**: verb + target ("Write notes.txt", "Run `pnpm test`").                                                     |
 | Diff / command preview       | Claude Code, Codex    | `path notes.txt · content plan` | **Copy**: `+`/`-` lines for writes and edits, `$ command` for shell, folded after 8 lines.                          |
 | Where, short                 | VS Code breadcrumbs   | 90-character temp path          | **Adapt**: `…/maocode-multiplayer-composer-mhNLut/outside`: the last two segments, full path in the title tooltip.  |
 | Risk at a glance             | Cursor allowlist      | nothing                         | **Adapt**: one quiet tag: "Outside the project", "Runs a command", "Network" — none for an in-project edit.         |
-| Remember                     | Claude Code, Codex    | nothing                         | **Copy** (D39): "Allow for this thread" next to "Allow once".                                                       |
+| Remember                     | Claude Code, Codex    | nothing                         | **Copy** (D49): "Allow for this thread" next to "Allow once".                                                       |
 | Keys                         | Claude Code, Cursor   | none                            | **Copy**: ⌘/Ctrl+Enter allows once, Esc-free (Esc closes other things): the buttons carry the keys in their titles. |
 | Reject with a reason         | Claude Code, Codex    | reject only                     | **Skip for now**: the composer is right below; recorded in plans/31-deferred.md.                                    |
 
@@ -86,7 +86,7 @@ Marked _(recall)_ where the anatomy comes from memory of the product rather than
 
 **Approval card**: title "Write `notes.txt`" (verb from the tool, target in mono) with a quiet risk tag on the right;
 under it "in …/composer-mhNLut/outside · Builder"; the preview block (`+ plan`); the reason line only when it adds
-something the title doesn't (a guard's own words, the D38 sentence); actions right-aligned: Reject · Allow for this
+something the title doesn't (a guard's own words, the D48 sentence); actions right-aligned: Reject · Allow for this
 thread · **Allow once** (⌘⏎).
 
 ## 6. Round 1 answers
@@ -107,7 +107,7 @@ link; live links joined the people list; the Invite panel, its PanelKind, its is
 
 ## 8. Decisions
 
-Recorded as D38 (who approves), D39 (allow for this thread), D40 (the approval card) and D41 (Share) in
+Recorded as D48 (who approves), D49 (allow for this thread), D50 (the approval card) and D41 (Share) in
 [plans/work/multiplayer.md](../../plans/work/multiplayer.md); deferrals (reject with a reason, per-person policy, a command
 prefix allow-list) in [plans/31-deferred.md](../../plans/31-deferred.md).
 
@@ -117,7 +117,7 @@ prefix allow-list) in [plans/31-deferred.md](../../plans/31-deferred.md).
 | -------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
 | Docs / Figma share         | owner, "Guests and links", red Remove, Invite people → panel | `apps/web/artifacts/scene-invites-populated-1280-dark.png`, `scene-invites-phone-390-dark.png`            |
 | Claude Code / Codex prompt | "Allow **Fs write**?", temp path, key-values                 | `apps/web/artifacts/multiplayer-approval-desktop-03-bound.png`, `multiplayer-approval-phone-01-asked.png` |
-| (none: D38 is ours)        | —                                                            | `apps/web/artifacts/share-permissions/desktop-02-asked.png`, `phone-02-waiting.png`                       |
+| (none: D48 is ours)        | —                                                            | `apps/web/artifacts/share-permissions/desktop-02-asked.png`, `phone-02-waiting.png`                       |
 
 Gaps left on purpose: the sheet's title does not name the thread (Docs' "Share 'Retries'"; `threads.access` carries no
 title); a guest's page that joined after the call was asked has no preview (its call row arrives without the approval's
@@ -192,7 +192,7 @@ The web-ux lead ran the council through the CLIs on Share and presence as built 
 
 What was applied, as new revisions on top of `mrpvkltt`: Share split as Docs (General access, people, a plain Copy link;
 D44); roles named by what they allow (View, Comment, Prompt agents, Owner) with a "Needs approval" mark (D44); the policy
-moved to the thread's settings with the default "everyone but the owner" (D43); circles for people, 6 px squares for
+moved to the thread's settings with the default "everyone but the owner" (D39); circles for people, 6 px squares for
 agents with their status (D45); following an agent's live work and "Bea is following you" (D46). Deferred: link expiry,
 reset link, access requests, Spotlight and "is writing a prompt" (plans/31-deferred.md). The seat's question ("can guests
 who joined by link prompt agents?") is answered by the link's role: only a link given Prompt agents can.

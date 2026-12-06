@@ -13,7 +13,7 @@ import { Effect, Layer, Schema } from 'effect'
 import { ApprovalPolicy, ThreadAccess, threadsAccess, threadsApprovalsSet } from '../contracts.ts'
 
 /**
- * Who needs approval (owner round 40 council, D43): whose agent changes in this thread wait for the owner, as a setting of
+ * Who needs approval (owner round 40 council, D39): whose agent changes in this thread wait for the owner, as a setting of
  * the conversation rather than a row of Share. A thread panel, so the thread menu lists it with the thread's other
  * settings (Approval mode beside it). Picking writes at once, as a settings switch; Nobody, which lets everyone's agent
  * change files and run commands unasked, asks first. Anyone who may not manage the thread reads it without a control.

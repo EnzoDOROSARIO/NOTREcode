@@ -134,8 +134,8 @@ export type ThreadGrant = typeof ThreadGrant.Type
 
 /**
  * Who must approve an agent's workspace change in a turn someone other than the thread's sharer started (multiplayer
- * D38). The sharer (the thread's creator, or the installation owner) keeps full access, as locally. `everyone` (default,
- * D43: approval required for everyone but the owner): every other person's turn asks; `by-role`: a turn asks unless its
+ * D48). The sharer (the thread's creator, or the installation owner) keeps full access, as locally. `everyone` (default,
+ * D39: approval required for everyone but the owner): every other person's turn asks; `by-role`: a turn asks unless its
  * person holds `approve` on the thread, since they could approve it themselves; `nobody`: every turn runs as the
  * sharer's would.
  */

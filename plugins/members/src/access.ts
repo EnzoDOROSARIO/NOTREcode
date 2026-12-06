@@ -615,7 +615,7 @@ export const makeAccess = (options: AccessOptions) => {
     })
 
   /**
-   * Multiplayer D38: an agent's workspace change in a turn someone other than the sharer started asks first, by the
+   * Multiplayer D48: an agent's workspace change in a turn someone other than the sharer started asks first, by the
    * thread's approval policy. A person calling the tool directly, a call outside a thread, or the sharer's own turn is
    * not this guard's business. A decision that cannot be made asks rather than lets the change run.
    */

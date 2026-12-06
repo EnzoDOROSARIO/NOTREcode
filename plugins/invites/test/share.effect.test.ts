@@ -15,7 +15,7 @@ import { shareButton } from '../src/ui-metadata.ts'
  * Invite by name on top, then General access (Restricted, or anyone with the link and its role), then everyone with
  * access with a role named by what it allows (View, Comment, Prompt agents; Owner fixed) and a Needs approval mark where
  * the thread's policy asks, and a plain Copy link at the foot that only copies. Who needs approval is a thread setting
- * Share links to (D43). Only a manager sees it.
+ * Share links to (D39). Only a manager sees it.
  */
 
 const now = 1_796_490_000_000
@@ -114,7 +114,7 @@ describe('Share', () => {
     }),
   )
 
-  it.effect('someone who may prompt agents wears Needs approval while the thread asks for them (D43)', () =>
+  it.effect('someone who may prompt agents wears Needs approval while the thread asks for them (D39)', () =>
     Effect.gen(function* () {
       const s = yield* openSheet
       s.expect(Locator.inside(Locator.attr('data-share-person', 'bea'), Locator.attr('data-share', 'needs-approval'))).toHaveText('Needs approval')
@@ -230,7 +230,7 @@ describe('Share', () => {
     }),
   )
 
-  it.effect('who needs approval is a thread setting: the sheet names it and Change opens its panel (D43)', () =>
+  it.effect('who needs approval is a thread setting: the sheet names it and Change opens its panel (D39)', () =>
     Effect.gen(function* () {
       const s = yield* openSheet
       s.expect(Locator.attr('data-share', 'policy')).toHaveText(/Needs approval: Everyone but the owner/)

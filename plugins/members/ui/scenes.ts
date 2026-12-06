@@ -1,7 +1,7 @@
 import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
 
 /**
- * Who needs approval (`plugins/members/src/ui/approvals.ts`), the thread setting Share links to (D43): the default for a
+ * Who needs approval (`plugins/members/src/ui/approvals.ts`), the thread setting Share links to (D39): the default for a
  * person who may only read it, the read in flight, a refused read, and a manager's choices with one picked, on a desktop
  * and on a phone.
  */

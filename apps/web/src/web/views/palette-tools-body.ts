@@ -276,7 +276,7 @@ const copied = (options: { readonly answer: Schema.Json; readonly field: string;
   return Effect.map(copyText(text), done => (done ? answered('') : failed(`The browser refused the clipboard: copy it by hand: ${text}`)))
 }
 
-/** A palette approval's `runs.approve` input: bound to the request the card showed (M6), remembered when asked (D39). */
+/** A palette approval's `runs.approve` input: bound to the request the card showed (M6), remembered when asked (D49). */
 const approveInput = (request: Extract<PaletteAction, { readonly _tag: 'Approve' }>) => {
   const bound =
     request.request === null

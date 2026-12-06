@@ -16,7 +16,7 @@ export const membersSettingsSection = {
 } satisfies UiContribution
 
 /**
- * Who needs approval (D43): whose agent changes in one thread wait for its owner. A thread panel, so the thread menu lists
+ * Who needs approval (D39): whose agent changes in one thread wait for its owner. A thread panel, so the thread menu lists
  * it with the thread's other settings; Share links to it from its people list.
  */
 export const threadApprovalsPanel = {

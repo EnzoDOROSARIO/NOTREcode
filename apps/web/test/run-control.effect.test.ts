@@ -254,7 +254,7 @@ describe('an approval binds to the request the card showed (multiplayer M6)', ()
     assert.deepStrictEqual(
       forThread.commands.map(command => (command._tag === 'Interrupt' ? command.name : command.args)),
       [{ runId: 'run-1', approval: 'approval-1', approve: true, request: 'd-1', remember: true }],
-      'Allow for this thread approves the same request and remembers it (D39)',
+      'Allow for this thread approves the same request and remembers it (D49)',
     )
     const reject = RunControlPart.update(waiting, PartMessage.Reject())
     assert.deepStrictEqual(

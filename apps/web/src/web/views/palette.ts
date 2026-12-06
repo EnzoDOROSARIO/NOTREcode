@@ -37,7 +37,7 @@ export const PaletteAction = Schema.Union([
     approval: Schema.String,
     /** The digest of the call the card shows (multiplayer M6): the approval binds to it. */
     request: Schema.NullOr(Schema.String),
-    /** `thread`: "Allow for this thread", the same tool runs unasked in this thread's later turns (D39). */
+    /** `thread`: "Allow for this thread", the same tool runs unasked in this thread's later turns (D49). */
     remember: Schema.optionalKey(Schema.Literal('thread')),
     correlationId: Schema.optionalKey(Schema.String),
   }),

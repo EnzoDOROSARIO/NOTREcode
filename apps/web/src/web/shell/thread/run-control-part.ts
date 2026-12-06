@@ -36,7 +36,7 @@ export type RunControlModel = typeof RunControlModel.Type
 export const RunControlMessage = UiSchema.TaggedEnum({
   ReceivedRunEvent: { event: RunEvent },
   Approve: {},
-  /** "Allow for this thread": approves and lets the same tool run unasked in this thread's later turns (D39). */
+  /** "Allow for this thread": approves and lets the same tool run unasked in this thread's later turns (D49). */
   ApproveForThread: {},
   Reject: {},
   /** Retry on the failed run's line, or `page.run.retry`: `runs.retry` runs the turn again from its journal. */
@@ -71,7 +71,7 @@ const nameOf = (client: KernelClient['Service'], participant: string) =>
     Effect.match({ onFailure: () => participant, onSuccess: name => name }),
   )
 
-/** What `runs.approve` is sent: bound to the request the card showed (M6), and remembered for the thread when asked (D39). */
+/** What `runs.approve` is sent: bound to the request the card showed (M6), and remembered for the thread when asked (D49). */
 const approveInput = (answer: { readonly runId: string; readonly approval: string; readonly request: string | null; readonly remember: boolean }) => {
   const bound =
     answer.request === null ? { runId: answer.runId, approval: answer.approval } : { runId: answer.runId, approval: answer.approval, request: answer.request }
@@ -85,7 +85,7 @@ class AnswerApproval extends Command.Service<AnswerApproval>()('AnswerApproval',
     approval: Schema.String,
     approve: Schema.Boolean,
     request: Schema.NullOr(Schema.String),
-    /** "Allow for this thread" (D39). */
+    /** "Allow for this thread" (D49). */
     remember: Schema.Boolean,
   },
   success: RunControlMessage,

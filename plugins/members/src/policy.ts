@@ -16,7 +16,7 @@ export interface CustomRole {
 export interface ThreadSetting {
   readonly visibility: Visibility
   readonly grants: ReadonlyArray<ThreadGrant>
-  /** Absent: `everyone` (D43). */
+  /** Absent: `everyone` (D39). */
   readonly approvals?: ApprovalPolicy
 }
 
@@ -133,7 +133,7 @@ export const defaultOperationRights = {
   'threads.link': 'manage',
   'threads.share': 'manage',
   'threads.unshare': 'manage',
-  // Who must approve another person's agent changes is part of sharing the thread (D38).
+  // Who must approve another person's agent changes is part of sharing the thread (D48).
   'threads.approvals.set': 'manage',
   // Handing a federation capability on a thread to another installation is sharing it.
   'capabilities.grant': 'manage',
@@ -304,12 +304,12 @@ const threadRights = (options: Omit<DecideOptions, 'operation' | 'right' | 'proj
     ),
   )
 
-/** The thread's approval policy (D38): what `threads.approvals.set` stored, else `everyone` (D43). */
+/** The thread's approval policy (D48): what `threads.approvals.set` stored, else `everyone` (D39). */
 const approvalPolicyOf = (options: { readonly snapshot: Snapshot; readonly thread: ThreadFacts; readonly defaultVisibility: Visibility }): ApprovalPolicy =>
   settingOf(options).approvals ?? defaultApprovalPolicy
 
 /**
- * Whether an agent's workspace change in a turn `subject` started must be approved first (D38). The sharer — the
+ * Whether an agent's workspace change in a turn `subject` started must be approved first (D48). The sharer — the
  * installation owner or the thread's creator — never is: they keep the access they have locally. Everyone else follows
  * the thread's policy; under `by-role` a person who may approve on the thread is not asked to approve their own turn.
  */

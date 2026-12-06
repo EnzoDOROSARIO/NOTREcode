@@ -7,7 +7,7 @@ import { platform, type Viewport } from './dev-session.ts'
 import { servedBundle, setupLeft } from './served-app.ts'
 
 /**
- * Multiplayer permission modes on the real app (owner round 38, D38; D43): the sharer keeps full access, as locally, and
+ * Multiplayer permission modes on the real app (owner round 38, D48; D39): the sharer keeps full access, as locally, and
  * the thread's "Who needs approval" setting decides when another person's turn asks. One real `mao serve` whose approval
  * mode lets everything run (`approvals.mode: full-access`), Sam at 1280 px and Lee at 390 px. Sam invites Lee from Share
  * as someone who may prompt agents; Sam's own turn writes a file unasked; Lee's turn parks on its write under the
@@ -232,7 +232,7 @@ describe('web: who must approve in a shared thread', () => {
           assert.include(
             yield* Effect.promise(() => sam.locator('[data-share="policy"]').innerText()),
             'Everyone but the owner',
-            'approval for everyone but the owner is the default (D43)',
+            'approval for everyone but the owner is the default (D39)',
           )
           yield* shoot(sam, 'desktop-01-invite.png')
           yield* Effect.promise(() => sam.locator('[data-share="close"]').click())

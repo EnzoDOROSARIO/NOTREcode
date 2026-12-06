@@ -48,7 +48,7 @@ const migrations: ReadonlyArray<Migration> = [
     ),
   },
   {
-    // One row per thread whose approval policy someone set (D38); no row means `everyone` (D43).
+    // One row per thread whose approval policy someone set (D48); no row means `everyone` (D39).
     id: '006-members-thread-approvals',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
       sql`CREATE TABLE members_thread_approvals (thread TEXT PRIMARY KEY, policy TEXT NOT NULL, changed_by TEXT NOT NULL, changed_at INTEGER NOT NULL) WITHOUT ROWID`.pipe(
