@@ -35,7 +35,13 @@ import { rolldown } from 'rolldown'
 // main@origin xpokwstu's 75 858 (contract fields the client decodes; no lazy split
 // applies to them); the macOS lander reads ~30 B more, so the budget is ~100 B above its estimate.
 // 76 330 → 76 520 (2026-12-06): main@origin 63677e1c already measures 76 398 here; owner rounds 35/36's contract fields 76 415.
-const budgetGzipBytes = 76_520
+// 76 520 → 77 040 (2026-12-06): main@origin ed324dff measures 76 936 B gz on this Mac against 76 415 at the last raise
+// (63693670). No module entered the chunk but the 110 B first-message title (b3c853663); the rest is contract fields and
+// descriptions the client decodes — the turn receipt (4effda953), threads.replay markers (35703864f), the MCP popover's
+// problems (40e51305b), the model picker's account groups (5cca27867, be341e6ee, 5414f7b0f), agents.ofThread
+// (3891275d8) — and TextKit's locale row clock (fa759c12a), a static on a class render.ts already pulls in. Contract
+// Schemas cannot load later, so no lazy split applies; ~100 B headroom as before for the macOS lander.
+const budgetGzipBytes = 77_040
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
