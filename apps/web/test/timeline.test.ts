@@ -560,6 +560,42 @@ describe('timeline model changes', () => {
       assert.deepStrictEqual(shape(rows(input({ messages, busy: true, live, expanded: [key] }))), ['User', 'calls(open):a,b', 'Working'])
       assert.deepStrictEqual(shape(rows(input({ messages, busy: true, live, expanded: ['b'] }))), ['User', 'calls(open):a,b', 'Working'])
     })
+
+    // Owner round 52 (DSH's transcript): the Thought rows between a turn's calls collapse into the run of calls, so
+    // "Ran 3 commands" stands for the calls and the thinking between them; one after the last call keeps its row.
+    it('takes the thoughts before and between its calls into the group, in order, and leaves a trailing thought its row', () => {
+      const thought = (seq: number, text: string) =>
+        message(seq, agent, [
+          { _tag: 'Extension', kind: 'agent.reasoning', data: { text } },
+          { _tag: 'Extension', kind: 'agent.step', data: { runId: 'r1', step: seq, promptThrough: seq } },
+        ])
+      const messages = [
+        asked,
+        thought(2, 'Look first'),
+        step(3, [{ callId: 'a' }]),
+        thought(4, 'Then list'),
+        step(5, [{ callId: 'b' }]),
+        step(6, [{ callId: 'c' }]),
+        thought(7, 'Wrap up'),
+      ]
+      const items = rows(input({ messages, busy: true, live }))
+      assert.deepStrictEqual(shape(items), ['User', 'calls(shut):a,b,c', 'Thought', 'Working'])
+      const group = items.find(item => item._tag === 'Calls')
+      assert.deepStrictEqual(group?._tag === 'Calls' ? group.thoughts.map(each => [each.text, each.before]) : [], [
+        ['Look first', 0],
+        ['Then list', 1],
+      ])
+      // An open thought inside the group keeps the group open, as an open call does.
+      const opened = rows(input({ messages, busy: true, live, expanded: [group?._tag === 'Calls' ? (group.thoughts[1]?.key ?? '') : ''] }))
+      assert.deepStrictEqual(shape(opened), ['User', 'calls(open):a,b,c', 'Thought', 'Working'])
+      // A lone call keeps its thought as a row of its own: nothing to collapse into.
+      assert.deepStrictEqual(shape(rows(input({ messages: [asked, thought(2, 'Look'), step(3, [{ callId: 'a' }])], busy: true, live }))), [
+        'User',
+        'Thought',
+        'tool:a',
+        'Working',
+      ])
+    })
   })
 
   describe('a message part a plugin draws', () => {

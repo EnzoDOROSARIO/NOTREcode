@@ -74,8 +74,14 @@ export const TimelineItem = Schema.Union([
   /**
    * DSH's process group: two or more settled tool calls in a row, one "Ran 3 commands, read 2 files" line until opened.
    * Open, each call is a line of its own; a call the reader opened is its whole row there, and keeps the group open.
+   * `thoughts`: the Thought rows before and between its calls (owner round 52), each drawn before call `before`.
    */
-  Schema.TaggedStruct('Calls', { key: Schema.String, open: Schema.Boolean, calls: Schema.Array(ToolItem) }),
+  Schema.TaggedStruct('Calls', {
+    key: Schema.String,
+    open: Schema.Boolean,
+    calls: Schema.Array(ToolItem),
+    thoughts: Schema.Array(Schema.Struct({ key: Schema.String, text: Schema.String, open: Schema.Boolean, before: Schema.Number })),
+  }),
   /**
    * A message's `Extension` part a plugin draws (`timeline.part:<kind>`, a subagent's report): it stands for the
    * message, whose text is left out. `data` is the part's own JSON.
@@ -384,9 +390,13 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   return last?._tag === 'TurnEnd' && !input.busy ? [...grouped.slice(0, -1), { ...last, latest: true }] : grouped
 }
 
+type ThoughtItem = Extract<Item, { readonly _tag: 'Thought' }>
+
 /**
  * DSH's process groups: settled tool calls next to each other, two or more, become one `Calls` row keyed by the first
- * call. A call still running, waiting on a person or carrying a card stays its own row, and so ends a group.
+ * call. A call still running, waiting on a person or carrying a card stays its own row, and so ends a group. The Thought
+ * rows before and between those calls collapse into the group (owner round 52); one after the last call is not part of
+ * the run and keeps its row, and so do the thoughts of a lone call.
  */
 const groupCalls = (input: {
   readonly items: ReadonlyArray<Item>
@@ -396,17 +406,34 @@ const groupCalls = (input: {
   const groupable = (item: Item): item is typeof ToolItem.Type =>
     item._tag === 'Tool' && (item.status === 'done' || item.status === 'failed' || item.status === 'idle') && !input.pinned(item.tool)
   const out: Array<Item> = []
-  let run: Array<typeof ToolItem.Type> = []
+  // The run in the order it was drawn, and the thoughts waiting for a call to follow them.
+  let run: Array<typeof ToolItem.Type | ThoughtItem> = []
+  let waiting: Array<ThoughtItem> = []
   const flush = () => {
-    const [first] = run
-    if (first !== undefined && run.length > 1) {
+    const calls = run.filter((item): item is typeof ToolItem.Type => item._tag === 'Tool')
+    const [first] = calls
+    if (first !== undefined && calls.length > 1) {
       const key = CallGroups.key(first.key)
-      out.push({ _tag: 'Calls', key, open: input.expanded.has(key) || run.some(call => input.expanded.has(call.callId)), calls: run })
+      let before = 0
+      const placed = run.flatMap(item => {
+        if (item._tag === 'Tool') {
+          before += 1
+          return []
+        }
+        return [{ key: item.key, text: item.text, open: item.open, before }]
+      })
+      const open = input.expanded.has(key) || calls.some(call => input.expanded.has(call.callId)) || placed.some(thought => thought.open)
+      out.push({ _tag: 'Calls', key, open, calls, thoughts: placed })
     } else out.push(...run)
+    out.push(...waiting)
     run = []
+    waiting = []
   }
   for (const item of input.items) {
-    if (groupable(item)) run.push(item)
+    if (groupable(item)) {
+      run.push(...waiting, item)
+      waiting = []
+    } else if (item._tag === 'Thought') waiting.push(item)
     else {
       flush()
       out.push(item)

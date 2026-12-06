@@ -308,6 +308,7 @@ describe('a group of tool calls (owner round 11, r11-img3)', () => {
       call('b', 'shell.run', { command: 'pnpm lint' }, 'failed'),
       call('c', 'fs.read', { path: 'src/a.ts' }),
     ],
+    thoughts: [{ key: 'thought:m1:0', text: '\nRead the config first\nthen run', open: false, before: 2 }],
   })
   const views = (): (() => void) => {
     const disposers = [
@@ -350,10 +351,13 @@ describe('a group of tool calls (owner round 11, r11-img3)', () => {
       const dispose = views()
       yield* Effect.addFinalizer(() => Effect.sync(dispose))
       const s = yield* opened('t-calls-open', { scope: 'p2', items: [group(true)] })
-      s.expect(Locator.attr('data-call-line', 'a')).toHaveText('pnpm test')
-      s.expect(Locator.attr('data-call-line', 'b')).toHaveText('pnpm lintFailed')
+      s.expect(Locator.attr('data-call-line', 'a')).toHaveText('Runpnpm test')
+      s.expect(Locator.attr('data-call-line', 'b')).toHaveText('Runpnpm lintFailed')
       s.expect(Locator.attr('data-call-line', 'b')).toHaveAttribute('data-status', 'failed')
-      s.expect(Locator.attr('data-call-line', 'c')).toHaveText('src/a.ts')
+      s.expect(Locator.attr('data-call-line', 'c')).toHaveText('Readsrc/a.ts')
+      // Owner round 52: the thought between the calls is a line of the group, its first line, before the call it preceded.
+      s.expect(Locator.attr('data-part', 'call-thought')).toHaveText('ThoughtRead the config first')
+      s.click(Locator.attr('data-part', 'call-thought')).emitted(TimelineEvents.ToggledTool({ callId: 'thought:m1:0' }))
       s.click(Locator.attr('data-call-line', 'b')).emitted(TimelineEvents.RevealedTool({ callId: 'b', root: 'thread-scroll--p2' }))
       s.subscription('facts', TimelineMessage.Received({ facts: facts({ scope: 'p2', items: [group(true)], expanded: ['b'] }) }))
       s.expect(Locator.attr('data-call-line', 'b')).toBeAbsent()

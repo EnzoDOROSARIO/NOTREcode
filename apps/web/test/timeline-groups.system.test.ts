@@ -38,12 +38,20 @@ const script = JSON.stringify(
 
 const Delegated = Schema.Struct({ children: Schema.Array(Schema.Struct({ threadId: Schema.String, runId: Schema.String })) })
 
-/** A phone lifts the control to a 44 px touch target. */
+/**
+ * A phone keeps a 44 px touch target: the control's box, or its hit area past it (a 24 px process line reaches 44 px
+ * through `::after`, owner round 52, DSH's TurnProcessNodeView).
+ */
 const seeTouchTarget = (page: Page, selector: string) =>
   Effect.gen(function* () {
-    const box = yield* Effect.promise(() => page.locator(selector).first().boundingBox())
-    assert.isNotNull(box, `${selector} is drawn before it is measured`)
-    assert.isAtLeast(box.height, 44, `${selector} keeps a 44 px target on a phone (height ${box.height})`)
+    const hit = yield* Effect.promise(() =>
+      page.locator(selector).first().evaluate(element => {
+        const after = getComputedStyle(element, '::after')
+        const reach = after.content === 'none' || after.content === 'normal' ? 0 : -(Number.parseFloat(after.top) + Number.parseFloat(after.bottom))
+        return element.getBoundingClientRect().height + reach
+      }),
+    )
+    assert.isAtLeast(hit, 44, `${selector} keeps a 44 px target on a phone (hit area ${hit})`)
   })
 
 const clickOn = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().click())

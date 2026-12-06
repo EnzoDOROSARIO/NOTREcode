@@ -6,7 +6,7 @@ import { maoCli, openSession, platform, seeAttached, seeVisible, type Viewport }
 /**
  * A long thread in the browser (owner round 10): 240 messages imported in one call, so the page opens on its last page.
  * Scrolling near the top reads the page before by itself, and the message under the reader's eye stays where it was; a
- * person's 40-line message folds behind "Show all 40 lines"; every message and tool row carries its time from the
+ * person's 40-line message folds behind "Show all 40 lines"; every message carries its time from the
  * timestamps plugin, and the turn rail's card names the turn's time.
  */
 
@@ -123,10 +123,11 @@ describe('web: a long thread', () => {
             const first = yield* userRows(page)
             assert.isBelow(first, turns, 'the first page holds fewer than every message')
 
-            // Every message and the tool row carry their time; the plugin draws it, not the timeline.
+            // Every message carries its time; the plugin draws it, not the timeline. A tool row is one line with no clock
+            // of its own (owner round 52): its message has the time.
             yield* seeAny(page, '#messages [data-turn="user"] [data-part="timestamp"]')
             yield* seeAny(page, '#messages [data-turn="agent"] [data-part="timestamp"]')
-            yield* seeAny(page, '#messages [data-part="tool"] [data-part="timestamp"]')
+            assert.strictEqual(yield* Effect.promise(() => page.locator('#messages [data-part="tool"] [data-part="timestamp"]').count()), 0)
             const datetime = yield* Effect.promise(() => page.locator('#messages [data-turn="user"] [data-part="timestamp"]').last().getAttribute('datetime'))
             assert.match(datetime ?? '', /^\d{4}-\d{2}-\d{2}T/u, 'the stamp carries a machine-readable time')
 

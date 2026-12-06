@@ -171,6 +171,8 @@ export const colorTokens = {
 
 /** An 8 px scale with quarter steps (a 4 px grid); `px` is the hairline, negative steps pull a row into its gutter. */
 export const spacingTokens = {
+  // The process list's 2 px rhythm inside the timeline's 16 px gap (owner round 52, DSH's 26 px pitch).
+  '-1.75': '-14px',
   '-1.5': '-12px',
   '-1': '-8px',
   0: '0',

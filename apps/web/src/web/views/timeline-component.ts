@@ -158,16 +158,6 @@ const statusWords = {
   idle: 'Not run',
 } satisfies Record<ToolRow['status'], string>
 
-const toolDotBase = { flex: 'none', width: '7px', height: '7px', borderRadius: 'round' } as const
-
-const toolDots = {
-  idle: css.class(toolDotBase, { backgroundColor: 'fg-subtle' }),
-  done: css.class(toolDotBase, { backgroundColor: 'success' }),
-  failed: css.class(toolDotBase, { backgroundColor: 'danger' }),
-  approval: css.class(toolDotBase, { backgroundColor: 'warning' }),
-  running: css.class(toolDotBase, { backgroundColor: 'accent', animation: 'pulse 1.4s ease-in-out infinite' }),
-} satisfies Record<ToolRow['status'], string>
-
 const steerWords = {
   queued: { 'next-step': 'Queued for the next step', now: 'Interrupting' },
   delivered: { 'next-step': 'Delivered', now: 'Delivered' },
@@ -197,10 +187,24 @@ const glyphs = {
   listChecks: css.class(glyphBase, {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 5h8'/%3E%3Cpath d='M13 12h8'/%3E%3Cpath d='M13 19h8'/%3E%3Cpath d='M3 17l2 2 4-4'/%3E%3Cpath d='M3 7l2 2 4-4'/%3E%3C/svg%3E")`,
   }),
+  /** A step's thinking (lucide `lightbulb`): the Thought rows' glyph. */
+  lightbulb: css.class(glyphBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5'/%3E%3Cpath d='M9 18h6'/%3E%3Cpath d='M10 22h4'/%3E%3C/svg%3E")`,
+  }),
   circleX: css.class(glyphBase, {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M15 9l-6 6'/%3E%3Cpath d='M9 9l6 6'/%3E%3C/svg%3E")`,
   }),
 }
+
+/**
+ * A process line is drawn at 24 px on every width and reaches the 44 px touch target through its hit area, not its
+ * height (DSH's TurnProcessNodeView: `::after` 10 px past each edge): neighbours' areas overlap, the later one wins.
+ */
+const processLine = {
+  minHeight: '24px',
+  paddingBlock: 0,
+  phone: { position: 'relative', '&::after': { content: '""', position: 'absolute', top: '-10px', bottom: '-10px', left: 0, right: 0 } },
+} as const
 
 const styles = {
   // `web.fontSize`, set on the thread panel: prose and code follow it, the meta lines keep their own fixed sizes. A phone
@@ -306,9 +310,12 @@ const styles = {
   notice: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', textAlign: 'center' }),
   // ChatGPT's and Claude's model line under an answer: one quiet line, aligned with the prose it describes.
   receipt: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
-  // DSH's process list (ReasoningRow, ToolRow): a turn's Thought and tool rows sit as one compact list, 4 px apart,
-  // while prose keeps the timeline's own gap from them.
-  process: css.class({ '& + &': { marginTop: '-1.5' } }),
+  // DSH's process list (ReasoningRow, ToolRow; owner round 52): a turn's Thought, tool and group rows are one tight list
+  // of 24 px lines 2 px apart (a 26 px pitch, DSH's "›_ Bash · Check stuck process 2s") on every width; prose keeps the
+  // timeline's own gap from them.
+  process: css.class({ '& + &': { marginTop: '-1.75' } }),
+  /** DSH's 2 × 2 dot between a row's kind and what it did. */
+  processSep: css.class({ flex: 'none', width: '2px', height: '2px', marginInline: 0.25, borderRadius: 'xs', backgroundColor: 'fg-subtle' }),
   toolHeadRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
   toolMeta: css.class({
     display: 'flex',
@@ -330,30 +337,24 @@ const styles = {
     gap: 1,
     minWidth: 0,
     maxWidth: '100%',
-    minHeight: '28px',
+    ...processLine,
     marginLeft: '-1',
-    paddingBlock: 0.25,
     paddingInline: 1,
     border: 0,
-    borderRadius: 'md',
+    borderRadius: 'sm',
     backgroundColor: 'transparent',
     color: 'fg-muted',
     font: 'inherit',
     fontSize: 'sm',
+    lineHeight: 'none',
     textAlign: 'left',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    '& > [data-part="tool-chevron"]': {
-      color: 'fg-subtle',
-      flex: 'none',
-      width: '14px',
-      height: '14px',
-      transitionProperty: 'transform',
-      transitionDuration: 'fast',
-      transitionTimingFunction: 'hover',
-    },
-    '&[aria-expanded="true"] > [data-part="tool-chevron"]': { transform: 'rotate(90deg)' },
-    phone: { minHeight: '44px' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    '& > [data-part="tool-icon"]': { width: '14px', height: '14px', color: 'fg-subtle' },
+    '&[data-status="running"] > [data-part="tool-icon"]': { color: 'accent', animation: 'pulse 1.6s ease-in-out infinite' },
+    '&[data-status="failed"] > [data-part="tool-icon"]': { color: 'danger-ink' },
+    '&[data-status="approval"] > [data-part="tool-icon"]': { color: 'warning-ink' },
   }),
   /** The word a state that needs the person says, leading the row: the dot alone carries no meaning at a glance. */
   toolStatus: css.class({
@@ -362,7 +363,7 @@ const styles = {
     '&[data-status="failed"]': { color: 'danger-ink' },
     '&[data-status="approval"]': { color: 'warning-ink' },
   }),
-  toolName: css.class({ flex: 'none', color: 'fg', fontWeight: 'medium' }),
+  toolName: css.class({ flex: 'none', color: 'fg' }),
   toolArgs: css.class({ minWidth: 0, fontFamily: 'mono', fontSize: 'xs' }),
   toolResult: css.class({ flex: 'none', maxWidth: '40%', color: 'fg-subtle', fontSize: 'xs' }),
   toolBody: css.class({
@@ -614,16 +615,16 @@ const styles = {
     alignItems: 'center',
     gap: 1,
     alignSelf: 'flex-start',
-    minHeight: '28px',
+    ...processLine,
     marginLeft: '-1',
-    paddingBlock: 0.25,
     paddingInline: 1,
     border: 0,
-    borderRadius: 'md',
+    borderRadius: 'sm',
     backgroundColor: 'transparent',
     color: 'fg-muted',
     font: 'inherit',
     fontSize: 'sm',
+    lineHeight: 'none',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     '& > [data-part="fold-chevron"]': {
@@ -635,8 +636,31 @@ const styles = {
       transitionDuration: 'fast',
     },
     '&[aria-expanded="true"] > [data-part="fold-chevron"]': { transform: 'rotate(90deg)' },
-    phone: { minHeight: '44px' },
   }),
+  /** A Thought row is a process line like a tool row: its glyph, "Thought", and the thinking's first line. */
+  thoughtHead: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    minWidth: 0,
+    maxWidth: '100%',
+    ...processLine,
+    marginLeft: '-1',
+    paddingInline: 1,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    lineHeight: 'none',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    '& > [data-part="thought-icon"]': { color: 'fg-subtle' },
+  }),
+  thoughtLine: css.class({ minWidth: 0, color: 'fg-subtle' }),
   foldFailed: css.class({ color: 'danger-ink', '&::before': { content: '"· "', color: 'fg-subtle' } }),
   /** DSH's group head: quiet, its words underlined (r11-img3), the same height as a tool row. */
   callsHead: css.class({
@@ -645,37 +669,44 @@ const styles = {
     gap: 1,
     alignSelf: 'flex-start',
     maxWidth: '100%',
-    minHeight: '28px',
+    ...processLine,
     marginLeft: '-1',
-    paddingBlock: 0.25,
     paddingInline: 1,
     border: 0,
-    borderRadius: 'md',
+    borderRadius: 'sm',
     backgroundColor: 'transparent',
     color: 'fg-muted',
     font: 'inherit',
     fontSize: 'sm',
+    lineHeight: 'none',
     textAlign: 'left',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
     '& > [data-part="calls-icon"]': { color: 'fg-subtle' },
-    phone: { minHeight: '44px' },
   }),
   callsLabel: css.class({ textDecoration: 'underline', textDecorationColor: 'border-strong', textUnderlineOffset: '3px' }),
   /** Open, the calls sit under the label, past the icon: DSH's indented list, no rule of its own. */
-  callsBody: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0, marginTop: 0.25, padding: 0, paddingLeft: 2.5, listStyle: 'none' }),
+  callsBody: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.25,
+    margin: 0,
+    marginTop: 0.25,
+    padding: 0,
+    paddingLeft: 2.5,
+    listStyle: 'none',
+  }),
   callLine: css.class({
     display: 'flex',
     alignItems: 'center',
     gap: 1,
     width: '100%',
     minWidth: 0,
-    minHeight: '26px',
-    paddingBlock: 0,
+    ...processLine,
     paddingInline: 1,
     border: 0,
-    borderRadius: 'md',
+    borderRadius: 'sm',
     backgroundColor: 'transparent',
     color: 'fg-muted',
     font: 'inherit',
@@ -685,9 +716,9 @@ const styles = {
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
     '& > [data-part="call-icon"]': { width: '14px', height: '14px', color: 'fg-subtle' },
     '&[data-status="failed"] > [data-part="call-icon"]': { color: 'danger-ink' },
-    phone: { minHeight: '44px' },
   }),
   callText: css.class({ minWidth: 0, fontFamily: 'mono', fontSize: 'xs' }),
+  callKind: css.class({ flex: 'none', color: 'fg', fontSize: 'sm' }),
   callFailed: css.class({ flex: 'none', color: 'danger-ink', fontSize: 'xs', fontWeight: 'medium' }),
   thoughtBody: css.class({
     margin: 0,
@@ -701,6 +732,13 @@ const styles = {
     whiteSpace: 'pre-wrap',
   }),
 }
+
+/** A thought's first non-empty line: what its collapsed row says (DSH's reasoning summary). */
+const firstLine = (text: string): string =>
+  text
+    .split('\n')
+    .map(line => line.trim())
+    .find(line => line !== '') ?? ''
 
 /** A divider names the day too, even today: "Today 21:40". */
 const dividerOf = (at: number, now: number): string => {
@@ -1022,14 +1060,10 @@ export const Timeline = TimelineDef.make({
       const resultLine = view === undefined || row.result === undefined ? '' : ToolViews.result(view, { input: row.input, output: row.result.output })
       const open = facts.expanded.includes(row.callId)
       const bodyId = id(`tool-${row.callId}`)
-      /** The state's dot: `title` for a pointer, the word for a screen reader only where the row does not say it. */
-      const dot = h.span
-        .class(toolDots[row.status])
-        .attr('data-tip', statusWords[row.status])
-        .attr('aria-hidden', labelled[row.status] ? 'true' : undefined)
-        .children(...(labelled[row.status] ? [] : [h.span.class(srOnly).children(statusWords[row.status])]))
       const label = view === undefined ? Format.toolLabel(row.tool) : view.label
       const summary = view === undefined ? Format.summarizeInput(row.input) : ToolViews.summary(view, row)
+      // DSH's ToolRow, one line: the tool's glyph (tinted by its state), its kind, a dot, what it did; the duration sits
+      // after it in the plugins' meta. The state is a word only where the person must act or read a failure.
       // One home per fact (owner round 44): while a call waits, the approval card under it names it ("Write lee-1.txt"),
       // so the row keeps its one-line state and names the call only to a screen reader.
       const waiting = row.status === 'approval'
@@ -1037,26 +1071,29 @@ export const Timeline = TimelineDef.make({
         .attr('type', 'button')
         .class(styles.toolHead)
         .attr('data-part', 'tool-head')
+        .attr('data-status', row.status)
+        .attr('data-tip', statusWords[row.status])
         .attr('aria-expanded', open ? 'true' : 'false')
         .attr('aria-controls', bodyId)
         .attr('aria-label', waiting ? `${statusWords[row.status]}: ${label} ${summary}`.trim() : undefined)
         .on('click', TimelineMessage.ToggledTool({ callId: row.callId }))
         .children(
-          dot,
+          h.span
+            .class(view?.icon !== undefined && isMask(view.icon) ? iconMasks[view.icon] : iconMasks.wrench)
+            .attr('data-part', 'tool-icon')
+            .attr('aria-hidden', 'true'),
           ...(labelled[row.status]
             ? [h.span.class(styles.toolStatus).attr('data-part', 'tool-status').attr('data-status', row.status).children(statusWords[row.status])]
-            : []),
+            : [h.span.class(srOnly).children(statusWords[row.status])]),
           ...(waiting
             ? []
             : [
-                ...(view?.icon === undefined || !isMask(view.icon)
-                  ? []
-                  : [h.span.class(iconMasks[view.icon]).attr('data-part', 'tool-icon').attr('aria-hidden', 'true')]),
                 h.span.class(styles.toolName).children(label),
-                h.span.class(classes(styles.toolArgs, truncate)).children(summary),
+                ...(summary === ''
+                  ? []
+                  : [h.span.class(styles.processSep).attr('aria-hidden', 'true'), h.span.class(classes(styles.toolArgs, truncate)).children(summary)]),
                 ...(resultLine === '' ? [] : [h.span.class(classes(styles.toolResult, truncate)).attr('data-part', 'tool-result').children(resultLine)]),
               ]),
-          h.span.class(iconMasks.chevron).attr('data-part', 'tool-chevron').attr('aria-hidden', 'true'),
         )
       // Plugin details beside the row's head (`timeline.tool.meta`), outside its button.
       const meta = slotItems(h, {
@@ -1146,14 +1183,21 @@ export const Timeline = TimelineDef.make({
             .attr('aria-label', `${statusWords[call.status]}: ${label} ${summary}`.trim())
             .on('click', TimelineMessage.RevealedTool({ callId: call.callId }))
             .children(
+              // The tool's own glyph, as its row draws it (DSH's ToolCallTree); a failure trades it for the cross.
               h.span
-                .class(call.status === 'failed' ? glyphs.circleX : iconMasks.circleCheck)
+                .class(call.status === 'failed' ? glyphs.circleX : view?.icon !== undefined && isMask(view.icon) ? iconMasks[view.icon] : iconMasks.wrench)
                 .attr('data-part', 'call-icon')
                 .attr('aria-hidden', 'true'),
-              h.span
-                .class(classes(styles.callText, truncate))
-                .attr('data-part', 'call-text')
-                .children(summary === '' ? label : summary),
+              h.span.class(styles.callKind).attr('data-part', 'call-kind').children(label),
+              ...(summary === ''
+                ? []
+                : [
+                    h.span.class(styles.processSep).attr('aria-hidden', 'true'),
+                    h.span
+                      .class(classes(styles.callText, truncate))
+                      .attr('data-part', 'call-text')
+                      .children(summary),
+                  ]),
               ...(call.status === 'failed' ? [h.span.class(styles.callFailed).children('Failed')] : []),
               ...(meta.length === 0
                 ? []
@@ -1166,9 +1210,31 @@ export const Timeline = TimelineDef.make({
             ),
         )
       }
+      /** A thought inside the group: one line, its glyph and the thinking's first line; pressed, it opens under the line. */
+      const thoughtLine = (thought: (typeof group.thoughts)[number]) =>
+        h.li.key(thought.key).children(
+          h.button
+            .attr('type', 'button')
+            .class(styles.callLine)
+            .attr('data-part', 'call-thought')
+            .attr('aria-expanded', thought.open ? 'true' : 'false')
+            .on('click', TimelineMessage.ToggledTool({ callId: thought.key }))
+            .children(
+              h.span.class(glyphs.lightbulb).attr('data-part', 'call-icon').attr('aria-hidden', 'true'),
+              h.span.class(styles.callKind).children('Thought'),
+              h.span.class(styles.processSep).attr('aria-hidden', 'true'),
+              h.span.class(classes(styles.thoughtLine, truncate)).attr('data-part', 'call-thought-text').children(firstLine(thought.text)),
+            ),
+          ...(thought.open ? [h.p.class(styles.thoughtBody).children(thought.text)] : []),
+        )
+      const lines = group.calls.flatMap((call, index) => [
+        ...group.thoughts.filter(thought => thought.before === index).map(thoughtLine),
+        facts.expanded.includes(call.callId) ? h.li.key(call.key).children(...toolView(call)) : lineOf(call),
+      ])
       return [
         h.div
           .key(group.key)
+          .class(styles.process)
           .attr('data-part', 'calls')
           .attr('data-calls', String(group.calls.length))
           .children(
@@ -1189,7 +1255,7 @@ export const Timeline = TimelineDef.make({
                   .attr('id', bodyId)
                   .class(styles.callsBody)
                   .attr('data-part', 'calls-body')
-                  .children(...group.calls.map(call => (facts.expanded.includes(call.callId) ? h.li.key(call.key).children(...toolView(call)) : lineOf(call))))
+                  .children(...lines)
               : h.div.attr('id', bodyId).attr('hidden', ''),
           ),
       ]
@@ -1500,7 +1566,7 @@ export const Timeline = TimelineDef.make({
             h.button
               .key(item.key)
               .attr('type', 'button')
-              .class(styles.foldHead)
+              .class(classes(styles.foldHead, styles.process))
               .attr('data-part', 'fold')
               .attr('data-run', item.runId)
               .attr('aria-expanded', item.open ? 'true' : 'false')
@@ -1523,10 +1589,16 @@ export const Timeline = TimelineDef.make({
               .children(
                 h.button
                   .attr('type', 'button')
-                  .class(styles.foldHead)
+                  .class(styles.thoughtHead)
+                  .attr('data-part', 'thought-head')
                   .attr('aria-expanded', item.open ? 'true' : 'false')
                   .on('click', TimelineMessage.ToggledTool({ callId: item.key }))
-                  .children(h.span.class(iconMasks.chevron).attr('data-part', 'fold-chevron').attr('aria-hidden', 'true'), 'Thought'),
+                  .children(
+                    h.span.class(glyphs.lightbulb).attr('data-part', 'thought-icon').attr('aria-hidden', 'true'),
+                    h.span.class(styles.toolName).children('Thought'),
+                    h.span.class(styles.processSep).attr('aria-hidden', 'true'),
+                    h.span.class(classes(styles.thoughtLine, truncate)).children(firstLine(item.text)),
+                  ),
                 ...(item.open ? [h.p.class(styles.thoughtBody).children(item.text)] : []),
               ),
           ]

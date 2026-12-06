@@ -1,0 +1,12 @@
+{
+  "desktop": {
+    "heights": [28],
+    "hits": [28],
+    "pitches": [32, 44]
+  },
+  "phone": {
+    "heights": [44],
+    "hits": [44],
+    "pitches": [48]
+  }
+}

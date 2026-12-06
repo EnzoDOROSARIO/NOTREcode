@@ -102,7 +102,7 @@
     {
       "id": "tool-call-groups",
       "title": "Read a turn's tool calls as \"Ran 3 commands, read 2 files\"",
-      "summary": "Settled tool calls side by side in a turn are one quiet row, DSH's process group: \"Ran 3 commands, read 2 files\", worded by each tool's view (activity), with how many failed. Open, one line per call with its state, what it ran or read and its timing; a line opens that call's whole row in its place, scrolls it into view and washes it. A call still running, waiting on a person or carrying a card stays its own row. page.timeline.calls.toggle and page.timeline.tool.reveal do the same from the palette, WebMCP or a test.",
+      "summary": "Settled tool calls side by side in a turn are one quiet row, DSH's process group: \"Ran 3 commands, read 2 files\", worded by each tool's view (activity), with how many failed. Open, one line per call with its state, what it ran or read and its timing; a line opens that call's whole row in its place, scrolls it into view and washes it. A call still running, waiting on a person or carrying a card stays its own row. page.timeline.calls.toggle and page.timeline.tool.reveal do the same from the palette, WebMCP or a test. The Thought rows before and between a group's calls collapse into it (owner round 52) and read as lines of their own when it is open. Every Thought, tool and group row is one 24 px line, 2 px apart (a 26 px pitch at 1280, as DSH's transcript); on a phone the same lines reach the 44 px touch target through their hit area. A tool row reads its glyph, kind, a dot, what it did and its duration.",
       "surfaces": ["web"],
       "operations": [],
       "proof": [
@@ -145,6 +145,21 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/timeline-groups/desktop-03-revealed.png",
           "phone": "apps/web/artifacts/timeline-groups/phone-03-revealed.png"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/timeline.test.ts",
+          "test": "takes the thoughts before and between its calls into the group, in order, and leaves a trailing thought its row"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/timeline-density.system.test.ts",
+          "test": "Thought, tool and group rows are 24 px lines on a 26 px pitch, with 44 px hit areas on a phone, and thoughts collapse into \"Ran 4 commands\""
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/r52-timeline/density-open-1280.png",
+          "phone": "apps/web/artifacts/r52-timeline/density-open-390.png"
         }
       ]
     },
