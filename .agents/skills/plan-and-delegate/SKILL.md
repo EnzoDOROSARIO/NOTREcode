@@ -127,8 +127,11 @@ A read-only audit by the strongest model over the landed range (`<base>::main@or
 
 ## 8. Lander refusals (2026-12-04/05: 13 landings, 9 refusals)
 
-1. Read the verdict first: since 2026-12-06 the lander runs the **whole unit project** plus the bundled-CLI `system`
-   gate, and a tests refusal says `reds new=N already-red-on-main=M; first new: <test>`. Only new reds refuse (each was
+1. Read the verdict first: since 2026-12-06 evening the lander has a 3-minute budget (plans/09): the selected unit files
+   plus the tree guards, the static checks through the result cache, the bundled-CLI `system` gate, and the time of
+   every step in the verdict (`gate 1m45s (install 1 typecheck 37 … tests 95 system 13 s; cache hits …)`). A selection
+   the record refuses runs the whole unit project on cachyos and the verdict says why (`FULL on cachyos: … (toolchain
+   …)`). A tests refusal says `reds new=N already-red-on-main=M flaky=K; first new: <test>`. Only new reds refuse (each was
    rerun alone first); M is main's debt (§11). Then read the assertion in the gate log
    (`~/fleet/gate-logs/<time>-<line>/tests.log` on the lander) and run that one file on this Mac twice. Passes 2/2 →
    load flake, requeue once. Fails → real, fix it.
@@ -192,8 +195,10 @@ A read-only audit by the strongest model over the landed range (`<base>::main@or
 
 ## 11. Known reds
 
-The fleet lander writes the failing unit test ids at main's tip after every gate run: `~/fleet/known-reds.txt` on the
-lander, copied to `known-reds.txt` beside `land-queue.log` on the Mac after each landing batch. Format:
+`main-check.sh` (beside `land-remote.sh`) runs the whole unit project on main's tip on cachyos after every push, off the
+landing path; it writes main's failing unit test ids to `~/fleet/known-reds.txt` on the lander (copied to
+`known-reds.txt` beside `land-queue.log` on the Mac after each batch), refreshes the dependency map the lander selects
+from, and messages the lead on a new red with the landings since the last green run. Format:
 
 ```
 main <sha> <time>
@@ -201,7 +206,8 @@ checked *                        # the whole unit project ran on this main (else
 red <file> > <describe> > <test>  # one line per test that fails on main
 ```
 
-1. A landing that pushes rewrites it from its own full run: what failed there and is red on main is the new list.
+1. A landing that pushes starts the file for its new main (header and the reds it still saw); main-check fills in the
+   full answer for that main about 15–20 minutes later.
 2. A refusal whose failures are not yet checked on that main runs those files once on a clean main worktree and
    appends what it found, so the verdict can say "already red on main" against "new".
 3. Readers: the lead's landing script prints its size on a refusal, helpers name a listed red instead of fixing it, and

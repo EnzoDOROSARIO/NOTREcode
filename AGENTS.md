@@ -105,6 +105,7 @@ maocode has no users yet. Until the first public release, a change does not keep
 8. **A flaky test is quarantined, never deleted or silently rerun.** `tooling/quarantine/quarantine.json` names its file, test, owner, reason, start day and [plans/17](plans/17-verification-debt.md) row; the `quarantine` project runs it in CI's non-gating `quarantine` job, and an entry with no owner or older than 14 days fails the unit suite ([verification/README.md](verification/README.md#quarantined-tests)).
 9. **Main stays green: a test that turns red on main is fixed or quarantined the same day**, by whoever leads the work that day. A red left on main makes every helper chase a failure it did not cause.
 10. **The bundled CLI path is tested, not only the source run.** A change to the CLI, its boot or its loaders is checked on the bundle `node apps/cli/build.ts --no-binaries` produces (what `mao-update` builds), because generated tables, lazy chunks and snapshots behave differently there (`command-boot.ts` trusts its snapshot only in a bundle).
+11. **A landing's checks take at most 3 minutes** (owner, 2026-12-06): the lander runs the selected unit files plus the tree guards (`checks.select`), the result cache serves unchanged checks, and the full unit project runs on main after the push ([plans/09](plans/09-decisions.md)). A test that reads the tree instead of importing it goes in `plugins/project-checks/src/tree-guards.ts`.
 
 ## Performance: measure first
 
