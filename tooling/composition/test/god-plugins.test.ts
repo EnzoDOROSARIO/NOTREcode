@@ -37,9 +37,45 @@ const operations = (count: number): string =>
  * that can be past a threshold, so the test measures the check and not the repository. Scoped, and closed by the test
  * that reads it, so the child the test spawns still finds the directory.
  */
+type FixtureRow = { readonly plugin: string; readonly concerns: ReadonlyArray<string>; readonly verdict: 'split' | 'keep' }
+
+/** The allowlist a fixture is judged against, rewritable mid-test to play a row edited without the plan. */
+const writeAllow = (root: string, allow: ReadonlyArray<FixtureRow>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.makeDirectory(path.join(root, 'tooling/composition'), { recursive: true })
+    yield* fs.writeFileString(
+      path.join(root, 'tooling/composition/god-plugins.allow.json'),
+      JSON.stringify({ plugins: allow.map(row => ({ ...row, reason: `${row.plugin} is a fixture: one concern, kept so the check has a reviewed row.` })) }),
+    )
+  })
+
+/** `count` comment lines: the weight a plugin gains without declaring an operation. */
+const filler = (count: number): string => Array.from({ length: count }, (_, index) => `// line ${index}\n`).join('')
+
+/** Adds `count` lines to a fixture plugin, as a landing that grows it would. */
+const grow = (root: string, name: string, count: number) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.writeFileString(path.join(root, 'plugins', name, 'src', 'growth.ts'), filler(count))
+  })
+
+/**
+ * The plan's ranking rows as the audit pins them: plugin, concern count and verdict. Line and operation counts move with
+ * every landing (a batch grows its neighbours), so the table prints them as the snapshot the audit was written from and
+ * this never compares them.
+ */
+const rankingRow = /\| \d+ \| `(plugins\/[a-z0-9-]+)` \| \d+ \| \d+ \| (\d+) \| (split|keep) \|/gu
+const rowsOf = (text: string) =>
+  [...text.matchAll(rankingRow)].map(match => `${match[1]} ${match[2]} ${match[3]}`).toSorted((left, right) => left.localeCompare(right))
+
 const fixture = (input: {
   readonly plugins: Readonly<Record<string, number>>
-  readonly allow: ReadonlyArray<{ readonly plugin: string; readonly concerns: ReadonlyArray<string>; readonly verdict: 'split' | 'keep' }>
+  /** Extra source lines per plugin, so a fixture can cross the line threshold. */
+  readonly lines?: Readonly<Record<string, number>>
+  readonly allow: ReadonlyArray<FixtureRow>
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -50,16 +86,10 @@ const fixture = (input: {
       yield* fs.writeFileString(path.join(root, 'plugins', name, 'package.json'), JSON.stringify({ name: `@maocode/${name}` }))
       yield* fs.writeFileString(
         path.join(root, 'plugins', name, 'src', 'operations.ts'),
-        `import { defineOperation } from '@maocode/kernel'\n${operations(count)}`,
+        `import { defineOperation } from '@maocode/kernel'\n${operations(count)}${filler(input.lines?.[name] ?? 0)}`,
       )
     }
-    yield* fs.makeDirectory(path.join(root, 'tooling/composition'), { recursive: true })
-    yield* fs.writeFileString(
-      path.join(root, 'tooling/composition/god-plugins.allow.json'),
-      JSON.stringify({
-        plugins: input.allow.map(row => ({ ...row, reason: `${row.plugin} is a fixture: one concern, kept so the check has a reviewed row.` })),
-      }),
-    )
+    yield* writeAllow(root, input.allow)
     return root
   })
 
@@ -121,6 +151,51 @@ describe('god plugin ranking', () => {
     ).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('fails on a plugin past the line threshold that no row reviews', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* fixture({ plugins: { 'fixture-wide': 0 }, lines: { 'fixture-wide': 1500 }, allow: [] })
+        const result = yield* check(['--root', root, '--markdown'])
+        assert.strictEqual(result.code, 1, result.output)
+        assert.include(result.output, 'unlisted: plugins/fixture-wide (1,501 lines, 0 operations)')
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a concern or verdict changed in the allowlist, and not in the plan, no longer matches the plan’s rows', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const audited: FixtureRow = { plugin: 'plugins/fixture-wide', concerns: ['store', 'view'], verdict: 'keep' }
+        const root = yield* fixture({ plugins: { 'fixture-wide': 0 }, lines: { 'fixture-wide': 1600 }, allow: [audited] })
+        const plan = yield* check(['--root', root, '--markdown'])
+        assert.strictEqual(plan.code, 0, plan.output)
+        assert.deepStrictEqual(rowsOf(plan.output), ['plugins/fixture-wide 2 keep'])
+        yield* writeAllow(root, [{ ...audited, concerns: ['store'] }])
+        assert.notDeepEqual(rowsOf((yield* check(['--root', root, '--markdown'])).output), rowsOf(plan.output), 'a concern dropped from the row')
+        yield* writeAllow(root, [{ ...audited, verdict: 'split' }])
+        assert.notDeepEqual(rowsOf((yield* check(['--root', root, '--markdown'])).output), rowsOf(plan.output), 'the verdict flipped')
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('an audited plugin that grows by 200 lines still matches the plan written before it grew', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* fixture({
+          plugins: { 'fixture-wide': 0 },
+          lines: { 'fixture-wide': 1600 },
+          allow: [{ plugin: 'plugins/fixture-wide', concerns: ['store', 'view'], verdict: 'keep' }],
+        })
+        const plan = yield* check(['--root', root, '--markdown'])
+        yield* grow(root, 'fixture-wide', 200)
+        const grown = yield* check(['--root', root, '--markdown'])
+        assert.strictEqual(grown.code, 0, grown.output)
+        assert.notStrictEqual(grown.output, plan.output, 'the table prints the new line count')
+        assert.deepStrictEqual(rowsOf(grown.output), rowsOf(plan.output))
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('reviews every plugin this repository has past a threshold', () =>
     Effect.gen(function* () {
       const result = yield* check([])
@@ -135,10 +210,6 @@ describe('god plugin ranking', () => {
       const path = yield* Path.Path
       const table = yield* check(['--markdown'])
       assert.strictEqual(table.code, 0, table.output)
-      const row = /\| \d+ \| `(plugins\/[a-z0-9-]+)` \| (\d+) \| (\d+) \| (\d+) \| (split|keep) \|/gu
-      // Line and operation counts move with every landing (a batch grows its neighbours), so the plan pins which plugins
-      // are past a threshold and each one's verdict; the counts in the table are the snapshot the audit was written from.
-      const rowsOf = (text: string) => [...text.matchAll(row)].map(match => `${match[1]} ${match[5]}`).toSorted((left, right) => left.localeCompare(right))
       const measured = rowsOf(table.output)
       // A table the check cannot read would pass whichever way the plan is written: say what it covered.
       assert.isAbove(measured.length, 30, table.output)
