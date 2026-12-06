@@ -8,9 +8,9 @@ import { Effect, Schema } from 'effect'
 import { QuotaCard, type QuotaChip } from '../src/ui/status.ts'
 
 /**
- * The status bar's account card, as DSH's (owner round 18, r18-img10): the plan badge, each window's bar with what is
- * left and when it resets, extra usage, when it was read, the rules that hold it with a way to configure them, and a ⋯
- * menu where the Enable switch used to sit.
+ * The status bar's account card, as dshfiles' AccountUsageCard (owner round 35, r35-img5): the plan badge, each window's
+ * bar with what is left and when it resets, extra usage, when it was read, the rules that hold it with a way to configure
+ * them, and the Enable account switch under a rule.
  */
 
 const hour = 3_600_000
@@ -39,14 +39,14 @@ const chip = (over: Partial<QuotaChip> = {}): QuotaChip => ({
   ...over,
 })
 
-const Message = UiSchema.TaggedEnum({ Menu: { account: Schema.String }, Budgets: { account: Schema.String } })
-const Def = Html.component({ name: 'CardHost', model: Schema.Struct({ menu: Schema.String, budgets: Schema.String }), message: Message })
+const Message = UiSchema.TaggedEnum({ Toggle: { account: Schema.String }, Budgets: { account: Schema.String } })
+const Def = Html.component({ name: 'CardHost', model: Schema.Struct({ toggled: Schema.String, budgets: Schema.String }), message: Message })
 
 const host = (shown: QuotaChip) =>
   Def.make({
-    init: $ => $.set({ menu: '', budgets: '' }),
+    init: $ => $.set({ toggled: '', budgets: '' }),
     update: {
-      Menu: ($, { account }) => $.evolve({ menu: account }),
+      Toggle: ($, { account }) => $.evolve({ toggled: account }),
       Budgets: ($, { account }) => $.evolve({ budgets: account }),
     },
     view: (h, model) =>
@@ -54,10 +54,10 @@ const host = (shown: QuotaChip) =>
         QuotaCard.card(h, {
           chip: shown,
           now,
-          onMenu: () => Message.Menu({ account: shown.id }),
+          onToggleEnabled: Message.Toggle({ account: shown.id }),
           onBudgets: Message.Budgets({ account: shown.id }),
         }),
-        h.output.attr('data-menu-for', model.menu).attr('data-budgets-for', model.budgets),
+        h.output.attr('data-toggled-for', model.toggled).attr('data-budgets-for', model.budgets),
       ),
   })
 
@@ -72,18 +72,40 @@ describe('the account card', () => {
         .expect(Locator.attr('data-account-window', 'seven_day'))
         .toHaveText(/Weekly.*60% left/)
         .expect(Locator.attr('data-part', 'account-updated'))
-        .toHaveText(/Updated 1m ago/)
+        .toHaveText(/Updated 1m ago · \S+/)
     }),
   )
 
-  it.effect('scene: the Enable switch is gone from the card; its ⋯ menu carries it', () =>
+  it.effect('scene: the Enable account switch sits under the card, checked while the account routes', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(host(chip()), {})
-      s.expect(Locator.attr('data-account-enable', 'claude-work'))
+      s.expect(Locator.attr('data-account-card-menu', 'claude-work'))
         .toBeAbsent()
-        .click(Locator.attr('data-account-card-menu', 'claude-work'))
-        .expect(Locator.attr('data-menu-for', 'claude-work'))
+        .expect(Locator.attr('data-account-enable', 'claude-work'))
+        .toHaveAttribute('aria-checked', 'true')
+        .expect(Locator.attr('data-account-enable', 'claude-work'))
+        .toHaveText('Enable account')
+        .click(Locator.attr('data-account-enable', 'claude-work'))
+        .expect(Locator.attr('data-toggled-for', 'claude-work'))
         .toExist()
+    }),
+  )
+
+  it.effect('scene: a window at 15% or less reads amber, a spent one red with the limit badge', () =>
+    Effect.gen(function* () {
+      const windows = [
+        { id: 'five_hour', label: 'Session', kind: 'session' as const, usedPercent: 100, resetsAt: now + 2 * hour, windowMinutes: 300 },
+        { id: 'seven_day', label: 'Weekly', kind: 'weekly' as const, usedPercent: 87, resetsAt: now + 100 * hour, windowMinutes: 10_080 },
+      ]
+      const s = yield* HtmlScene.make(host(chip({ windows })), {})
+      s.expect(Locator.attr('data-part', 'account-limit'))
+        .toHaveText('Limit reached')
+        .expect(Locator.attr('data-account-window', 'five_hour'))
+        .toHaveText(/0% left · limit reached/)
+        .expect(Locator.attr('data-account-window', 'five_hour'))
+        .toHaveAttribute('data-spent', '')
+        .expect(Locator.attr('data-account-window', 'seven_day'))
+        .toHaveText(/13% left/)
     }),
   )
 

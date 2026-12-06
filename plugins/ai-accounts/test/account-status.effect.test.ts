@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { HtmlScene } from '@effect/ui/html/testing'
-import { Locator } from '@effect/ui/testing'
-import { describe, it } from '@effect/vitest'
+import { Locator, Story } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { AccountStatusMessage, AccountStatusNoDeps, LoadAccounts, LoadRules, RefreshAccounts, type QuotaChip } from '../src/ui/status.ts'
+import { AccountStatusMessage, AccountStatusNoDeps, LoadAccounts, LoadRules, RefreshAccounts, SavePrefs, SetEnabled, type QuotaChip } from '../src/ui/status.ts'
 
 /**
  * The status bar's account chips and their cards. A reading that nobody refreshes goes stale (owner round 35: Codex
@@ -37,8 +37,33 @@ const chip = (over: Partial<QuotaChip> = {}): QuotaChip => ({
   ...over,
 })
 
-const loaded = (chips: ReadonlyArray<QuotaChip>) =>
-  AccountStatusMessage.Loaded({ chips, now, thread: '', prefs: { order: [], pinned: [], hidden: [], shortNames: true } })
+const loaded = (chips: ReadonlyArray<QuotaChip>, hidden: ReadonlyArray<string> = []) =>
+  AccountStatusMessage.Loaded({ chips, now, thread: '', prefs: { order: [], pinned: [], hidden, shortNames: true }, edits: 0 })
+
+const claude = chip({
+  id: 'claude-work',
+  name: 'ClaudeWork',
+  kind: 'claude',
+  plan: 'team',
+  windows: [{ id: 'five_hour', label: 'Current session', kind: 'session', usedPercent: 95, resetsAt: now + 2 * hour, windowMinutes: 300 }],
+  checkedAt: now - 60_000,
+})
+const alex = chip({
+  id: 'codex-alex2',
+  name: 'Codex alex2',
+  windows: [{ id: 'primary', label: 'Session', kind: 'session', usedPercent: 20, resetsAt: now + hour, windowMinutes: 300 }],
+  checkedAt: now - 60_000,
+})
+
+/** The cards open on three accounts, every first read answered. */
+const opened = (hidden: ReadonlyArray<string> = []) =>
+  Effect.map(mounted(), s =>
+    s
+      .resolve(RefreshAccounts, loaded([chip(), claude, alex], hidden))
+      .click(Locator.attr('data-account-chip', hidden.includes('codex-default') ? 'claude-work' : 'codex-default'))
+      .resolve(RefreshAccounts, loaded([chip(), claude, alex], hidden))
+      .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] })),
+  )
 
 const mounted = () =>
   Effect.map(HtmlScene.make(AccountStatusNoDeps, {}), s =>
@@ -49,7 +74,7 @@ describe('the status bar account chips', () => {
   it.effect('scene: mounting asks accounts.refresh for the stale readings, and the chips draw the list meanwhile', () =>
     Effect.gen(function* () {
       const s = yield* mounted()
-      s.expectHas(RefreshAccounts.make())
+      s.expectHas(RefreshAccounts.make({ edits: 0 }))
         .expect(Locator.attr('data-account-chip', 'codex-default'))
         .toExist()
         .resolve(
@@ -77,13 +102,97 @@ describe('the status bar account chips', () => {
       const s = yield* mounted()
       s.resolve(RefreshAccounts, loaded([chip()]))
         .click(Locator.attr('data-account-chip', 'codex-default'))
-        .expectHas(RefreshAccounts.make())
+        .expectHas(RefreshAccounts.make({ edits: 0 }))
         .resolve(RefreshAccounts, loaded([chip()]))
         .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
         .expect(Locator.attr('data-part', 'account-limit'))
         .toBeAbsent()
         .expect(Locator.attr('data-account-window', 'primary'))
         .toHaveText(/Session.*Reset/)
+    }),
+  )
+
+  it.effect('scene: a chip names the account by its initials, punctuation left out', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted()
+      s.resolve(RefreshAccounts, loaded([chip()]))
+        .expect(Locator.attr('data-account-chip', 'codex-default'))
+        .toHaveText(/^CEL/)
+    }),
+  )
+
+  it.effect('scene: the provider filter shows every provider with an account, and narrows the cards to one', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.expect(Locator.attr('data-account-provider', 'all'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-account-provider', 'claude'))
+        .toExist()
+        .expect(Locator.attr('data-account-card', 'claude-work'))
+        .toExist()
+        .click(Locator.attr('data-account-provider', 'codex'))
+        .expect(Locator.attr('data-account-card', 'claude-work'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-account-card', 'codex-alex2'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: Refresh re-reads the stale accounts, and the switch turns an account off at once', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.attr('data-part', 'account-refresh'))
+        .expectHas(RefreshAccounts.make({ edits: 0 }))
+        .expect(Locator.attr('data-part', 'account-refresh'))
+        .toHaveAttribute('aria-busy', 'true')
+        .resolve(RefreshAccounts, loaded([chip(), claude, alex]))
+        .click(Locator.attr('data-account-enable', 'codex-alex2'))
+        .expectHas(SetEnabled.make({ account: 'codex-alex2', enabled: false }))
+        .expect(Locator.attr('data-account-enable', 'codex-alex2'))
+        .toHaveAttribute('aria-checked', 'false')
+        .resolve(SetEnabled, AccountStatusMessage.Refreshed())
+        .resolve(LoadAccounts, loaded([chip(), claude, { ...alex, enabled: false }]))
+    }),
+  )
+
+  it.effect('scene: accounts hidden by the person fold into "N hidden by you", and Show brings one back', () =>
+    Effect.gen(function* () {
+      const s = yield* opened(['codex-default'])
+      s.expect(Locator.attr('data-account-card', 'codex-default'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-part', 'account-hidden-list'))
+        .toHaveText(/1 hidden by you/)
+        .click(Locator.text('1 hidden by you'))
+        .click(Locator.attr('data-account-show', 'codex-default'))
+        .expectHas(SavePrefs.make({ prefs: { order: [], pinned: [], hidden: [], shortNames: true } }))
+        .resolve(SavePrefs, AccountStatusMessage.Refreshed())
+        .resolve(LoadAccounts, loaded([chip(), claude, alex]))
+        .expect(Locator.attr('data-account-card', 'codex-default'))
+        .toExist()
+    }),
+  )
+
+  it.effect('story: a read that started before a chip menu pick keeps the pick, so the next pick saves both', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AccountStatusNoDeps, {})
+      s.resolve(LoadAccounts, loaded([chip()]))
+      s.resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+      const pick = (value: string) => {
+        s.send(AccountStatusMessage.OpenedChipMenu({ account: 'codex-default' }))
+        s.send(AccountStatusMessage.PickedChipAction({ value }))
+        return s.send(AccountStatusMessage.SettledChipMenu({ open: false }))
+      }
+      pick('short-names')
+        .expectHas(SavePrefs.make({ prefs: { order: [], pinned: [], hidden: [], shortNames: false } }))
+        .keepPending(SavePrefs)
+      // The refresh the mount asked for read the preferences before the pick, and answers after it.
+      s.resolve(RefreshAccounts, loaded([chip()]))
+      assert.isFalse(s.model.prefs.shortNames)
+      pick('pin').expectHas(SavePrefs.make({ prefs: { order: [], pinned: ['codex-default'], hidden: [], shortNames: false } }))
+      s.resolve(SavePrefs, AccountStatusMessage.Refreshed())
+      s.resolve(SavePrefs, AccountStatusMessage.Refreshed())
+      s.resolve(LoadAccounts, loaded([chip()]))
+      assert.deepStrictEqual(s.model.prefs, { order: [], pinned: ['codex-default'], hidden: [], shortNames: false })
     }),
   )
 })

@@ -182,20 +182,15 @@ describe('web: the account chips in the status bar', () => {
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-account-card="claude-alex"] [data-part="account-budgets"]').count()), 1)
           yield* paths.shoot(page, 'thread-list/account-cards-desktop.png')
 
-          // The Enable switch moved to the card's ⋯ menu: Disable keeps the chip in the bar, dimmed, "off".
-          const cardAction = (account: string, value: string) =>
-            Effect.promise(async () => {
-              await page.locator(`[data-account-card-menu="${account}"]`).click()
-              await page.locator(`[data-account-card="${account}"] [data-card-action="${value}"]`).click()
-            })
-          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-account-enable]').count()), 0, 'no switch on the card')
-          yield* cardAction('codex-team', 'disable')
+          // dshfiles' Enable account switch under each card (owner round 35): off keeps the chip in the bar, dimmed, "off".
+          const toggle = (account: string) => Effect.promise(() => page.locator(`[data-account-enable="${account}"]`).click())
+          yield* toggle('codex-team')
           yield* seeText(page, '[data-account-chip="codex-team"][data-off] [data-part="account-words"]', 'off')
           const stored = yield* maoCli(home, ['ops', 'run', 'accounts.list', JSON.stringify({ kind: 'codex' })])
-          assert.include(stored.replace(/\s+/gu, ''), '"enabled":false', 'the menu wrote accounts.disable')
+          assert.include(stored.replace(/\s+/gu, ''), '"enabled":false', 'the switch wrote accounts.disable')
           yield* seeText(page, '[data-account-card="codex-team"]', 'OFF')
           yield* paths.shoot(page, 'thread-list/account-cards-off-desktop.png')
-          yield* cardAction('codex-team', 'enable')
+          yield* toggle('codex-team')
           yield* seeText(page, '[data-account-chip="codex-team"] [data-part="account-words"]', 'limit')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
           yield* Effect.promise(() => page.locator('[data-part="account-cards"]').waitFor({ state: 'hidden', timeout: 5_000 }))
@@ -288,18 +283,18 @@ describe('web: the account chips in the status bar', () => {
           const box = yield* Effect.promise(() => small.locator('[data-part="account-cards"]').evaluate(element => element.getBoundingClientRect().toJSON()))
           assert.isAtLeast(box.left, 0, 'the cards stay on screen')
           assert.isAtMost(box.right, phone.width, 'the cards stay on screen')
-          const menuHeight = yield* Effect.promise(() =>
-            small.locator('[data-account-card-menu="claude-alex"]').evaluate(element => element.getBoundingClientRect().height),
+          const switchHeight = yield* Effect.promise(() =>
+            small.locator('[data-account-enable="claude-alex"]').evaluate(element => element.getBoundingClientRect().height),
           )
-          assert.isAtLeast(menuHeight, 44, 'the card menu is a 44 px target on a phone')
+          assert.isAtLeast(switchHeight, 44, 'the Enable switch is a 44 px target on a phone')
           yield* paths.shoot(small, 'thread-list/account-cards-phone.png')
 
           // The AI accounts panel's Usage tab reads the same sentences under the bars, with its Budgets button.
           const usageTab = (on: Page, shot: string) =>
             Effect.gen(function* () {
               yield* Effect.promise(async () => {
-                await on.locator('[data-account-card-menu="claude-alex"]').click()
-                await on.locator('[data-account-card="claude-alex"] [data-card-action="panel"]').click()
+                await on.locator('[data-part="account-settings"]').click()
+                await on.locator('[data-account-card="claude-alex"]').first().click()
                 await on.locator('[data-tab="usage"]').click()
               })
               yield* seeText(on, '[data-tab-panel="usage"] [data-part="account-rules"]', '20% of Weekly · 0% used')

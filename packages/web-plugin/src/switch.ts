@@ -60,6 +60,8 @@ export const switchControl = <M>(
     readonly onToggle: M
     readonly disabled?: boolean
     readonly showLabel: boolean
+    /** The words after the track, as DSH's quota card writes "Enable account". */
+    readonly labelAfter?: boolean
   },
 ) =>
   h.button
@@ -71,4 +73,8 @@ export const switchControl = <M>(
     .attr('disabled', input.disabled === true ? '' : undefined)
     .class(switchStyles.target)
     .on('click', input.onToggle)
-    .children(...(input.showLabel ? [input.label] : []), h.span.class(switchStyles.track).attr('aria-hidden', 'true'))
+    .children(
+      ...(input.showLabel && input.labelAfter !== true ? [input.label] : []),
+      h.span.class(switchStyles.track).attr('aria-hidden', 'true'),
+      ...(input.showLabel && input.labelAfter === true ? [input.label] : []),
+    )

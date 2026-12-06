@@ -21,6 +21,7 @@ import {
 } from '../contracts.ts'
 import { QuotaSummary } from '../quota-summary.ts'
 import { panelGlyphs } from './panel-styles.ts'
+import { AccountParts } from './parts.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import { AccountRule, RuleWords } from './rule-words.ts'
 
@@ -82,7 +83,8 @@ const Configured = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value:
 type Chip = typeof Chip.Type
 
 const Message = UiSchema.TaggedEnum({
-  Loaded: { chips: Schema.Array(Chip), now: Schema.Number, thread: Schema.String, prefs: Prefs },
+  /** `edits`: the count of the page's own preference changes when the read started (`Model.prefsEdits`). */
+  Loaded: { chips: Schema.Array(Chip), now: Schema.Number, thread: Schema.String, prefs: Prefs, edits: Schema.Number },
   Failed: {},
   Refreshed: {},
   /** A minute passed: the stale readings are re-read (`accounts.refresh` spends nothing on fresh ones). */
@@ -96,12 +98,18 @@ const Message = UiSchema.TaggedEnum({
   /** The pointer rested on a chip (or focus reached it): its hover card shows. */
   Hovered: { account: Schema.String },
   Unhovered: { account: Schema.String },
-  /**
-   * A card's ⋯: its actions (turn the account on or off, its budgets, the AI accounts panel) unfold inside the card, so
-   * the cards' own top layer stays open (a second popover would close it).
-   */
-  ToggledCardMenu: { account: Schema.String },
-  PickedCardAction: { account: Schema.String, value: Schema.String },
+  /** A card's Enable account switch. */
+  ToggledEnabled: { account: Schema.String },
+  /** The cards' provider filter (dshfiles' ToggleGroup): `all`, or one account kind. */
+  PickedProvider: { provider: Schema.String },
+  /** The cards' refresh: every stale reading re-read now. */
+  PressedRefresh: {},
+  /** The cards' settings: the AI accounts panel. */
+  PressedSettings: {},
+  /** "N hidden by you" unfolds or folds its list. */
+  ToggledHiddenList: {},
+  /** A hidden account's Show, in that list. */
+  ShowedHidden: { account: Schema.String },
   /** A card's Budgets: Settings › Budgets, where its rules are configured. */
   PressedBudgets: { account: Schema.String },
   /** A right click (or the Menu key) on a chip opens the chip menu for that account. */
@@ -121,7 +129,7 @@ const Message = UiSchema.TaggedEnum({
  * (the same views once every stale account was re-read through its CLI; no tokens spent), with the working counts, the
  * focused thread's accounts and the chip preferences.
  */
-const readChips = Effect.fn('account chips read')(function* (refresh: boolean) {
+const readChips = Effect.fn('account chips read')(function* (refresh: boolean, edits: number) {
   const client = yield* KernelClient
   const given = (yield* IslandParams).threadId
   const focused = yield* FocusedThread
@@ -143,6 +151,7 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean) {
         now,
         thread,
         prefs,
+        edits,
         chips: views.map(view => ({
           id: view.account.id,
           name: view.account.displayName,
@@ -170,10 +179,14 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean) {
 
 const chipReader = Effect.fn('account chips reader')(function* (refresh: boolean) {
   const context = yield* Effect.context<KernelClient | IslandParams | FocusedThread>()
-  return () => readChips(refresh).pipe(Effect.provide(context))
+  return ({ edits }: { readonly edits: number }) => readChips(refresh, edits).pipe(Effect.provide(context))
 })
 
-export class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-status/LoadAccounts', { args: {}, success: Message, mode: 'switch' }) {
+export class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-status/LoadAccounts', {
+  args: { edits: Schema.Number },
+  success: Message,
+  mode: 'switch',
+}) {
   static readonly layer = this.toLayer(chipReader(false))
 }
 
@@ -183,7 +196,7 @@ export class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-s
  * without it the bar showed a 6-day-old "limit reached" (owner round 35). A page without the operation keeps the list.
  */
 export class RefreshAccounts extends Command.Service<RefreshAccounts>()('ai-accounts-status/RefreshAccounts', {
-  args: {},
+  args: { edits: Schema.Number },
   success: Message,
   mode: 'switch',
 }) {
@@ -208,7 +221,7 @@ export class LoadRules extends Command.Service<LoadRules>()('ai-accounts-status/
 }
 
 /** The card's Enable switch: `accounts.enable` or `accounts.disable`, then the cards read again. */
-class SetEnabled extends Command.Service<SetEnabled>()('ai-accounts-status/SetEnabled', {
+export class SetEnabled extends Command.Service<SetEnabled>()('ai-accounts-status/SetEnabled', {
   args: { account: Schema.String, enabled: Schema.Boolean },
   success: Message,
 }) {
@@ -226,7 +239,7 @@ class SetEnabled extends Command.Service<SetEnabled>()('ai-accounts-status/SetEn
 }
 
 /** Writes the chip preferences (`config.set`, the owner's page), then the chips read them back. */
-class SavePrefs extends Command.Service<SavePrefs>()('ai-accounts-status/SavePrefs', { args: { prefs: Prefs }, success: Message }) {
+export class SavePrefs extends Command.Service<SavePrefs>()('ai-accounts-status/SavePrefs', { args: { prefs: Prefs }, success: Message }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
@@ -300,17 +313,20 @@ const extraAmount = (extra: ExtraUsage) => {
   return extra.usedPercent === null ? 'On' : `${Math.round(extra.usedPercent)}% of the cap used`
 }
 
-/** How much of the cap extra usage spent, for its bar; null when the provider says neither. */
+/** How much of the cap extra usage spent, for its bar (dshfiles' ExtraUsageMeter fills what was spent); null when the provider says neither. */
 const extraUsed = (extra: ExtraUsage) => {
   if (extra.usedPercent !== null) return extra.usedPercent
   if (extra.used === null || extra.monthlyLimit === null || extra.monthlyLimit <= 0) return null
   return Math.min(100, (extra.used / extra.monthlyLimit) * 100)
 }
 
-/** `CA` for "Claude Alex", `MV1` for "Mistral Vibe 1": the chip's short name, as DSH draws it. */
+/**
+ * `CA` for "Claude Alex", `MV1` for "Mistral Vibe 1", `CEL` for "Claude (existing login)": the chip's short name, as
+ * DSH's `badgeFromName` draws it, without the punctuation it would keep ("C(L").
+ */
 const initials = (name: string) =>
   name
-    .split(/[\s._-]+/u)
+    .split(/[^\p{L}\p{N}]+/u)
     .filter(word => word !== '')
     .slice(0, 3)
     .map(word => word[0]?.toUpperCase() ?? '')
@@ -323,6 +339,25 @@ const workingWords = (count: number) => `Working for ${TextKit.plural({ count: c
 const unreadWords = (chip: Chip) => {
   if (chip.signedOut) return 'Sign in again: run `mao accounts login` for this account.'
   return chip.reason ?? 'No quota reading yet: it appears once the account reports its usage.'
+}
+
+/** The provider tabs' order, as dshfiles' KIND_GROUPS. */
+const accountKinds = ['claude', 'codex', 'copilot', 'opencode', 'vibe', 'api'] as const
+
+/**
+ * dshfiles' `byRemaining` (b:4v6p): grouped by provider, the provider with the most constrained account first, and the
+ * least left first inside a group; accounts that are off or read nothing close their group.
+ */
+const byRemaining = (chips: ReadonlyArray<Chip>, now: number) => {
+  const remaining = (chip: Chip) => {
+    if (!chip.enabled) return Number.POSITIVE_INFINITY
+    const window = QuotaSummary.bindingWindow(chip.windows, now)
+    return window === undefined ? Number.MAX_VALUE : QuotaSummary.percentLeft(window)
+  }
+  const low = new Map<string, number>()
+  for (const chip of chips) low.set(chip.kind, Math.min(low.get(chip.kind) ?? Number.POSITIVE_INFINITY, remaining(chip)))
+  const kinds = [...low.entries()].toSorted((left, right) => left[1] - right[1]).map(([kind]) => kind)
+  return kinds.flatMap(kind => chips.filter(chip => chip.kind === kind).toSorted((left, right) => remaining(left) - remaining(right)))
 }
 
 const kindNames = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode', copilot: 'GitHub Copilot', vibe: 'Mistral Vibe', api: 'API key' } as const
@@ -446,15 +481,13 @@ const styles = {
     boxShadow: 'popover',
   }),
   tipName: css.class({ fontWeight: 'semibold' }),
+  // dshfiles' usage popover: 340 px wide, a header strip over a scrolling grid of cards.
   popover: css.class({
     boxSizing: 'border-box',
-    width: 'min(360px, calc(100vw - 16px))',
+    width: 'min(340px, calc(100vw - 16px))',
     maxHeight: 'min(640px, 75vh)',
-    overflowY: 'auto',
     display: 'flex',
     flexDirection: 'column',
-    gap: 0.75,
-    padding: 0.75,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
@@ -463,9 +496,95 @@ const styles = {
     color: 'fg',
     boxShadow: 'popover',
     outline: 'none',
+    overflow: 'hidden',
   }),
-  cardsHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, paddingLeft: 1 }),
-  cardsTitle: css.class({ fontSize: 'xs', fontWeight: 'semibold', color: 'fg-muted' }),
+  cardsHead: css.class({
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 0.5,
+    paddingInline: 1,
+    paddingBlock: 0.5,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+  }),
+  providers: css.class({ display: 'flex', flex: 1, minWidth: 0, gap: 0.25, overflowX: 'auto' }),
+  providerTab: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: '28px',
+    height: '28px',
+    paddingInline: 0.75,
+    borderWidth: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&[aria-pressed="true"]': { backgroundColor: 'bg-active', color: 'fg', fontWeight: 'medium' },
+    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+    touch: { minWidth: '44px', height: '44px' },
+  }),
+  headTool: css.class({
+    '&[aria-busy="true"] > span': { animation: 'spin 0.9s linear infinite', '@media (prefers-reduced-motion: reduce)': { animation: 'none' } },
+  }),
+  toolGlyph: css.class({ width: '14px', height: '14px' }),
+  cardsGrid: css.class({
+    display: 'grid',
+    flex: 1,
+    minHeight: 0,
+    gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))',
+    alignContent: 'start',
+    gap: 0.75,
+    padding: 0.75,
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+  }),
+  emptyCards: css.class({ gridColumn: '1 / -1', margin: 0, padding: 1, fontSize: 'xs', color: 'fg-muted' }),
+  hiddenFoot: css.class({
+    flex: 'none',
+    paddingInline: 1.5,
+    paddingBlock: 0.75,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+  }),
+  hiddenToggle: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.5,
+    width: '100%',
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: '3xs',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+    '& > span:first-child': { flex: 1, minWidth: 0 },
+    touch: { minHeight: '44px' },
+  }),
+  chevron: css.class({ '[aria-expanded="true"] > &': { transform: 'rotate(180deg)' } }),
+  hiddenRows: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.5,
+    margin: 0,
+    marginTop: 0.75,
+    padding: 0,
+    listStyle: 'none',
+    maxHeight: '160px',
+    overflowY: 'auto',
+  }),
+  hiddenRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, fontSize: 'xs' }),
+  hiddenName: css.class({ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 'medium' }),
   addButton: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -482,21 +601,23 @@ const styles = {
     '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
     touch: { width: '44px', height: '44px' },
   }),
+  // dshfiles' AccountUsageCard: 8 px padding and radius, 6 px between rows, a spent account's card tinted.
   card: css.class({
     display: 'flex',
     flexDirection: 'column',
     gap: 0.75,
+    minWidth: 0,
     padding: 1,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
     borderRadius: 'lg',
     backgroundColor: 'bg',
-    // A spent account's card is tinted, as DSH's is; one that is off steps back, its switch still at full strength.
-    '&[data-limit]': { borderColor: 'danger-ink', backgroundColor: 'danger-subtle' },
+    // One that is off steps back, its switch still at full strength.
+    '&[data-limit]': { borderColor: 'danger', backgroundColor: 'danger-subtle' },
     '&[data-disabled] > [data-part="account-card-body"]': { opacity: 0.5 },
   }),
-  cardBody: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75 }),
+  cardBody: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 0 }),
   cardHead: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }),
   cardName: css.class({
     flex: 1,
@@ -505,33 +626,64 @@ const styles = {
     overflow: 'hidden',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
-    fontSize: 'sm',
+    fontSize: 'xs',
     fontWeight: 'semibold',
     color: 'fg',
   }),
   badge: css.class({
+    display: 'inline-flex',
     flex: 'none',
+    alignItems: 'center',
+    height: '20px',
     paddingInline: 0.75,
-    paddingBlock: 0.25,
     borderRadius: 'md',
     backgroundColor: 'danger-ink',
     color: 'bg',
-    fontSize: '2xs',
+    fontSize: '3xs',
     fontWeight: 'medium',
+    whiteSpace: 'nowrap',
+  }),
+  plan: css.class({
+    display: 'inline-flex',
+    flexShrink: 1,
+    alignItems: 'center',
+    minWidth: 0,
+    maxWidth: '30%',
+    height: '20px',
+    paddingInline: 0.75,
+    borderRadius: 'md',
+    backgroundColor: 'bg-active',
+    color: 'fg',
+    fontSize: '3xs',
+    fontWeight: 'medium',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
   }),
   off: css.class({ flex: 'none', fontSize: '3xs', fontWeight: 'medium', letterSpacing: 'open', color: 'fg-muted' }),
   window: css.class({
     display: 'grid',
-    gridTemplateColumns: '1fr auto',
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
     alignItems: 'baseline',
     columnGap: 1,
     rowGap: 0.5,
-    fontSize: 'xs',
-    color: 'fg-muted',
     fontVariantNumeric: 'tabular-nums',
   }),
-  windowLeft: css.class({ color: 'fg', fontWeight: 'semibold' }),
-  spentText: css.class({ color: 'danger-ink', fontWeight: 'medium' }),
+  windowLabel: css.class({
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    fontSize: '3xs',
+    color: 'fg-muted',
+    '[data-spent] > &': { color: 'danger-ink', fontWeight: 'medium' },
+  }),
+  windowLeft: css.class({ fontSize: 'xs', fontWeight: 'semibold', color: 'fg', '[data-over] > &': { color: 'fg-muted', fontWeight: 'normal' } }),
+  windowReset: css.class({
+    gridColumn: '1 / -1',
+    fontSize: '3xs',
+    color: 'fg-muted',
+    '[data-spent] > &': { color: 'danger-ink', fontWeight: 'semibold' },
+  }),
   wideBar: css.class({ gridColumn: '1 / -1', position: 'relative', height: '4px', borderRadius: 'full', backgroundColor: 'bg-active', overflow: 'hidden' }),
   wideFill: css.class({
     position: 'absolute',
@@ -539,21 +691,13 @@ const styles = {
     left: 0,
     borderRadius: 'full',
     backgroundColor: 'fg-muted',
-    '&[data-full]': { backgroundColor: 'danger-ink' },
+    '&[data-tone="low"]': { backgroundColor: 'warning-ink' },
+    '&[data-tone="critical"]': { backgroundColor: 'danger-ink' },
   }),
-  span: css.class({ gridColumn: '1 / -1' }),
-  note: css.class({ margin: 0, fontSize: 'xs', color: 'fg-muted' }),
-  unread: css.class({ margin: 0, fontSize: 'xs', color: 'fg', fontWeight: 'semibold' }),
-  plan: css.class({
-    flex: 'none',
-    paddingInline: 0.75,
-    paddingBlock: 0.25,
-    borderRadius: 'md',
-    backgroundColor: 'bg-active',
-    color: 'fg',
-    fontSize: '2xs',
-    fontWeight: 'medium',
-  }),
+  note: css.class({ margin: 0, fontSize: '3xs', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  unread: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, fontSize: 'xs', color: 'fg-muted', '& > p': { margin: 0 } }),
+  unreadTitle: css.class({ fontWeight: 'semibold' }),
+  rulesBlock: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.25 }),
   rules: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -561,25 +705,15 @@ const styles = {
     margin: 0,
     paddingLeft: 0,
     listStyle: 'none',
-    fontSize: 'xs',
+    fontSize: '3xs',
     color: 'fg',
   }),
-  // The card's last line: when it was read, its Budgets and its ⋯, where DSH kept the Enable switch.
-  cardFoot: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 1,
-    paddingTop: 0.5,
-    borderTopWidth: '1px',
-    borderTopStyle: 'solid',
-    borderTopColor: 'border',
-    '& > [data-part="account-updated"]': { flex: 1, minWidth: 0 },
-  }),
-  cardActions: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
+  // dshfiles' AccountEnabledToggle: under a rule, the switch then its words.
+  enableRow: css.class({ display: 'flex', paddingTop: 0.5, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', color: 'fg' }),
   footLink: css.class({
     flex: 'none',
-    minHeight: '28px',
-    paddingInline: 0.75,
+    minHeight: '24px',
+    paddingInline: 0,
     borderWidth: 0,
     borderRadius: 'sm',
     backgroundColor: 'transparent',
@@ -608,10 +742,16 @@ const Model = Schema.Struct({
   menuOpen: Schema.Boolean,
   /** Preferences picked in the menu, applied when it has closed (Hide takes away the chip the menu is anchored to). */
   pending: Schema.NullOr(Prefs),
+  /** The page's own preference changes so far: a read that started before the last one keeps the page's preferences. */
+  prefsEdits: Schema.Number,
   /** The add-account dialog is open. */
   adding: Schema.Boolean,
-  /** The card whose ⋯ actions are unfolded, `''` for none. */
-  cardMenu: Schema.String,
+  /** The cards' provider filter: `all` or an account kind. */
+  provider: Schema.String,
+  /** A refresh the person asked for runs: its icon spins until the readings land. */
+  refreshing: Schema.Boolean,
+  /** The list of accounts hidden by the person is unfolded. */
+  hiddenOpen: Schema.Boolean,
   /** The budget rules on accounts, as sentences (`LoadRules`). */
   rules: Schema.Array(AccountRule),
 })
@@ -624,40 +764,45 @@ const chipMark = <M>(h: Html.Tags<M>, each: Chip) =>
   BrandMarks.mark(h, { brand: BrandMarks.of({ kind: each.kind, provider: each.provider }) ?? 'key', size: 'sm', label: kindNames[each.kind] })
 
 /** The bar is what is left, as DSH draws it: a full bar is a fresh window, an empty one a spent window. */
-const wideMeter = <M>(h: Html.Tags<M>, left: number, full: boolean) =>
+const wideMeter = <M>(h: Html.Tags<M>, left: number, tone: QuotaTone) =>
   h.span.class(styles.wideBar).children(
     h.span
       .class(styles.wideFill)
-      .attr('data-full', full ? '' : undefined)
+      .attr('data-tone', tone)
       .style({ width: `${left}%` }),
   )
+
+type QuotaTone = 'ok' | 'low' | 'critical'
+
+/** A window's tone, as DSH's QUOTA_TONE: amber at 15% left or less, red once spent; a window that is over is neutral. */
+const windowTone = (window: QuotaWindow, now: number): QuotaTone => {
+  if (QuotaSummary.isSpent(window, now)) return 'critical'
+  if (QuotaSummary.isOver(window, now)) return 'ok'
+  return QuotaSummary.percentLeft(window) <= 15 ? 'low' : 'ok'
+}
 
 /** `team` → `Team`: a plan as its badge reads. */
 const planLabel = (plan: string) => `${plan.slice(0, 1).toUpperCase()}${plan.slice(1)}`
 
+/** DSH's reading time: "06/12/2026 02:08:04", the short date and the clock to the second. */
+const readingTime = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'medium' })
+
 /**
- * One account as DSH's quota card draws it (owner round 18, r18-img10): the mark, the name, the plan badge and the
- * limit-reached badge; each window with what is left, its bar and its reset; extra usage; the budget rules that hold it
- * with Budgets to configure them; when it was read; and a ⋯ menu where the Enable switch was.
+ * One account as dshfiles' quota card draws it (`usage-overview.tsx` `AccountUsageCard`, owner round 35 r35-img5): the
+ * mark, the name, OFF, the plan badge and the limit-reached badge; each window's label and what is left, its bar and
+ * its reset; extra usage; the budget rules that hold it, with Budgets to configure them; when it was read; and the
+ * Enable account switch under a rule, at full strength while the rest of an account that is off steps back.
  */
 const quotaCard = <M>(
   h: Html.Tags<M>,
   input: {
     readonly chip: Chip
     readonly now: number
-    readonly menuOpen?: boolean
-    readonly onMenu: (at: { readonly x: number; readonly y: number }) => M
-    readonly onAction?: (value: string) => M
+    readonly onToggleEnabled: M
     readonly onBudgets: M
   },
 ) => {
   const each = input.chip
-  const actions = [
-    each.enabled ? { value: 'disable', label: 'Disable account' } : { value: 'enable', label: 'Enable account' },
-    { value: 'budgets', label: 'Budgets…' },
-    { value: 'panel', label: 'Open in AI accounts' },
-  ]
-  const onAction = input.onAction
   const full = each.exhausted || each.windows.some(window => QuotaSummary.isSpent(window, input.now))
   return h.article
     .key(each.id)
@@ -670,43 +815,56 @@ const quotaCard = <M>(
         .class(styles.cardBody)
         .attr('data-part', 'account-card-body')
         .children(
-          h.div
-            .class(styles.cardHead)
-            .children(
-              chipMark(h, each),
-              h.p.class(styles.cardName).children(each.name),
-              ...(each.enabled ? [] : [h.span.class(styles.off).children('OFF')]),
-              ...(each.plan === null ? [] : [h.span.class(styles.plan).attr('data-part', 'account-plan').children(planLabel(each.plan))]),
-              ...(full && each.enabled ? [h.span.class(styles.badge).attr('data-part', 'account-limit').children('Limit reached')] : []),
-            ),
+          h.div.class(styles.cardHead).children(
+            chipMark(h, each),
+            h.p.class(styles.cardName).children(each.name),
+            ...(each.enabled ? [] : [h.span.class(styles.off).children('OFF')]),
+            ...(each.plan === null
+              ? []
+              : [
+                  h.span
+                    .class(styles.plan)
+                    .attr('data-part', 'account-plan')
+                    .attr('data-tip', `Subscription plan: ${planLabel(each.plan)}`)
+                    .children(planLabel(each.plan)),
+                ]),
+            ...(full && each.enabled ? [h.span.class(styles.badge).attr('data-part', 'account-limit').children('Limit reached')] : []),
+          ),
           ...(each.windows.length === 0
             ? [
-                h.p.class(styles.unread).children(each.signedOut ? 'Sign in again' : 'Quota unavailable'),
-                h.p.class(styles.note).attr('data-part', 'account-unread').children(unreadWords(each)),
+                h.div
+                  .class(styles.unread)
+                  .attr('data-part', 'account-unread')
+                  .children(h.p.class(styles.unreadTitle).children(each.signedOut ? 'Sign in again' : 'Quota unavailable'), h.p.children(unreadWords(each))),
               ]
             : each.windows.map(window => {
                 const over = QuotaSummary.isOver(window, input.now)
                 const spent = QuotaSummary.isSpent(window, input.now)
                 const reset = QuotaSummary.formatResetShort(window.resetsAt, input.now)
+                const tone = windowTone(window, input.now)
+                const resetWords =
+                  window.resetsAt === null || reset === null
+                    ? 'Reset time unavailable'
+                    : over
+                      ? `Reset ${QuotaSummary.resetClock(window.resetsAt)}`
+                      : `Resets in ${reset}`
                 // A window whose reset passed reads nothing until the next reading: its old numbers are a period that is over.
                 return h.div
                   .key(window.id)
                   .class(styles.window)
                   .attr('data-account-window', window.id)
                   .attr('data-over', over ? '' : undefined)
+                  .attr('data-spent', spent ? '' : undefined)
                   .children(
-                    h.span.class(spent ? styles.spentText : '').children(window.label),
+                    h.span.class(styles.windowLabel).children(window.label),
                     h.span
-                      .class(spent ? styles.spentText : over ? '' : styles.windowLeft)
+                      .class(styles.windowLeft, tone === 'ok' ? '' : toneText[tone])
                       .children(over ? 'Reset' : spent ? '0% left · limit reached' : `${Math.round(QuotaSummary.percentLeft(window))}% left`),
-                    wideMeter(h, over ? 0 : QuotaSummary.percentLeft(window), spent),
-                    ...(window.resetsAt === null || reset === null
-                      ? []
-                      : [
-                          h.span
-                            .class(styles.span, spent ? styles.spentText : '')
-                            .children(over ? `Reset ${QuotaSummary.resetClock(window.resetsAt)}` : `Resets in ${reset}`),
-                        ]),
+                    wideMeter(h, over ? 0 : QuotaSummary.percentLeft(window), tone),
+                    h.span
+                      .class(styles.windowReset)
+                      .attr('data-tip', window.resetsAt === null ? undefined : TextKit.timestamp({ at: window.resetsAt }))
+                      .children(resetWords),
                   )
               })),
           ...(each.extra === null || !each.extra.enabled
@@ -716,67 +874,51 @@ const quotaCard = <M>(
                   .class(styles.window)
                   .attr('data-part', 'account-extra')
                   .children(
-                    h.span.children('Extra usage'),
+                    h.span.class(styles.windowLabel).children('Extra usage'),
                     h.span.class(styles.windowLeft).children(extraAmount(each.extra)),
-                    ...((used: number | null) => (used === null ? [] : [wideMeter(h, used, used >= 100)]))(extraUsed(each.extra)),
+                    ...((used: number | null) => (used === null ? [] : [wideMeter(h, used, used >= 100 ? 'critical' : 'ok')]))(extraUsed(each.extra)),
                   ),
               ]),
           ...(each.rules.length === 0
             ? []
             : [
-                h.ul
-                  .class(styles.rules)
-                  .attr('data-part', 'account-rules')
-                  .children(
-                    ...each.rules.map(rule =>
-                      h.li
-                        .key(rule.words)
-                        .class(rule.exhausted ? toneText.critical : '')
-                        .attr('data-rule', rule.exhausted ? 'exhausted' : 'ok')
-                        .children(rule.words),
+                h.div.class(styles.rulesBlock).children(
+                  h.ul
+                    .class(styles.rules)
+                    .attr('data-part', 'account-rules')
+                    .children(
+                      ...each.rules.map(rule =>
+                        h.li
+                          .key(rule.words)
+                          .class(rule.exhausted ? toneText.critical : '')
+                          .attr('data-rule', rule.exhausted ? 'exhausted' : 'ok')
+                          .children(rule.words),
+                      ),
                     ),
-                  ),
+                  h.button.attr('type', 'button').attr('data-part', 'account-budgets').class(styles.footLink).on('click', input.onBudgets).children('Budgets'),
+                ),
               ]),
           ...(each.inUse ? [h.p.class(styles.note).children('In use by this thread')] : []),
           ...(each.working === 0 ? [] : [h.p.class(styles.note).children(workingWords(each.working))]),
+          h.p
+            .class(styles.note)
+            .attr('data-part', 'account-updated')
+            .children(
+              each.checkedAt === null
+                ? 'Not read yet'
+                : `Updated ${TextKit.age({ now: input.now, at: each.checkedAt, style: 'detail' })} · ${readingTime(each.checkedAt)}`,
+            ),
         ),
-      h.div.class(styles.cardFoot).children(
-        h.span
-          .class(styles.note)
-          .attr('data-part', 'account-updated')
-          .attr('data-tip', each.checkedAt === null ? undefined : TextKit.timestamp({ at: each.checkedAt }))
-          .children(each.checkedAt === null ? 'Not read yet' : `Updated ${TextKit.age({ now: input.now, at: each.checkedAt, style: 'detail' })}`),
-        h.button.attr('type', 'button').attr('data-part', 'account-budgets').class(styles.footLink).on('click', input.onBudgets).children('Budgets'),
-        h.button
-          .attr('type', 'button')
-          .attr('aria-label', `${each.name} actions`)
-          .attr('aria-haspopup', 'menu')
-          .attr('data-account-card-menu', each.id)
-          .attr('aria-expanded', String(input.menuOpen === true))
-          .class(styles.addButton)
-          .on('click', ({ x, y }) => input.onMenu({ x, y }))
-          .children(h.span.class(panelGlyphs.more).attr('aria-hidden', 'true')),
+      h.div.class(styles.enableRow).children(
+        AccountParts.switchControl(h, {
+          id: `account-enable-${each.id}`,
+          label: 'Enable account',
+          checked: each.enabled,
+          onToggle: input.onToggleEnabled,
+          showLabel: true,
+          labelAfter: true,
+        }).attr('data-account-enable', each.id),
       ),
-      ...(input.menuOpen !== true || onAction === undefined
-        ? []
-        : [
-            h.div
-              .class(styles.cardActions)
-              .attr('role', 'group')
-              .attr('aria-label', `${each.name} actions`)
-              .attr('data-part', 'account-card-actions')
-              .children(
-                ...actions.map(action =>
-                  h.button
-                    .key(action.value)
-                    .attr('type', 'button')
-                    .attr('data-card-action', action.value)
-                    .class(styles.menuEntry)
-                    .on('click', onAction(action.value))
-                    .children(action.label),
-                ),
-              ),
-          ]),
     )
 }
 
@@ -803,12 +945,17 @@ export const AccountStatusNoDeps = StatusDef.make({
       menuFor: '',
       menuOpen: false,
       pending: null,
+      prefsEdits: 0,
       adding: false,
-      cardMenu: '',
+      provider: 'all',
+      refreshing: false,
+      hiddenOpen: false,
       rules: [],
-    }).run(LoadAccounts.make(), LoadRules.make(), RefreshAccounts.make()),
+    }).run(LoadAccounts.make({ edits: 0 }), LoadRules.make(), RefreshAccounts.make({ edits: 0 })),
   update: {
-    Loaded: ($, { chips, now, thread, prefs }) => $.evolve({ chips, now, thread, prefs }),
+    // A read that started before the page's last change answers with the preferences that change replaced.
+    Loaded: ($, { chips, now, thread, prefs, edits }) =>
+      $.evolve({ chips, now, thread, prefs: edits === $.model.prefsEdits ? prefs : $.model.prefs, refreshing: false }),
     LoadedRules: ($, { rules }) => $.evolve({ rules }),
     OpenedChipMenu: ($, { account }) => $.evolve({ menuFor: account, menuOpen: true, open: false, tip: '' }),
     ToggledChipMenu: ($, { open }) => $.evolve({ menuOpen: open && $.model.menuFor !== '' }),
@@ -826,27 +973,33 @@ export const AccountStatusNoDeps = StatusDef.make({
     },
     // Drawn as the menu settles closed, then written: the read after the write answers with the same preferences.
     SettledChipMenu: ($, { open }) =>
-      open || $.model.pending === null ? $.evolve({}) : $.evolve({ prefs: $.model.pending, pending: null }).run(SavePrefs.make({ prefs: $.model.pending })),
-    Failed: $ => $.evolve({ chips: [], open: false }),
-    Refreshed: $ => $.run(LoadAccounts.make()),
-    Ticked: $ => $.run(RefreshAccounts.make()),
+      open || $.model.pending === null
+        ? $.evolve({})
+        : $.evolve({ prefs: $.model.pending, pending: null, prefsEdits: $.model.prefsEdits + 1 }).run(SavePrefs.make({ prefs: $.model.pending })),
+    Failed: $ => $.evolve({ chips: [], open: false, refreshing: false }),
+    Refreshed: $ => $.run(LoadAccounts.make({ edits: $.model.prefsEdits })),
+    Ticked: $ => $.run(RefreshAccounts.make({ edits: $.model.prefsEdits })),
     Clicked: ($, { account }) =>
       $.model.open && $.model.cardsFor === account
         ? $.evolve({ open: false })
-        : $.evolve({ open: true, cardsFor: account, tip: '' }).run(RefreshAccounts.make(), LoadRules.make()),
-    ClosedCards: $ => $.evolve({ open: false, cardMenu: '' }),
+        : $.evolve({ open: true, cardsFor: account, tip: '' }).run(RefreshAccounts.make({ edits: $.model.prefsEdits }), LoadRules.make()),
+    ClosedCards: $ => $.evolve({ open: false, hiddenOpen: false }),
     PressedAddAccount: $ => $.evolve({ open: false, adding: true, tip: '' }),
-    ClosedAddAccount: ($, { added }) => (added === '' ? $.evolve({ adding: false }) : $.evolve({ adding: false }).run(LoadAccounts.make())),
+    ClosedAddAccount: ($, { added }) =>
+      added === '' ? $.evolve({ adding: false }) : $.evolve({ adding: false }).run(LoadAccounts.make({ edits: $.model.prefsEdits })),
     Hovered: ($, { account }) => ($.model.open || $.model.menuOpen ? $.evolve({}) : $.evolve({ tip: account })),
     Unhovered: ($, { account }) => ($.model.tip === account ? $.evolve({ tip: '' }) : $.evolve({})),
-    ToggledCardMenu: ($, { account }) => $.evolve({ cardMenu: $.model.cardMenu === account ? '' : account }),
-    PickedCardAction: ($, { account, value }) => {
-      const closed = $.evolve({ cardMenu: '' })
-      if (value === 'budgets')
-        return closed.evolve({ open: false }).emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:budgets' } }))
-      if (value === 'panel') return closed.evolve({ open: false }).emit(IslandEvents.OpenPanel({ kind: 'ai-accounts', params: { account } }))
-      const enabled = value === 'enable'
-      return closed.evolve({ chips: $.model.chips.map(chip => (chip.id === account ? { ...chip, enabled } : chip)) }).run(SetEnabled.make({ account, enabled }))
+    ToggledEnabled: ($, { account }) => {
+      const enabled = !($.model.chips.find(chip => chip.id === account)?.enabled ?? true)
+      return $.evolve({ chips: $.model.chips.map(chip => (chip.id === account ? { ...chip, enabled } : chip)) }).run(SetEnabled.make({ account, enabled }))
+    },
+    PickedProvider: ($, { provider }) => $.evolve({ provider }),
+    PressedRefresh: $ => ($.model.refreshing ? $.evolve({}) : $.evolve({ refreshing: true }).run(RefreshAccounts.make({ edits: $.model.prefsEdits }))),
+    PressedSettings: $ => $.evolve({ open: false }).emit(IslandEvents.OpenPanel({ kind: 'ai-accounts', params: {} })),
+    ToggledHiddenList: $ => $.evolve({ hiddenOpen: !$.model.hiddenOpen }),
+    ShowedHidden: ($, { account }) => {
+      const prefs = { ...$.model.prefs, hidden: $.model.prefs.hidden.filter(id => id !== account) }
+      return $.evolve({ prefs, prefsEdits: $.model.prefsEdits + 1 }).run(SavePrefs.make({ prefs }))
     },
     PressedBudgets: $ => $.evolve({ open: false }).emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:budgets' } })),
   },
@@ -1010,6 +1163,31 @@ export const AccountStatusNoDeps = StatusDef.make({
             ),
           ),
     })
+    // The cards (dshfiles' UsageOverview): the provider filter, grouped by provider with the least left first; the
+    // accounts the person hid fold into "N hidden by you".
+    const providers = accountKinds.filter(kind => model.chips.some(chip => chip.kind === kind))
+    const activeProvider = model.provider !== 'all' && !providers.some(kind => kind === model.provider) ? 'all' : model.provider
+    const inProvider = model.chips.filter(chip => activeProvider === 'all' || chip.kind === activeProvider)
+    const shownCards = byRemaining(
+      inProvider.filter(chip => !model.prefs.hidden.includes(chip.id)),
+      model.now,
+    )
+    const hiddenCards = inProvider.filter(chip => model.prefs.hidden.includes(chip.id))
+    const providerTab = (provider: 'all' | AccountKind) =>
+      h.button
+        .key(provider)
+        .attr('type', 'button')
+        .attr('aria-pressed', String(activeProvider === provider))
+        .attr('aria-label', provider === 'all' ? 'All' : kindNames[provider])
+        .attr('data-tip', provider === 'all' ? undefined : kindNames[provider])
+        .attr('data-account-provider', provider)
+        .class(styles.providerTab)
+        .on('click', Message.PickedProvider({ provider }))
+        .children(
+          provider === 'all'
+            ? 'All'
+            : BrandMarks.mark(h, { brand: BrandMarks.of({ kind: provider, provider: null }) ?? 'key', size: 'sm', label: kindNames[provider] }),
+        )
     // The account cards: a popover in the top layer, against the row as DSH's opens against its strip.
     const cards = Popover(h, {
       key: 'account-cards',
@@ -1038,37 +1216,108 @@ export const AccountStatusNoDeps = StatusDef.make({
                   popover.positioner(h.div.class(styles.floating)).children(
                     popover
                       .popup(h.div.class(styles.popover))
-                      .attr('aria-label', 'AI accounts')
+                      .attr('aria-label', 'AI account usage')
                       .attr('data-part', 'account-cards')
                       .children(
-                        h.div
-                          .class(styles.cardsHead)
-                          .children(
-                            h.span.class(styles.cardsTitle).children('AI accounts'),
-                            h.button
-                              .attr('type', 'button')
-                              .attr('aria-label', 'Add account')
-                              .attr('aria-haspopup', 'dialog')
-                              .attr('data-tip', 'Add account')
-                              .attr('data-tip-side', 'bottom')
-                              .attr('data-part', 'account-add')
-                              .class(styles.addButton)
-                              .on('click', Message.PressedAddAccount())
-                              .children(h.span.class(panelGlyphs.plus).attr('aria-hidden', 'true')),
-                          ),
-                        ...model.chips.map(each =>
-                          quotaCard(h, {
-                            chip: {
-                              ...each,
-                              rules: model.rules.filter(rule => rule.account === each.id).map(rule => ({ words: rule.words, exhausted: rule.exhausted })),
-                            },
-                            now: model.now,
-                            menuOpen: model.cardMenu === each.id,
-                            onMenu: () => Message.ToggledCardMenu({ account: each.id }),
-                            onAction: value => Message.PickedCardAction({ account: each.id, value }),
-                            onBudgets: Message.PressedBudgets({ account: each.id }),
-                          }),
+                        h.div.class(styles.cardsHead).children(
+                          h.div
+                            .class(styles.providers)
+                            .attr('role', 'group')
+                            .attr('aria-label', 'Provider')
+                            .children(providerTab('all'), ...providers.map(providerTab)),
+                          h.button
+                            .attr('type', 'button')
+                            .attr('aria-label', model.refreshing ? 'Refreshing usage' : 'Refresh usage')
+                            .attr('data-tip', 'Refresh usage')
+                            .attr('data-tip-side', 'bottom')
+                            .attr('data-part', 'account-refresh')
+                            .attr('aria-busy', model.refreshing ? 'true' : undefined)
+                            .class(styles.addButton, styles.headTool)
+                            .on('click', Message.PressedRefresh())
+                            .children(h.span.class(panelGlyphs.refresh, styles.toolGlyph).attr('aria-hidden', 'true')),
+                          h.button
+                            .attr('type', 'button')
+                            .attr('aria-label', 'Add account')
+                            .attr('aria-haspopup', 'dialog')
+                            .attr('data-tip', 'Add account')
+                            .attr('data-tip-side', 'bottom')
+                            .attr('data-part', 'account-add')
+                            .class(styles.addButton)
+                            .on('click', Message.PressedAddAccount())
+                            .children(h.span.class(panelGlyphs.plus, styles.toolGlyph).attr('aria-hidden', 'true')),
+                          h.button
+                            .attr('type', 'button')
+                            .attr('aria-label', 'AI account settings')
+                            .attr('data-tip', 'AI account settings')
+                            .attr('data-tip-side', 'bottom')
+                            .attr('data-part', 'account-settings')
+                            .class(styles.addButton)
+                            .on('click', Message.PressedSettings())
+                            .children(h.span.class(panelGlyphs.settings, styles.toolGlyph).attr('aria-hidden', 'true')),
                         ),
+                        h.div
+                          .class(styles.cardsGrid)
+                          .attr('data-part', 'account-cards-grid')
+                          .children(
+                            ...(shownCards.length === 0
+                              ? [
+                                  h.p
+                                    .class(styles.emptyCards)
+                                    .children(hiddenCards.length === 0 ? 'No saved account for this provider.' : 'No account to show.'),
+                                ]
+                              : shownCards.map(each =>
+                                  quotaCard(h, {
+                                    chip: {
+                                      ...each,
+                                      rules: model.rules
+                                        .filter(rule => rule.account === each.id)
+                                        .map(rule => ({ words: rule.words, exhausted: rule.exhausted })),
+                                    },
+                                    now: model.now,
+                                    onToggleEnabled: Message.ToggledEnabled({ account: each.id }),
+                                    onBudgets: Message.PressedBudgets({ account: each.id }),
+                                  }),
+                                )),
+                          ),
+                        ...(hiddenCards.length === 0
+                          ? []
+                          : [
+                              h.div
+                                .class(styles.hiddenFoot)
+                                .attr('data-part', 'account-hidden-list')
+                                .children(
+                                  h.button
+                                    .attr('type', 'button')
+                                    .attr('aria-expanded', String(model.hiddenOpen))
+                                    .class(styles.hiddenToggle)
+                                    .on('click', Message.ToggledHiddenList())
+                                    .children(
+                                      h.span.children(`${hiddenCards.length} hidden by you`),
+                                      h.span.class(panelGlyphs.chevronDown, styles.chevron).attr('aria-hidden', 'true'),
+                                    ),
+                                  ...(model.hiddenOpen
+                                    ? [
+                                        h.ul.class(styles.hiddenRows).children(
+                                          ...hiddenCards.map(each =>
+                                            h.li
+                                              .key(each.id)
+                                              .class(styles.hiddenRow)
+                                              .children(
+                                                chipMark(h, each),
+                                                h.span.class(styles.hiddenName).children(each.name),
+                                                h.button
+                                                  .attr('type', 'button')
+                                                  .attr('data-account-show', each.id)
+                                                  .class(styles.footLink)
+                                                  .on('click', Message.ShowedHidden({ account: each.id }))
+                                                  .children('Show'),
+                                              ),
+                                          ),
+                                        ),
+                                      ]
+                                    : []),
+                                ),
+                            ]),
                       ),
                   ),
                 ),
