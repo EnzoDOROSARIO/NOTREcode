@@ -872,7 +872,14 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * on its parent. The close question's dialog loads with its first use (`docklayout/src/ui/close-prompt.ts`, initial
  * −174 B); the rest draws in the first frame or runs in the layout's update. ~100 B over this Mac.
  */
-export const webBudgets = { entryGzipBytes: 68_790, initialGzipBytes: 328_730 } as const
+/*
+ * Initial 328 730 → 329 310 on 2026-12-06 for multiplayer M4–M5: the thread view reads the person's rights
+ * (`threads.access`) and draws View only, the run control names who answered an approval. `node
+ * apps/web/src/bundle-size.ts` on this Mac: entry 68 772 / initial 329 207 B gz on the line's tip against 68 688 / 328 625
+ * on main@origin; the thread view, panel and run control are initial parts already, and the rights read is by id, with no
+ * members contract.
+ */
+export const webBudgets = { entryGzipBytes: 68_790, initialGzipBytes: 329_310 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

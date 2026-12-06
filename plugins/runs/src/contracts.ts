@@ -157,6 +157,8 @@ export const RunEventBody = Schema.Union([
     pendingWait: Schema.optionalKey(Schema.NullOr(PendingWait)),
     /** On a `cancelled` or `paused` event: who stopped the run. */
     stoppedBy: Schema.optionalKey(StoppedBy),
+    /** On the event an approval answer causes: its kind and the participant who answered, so every watcher can say who. */
+    answered: Schema.optionalKey(Schema.Struct({ kind: Schema.Literals(['approve', 'reject']), by: Schema.String })),
   }),
   Schema.TaggedStruct('Activity', {
     name: Schema.String,

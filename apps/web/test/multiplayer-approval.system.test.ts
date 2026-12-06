@@ -1,0 +1,309 @@
+import { assert, describe, it } from '@effect/vitest'
+import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
+import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { platform, type Viewport } from './dev-session.ts'
+import { servedBundle } from './served-app.ts'
+
+/**
+ * Multiplayer M5 on the real app (docs/research/multiplayer-web-2026-12-06.md): the phone approval from an invitation to
+ * everyone's receipt. One real `mao serve`, the owner's page at 1280 px and a member invitation's page (named Bea, allowed
+ * to approve) at 390 px on one thread whose run parks on a write. Bea approves on her phone; both pages then read
+ * "Approved by Bea" where the buttons were, and the owner never pressed anything.
+ * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/multiplayer-approval-{phone-01-asked,phone-02-approved,desktop-02-receipt}.png`.
+ */
+
+const viewports: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844, touch: true },
+]
+
+const screenshots = globalThis.process?.env.MAOCODE_SCREENSHOTS === '1'
+
+/**
+ * The page is signed in and live. Bounded, and a miss says what the page drew instead: an unbounded wait here ran into the
+ * test's own 240 s deadline on CI and named no step.
+ */
+const connected = (page: Page) =>
+  Effect.promise(() =>
+    page
+      .locator('#connection[data-status="connected"]')
+      .waitFor({ state: 'attached', timeout: 60_000 })
+      .catch(async (cause: unknown) => {
+        const status = await page
+          .locator('#connection')
+          .getAttribute('data-status', { timeout: 1_000 })
+          .catch(() => 'no dot')
+        const drew = await page
+          .locator('body')
+          .innerText({ timeout: 1_000 })
+          .catch(() => 'unreadable')
+        throw new Error(
+          `waiting for a connected page: ${cause instanceof Error ? cause.message.split('\n')[0] : String(cause)} — at ${page.url()}, dot ${status}, page drew: ${drew.replaceAll('\n', ' | ').slice(0, 600)}`,
+        )
+      }),
+  )
+
+/**
+ * A loopback port the OS hands out and takes back again: `mao serve` then binds that exact port, so the invitation link
+ * (`invites.create` refuses a loopback origin) names the address `mao serve` really answers on.
+ */
+const tailnetHost = 'mates.tail1234.ts.net'
+const browserArgs = [`--host-resolver-rules=MAP ${tailnetHost} 127.0.0.1`] as const
+
+const reservePort: Effect.Effect<number> = Effect.scoped(
+  NodeSocketServer.make({ host: '127.0.0.1', port: 0 }).pipe(Effect.map(server => (server.address._tag === 'InetAddressV4' ? server.address.port : 0))),
+).pipe(Effect.orDie)
+
+const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env: Readonly<Record<string, string>> }) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    return yield* spawner.spawn(
+      ChildProcess.make(globalThis.process.execPath, options.args, {
+        cwd: options.cwd,
+        env: { ...options.env },
+        extendEnv: false,
+        stdin: 'ignore',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      }),
+    )
+  })
+
+/**
+ * `mao serve` from the run's shared bundle (`served-app.ts`), which carries the page in memory. A source `mao serve`
+ * reads `apps/web/dist` once, on the first request, and other system files rebuild that directory in parallel
+ * (`emptyOutDir`): a read that met an emptied or half-written dist kept a page with no `index.html` or no scripts for the
+ * server's whole life, and the viewer's browser drew nothing. It binds the config's port, so the invitation's origin is
+ * the address it answers on; stdout carries its address, and stderr is drained so it never blocks on a pipe.
+ */
+const startServe = (options: { readonly bundle: string; readonly home: string; readonly outside: string; readonly env: Readonly<Record<string, string>> }) =>
+  Effect.gen(function* () {
+    const child = yield* spawn({
+      args: [options.bundle, 'serve'],
+      cwd: options.outside,
+      env: {
+        ...options.env,
+        PATH: globalThis.process.env['PATH'] ?? '',
+        HOME: options.home,
+        MAOCODE_HOME: options.home,
+        MAOCODE_PROJECT: options.outside,
+        MAOCODE_OPEN: '0',
+      },
+    })
+    // The server's own words when it refuses to start: a config it rejects names itself here, not as a bare exit code.
+    const said: Array<string> = []
+    yield* child.stderr.pipe(
+      Stream.decodeText,
+      Stream.runForEach(text => Effect.sync(() => said.push(text))),
+      Effect.forkScoped,
+    )
+    const line = yield* child.stdout.pipe(
+      Stream.decodeText,
+      Stream.splitLines,
+      Stream.filter(candidate => candidate.startsWith('http://')),
+      Stream.runHead,
+    )
+    if (Option.isNone(line))
+      return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
+    return { child, url: line.value }
+  })
+
+/** One call on the server's HTTP channel, as the token names: the owner prepares the fixture without a browser. */
+const call = (options: { readonly url: string; readonly token: string; readonly operation: string; readonly body: unknown }) =>
+  Effect.map(
+    Effect.gen(function* () {
+      const response = yield* Effect.tryPromise(() =>
+        fetch(`${options.url}/invoke/${options.operation}`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
+          body: JSON.stringify(options.body),
+        }),
+      )
+      return { status: response.status, body: yield* Effect.tryPromise(() => response.text()) }
+    }),
+    answered => ({ ...answered, ok: answered.status === 200 }),
+  )
+
+/** A call that must succeed: its JSON text, decoded at the call site with that contract's own Schema. */
+const callOk = (options: { readonly url: string; readonly token: string; readonly operation: string; readonly body: unknown }) =>
+  Effect.gen(function* () {
+    const answered = yield* call(options)
+    if (!answered.ok) return yield* Effect.die(new Error(`${options.operation} answered ${answered.status}: ${answered.body}`))
+    return answered.body
+  })
+
+const CreatedThread = Schema.Struct({ id: Schema.String })
+const MintedLink = Schema.Struct({ link: Schema.String })
+
+/**
+ * Opens the thread the fixture names. The panel, not the header title, is the signal: a wide screen clips the title to
+ * one pixel for screen readers, so its `innerText` is empty whatever the thread is.
+ */
+const openThread = (page: Page, viewport: Viewport, title: string, threadId: string) =>
+  Effect.gen(function* () {
+    if (viewport.touch === true) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
+    yield* Effect.promise(async () => {
+      const row = page.locator('#threads li[data-thread]', { hasText: title })
+      // Nothing was sent in it yet, so the list files it in the closed "Empty drafts" group: one press opens the group.
+      const folded = page.locator('#threads [data-extra-group="drafts"] button[aria-expanded="false"]')
+      await row.or(folded).first().waitFor({ state: 'attached', timeout: 30_000 })
+      if ((await row.count()) === 0) await folded.click()
+      await row.waitFor({ state: 'attached', timeout: 30_000 })
+      await row.locator('button').first().click()
+      await page.locator(`[data-thread-panel="${threadId}"]`).waitFor({ state: 'attached', timeout: 30_000 })
+    })
+  })
+
+describe('web: multiplayer approval receipt', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'a member guest approves on a phone and everyone reads Approved by her name',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-multiplayer-approval-' })
+          const serveHome = path.join(scratch, 'serve-home')
+          const outside = path.join(scratch, 'outside')
+          const scriptFile = path.join(scratch, 'turns.json')
+          for (const directory of [serveHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })
+          // The owner's turn asks for a file write: a mutation, so the run parks on an approval Bea may answer.
+          yield* fs.writeFileString(
+            scriptFile,
+            JSON.stringify([{ toolCalls: [{ name: 'fs_write', params: { path: 'notes.txt', content: 'hello\n' } }] }, { text: ['Written.'] }]),
+          )
+          const ownerToken = `owner-${crypto.randomUUID()}`
+          const port = yield* reservePort
+          const publicUrl = `http://${tailnetHost}:${String(port)}`
+          yield* fs.writeFileString(
+            path.join(serveHome, 'config.json'),
+            `${JSON.stringify(
+              {
+                participant: { id: 'owner', kind: 'human' },
+                server: {
+                  host: '127.0.0.1',
+                  port,
+                  tokens: [{ token: 'secret:OWNER', participant: { id: 'owner', kind: 'human' } }],
+                  expose: ['@default', '@ui', '@admin'],
+                },
+                plugins: {
+                  builtin: {
+                    'web-auth': { config: { publicUrl } },
+                    'agent-loop': { config: { agents: [{ id: 'default', model: 'scripted/default', approvalMode: 'ask' }] } },
+                  },
+                },
+              },
+              null,
+              2,
+            )}\n`,
+          )
+          const bundle = path.join(yield* servedBundle, 'mao.mjs')
+          const serve = yield* Effect.acquireRelease(
+            startServe({ bundle, home: serveHome, outside, env: { MAOCODE_SECRET_OWNER: ownerToken, MAOCODE_SCRIPTED_MODEL: scriptFile } }),
+            ({ child }) => child.kill().pipe(Effect.ignore),
+          )
+          const browser = yield* Effect.acquireRelease(
+            Effect.promise(() => chromium.launch({ args: [...browserArgs] })),
+            (instance: Browser) => Effect.promise(() => instance.close()),
+          )
+          const pageErrors: Array<string> = []
+          const shoot = (page: Page, name: string) =>
+            Effect.gen(function* () {
+              if (!screenshots) return
+              const directory = path.resolve(import.meta.dirname, '..', 'artifacts')
+              yield* fs.makeDirectory(directory, { recursive: true })
+              yield* Effect.promise(() => page.screenshot({ path: path.join(directory, name), animations: 'disabled' }))
+            })
+          const open = (viewport: Viewport, label: string) =>
+            Effect.gen(function* () {
+              const context: BrowserContext = yield* Effect.acquireRelease(
+                Effect.promise(() =>
+                  browser.newContext({
+                    viewport: { width: viewport.width, height: viewport.height },
+                    reducedMotion: 'reduce',
+                    hasTouch: viewport.touch ?? false,
+                    isMobile: viewport.touch ?? false,
+                  }),
+                ),
+                (instance: BrowserContext) => Effect.promise(() => instance.close()),
+              )
+              const page = yield* Effect.acquireRelease(
+                Effect.promise(() => context.newPage()),
+                (current: Page) => Effect.promise(() => current.close()),
+              )
+              page.on('pageerror', error => pageErrors.push(`${label}: ${error.message}`))
+              page.setDefaultTimeout(60_000)
+              return page
+            })
+
+          const title = 'Pairing'
+          const thread = Schema.decodeUnknownSync(Schema.fromJsonString(CreatedThread))(
+            yield* callOk({ url: serve.url, token: ownerToken, operation: 'threads.create', body: { title } }),
+          )
+          const invitation = Schema.decodeUnknownSync(Schema.fromJsonString(MintedLink))(
+            yield* callOk({
+              url: serve.url,
+              token: ownerToken,
+              operation: 'invites.create',
+              body: { thread: thread.id, role: 'member', approve: true, target: 'person', name: 'Bea' },
+            }),
+          )
+          const desktop = viewports[0] ?? { name: 'desktop', width: 1280, height: 800 }
+          const phone = viewports[1] ?? { name: 'phone', width: 390, height: 844, touch: true }
+
+          // The owner's turn parks on the write.
+          const owner = yield* open(desktop, 'owner desktop')
+          const ownerLink = Schema.decodeUnknownSync(Schema.fromJsonString(MintedLink))(
+            yield* callOk({ url: serve.url, token: ownerToken, operation: 'web.login', body: {} }),
+          )
+          yield* Effect.promise(() => owner.goto(ownerLink.link))
+          yield* connected(owner)
+          yield* openThread(owner, desktop, title, thread.id)
+          yield* Effect.promise(() => owner.fill('#message-draft', 'Write the notes'))
+          yield* Effect.promise(() => owner.locator('#send').click())
+          yield* Effect.promise(() => owner.locator('#approve').waitFor({ state: 'visible', timeout: 30_000 }))
+
+          // Bea opens her invitation on a phone and lands on the thread with the call waiting for her.
+          const bea = yield* open(phone, 'bea phone')
+          yield* Effect.promise(() => bea.goto(invitation.link))
+          yield* connected(bea)
+          yield* openThread(bea, phone, title, thread.id)
+          const approve = bea.locator('#approve')
+          yield* Effect.promise(() => approve.waitFor({ state: 'visible', timeout: 30_000 }))
+          const box = yield* Effect.promise(() => approve.boundingBox())
+          assert.isAtLeast(box?.height ?? 0, 44, 'Approve is a 44 px target on a phone')
+          yield* shoot(bea, 'multiplayer-approval-phone-01-asked.png')
+
+          // She approves: her page and the owner's read who answered, in place of the buttons.
+          yield* Effect.promise(() => approve.click())
+          for (const page of [bea, owner]) {
+            yield* Effect.promise(() =>
+              page
+                .locator('#run-decided', { hasText: 'Approved by Bea' })
+                .waitFor({ state: 'visible', timeout: 30_000 })
+                .catch(async (cause: unknown) => {
+                  const drew = await page
+                    .locator('#run-control')
+                    .innerText({ timeout: 1_000 })
+                    .catch(() => 'no run control')
+                  throw new Error(`waiting for the receipt: ${cause instanceof Error ? cause.message.split('\n')[0] : String(cause)} — drew ${drew}`)
+                }),
+            )
+            assert.strictEqual(yield* Effect.promise(() => page.locator('#approve, #reject').count()), 0, 'the buttons are gone for everyone')
+          }
+          assert.notInclude(yield* Effect.promise(() => owner.locator('#run-decided').innerText()), 'guest:', 'the receipt names Bea, never her id')
+          yield* shoot(bea, 'multiplayer-approval-phone-02-approved.png')
+          yield* shoot(owner, 'multiplayer-approval-desktop-02-receipt.png')
+          const overflow = yield* Effect.promise(() =>
+            bea.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth })),
+          )
+          assert.strictEqual(overflow.scroll, overflow.client, 'the phone page does not scroll sideways at 390 px')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors on any page')
+        }).pipe(Effect.scoped),
+      // A whole web build, a real `mao serve`, two Chromium contexts and a scripted turn parking on its approval.
+      240_000,
+    )
+  })
+})

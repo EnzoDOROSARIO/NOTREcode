@@ -18,6 +18,12 @@ const RunControlProps = Schema.Struct({
   panel: Schema.String,
 })
 
+/** The words before the name: a lost race says so, everyone else reads the receipt. */
+const decidedWords = {
+  approve: { race: 'Already approved', receipt: 'Approved' },
+  reject: { race: 'Already rejected', receipt: 'Rejected' },
+} as const
+
 export const RunControlMessage = UiSchema.TaggedEnum({
   Received: { facts: RunControlFacts },
   ClickedApprove: {},
@@ -146,7 +152,7 @@ export const RunControl = RunControlDef.make({
               .attr('id', id('run-decided'))
               .class(styles.decided)
               .attr('role', 'status')
-              .children(facts.decided.kind === 'approve' ? `Already approved by ${facts.decided.name}` : `Already rejected by ${facts.decided.name}`),
+              .children(`${decidedWords[facts.decided.kind][facts.decided.race ? 'race' : 'receipt']} by ${facts.decided.name}`),
           ]
     const pending = facts.pendingApproval
     if (pending === null)

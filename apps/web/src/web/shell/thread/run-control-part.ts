@@ -40,6 +40,8 @@ export const RunControlMessage = UiSchema.TaggedEnum({
   /** Retry on the failed run's line, or `page.run.retry`: `runs.retry` runs the turn again from its journal. */
   Retry: {},
   Answered: { state: Schema.String, decided: Decided },
+  /** `participants.resolve` named the participant who answered: the receipt reads the name, not the id. */
+  NamedDecider: { by: Schema.String, name: Schema.String },
   /** `runs.retry` answered: the run is live again, so the failure line goes and the thread works. */
   Retried: { runId: Schema.String, state: Schema.String },
   Failed: { message: Schema.String, tag: Schema.String },
@@ -55,6 +57,18 @@ const failed = (error: unknown): RunControlMessage => {
 /** The fields of a `participants.resolve` answer this line needs: the id and its display name. */
 const ResolvedNames = Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, name: Schema.String })) })
 
+/** A participant's display name: `participants.resolve`, falling back to the id when the plugin is off or refuses. */
+const nameOf = (client: KernelClient['Service'], participant: string) =>
+  client.invokeById('participants.resolve', { ids: [participant] }).pipe(
+    Effect.map(answer =>
+      Option.match(Schema.decodeUnknownOption(ResolvedNames)(answer), {
+        onNone: () => participant,
+        onSome: ({ profiles }) => profiles.find(profile => profile.participant === participant)?.name ?? participant,
+      }),
+    ),
+    Effect.match({ onFailure: () => participant, onSuccess: name => name }),
+  )
+
 class AnswerApproval extends Command.Service<AnswerApproval>()('AnswerApproval', {
   args: { runId: Schema.String, approval: Schema.String, approve: Schema.Boolean },
   success: RunControlMessage,
@@ -62,27 +76,28 @@ class AnswerApproval extends Command.Service<AnswerApproval>()('AnswerApproval',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      // The name a lost answer names: `participants.resolve`, falling back to the id when the plugin is off or refuses.
-      const nameOf = (participant: string) =>
-        client.invokeById('participants.resolve', { ids: [participant] }).pipe(
-          Effect.map(answer =>
-            Option.match(Schema.decodeUnknownOption(ResolvedNames)(answer), {
-              onNone: () => participant,
-              onSome: ({ profiles }) => profiles.find(profile => profile.participant === participant)?.name ?? participant,
-            }),
-          ),
-          Effect.match({ onFailure: () => participant, onSuccess: name => name }),
-        )
       return ({ runId, approval, approve }) =>
         (approve ? client.invoke(runsApprove, { runId, approval }) : client.invoke(runsReject, { runId, approval, reason: 'rejected in the web UI' })).pipe(
           Effect.flatMap(result => {
             const decision = result.decision
             return result.recorded || decision === null
               ? Effect.succeed(RunControlMessage.Answered({ state: result.run.state, decided: null }))
-              : nameOf(decision.by).pipe(Effect.map(name => RunControlMessage.Answered({ state: result.run.state, decided: { kind: decision.kind, name } })))
+              : nameOf(client, decision.by).pipe(
+                  Effect.map(name => RunControlMessage.Answered({ state: result.run.state, decided: { kind: decision.kind, name, race: true } })),
+                )
           }),
           Effect.catch(error => Effect.succeed(failed(error))),
         )
+    }),
+  )
+}
+
+/** The name behind the participant a lifecycle event says answered the approval. */
+class NameDecider extends Command.Service<NameDecider>()('NameDecider', { args: { by: Schema.String }, success: RunControlMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ by }) => Effect.map(nameOf(client, by), name => RunControlMessage.NamedDecider({ by, name }))
     }),
   )
 }
@@ -103,7 +118,7 @@ class RetryRun extends Command.Service<RetryRun>()('RetryRun', { args: { runId: 
 
 interface RunControlStep {
   readonly model: RunControlModel
-  readonly commands: ReadonlyArray<Command.Command<RunControlMessage, AnswerApproval | RetryRun>>
+  readonly commands: ReadonlyArray<Command.Command<RunControlMessage, AnswerApproval | RetryRun | NameDecider>>
 }
 
 const init = (runId: string): RunControlModel => ({
@@ -124,18 +139,22 @@ const answer = (model: RunControlModel, approve: boolean): RunControlStep =>
 
 const update = (model: RunControlModel, message: RunControlMessage): RunControlStep => {
   switch (message._tag) {
-    case 'ReceivedRunEvent':
-      return message.event.event._tag === 'Lifecycle'
-        ? {
-            model: {
-              ...model,
-              state: message.event.event.state,
-              reason: message.event.event.reason ?? '',
-              pendingApproval: message.event.event.pendingApproval,
-              decided: null,
-            },
-            commands: [],
-          }
+    case 'ReceivedRunEvent': {
+      const event = message.event.event
+      if (event._tag !== 'Lifecycle') return { model, commands: [] }
+      const moved = { ...model, state: event.state, reason: event.reason ?? '', pendingApproval: event.pendingApproval }
+      // Everyone's receipt (Slack's "Approved by @x" in place of the buttons): it stays after the turn ends, until
+      // another approval waits.
+      if (event.answered !== undefined)
+        return {
+          model: { ...moved, decided: { kind: event.answered.kind, name: event.answered.by, race: false } },
+          commands: [NameDecider.make({ by: event.answered.by })],
+        }
+      return { model: { ...moved, decided: event.pendingApproval === null ? model.decided : null }, commands: [] }
+    }
+    case 'NamedDecider':
+      return model.decided !== null && model.decided.name === message.by
+        ? { model: { ...model, decided: { ...model.decided, name: message.name } }, commands: [] }
         : { model, commands: [] }
     case 'Approve':
       return answer(model, true)
@@ -147,7 +166,7 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
         : { model: { ...model, answering: true, error: '', errorTag: '' }, commands: [RetryRun.make({ runId: model.runId })] }
     case 'Answered':
       return {
-        model: { ...model, state: message.state, pendingApproval: null, answering: false, decided: message.decided, error: '', errorTag: '' },
+        model: { ...model, state: message.state, pendingApproval: null, answering: false, decided: message.decided ?? model.decided, error: '', errorTag: '' },
         commands: [],
       }
     case 'Retried':
@@ -227,7 +246,7 @@ const view = <M>(h: Html.H<M>, model: RunControlModel, inputs: RunControlInputs<
 /** The run control part: what the shell root calls for each thread panel. */
 export class RunControlPart {
   /** What the run control's Command needs: the page's connection. */
-  static readonly layer = Layer.merge(AnswerApproval.layer, RetryRun.layer)
+  static readonly layer = Layer.mergeAll(AnswerApproval.layer, RetryRun.layer, NameDecider.layer)
   static readonly init = init
   static readonly update = update
   static readonly subscriptions = subscriptions

@@ -3,6 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { assert } from '@effect/vitest'
+import type { RunState } from '@maocode/runs/contracts'
 import { Effect } from 'effect'
 import { RunControlMessage as PartMessage, RunControlPart } from '../src/web/shell/thread/run-control-part.ts'
 import { ThreadPanelMessage, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
@@ -123,17 +124,22 @@ describe('one working signal while a call waits for approval (dogfood 2026-12-04
 })
 
 describe('a lost approval race names the answer that won (M3 D6)', () => {
-  it('Answered carries the winner, and the next lifecycle event clears the line', () => {
+  it('Answered carries the winner, and a new approval clears the line', () => {
     const model = { ...RunControlPart.init('run-1'), state: 'waitingApproval', answering: true }
-    const lost = RunControlPart.update(model, PartMessage.Answered({ state: 'completed', decided: { kind: 'approve', name: 'Alice' } }))
-    assert.deepInclude(lost.model, { decided: { kind: 'approve', name: 'Alice' }, pendingApproval: null, answering: false })
+    const lost = RunControlPart.update(model, PartMessage.Answered({ state: 'completed', decided: { kind: 'approve', name: 'Alice', race: true } }))
+    assert.deepInclude(lost.model, { decided: { kind: 'approve', name: 'Alice', race: true }, pendingApproval: null, answering: false })
     const next = RunControlPart.update(
       lost.model,
       PartMessage.ReceivedRunEvent({
-        event: { cursor: 2, runId: 'run-1', at: 2, event: { _tag: 'Lifecycle', state: 'running', reason: null, pendingApproval: null } },
+        event: {
+          cursor: 2,
+          runId: 'run-1',
+          at: 2,
+          event: { _tag: 'Lifecycle', state: 'waitingApproval', reason: null, pendingApproval: { key: 'approval-2', reason: 'again' } },
+        },
       }),
     )
-    assert.strictEqual(next.model.decided, null, 'the line lives until the run says something new')
+    assert.strictEqual(next.model.decided, null, 'the line lives until another approval waits')
   })
 
   it.effect('the card shows Already approved by Alice as a status line, with no answer buttons', () =>
@@ -142,7 +148,7 @@ describe('a lost approval race names the answer that won (M3 D6)', () => {
         ...parked,
         state: 'completed',
         pendingApproval: null,
-        decided: { kind: 'approve', name: 'Alice' },
+        decided: { kind: 'approve', name: 'Alice', race: true },
       })
       s.expect(Locator.attr('id', 'run-decided')).toHaveAttribute('role', 'status')
       s.expect(Locator.attr('id', 'run-decided')).toHaveText('Already approved by Alice')
@@ -153,8 +159,51 @@ describe('a lost approval race names the answer that won (M3 D6)', () => {
 
   it.effect('a rejected winner reads Already rejected by its name', () =>
     Effect.gen(function* () {
-      const s = yield* opened('rc-lost-reject', { ...parked, state: 'failed', pendingApproval: null, decided: { kind: 'reject', name: 'Bea' } })
+      const s = yield* opened('rc-lost-reject', { ...parked, state: 'failed', pendingApproval: null, decided: { kind: 'reject', name: 'Bea', race: true } })
       s.expect(Locator.attr('id', 'run-decided')).toHaveText('Already rejected by Bea')
+    }),
+  )
+})
+
+describe('everyone watching reads who answered an approval (multiplayer M5)', () => {
+  const answeredEvent = (state: RunState) =>
+    PartMessage.ReceivedRunEvent({
+      event: {
+        cursor: 3,
+        runId: 'run-1',
+        at: 3,
+        event: { _tag: 'Lifecycle', state, reason: null, pendingApproval: null, answered: { kind: 'approve', by: 'guest:inv_1:1' } },
+      },
+    })
+
+  it('the lifecycle an answer causes names who answered, asks for the name, and outlives the turn ending', () => {
+    const parkedRun = { ...RunControlPart.init('run-1'), state: 'waitingApproval', pendingApproval: { key: 'approval-1', reason: 'fs.write' } }
+    const answered = RunControlPart.update(parkedRun, answeredEvent('running'))
+    assert.deepStrictEqual(answered.model.decided, { kind: 'approve', name: 'guest:inv_1:1', race: false })
+    assert.strictEqual(answered.commands.length, 1, 'one participants.resolve names the person behind the id')
+    const named = RunControlPart.update(answered.model, PartMessage.NamedDecider({ by: 'guest:inv_1:1', name: 'Bea' }))
+    assert.deepStrictEqual(named.model.decided, { kind: 'approve', name: 'Bea', race: false })
+    const ended = RunControlPart.update(
+      named.model,
+      PartMessage.ReceivedRunEvent({
+        event: { cursor: 4, runId: 'run-1', at: 4, event: { _tag: 'Lifecycle', state: 'completed', reason: null, pendingApproval: null } },
+      }),
+    )
+    assert.deepStrictEqual(ended.model.decided, { kind: 'approve', name: 'Bea', race: false }, 'the receipt stays after the turn ends')
+  })
+
+  it('the person who answered keeps the receipt when their own answer lands after it', () => {
+    const answering = { ...RunControlPart.init('run-1'), state: 'waitingApproval', answering: true, pendingApproval: { key: 'approval-1', reason: 'fs.write' } }
+    const receipt = RunControlPart.update(answering, answeredEvent('running')).model
+    const own = RunControlPart.update(receipt, PartMessage.Answered({ state: 'running', decided: null }))
+    assert.deepStrictEqual(own.model.decided, { kind: 'approve', name: 'guest:inv_1:1', race: false })
+  })
+
+  it.effect('the card reads Approved by Bea for everyone who did not race', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-receipt', { ...parked, state: 'completed', pendingApproval: null, decided: { kind: 'approve', name: 'Bea', race: false } })
+      s.expect(Locator.attr('id', 'run-decided')).toHaveAttribute('role', 'status')
+      s.expect(Locator.attr('id', 'run-decided')).toHaveText('Approved by Bea')
     }),
   )
 })

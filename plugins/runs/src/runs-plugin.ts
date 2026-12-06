@@ -170,8 +170,10 @@ const defaultMaxRedrives = 3
 const redriveCapReason = (input: { readonly runId: string; readonly redrives: number; readonly maxRedrives: number }) =>
   `stopped redriving: ${input.redrives} restarts did not get it past the same point (maxRedrives ${input.maxRedrives}); read it with \`mao runs show ${input.runId} --json\`, fix what stops it, then run it again with \`mao runs retry ${input.runId}\` — or raise \`plugins.builtin.runs.config.maxRedrives\``
 
-/** A run's lifecycle as its journal event; a cancelled or paused one also says who stopped it. */
-const lifecycleEvent = (view: LifecycleView): Extract<RunEventBody, { readonly _tag: 'Lifecycle' }> => {
+type LifecycleEvent = Extract<RunEventBody, { readonly _tag: 'Lifecycle' }>
+
+/** A run's lifecycle as its journal event; a cancelled or paused one also says who stopped it, an answered one who answered. */
+const lifecycleEvent = (view: LifecycleView, answered?: LifecycleEvent['answered']): LifecycleEvent => {
   const event = {
     _tag: 'Lifecycle' as const,
     state: view.state,
@@ -179,7 +181,8 @@ const lifecycleEvent = (view: LifecycleView): Extract<RunEventBody, { readonly _
     pendingApproval: view.pendingApproval,
     pendingWait: view.pendingWait,
   }
-  return view.stoppedBy !== null && (view.state === 'cancelled' || view.state === 'paused') ? { ...event, stoppedBy: view.stoppedBy } : event
+  const stopped = view.stoppedBy !== null && (view.state === 'cancelled' || view.state === 'paused') ? { ...event, stoppedBy: view.stoppedBy } : event
+  return answered === undefined ? stopped : { ...stopped, answered }
 }
 
 const conflict = (runId: string, state: RunSummary['state'], message: string) => new RunStateConflict({ runId, state, message })
@@ -331,11 +334,11 @@ const makeEngine = (options: {
     const view = () => RunLifecycle.read(snapshot)
 
     /** Persists accepted events; a rejected one (already applied, or illegal now) changes nothing. */
-    const transition = (event: MachineEvent, output?: typeof Schema.Json.Type) =>
+    const transition = (event: MachineEvent, output?: typeof Schema.Json.Type, answered?: LifecycleEvent['answered']) =>
       Effect.gen(function* () {
         const step = RunLifecycle.apply(snapshot, event)
         if (!step.accepted) return false
-        yield* journal.saveSnapshot({ runId, epoch, snapshot: step.persisted, event: lifecycleEvent(step.view), output })
+        yield* journal.saveSnapshot({ runId, epoch, snapshot: step.persisted, event: lifecycleEvent(step.view, answered), output })
         snapshot = step.persisted
         return true
       })
@@ -380,7 +383,7 @@ const makeEngine = (options: {
         if (pending !== null && pending.key === signal.payload.key) {
           if (signal.kind === 'approve') {
             if (Option.isNone(yield* decisionOf(pending.key))) yield* commitDecision(pending.key, { _tag: 'Approved', by: signal.payload.by })
-            yield* transition({ type: 'approve' })
+            yield* transition({ type: 'approve' }, undefined, { kind: 'approve', by: signal.payload.by })
           }
           if (signal.kind === 'reject') {
             // A body that handles rejections keeps running; the journaled decision is what it reads on resume.
@@ -390,9 +393,9 @@ const makeEngine = (options: {
                   ? { _tag: 'Rejected', by: signal.payload.by }
                   : { _tag: 'Rejected', by: signal.payload.by, reason: signal.payload.reason }
               if (Option.isNone(yield* decisionOf(pending.key))) yield* commitDecision(pending.key, decision)
-              yield* transition({ type: 'rejectSoft' })
+              yield* transition({ type: 'rejectSoft' }, undefined, { kind: 'reject', by: signal.payload.by })
             } else {
-              yield* transition({ type: 'reject', reason: signal.payload.reason ?? 'rejected' })
+              yield* transition({ type: 'reject', reason: signal.payload.reason ?? 'rejected' }, undefined, { kind: 'reject', by: signal.payload.by })
             }
           }
         }
