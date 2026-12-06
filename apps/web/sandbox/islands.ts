@@ -175,7 +175,7 @@ const drawn = {
       }),
   },
   checkpoints: {
-    draw: ({ element, client }: SceneDraw) =>
+    draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
         const module = yield* loading(() => import('@maocode/checkpoints/ui/checkpoints'))
         yield* mountIsland({
@@ -187,6 +187,8 @@ const drawn = {
           layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread })),
           onEvent: () => {},
         })
+        // What changed since the oldest row, opened with that row's own Diff.
+        if (scene === 'checkpoints-populated') yield* pressWhenDrawn(element, '[data-checkpoint="ck_0001"] [data-checkpoint-action="diff"]')
       }),
   },
   skills: {

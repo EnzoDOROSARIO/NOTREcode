@@ -9,8 +9,9 @@ import type { Checkpoint, CheckpointDiffResult } from '../src/contracts.ts'
  * through the real panel.
  *
  * The panel reads its thread from the island's `threadId` param; the viewer answers with this declaration's one thread
- * (`t1`, `apps/web/sandbox/islands.ts`), and every row is that thread's. A rewind is a write the panel confirms first, so
- * no scene fakes one: the confirmation is proven by `checkpoints.effect.test.ts`.
+ * (`t1`, `apps/web/sandbox/islands.ts`), and every row is that thread's. The populated scene opens the diff since the
+ * oldest row with the row's own Diff. A rewind is a write the panel confirms first through the page's dialog, which the
+ * viewer does not draw, so no scene presses it: the confirmation is proven by `checkpoints.effect.test.ts`.
  *
  * A moment in a capture never moves: the fixtures were written against one fixed clock. `checkpoints-loading` declares no
  * fixture on purpose — its read never settles, which is what the loading scene shows. `checkpoints-phone` draws the
