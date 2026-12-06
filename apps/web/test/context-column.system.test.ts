@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation, jj } from '@maocode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
+import { contextColumnKey } from '../src/web/shell/context-column-state.ts'
 import { railOfferedKey } from '../src/web/shell/rail-offers.ts'
 import { openSession, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
@@ -113,6 +114,15 @@ const openThread = (page: Page, viewport: Viewport, thread: string) =>
     yield* seeAttached(page, `[data-thread-panel="${thread}"] #thread-title`)
   })
 
+const foldKept = (page: Page, card: string) =>
+  Effect.promise(() =>
+    page.waitForFunction(
+      ({ key, card }) => (globalThis.localStorage.getItem(key) ?? '').includes(JSON.stringify(card)),
+      { key: contextColumnKey, card },
+      { timeout: 10_000 },
+    ),
+  )
+
 const visible = (page: Page, selector: string) =>
   Effect.promise(() => page.evaluate(query => [...document.querySelectorAll(query)].some(element => element.getClientRects().length > 0), selector))
 
@@ -146,6 +156,8 @@ describe("web: the thread's context column", () => {
               // A fold is the page's command and this device keeps it.
               yield* Effect.promise(() => page.locator(`${card(thread, 'host-open.where')} [data-part="context-card-head"]`).click())
               yield* seeAttached(page, `${card(thread, 'host-open.where')} [data-part="context-card-head"][aria-expanded="false"]`)
+              // The card folds as it draws; the device keeps it a command later, which a loaded machine's reload can beat.
+              yield* foldKept(page, 'host-open.where')
               yield* openThread(page, viewport, thread)
               yield* seeAttached(page, `${card(thread, 'host-open.where')} [data-part="context-card-head"][aria-expanded="false"]`)
               yield* paths.shoot(page, 'context-column/desktop-02-folded-card.png')

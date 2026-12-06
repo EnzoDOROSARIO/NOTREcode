@@ -15,7 +15,7 @@ export const ContextColumnState = Schema.Struct({
 })
 export type ContextColumnState = typeof ContextColumnState.Type
 
-const storageKey = 'maocode.context-column'
+export const contextColumnKey = 'maocode.context-column'
 
 export const contextColumnDefault: ContextColumnState = { open: null, folded: [] }
 
@@ -24,7 +24,7 @@ const decode = Schema.decodeUnknownOption(Schema.fromJsonString(ContextColumnSta
 /** What this browser kept; the default when nothing is kept, the storage is refused or the value is not ours. */
 export const readContextColumn = (): ContextColumnState => {
   try {
-    return Option.getOrElse(decode(globalThis.localStorage.getItem(storageKey) ?? ''), () => contextColumnDefault)
+    return Option.getOrElse(decode(globalThis.localStorage.getItem(contextColumnKey) ?? ''), () => contextColumnDefault)
   } catch {
     return contextColumnDefault
   }
@@ -39,7 +39,7 @@ export const foldedCard = (state: ContextColumnState, input: { readonly card: st
 export const RememberContextColumn = Command.make('RememberContextColumn', { args: { state: ContextColumnState } }, ({ state }) =>
   Effect.sync(() => {
     try {
-      globalThis.localStorage.setItem(storageKey, JSON.stringify(state))
+      globalThis.localStorage.setItem(contextColumnKey, JSON.stringify(state))
     } catch {
       // No storage: the column comes back as the pane's width says.
     }
