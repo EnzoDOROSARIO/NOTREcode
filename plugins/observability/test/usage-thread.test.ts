@@ -209,10 +209,31 @@ describe.each(stores)('usage.threadRoutes on the %s store', (_, store) => {
 
       assert.deepStrictEqual((yield* kernel.invoke(usageThreadRoutes, { threadId: 'th-1' })).routes, [
         // No change names `anthropic/claude`: its effort is unknown, and a key call has no account.
-        { account: null, provider: 'anthropic', model: 'anthropic/claude', effort: null, firstAt: 120_000, lastAt: 120_000, calls: 1, turns: 1 },
+        {
+          account: null,
+          provider: 'anthropic',
+          model: 'anthropic/claude',
+          effort: null,
+          firstAt: 120_000,
+          lastAt: 120_000,
+          calls: 1,
+          turns: 1,
+          // The header's list reads "Turns 2": the second turn ended on this route.
+          turnRanges: [{ from: 2, to: 2 }],
+        },
         // The effort moved to low at one minute: the same account and model is a route of its own.
-        { account: 'acc-a', provider: 'vibe', model: 'vibe/flash', effort: 'low', firstAt: 61_000, lastAt: 61_000, calls: 1, turns: 0 },
-        { account: 'acc-a', provider: 'vibe', model: 'vibe/flash', effort: 'high', firstAt: 1_000, lastAt: 2_000, calls: 2, turns: 1 },
+        { account: 'acc-a', provider: 'vibe', model: 'vibe/flash', effort: 'low', firstAt: 61_000, lastAt: 61_000, calls: 1, turns: 0, turnRanges: [] },
+        {
+          account: 'acc-a',
+          provider: 'vibe',
+          model: 'vibe/flash',
+          effort: 'high',
+          firstAt: 1_000,
+          lastAt: 2_000,
+          calls: 2,
+          turns: 1,
+          turnRanges: [{ from: 1, to: 1 }],
+        },
       ])
       assert.deepStrictEqual((yield* kernel.invoke(usageThreadRoutes, { threadId: 'th-none' })).routes, [])
     }).pipe(Effect.provide(Layer.merge(store(), SqliteClient.layer({ filename: ':memory:' })))),
@@ -223,7 +244,7 @@ describe.each(stores)('usage.threadRoutes on the %s store', (_, store) => {
       const kernel = yield* makeKernel([usagePlugin])
       yield* kernel.invoke(usageRecord, call({ thread: 'th-1', account: 'acc-a' }))
       assert.deepStrictEqual((yield* kernel.invoke(usageThreadRoutes, { threadId: 'th-1' })).routes, [
-        { account: 'acc-a', provider: 'scripted', model: 'scripted/small', effort: null, firstAt: 0, lastAt: 0, calls: 1, turns: null },
+        { account: 'acc-a', provider: 'scripted', model: 'scripted/small', effort: null, firstAt: 0, lastAt: 0, calls: 1, turns: null, turnRanges: [] },
       ])
     }).pipe(Effect.provide(store())),
   )

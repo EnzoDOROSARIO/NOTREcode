@@ -21,7 +21,8 @@ export const routeChip = {
   id: 'ai-accounts.route',
   title: 'Account and model',
   after: ['workspace-jj.chip'],
-  // A phone's header keeps the account's mark beside the title instead of folding it into the thread's ⋯.
+  // Owner round 38: the model stays in the header, on every thread, whether or not it has a composer: it is how a person
+  // sees which model a thread ran on, and "+N" which others before. A phone keeps the provider's mark beside the title.
   pinned: true,
   source: { _tag: 'Island', module: '@maocode/ai-accounts/ui/route-chip' },
 } satisfies UiContribution

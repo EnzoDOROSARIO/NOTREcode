@@ -7,6 +7,7 @@ import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plug
 import { KernelClient } from '@maocode/web-plugin/client'
 import { describeError } from '@maocode/web-plugin/errors'
 import { headerChip } from '@maocode/web-plugin/header-chip'
+import { iconMasks } from '@maocode/web-plugin/icons'
 import { providerIcon } from '@maocode/web-plugin/provider-icon'
 import { css } from '@maocode/design/css'
 import { Effect, Schema, Stream } from 'effect'
@@ -31,6 +32,8 @@ const Route = Schema.Struct({
   account: Schema.NullOr(Schema.String),
   /** The routed account's id: a press opens the AI accounts panel on it (owner round 9). */
   accountId: Schema.NullOr(Schema.String),
+  /** Other models the thread ran on before this one (`threads.model`'s history): the chip's "+N" (owner round 38). */
+  others: Schema.Number,
 })
 
 /** One row of the list: a route the thread ran on, with the account's name resolved. */
@@ -44,6 +47,8 @@ const RouteRow = Schema.Struct({
   lastAt: Schema.Number,
   turns: Schema.NullOr(Schema.Number),
   calls: Schema.Number,
+  /** The turns it ran, as runs of consecutive turn numbers: "Turns 1–12". */
+  turnRanges: Schema.Array(Schema.Struct({ from: Schema.Number, to: Schema.Number })),
 })
 type RouteRow = typeof RouteRow.Type
 
@@ -55,6 +60,8 @@ export const Message = UiSchema.TaggedEnum({
   RoutesLoaded: { rows: Schema.Array(RouteRow) },
   RoutesFailed: { message: Schema.String },
   Picked: { index: Schema.Number },
+  /** The list's last row: the composer's model picker, where the thread can still switch. */
+  PickedModel: {},
 })
 
 const accountNames = (client: KernelClient['Service']) =>
@@ -83,6 +90,8 @@ export class Load extends Command.Service<Load>()('ai-accounts-route/Load', { ar
                 // The routed account that serves this model's provider; else the one the thread was last routed to.
                 const views = routed.accounts.flatMap(entry => accounts.filter(view => view.account.id === entry.account))
                 const chosen = (views.find(view => view.account.provider === current.provider) ?? views[0])?.account ?? null
+                const models = new Set(model.changes.map(change => change.to.model))
+                models.delete(current.model)
                 return Message.Loaded({
                   thread,
                   route: {
@@ -91,6 +100,7 @@ export class Load extends Command.Service<Load>()('ai-accounts-route/Load', { ar
                     effort: current.effort,
                     account: chosen?.displayName ?? null,
                     accountId: chosen?.id ?? null,
+                    others: models.size,
                   },
                 })
               }),
@@ -121,6 +131,7 @@ export class LoadRoutes extends Command.Service<LoadRoutes>()('ai-accounts-route
                   lastAt: route.lastAt,
                   turns: route.turns,
                   calls: route.calls,
+                  turnRanges: route.turnRanges,
                 })),
               }),
             onFailure: error =>
@@ -132,14 +143,18 @@ export class LoadRoutes extends Command.Service<LoadRoutes>()('ai-accounts-route
 }
 
 const styles = {
+  unknownMark: css.class({ color: 'fg-subtle' }),
   /** The wide chip: a phone shows the mark-only trigger and the sheet instead. */
   wide: css.class({ display: 'contents', phone: { display: 'none' } }),
   phone: css.class({ display: 'none', phone: { display: 'contents' } }),
+  /** "+2": the thread ran on other models before this one; the list says which, by turn range. */
+  others: css.class({ color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   /** headerChip's card, a little wider: a row names an account, a model and an effort. */
   popup: css.class({
     display: 'flex',
     flexDirection: 'column',
-    width: 'min(400px, calc(100vw - 16px))',
+    // Linear's and VS Code's pickers: a list of names and turn ranges reads in 320 px (round 44 council asked ~300).
+    width: 'min(320px, calc(100vw - 16px))',
     maxHeight: '60vh',
     overflowY: 'auto',
     padding: 0.5,
@@ -245,8 +260,13 @@ const spanWords = (row: RouteRow) => {
   return from === to ? `${day}${from}` : `${day}${from}–${to}`
 }
 
-const countWords = (row: RouteRow) =>
-  row.turns === null ? TextKit.plural({ count: row.calls, one: 'call' }) : TextKit.plural({ count: row.turns, one: 'turn' })
+/** "Turns 1–12, 30", "Turn 4": the turns a route ran, by range; calls when no turn was counted. */
+const countWords = (row: RouteRow) => {
+  if (row.turnRanges.length === 0)
+    return row.turns === null || row.turns === 0 ? TextKit.plural({ count: row.calls, one: 'call' }) : TextKit.plural({ count: row.turns, one: 'turn' })
+  const single = row.turnRanges.length === 1 && row.turnRanges[0]?.from === row.turnRanges[0]?.to
+  return `${single ? 'Turn' : 'Turns'} ${row.turnRanges.map(range => (range.from === range.to ? String(range.from) : `${range.from}–${range.to}`)).join(', ')}`
+}
 
 const rowContent = (h: ChipH, row: RouteRow, index: number) => [
   h.span.class(styles.rowMark).children(providerIcon(h, { agent: '', provider: row.provider, model: row.model })),
@@ -299,6 +319,7 @@ export const RouteChipNoDeps = Def.make({
       return $.evolve({ rows: named, error: '' })
     },
     RoutesFailed: ($, { message }) => $.evolve({ error: message }),
+    PickedModel: $ => $.evolve({ open: false, sheetOpen: false }).emit(IslandEvents.RunCommand({ command: 'page.picker.open', input: {} })),
     // The AI accounts panel on the row's account; a route without one opens the panel on its first account.
     Picked: ($, { index }) => {
       const account = $.model.rows?.[index]?.accountId ?? null
@@ -306,23 +327,35 @@ export const RouteChipNoDeps = Def.make({
     },
   },
   view: (h, model) => {
-    const route = model.route
-    if (route === null) return h.span.attr('data-route-chip', 'none').attr('hidden', '')
-    const words = routeWords(route)
-    const label = `Runs on ${route.model}${route.account === null ? '' : ` with ${route.account}`}${route.effort === null ? '' : ` at ${route.effort} effort`}`
-    const mark = providerIcon(h, { agent: '', provider: route.provider, model: route.model })
+    // The new-thread page has nothing to name; a thread with no model on record says Unknown (golden rule 19).
+    if (model.route === null && model.thread === '') return h.span.attr('data-route-chip', 'none').attr('hidden', '')
+    const known = model.route !== null
+    const route = model.route ?? { model: '', provider: '', effort: null, account: null, accountId: null, others: 0 }
+    const words = known ? routeWords(route) : 'Unknown'
+    const others = route.others === 0 ? '' : `, after ${route.others} other model${route.others === 1 ? '' : 's'}`
+    const label = known
+      ? `Runs on ${route.model}${route.account === null ? '' : ` with ${route.account}`}${route.effort === null ? '' : ` at ${route.effort} effort`}${others}`
+      : 'No model on record for this thread yet'
+    const othersMark =
+      route.others === 0
+        ? null
+        : h.span.class(styles.others).attr('data-route-others', String(route.others)).attr('aria-hidden', 'true').children(`+${route.others}`)
+    // No model on record: a phone's chip draws the model glyph, muted, where a maker's mark would be (a bare "?" read as help).
+    const mark = known
+      ? providerIcon(h, { agent: '', provider: route.provider, model: route.model })
+      : h.span.class(headerChip.icon, iconMasks.model, styles.unknownMark).attr('aria-hidden', 'true')
     const rows = model.rows ?? []
     const wide = Menu(h, {
       key: 'route-menu',
       props: {
         open: model.open,
         id: 'route-menu',
-        items: rows.map((row, index) => ({ value: String(index), label: routeWords(row) })),
+        items: [...rows.map((row, index) => ({ value: String(index), label: routeWords(row) })), { value: 'pick', label: 'Change model…' }],
         side: 'bottom',
         align: 'end',
       },
       onEmit: {
-        Picked: picked => Message.Picked({ index: Number(picked.value) }),
+        Picked: picked => (picked.value === 'pick' ? Message.PickedModel() : Message.Picked({ index: Number(picked.value) })),
         Highlighted: () => undefined,
         RequestedQuery: () => undefined,
         Settled: () => undefined,
@@ -334,14 +367,14 @@ export const RouteChipNoDeps = Def.make({
           menu
             .trigger({ element: h.button })
             .attr('type', 'button')
-            .attr('data-route-chip', route.model)
+            .attr('data-route-chip', known ? route.model : 'unknown')
             .attr('data-route-account', route.accountId ?? '')
             .attr('data-route-effort', route.effort ?? '')
             .attr('aria-label', label)
             .attr('data-tip', 'Models this thread used')
             .attr('data-tip-side', 'bottom')
             .class(headerChip.chip)
-            .children(mark, h.span.children(words), h.span.class(headerChip.chevron).attr('aria-hidden', 'true')),
+            .children(known ? mark : null, h.span.children(words), othersMark, h.span.class(headerChip.chevron).attr('aria-hidden', 'true')),
           menu.positioner(h.div.class(headerChip.positioner)).children(
             menu
               .popup(h.div.class(styles.popup))
@@ -358,6 +391,8 @@ export const RouteChipNoDeps = Def.make({
                     .class(styles.row)
                     .children(...rowContent(h, row, index)),
                 ),
+                h.div.class(headerChip.separator),
+                menu.item({ element: h.div, value: 'pick' }).attr('data-route-pick', '').class(headerChip.entry).children('Change model…'),
               ),
           ),
         ),
@@ -370,7 +405,7 @@ export const RouteChipNoDeps = Def.make({
         .attr('aria-expanded', String(model.sheetOpen))
         .class(headerChip.chip)
         .on('click', Message.SheetToggled({ open: !model.sheetOpen }))
-        .children(mark),
+        .children(mark, othersMark),
       model.sheetOpen
         ? h.div.children(
             h.div
@@ -397,6 +432,13 @@ export const RouteChipNoDeps = Def.make({
                     .on('click', Message.Picked({ index }))
                     .children(...rowContent(h, row, index)),
                 ),
+                h.div.class(headerChip.separator),
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-route-sheet-pick', '')
+                  .class(styles.row)
+                  .on('click', Message.PickedModel())
+                  .children('Change model…'),
               ),
           )
         : null,

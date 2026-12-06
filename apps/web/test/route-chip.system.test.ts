@@ -16,7 +16,9 @@ describe("web: the thread header's model chip", () => {
       'lists the routes the thread ran on, the current one first, and a row opens the AI accounts panel; a phone gets a sheet',
       () =>
         Effect.gen(function* () {
-          const { open, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }]))
+          const { open, paths, pageErrors } = yield* openSession(
+            JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }, { text: ['Third answer.'] }]),
+          )
           const page = yield* open(desktop)
           for (const [question, answer] of [
             ['One', 'First answer.'],
@@ -26,15 +28,25 @@ describe("web: the thread header's model chip", () => {
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', answer)
           }
+          // The third turn runs on another model, picked in the composer: the header's chip names the current one and "+1".
+          yield* Effect.promise(() => page.locator('#model-chip').click())
+          yield* Effect.promise(() => page.locator('#model-picker [data-value="model:scripted/alt"]').click())
+          yield* fill(page, '#message-draft', 'Three')
+          yield* press(page, '#message-draft', 'Enter')
+          yield* seeText(page, '#messages', 'Third answer.')
           const threadUrl = page.url()
-          const chip = page.locator('[data-route-chip="scripted/default"]')
+          const chip = page.locator('[data-route-chip="scripted/alt"]')
           yield* Effect.promise(() => chip.waitFor({ timeout: 15_000 }))
+          assert.match(yield* Effect.promise(() => chip.innerText()), /\+1/u, 'the chip marks the other model the thread ran on')
           yield* Effect.promise(() => chip.click())
-          yield* seeVisible(page, '[data-route-list] [data-route-row="0"]', 15_000)
+          yield* seeVisible(page, '[data-route-list] [data-route-row="1"]', 15_000)
           const row = yield* Effect.promise(() => page.locator('[data-route-list] [data-route-row="0"]').innerText())
-          assert.match(row, /default/u, 'the row names the model')
-          assert.match(row, /2 turns/u, 'the row counts the turns that ended on it')
+          assert.match(row, /alt/u, 'the row names the model')
+          assert.match(row, /Turn 3/u, 'the row names the turn that ended on it')
           assert.match(row, /Now/u, 'the current route is marked')
+          const before = yield* Effect.promise(() => page.locator('[data-route-list] [data-route-row="1"]').innerText())
+          assert.match(before, /default/u)
+          assert.match(before, /Turns 1–2/u, 'the earlier model names its turns by range')
           yield* paths.shoot(page, 'chrome/route-chip-01-list-desktop.png')
           // The list is a menu: the keyboard reaches its rows and Escape closes it, focus back on the chip.
           yield* pressKey(page, 'Escape')

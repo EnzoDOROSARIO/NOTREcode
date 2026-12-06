@@ -12,7 +12,7 @@ import { Load, LoadRoutes, Message, RouteChipNoDeps } from '../src/ui/route-chip
  * The wide list is the kit's Menu, a child a scene does not run: `childEmit` stands in for its open and its pick; the
  * browser test (`apps/web/test/route-chip.system.test.ts`) presses the real menu.
  */
-const vibe = { model: 'vibe/deepseek-v4-1-flash', provider: 'vibe', effort: 'high', account: 'Mistral Vibe 1', accountId: 'vibe-1' }
+const vibe = { model: 'vibe/deepseek-v4-1-flash', provider: 'vibe', effort: 'high', account: 'Mistral Vibe 1', accountId: 'vibe-1', others: 0 }
 
 const opened = MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'route-chip' })
 const picked = (index: number) => MenuEvents.Picked({ value: String(index) })
@@ -29,6 +29,10 @@ const routes = Message.RoutesLoaded({
       lastAt: 9_000,
       turns: 3,
       calls: 7,
+      turnRanges: [
+        { from: 2, to: 3 },
+        { from: 5, to: 5 },
+      ],
     },
     {
       accountId: 'claude-work',
@@ -40,6 +44,7 @@ const routes = Message.RoutesLoaded({
       lastAt: 1_500,
       turns: 1,
       calls: 1,
+      turnRanges: [{ from: 1, to: 1 }],
     },
   ],
 })
@@ -62,7 +67,7 @@ describe('the route chip', () => {
       const s = yield* HtmlScene.make(RouteChipNoDeps, {})
       s.resolve(
         Load,
-        Message.Loaded({ thread: 't1', route: { model: 'scripted/default', provider: 'scripted', effort: null, account: null, accountId: null } }),
+        Message.Loaded({ thread: 't1', route: { model: 'scripted/default', provider: 'scripted', effort: null, account: null, accountId: null, others: 0 } }),
       )
       s.expect(Locator.attr('data-route-chip', 'scripted/default')).toHaveAttribute('aria-label', 'Runs on scripted/default')
       s.expect(Locator.attr('data-route-chip', 'scripted/default')).toHaveText(/default$/u)
@@ -76,10 +81,10 @@ describe('the route chip', () => {
         .childEmit(Menu, 'route-menu', opened)
         .resolve(LoadRoutes, routes)
       s.expect(Locator.attr('data-route-row', '0')).toHaveAttribute('data-current', 'true')
-      s.expect(Locator.attr('data-route-row', '0')).toHaveText(/Mistral Vibe 1 · deepseek-v4-1-flash · high3 turns · .*Now$/u)
-      s.expect(Locator.attr('data-route-row', '0')).toHaveText(/3 turns/u)
+      // Owner round 38: each model with the turns it ran, by range, so a switch reads "turns 1" then "turns 2–3, 5".
+      s.expect(Locator.attr('data-route-row', '0')).toHaveText(/Mistral Vibe 1 · deepseek-v4-1-flash · highTurns 2–3, 5 · .*Now$/u)
       s.expect(Locator.attr('data-route-row', '1')).toHaveAttribute('data-current', 'false')
-      s.expect(Locator.attr('data-route-row', '1')).toHaveText(/Claude Work · claude-opus-5-51 turn · /u)
+      s.expect(Locator.attr('data-route-row', '1')).toHaveText(/Claude Work · claude-opus-5-5Turn 1 · /u)
       s.childEmit(Menu, 'route-menu', picked(1)).emitted(IslandEvents.OpenPanel({ kind: 'ai-accounts', params: { account: 'claude-work' } }))
     }),
   )
@@ -96,6 +101,7 @@ describe('the route chip', () => {
         lastAt: 2,
         turns: null,
         calls: 2,
+        turnRanges: [],
       }
       const routed = yield* HtmlScene.make(RouteChipNoDeps, {})
       routed
@@ -109,7 +115,7 @@ describe('the route chip', () => {
       bare
         .resolve(
           Load,
-          Message.Loaded({ thread: 't1', route: { model: 'scripted/default', provider: 'scripted', effort: null, account: null, accountId: null } }),
+          Message.Loaded({ thread: 't1', route: { model: 'scripted/default', provider: 'scripted', effort: null, account: null, accountId: null, others: 0 } }),
         )
         .childEmit(Menu, 'route-menu', opened)
         .resolve(LoadRoutes, Message.RoutesLoaded({ rows: [scripted] }))
@@ -144,11 +150,32 @@ describe('the route chip', () => {
     }),
   )
 
-  it.effect('draws nothing before the first answer', () =>
+  // Owner round 38: the model stays in the header, and a thread that switched says so: "+N" other models, from its history.
+  it.effect('marks a thread that ran on other models with +N, and the list offers the model picker', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RouteChipNoDeps, {})
+      s.resolve(Load, Message.Loaded({ thread: 't1', route: { ...vibe, others: 2 } }))
+      s.expect(Locator.attr('data-route-chip', 'vibe/deepseek-v4-1-flash')).toHaveText('Mistral Vibe 1 · deepseek-v4-1-flash · high+2')
+      s.expect(Locator.attr('data-route-chip', 'vibe/deepseek-v4-1-flash')).toHaveAttribute(
+        'aria-label',
+        'Runs on vibe/deepseek-v4-1-flash with Mistral Vibe 1 at high effort, after 2 other models',
+      )
+      s.childEmit(Menu, 'route-menu', opened).resolve(LoadRoutes, routes)
+      s.childEmit(Menu, 'route-menu', MenuEvents.Picked({ value: 'pick' })).emitted(IslandEvents.RunCommand({ command: 'page.picker.open', input: {} }))
+    }),
+  )
+
+  // Owner round 38: unknown is not absent (golden rule 19): a thread with no model on record says so, and its list still
+  // offers the picker.
+  it.effect('reads Unknown before any model is on record, and draws nothing on the new-thread page', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(RouteChipNoDeps, {})
       s.resolve(Load, Message.Loaded({ thread: 't1', route: null }))
-      s.expect(Locator.attr('data-route-chip', 'none')).toExist()
+      s.expect(Locator.attr('data-route-chip', 'unknown')).toHaveText('Unknown')
+      s.expect(Locator.attr('data-route-chip', 'unknown')).toHaveAttribute('aria-label', 'No model on record for this thread yet')
+      const fresh = yield* HtmlScene.make(RouteChipNoDeps, {})
+      fresh.resolve(Load, Message.Loaded({ thread: '', route: null }))
+      fresh.expect(Locator.attr('data-route-chip', 'none')).toExist()
     }),
   )
 })

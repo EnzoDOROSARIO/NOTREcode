@@ -125,6 +125,11 @@ export const ThreadRoute = Schema.Struct({
   calls: Count,
   /** Agent turns that ended on this route (`runs.list`); `null` when no runs plugin answered. */
   turns: Schema.NullOr(Count),
+  /**
+   * Those turns as runs of consecutive turn numbers, 1 for the thread's first turn: "turns 1–12" on one model, "13–20"
+   * on the next. Empty when no runs plugin answered or no turn ended on the route.
+   */
+  turnRanges: Schema.Array(Schema.Struct({ from: Count, to: Count })),
 })
 export type ThreadRoute = typeof ThreadRoute.Type
 

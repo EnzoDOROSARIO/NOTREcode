@@ -87,14 +87,24 @@ const routesOf = (options: {
             lastAt: call.at,
             calls: 1,
             turns: options.turns === null ? null : 0,
+            turnRanges: [],
           }
         : { ...route, lastAt: Math.max(route.lastAt, call.at), calls: route.calls + 1 },
     )
   }
-  for (const turn of options.turns ?? []) {
+  // Turns numbered from the thread's first, so the header can say "turns 1–12" for one model and "13–20" for the next.
+  const ordered = (options.turns ?? []).toSorted((left, right) => left.createdAt - right.createdAt)
+  for (const [index, turn] of ordered.entries()) {
+    const number = index + 1
     const last = keyAt.findLast(entry => entry.at >= turn.createdAt && entry.at <= turn.updatedAt)
     const route = last === undefined ? undefined : routes.get(last.key)
-    if (last !== undefined && route !== undefined) routes.set(last.key, { ...route, turns: (route.turns ?? 0) + 1 })
+    if (last === undefined || route === undefined) continue
+    const previous = route.turnRanges.at(-1)
+    const turnRanges =
+      previous !== undefined && previous.to === number - 1
+        ? [...route.turnRanges.slice(0, -1), { from: previous.from, to: number }]
+        : [...route.turnRanges, { from: number, to: number }]
+    routes.set(last.key, { ...route, turns: (route.turns ?? 0) + 1, turnRanges })
   }
   return [...routes.values()].toSorted((left, right) => right.lastAt - left.lastAt)
 }
