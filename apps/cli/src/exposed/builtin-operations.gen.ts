@@ -632,6 +632,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"agents","enabled":true,"conditional":false,"operations":["agents.save","agents.remove","agents.enable","agents.threads","agents.events","agents.templates"]},
   {"id":"agent-toolkit","enabled":true,"conditional":false,"operations":["toolkit.*"]},
   {"id":"timestamps","enabled":true,"conditional":false,"operations":[]},
+  {"id":"diagrams","enabled":true,"conditional":false,"operations":[]},
   {"id":"fork-sync","enabled":true,"conditional":false,"operations":["fork.*"]},
   {"id":"inspect","enabled":false,"conditional":false,"operations":["ui.provenance","inspect.*"]},
   {"id":"annotations","enabled":true,"conditional":false,"operations":["annotations.*"]},
