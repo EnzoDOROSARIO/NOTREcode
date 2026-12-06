@@ -97,6 +97,7 @@ is in composability §5.
 | [portability](portability.md)               | Plan, nothing built | The installed-plugin config import bug (R1), layouts/themes/packs/skills/compositions sections in `config.export`, profile diff kinds, one export action.                                                                                                                                  |
 | [solo-and-team](solo-and-team.md)           | Plan, nothing built | A `solo` default with multiplayer off and switched on at the first share, a `team` profile, profile-owned plugin sets, one switch with an indicator, a measured zero-cost gate.                                                                                                            |
 | [extensibility-gaps](extensibility-gaps.md) | Plan, nothing built | Region placement as a slot, TUI regions as slots, `Module` parity for decorations, TUI screens and CLI handlers, typed per-slot contracts, a third-party fixture plugin.                                                                                                                   |
+| [web-ui-quality](web-ui-quality.md)         | Plan, nothing built | Ranked web UI issues against Linear, Raycast, VS Code, Zed and GitHub (one surface primitive, focus ring, layer and size tokens, one list row, review split lanes, type rules), each with the reference to copy; builds on the r40/r41 kit; visual council median ≥ 8 as the gate.         |
 
 ## 2026-12-05 — configuration without a plugin (owner round 31)
 
