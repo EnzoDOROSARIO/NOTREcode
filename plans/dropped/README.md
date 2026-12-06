@@ -14,3 +14,4 @@ change keeps), adopt / adapt / reject verdicts on other projects in [15-inspirat
 3. [agents-and-evals.md](agents-and-evals.md): agent runtimes, tool modes, evals, goals and plans.
 4. [integrations-and-fleet.md](integrations-and-fleet.md): third-party integrations and unlanded fleet work dropped in
    triage.
+5. [superseded-positions.md](superseded-positions.md): earlier design positions a later decision replaced.

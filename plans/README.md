@@ -27,7 +27,7 @@ An assistant recommendation is not a decision until the user accepts it. Do not 
 7. [06-resources.md](06-resources.md) — compute/model capacity sharing and optional economy (plugins).
 8. [07-deployment-storage.md](07-deployment-storage.md) — profiles, Alchemy, storage capabilities, runtime.
 9. [08-security.md](08-security.md) — deferred; the floor the design must keep possible.
-10. [09-decisions.md](09-decisions.md) — decision register, rejected and superseded positions, open questions.
+10. [09-decisions.md](09-decisions.md) — decision register: current decisions, the architectural anti-goals, open questions.
 11. [10-acceptance-validation.md](10-acceptance-validation.md) — acceptance scenarios and validation spikes.
 12. [11-feature-gap.md](11-feature-gap.md) — ranked gaps against orca, opencode, Codex, Claude Code and pi (all `CANDIDATE`).
 13. [12-build.md](12-build.md) — build order, milestones and the "Resume here" state.
