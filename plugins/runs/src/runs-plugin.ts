@@ -80,6 +80,7 @@ import { elsewhereChecked } from './elsewhere.ts'
 import type { ElsewhereProbeBudgets } from './elsewhere-probe.ts'
 import { runLeftovers } from './leftovers.ts'
 import { Housekeeping, type RunsRetention, type RunsStorageWarning } from './housekeeping.ts'
+import { replayApprovals } from './replay-approvals.ts'
 import { buildTimeline } from './timeline.ts'
 import { RunRecords } from './records.ts'
 import { journalOrder, replayRun } from './replay.ts'
@@ -1973,6 +1974,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           run: input => withRunId(input.runId, runId => engine.answer({ ...input, runId, kind: 'reject' })),
         }),
         contribute(runsGet).impl({ name: 'journal', run: input => withRunId(input.runId, engine.get) }),
+        replayApprovals,
         contribute(runsList).impl({
           name: 'journal',
           run: input =>

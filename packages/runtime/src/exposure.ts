@@ -49,6 +49,9 @@ export const clientOperations: ReadonlyArray<string> = [
   'messages.watch',
   // The model a thread runs on and its changes: a read of the messages above, for the header, the status line and the CLI.
   'threads.model',
+  // A thread's replay markers (turns, tool spans, edits, model switches, approvals): a read of the messages above, as
+  // the caller, for the thread's Replay mode.
+  'threads.replay',
   'presence.list',
   'presence.watch',
   'presence.leave',

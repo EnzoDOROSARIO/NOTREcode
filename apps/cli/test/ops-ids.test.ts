@@ -419,6 +419,7 @@ threads.model
 threads.purge
 threads.purgeable
 threads.rename
+threads.replay
 threads.search
 threads.setProject
 threads.tree

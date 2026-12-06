@@ -668,6 +668,66 @@ export const presenceGet = defineOperation({
   error: ReadError,
 })
 
+/**
+ * A thread's replay index: what happened in it, in order, as markers a timeline slider draws and steps through. Folded
+ * from the thread's own messages read through `messages.list` as the caller, so every redaction that read applies is
+ * already applied here; plugins that own other history (the runs plugin's approvals) add theirs in a `finalize`.
+ */
+
+/**
+ * `turn`: a message with text. `tool`: a tool call, from its call to its result. `edit`: a tool call that changes a file
+ * it names (a mutation whose input or output names a `path`). `model`: the model the thread runs on changed.
+ * `approval`: a run waited for a person to approve a call, until they decided.
+ */
+export const ReplayMarkerKind = Schema.Literals(['turn', 'tool', 'edit', 'model', 'approval'])
+export type ReplayMarkerKind = typeof ReplayMarkerKind.Type
+
+export const ReplayMarker = Schema.Struct({
+  /** Stable and opaque: the playhead a URL, a follower and a step carry. */
+  id: Schema.String,
+  kind: ReplayMarkerKind,
+  /** The last message the transcript holds at this marker. */
+  seq: Seq,
+  at: Schema.Int,
+  /** When a span ended (a tool's result, an approval's decision); null for a point, or a span still open. */
+  endAt: Schema.NullOr(Schema.Int),
+  /** Who did it: the message's author (a person or an agent), never who was watching. */
+  actor: Schema.String,
+  actorKind: Schema.Literals(participantKinds),
+  /** One short line: the first line of the text, the tool, the model, the approval's key. */
+  label: Schema.String,
+  /** The files an edit names, as the viewer may read them (none when its arguments are redacted). */
+  files: Schema.Array(Schema.String),
+  failed: Schema.Boolean,
+  /** The tool call a `tool` or `edit` marker is, so a view opens its row. */
+  callId: Schema.NullOr(Schema.String),
+})
+export type ReplayMarker = typeof ReplayMarker.Type
+
+export const ThreadReplay = Schema.Struct({
+  thread: Schema.String,
+  /** Oldest first. */
+  markers: Schema.Array(ReplayMarker),
+  /** The last seq the index read: the replay's end, frozen while it is open. */
+  through: Seq,
+  /** The thread held more messages than one index reads; the oldest are left out. */
+  truncated: Schema.Boolean,
+})
+export type ThreadReplay = typeof ThreadReplay.Type
+
+export const threadsReplay = defineOperation({
+  id: 'threads.replay',
+  kind: 'query',
+  description:
+    "What happened in a thread, oldest first, as replay markers: turns, tool calls (start, end, failed), file edits, model switches and approvals, each with who did it and the last message seq the transcript holds at it. Read as the caller, through the same redactions as `messages.list`. `through` is the last seq read, the replay's frozen end. Read-only.",
+  input: Schema.Struct({
+    thread: Schema.String.annotate({ description: 'The thread to replay.' }),
+    through: Schema.optionalKey(Seq).annotate({ description: 'Stop at this seq instead of the newest message: the end of a replay opened earlier.' }),
+  }),
+  output: ThreadReplay,
+  error: ReadError,
+})
+
 export const operations = [
   threadsCreate,
   threadsGet,
@@ -680,6 +740,7 @@ export const operations = [
   threadsLink,
   threadsTree,
   threadsModel,
+  threadsReplay,
   threadsDiff,
   threadsRename,
   threadsSetProject,

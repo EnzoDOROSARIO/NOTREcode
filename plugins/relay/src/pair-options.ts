@@ -27,6 +27,7 @@ const viewOperations: ReadonlyArray<string> = [
   'threads.search',
   'threads.tree',
   'threads.model',
+  'threads.replay',
   'threads.diff',
   'threads.access',
   'messages.list',

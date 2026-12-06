@@ -354,6 +354,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "threads.purge",
   "threads.purgeable",
   "threads.rename",
+  "threads.replay",
   "threads.search",
   "threads.setProject",
   "threads.share",
@@ -1057,6 +1058,7 @@ export interface ExposedOperations {
   readonly "threads.purge": { readonly kind: "mutation"; readonly input: { readonly threads: ReadonlyArray<string>; readonly confirm: true }; readonly output: { readonly purged: ReadonlyArray<string>; readonly skipped: ReadonlyArray<{ readonly thread: string; readonly reason: "not-found" | "not-archived" }> } }
   readonly "threads.purgeable": { readonly kind: "query"; readonly input: { readonly olderThanDays?: number; readonly project?: string; readonly limit?: number }; readonly output: { readonly threads: ReadonlyArray<{ readonly thread: ThreadsArchiveOutput; readonly messages: number }>; readonly more: boolean } }
   readonly "threads.rename": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly title: string }; readonly output: ThreadsArchiveOutput }
+  readonly "threads.replay": { readonly kind: "query"; readonly input: { readonly thread: string; readonly through?: number }; readonly output: { readonly thread: string; readonly markers: ReadonlyArray<{ readonly id: string; readonly kind: "turn" | "tool" | "edit" | "model" | "approval"; readonly seq: number; readonly at: number; readonly endAt: number | null; readonly actor: string; readonly actorKind: "human" | "agent" | "bot" | "service" | "webhook" | "mcp" | "automation" | "worker"; readonly label: string; readonly files: ReadonlyArray<string>; readonly failed: boolean; readonly callId: string | null }>; readonly through: number; readonly truncated: boolean } }
   readonly "threads.search": { readonly kind: "query"; readonly input: { readonly query: string; readonly project?: string; readonly includeArchived?: boolean; readonly limit?: number }; readonly output: { readonly hits: ReadonlyArray<{ readonly thread: ThreadsArchiveOutput; readonly snippet: string; readonly matches: number }> } }
   readonly "threads.setProject": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly project: string }; readonly output: ThreadsArchiveOutput }
   readonly "threads.share": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly with?: string; readonly rights?: ReadonlyArray<"read" | "comment" | "queue" | "steer" | "approve" | "manage">; readonly until?: number }; readonly output: ThreadsAccessOutput }

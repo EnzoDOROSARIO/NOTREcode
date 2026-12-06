@@ -39,6 +39,7 @@ import {
   threadsLink,
   threadsTree,
   threadsModel,
+  threadsReplay,
   type ThreadsEvent,
   threadsExport,
   threadsFork,
@@ -60,6 +61,7 @@ import { seenOperations, threadsSee, threadsSeen } from './seen-contracts.ts'
 import { emptyFacts, threadsCounts, threadsFacts, threadsMark } from './facts-contracts.ts'
 import { ThreadLineage } from './lineage.ts'
 import { ThreadModels } from './thread-model.ts'
+import { ReplayIndex } from './replay-index.ts'
 import { Housekeeping, type ThreadsHousekeepingOptions } from './housekeeping.ts'
 import { makePresence } from './presence.ts'
 import { ThreadSearch, ThreadSearchIndex } from './search.ts'
@@ -607,6 +609,7 @@ export const makePortableThreadsPlugin = (
         }),
         contribute(threadsTree).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.tree(store, input) }),
         contribute(threadsModel).impl({ name: 'messages', strength: 'default', run: ThreadModels.report }),
+        contribute(threadsReplay).impl({ name: 'messages', strength: 'default', run: ReplayIndex.read }),
         contribute(threadsDiff).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.diff(store, input) }),
         contribute(threadsRename).impl({
           name: 'sqlite',

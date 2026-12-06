@@ -45,6 +45,7 @@ export const defaultOperationRights = {
   'threads.fork': 'read',
   'threads.tree': 'read',
   'threads.model': 'read',
+  'threads.replay': 'read',
   'threads.diff': 'read',
   'threads.access': 'read',
   'messages.list': 'read',

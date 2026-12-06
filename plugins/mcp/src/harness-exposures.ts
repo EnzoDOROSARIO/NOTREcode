@@ -245,6 +245,22 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'Tool',
+    operation: 'threads.replay',
+    cli: { capabilities: [], positional: [threadArgument('thread')] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{thread}\tthrough seq {through}[[\t{truncated|yes:older messages left out}]]',
+        {
+          each: 'markers',
+          lines: ['{at|time}\t#{seq}\t{kind}\t{actor}\t{label}[[\t{failed|yes:failed}]]'],
+          empty: 'nothing has happened in this thread yet.',
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
     operation: 'threads.diff',
     cli: { capabilities: [], flags: { threadId: 'thread', otherThreadId: 'other' }, positional: [threadArgument('threadId'), 'otherThreadId'] },
     render: {

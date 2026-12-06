@@ -358,6 +358,30 @@
       ]
     },
     {
+      "id": "replay",
+      "title": "Replay what happened in a thread",
+      "summary": "threads.replay folds a thread's messages, read as the caller through messages.list and its redactions, into replay markers: turns, tool calls as spans that stay open until their result, file edits (a mutation tool naming a path), model switches, and the approvals its runs waited on; `through` freezes the end. The web thread's Replay mode draws them on a scrubber and shows the transcript as it was at the playhead.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["threads.replay"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/replay.test.ts",
+          "test": "folds turns, tool spans, edits and model switches from the thread log, frozen at the last seq it read"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/replay.test.ts",
+          "test": "reads the log as the caller, so every redaction on messages.list applies to the markers"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/replay-approvals.test.ts",
+          "test": "a run of the thread that waited for an approval is a marker, open until the person decided"
+        }
+      ]
+    },
+    {
       "id": "long-threads",
       "title": "Read a long thread: folded briefs and earlier pages on scroll",
       "summary": "A person's message longer than 12 lines folds to them with a fade and \"Show all N lines\", opening to \"Show less\" (page.timeline.message.lines, keyboard reachable). A thread opens on its last page; scrolling near the top reads the page before by itself, the message under the reader's eye staying where it was, and the \"Show earlier messages\" row stays the keyboard path.",
