@@ -1,3 +1,4 @@
+import { addressChanges, urlRestoredEvent } from '@maocode/web-plugin/address-changes'
 import { Option, Schema, Stream } from 'effect'
 
 /**
@@ -223,15 +224,17 @@ export class PageUrl {
   }
 
   /**
-   * Back and Forward: the browser's own signal that the address bar changed under the page, which a view maps to the
-   * message that reads the URL into its model. Empty where there is no history to walk (a test, a replay page, a
-   * worker), so the subscription a view always makes costs nothing there.
+   * Back and Forward — the browser's own signal that the address bar changed under the page — and a view's parameters
+   * put back as it shows again (`restored`), which a view maps to the message that reads the URL into its model. Empty
+   * where there is no history to walk (a test, a replay page, a worker), so the subscription a view always makes costs
+   * nothing there.
    */
-  static readonly changes: Stream.Stream<void> = Stream.suspend(() =>
-    typeof globalThis.window === 'undefined'
-      ? Stream.empty
-      : Stream.fromEventListener<PopStateEvent>(globalThis.window, 'popstate').pipe(Stream.map(() => undefined)),
-  )
+  static readonly changes: Stream.Stream<void> = addressChanges
+
+  /** Says that `scope` put a view's parameters back: a `replaceState` fires no `popstate`, so the views hear this instead. */
+  static restored(): void {
+    if (typeof globalThis.window !== 'undefined') globalThis.window.dispatchEvent(new Event(urlRestoredEvent))
+  }
 
   /** The address bar's search as it stands, for the plugin parameters this module does not decode itself. */
   static search(): string {

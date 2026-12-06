@@ -5,7 +5,7 @@ import { afterEach, assert, describe, it, vi } from '@effect/vitest'
 import { browserStore, LayoutStore } from '@maocode/docklayout'
 import { createRegistry } from '@maocode/docklayout/ui/body'
 import { LayoutMessage } from '@maocode/docklayout/ui/model'
-import { Effect, Layer } from 'effect'
+import { Effect, Layer, Stream } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { lastThreadPanelKey } from '../src/web/shell/last-thread.ts'
@@ -17,6 +17,7 @@ import { ShellRead } from '../src/web/shell/shell-read.ts'
 import { makePlaceWriter } from '../src/web/shell/shell-subscriptions.ts'
 import { makeShellActions, makeShellUpdate, shellCommands } from '../src/web/shell/shell-update.ts'
 import { pageActions } from '../src/web/shell-actions.ts'
+import { PageUrl } from '../src/web/url-state.ts'
 import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '@maocode/threads/ui/thread-list'
 // @vitest-environment happy-dom
 
@@ -416,6 +417,31 @@ describe('a reload keeps the thread you used last', () => {
       const synced = yield* page.step(reloaded, ShellMessage.SyncedThreadPanels())
       assert.strictEqual(ShellRead.focusedPanel(synced.panels.layout)?.id, 'p5', 'the usage tab is still the focused one')
       assert.strictEqual(ShellRead.currentThreadId(synced), 'tB', 'and the thread is the one used last, not the first thread tab')
+    }).pipe(Effect.scoped),
+  )
+})
+
+describe('a view shown again reads what the address bar gets back', () => {
+  it.effect('the stash putting Discover’s filters back is a URL change its view hears, as it hears Back (owner round 34 item 6)', () =>
+    Effect.gen(function* () {
+      fresh()
+      globalThis.history.replaceState(null, '', '/?panel=p1&view=discover&discoverTag=collaboration&discoverState=on')
+      const write = makePlaceWriter()
+      const owners = ['discover', 'settings']
+      const discover = { thread: '', panel: 'p1', view: 'discover', settings: '' }
+      write(discover, '', { owners, showing: ['discover'] })
+      write({ thread: 'tA', panel: 'p2', view: 'thread', settings: '' }, '', { owners, showing: [] })
+      assert.notInclude(search(), 'discoverTag', 'a hidden view’s filters leave the address bar')
+      let heard = 0
+      yield* Effect.forkScoped(Stream.runForEach(PageUrl.changes, () => Effect.sync(() => heard++)))
+      yield* Effect.yieldNow
+      write(discover, '', { owners, showing: ['discover'] })
+      yield* Effect.yieldNow
+      assert.include(search(), 'discoverTag=collaboration&discoverState=on')
+      assert.strictEqual(heard, 1, 'the view that was drawn before the filters came back reads them now')
+      write(discover, '', { owners, showing: ['discover'] })
+      yield* Effect.yieldNow
+      assert.strictEqual(heard, 1, 'a write that puts nothing back says nothing')
     }).pipe(Effect.scoped),
   )
 })

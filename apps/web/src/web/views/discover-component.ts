@@ -928,10 +928,11 @@ export const DiscoverNoDeps = DiscoverDef.make({
     GrantCancelled: $ => $.evolve({ grant: null }),
   },
   subscriptions: () => [
-    // The open plugin's page is a place a link can name, so Back and Forward are that choice again.
+    // The open plugin's page is a place a link can name, so Back and Forward are that choice again. Read once more as it
+    // starts: a tab shown again draws this view before the page puts its parameters back, and that word may come first.
     Subscription.make(
       'discoverUrl',
-      PageUrl.changes.pipe(
+      Stream.merge(Stream.make(undefined), PageUrl.changes).pipe(
         Stream.map(() => {
           const url = PageUrl.read()
           return DiscoverMessage.OpenedByUrl({ id: url.discover, query: url.discoverQ, tag: url.discoverTag, state: url.discoverState })

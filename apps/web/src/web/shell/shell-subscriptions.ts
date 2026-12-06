@@ -88,6 +88,9 @@ export const makePlaceWriter = () => {
     const scoped = PageUrl.scope({ search: placed, owners: scope.owners, showing: scope.showing, stash })
     stash = scoped.stash
     PageUrl.write(patchBetween(current, scoped.search), mode)
+    // A view drawn again read the address bar before its parameters came back: it reads them now.
+    const before = new URLSearchParams(placed)
+    if ([...new URLSearchParams(scoped.search).keys()].some(name => !before.has(name))) PageUrl.restored()
   }
 }
 

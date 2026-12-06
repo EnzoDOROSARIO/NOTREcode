@@ -1,5 +1,6 @@
 import { Command } from '@effect/ui'
 import { Effect, Option, Schema, SchemaGetter, Stream } from 'effect'
+import { addressChanges } from './address-changes.ts'
 import { IslandInstance } from './island.ts'
 
 const where = (): Location | undefined => (typeof globalThis.location === 'undefined' ? undefined : globalThis.location)
@@ -15,13 +16,6 @@ type PanelUrlFields = Readonly<Record<string, Schema.Codec<unknown, string>>>
 
 /** The values a panel's fields decode to, every one filled in. */
 export type PanelUrlValues<Fields extends PanelUrlFields> = Schema.Struct<Fields>['Type']
-
-/** Back and Forward: the address bar changed under the page. Empty outside a browser (a test, a worker). */
-const popstate: Stream.Stream<void> = Stream.suspend(() =>
-  typeof globalThis.window === 'undefined'
-    ? Stream.empty
-    : Stream.fromEventListener<PopStateEvent>(globalThis.window, 'popstate').pipe(Stream.map(() => undefined)),
-)
 
 /**
  * The layout panel this code runs in, as the layout names it (`p12`); `''` outside one. A slot item is drawn as an
@@ -205,7 +199,7 @@ export class PanelUrl<Fields extends PanelUrlFields> {
 
   /** This panel's values each time Back or Forward changes the address bar under the page. */
   get changes(): Stream.Stream<PanelUrlValues<Fields>> {
-    return popstate.pipe(Stream.mapEffect(() => this.read))
+    return addressChanges.pipe(Stream.mapEffect(() => this.read))
   }
 
   private texts(values: Partial<PanelUrlValues<Fields>>) {
