@@ -8,7 +8,7 @@ import { emptyLayout, type Layout, Layouts, Rails } from '../src/layout/index.ts
 import { createRegistry } from '../src/ui/body.ts'
 import { LayoutMessage, type LayoutModel } from '../src/ui/model.ts'
 import { LoadPresets } from '../src/ui/update.ts'
-import { RailPopoversChunk } from '../src/ui/view.ts'
+import { LayoutMenus, RailPopoversChunk } from '../src/ui/view.ts'
 import { emptyDocument, layoutHost, registerDemoKinds } from './ui-host.ts'
 
 /**
@@ -99,6 +99,7 @@ describe('rail and sidebar right click', () => {
     Effect.gen(function* () {
       const { s, counter } = yield* scene
       s.fire(Locator.attr('data-wb-dock-header', 'left'), 'contextmenu')
+        .mounted(LayoutMenus.place)
         .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [] }))
         .expect(Locator.inside(Locator.attr('role', 'menu'), Locator.attr('data-wb-dock-toggle', 'left')))
         .toHaveText('Collapse')
@@ -117,6 +118,7 @@ describe('rail and sidebar right click', () => {
     Effect.gen(function* () {
       const { s } = yield* scene
       s.fire(Locator.attr('data-wb-strip'), 'contextmenu')
+        .mounted(LayoutMenus.place)
         .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [] }))
         .expect(Locator.attr('data-wb-action', 'splitRight'))
         .toExist()

@@ -9,7 +9,7 @@ import { documentVersion, emptyLayout, type Layout, Layouts } from '../src/layou
 import { createRegistry } from '../src/ui/body.ts'
 import { LayoutMessage, LayoutModel } from '../src/ui/model.ts'
 import { FocusSelector, LoadLayout, LoadPresets, makeLayoutPart } from '../src/ui/update.ts'
-import { makeLayoutView, type PanelHeaderAction } from '../src/ui/view.ts'
+import { LayoutMenus, makeLayoutView, type PanelHeaderAction } from '../src/ui/view.ts'
 import { emptyDocument, registerDemoKinds } from './ui-host.ts'
 
 /**
@@ -122,12 +122,14 @@ describe('panel header actions', () => {
         .toBeAbsent()
         // The sidebar's ⋯ lists what its bar has no room for, before its own entries.
         .click(Locator.inside(dock, Locator.attr('data-wb-menu', 'g3')))
+        .mounted(LayoutMenus.place)
         .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [] }))
         .expect(Locator.inside(dock, Locator.attr('data-wb-panel-action-item', 'extra')))
         .toExist()
         .expect(Locator.inside(dock, Locator.attr('data-wb-panel-action-item', 'restart')))
         .toExist()
         .click(Locator.inside(title, Locator.attr('data-wb-menu', 'panel-actions')))
+        .mounted(LayoutMenus.place)
         .expect(Locator.inside(title, Locator.attr('data-wb-panel-action-item', 'restart')))
         .toExist()
         .expect(Locator.inside(title, Locator.attr('data-wb-panel-action-item', 'start')))
@@ -161,6 +163,7 @@ describe('panel header actions', () => {
         .expect(Locator.inside(Locator.attr('data-wb-switcher'), Locator.attr('data-wb-panel-action')))
         .toBeAbsent()
         .click(Locator.inside(title, Locator.attr('data-wb-menu', 'panel-actions')))
+        .mounted(LayoutMenus.place)
         .expect(Locator.inside(title, Locator.attr('data-wb-panel-action-item', 'restart')))
         .toExist()
         .expect(Locator.inside(title, Locator.attr('data-wb-panel-action-item', 'extra')))

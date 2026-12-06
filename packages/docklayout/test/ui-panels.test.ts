@@ -7,6 +7,7 @@ import { Effect } from 'effect'
 import { documentVersion, emptyLayout, type Layout, layoutProblem, type LayoutDocument, Layouts } from '../src/layout/index.ts'
 import { createRegistry, slotItemKey } from '../src/ui/body.ts'
 import { LayoutMessage, type LayoutModel } from '../src/ui/model.ts'
+import { LayoutMenus } from '../src/ui/view.ts'
 import { ApplyPreset, FocusSelector, type LayoutStep, LoadLayout, LoadPresets, makeLayoutPart, SaveLayout, SavePreset } from '../src/ui/update.ts'
 import { appeared, emptyDocument, instanceBody, labelBody, layoutHost, mounted, registerDemoKinds } from './ui-host.ts'
 
@@ -710,6 +711,7 @@ describe('group menu', () => {
         .expect(Locator.attr('data-wb-tab', 'p0'))
         .toHaveAttribute('data-tip', 'Saved thread')
         .click(menu)
+        .mounted(LayoutMenus.place)
         .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [{ name: 'Review', panels: 1 }] }))
         .expect(Locator.attr('data-wb-preset', 'Review'))
         .toHaveText('Review1')
@@ -719,6 +721,7 @@ describe('group menu', () => {
         .expect(Locator.attr('data-wb-preset', 'Review'))
         .toBeAbsent()
         .click(menu)
+        .mounted(LayoutMenus.place)
         .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [{ name: 'Review', panels: 1 }] }))
         .click(Locator.attr('data-wb-preset', 'Review'))
         .resolve(ApplyPreset, LayoutMessage.AppliedDocument({ document: { version: documentVersion, layout: preset, states: {} } }))
@@ -741,6 +744,7 @@ describe('group menu icons', () => {
       const opened = s
         .resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout, states: {} }, notice: '' }))
         .click(menu)
+        .mounted(LayoutMenus.place)
         .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [{ name: 'Review', panels: 1 }] }))
       const pairs = [
         ['splitRight', 'splitRight'],
@@ -761,6 +765,7 @@ describe('group menu icons', () => {
         .click(Locator.attr('data-wb-action', 'maximize'))
         .resolve(FocusSelector, LayoutMessage.FocusedElement())
         .click(menu)
+        .mounted(LayoutMenus.place)
         .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [] }))
         .expect(icon('maximize', 'restore'))
         .toExist()

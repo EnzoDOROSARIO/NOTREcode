@@ -250,7 +250,13 @@ const pureCalls = [
  * cannot load later. `node packages/docklayout/test/print-bundle-size.ts` measures 34 370 B on its parent and 34 471 B
  * after (+101, trimmed from +177 by reusing `activatePanel`); ~100 B over this Mac for Linux.
  */
-export const layoutBudgets = { eagerGzipBytes: 34_570 } as const
+/*
+ * 34 570 → 34 660 on 2026-12-06 for owner round 33 #3 (a layout menu placed in the window: flip, shift, scroll): the
+ * `PlaceMenu` mount every layout menu carries and its hiding rule; the placement itself is in the lazy `dom.ts`.
+ * `node packages/docklayout/test/print-bundle-size.ts` measures 34 470 B on its parent and 34 552 B after (+82); ~100 B
+ * over this Mac for Linux.
+ */
+export const layoutBudgets = { eagerGzipBytes: 34_660 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

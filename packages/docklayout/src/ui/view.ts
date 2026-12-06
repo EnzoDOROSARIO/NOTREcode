@@ -246,9 +246,12 @@ const styles = {
     zIndex: 30,
     display: 'flex',
     flexDirection: 'column',
+    boxSizing: 'border-box',
     minWidth: '200px',
-    maxHeight: '320px',
+    maxHeight: 'calc(100vh - 16px)',
     overflowY: 'auto',
+    // Until `PlaceMenu` placed it in the window it stays see-through and lets presses pass.
+    '&:not([data-wb-placed])': { opacity: 0, pointerEvents: 'none' },
     padding: 0.5,
     borderWidth: '1px',
     borderStyle: 'solid',
@@ -812,6 +815,19 @@ const paramsText = (params: Params): Readonly<Record<string, string>> =>
 /** Asks for a body's code once its placeholder is on the page. */
 const ShowBody = Mount.make('LayoutShowBody', { args: { key: Schema.String } }, (_node, { key }) => Effect.succeed(LayoutMessage.ShownBody({ key })))
 
+/** Places an opened menu in the window by its button (flip, shift, size; owner round 33), with the lazy DOM reads. */
+const PlaceMenu = Mount.make('LayoutPlaceMenu', { args: {} }, (node: HTMLElement) =>
+  Effect.promise(() => import('../dom.ts')).pipe(
+    Effect.map(dom => dom.LayoutDom.placeMenu(node)),
+    Effect.as(Component.noop),
+  ),
+)
+
+/** The mount every layout menu carries, as a scene test acknowledges it once the menu opens. */
+export class LayoutMenus {
+  static readonly place = PlaceMenu
+}
+
 type RailPopoversModule = typeof import('./rail-popovers.ts').RailPopovers
 
 /** The rail popovers' chunk, once fetched; `model.loaded` names it so the open popover draws again when it arrives. */
@@ -1281,6 +1297,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                     ? h.div
                         .attr('role', 'menu')
                         .class(styles.menu)
+                        .onMount(PlaceMenu())
                         .attr('aria-label', `${titleOf(panel)} actions`)
                         .children(actionItems(actions.folded))
                     : null,
@@ -1429,6 +1446,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           : h.div
               .attr('role', 'menu')
               .class(styles.menu)
+              .onMount(PlaceMenu())
               .attr('aria-label', open === menuKey ? 'Group actions' : 'All tabs')
               .children(items),
       ]
@@ -2058,6 +2076,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                   ? h.div
                       .attr('role', 'menu')
                       .class(styles.menu)
+                      .onMount(PlaceMenu())
                       .attr('aria-label', 'Sidebar actions')
                       .children(
                         actionItems(panelActions.folded),
@@ -2373,6 +2392,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                               ? h.div
                                   .attr('role', 'menu')
                                   .class(styles.menu)
+                                  .onMount(PlaceMenu())
                                   .attr('aria-label', 'More panels')
                                   .children(tabItems(panels, current?.id ?? ''))
                               : null,
