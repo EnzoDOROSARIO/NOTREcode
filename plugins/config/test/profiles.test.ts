@@ -437,11 +437,11 @@ describe('user profiles: operations', () => {
       const created = yield* fixture.profiles.create({ name: 'alex', enable: ['backlog', 'budgets'], approvals: 'full-access', description: 'me' })
       assert.strictEqual(created.place, 'project')
       assert.deepStrictEqual(
-        created.diff.map(row => [row.key, row.value]),
+        created.diff.map(row => [row.kind, row.key, row.value]),
         [
-          ['approvals.mode', 'full-access'],
-          ['budgets.enabled', true],
-          ['backlog.enabled', true],
+          ['plugin', 'budgets.enabled', true],
+          ['plugin', 'backlog.enabled', true],
+          ['setting', 'approvals.mode', 'full-access'],
         ],
       )
       const again = yield* Effect.flip(fixture.profiles.create({ name: 'alex' }))
@@ -747,5 +747,36 @@ describe('user profiles in a runtime', () => {
       }),
     // Boots a whole local runtime (SQLite, every built-in): about 2 s alone on a loaded machine.
     10_000,
+  )
+})
+
+// portability R4: a profile that changes only the theme, the layout or the plugin set showed no difference.
+describe('profiles.diff kinds', () => {
+  live('theme, layout and plugin switches are rows of their own kind, against the defaults and against another profile', () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({
+        homeProfiles: [
+          profile('light', { theme: 'neutral', layout: 'Review', config: { plugins: { builtin: { tracing: { enabled: true } } } } }),
+          profile('dark', { theme: 'dracula', layout: 'Review' }),
+        ],
+      })
+      const versus = yield* fixture.profiles.diff({ name: 'light', against: 'dark' })
+      assert.deepStrictEqual(
+        versus.rows.map(row => [row.kind, row.key, row.value, row.base]),
+        [
+          ['plugin', 'tracing.enabled', true, false],
+          ['theme', 'theme', 'neutral', 'dracula'],
+        ],
+      )
+      assert.strictEqual(versus.count, 2)
+      const alone = yield* fixture.profiles.diff({ name: 'dark' })
+      assert.deepStrictEqual(
+        alone.rows.map(row => [row.kind, row.key, row.value, row.base, row.baseSource]),
+        [
+          ['theme', 'theme', 'dracula', null, 'default'],
+          ['layout', 'layout', 'Review', null, 'default'],
+        ],
+      )
+    }),
   )
 })

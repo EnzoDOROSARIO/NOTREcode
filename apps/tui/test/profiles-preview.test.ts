@@ -91,8 +91,8 @@ describe('profiles: preview before switching', () => {
         yield* term.press('return')
         const preview = yield* frameMatching(frames, seen => inResult(seen) && seen.text.includes('budgets.enabled'), 'the diff for zed')
         yield* record('preview-80x24', preview)
-        assert.include(preview.text, 'zed against the defaults: 1 setting', 'the result names the profile, its base and how much it changes')
-        assert.include(preview.text, 'budgets.enabled = true', 'the changed key reads with its new value')
+        assert.include(preview.text, 'zed against the defaults: 1 plugin', 'the result names the profile, its base and how much it changes')
+        assert.include(preview.text, 'plugin budgets.enabled = true', 'the changed key reads with its kind and its new value')
         assert.include(preview.text, 'was false', 'and with the default it replaces')
         assert.include(preview.text, '· default]', 'and the layer that default comes from')
         // Read-only: nothing about the installation moved.

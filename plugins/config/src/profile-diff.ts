@@ -6,8 +6,12 @@ import { ValueSource } from './contracts.ts'
  * operation file imports the runtime's profile Schemas, which the thin TUI bundle must not pull.
  */
 
-/** One setting a profile sets, against the defaults (or another profile). */
+/**
+ * One thing a profile changes, against the defaults (or another profile): a `setting`, a `plugin` switch, its `theme` or
+ * its `layout` preset (`key` is then `theme` / `layout`, and `null` means none chosen).
+ */
 export const ProfileDiffRow = Schema.Struct({
+  kind: Schema.Literals(['setting', 'plugin', 'theme', 'layout']),
   key: Schema.String,
   plugin: Schema.String,
   value: Schema.Json,

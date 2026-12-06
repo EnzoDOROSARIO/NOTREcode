@@ -67,6 +67,12 @@ const PackRows = Schema.Array(
   }),
 )
 
+/** What a diff reads of a resolved profile: its effective settings and its own document (theme, layout). */
+interface DiffSide {
+  readonly config: ProfileConfig
+  readonly document: UserProfileFile
+}
+
 const emptyLayer = (location: string): FileLayer => ({ document: {}, location, active: true })
 
 /** One reason a `maocode.profile` may not be committed in a project, as `UserProfiles.sharedProblem` reports it. */
@@ -150,9 +156,17 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       }),
     )
 
-  /** Rows for every setting `profile` changes against the defaults, or against `base`. */
-  const diffRows = (profile: ProfileConfig, base: ProfileConfig | null) =>
+  /** A built-in's on/off switch is the plugin set, not a setting: its row says so. */
+  const switchIds = new Set(registry.builtins.map(entry => `${entry.id}.enabled`))
+
+  /**
+   * Rows for everything `profile` changes against the defaults, or against `base`: its settings, its plugin switches,
+   * its theme and its layout preset, each row naming its kind.
+   */
+  const diffRows = (mineProfile: DiffSide, baseProfile: DiffSide | null) =>
     Effect.gen(function* () {
+      const profile = mineProfile.config
+      const base = baseProfile?.config ?? null
       const layersOf = (config: ProfileConfig | null, name: string) =>
         Effect.gen(function* () {
           const profileLayer: ProfileLayer | null =
@@ -162,13 +176,22 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         })
       const mine = yield* layersOf(profile, 'profile')
       const theirs = yield* layersOf(base, 'base')
-      return registry.settings.flatMap((definition): ReadonlyArray<ProfileDiffRow> => {
+      const settings = registry.settings.flatMap((definition): ReadonlyArray<ProfileDiffRow> => {
         const own = resolveSetting(definition, mine)
         const other = resolveSetting(definition, theirs)
         if (own.source !== 'profile' && other.source !== 'profile') return []
         if (ConfigDocument.sameJson(own.value, other.value)) return []
-        return [{ key: own.key, plugin: own.plugin, value: own.value, default: own.default, base: other.value, baseSource: other.source }]
+        const kind = switchIds.has(definition.info.key) ? ('plugin' as const) : ('setting' as const)
+        return [{ kind, key: own.key, plugin: own.plugin, value: own.value, default: own.default, base: other.value, baseSource: other.source }]
       })
+      const named = (kind: 'theme' | 'layout', plugin: string): ReadonlyArray<ProfileDiffRow> => {
+        const value = mineProfile.document[kind] ?? null
+        const other = baseProfile?.document[kind] ?? null
+        if (value === other) return []
+        return [{ kind, key: kind, plugin, value, default: null, base: other, baseSource: other === null ? 'default' : 'profile' }]
+      }
+      const order = { plugin: 0, theme: 1, layout: 2, setting: 3 }
+      return [...settings, ...named('theme', 'themes'), ...named('layout', 'docklayout')].sort((left, right) => order[left.kind] - order[right.kind])
     })
 
   const switches = (config: ProfileConfig) => {
@@ -296,7 +319,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       })),
       document: resolved.document,
       effective: resolved.config,
-      diff: yield* diffRows(resolved.config, null),
+      diff: yield* diffRows(resolved, null),
     }
     return detail
   })
@@ -308,8 +331,8 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
   }) {
     const project = yield* loadedProject(projectOf(input))
     const resolved = yield* resolveNamed(input.name, project)
-    const base = input.against === undefined ? null : (yield* resolveNamed(input.against, project)).config
-    const rows = yield* diffRows(resolved.config, base)
+    const base = input.against === undefined ? null : yield* resolveNamed(input.against, project)
+    const rows = yield* diffRows(resolved, base)
     return { name: input.name, against: input.against ?? null, rows, count: rows.length }
   })
 
@@ -574,7 +597,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       file: store.location(target),
       document,
       replaced: Option.isSome(existing),
-      diff: yield* diffRows(resolved.config, null),
+      diff: yield* diffRows(resolved, null),
       hint: `Try it once with \`mao --profile ${input.name} …\`; make it your default with \`mao profiles use ${input.name}\`.${place === 'project' ? ' Commit the file so collaborators see it.' : ''}`,
     }
     return result
@@ -721,7 +744,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     // The preview resolves the document as boot will, with the parents it composes in turn: a document that is not on
     // disk yet answers for itself, so a composed profile previews its real effect and a loop is named as one.
     const resolved = yield* resolveNamed(name, project, { where: place, name, document: { ...document, config: checked }, file: store.location(target) })
-    const rows = yield* diffRows(resolved.config, null)
+    const rows = yield* diffRows(resolved, null)
     if (input.apply === true) {
       if (decoded.config?.approvals?.mode !== undefined) yield* ConfigAccess.ensureHuman('approvals.mode', 'profile', true)
       // An approval mode an embedded snapshot carries is the same decision, and only a person makes it.
@@ -876,7 +899,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       file: store.location(to),
       document,
       replaced: true,
-      diff: yield* diffRows(resolved.config, null),
+      diff: yield* diffRows(resolved, null),
       hint: name === input.name ? 'Saved; a running maocode applies it on its next read.' : `Renamed ${input.name} to ${name}; every choice of it follows.`,
     }
     return result

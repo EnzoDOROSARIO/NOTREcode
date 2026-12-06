@@ -14,7 +14,7 @@ import {
 /** The `config` capability: the profile commands boot the settings registry and nothing else. */
 const cli = { capabilities: ['config'] }
 
-const diffRow = '  {key} = {value|json}  [was {base|json} · {baseSource}]'
+const diffRow = '  {kind} {key} = {value|json}  [was {base|json} · {baseSource}]'
 const diffLines = { each: 'diff', lines: [diffRow], empty: '  (no setting differs from the defaults)' }
 
 /**
@@ -95,7 +95,7 @@ export const profileExposures: ReadonlyArray<Exposure> = [
     cli: { ...cli, positional: ['name'] },
     render: {
       _tag: 'Text',
-      lines: ['{name} vs {against|default:defaults}: {count} setting(s)', { each: 'rows', lines: [diffRow], empty: '  (identical)' }],
+      lines: ['{name} vs {against|default:defaults}: {count} difference(s)', { each: 'rows', lines: [diffRow], empty: '  (identical)' }],
     },
   },
   {

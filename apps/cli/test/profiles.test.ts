@@ -77,7 +77,7 @@ describe('mao profiles', () => {
         const saved = yield* mao(['profiles', 'import', share, '--name', 'alex-copy', '--place', 'home', '--apply', '--confirm'])
         assert.include(saved.stdout, 'saved alex-copy')
         const copy = yield* mao(['profiles', 'diff', 'alex-copy', '--against', 'alex'])
-        assert.include(copy.stdout, 'alex-copy vs alex: 0 setting(s)')
+        assert.include(copy.stdout, 'alex-copy vs alex: 0 difference(s)')
 
         const approvals = yield* mao(['--profile', 'alex', 'config', 'get', 'approvals.mode'])
         assert.include(approvals.stdout, 'approvals.mode = full-access')

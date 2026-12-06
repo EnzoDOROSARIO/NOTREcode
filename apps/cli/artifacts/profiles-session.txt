@@ -52,7 +52,7 @@ saved alex-copy → <home>/profiles/alex-copy.json
 Saved. Try it with `mao --profile alex-copy …`, or `mao profiles use alex-copy`.
 
 $ mao profiles diff alex-copy --against alex
-alex-copy vs alex: 0 setting(s)
+alex-copy vs alex: 0 difference(s)
   (identical)
 
 $ mao --profile alex config get approvals.mode
@@ -103,11 +103,11 @@ active: alex (installation, project)
   minimal	builtin	The defaults: only what every installation runs (threads, runs, the inbox, MCP, 
 
 $ mao profiles diff alex --against full
-alex vs full: 4 setting(s)
-  approvals.mode = "full-access"  [was "ask" · default]
-  inbox.desktopNotifications = {"enabled":true}  [was null · default]
-  workspace.autoWorkspace = true  [was null · default]
-  agent-loop.defaultModel = "opencode-go/deepseek-v4.1-flash"  [was null · default]
+alex vs full: 4 difference(s)
+  theme theme = "light"  [was null · default]
+  setting approvals.mode = "full-access"  [was "ask" · default]
+  setting inbox.desktopNotifications = {"enabled":true}  [was null · default]
+  setting workspace.autoWorkspace = true  [was null · default]
 
 $ mao profile list
 active: alex (installation, project)

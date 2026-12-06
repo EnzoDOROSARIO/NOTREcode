@@ -63,9 +63,12 @@ const valueText = (value: Schema.Json): string => {
 const diffText = (output: Schema.Json): string => {
   const diff = ScreenSpecs.decode(ProfileDiff, output)
   const base = diff.against === null ? 'the defaults' : diff.against
-  const head =
-    diff.count === 0 ? `${diff.name} against ${base}: no changes` : `${diff.name} against ${base}: ${TextKit.plural({ count: diff.count, one: 'setting' })}`
-  return [head, ...diff.rows.map(row => `  ${row.key} = ${valueText(row.value)}  [was ${valueText(row.base)} · ${row.baseSource}]`)].join('\n')
+  // Counted per kind, in the order the rows come: "1 plugin, 2 settings" says what moves, "3 differences" did not.
+  const counts = [...new Set(diff.rows.map(row => row.kind))].map(kind =>
+    TextKit.plural({ count: diff.rows.filter(row => row.kind === kind).length, one: kind }),
+  )
+  const head = diff.count === 0 ? `${diff.name} against ${base}: no changes` : `${diff.name} against ${base}: ${counts.join(', ')}`
+  return [head, ...diff.rows.map(row => `  ${row.kind} ${row.key} = ${valueText(row.value)}  [was ${valueText(row.base)} · ${row.baseSource}]`)].join('\n')
 }
 
 /**
