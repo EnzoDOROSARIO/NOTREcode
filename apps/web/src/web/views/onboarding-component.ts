@@ -111,6 +111,8 @@ const OnboardingModel = Schema.Struct({
   cloning: Schema.NullOr(Schema.Struct({ parent: Schema.String, source: Schema.String })),
   /** The thread the first-thread screen created: the closing screen opens it. */
   thread: Schema.String,
+  /** The screen the setup page moves to once the running action lands (Enable N and continue); `''` stays. */
+  after: Schema.String,
 })
 
 export const OnboardingEvents = UiSchema.TaggedEnum({ Dismissed: {} })
@@ -128,6 +130,8 @@ export const OnboardingMessage = UiSchema.TaggedEnum({
   ToggledDone: {},
   ToggledExtras: {},
   Ran: { plugin: Schema.String, step: Schema.String },
+  /** The setup page's one action on a screen that also moves on: run the step's action, then open `screen`. */
+  RanThenMoved: { plugin: Schema.String, step: Schema.String, screen: Schema.String },
   Skipped: { plugin: Schema.String, step: Schema.String, skipped: Schema.Boolean },
   Done: {},
   /** A step's action landed, with what it answered (the first thread's id). */
@@ -1085,7 +1089,16 @@ const projectScreen = (h: H, model: Model, screen: SetupScreen) => {
 const pluginsScreen = (h: H, model: Model, step: Step | undefined) => {
   if (step === undefined) return []
   if (step.status === 'done') return [h.p.class(page.lead).children('Discover lists every other plugin: press ⌘K and pick Discover.'), doneLine(h, 'Done')]
-  return stepScreen(h, model, step)
+  // The checkboxes only: the footer's one primary button enables the ticked ones and moves on (owner round 37).
+  return [h.p.class(page.lead).children(step.hint), h.div.class(styles.prompts).children(...promptsView(model, step, h))]
+}
+
+/** How many recommended plugins are ticked: the multiple prompt's answer, else its default (every choice). */
+const tickedPlugins = (model: Model, step: Step) => {
+  const prompt = step.action?.prompts.find(each => each.multiple)
+  if (prompt === undefined) return 0
+  const value = model.answers[`${stepKey(step)}/${prompt.key}`] ?? prompt.default ?? ''
+  return value.split(',').filter(each => each !== '').length
 }
 
 const threadScreen = (h: H, model: Model, step: Step | undefined) => {
@@ -1176,14 +1189,30 @@ const pageView = (h: H, model: Model) => {
   const next = screens[index + 1]
   const last = next === undefined
   const own = actsItself(model, screen)
-  const continueButton = Button(h, {
-    props: { type: 'button' },
-    onPress: last ? OnboardingMessage.Left() : OnboardingMessage.Moved({ screen: next.id }),
-  })
-    .attr('id', 'setup-continue')
-    .attr('data-setup-primary', own ? undefined : '')
-    .class(own ? buttonClasses.secondary : buttonClasses.primary)
-    .children(screen.kind === 'welcome' ? 'Get started' : last ? 'Open maocode' : 'Continue')
+  const plugins = screen.kind === 'plugins' ? screen.steps.find(step => step.status === 'todo' && step.action !== null) : undefined
+  const ticked = plugins === undefined ? 0 : tickedPlugins(model, plugins)
+  // The recommended plugins have one action (Raycast's onboarding): it enables the ticked ones and moves on; none ticked
+  // is Skip's job, so the button is gone rather than a Continue that leaves it unclear what it did.
+  const continueButton =
+    plugins !== undefined && next !== undefined
+      ? ticked === 0
+        ? null
+        : Button(h, {
+            props: { type: 'button', disabled: model.running !== '' },
+            onPress: OnboardingMessage.RanThenMoved({ plugin: plugins.plugin, step: plugins.id, screen: next.id }),
+          })
+            .attr('id', 'setup-continue')
+            .attr('data-setup-primary', '')
+            .class(buttonClasses.primary)
+            .children(model.running === stepKey(plugins) ? 'Enabling…' : `Enable ${ticked} and continue`)
+      : Button(h, {
+          props: { type: 'button' },
+          onPress: last ? OnboardingMessage.Left() : OnboardingMessage.Moved({ screen: next.id }),
+        })
+          .attr('id', 'setup-continue')
+          .attr('data-setup-primary', own ? undefined : '')
+          .class(own ? buttonClasses.secondary : buttonClasses.primary)
+          .children(screen.kind === 'welcome' ? 'Get started' : last ? 'Open maocode' : 'Continue')
   return h.div
     .attr('id', 'setup-page')
     .attr('data-setup-screen', screen.id)
@@ -1361,10 +1390,11 @@ export const OnboardingNoDeps = OnboardingDef.make({
       trusted: [],
       cloning: null,
       thread: '',
+      after: '',
     }).run(LoadOnboarding.make()),
   update: {
     Loaded: ($, { report, features }) => $.evolve({ report, features: features ?? {}, running: '', error: '' }),
-    Failed: ($, { message }) => $.evolve({ running: '', error: message }),
+    Failed: ($, { message }) => $.evolve({ running: '', after: '', error: message }),
     Answered: ($, { key, value }) => $.evolve({ answers: current => ({ ...current, [key]: value }) }),
     Toggled: ($, { key }) => $.evolve({ expanded: () => (openStep($.model) === key ? '-' : key) }),
     ToggledDone: $ => $.evolve({ showDone: open => !open }),
@@ -1378,11 +1408,20 @@ export const OnboardingNoDeps = OnboardingDef.make({
         $.model.layout === 'page' && stepKey(found) === 'harness/first-thread' && $.model.project !== '' ? withProject(input, $.model.project) : input
       return $.evolve({ running: stepKey(found), error: '' }).run(RunOnboardingAction.make({ operation: found.action.operation, input: placed }))
     },
+    RanThenMoved: ($, { plugin, step, screen }) => {
+      const found = ($.model.report?.steps ?? []).find(each => each.plugin === plugin && each.id === step)
+      if (found === undefined || found.action === null) return $.evolve({})
+      return $.evolve({ running: stepKey(found), after: screen, error: '' }).run(
+        RunOnboardingAction.make({ operation: found.action.operation, input: fill(found.action.input, answersOf($.model, found)) }),
+      )
+    },
     Skipped: ($, { plugin, step, skipped }) => $.evolve({ running: `${plugin}/${step}`, error: '' }).run(SkipOnboardingStep.make({ plugin, step, skipped })),
     Done: $ => $.run(LoadOnboarding.make()),
     ActionDone: ($, { output }) => {
       // The first thread is the flow's last step: once it exists the closing screen opens it.
       const created = $.model.layout === 'page' && $.model.running === 'harness/first-thread' ? createdThread(output) : ''
+      const after = $.model.after
+      if (created === '' && after !== '') return $.evolve({ screen: after, after: '' }).run(LoadOnboarding.make(), PlaceSetupScreen.make({ screen: after }))
       if (created === '') return $.run(LoadOnboarding.make())
       return $.evolve({ thread: created, screen: 'done' }).run(LoadOnboarding.make(), PlaceSetupScreen.make({ screen: 'done' }))
     },

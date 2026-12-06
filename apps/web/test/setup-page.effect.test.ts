@@ -168,6 +168,73 @@ describe('the setup page', () => {
     }),
   )
 
+  /** The recommended plugins with two of them, both ticked by default (Raycast's onboarding list). */
+  const withPlugins: OnboardingReport = {
+    ...given,
+    steps: [
+      ...given.steps.slice(0, -1),
+      step({
+        plugin: 'harness',
+        id: 'recommended-plugins',
+        title: 'Recommended plugins',
+        optional: true,
+        action: {
+          operation: 'plugins.applyRecommended',
+          input: { ids: '{{plugins}}' },
+          label: 'Enable',
+          prompts: [
+            {
+              key: 'plugins',
+              label: 'Recommended plugins',
+              default: 'agent-browser,whiteboard',
+              choices: ['agent-browser', 'whiteboard'],
+              multiple: true,
+              labels: [
+                { value: 'agent-browser', label: 'Browser', detail: null },
+                { value: 'whiteboard', label: 'Whiteboard', detail: null },
+              ],
+            },
+          ],
+        },
+      }),
+      ...given.steps.slice(-1),
+    ],
+  }
+
+  it.effect('scene: recommended plugins have one action, Enable N and continue, which enables the ticked ones then moves on (owner round 37)', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(withPlugins), page: true, screen: 'plugins' })
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: withPlugins }))
+        .expect(button('Continue'))
+        .toBeAbsent()
+        .expect(button('Enable'))
+        .toBeAbsent()
+        .click(Locator.attr('id', 'onboarding-harness-recommended-plugins-plugins-whiteboard'))
+        .expect(button('Enable 1 and continue'))
+        .toHaveAttribute('data-setup-primary', '')
+        .click(button('Enable 1 and continue'))
+        .expectExact(RunOnboardingAction.make({ operation: 'plugins.applyRecommended', input: { ids: 'agent-browser' } }))
+        .resolve(RunOnboardingAction, OnboardingMessage.ActionDone({ output: null }))
+        .expectExact(LoadOnboarding.make(), PlaceSetupScreen.make({ screen: 'thread' }))
+        .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: withPlugins }))
+        .resolve(PlaceSetupScreen, OnboardingMessage.Placed())
+        .expect(title)
+        .toHaveText('Start your first thread')
+    }),
+  )
+
+  it.effect('scene: Skip on the recommended plugins enables none and moves on', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(withPlugins), page: true, screen: 'plugins' })
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: withPlugins }))
+        .click(button('Skip'))
+        .expectExact(SkipOnboardingStep.make({ plugin: 'harness', step: 'recommended-plugins', skipped: true }), PlaceSetupScreen.make({ screen: 'thread' }))
+        .resolve(PlaceSetupScreen, OnboardingMessage.Placed())
+        .resolve(SkipOnboardingStep, OnboardingMessage.Done())
+        .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: withPlugins }))
+    }),
+  )
+
   it.effect('scene: Skip setup leaves for the app from any screen', () =>
     Effect.gen(function* () {
       const s = yield* opened('theme')

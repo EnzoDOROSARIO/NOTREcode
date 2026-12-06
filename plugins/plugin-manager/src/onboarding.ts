@@ -110,13 +110,14 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
   {
     // Marketplace D11 (Raycast's onboarding): the plugins most people want that are off by default, one toggle each.
     id: 'recommended-plugins',
-    title: 'Turn on recommended plugins',
-    hint: 'A few plugins that are off by default and worth having: pick the ones to turn on, or none. Discover lists every other.',
+    title: 'Recommended plugins',
+    hint: 'Off by default and worth having. Discover lists every other plugin.',
     check: { operation: 'plugins.recommended', path: 'decided', anyOf: [true] },
     action: {
       operation: 'plugins.applyRecommended',
       input: { ids: '{{plugins}}' },
-      label: 'Turn on',
+      // One action (owner round 37): it enables the ticked ones; Skip enables none.
+      label: 'Enable',
       prompts: [{ key: 'plugins', label: 'Recommended plugins', multiple: true, choicesFrom: { operation: 'plugins.recommended', path: 'choices' } }],
     },
     optional: true,
