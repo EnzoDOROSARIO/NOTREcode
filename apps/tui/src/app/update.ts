@@ -683,8 +683,7 @@ const updateSlash = (model: Model, key: KeyPress): Next | undefined => {
 
 /** Enter (or a click) on a mention row: the token replaces what was typed, and the menu closes behind it. */
 const pickMention = (model: Model, row: MentionRow): Next => {
-  const text = MentionsMenu.insert(model, row)
-  return stay({ ...model, composer: { text, caret: text.length }, mentions: { ...model.mentions, index: 0 } })
+  return stay({ ...model, composer: MentionsMenu.insert(model, row), mentions: { ...model.mentions, index: 0 } })
 }
 
 /** Keys while the `@` menu shows: arrows and tab move, enter picks, esc hides it (the text stays). Others edit. */
@@ -711,7 +710,7 @@ const editComposer = (model: Model, composer: Field): Next => {
     pointerDrag: null,
     pastes: Pastes.keep(composer.text, model.pastes),
     slash: { index: 0, dismissed: model.slash.dismissed && composer.text.startsWith('/') },
-    mentions: { ...model.mentions, index: 0, dismissed: model.mentions.dismissed && MentionsMenu.queryOf(composer.text) !== null },
+    mentions: { ...model.mentions, index: 0, dismissed: model.mentions.dismissed && MentionsMenu.queryAt(composer) !== null },
   })
   const entering = Slash.queryOf(model.composer.text) === null && Slash.queryOf(composer.text) !== null
   if (entering && model.tools === null && !model.unavailable.includes('tools')) return run(next, { _tag: 'LoadTools' })
@@ -1305,8 +1304,10 @@ const updateComposer = (model: Model, key: KeyPress): Next => {
   if (key.id === 'up' || key.id === 'down') {
     const walked = key.id === 'up' ? PromptHistory.previous(model) : PromptHistory.next(model)
     if (walked !== undefined) return stay(walked)
-    const moved = FieldEditor.apply(model.composer, { _tag: 'Move', to: key.id, extend: false })
-    return stay({ ...model, composer: moved })
+    const moved: Model = { ...model, composer: FieldEditor.apply(model.composer, { _tag: 'Move', to: key.id, extend: false }) }
+    // A caret moved onto another line can land in a mention: its paths are read as when the caret got there sideways.
+    const read = MentionsMenu.ask(moved)
+    return read === undefined ? stay(moved) : run(moved, read)
   }
   const composer = FieldEditor.key(model.composer, key, { multiline: true })
   return composer === undefined ? stay(model) : editComposer(model, composer)

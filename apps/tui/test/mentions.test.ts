@@ -1,4 +1,4 @@
-import { assert, describe, it } from '@effect/vitest'
+import { assert, describe, expect, it } from '@effect/vitest'
 import type { Thread } from '@maocode/threads/contracts'
 import type * as Terminal from 'effect/Terminal'
 import { MentionsMenu } from '../src/app/mentions.ts'
@@ -32,8 +32,8 @@ const thread = (id: string, title: string, updatedAt: number): Thread => ({
   importedFrom: null,
 })
 
-const base = (change: Partial<Model> = {}): Model => ({
-  ...TuiModel.initial({ width: 80, height: 24, channel: 'local' }),
+const base = (change: Partial<Model> = {}, size = { width: 80, height: 24 }): Model => ({
+  ...TuiModel.initial({ ...size, channel: 'local' }),
   connection: 'ready',
   me: 'local',
   threads: [thread('t1', 'Fix the flaky watcher test', 5), thread('t2', 'Port the inbox to the TUI', 4)],
@@ -145,6 +145,50 @@ describe('the TUI composer @ menu', () => {
     assert.isFalse(MentionsMenu.isOpen(tui.model))
     assert.strictEqual(tui.model.composer.text, '@', 'Esc leaves the text as typed')
     assert.notInclude(tui.screen, 'mentions')
+  })
+
+  it('completes the @ word at the caret: typed mid-draft, Enter replaces that word and keeps the rest', () => {
+    const tui = drive(base())
+    tui.type('see  later')
+    tui.press('left', 'left', 'left', 'left', 'left', 'left')
+    tui.type('@thread:port')
+    assert.strictEqual(tui.model.composer.text, 'see @thread:port later')
+    assert.isTrue(MentionsMenu.isOpen(tui.model), 'the menu answers for the word the caret is in, not the end of the draft')
+    tui.press('return')
+    assert.strictEqual(tui.model.composer.text, 'see @thread:t2 later', 'the text after the caret stays, with one space between')
+    assert.strictEqual(tui.model.composer.caret, 'see @thread:t2 '.length, 'the caret lands after the token and its space')
+  })
+
+  it('a caret moved away from the @ word closes the menu, and a word mid-draft asks for its own paths', () => {
+    const tui = drive(base())
+    tui.type('@src')
+    assert.isTrue(MentionsMenu.isOpen(tui.model))
+    tui.press('home')
+    assert.isFalse(MentionsMenu.isOpen(tui.model), 'the caret left the mention: Enter sends rather than picking a row')
+    tui.press('end')
+    tui.type(' then @doc')
+    tui.press('left', 'left', 'left', 'left', 'left', 'left', 'left', 'left', 'left', 'left')
+    assert.strictEqual(tui.model.composer.caret, '@src'.length)
+    assert.isTrue(MentionsMenu.isOpen(tui.model))
+    assert.deepStrictEqual(
+      tui.commands.filter(command => command._tag === 'LoadMentions').at(-1),
+      { _tag: 'LoadMentions', thread: 't1', query: 'src' },
+      'the caret back inside @src reads the paths for src, not for the word that ends the draft',
+    )
+  })
+
+  it('draws the @ menu at 80x24', async () => {
+    const tui = drive(base())
+    tui.type('read @')
+    tui.send(loaded('', ['src/main.ts', 'docs/README.md', 'apps/tui/src/app/mentions.ts']))
+    await expect(tui.screen).toMatchFileSnapshot('./__screens__/flow-mentions-menu-80x24.txt')
+  })
+
+  it('draws the @ menu at 120x40', async () => {
+    const tui = drive(base({}, { width: 120, height: 40 }))
+    tui.type('read @')
+    tui.send(loaded('', ['src/main.ts', 'docs/README.md', 'apps/tui/src/app/mentions.ts']))
+    await expect(tui.screen).toMatchFileSnapshot('./__screens__/flow-mentions-menu-120x40.txt')
   })
 
   it('@ inside a word stays the character typed', () => {
