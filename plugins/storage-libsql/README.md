@@ -1,0 +1,42 @@
+# @maocode/storage-libsql
+
+A second driver for [`@maocode/storage`](../../packages/storage/README.md): libSQL (`@libsql/client` through
+`@effect/sql-libsql`) opens the installation database instead of Node's or Bun's SQLite. It is the pilot adapter of
+[plans/work/composition.md](../../plans/work/composition.md) chunk 5: a provider written against the storage port alone,
+selected by config, with no edit to the runtime or to any plugin.
+
+It is not shipped: `packages/runtime/distribution.json` does not list it, so the release bundle and `mao` never load it.
+A distribution or an embedding host adds it beside SQLite and selects it with `storage.driver`:
+
+```ts
+import { local } from '@maocode/runtime'
+import { libsqlDriver } from '@maocode/storage-libsql'
+
+local({ storageDrivers: [libsqlDriver] }) // and `{ "storage": { "driver": "libsql" } }` in the installation config
+```
+
+## What it does the same, and what it refuses
+
+1. The same SQLite dialect and file format: a home migrated under `sqlite` opens under `libsql` with its `_migrations`
+   ledger, so no migration runs twice, and the reverse. Switching drivers is one setting, not a data migration.
+2. The same pragmas as the SQLite driver (WAL, a 5 s busy timeout, foreign keys on, `storage.sqlite.synchronous`), on one
+   connection, because libSQL pools connections and a pragma reaches only the connection that ran it.
+3. A BLOB reads back as the `Uint8Array` it was written as. libSQL itself returns an `ArrayBuffer`; the driver converts it,
+   because the port's suite (`@maocode/storage/testing`) requires what the SQLite clients return.
+4. A read-only open is refused with `LibsqlReadonlyUnsupported`, naming `storage.driver sqlite` as the fix: libSQL opens a
+   local file read-write or not at all, so granting writes quietly would break the caller's promise.
+
+## Tests and numbers
+
+`test/libsql.test.ts`: the driver suite observes on libSQL what it observes on SQLite; the shared ledger both ways; the
+read-only refusal; and the local runtime booting every default built-in on libSQL, then the same home booting back on
+SQLite with its threads. `node plugins/storage-libsql/bench/drivers.ts` measures both drivers on one machine; the
+recorded run is in the composition plan.
+
+## Open
+
+1. A remote libSQL database (Turso, `libsql://` with an auth token) needs driver options the port does not carry yet:
+   `StorageOpenOptions` has a file name, the read-only flag and `synchronous`, and a `storage.libsql` section beside
+   `storage.sqlite` would be the place.
+2. `mao` cannot select it: a distribution names its storage drivers in code (`runtimeProfile({ storageDrivers })`), not
+   in `distribution.json`.

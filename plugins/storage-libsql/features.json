@@ -1,0 +1,35 @@
+{
+  "plugin": "storage-libsql",
+  "features": [
+    {
+      "id": "libsql-driver",
+      "title": "The installation database on libSQL",
+      "summary": "A second storage driver, written against the storage port alone: with `storage.driver: libsql` and the driver loaded beside SQLite, the local runtime boots every default built-in on libSQL with no edit to the runtime or a plugin. The file format is SQLite's, so a home opens under either driver with its migration ledger and data. A BLOB reads back as a `Uint8Array`, as on SQLite, and a read-only open is refused with the setting that allows it. Not shipped: an embedding host or a distribution adds it in code.",
+      "surfaces": ["server"],
+      "operations": [],
+      "settings": ["storage.driver"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/storage-libsql/test/libsql.test.ts",
+          "test": "observes what the SQLite driver observes on every case of the driver suite"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/storage-libsql/test/libsql.test.ts",
+          "test": "opens a database the SQLite driver migrated without running a migration twice, and the reverse"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/storage-libsql/test/libsql.test.ts",
+          "test": "refuses a read-only open instead of granting writes"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/storage-libsql/test/libsql.test.ts",
+          "test": "boots every default built-in on libSQL, and the same home boots back on SQLite with its threads"
+        }
+      ]
+    }
+  ]
+}
