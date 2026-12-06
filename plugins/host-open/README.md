@@ -11,14 +11,18 @@ probe ([plans/31-deferred.md](../../plans/31-deferred.md)).
 
 ## Operations
 
-| Operation      | Kind     | What it answers                                                                            |
-| -------------- | -------- | ------------------------------------------------------------------------------------------ |
-| `host.editors` | query    | the editors this machine has, and the preferred one (the last open, or `editor` in config) |
-| `host.open`    | mutation | opens the thread's workspace folder (or one file and line) in one of them                  |
+| Operation      | Kind     | What it answers                                                                                         |
+| -------------- | -------- | ------------------------------------------------------------------------------------------------------- |
+| `host.editors` | query    | the editors this machine has, and the preferred one (the last open, or `editor` in config)              |
+| `host.open`    | mutation | opens the thread's workspace folder (or one file and line) in one of them, by default the preferred one |
 
 `host.open` resolves the folder server-side from the thread (`workspace.root`: its JJ workspace, else its project) and
 confines a `path` to it, like `fs.reveal`. A window opens on the server's screen, so only the installation's own user may
 run it; a page served to another machine draws no picker at all.
+
+A file an answer links to (`[add](src/add.ts:42)`) and a changed file's ⋯ in Review open in the preferred editor too:
+the plugin declares a `PathOpener` and a `file` menu entry, both running `page.hostopen.path { thread, path, line? }`,
+a `host.open` with no editor named.
 
 ## Settings
 

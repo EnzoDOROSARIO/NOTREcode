@@ -10,9 +10,9 @@ import { EditorId } from './editors.ts'
  * workspace-confined rules.
  */
 
-/** An editor this machine does not have: the answer names the ones it does, so the next try works. */
+/** An editor this machine does not have (`null`: none was named and none was found): the answer names the ones it does. */
 export class EditorNotFound extends Schema.TaggedError<EditorNotFound>()('EditorNotFound', {
-  editor: EditorId,
+  editor: Schema.NullOr(EditorId),
   /** The editors detection did find, in table order. */
   detected: Schema.Array(EditorId),
   message: Schema.String,
@@ -45,10 +45,14 @@ export const hostOpen = defineOperation({
   id: 'host.open',
   kind: 'mutation',
   description:
-    "Opens a thread's workspace folder in an editor installed on the machine maocode runs on, optionally on one file and line. The target is the thread's own workspace, resolved server-side; a path is confined to it, never taken from the browser as an absolute path. A window opens on the server's screen, so only the installation's own user may run it. Runs only when the user asked.",
+    "Opens a thread's workspace folder in an editor installed on the machine maocode runs on, optionally on one file and line; with no editor named, the preferred one (the configured editor, else the last one opened), else the first this machine has. The target is the thread's own workspace, resolved server-side; a path is confined to it, never taken from the browser as an absolute path. A window opens on the server's screen, so only the installation's own user may run it. Runs only when the user asked.",
   input: Schema.Struct({
     thread: Schema.String.annotate({ description: 'The thread whose workspace folder opens (its JJ workspace, else its project).' }),
-    editor: EditorId.annotate({ description: 'The editor to open it in, one `mao host editors` lists (vscode, cursor, zed, idea, file-manager…).' }),
+    editor: Schema.optionalKey(
+      EditorId.annotate({
+        description: 'The editor to open it in, one `mao host editors` lists (vscode, cursor, zed, idea, file-manager…); default: the preferred one.',
+      }),
+    ),
     path: Schema.optionalKey(Schema.String.annotate({ description: 'A file or folder inside the workspace, relative to its root; defaults to the root.' })),
     line: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0)).annotate({ description: 'The line to put the cursor on, for a file.' })),
   }),

@@ -9,7 +9,7 @@ import { detectEditors, type FoundEditor } from './detect.ts'
 import { EditorNotFound, hostEditors, hostOpen, OpenRefused } from './contracts.ts'
 import { launchEditor } from './open.ts'
 import { HostOpenOptions } from './settings.ts'
-import { openInEditorCommand, openInEditorPicker } from './ui-metadata.ts'
+import { openFileMenuItem, openInEditorCommand, openInEditorPicker, openPathCommand, openPathOpener } from './ui-metadata.ts'
 
 /**
  * `host-open`: the thread header's Open split button, server side. `host.editors` lists the editors this machine has
@@ -126,14 +126,16 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
                   hint: 'Open in editor works from the web page or the CLI of the machine maocode runs on.',
                 })
               const found = yield* detect
-              const definition = editorById(input.editor)
-              const selected = found.find(editor => editor.id === input.editor)
-              if (definition === undefined || selected === undefined) {
-                const detected = found.filter(editor => editor.id !== 'file-manager').map(editor => editor.id)
+              const detected = found.filter(editor => editor.id !== 'file-manager').map(editor => editor.id)
+              // None named (a file an answer links to): the preferred editor, else the first this machine has.
+              const chosen = input.editor ?? (yield* preferredOf(found)) ?? detected[0]
+              const definition = chosen === undefined ? undefined : editorById(chosen)
+              const selected = found.find(editor => editor.id === chosen)
+              if (chosen === undefined || definition === undefined || selected === undefined) {
                 return yield* new EditorNotFound({
-                  editor: input.editor,
+                  editor: chosen ?? null,
                   detected,
-                  message: `${definition?.label ?? input.editor} was not found on this machine`,
+                  message: chosen === undefined ? 'No editor was found on this machine' : `${definition?.label ?? chosen} was not found on this machine`,
                   hint:
                     detected.length === 0
                       ? `No editor command was found on this machine: install one of ${editorLabels(['vscode', 'cursor', 'zed', 'idea'])} (or start maocode from a shell whose PATH has it), then run \`mao host editors\` to check.`
@@ -155,12 +157,12 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
                 line: directory ? undefined : input.line,
                 timeoutMillis: launchTimeoutMillis,
               })
-              yield* writePreferred({ ...deps, editor: input.editor })
-              yield* Effect.annotateCurrentSpan({ editor: input.editor })
-              return { editor: input.editor, target: target.absolute }
+              yield* writePreferred({ ...deps, editor: chosen })
+              yield* Effect.annotateCurrentSpan({ editor: chosen })
+              return { editor: chosen, target: target.absolute }
             }).pipe(Effect.withSpan('editor open')),
         }),
-        contributeUi({ plugin: 'host-open', entries: [openInEditorPicker, openInEditorCommand] }),
+        contributeUi({ plugin: 'host-open', entries: [openInEditorPicker, openInEditorCommand, openPathCommand, openPathOpener, openFileMenuItem] }),
       ]
     }),
   })

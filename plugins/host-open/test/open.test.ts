@@ -102,6 +102,32 @@ describe('host.open', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  // A file an answer links to opens with no editor named (additions A2): the preferred one, else the first found.
+  it.effect('opens in the preferred editor when none is named, else the first editor this machine has', () =>
+    Effect.gen(function* () {
+      const directories = yield* scratch(['code', 'zed'])
+      const kernel = yield* kernelWith(directories)
+      const file = `${directories.root}/src/a.ts`
+      const first = yield* kernel.invoke(hostOpen, { thread: 't1', path: 'src/a.ts', line: 3 })
+      assert.strictEqual(first.editor, 'vscode')
+      assert.deepStrictEqual(yield* argvOf(directories.argv), ['-g', `${file}:3`])
+      yield* kernel.invoke(hostOpen, { thread: 't1', editor: 'zed' })
+      const preferred = yield* kernel.invoke(hostOpen, { thread: 't1', path: 'src/a.ts', line: 3 })
+      assert.strictEqual(preferred.editor, 'zed')
+      assert.deepStrictEqual(yield* argvOf(directories.argv), [`${file}:3`])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('names the command that shows what this machine has when none is named and no editor was found', () =>
+    Effect.gen(function* () {
+      const directories = yield* scratch([])
+      const kernel = yield* kernelWith(directories)
+      const missing = yield* kernel.invoke(hostOpen, { thread: 't1', path: 'src/a.ts' }).pipe(Effect.flip)
+      assert.strictEqual(missing._tag, 'EditorNotFound')
+      if (missing._tag === 'EditorNotFound') assert.include(missing.hint, 'mao host editors')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect("opens for the owner's own browser session, whatever its participant id", () =>
     Effect.gen(function* () {
       const directories = yield* scratch(['code'])

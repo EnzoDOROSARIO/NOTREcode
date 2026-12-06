@@ -50,3 +50,49 @@ export const openInEditorCommand = {
     runWith: { editor: '{id}' },
   },
 } satisfies UiContribution
+
+/**
+ * `page.hostopen.path { thread, path, line? }`: open one file of a thread's workspace in the preferred editor, as a file
+ * an answer links to and a changed file's menu ask. The thread is named, not read from the focus, since the link may sit
+ * in a tab that is not the focused one.
+ */
+export const openPathCommand = {
+  _tag: 'PageCommand',
+  plugin: 'host-open',
+  id: 'page.hostopen.path',
+  title: 'Open file in editor',
+  description:
+    "Open one file of a thread's workspace in the preferred editor on the machine maocode runs on (`host.open`), on a line when given. Only on that machine; runs only when the user asked.",
+  input: PageCommands.input(
+    Schema.Struct({
+      thread: Schema.NonEmptyString,
+      path: Schema.NonEmptyString,
+      line: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+    }),
+  ),
+  authority: 'human',
+  run: { _tag: 'Operation', operation: 'host.open', input: { thread: '{input.thread}', path: '{input.path}', line: '{input.line}' } },
+} satisfies UiContribution
+
+/** Every file an answer links to opens in the editor (any extension, priority 0: a file viewer would claim it above). */
+export const openPathOpener = {
+  _tag: 'PathOpener',
+  plugin: 'host-open',
+  id: 'editor',
+  title: 'Open in editor',
+  command: 'page.hostopen.path',
+  input: { thread: '{threadId}', path: '{path}', line: '{line}' },
+} satisfies UiContribution
+
+/** Open in editor on a changed file's menu (VS Code's Open File on a change). */
+export const openFileMenuItem = {
+  _tag: 'MenuItem',
+  plugin: 'host-open',
+  id: 'editor',
+  menu: 'file',
+  title: 'Open in editor',
+  icon: 'file',
+  group: 'open',
+  command: 'page.hostopen.path',
+  input: { thread: '{threadId}', path: '{path}' },
+} satisfies UiContribution
