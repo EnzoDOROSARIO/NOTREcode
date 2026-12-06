@@ -23,6 +23,7 @@ const parked: RunControlFacts = {
   call: { tool: 'fs.write', summary: 'notes.txt' },
   answering: false,
   error: '',
+  mayDecide: true,
 }
 
 const opened = (panel: string, facts: RunControlFacts) =>

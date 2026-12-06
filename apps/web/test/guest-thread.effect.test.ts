@@ -1,0 +1,64 @@
+// @vitest-environment happy-dom
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { OperationDenied } from '@maocode/kernel'
+import { Effect } from 'effect'
+import { unlessNotExposed } from '../src/web/errors.ts'
+import { may, rightsOf } from '../src/web/shell/thread/thread-rights.ts'
+import { RunControl } from '../src/web/views/run-control-component.ts'
+import { type RunControlFacts, runControlChannels } from '../src/web/views/run-control-facts.ts'
+
+/**
+ * Multiplayer M4, a guest's thread (docs/research/multiplayer-web-2026-12-06.md): the page offers only what the person
+ * may do. A viewer's page reads its invitation's rights, so it is never handed an Approve the server refuses, and a read
+ * its credential may not make draws nothing instead of a red "not exposed" line.
+ */
+
+const parked: RunControlFacts = {
+  scope: '',
+  state: 'waitingApproval',
+  reason: '',
+  pendingApproval: { key: 'approval-1', reason: 'fs.write is not in the allow list' },
+  decided: null,
+  call: { tool: 'fs.write', summary: 'notes.txt' },
+  answering: false,
+  error: '',
+  mayDecide: true,
+}
+
+describe('a guest thread offers only what the person may do', () => {
+  it('reads the rights threads.access names, and unknown rights refuse nothing', () => {
+    const viewer = rightsOf({ thread: 't1', rights: ['read'], enforced: false })
+    assert.deepStrictEqual(viewer, ['read'])
+    assert.isFalse(may(viewer, 'queue'))
+    assert.isFalse(may(viewer, 'approve'))
+    assert.isTrue(may(['read', 'queue', 'steer'], 'queue'))
+    assert.isNull(rightsOf('not an access answer'))
+    assert.isTrue(may(null, 'approve'), 'a server without members refuses nothing on the page')
+  })
+
+  it('a read the credential may not make is quiet; any other failure is said', () => {
+    const refused = new OperationDenied({
+      operationId: 'agent.queue.list',
+      by: 'transport',
+      reason: 'agent.queue.list is not exposed by this server',
+      hint: '',
+    })
+    assert.strictEqual(unlessNotExposed(refused, { quiet: 'nothing', failed: said => `said ${said}` }), 'nothing')
+    const broken = new OperationDenied({ operationId: 'agent.queue.list', by: 'guard', reason: 'storage is locked', hint: 'retry' })
+    assert.include(unlessNotExposed(broken, { quiet: 'nothing', failed: said => `said ${said}` }), 'storage is locked')
+  })
+
+  it.effect('a person who may not decide sees the parked call wait, with no Approve or Reject', () =>
+    Effect.gen(function* () {
+      runControlChannels.of('guest-viewer').publish({ ...parked, mayDecide: false })
+      const s = yield* HtmlScene.make(RunControl, { panel: 'guest-viewer' })
+      s.expect(Locator.attr('id', 'approval-title')).toHaveText('Allow fs.write?')
+      s.expect(Locator.attr('id', 'approve')).toBeAbsent()
+      s.expect(Locator.attr('id', 'reject')).toBeAbsent()
+      s.expect(Locator.attr('id', 'approval-waiting')).toHaveAttribute('role', 'status')
+      s.expect(Locator.attr('id', 'approval-waiting')).toHaveText('Waiting for approval')
+    }),
+  )
+})

@@ -19,6 +19,7 @@ import { describeError, explainError } from '../../errors.ts'
 import { Format } from '../../format.ts'
 import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
+import { rightsOf, ThreadRights } from './thread-rights.ts'
 import { pageRegistry } from '../page-registry.ts'
 import { directStreams, makeKeptStreams } from '../../kept-streams.ts'
 import { CallGroups, type Item, type SteerStatus, timelineItems, timelinePage, windowItems, type ToolRow } from '../../timeline.ts'
@@ -232,6 +233,8 @@ export const ThreadViewModel = Schema.Struct({
   /** Bumped when this thread got its folder (`threads.setProject`): its folder chip reads the thread again. */
   folderSet: Schema.Number,
   adding: Schema.NullOr(AddFlow),
+  /** What this page's person may do on the thread (`thread-rights.ts`); null offers every action. */
+  rights: ThreadRights,
 })
 export type ThreadViewModel = typeof ThreadViewModel.Type
 
@@ -315,6 +318,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
    * still queued, running or parked on a person, so the thread is working (Stop, the working line) until it settles.
    */
   ReceivedLastRun: { runId: Schema.String, active: Schema.Boolean },
+  /** `threads.access` answered for the open thread: the rights it names, null on a server without the members plugin. */
+  ReceivedAccess: { thread: Schema.String, rights: ThreadRights },
   /** `runs.watch` saw the followed run reach a terminal state: the turn is over whatever runtime ran it. */
   RunSettled: { runId: Schema.String },
   /** The failed run was retried (`runs.retry`): it works again under the same id. */
@@ -1187,6 +1192,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return message.runId === '' || model.busy
         ? only(model)
         : { model: { ...model, runId: message.runId, busy: message.active }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
+    case 'ReceivedAccess':
+      return message.thread === model.threadId ? only({ ...model, rights: message.rights }) : only(model)
     case 'ToggledTool':
       return only({
         ...model,
@@ -1281,6 +1288,18 @@ const readLastRun = (threadId: string): Stream.Stream<ThreadViewMessage, never, 
   )
 
 /**
+ * The person's rights on the thread, read by id: the members plugin owns `threads.access`, and the shell takes no
+ * contract from it. Any failure (no members plugin, a refusal) leaves them unknown, which refuses nothing on the page.
+ */
+const readAccess = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
+  Stream.fromEffect(
+    KernelClient.use(client => client.invokeById('threads.access', { thread: threadId })).pipe(
+      Effect.map(answer => ThreadViewMessage.ReceivedAccess({ thread: threadId, rights: rightsOf(answer) })),
+      Effect.catch(() => Effect.succeed(ThreadViewMessage.ReceivedAccess({ thread: threadId, rights: null }))),
+    ),
+  )
+
+/**
  * An external CLI runtime publishes no `TurnFinished` on `agent.events`, so the run's own lifecycle is what ends the turn:
  * without it the composer kept Stop and Steer after the answer landed.
  */
@@ -1364,6 +1383,7 @@ const subscriptions = <M>(
           ? []
           : [
               Subscription.make(`${prefix}seen`, model.threadId, threadId => readSeen(threadId).pipe(Stream.map(wrap))),
+              Subscription.make(`${prefix}access`, model.threadId, threadId => readAccess(threadId).pipe(Stream.map(wrap))),
               Subscription.make(`${prefix}visible`, model.threadId, () => returns.pipe(Stream.map(wrap))),
             ]),
       ]),
@@ -1431,6 +1451,7 @@ const emptyModel: ThreadViewModel = {
   elsewhere: null,
   folderSet: 0,
   adding: null,
+  rights: null,
 }
 
 /** A fresh view with the New thread page's kept draft, and its open-time read of who this page is and the default agent. */

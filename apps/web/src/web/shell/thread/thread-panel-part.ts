@@ -17,6 +17,7 @@ import { HoldsMessage, HoldsModel, HoldsPart } from './holds-part.ts'
 import { ReviewCardMessage, ReviewCardModel, ReviewCardPart } from './review-card-part.ts'
 import { RunControlMessage, RunControlModel, RunControlPart } from './run-control-part.ts'
 import { ThreadRegions, type ThreadRegionName } from './thread-regions.ts'
+import { may } from './thread-rights.ts'
 import { openThread, pendingCall, type ThreadViewOut, ThreadViewMessage, ThreadViewModel, ThreadViewPart, type ThreadViewStep } from './thread-view-part.ts'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
@@ -607,6 +608,21 @@ const styles = {
     boxShadow: 'raised',
     _focusWithin: { borderColor: 'fg-subtle', outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
   }),
+  /** A reader's line in the card's place: the card's height and inset, quiet words, no field. */
+  viewOnly: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '44px',
+    margin: 0,
+    paddingInline: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'xl',
+    color: 'fg-muted',
+    fontSize: 'sm',
+  }),
   /**
    * The card's attachment row (`thread.composer.attachments`): the files and plugins' attachments side by side, each
    * bringing its own top inset, so an empty row takes no height.
@@ -886,7 +902,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                           }),
                         ),
                   'core:reminders': () =>
-                    model.threadView.threadId === ''
+                    model.threadView.threadId === '' || !may(model.threadView.rights, 'queue')
                       ? null
                       : h.div.key(`reminders:${inputs.panel}:${model.threadView.threadId}:${model.reminders}`).children(
                           Reminders(h, {
@@ -899,7 +915,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                   // turn's end sends the first one). The part stays mounted, so a read never blanks the rows.
                   'core:queue': () => {
                     const view = model.threadView
-                    if (view.threadId === '') return null
+                    if (view.threadId === '' || !may(view.rights, 'queue')) return null
                     const version = `${view.queued}:${model.queue}:${view.busy ? view.runId : 'idle'}`
                     return h.div.key(`queue:${inputs.panel}:${view.threadId}`).children(
                       Queue(h, {
@@ -932,61 +948,65 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
               'core:notices': () =>
                 ThreadViewPart.view(h, model.threadView, { part: 'notices', showStarters: inputs.showStarters, panel: inputs.panel, wrap: toThreadView }),
               'core:composer': () =>
-                h.div
-                  .class(styles.card)
-                  .attr('id', scopedId('composer-card'))
-                  .attr('data-part', 'composer-card')
-                  .dropTarget({ accepts: ['Files'] })
-                  .on('drop', ({ files }) => toThreadView(ThreadViewMessage.GotFiles({ files })))
-                  .children(
-                    h.div
-                      .class(styles.attachments)
-                      .attr('data-part', 'composer-attachments')
+                model.threadView.threadId !== '' && !may(model.threadView.rights, 'queue')
+                  ? viewOnly(h)
+                  : h.div
+                      .class(styles.card)
+                      .attr('id', scopedId('composer-card'))
+                      .attr('data-part', 'composer-card')
+                      .dropTarget({ accepts: ['Files'] })
+                      .on('drop', ({ files }) => toThreadView(ThreadViewMessage.GotFiles({ files })))
                       .children(
-                        inputs.region(
-                          ThreadRegions.composerAttachments,
-                          { 'core:files': () => ThreadViewPart.view(h, model.threadView, { part: 'files', panel: inputs.panel, wrap: toThreadView }) },
-                          itemEvent,
-                        ),
-                      ),
-                    ThreadViewPart.view(h, model.threadView, { part: 'composer', panel: inputs.panel, wrap: toThreadView }),
-                    h.div
-                      .class(styles.bar)
-                      .attr('data-part', 'composer-bar')
-                      .children(
-                        h.div.class(classes(styles.barStart, phoneTargets)).children(
-                          inputs.region(
-                            ThreadRegions.composerStart,
-                            {
-                              'core:attach': () => contextView(h, { panel: inputs.panel, part: 'plus', wrap: inputs.wrap }),
-                              'core:plan': () => contextView(h, { panel: inputs.panel, part: 'plan', wrap: inputs.wrap }),
-                              // A tight pane folds the open thread's chip into ⋯ (`folderSeat`); a new thread picks it in the start bar.
-                              'core:folder': () =>
-                                model.threadView.threadId === '' ? null : folderChip(h, model, { panel: inputs.panel, seat: styles.folderSeat, toThreadView }),
-                            },
-                            itemEvent,
+                        h.div
+                          .class(styles.attachments)
+                          .attr('data-part', 'composer-attachments')
+                          .children(
+                            inputs.region(
+                              ThreadRegions.composerAttachments,
+                              { 'core:files': () => ThreadViewPart.view(h, model.threadView, { part: 'files', panel: inputs.panel, wrap: toThreadView }) },
+                              itemEvent,
+                            ),
                           ),
-                        ),
-                        h.div.class(classes(styles.barEnd, phoneTargets)).children(
-                          inputs.region(
-                            ThreadRegions.composerEnd,
-                            {
-                              // DSH's more actions beside the model: the thread's plugins' entries and the page's own.
-                              'core:more': () =>
-                                ComposerMore(h, {
-                                  key: `more:${inputs.panel}`,
-                                  props: { id: scopedId('composer-more'), threadId: model.threadView.threadId, folderId: scopedId('thread-folder') },
-                                }),
-                              'core:model': () => inputs.model(),
-                              'core:running': () => runningView(h, model),
-                              'core:context': () => contextView(h, { panel: inputs.panel, part: 'meter', wrap: inputs.wrap }),
-                              'core:send': () => h.span.class(styles.host).children(...ComposerBar.send(h, model.threadView, toThreadView)),
-                            },
-                            itemEvent,
+                        ThreadViewPart.view(h, model.threadView, { part: 'composer', panel: inputs.panel, wrap: toThreadView }),
+                        h.div
+                          .class(styles.bar)
+                          .attr('data-part', 'composer-bar')
+                          .children(
+                            h.div.class(classes(styles.barStart, phoneTargets)).children(
+                              inputs.region(
+                                ThreadRegions.composerStart,
+                                {
+                                  'core:attach': () => contextView(h, { panel: inputs.panel, part: 'plus', wrap: inputs.wrap }),
+                                  'core:plan': () => contextView(h, { panel: inputs.panel, part: 'plan', wrap: inputs.wrap }),
+                                  // A tight pane folds the open thread's chip into ⋯ (`folderSeat`); a new thread picks it in the start bar.
+                                  'core:folder': () =>
+                                    model.threadView.threadId === ''
+                                      ? null
+                                      : folderChip(h, model, { panel: inputs.panel, seat: styles.folderSeat, toThreadView }),
+                                },
+                                itemEvent,
+                              ),
+                            ),
+                            h.div.class(classes(styles.barEnd, phoneTargets)).children(
+                              inputs.region(
+                                ThreadRegions.composerEnd,
+                                {
+                                  // DSH's more actions beside the model: the thread's plugins' entries and the page's own.
+                                  'core:more': () =>
+                                    ComposerMore(h, {
+                                      key: `more:${inputs.panel}`,
+                                      props: { id: scopedId('composer-more'), threadId: model.threadView.threadId, folderId: scopedId('thread-folder') },
+                                    }),
+                                  'core:model': () => inputs.model(),
+                                  'core:running': () => runningView(h, model),
+                                  'core:context': () => contextView(h, { panel: inputs.panel, part: 'meter', wrap: inputs.wrap }),
+                                  'core:send': () => h.span.class(styles.host).children(...ComposerBar.send(h, model.threadView, toThreadView)),
+                                },
+                                itemEvent,
+                              ),
+                            ),
                           ),
-                        ),
                       ),
-                  ),
             }),
             model.threadView.threadId === ''
               ? h.div
@@ -1034,6 +1054,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                     RunControlPart.view(h, model.runControl, {
                       call: pendingCall(model.threadView),
                       panel: inputs.panel,
+                      mayDecide: may(model.threadView.rights, 'approve'),
                       wrap: message => inputs.wrap(fromRunControl(message)),
                     }),
                   'core:review': () => ReviewCardPart.view(h, model.reviewCard, { panel: inputs.panel, wrap: message => inputs.wrap(fromReviewCard(message)) }),
@@ -1055,6 +1076,18 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
       ),
     )
 }
+
+/**
+ * Where the composer would be for a person who may only read the thread (an invitation's viewer): one quiet line in the
+ * card's place, Google Docs' "View only" and Figma's "Can view", instead of a field whose every send the server refuses.
+ */
+const viewOnly = <M>(h: Html.H<M>) =>
+  h.p
+    .attr('id', scopedId('view-only'))
+    .attr('data-part', 'view-only')
+    .attr('role', 'status')
+    .class(styles.viewOnly)
+    .children(h.span.class(iconMasks.eye).attr('aria-hidden', 'true'), 'View only')
 
 /**
  * The folder chip: on the new-thread page the start bar's lead, browsing the chosen host's folders; on an open thread a

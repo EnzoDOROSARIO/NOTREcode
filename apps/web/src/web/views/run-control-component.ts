@@ -201,13 +201,15 @@ export const RunControl = RunControlDef.make({
               .children(...(facts.call === null ? ['Allow this tool call?'] : ['Allow ', h.strong.children(facts.call.tool), '?'])),
             ...args,
             h.p.attr('id', id('approval-reason')).class(styles.reason).children(pending.reason),
-            h.div
-              .class(styles.actions)
-              .attr('id', id('approval-actions'))
-              .children(
-                answer('Reject', buttonClasses.secondarySm, 'reject', RunControlMessage.ClickedReject()),
-                answer('Approve', buttonClasses.primarySm, 'approve', RunControlMessage.ClickedApprove()),
-              ),
+            facts.mayDecide
+              ? h.div
+                  .class(styles.actions)
+                  .attr('id', id('approval-actions'))
+                  .children(
+                    answer('Reject', buttonClasses.secondarySm, 'reject', RunControlMessage.ClickedReject()),
+                    answer('Approve', buttonClasses.primarySm, 'approve', RunControlMessage.ClickedApprove()),
+                  )
+              : h.p.attr('id', id('approval-waiting')).class(styles.decided).attr('role', 'status').children('Waiting for approval'),
           ),
         ...error,
       )

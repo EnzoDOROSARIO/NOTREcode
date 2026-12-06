@@ -4,7 +4,7 @@ import { Effect, Schema } from 'effect'
 import { classes, inlineError, phoneTargets } from '../design/common.ts'
 import { stackReadable, stackText } from '@maocode/web-plugin/stack-card'
 import { css } from '../design/css.ts'
-import { describeError } from '../errors.ts'
+import { describeError, unlessNotExposed } from '../errors.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
 
@@ -46,7 +46,14 @@ const list = (client: KernelClient['Service'], threadId: string) =>
   triggers.pipe(
     Effect.flatMap(({ triggersList }) => client.invoke(triggersList, { threadId, enabled: true })),
     Effect.map(found => RemindersMessage.Loaded({ reminders: found.map(trigger => ({ id: trigger.id, summary: trigger.summary, fires: trigger.fires })) })),
-    Effect.catch(error => Effect.succeed(RemindersMessage.Failed({ message: `Could not read the reminders: ${describeError(error)}` }))),
+    Effect.catch(error =>
+      Effect.succeed(
+        unlessNotExposed<typeof RemindersMessage.Type>(error, {
+          quiet: RemindersMessage.Loaded({ reminders: [] }),
+          failed: said => RemindersMessage.Failed({ message: `Could not read the reminders: ${said}` }),
+        }),
+      ),
+    ),
   )
 
 export class LoadReminders extends Command.Service<LoadReminders>()('reminders/LoadReminders', {

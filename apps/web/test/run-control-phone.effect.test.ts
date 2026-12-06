@@ -85,6 +85,7 @@ const parked = (summary: string): RunControlFacts => ({
   call: { tool: 'fs.write', summary },
   answering: false,
   error: '',
+  mayDecide: true,
 })
 
 /** Mounts the card in the document and waits for the approval it draws. */

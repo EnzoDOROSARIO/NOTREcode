@@ -4,7 +4,7 @@ import { agentQueueList, QueuedMessage } from '@maocode/agent-loop/queue'
 import { Effect, Queue as Mailbox, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { describeError } from '../errors.ts'
+import { unlessNotExposed } from '../errors.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { gripGlyph } from '@maocode/web-plugin/grip'
 import { KernelClient } from '../kernel-client.ts'
@@ -55,7 +55,14 @@ const watchQueue = ([threadId]: readonly [string, string]) =>
     KernelClient.use(client =>
       client.invoke(agentQueueList, { threadId }).pipe(
         Effect.map(found => QueueMessage.Loaded({ messages: found.messages })),
-        Effect.catch(error => Effect.succeed(QueueMessage.Failed({ message: `Could not read the queue: ${describeError(error)}` }))),
+        Effect.catch(error =>
+          Effect.succeed(
+            unlessNotExposed<typeof QueueMessage.Type>(error, {
+              quiet: QueueMessage.Loaded({ messages: [] }),
+              failed: said => QueueMessage.Failed({ message: `Could not read the queue: ${said}` }),
+            }),
+          ),
+        ),
       ),
     ),
   )

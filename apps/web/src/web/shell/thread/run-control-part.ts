@@ -182,6 +182,8 @@ interface RunControlInputs<M> {
   readonly call: { readonly tool: string; readonly summary: string } | null
   /** The layout's panel id: the card's facts travel on this tab's own channel. */
   readonly panel: string
+  /** The person holds the thread's `approve` right; false draws the parked call without its answers. */
+  readonly mayDecide: boolean
   readonly wrap: (message: RunControlMessage) => M
 }
 
@@ -207,6 +209,7 @@ const view = <M>(h: Html.H<M>, model: RunControlModel, inputs: RunControlInputs<
     call: inputs.call,
     answering: model.answering,
     error: model.error,
+    mayDecide: inputs.mayDecide,
   })
   return h.div
     .key(`run-control:${inputs.panel}`)

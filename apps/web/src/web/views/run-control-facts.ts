@@ -21,10 +21,22 @@ export const RunControlFacts = Schema.Struct({
   call: Schema.NullOr(Schema.Struct({ tool: Schema.String, summary: Schema.String })),
   answering: Schema.Boolean,
   error: Schema.String,
+  /** The person holds the thread's `approve` right (`thread-rights.ts`): false draws the parked call waiting, no answers. */
+  mayDecide: Schema.Boolean,
 })
 export type RunControlFacts = typeof RunControlFacts.Type
 
-const emptyFacts: RunControlFacts = { scope: '', state: '', reason: '', pendingApproval: null, decided: null, call: null, answering: false, error: '' }
+const emptyFacts: RunControlFacts = {
+  scope: '',
+  state: '',
+  reason: '',
+  pendingApproval: null,
+  decided: null,
+  call: null,
+  answering: false,
+  error: '',
+  mayDecide: true,
+}
 
 const sameCall = (left: RunControlFacts['call'], right: RunControlFacts['call']): boolean =>
   left === right || (left !== null && right !== null && left.tool === right.tool && left.summary === right.summary)
@@ -37,7 +49,8 @@ const sameFacts = (left: RunControlFacts, right: RunControlFacts): boolean =>
   left.decided === right.decided &&
   sameCall(left.call, right.call) &&
   left.answering === right.answering &&
-  left.error === right.error
+  left.error === right.error &&
+  left.mayDecide === right.mayDecide
 
 /** One channel per thread tab, by the layout's panel id. */
 export const runControlChannels = makePanelChannels({ empty: emptyFacts, same: sameFacts })

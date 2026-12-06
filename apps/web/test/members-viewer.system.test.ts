@@ -16,10 +16,9 @@ import { servedBundle } from './served-app.ts'
  *
  * NF3: a viewer invitation's browser session. One real `mao serve` (a scratch home, the run's shared bundle) is
  * invited twice as `role: viewer`, so two browser contexts — desktop and phone — hold read-only guest credentials. Each
- * one lists the thread, reads its timeline and the run parked on its approval, and each is refused where a viewer must
- * be: its Send (a steer, as the run parked on its approval is still working) answers `has no steer grant` in the page's own error line, and its Approve answers `has no approve
- * grant` in the run control's, both drawn on the page rather than inferred from a status code.
- * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/members-viewer-{desktop,phone}-0{1-reading,2-refused-send,3-refused-approve}.png`.
+ * one lists the thread, reads its timeline and the run parked on its approval, and is offered only reading (multiplayer
+ * M4, guest-clean): View only where the composer was, the approval waiting with no Approve or Reject, and no refusal on
+ * the page. `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/members-viewer-{desktop,phone}-01-reading.png`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -282,19 +281,10 @@ const openThread = (page: Page, viewport: Viewport, title: string, threadId: str
     })
   })
 
-/** The page's own error lines: the thread view's and the run control's, never a guessed status code. */
-const errorText = (page: Page, selector: string) =>
-  Effect.gen(function* () {
-    yield* Effect.promise(() =>
-      page.waitForFunction((drawn: string) => (document.querySelector(drawn)?.textContent ?? '').trim() !== '', selector, { timeout: 30_000 }),
-    )
-    return yield* Effect.promise(() => page.locator(selector).first().innerText())
-  })
-
 describe('web: a viewer session', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'reads the thread and its run, and its send and approve are refused on the page at 1280 and 390 px',
+      'reads the thread and its run, offered View only and no answer to the approval, with no refusal on the page, at 1280 and 390 px',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -447,29 +437,23 @@ describe('web: a viewer session', () => {
             assert.notInclude(yield* Effect.sync(() => page.url()), '#login=', 'the invitation code leaves the address bar')
             // Read: the one thread the invitation granted, its title, its timeline and the run parked on its approval.
             yield* openThread(page, viewport, title, thread.id)
-            yield* Effect.promise(() => page.locator('#message-draft').waitFor({ state: 'attached', timeout: 30_000 }))
             yield* Effect.promise(() =>
               page.waitForFunction(() => (document.querySelector('#messages')?.textContent ?? '').includes('Write the notes'), undefined, { timeout: 30_000 }),
             )
-            yield* Effect.promise(() => page.locator('#approve').waitFor({ state: 'attached', timeout: 30_000 }))
+            // M4 guest-clean: the page reads the invitation's rights (`threads.access`), so the viewer is offered what it
+            // may do — reading — and nothing the server would refuse: View only where the composer was, the parked call
+            // waiting without Approve or Reject, and no red line for a read its credential may not make.
+            yield* Effect.promise(() => page.locator('#view-only').waitFor({ state: 'visible', timeout: 30_000 }))
+            yield* Effect.promise(() => page.locator('#approval-waiting').waitFor({ state: 'visible', timeout: 30_000 }))
+            assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').count()), 0, 'a viewer is handed no composer')
+            assert.strictEqual(yield* Effect.promise(() => page.locator('#approve, #reject').count()), 0, 'a viewer is offered no answer to the approval')
+            const alerts = yield* Effect.promise(() => page.locator('[role="alert"]').allInnerTexts())
+            assert.deepStrictEqual(
+              alerts.filter(text => text.trim() !== ''),
+              [],
+              `a guest reads no refusal: nothing it may not do is offered, and an unexposed read draws nothing; drew ${alerts.join(' | ')}`,
+            )
             yield* shoot(page, `members-viewer-${viewport.name}-01-reading.png`)
-
-            // Send: the page's own line names the missing right, with the recovery path the server sent.
-            yield* fill(page, '#message-draft', 'let me speak')
-            // Alt+Enter steers the running turn (Enter would queue it): the steer is what a viewer has no grant for.
-            yield* Effect.promise(() => page.press('#message-draft', 'Alt+Enter'))
-            const sendRefusal = yield* errorText(page, '#thread-error')
-            assert.include(sendRefusal, 'has no steer grant', `a viewer's Send is refused on the page: ${sendRefusal}`)
-            assert.include(sendRefusal, 'invitation', `the refusal names its recovery path: ${sendRefusal}`)
-            yield* shoot(page, `members-viewer-${viewport.name}-02-refused-send.png`)
-
-            // Approve: the run control's line names the right it lacks, so the refusal is the page's, not the wire's.
-            yield* Effect.promise(() => page.locator('#approve').click())
-            const approveRefusal = yield* errorText(page, '#run-error')
-            assert.include(approveRefusal, 'has no approve grant', `a viewer's Approve is refused on the page: ${approveRefusal}`)
-            yield* shoot(page, `members-viewer-${viewport.name}-03-refused-approve.png`)
-            // The run is still parked: a refusal never answers the approval.
-            assert.strictEqual(yield* Effect.promise(() => page.locator('#approve').count()), 1, 'the approval stays for the person who may answer it')
 
             if (viewport.width === 390) {
               const overflow = yield* Effect.promise(() =>
