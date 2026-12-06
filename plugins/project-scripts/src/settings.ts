@@ -21,8 +21,11 @@ export type ProjectScript = typeof ProjectScript.Type
  * project in its own `.maocode/` settings (a project's replaces the installation's, and only a trusted project's loads).
  */
 export const ProjectScriptsOptions = Schema.Struct({
+  // The description sits on the array, before the checks: on the custom filter it would vanish from the JSON Schema the
+  // settings registry reads, and the setting would read as `project-scripts scripts.`.
   scripts: Schema.optionalKey(
     Schema.Array(ProjectScript)
+      .annotate({ description: 'The run actions this project offers (Dev, Test, Storybook): an id, a name, a command and an optional preview address.' })
       .check(Schema.isMaxLength(20))
       .check(
         Schema.makeFilter(scripts => {
@@ -31,6 +34,6 @@ export const ProjectScriptsOptions = Schema.Struct({
           return twice === undefined ? undefined : `two scripts are named ${twice}: give each its own id`
         }),
       ),
-  ).annotate({ description: 'The run actions this project offers (Dev, Test, Storybook): an id, a name, a command and an optional preview address.' }),
+  ),
 })
 export type ProjectScriptsOptions = typeof ProjectScriptsOptions.Type
