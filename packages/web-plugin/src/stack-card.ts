@@ -83,7 +83,7 @@ export const stackText = css.class({
   whiteSpace: 'nowrap',
   borderRadius: 'sm',
   cursor: 'default',
-  _focus: { order: 1, flexBasis: '100%', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', paddingBlock: 0.5, outline: 'none' },
+  _focus: { order: 1, flexBasis: '100%', lineHeight: 'tight', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', paddingBlock: 0.5, outline: 'none' },
   _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
 })
 
@@ -114,19 +114,29 @@ const quietControl = {
 export const stackRow = {
   /** A live row's card: a step stronger border than the goal's and the queue's, as DSH draws what is running. */
   card: css.class({ display: 'flex', flexDirection: 'column', borderColor: 'border-strong' }),
-  /** The one line a row is folded: on a phone too, so the stack never pushes the composer off the screen. */
+  /**
+   * The one line a row is folded: on a phone too, so the stack never pushes the composer off the screen. Its words share
+   * one baseline (owner round 38 item 10: centred boxes of three sizes and two faces sat at four heights). Each word's
+   * line box is as tall as the row's controls, so the words aligned on their baselines fill the line the controls centre
+   * in; a wrapping line is a flex line of its own size, so `alignContent` centres it in the row's height.
+   */
   line: css.class({
     display: 'flex',
-    alignItems: 'center',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    alignContent: 'center',
     gap: 1,
     minWidth: 0,
     minHeight: '36px',
     paddingInline: 0.5,
     paddingRight: 1,
     fontSize: 'sm',
+    // 28 px at the row's 13 px: the height of its controls (44 px on a phone or a touch screen).
+    lineHeight: 2.154,
     color: 'fg',
     whiteSpace: 'nowrap',
-    phone: { minHeight: '44px', gap: 0.75 },
+    touch: { lineHeight: 3.385 },
+    phone: { minHeight: '44px', gap: 0.75, lineHeight: 3.385 },
     '&:has(> [data-tip-when]:focus)': { flexWrap: 'wrap', paddingBlock: 0.5 },
   }),
   /** The fold: a chevron that turns down when the row is open. */
@@ -135,6 +145,7 @@ export const stackRow = {
     flex: 'none',
     alignItems: 'center',
     justifyContent: 'center',
+    alignSelf: 'center',
     width: '28px',
     height: '28px',
     padding: 0,
@@ -150,6 +161,7 @@ export const stackRow = {
   }),
   spinner: css.class({
     flex: 'none',
+    alignSelf: 'center',
     width: '12px',
     height: '12px',
     borderWidth: '1.5px',
@@ -167,7 +179,7 @@ export const stackRow = {
   title: css.class({ minWidth: 0, flex: 1, fontWeight: 'medium' }),
   duration: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   /** A link-like control on the row's line, its words hidden on a phone where the arrow stays. */
-  open: css.class(quietControl, { border: 0 }),
+  open: css.class(quietControl, { border: 0, alignSelf: 'center' }),
   /** A phone keeps the arrow: the words stay for screen readers. */
   openWords: css.class({ phone: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' } }),
   /** What an open row shows under its line. */
@@ -207,6 +219,7 @@ export const stackRow = {
   badge: css.class({
     display: 'inline-flex',
     flex: 'none',
+    alignSelf: 'center',
     alignItems: 'center',
     gap: 0.5,
     maxWidth: '40%',
