@@ -57,9 +57,20 @@ const run = (input: {
     }),
   )
 
-/** The fixture's manifest, and the toolchain edit a later case makes to it. */
+/**
+ * The fixture's manifest, the toolchain edit a later case makes to it (`imports` moves what a specifier resolves to), and
+ * the edit after it that only touches `scripts`, which no module can see.
+ */
 const manifest = `${JSON.stringify({ name: 'test-select-fixture', private: true, type: 'module' }, undefined, 2)}\n`
-const editedManifest = manifest.replace('"type": "module"', '"type": "module", "scripts": {}')
+const editedManifest = manifest.replace('"type": "module"', '"type": "module", "imports": { "#a": "./a.ts" }')
+const scriptsManifest = editedManifest.replace('"type": "module"', '"type": "module", "scripts": { "fixture": "vitest" }')
+
+/**
+ * A unit test that finds a path of the checkout relative to itself, the way a test that reads an image, a note or the
+ * manifest has to; `also` is a word its source carries too (the manifest field it reads).
+ */
+const namingTestFile = (path: string, also = '') =>
+  `import { expect, it } from 'vitest'\n\nit('names ${path} ${also}', () => {\n  expect(new URL('./${path}', import.meta.url).pathname.length).toBeGreaterThan(0)\n})\n`
 
 /**
  * One `unit` project whose records land inside the fixture, never in this checkout's own cache. Its config imports
@@ -294,14 +305,80 @@ describe('test selection', () => {
   )
 
   it.live(
-    'refuses the record when the change adds a file that no record can name',
+    'answers a manifest edit outside what resolves modules with the files that name the manifest, unless the lockfile moves',
     () =>
       Effect.gen(function* () {
         yield* fixture.next
-        yield* fixture.write('c.ts', moduleFile('c', 3))
-        expect(yield* selection()).toStrictEqual({ _tag: 'Full', reason: 'added', paths: ['c.ts'] })
+        yield* fixture.write('manifest-reader.test.ts', namingTestFile('package.json', 'scripts'))
+        yield* fixture.next
+        yield* fixture.record
+        yield* fixture.next
+        yield* fixture.write('package.json', scriptsManifest)
+        expect(yield* selection()).toStrictEqual({
+          _tag: 'Selected',
+          files: ['manifest-reader.test.ts'],
+          recorded: 1,
+          unrecorded: [],
+          added: ['path-readers'],
+        })
+        yield* fixture.write('pnpm-lock.yaml', 'lockfileVersion: 9.0\n')
+        expect(yield* selection(), 'with the lockfile in the change').toStrictEqual({
+          _tag: 'Full',
+          reason: 'toolchain',
+          paths: ['package.json', 'pnpm-lock.yaml'],
+        })
       }).pipe(Effect.provide(NodeServices.layer)),
-    30_000,
+    60_000,
+  )
+
+  it.live(
+    'answers an added, modified or deleted image or plan note with the files that name it, not the whole project',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fixture.next
+        yield* fixture.write('shots.test.ts', namingTestFile('shots/home.png'))
+        yield* fixture.write('notes.test.ts', namingTestFile('plans/notes.md'))
+        yield* fixture.write('plans/notes.md', '# Notes\n')
+        yield* fixture.next
+        yield* fixture.record
+        yield* fixture.next
+        yield* fixture.write('shots/home.png', 'png')
+        yield* fixture.write('plans/notes.md', '# Notes, edited\n')
+        const picked = { _tag: 'Selected', recorded: 2, unrecorded: [], added: ['path-readers'] }
+        expect(yield* selection()).toStrictEqual({ ...picked, files: ['notes.test.ts', 'shots.test.ts'] })
+        yield* fixture.next
+        yield* fs.remove(path.join(fixture.root, 'plans/notes.md'))
+        expect(yield* selection(), 'a deleted note').toStrictEqual({ ...picked, recorded: 1, files: ['notes.test.ts'] })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
+    'answers an added module with the files that loaded its folder, and refuses an added data file',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fixture.next
+        yield* fixture.write('lib/one.ts', moduleFile('one', 1))
+        yield* fixture.write(
+          'lib.test.ts',
+          `import { expect, it } from 'vitest'\n\nit('loads the lib folder', async () => {\n  const module = await import('./lib/one.ts')\n  expect(module.one()).toBe(1)\n})\n`,
+        )
+        yield* fixture.next
+        yield* fixture.record
+        yield* fixture.next
+        // Nothing imports `lib/two.ts` yet: the file that loaded its folder is the one a folder-finding loader would be.
+        yield* fixture.write('lib/two.ts', moduleFile('two', 2))
+        expect(yield* selection()).toStrictEqual({ _tag: 'Selected', files: ['lib.test.ts'], recorded: 1, unrecorded: [], added: ['folder-loaders'] })
+        yield* fs.remove(path.join(fixture.root, 'lib/two.ts'))
+        yield* fixture.write('lib/table.json', '{}\n')
+        expect(yield* selection(), 'an added data file').toStrictEqual({ _tag: 'Full', reason: 'added', paths: ['lib/table.json'] })
+        yield* fs.remove(path.join(fixture.root, 'lib/table.json'))
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
   )
 
   it.live(
@@ -336,7 +413,7 @@ describe('test selection', () => {
   )
 
   it.live(
-    'refuses the record when the change renames a file: the rename target is in no record',
+    'refuses the record when the change renames a module: every file that imports the source breaks',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -347,9 +424,9 @@ describe('test selection', () => {
         yield* fixture.next
         yield* fs.remove(path.join(fixture.root, 'a.ts'))
         yield* fixture.write('renamed.ts', moduleFile('a', 1))
-        // jj names a rename by its target: a path that is new to the tree, which no record can answer for. A deletion
-        // is not the answer, because it names the source, and the source is not what a record has to answer for.
-        expect(yield* selection()).toStrictEqual({ _tag: 'Full', reason: 'added', paths: ['renamed.ts'] })
+        // jj prints one rename; to the tree it is the source deleted and the target added, as `git diff --no-renames`
+        // says. The target is a module its folder's loaders would answer for, but the files that import the source break.
+        expect(yield* selection()).toStrictEqual({ _tag: 'Full', reason: 'deleted', paths: ['a.ts'] })
       }).pipe(Effect.provide(NodeServices.layer)),
     60_000,
   )
@@ -554,9 +631,19 @@ describe('record integrity', () => {
         yield* fixture.write('b.ts', moduleFile('b', 23))
         expect(yield* selection()).toStrictEqual({
           _tag: 'Selected',
-          files: ['a.test.ts', 'b.test.ts', 'd.test.ts', 'data.test.ts', 'e.test.ts'],
+          files: [
+            'a.test.ts',
+            'b.test.ts',
+            'd.test.ts',
+            'data.test.ts',
+            'e.test.ts',
+            'lib.test.ts',
+            'manifest-reader.test.ts',
+            'notes.test.ts',
+            'shots.test.ts',
+          ],
           recorded: 1,
-          unrecorded: ['a.test.ts', 'd.test.ts', 'data.test.ts', 'e.test.ts'],
+          unrecorded: ['a.test.ts', 'd.test.ts', 'data.test.ts', 'e.test.ts', 'lib.test.ts', 'manifest-reader.test.ts', 'notes.test.ts', 'shots.test.ts'],
         })
       }).pipe(Effect.provide(NodeServices.layer)),
     120_000,

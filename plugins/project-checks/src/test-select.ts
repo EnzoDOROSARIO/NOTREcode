@@ -1,4 +1,4 @@
-import { Duration, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Duration, Effect, FileSystem, Option, Path, type PlatformError, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type Selection, TestSelectFailed, type TestSelection } from './contracts.ts'
 import { segmentPattern, treeGuardsIn } from './tree-guards.ts'
@@ -77,6 +77,9 @@ interface Change {
   readonly status: string
 }
 
+/** What the selector reads with: the checkout's files and the VCS that names the change. */
+type Reads = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+
 interface CommandResult {
   readonly code: number
   readonly stdout: string
@@ -116,18 +119,19 @@ const runCommand = (input: {
     ),
   )
 
-/** `R {old => new}` when the paths share a prefix, `R old => new` when they do not. */
-const renameTarget = (named: string) => {
+/** `R {old => new}` when the paths share a prefix, `R old => new` when they do not: `[source, target]`. */
+const renamed = (named: string): readonly [string, string] => {
   const braces = /\{(.*) => (.*)\}/.exec(named)
-  if (braces !== null) return named.replace(braces[0], braces[2] ?? '')
+  if (braces !== null) return [named.replace(braces[0], braces[1] ?? ''), named.replace(braces[0], braces[2] ?? '')]
   const arrow = named.indexOf(' => ')
-  return arrow === -1 ? named : named.slice(arrow + 4)
+  return arrow === -1 ? [named, named] : [named.slice(0, arrow), named.slice(arrow + 4)]
 }
 
 /**
  * The change `jj diff --summary` prints: one status letter and a path per line, with a rename naming both paths. A
- * renamed file is answered as an addition of its target, because the target is what is new to the tree; a record that
- * read the source says nothing about what the destination loads.
+ * rename is answered as what it is to the tree — the deletion of its source and the addition of its target, as `git diff
+ * --no-renames` names it: a record that read the source says nothing about what the destination loads, and every file
+ * that still imports the source breaks.
  */
 const parseJj = (output: string): ReadonlyArray<Change> =>
   output
@@ -139,7 +143,12 @@ const parseJj = (output: string): ReadonlyArray<Change> =>
       const status = code.charAt(0)
       const named = rest.join(' ')
       if (named === '' || !'AMDR'.includes(status)) return []
-      return [{ path: status === 'R' ? renameTarget(named) : named, status: status === 'R' ? 'A' : status }]
+      if (status !== 'R') return [{ path: named, status }]
+      const [source, target] = renamed(named)
+      return [
+        { path: source, status: 'D' },
+        { path: target, status: 'A' },
+      ]
     })
 
 /**
@@ -209,18 +218,111 @@ const changed = (input: { readonly cwd: string; readonly base: string }) =>
 
 /**
  * Whether a file decides which files run, or what a test file loads, rather than being loaded by one: editing it forces
- * the whole project. The list is the recipe's — the lockfile, a manifest, the TypeScript and Node version pins, the
- * runner config and the vitest tooling. Growing it costs precision, never correctness.
+ * the whole project. The list is the recipe's — the lockfile, the TypeScript and Node version pins, the runner config and
+ * the vitest tooling; a manifest is one too unless `inertManifest` proves the edit cannot move a module. Growing it costs
+ * precision, never correctness.
  */
 const toolchain = (path: string): boolean =>
   path === 'vitest.config.ts' ||
   path === 'pnpm-lock.yaml' ||
   path === 'pnpm-workspace.yaml' ||
   path === '.node-version' ||
-  path === 'package.json' ||
-  path.endsWith('/package.json') ||
   /(^|\/)tsconfig[^/]*\.json$/.test(path) ||
   path.startsWith('tooling/vitest/')
+
+const manifest = (path: string) => path === 'package.json' || path.endsWith('/package.json')
+
+/**
+ * The manifest fields that cannot change what a test file resolves or loads. A dependency field is here because the
+ * lockfile is not in the change: a dependency edit the lockfile does not carry fails `pnpm install --frozen-lockfile`
+ * before any test runs. `type`, `imports`, `exports`, `main`, the `pnpm` settings and every plugin declaration are not:
+ * they move modules or contributions, so an edit there is still the toolchain.
+ */
+const inertFields: ReadonlySet<string> = new Set([
+  'scripts',
+  'description',
+  'keywords',
+  'version',
+  'author',
+  'contributors',
+  'license',
+  'repository',
+  'homepage',
+  'bugs',
+  'funding',
+  'files',
+  'publishConfig',
+  'private',
+  'dependencies',
+  'devDependencies',
+  'peerDependencies',
+  'optionalDependencies',
+])
+
+const Manifest = Schema.Record(Schema.String, Schema.Unknown)
+type Manifest = typeof Manifest.Type
+const ManifestJson = Schema.fromJsonString(Manifest)
+
+/**
+ * The fields a modified manifest changed, when every one of them is in `inertFields`; `none` when one is not, or when a
+ * side cannot be read.
+ */
+const inertManifest = (before: Option.Option<string>, after: Option.Option<string>): Option.Option<ReadonlyArray<string>> => {
+  const decode = (text: Option.Option<string>) => Option.flatMap(text, Schema.decodeUnknownOption(ManifestJson))
+  const [left, right] = [decode(before), decode(after)]
+  if (Option.isNone(left) || Option.isNone(right)) return Option.none()
+  const keys = [...new Set([...Object.keys(left.value), ...Object.keys(right.value)])]
+  const moved = keys.filter(key => JSON.stringify(left.value[key]) !== JSON.stringify(right.value[key]))
+  return moved.every(key => inertFields.has(key) || (key === 'exports' && additive({ before: left.value, after: right.value })))
+    ? Option.some(moved)
+    : Option.none()
+}
+
+const ExportMap = Schema.Record(Schema.String, Schema.Unknown)
+
+/**
+ * Whether an `exports` map only gained entries: every specifier the base resolved resolves to the same target, so no
+ * loaded module moves, and the new entry's target is an added module the folder rule answers for.
+ */
+const additive = (manifests: { readonly before: Manifest; readonly after: Manifest }): boolean => {
+  const [left, right] = [Schema.decodeUnknownOption(ExportMap)(manifests.before['exports']), Schema.decodeUnknownOption(ExportMap)(manifests.after['exports'])]
+  if (Option.isNone(left) || Option.isNone(right)) return false
+  return Object.entries(left.value).every(([key, value]) => JSON.stringify(right.value[key]) === JSON.stringify(value))
+}
+
+/**
+ * Where a module that reads the checkout's own files finds it: relative to itself or to the working directory. A module
+ * that names an image or a folder without either reads a user's or a scratch home, never this tree — measured on
+ * 2026-12-06's record, requiring it cut the files naming an image from 816 to 13 and a plan folder from 1 195 to 37.
+ */
+const readsCheckout = /import\.meta\.(url|dirname|filename)|process\.cwd\(\)/u
+
+const literal = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u')
+
+/**
+ * A reader mark: every pattern must match one source. Paths no module imports, whose readers name where they live (an
+ * image, a plan or research note, `VISION.md`, a manifest's inert fields), are answered with the unit files whose own
+ * source, or a repository module they loaded, carries a mark — the extension, folder or name a reader has to spell to find
+ * the file, beside `readsCheckout` — rather than with the whole project.
+ */
+type Mark = ReadonlyArray<RegExp>
+
+const genericNames: ReadonlySet<string> = new Set(['README.md', 'index.md', 'SKILL.md', 'CHANGELOG.md'])
+
+const readerMarks = (path: string, fields: ReadonlyArray<string> = []): ReadonlyArray<Mark> => {
+  const base = path.slice(path.lastIndexOf('/') + 1)
+  // A name every folder has (`README.md`) is spelled by readers of other folders' copies: only the folder marks it.
+  const named: ReadonlyArray<Mark> = genericNames.has(base) ? [] : [[literal(base), readsCheckout]]
+  if (/\.(png|jpe?g|webp|gif|avif)$/iu.test(path)) return [[/\.(png|jpe?g|webp|gif|avif)\b/iu, readsCheckout]]
+  if (/^plans\/.+\.md$/u.test(path)) return [[/['"`]plans[/'"`]/u, readsCheckout], ...named]
+  if (/^docs\/research\/.+\.md$/u.test(path)) return [[/docs\/research|['"`]research['"`]/u, readsCheckout], ...named]
+  if (path === 'VISION.md') return named
+  if (manifest(path) && fields.length > 0) return [[/package\.json/u, new RegExp(`\\b(${fields.join('|')})\\b`, 'u'), readsCheckout]]
+  return []
+}
+
+/** A module a test file can load: the code an added file can be, as opposed to data a test reads at run time. */
+const moduleFile = (path: string) => /\.(ts|tsx|mts|cts|js|mjs|cjs)$/.test(path) && !path.endsWith('.d.ts')
 
 /**
  * `cwd` and a path the VCS or the record printed as one absolute path. Both print `/`-joined paths relative to the
@@ -253,37 +355,40 @@ const recordedFiles = (cwd: string) =>
     const directory = path.join(cwd, cacheDir, 'vitest')
     const entries = yield* Effect.option(fs.readDirectory(directory))
     if (Option.isNone(entries)) return Option.none<RecordedFiles>()
-    // One record file per run this cache directory has seen: read and decode them all, then fold the decoded ones.
-    const records = yield* Effect.forEach(entries.value, entry =>
-      Effect.gen(function* () {
-        const text = yield* Effect.option(fs.readFileString(path.join(directory, entry, recordFile)))
-        if (Option.isNone(text)) return Option.none<ProjectRecord>()
-        const decoded = yield* Effect.option(Schema.decodeUnknownEffect(Schema.fromJsonString(Records))(text.value))
-        if (Option.isNone(decoded)) return Option.none<ProjectRecord>()
-        return Option.fromUndefinedOr(decoded.value.projects[projectName])
-      }),
-    )
-    const recorded = new Map<string, Set<string>>()
-    const inputs = new Set<string>()
-    for (const facts of records) {
-      if (Option.isNone(facts)) continue
-      if (!completeRecord(facts.value)) continue
-      const modules = (facts.value.modules ?? []).map(file => absolute(cwd, file))
-      for (const index of [...(facts.value.config?.deps ?? []), ...(facts.value.globalSetup?.deps ?? [])]) {
-        const module = modules[index]
-        if (module !== undefined) inputs.add(module)
-      }
-      for (const [file, entryRecord] of Object.entries(facts.value.files ?? {})) {
-        const loaded = recorded.get(file) ?? new Set<string>()
-        for (const index of entryRecord.deps) {
-          const module = modules[index]
-          if (module !== undefined) loaded.add(module)
-        }
-        recorded.set(file, loaded)
-      }
-    }
-    return recorded.size === 0 ? Option.none<RecordedFiles>() : Option.some<RecordedFiles>({ files: recorded, inputs })
+    // One record file per run this cache directory has seen: read them all, then fold the ones that decode.
+    const texts = yield* Effect.forEach(entries.value, entry => Effect.option(fs.readFileString(path.join(directory, entry, recordFile))))
+    return yield* foldRecords({ cwd, texts: texts.flatMap(Option.toArray) })
   })
+
+/** The `unit` rows of record files' texts, folded; a text that does not decode or holds no complete record is skipped. */
+const foldRecords = Effect.fn('test-select fold records')(function* (input: { readonly cwd: string; readonly texts: ReadonlyArray<string> }) {
+  const cwd = input.cwd
+  const records = yield* Effect.forEach(input.texts, text =>
+    Effect.map(Effect.option(Schema.decodeUnknownEffect(Schema.fromJsonString(Records))(text)), decoded =>
+      Option.flatMap(decoded, value => Option.fromUndefinedOr(value.projects[projectName])),
+    ),
+  )
+  const recorded = new Map<string, Set<string>>()
+  const inputs = new Set<string>()
+  for (const facts of records) {
+    if (Option.isNone(facts)) continue
+    if (!completeRecord(facts.value)) continue
+    const modules = (facts.value.modules ?? []).map(file => absolute(cwd, file))
+    for (const index of [...(facts.value.config?.deps ?? []), ...(facts.value.globalSetup?.deps ?? [])]) {
+      const module = modules[index]
+      if (module !== undefined) inputs.add(module)
+    }
+    for (const [file, entryRecord] of Object.entries(facts.value.files ?? {})) {
+      const loaded = recorded.get(file) ?? new Set<string>()
+      for (const index of entryRecord.deps) {
+        const module = modules[index]
+        if (module !== undefined) loaded.add(module)
+      }
+      recorded.set(file, loaded)
+    }
+  }
+  return recorded.size === 0 ? Option.none<RecordedFiles>() : Option.some<RecordedFiles>({ files: recorded, inputs })
+})
 
 /** One entry of `vitest list --filesOnly --json`: the module's absolute path and the project that collected it. */
 const Listed = Schema.Array(Schema.Struct({ file: Schema.String, projectName: Schema.optionalKey(Schema.String) }))
@@ -331,6 +436,57 @@ const selectionFull = (reason: Extract<Selection, { _tag: 'Full' }>['reason'], p
  * deleted path is refused before this, because no record can name what loaded it.
  */
 const decides = (change: Change) => change.status === 'M' || change.status === 'R'
+
+/** A repository module a record names, as opposed to a dependency under `node_modules`: the code a reader's marks live in. */
+const ownModule = (root: string, module: string) => module.startsWith(`${root.replace(/\/+$/, '')}/`) && !module.includes('/node_modules/')
+
+/**
+ * The unit files that read a path no module imports (`readerMarks`): those whose own source, or a repository module the
+ * record says they loaded, carries one of the marks. Every source is read once, whatever the number of changed paths.
+ */
+const pathReaders = Effect.fn('test-select path readers')(function* (input: {
+  readonly root: string
+  readonly records: Recorded
+  readonly marks: ReadonlyArray<Mark>
+  readonly text: (file: string) => Effect.Effect<string, never, Reads>
+}) {
+  if (input.marks.length === 0) return []
+  const sources = new Set<string>()
+  for (const [file, loaded] of input.records) {
+    sources.add(absolute(input.root, file))
+    for (const module of loaded) if (ownModule(input.root, module)) sources.add(module)
+  }
+  const marked = new Set<string>()
+  yield* Effect.forEach(
+    [...sources],
+    source => Effect.map(input.text(source), text => (input.marks.some(mark => mark.every(pattern => pattern.test(text))) ? marked.add(source) : undefined)),
+    { concurrency: 32, discard: true },
+  )
+  return [...input.records]
+    .filter(([file, loaded]) => marked.has(absolute(input.root, file)) || [...loaded].some(module => marked.has(module)))
+    .map(([file]) => file)
+})
+
+/**
+ * The unit files that load an added module's folder. Nothing recorded can import a file the base did not hold, so its
+ * loaders are the importers the change modified (the record selects those) and whatever finds modules by folder — a
+ * plugin index, a migrations list, a dynamic `import()` of a sibling. Those loaded a sibling at base: every unit file
+ * that loaded a module in the nearest folder the record knows runs.
+ */
+const folderLoaders = (input: { readonly root: string; readonly records: Recorded; readonly added: ReadonlyArray<string> }) => {
+  const selected = new Set<string>()
+  for (const file of input.added) {
+    const parts = file.split('/').slice(0, -1)
+    for (let depth = parts.length; depth >= 0; depth--) {
+      const prefix = `${absolute(input.root, parts.slice(0, depth).join('/')).replace(/\/+$/, '')}/`
+      const loaders = [...input.records].filter(([, loaded]) => [...loaded].some(module => module.startsWith(prefix) && ownModule(input.root, module)))
+      if (loaders.length === 0) continue
+      for (const [loader] of loaders) selected.add(loader)
+      break
+    }
+  }
+  return [...selected]
+}
 
 /**
  * Every path any record names: the test files it recorded, and the modules each one loaded, absolute. A modified path
@@ -426,6 +582,94 @@ const selectedBy = (input: {
 }
 
 /**
+ * The answer for one change, from what `select` read: the record, the change, and three readers — a file's text by
+ * absolute path, and a checkout path's text after and before the change (`none` when that side has no such file).
+ *
+ * The rules apply in the order a reader needs them: a toolchain path names the file's role (a manifest edit only when it
+ * moves more than `inertFields`), a non-test addition that is not a module or a reader-marked path is in no record, a
+ * deletion makes every record that read the file stale unless only marked readers read it, a checkout with no record can
+ * answer nothing, and a modified path the record does not name is an input it never saw — and only then is a selection
+ * answered, from the files the record knows plus the ones it does not, the readers the change's shape names (contribution
+ * tables, tree guards, marked readers, an added module's folder loaders).
+ */
+const answer = Effect.fn('test-select answer')(function* (input: {
+  readonly root: string
+  readonly changes: ReadonlyArray<Change>
+  readonly records: Option.Option<RecordedFiles>
+  readonly universe: Effect.Effect<ReadonlyArray<string>, TestSelectFailed | PlatformError.PlatformError, Reads>
+  readonly text: (file: string) => Effect.Effect<string, never, Reads>
+  readonly after: (file: string) => Effect.Effect<Option.Option<string>, never, Reads>
+  readonly before: (file: string) => Effect.Effect<Option.Option<string>, never, Reads>
+}) {
+  const { root, records } = input
+  // A system test file is no unit file and no unit file loads it: the system gate runs the ones a change touched.
+  const changes = input.changes.filter(change => !change.path.endsWith('.system.test.ts'))
+  // A path the record lists as the unit project's config or global setup decides which files run, which no path shape
+  // (`toolchain`) can tell: those modules live wherever the project puts them.
+  const inputs: ReadonlySet<string> = Option.isSome(records) ? records.value.inputs : new Set<string>()
+  const lockfile = changes.some(change => change.path === 'pnpm-lock.yaml')
+  const edited = lockfile ? [] : changes.filter(change => change.status === 'M' && manifest(change.path)).map(change => change.path)
+  const inert = new Map<string, ReadonlyArray<string>>()
+  yield* Effect.forEach(
+    edited,
+    file =>
+      Effect.map(Effect.all([input.before(file), input.after(file)]), ([before, after]) =>
+        Option.map(inertManifest(before, after), fields => inert.set(file, fields)),
+      ),
+    { discard: true },
+  )
+  const marked = (path: string) => (manifest(path) ? inert.has(path) : readerMarks(path).length > 0)
+  const toolchainPaths = changes
+    .map(change => change.path)
+    .filter(path => toolchain(path) || (manifest(path) && !inert.has(path)) || inputs.has(absolute(root, path)))
+  if (toolchainPaths.length > 0) return selectionFull('toolchain', toolchainPaths)
+  // A new test file is selected by the unrecorded rule below: it is on disk, so `vitest list` names it. A new module is
+  // answered by its folder's loaders; a new data file is read by something no record names.
+  const added = changes
+    .filter(change => change.status === 'A' && !testFile(change.path) && !moduleFile(change.path) && !marked(change.path))
+    .map(change => change.path)
+  if (added.length > 0) return selectionFull('added', added)
+  const deleted = changes.filter(change => change.status === 'D' && !marked(change.path)).map(change => change.path)
+  if (deleted.length > 0) return selectionFull('deleted', deleted)
+  if (Option.isNone(records)) return selectionFull('no-record', [])
+  // Only the inputs the record names can be answered for, and it names imports. A modified file it names from nowhere
+  // is an input it never saw — a data file a test file reads, a fixture it parses — and a test file that imports it
+  // says nothing about the other readers: an import does not record every read.
+  const named = namedBy(records.value, root)
+  const unknown = changes.filter(decides).filter(change => !testFile(change.path) && !marked(change.path) && !named.has(absolute(root, change.path)))
+  if (unknown.length > 0)
+    return selectionFull(
+      'unrecorded-input',
+      unknown.map(change => change.path),
+    )
+  const universe = yield* input.universe
+  const tables = tableReadersFor({ changed: changes.map(change => change.path), universe })
+  // The tree guards read the tree instead of importing it, so no record names them for any change: they always run.
+  const guards = treeGuardsIn(universe)
+  const marks = changes.filter(change => marked(change.path)).flatMap(change => readerMarks(change.path, inert.get(change.path)))
+  const readers = yield* pathReaders({ root, records: records.value.files, marks, text: input.text })
+  const newModules = changes.filter(change => change.status === 'A' && moduleFile(change.path) && !testFile(change.path)).map(change => change.path)
+  const loaders = folderLoaders({ root, records: records.value.files, added: newModules })
+  const { files, unrecorded } = selectedBy({
+    records: records.value.files,
+    changed: changes,
+    universe,
+    cwd: root,
+    readers: [...new Set([...tables, ...guards, ...readers, ...loaders])],
+  })
+  const selected = { _tag: 'Selected' as const, files, recorded: files.length - unrecorded.length, unrecorded }
+  // The receipt: what the answer carries that no recorded import edge can, so a reader can tell a file the shape of
+  // the change selected from a file the record named.
+  const receipt = [
+    ...(tables.length > 0 ? (['table-readers'] as const) : []),
+    ...(guards.length > 0 ? (['tree-guards'] as const) : []),
+    ...(marks.length > 0 ? (['path-readers'] as const) : []),
+    ...(newModules.length > 0 ? (['folder-loaders'] as const) : []),
+  ]
+  return receipt.length === 0 ? selected : { ...selected, added: receipt }
+})
+
+/**
  * The checkout `directory` is inside: `jj root` when the folder is in a jj workspace, `git rev-parse --show-toplevel`
  * when it is in a git checkout. Both print the root, so one answer serves every later step — the VCS commands, the
  * cache directory and `vitest list` all read from it, and the caller may pass any folder of the checkout.
@@ -476,42 +720,29 @@ export const select = (input: {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const root = yield* checkoutOf(input.directory)
-    const base = input.base ?? ((yield* fs.exists(path.join(root, '.jj'))) ? '@-' : 'HEAD')
+    const jj = yield* fs.exists(path.join(root, '.jj'))
+    const base = input.base ?? (jj ? '@-' : 'HEAD')
     const changes = yield* changed({ cwd: root, base })
     const records = yield* recordedFiles(root)
-    // A path the record lists as the unit project's config or global setup decides which files run, which no path shape
-    // (`toolchain`) can tell: those modules live wherever the project puts them.
-    const inputs: ReadonlySet<string> = Option.isSome(records) ? records.value.inputs : new Set<string>()
-    const selection = yield* Effect.gen(function* () {
-      const toolchainPaths = changes.map(change => change.path).filter(path => toolchain(path) || inputs.has(absolute(root, path)))
-      if (toolchainPaths.length > 0) return selectionFull('toolchain', toolchainPaths)
-      // A new test file is selected by the unrecorded rule below: it is on disk, so `vitest list` names it.
-      const added = changes.filter(change => change.status === 'A' && !testFile(change.path)).map(change => change.path)
-      if (added.length > 0) return selectionFull('added', added)
-      const deleted = changes.filter(change => change.status === 'D').map(change => change.path)
-      if (deleted.length > 0) return selectionFull('deleted', deleted)
-      if (Option.isNone(records)) return selectionFull('no-record', [])
-      // Only the inputs the record names can be answered for, and it names imports. A modified file it names from nowhere
-      // is an input it never saw — a data file a test file reads, a fixture it parses — and a test file that imports it
-      // says nothing about the other readers: an import does not record every read.
-      const named = namedBy(records.value, root)
-      const unknown = changes.filter(decides).filter(change => !testFile(change.path) && !named.has(absolute(root, change.path)))
-      if (unknown.length > 0)
-        return selectionFull(
-          'unrecorded-input',
-          unknown.map(change => change.path),
-        )
-      const universe = yield* unitFiles(root)
-      const tables = tableReadersFor({ changed: changes.map(change => change.path), universe })
-      // The tree guards read the tree instead of importing it, so no record names them for any change: they always run.
-      const guards = treeGuardsIn(universe)
-      const readers = [...new Set([...tables, ...guards])]
-      const { files, unrecorded } = selectedBy({ records: records.value.files, changed: changes, universe, cwd: root, readers })
-      const answer = { _tag: 'Selected' as const, files, recorded: files.length - unrecorded.length, unrecorded }
-      // The receipt: what the answer carries that no recorded import edge can, so a reader can tell a file the shape of
-      // the change selected from a file the record named.
-      const receipt = [...(tables.length > 0 ? (['table-readers'] as const) : []), ...(guards.length > 0 ? (['tree-guards'] as const) : [])]
-      return receipt.length === 0 ? answer : { ...answer, added: receipt }
+    const selection = yield* answer({
+      root,
+      changes,
+      records,
+      universe: unitFiles(root),
+      text: file => fs.readFileString(file).pipe(Effect.orElseSucceed(() => '')),
+      after: file => Effect.option(fs.readFileString(path.join(root, file))),
+      before: file =>
+        Effect.map(
+          Effect.option(
+            runCommand({
+              command: jj ? 'jj' : 'git',
+              args: jj ? ['file', 'show', '-r', base, file] : ['show', `${base}:${file}`],
+              cwd: root,
+              timeout: '30 seconds',
+            }),
+          ),
+          result => Option.flatMap(result, done => (done.code === 0 && !done.timedOut ? Option.some(done.stdout) : Option.none())),
+        ),
     })
     return { root, base, selection }
   }).pipe(
@@ -527,3 +758,10 @@ export const select = (input: {
     ),
     Effect.withSpan('test-select select'),
   )
+
+/** The selector's pure core and its readers, for a caller that brings its own change and record (bench/test-select). */
+export class TestSelectCore {
+  static readonly answer = answer
+  static readonly foldRecords = foldRecords
+  static readonly parseJj = parseJj
+}

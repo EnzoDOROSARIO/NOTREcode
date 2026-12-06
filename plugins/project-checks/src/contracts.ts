@@ -262,6 +262,8 @@ const ChecksError = Schema.Union([
  * `added` names what the answer carries that no recorded import edge can: `table-readers`, the files that read a
  * contribution table (a plugin's command, a generated index, a features list), selected from the shape of the change.
  * `tree-guards`: the files that check the tree by reading it (`tree-guards.ts`), selected for every change.
+ * `path-readers`: the files whose source names an image, a plan or research note, or a manifest the change edited.
+ * `folder-loaders`: the files that loaded a module in an added module's folder.
  * `Full` names why the answer is the whole `unit` project, and the paths that decided it.
  */
 export const Selection = Schema.Union([
@@ -269,7 +271,7 @@ export const Selection = Schema.Union([
     files: Schema.Array(Schema.String),
     recorded: Schema.Number,
     unrecorded: Schema.Array(Schema.String),
-    added: Schema.optionalKey(Schema.Array(Schema.Literals(['table-readers', 'tree-guards']))),
+    added: Schema.optionalKey(Schema.Array(Schema.Literals(['table-readers', 'tree-guards', 'path-readers', 'folder-loaders']))),
   }),
   Schema.TaggedStruct('Full', {
     reason: Schema.Literals(['toolchain', 'added', 'deleted', 'no-record', 'unrecorded-input']),
