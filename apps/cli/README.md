@@ -535,7 +535,7 @@ Two profiles compose the runtime (`@maocode/runtime`) with the CLI's built-in en
    home; code-intel: `CodeIntelSettings`, format-on-write and diagnostics on), and unknown ids still fail. The approval
    policy treats `processes.start/stop/restart` like `shell.run`; the default agent gains `code.diagnostics`,
    `code.symbols`, `processes.start/list/logs/stop` and `checkpoints.list` when their plugin is loaded.
-3. **Registry only** (`mao ops`): `src/registry.ts` defines the operation contracts and no implementations, and
+3. **Registry only** (`mao ops`): `src/contracts.ts` defines the operation contracts and no implementations, and
    `runOps` boots `makeKernel([contractsPlugin])` inside `Effect.scoped`. No SQLite, no model provider, no tools, no
    agent loop — the structural test asserts the built entry and the `ops` chunk do not contain the provider code.
 
@@ -1085,7 +1085,7 @@ $ mao threads digest <thread>
     `SchemaRepresentation.fromJsonSchemaDocument`; completion uses `CommandSpec`.
 18. **`threads digest` is a read composition, derived without a model** (plan 13 open question 3): `threads.get`, every
     `messages.list` page (at most 20 × 500, then `truncated`) and the newest `runs.list` entry feed a pure function
-    (`src/thread-digest.ts`). Turns open at each non-agent message; files are the `path`/`file_path`/`filePath`/`paths`
+    (`plugins/runs/src/cli/thread-digest.ts`). Turns open at each non-agent message; files are the `path`/`file_path`/`filePath`/`paths`
     fields of tool inputs; attention lines are fixed heuristics (parked, paused, failed run; calls without a result;
     failed calls or a call repeated 3× in the last turn; an unanswered message), each naming the command that acts on it.
 19. **`threads tail` polls storage as well as watching.** On a file home `messages.watch` already carries what another
@@ -1134,7 +1134,7 @@ $ mao threads digest <thread>
     '{"confirm":true}'` stops it. An attach-only list belongs in the processes plugin.
 13. **Only the Node bundle and a compiled binary start the supervisor, and each re-enters its own entry.** Neither has
     `plugins/processes/src/supervisor/daemon.ts` on disk, so both re-enter themselves as `__supervisor --home
-    <home>` (processes Open 1), and `supervisor/entry.ts` reads that from the running script. Both are
+    <home>` (processes Open 1), and `plugins/processes/src/supervisor/entry.ts` reads that from the running script. Both are
     proven: [`test/bundle-processes.system.test.ts`](test/bundle-processes.system.test.ts) copies the bundle out of the
     checkout, starts a supervisor, runs and stops a process through it and leaves none behind, and
     [`test/build-targets.system.test.ts`](test/build-targets.system.test.ts) does the same from a compiled `mao`. A copy
@@ -1153,7 +1153,7 @@ $ mao threads digest <thread>
 18. **`mao models use <id>` is not added.** A model is chosen per turn (`--model`, `/model`); a persisted default is config
     (`plugins.builtin.agent-loop.config.defaultModel` or an agent's `model`): `mao config set agent-loop.defaultModel <id>`.
 19. **`threads.digest` is not an operation yet**, so agents, MCP clients and the web palette do not get it (golden rule 3).
-    The pure derivation in `src/thread-digest.ts` is ready to move into the threads plugin as a `threads.digest` query
+    The pure derivation in `plugins/runs/src/cli/thread-digest.ts` is ready to become a `threads.digest` query
     whose attention heuristics plugins can extend; token/context use, jj revisions and goal/todos (dshx's digest) need
     `usage.report` by thread and `workspaces.status` composed in.
 20. **`messages.watch` crosses processes only through the event bus**: a `:memory:` home or `events.backend:
