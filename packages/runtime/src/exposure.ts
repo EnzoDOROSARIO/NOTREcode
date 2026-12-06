@@ -678,6 +678,11 @@ export const adminOperations: ReadonlyArray<string> = [
   'server.ownerToken',
   // Portal audit names other viewers' connections and refusals: @admin, like every read of other people's sessions.
   'portals.audit',
+  // A public URL puts this server on the internet: starting and stopping it is the owner's decision, and the status
+  // names who started it. Guests arriving through it never reach these.
+  'tunnel.status',
+  'tunnel.start',
+  'tunnel.stop',
   // Creating an organization turns membership on for everyone; removing one deletes its memberships.
   'orgs.create',
   'orgs.remove',
@@ -872,6 +877,8 @@ export const uiOperations: ReadonlyArray<string> = [
   // The Review panel: a thread's whole change set against its base, with the line comments on it (a read of the same
   // tree `workspaces.diff` returns, so a full client gets it and a `@default` token does not).
   'reviews.threadDiff',
+  // Where the internet reaches this server: every copied link (Share, a thread's address) is built on it.
+  'web.publicOrigin',
   // Invitations (invites built-in): the thread header's Invite sheet creates, lists and revokes them, and an invitee
   // redeems an installation link. A guest never reaches any of them (see `guestOperations`).
   'invites.create',

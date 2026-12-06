@@ -1,0 +1,15 @@
+$ mao tunnel status --remote
+not reachable from the internet
+tailscale-funnel: Funnel is not allowed on this tailnet yet
+cloudflared: cloudflared is not installed
+
+$ mao tunnel start   # a one-shot command is not the server
+error: this process is not `mao serve`, so a tunnel would stop the moment the command exits
+hint: Start it on the running server: `mao tunnel start --remote`, or Turn on under General access in the web Share menu.
+
+$ mao tunnel start --remote   # this tailnet has not allowed Funnel yet, and cloudflared is not installed
+error: Tailscale Funnel is not turned on for this tailnet yet
+hint: Open https://login.tailscale.com/f/funnel?node=<this machine>, allow Funnel for this machine (one click, as the tailnet admin), then start it again.
+
+$ mao web origin --remote
+only this machine opens the page; `mao tunnel start --remote` makes it reachable

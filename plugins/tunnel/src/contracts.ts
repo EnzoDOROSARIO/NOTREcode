@@ -1,0 +1,67 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+
+export const TunnelProvider = Schema.Literals(['tailscale-funnel', 'cloudflared'])
+export type TunnelProvider = typeof TunnelProvider.Type
+
+/** Whether this server has a public https URL right now, who started it, and which tunnel programs this machine has. */
+export const TunnelStatus = Schema.Struct({
+  /** The public origin (`https://box.tail0000.ts.net:8443`, `https://word-word.trycloudflare.com`); null while off. */
+  url: Schema.NullOr(Schema.String),
+  provider: Schema.NullOr(TunnelProvider),
+  /** The participant that started it: the tunnel is theirs, and it stops with `mao serve`. */
+  startedBy: Schema.NullOr(Schema.String),
+  startedAt: Schema.NullOr(Schema.Int),
+  /** Each tunnel this machine has, in the order `auto` tries them: whether it can start now, and the step it needs if not. */
+  providers: Schema.Array(
+    Schema.Struct({
+      id: TunnelProvider,
+      usable: Schema.Boolean,
+      /** `tailscale is not installed`, `Funnel is not allowed on this tailnet yet`…; null when usable. */
+      why: Schema.NullOr(Schema.String),
+    }),
+  ),
+  /** What tunnel.start with no provider tries first: `tunnel.provider`, else the first usable, else the one whose next step it shows. */
+  preferred: Schema.NullOr(TunnelProvider),
+})
+export type TunnelStatus = typeof TunnelStatus.Type
+
+/** The tunnel did not start, and nothing was published; `hint` (and `link`, when one click fixes it) is the next step. */
+export class TunnelFailed extends Schema.TaggedError<TunnelFailed>()('TunnelFailed', {
+  reason: Schema.Literals(['not-serving', 'sign-in-off', 'not-installed', 'funnel-off', 'exited', 'timeout']),
+  message: Schema.String,
+  hint: Schema.String,
+  link: Schema.optionalKey(Schema.String),
+}) {}
+
+export const tunnelStatus = defineOperation({
+  id: 'tunnel.status',
+  kind: 'query',
+  description:
+    'Whether this server is reachable from the internet: the public https URL a Tailscale Funnel or cloudflared quick tunnel answers on, who started it and when, and which of the two programs this machine has. Read-only.',
+  input: Schema.Struct({}),
+  output: TunnelStatus,
+})
+
+export const tunnelStart = defineOperation({
+  id: 'tunnel.start',
+  kind: 'mutation',
+  description:
+    'Make this `mao serve` reachable from the internet at a public https URL, until tunnel.stop or until `mao serve` stops: Tailscale Funnel when this machine is on a tailnet, else a cloudflared quick tunnel. Everyone arriving through it must sign in or hold an invitation; it never grants the owner’s access. Already running answers the same URL. Must run inside `mao serve` (`--remote` from the CLI). Runs only when the user asked.',
+  input: Schema.Struct({
+    provider: Schema.optionalKey(Schema.Literals(['auto', 'tailscale-funnel', 'cloudflared'])).annotate({
+      description: 'Which tunnel: `auto` (default, or the `tunnel.provider` setting) tries the usable ones, Tailscale Funnel first.',
+    }),
+  }),
+  output: TunnelStatus,
+  error: TunnelFailed,
+})
+
+export const tunnelStop = defineOperation({
+  id: 'tunnel.stop',
+  kind: 'mutation',
+  description:
+    'Stop the public URL tunnel.start opened: the tunnel program exits and the URL stops answering at once. Not running is not an error. Runs only when the user asked.',
+  input: Schema.Struct({}),
+  output: TunnelStatus,
+})

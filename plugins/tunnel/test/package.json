@@ -1,0 +1,14 @@
+{
+  "name": "@maocode/tunnel-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/tunnel": "workspace:*",
+    "effect": "catalog:"
+  }
+}

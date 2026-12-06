@@ -141,6 +141,7 @@ describe('local profile', () => {
               'activity',
               'catch-up',
               'themes',
+              'tunnel',
             ],
           })
           assert.isNumber(info.bootMillis)

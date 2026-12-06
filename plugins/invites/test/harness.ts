@@ -1,5 +1,5 @@
 import { makeKernelWithBus } from '@maocode/events-bus/testing'
-import { type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
+import { type Invocation, type KernelShape, type Plugin, withInvocation } from '@maocode/kernel'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { makeMembersPlugin } from '@maocode/members'
 import { makeParticipantsPlugin } from '@maocode/participants'
@@ -31,13 +31,14 @@ const text = (value: string): MessagePart => ({ _tag: 'Text', text: value })
 export const origin = 'https://mates.tail1234.ts.net:7340'
 
 /** The plugins an invitation needs: threads, the member rule, guest profiles and the browser link, then invites. */
-export const invitesKernel = (options: InvitesPluginOptions = {}) =>
+export const invitesKernel = (options: InvitesPluginOptions = {}, extra: ReadonlyArray<Plugin> = []) =>
   makeKernelWithBus([
     threadsPlugin,
     makeParticipantsPlugin(),
     makeMembersPlugin({ owners: ['root'] }),
     webAuthPlugin(),
     makeInvitesPlugin({ ttlSeconds: 3_600, auditEvents: 50, ...options }),
+    ...extra,
   ])
 
 /** The same installation without web-auth: the row and the grant exist, minting and ending sessions cannot. */

@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, withInvocation } from '@maocode/kernel'
+import { contribute, definePlugin, type KernelShape, withInvocation } from '@maocode/kernel'
 import { membersAdd, orgsCreate } from '@maocode/members/contracts'
 import { messagesList, threadsCreate, threadsGet, threadsList } from '@maocode/threads/contracts'
+import { webPublicOrigin } from '@maocode/web-auth'
 import { Effect, Exit } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { invitesAudit, invitesCreate } from '../src/index.ts'
@@ -257,6 +258,22 @@ describe('invites: who may', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.effect('while a public URL is running, the link is built on it without anyone naming an origin', () =>
+    Effect.gen(function* () {
+      const publicUrl = 'https://box-a.tail0000.ts.net:8443'
+      // What the tunnel plugin does while it runs: it decorates the one public-origin answer.
+      const tunnel = definePlugin({
+        id: 'tunnel-fixture',
+        version: '1.0.0',
+        setup: Effect.succeed([contribute(webPublicOrigin).finalize({ name: 'tunnel', map: () => Effect.succeed({ origin: publicUrl }) })]),
+      })
+      const kernel = yield* invitesKernel({}, [tunnel])
+      const thread = yield* createThread(kernel, root, 'Public')
+      const created = yield* createInvite(kernel, root, { thread: thread.id, target: 'anyone' }, false)
+      assert.isTrue(created.link.startsWith(`${publicUrl}/?thread=${thread.id}#login=`), created.link)
+    }).pipe(Effect.provide(database)),
+  )
+
   it.effect('with no browser-reachable URL it fails with the three fixes and mints nothing', () =>
     Effect.gen(function* () {
       const kernel = yield* invitesKernel()
@@ -265,7 +282,7 @@ describe('invites: who may', () => {
       const text = failureText(refused)
       assert.strictEqual(reasonOf(text), 'no-origin', text)
       assert.include(text, 'tailnet', 'the tailnet URL is one option')
-      assert.include(text, 'tunnel', 'an https tunnel is another')
+      assert.include(text, 'mao tunnel start', 'a public URL is another')
       assert.include(text, '--origin', 'a one-off origin is the third')
       const sql = yield* SqlClient.SqlClient
       assert.strictEqual(yield* countOf(sql, 'web_logins'), 0, 'no browser link was minted')

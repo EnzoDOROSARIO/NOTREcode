@@ -144,6 +144,7 @@ describe('built-in plugins', () => {
               'activity',
               'catch-up',
               'themes',
+              'tunnel',
             ])
             assert.isAbove(ids.indexOf('inbox'), ids.indexOf('threads'))
             assert.isAbove(ids.indexOf('inbox'), ids.indexOf('runs'))

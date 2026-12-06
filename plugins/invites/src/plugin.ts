@@ -83,7 +83,7 @@ const noOrigin = () =>
   failure(
     'no-origin',
     'no browser-reachable URL is configured, so the invitation link would only open on this machine',
-    'Name the address a guest’s browser reaches, one of: this machine’s tailnet URL (`mao config set web-auth.publicUrl http://<host>.ts.net:<port>`), an https tunnel URL (`tailscale funnel <port>` or `cloudflared tunnel --url http://127.0.0.1:<port>`, then set it as web-auth.publicUrl), or `--origin <url>` for this invitation.',
+    'Make this server reachable from the internet with `mao tunnel start --remote` (or Make reachable in the Share menu), name this machine’s tailnet URL (`mao config set web-auth.publicUrl http://<host>.ts.net:<port>`), or pass `--origin <url>` for this invitation.',
   )
 
 const storage = (message: string) => failure('storage', message, 'Retry; if it keeps failing, check that the SQLite database is healthy (`mao doctor`).')
@@ -95,10 +95,10 @@ const ThreadAccess = Schema.Struct({ enforced: Schema.Boolean, rights: Schema.Ar
 const decodeAccess = Schema.decodeUnknownOption(ThreadAccess)
 const MembersMe = Schema.Struct({ installationOwner: Schema.Boolean })
 const decodeMe = Schema.decodeUnknownOption(MembersMe)
-const ConfigSettings = Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Json })) })
-const decodeConfig = Schema.decodeUnknownOption(ConfigSettings)
 const RuntimeServer = Schema.Struct({ server: Schema.NullOr(Schema.Struct({ url: Schema.String })) })
 const decodeServer = Schema.decodeUnknownOption(RuntimeServer)
+const PublicOrigin = Schema.Struct({ origin: Schema.NullOr(Schema.String) })
+const decodeOrigin = Schema.decodeUnknownOption(PublicOrigin)
 const GuestLink = Schema.Struct({ link: Schema.String, expiresAt: Schema.Int, warnings: Schema.Array(Schema.String) })
 const decodeGuestLink = Schema.decodeUnknownOption(GuestLink)
 const GuestSessions = Schema.Struct({
@@ -318,20 +318,6 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           return yield* forbiddenOwner()
         })
 
-      /** `web-auth.publicUrl`, when the config plugin answers: the origin a VPS, a reverse proxy or a tailnet name uses. */
-      const configuredOrigin = Effect.gen(function* () {
-        const kernel = yield* Kernel
-        const output = yield* kernel.invokeEncoded('config.get', { plugin: 'web-auth' }).pipe(
-          Effect.map(Option.some),
-          Effect.catch(error => (isUnknownOperation(error) ? Effect.succeed(Option.none()) : Effect.fail(storage(messageOf(error))))),
-        )
-        if (Option.isNone(output)) return undefined
-        const decoded = decodeConfig(output.value)
-        if (Option.isNone(decoded)) return yield* storage('config.get returned an unexpected answer')
-        const setting = decoded.value.settings.find(entry => entry.key === 'web-auth.publicUrl')
-        return setting !== undefined && typeof setting.value === 'string' ? setting.value : undefined
-      })
-
       /** The address this server bound, when it is serving: the fallback for a tailnet-only installation. */
       const boundUrl = Effect.gen(function* () {
         const kernel = yield* Kernel
@@ -345,10 +331,21 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         return decoded.value.server === null ? undefined : decoded.value.server.url
       })
 
-      /** The origin the link is built on: the input, web-auth's publicUrl, then a bound tailnet URL; else no usable URL. */
+      /** `web.publicOrigin`: a running public URL, else `web-auth.publicUrl`; undefined while web-auth is not loaded. */
+      const publicOrigin = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const output = yield* kernel.invokeEncoded('web.publicOrigin', {}).pipe(
+          Effect.map(Option.some),
+          Effect.catch(error => (isUnknownOperation(error) ? Effect.succeed(Option.none()) : Effect.fail(storage(messageOf(error))))),
+        )
+        if (Option.isNone(output)) return undefined
+        return Option.match(decodeOrigin(output.value), { onNone: () => undefined, onSome: value => value.origin ?? undefined })
+      })
+
+      /** The origin the link is built on: the input, the server's public origin, then a bound tailnet URL. */
       const originOf = (explicit: string | undefined) =>
         Effect.gen(function* () {
-          const configured = explicit ?? (yield* configuredOrigin)
+          const configured = explicit ?? (yield* publicOrigin)
           if (configured !== undefined) {
             const usable = reachableOrigin(configured)
             if (usable !== undefined) return usable

@@ -1,0 +1,56 @@
+{
+  "plugin": "tunnel",
+  "features": [
+    {
+      "id": "public-url",
+      "title": "Make this server reachable from the internet",
+      "summary": "tunnel.start opens a public https URL for `mao serve` through Tailscale Funnel (foreground, port 8443) or else a cloudflared quick tunnel, records who started it, and stops it on tunnel.stop or when the server stops. A tailnet without Funnel answers Tailscale's one-click enable link. Visitors through it are remote: sign-in or an invitation, never the owner's page.",
+      "surfaces": ["server", "cli"],
+      "operations": ["tunnel.status", "tunnel.start", "tunnel.stop"],
+      "settings": ["tunnel.provider", "tunnel.tailscaleBinary", "tunnel.cloudflaredBinary", "tunnel.funnelHttpsPort", "tunnel.readySeconds"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tunnel/test/tunnel.test.ts",
+          "test": "nothing runs until a person starts it; Funnel comes first and answers its https URL, owned by whoever started it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tunnel/test/tunnel.test.ts",
+          "test": "Funnel takes a port no `tailscale serve` entry holds, never replacing the owner’s tailnet-only serve"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tunnel/test/tunnel.test.ts",
+          "test": "the tunnel stops when the server that holds it stops"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tunnel/test/tunnel.test.ts",
+          "test": "a tailnet without Funnel says so and picks cloudflared; asked for Funnel alone it answers Tailscale’s one-click link"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tunnel/test/tunnel.test.ts",
+          "test": "`tunnel.provider` picks the tunnel when both can start; Funnel not allowed and no cloudflared still answers the enable link"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tunnel/test/tunnel.test.ts",
+          "test": "refuses, running nothing, outside `mao serve`, with sign-in off, or with no tunnel program"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/tunnel/evidence/mao-tunnel.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/tunnel/evidence/mao-tunnel.txt"]
+        }
+      }
+    }
+  ]
+}

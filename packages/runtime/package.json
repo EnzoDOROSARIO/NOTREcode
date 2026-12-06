@@ -125,6 +125,7 @@
     "@maocode/transport": "workspace:*",
     "@maocode/triggers": "workspace:*",
     "@maocode/tui-mcp": "workspace:*",
+    "@maocode/tunnel": "workspace:*",
     "@maocode/tweet-context": "workspace:*",
     "@maocode/ui-kit": "workspace:*",
     "@maocode/web-app": "workspace:*",

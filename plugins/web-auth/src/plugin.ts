@@ -1,4 +1,4 @@
-import { CallerGrant, contribute, CurrentInvocation, definePlugin, type Participant, Verdict, whenLoaded, withInvocation } from '@maocode/kernel'
+import { CallerGrant, contribute, CurrentInvocation, definePlugin, Kernel, type Participant, Verdict, whenLoaded, withInvocation } from '@maocode/kernel'
 import { NotificationKinds } from '@maocode/runtime-contracts/notifications'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
@@ -15,6 +15,7 @@ import {
   webApproveAccess,
   webDenyAccess,
   webExtend,
+  webPublicOrigin,
   webGuestLogin,
   webGuestRevoke,
   webGuestSessions,
@@ -202,6 +203,13 @@ const exposures = exposeTools({
     { _tag: 'Tool', operation: webRevoke.id, destructive: true, cli: { positional: ['id'], capabilities: [] } },
     {
       _tag: 'Tool',
+      operation: webPublicOrigin.id,
+      title: 'Where the internet reaches this server',
+      cli: { path: ['web', 'origin'], capabilities: [] },
+      render: { _tag: 'Text', lines: ['{origin|default:only this machine opens the page; `mao tunnel start --remote` makes it reachable}'] },
+    },
+    {
+      _tag: 'Tool',
       operation: webExtend.id,
       cli: { path: ['web', 'extend'], positional: ['id'], flags: { days: 'days' }, capabilities: [] },
       render: { _tag: 'Text', lines: ['{id}: expires {expiresAt|time}.'] },
@@ -290,6 +298,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       webAccessRequests,
       webApproveAccess,
       webDenyAccess,
+      webPublicOrigin,
     ],
     setup: Effect.gen(function* () {
       const settings = resolveWebAuthOptions(yield* Schema.decodeUnknownEffect(WebAuthOptions)(options))
@@ -320,10 +329,17 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
                 : [`the served page needs "@ui" in server.expose. ${exposeHint}`],
             )
 
-      /** The origin a browser reaches: the input, `publicUrl`, the bound address, then `server.host`/`server.port`. */
+      /** Through the kernel, so a running public URL (the tunnel plugin's decoration) wins over the setting. */
+      const publicOrigin = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const answer = yield* kernel.invoke(webPublicOrigin, {})
+        return answer.origin ?? undefined
+      }).pipe(Effect.orElseSucceed(() => settings.publicUrl))
+
+      /** The origin a browser reaches: the input, the public origin, the bound address, then `server.host`/`server.port`. */
       const originOf = (input: { readonly origin?: string | undefined }) =>
         Effect.gen(function* () {
-          const configured = input.origin ?? settings.publicUrl
+          const configured = input.origin ?? (yield* publicOrigin)
           if (configured !== undefined) return yield* resolveOrigin(configured, settings.allowInsecureOrigins)
           const bound = options.address === undefined ? Option.none<string>() : yield* options.address
           if (Option.isSome(bound) && !wildcardHosts.has(hostOf(bound.value)))
@@ -706,6 +722,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
 
       return [
         contribute(webLogin).impl({ name: 'web', strength: 'default', run: mintLink }),
+        contribute(webPublicOrigin).impl({ name: 'web', run: () => Effect.succeed({ origin: settings.publicUrl?.replace(/\/+$/u, '') ?? null }) }),
         contribute(webRedeem).impl({ name: 'web', strength: 'default', run: redeemCode }),
         contribute(webSessions).impl({ name: 'sqlite', strength: 'default', run: listSessions }),
         contribute(webRevoke).impl({ name: 'sqlite', strength: 'default', run: revokeSession }),

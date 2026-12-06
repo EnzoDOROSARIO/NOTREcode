@@ -82,6 +82,7 @@ describe.concurrent('W1 wiring', () => {
           'activity',
           'catch-up',
           'themes',
+          'tunnel',
           'plugin-manager',
           'models',
           'tools',

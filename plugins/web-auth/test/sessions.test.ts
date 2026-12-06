@@ -1,12 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, definePlugin, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { type WebAuthPluginOptions, webAuthPlugin, WebSessions, webExtend, webLogin, webRedeem, webRevoke, webSessions } from '../src/index.ts'
+import { type WebAuthPluginOptions, webAuthPlugin, WebSessions, webExtend, webLogin, webPublicOrigin, webRedeem, webRevoke, webSessions } from '../src/index.ts'
 
 /** Alice is the person who mints a login link; the browser redeems it, so its session answers as her. */
 const alice = human('alice')
@@ -70,6 +70,26 @@ const scenario = (title: string, body: (harness: Harness) => Effect.Effect<void,
   )
 
 describe('web app sessions', () => {
+  it.effect('with no origin asked, a link follows the public origin: the setting, then a running public URL over it', () =>
+    Effect.gen(function* () {
+      const filename = yield* databaseFile
+      const publicUrl = 'https://box-a.tail0000.ts.net:8443'
+      // What the tunnel plugin contributes while it runs.
+      const tunnel = definePlugin({
+        id: 'tunnel-fixture',
+        version: '1.0.0',
+        setup: Effect.succeed([contribute(webPublicOrigin).finalize({ name: 'tunnel', map: () => Effect.succeed({ origin: publicUrl }) })]),
+      })
+      yield* Effect.gen(function* () {
+        const configured = yield* makeKernel([webAuthPlugin({ publicUrl: 'https://studio.example.com/' })])
+        assert.deepStrictEqual(yield* configured.invoke(webPublicOrigin, {}), { origin: 'https://studio.example.com' })
+        assert.isTrue((yield* loginWithoutOrigin(configured)).link.startsWith('https://studio.example.com/#login='))
+        const tunnelled = yield* makeKernel([webAuthPlugin({ publicUrl: 'https://studio.example.com/' }), tunnel])
+        assert.isTrue((yield* loginWithoutOrigin(tunnelled)).link.startsWith(`${publicUrl}/#login=`), 'a running public URL wins')
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   scenario('a login link redeems once, as the participant who minted it, and expires after ten minutes', ({ kernel }) =>
     Effect.gen(function* () {
       const minted = yield* login(kernel)

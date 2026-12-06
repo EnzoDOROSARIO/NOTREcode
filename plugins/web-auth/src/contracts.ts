@@ -200,6 +200,22 @@ export const webDenyAccess = defineOperation({
   error: WebFailure,
 })
 
+/**
+ * The one answer to "where does the internet reach this server": every place that copies or shows a page address
+ * (Share, invitations, login links, thread links) reads it, so a running public URL changes them all at once.
+ */
+export const webPublicOrigin = defineOperation({
+  id: 'web.publicOrigin',
+  kind: 'query',
+  description:
+    'The origin a browser on another machine reaches this server at, or null when it has none: a running public URL (tunnel.start) first, then the `web-auth.publicUrl` setting. Every copied page link (Share, invitations, login links, thread links) is built on it. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    /** `https://box.tail0000.ts.net:8443`, with no trailing slash; null while only this machine can open the page. */
+    origin: Schema.NullOr(Schema.String),
+  }),
+})
+
 export const webLogin = defineOperation({
   id: 'web.login',
   kind: 'mutation',
@@ -359,4 +375,5 @@ export const operations = [
   webAccessRequests,
   webApproveAccess,
   webDenyAccess,
+  webPublicOrigin,
 ] as const

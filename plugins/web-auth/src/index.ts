@@ -22,6 +22,7 @@ export {
   webGuestRevoke,
   webGuestSessions,
   webLogin,
+  webPublicOrigin,
   webRedeem,
   webRequestAccess,
   webRequestStatus,

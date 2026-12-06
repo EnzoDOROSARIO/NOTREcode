@@ -41,6 +41,10 @@ tailscale.maoPort                  (plugin default)       default
 tailscale.serveHttpsPort           (plugin default)       default
   The HTTPS port `mao tailscale serve start` serves this maocode on. Default:
   8444.
+tunnel.funnelHttpsPort             (plugin default)       default
+  The public HTTPS port Funnel answers on (Tailscale allows 443, 8443 and
+  10000). Unset: the first of 8443, 10000 and 443 no `tailscale serve` entry
+  holds.
 agent-plan.stepTiming              (plugin default)       default
   Report how long each step took. Default on.
 ai-accounts.dshCredentials         true                   default
@@ -148,5 +152,5 @@ whiteboard.enabled                 false                  default
   Load the whiteboard plugin. Excalidraw whiteboards per thread and project:
   agents draw shapes, text and arrows, read boards back and export PNG/SVG
   (whiteboard.*).
-42 settings found
+43 settings found
 

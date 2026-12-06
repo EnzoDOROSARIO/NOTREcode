@@ -111,6 +111,7 @@
     "@maocode/toolchain",
     "@maocode/tools-core",
     "@maocode/triggers",
+    "@maocode/tunnel",
     "@maocode/tui-mcp",
     "@maocode/tweet-context",
     "@maocode/watchtower",
@@ -242,7 +243,8 @@
           "activity": {},
           "catch-up": {},
           "themes": {},
-          "tailscale": {}
+          "tailscale": {},
+          "tunnel": {}
         }
       }
     }

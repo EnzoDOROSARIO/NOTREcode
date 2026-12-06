@@ -18,6 +18,7 @@ import { tailscaleBuiltin } from '@maocode/tailscale/builtin'
 import { threadTitlesBuiltin } from '@maocode/thread-titles/builtin'
 import { themesBuiltin } from '@maocode/themes/builtin'
 import { timestampsBuiltin } from '@maocode/timestamps/builtin'
+import { tunnelBuiltin } from '@maocode/tunnel/builtin'
 import { tweetContextBuiltin } from '@maocode/tweet-context/builtin'
 import { webmcpBuiltin } from '@maocode/webmcp/builtin'
 import { workstreamBuiltin } from '@maocode/workstream/builtin'
@@ -53,6 +54,7 @@ export type CarriedPackages = {
   readonly '@maocode/thread-titles': typeof import('@maocode/thread-titles')
   readonly '@maocode/themes': typeof import('@maocode/themes')
   readonly '@maocode/timestamps': typeof import('@maocode/timestamps')
+  readonly '@maocode/tunnel': typeof import('@maocode/tunnel')
   readonly '@maocode/tweet-context': typeof import('@maocode/tweet-context')
   readonly '@maocode/webmcp': typeof import('@maocode/webmcp')
   readonly '@maocode/workstream': typeof import('@maocode/workstream')
@@ -81,6 +83,7 @@ export const pluginBuiltinEntries = {
   '@maocode/thread-titles': () => builtin(threadTitlesBuiltin),
   '@maocode/themes': () => builtin(themesBuiltin),
   '@maocode/timestamps': () => builtin(timestampsBuiltin),
+  '@maocode/tunnel': () => builtin(tunnelBuiltin),
   '@maocode/tweet-context': () => builtin(tweetContextBuiltin),
   '@maocode/webmcp': () => builtin(webmcpBuiltin),
   '@maocode/workstream': () => builtin(workstreamBuiltin),
