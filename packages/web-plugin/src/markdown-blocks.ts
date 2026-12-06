@@ -161,13 +161,18 @@ export const parseBlocks = (source: string): ReadonlyArray<Block> => {
   return blocks
 }
 
+/**
+ * Inline code as DSH draws it (dshfiles `ui-styles/src/transcript.css`): a 0.9 em chip with a 4 px radius and no border
+ * that flows with the sentence, and a chip a line break splits keeps its fill and edges on both lines.
+ */
 export const codeSpan = css.class({
-  paddingBlock: 'px',
-  $raw: { paddingInline: '5px' },
-  borderRadius: 'xs',
+  borderRadius: 'sm',
   backgroundColor: 'bg-muted',
   fontFamily: 'mono',
   fontSize: 'code',
+  paddingInline: 0.5,
+  boxDecorationBreak: 'clone',
+  $raw: { WebkitBoxDecorationBreak: 'clone' },
 })
 
 export const headingStyle = css.class({ fontWeight: 'semibold' })
@@ -212,10 +217,14 @@ export const codeBlock = css.class({
   '& code': { font: 'inherit' },
 })
 
+/** DSH's links: the accent at medium weight, a dotted underline only under the pointer or the focus. */
 export const linkStyle = css.class({
   color: 'accent-ink',
-  textDecoration: 'underline',
-  textUnderlineOffset: '2px',
+  fontWeight: 'medium',
+  textDecoration: 'none',
+  textUnderlineOffset: '3px',
+  _hover: { textDecorationLine: 'underline', textDecorationStyle: 'dotted' },
+  _focusVisible: { textDecorationLine: 'underline', textDecorationStyle: 'dotted' },
   '& code': { color: 'inherit' },
 })
 
@@ -275,13 +284,21 @@ export const headerCell = {
   right: css.class(headerBase, { textAlign: 'right' }),
 }
 
-/** The container `markdownView` draws into: block spacing, lists, quotes and tables. */
+/**
+ * The container `markdownView` draws into: block spacing, lists, quotes and tables, on DSH's reading rhythm (dshfiles
+ * `AssistantMarkdown.module.css`): 12 px between blocks, a heading 24 px under the block above and 8 px over its own,
+ * bold at 600, list items 4 px apart behind muted markers.
+ */
 export const prose = css.class({
   overflowWrap: 'anywhere',
   '& > *': { margin: 0, marginBottom: 1.5 },
+  '& > [data-markdown-heading]': { marginTop: 3, marginBottom: 1 },
+  '& > [data-markdown-heading]:first-child': { marginTop: 0 },
   '& > :last-child': { marginBottom: 0 },
-  '& ul, & ol': { $raw: { paddingLeft: '22px' } },
-  '& li + li': { marginTop: 0.25 },
+  '& strong': { fontWeight: 'semibold' },
+  '& ul, & ol': { $raw: { paddingLeft: '1.25em' } },
+  '& li + li': { marginTop: 0.5 },
+  '& li::marker': { color: 'fg-muted' },
   '& blockquote': { paddingLeft: 1.5, borderLeftWidth: '3px', borderLeftStyle: 'solid', borderLeftColor: 'border-strong', color: 'fg-muted' },
 })
 

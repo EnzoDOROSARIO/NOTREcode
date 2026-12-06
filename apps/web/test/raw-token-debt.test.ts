@@ -238,9 +238,10 @@ const collectRawEscapes = (
  * hand-tuned paddings of the pill and row recipes ported from the design. Counts only ever go down.
  */
 const rawTokenDebt: ReadonlyArray<RawEscape> = [
-  // Markdown: a 5 px span pad, the list indent and the fade under a table's scroll bar.
-  { file: '../../packages/web-plugin/src/markdown-blocks.ts', recipe: 'codeSpan', property: 'paddingInline', value: '5px', count: 1 },
-  { file: '../../packages/web-plugin/src/markdown-blocks.ts', recipe: 'prose.& ul, & ol', property: 'paddingLeft', value: '22px', count: 1 },
+  // Markdown: Safari's prefixed spelling of an inline code chip split by a line end (it has no unprefixed one), DSH's
+  // 1.25 em list indent (it follows the reader's font size) and the fade under a table's scroll bar.
+  { file: '../../packages/web-plugin/src/markdown-blocks.ts', recipe: 'codeSpan', property: 'WebkitBoxDecorationBreak', value: 'clone', count: 1 },
+  { file: '../../packages/web-plugin/src/markdown-blocks.ts', recipe: 'prose.& ul, & ol', property: 'paddingLeft', value: '1.25em', count: 1 },
   {
     file: '../../packages/web-plugin/src/markdown-blocks.ts',
     recipe: 'tableFrame.&::after',
@@ -301,6 +302,14 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // `web.fontSize`: the thread panel sets the conversation's size per installation (13–18 px) on a custom property, and
   // a token would resolve it at the root instead of at the panel that sets it.
   { file: 'src/web/views/timeline-component.ts', recipe: 'styles.timeline', property: 'fontSize', value: 'var(--mao-conversation-text, 14px)', count: 1 },
+  // DSH's phone prose step: the reader's own size, never under 15 px on a phone.
+  {
+    file: 'src/web/views/timeline-component.ts',
+    recipe: 'styles.timeline.phone',
+    property: 'fontSize',
+    value: 'max(var(--mao-conversation-text, 14px), 15px)',
+    count: 1,
+  },
   { file: 'src/web/views/composer-component.ts', recipe: 'styles.input', property: 'fontSize', value: 'var(--mao-conversation-text, 14px)', count: 1 },
   // The notch and the home bar: no token can read the device's insets, and a sheet is where they bite.
   {

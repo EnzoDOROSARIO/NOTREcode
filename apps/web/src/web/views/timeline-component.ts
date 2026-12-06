@@ -202,8 +202,15 @@ const glyphs = {
 }
 
 const styles = {
-  // `web.fontSize`, set on the thread panel: prose and code follow it, the meta lines keep their own fixed sizes.
-  timeline: css.class({ display: 'flex', flexDirection: 'column', gap: 2, $raw: { fontSize: 'var(--mao-conversation-text, 14px)' } }),
+  // `web.fontSize`, set on the thread panel: prose and code follow it, the meta lines keep their own fixed sizes. A phone
+  // reads it at 15 px or more, DSH's phone prose step (dshfiles `--dshx-density-text-prose`).
+  timeline: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 2,
+    $raw: { fontSize: 'var(--mao-conversation-text, 14px)' },
+    phone: { $raw: { fontSize: 'max(var(--mao-conversation-text, 14px), 15px)' } },
+  }),
   author: css.class({ margin: 0, marginBottom: 0.25, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
   // A sidebar-wide pane has no room to spare for the indent that marks a message as yours: the bubble's fill already does.
   turnUser: css.class({

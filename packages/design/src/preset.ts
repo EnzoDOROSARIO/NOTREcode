@@ -34,7 +34,7 @@ const tokens = define.tokens({
     base: '14px',
     lg: '18px',
     xl: '22px',
-    code: '0.86em',
+    code: '0.9em',
     heading: '1.2em',
   },
   fontWeights: { normal: '400', medium: '500', semibold: '600' },
