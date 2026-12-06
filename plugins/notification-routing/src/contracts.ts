@@ -1,5 +1,5 @@
 import { defineOperation, Kernel } from '@maocode/kernel'
-import { NotificationAudienceUnsupported, NotificationRecipient, RouteRequest } from '@maocode/runtime-contracts/notifications'
+import { NotificationAudienceUnsupported, NotificationRecipient, NotificationSeverity, RouteRequest } from '@maocode/runtime-contracts/notifications'
 import { Cause, Effect, Option, Schema } from 'effect'
 
 /**
@@ -190,8 +190,29 @@ const PreferenceRule = Schema.Struct({
 /** One stored quiet window, and the device it is narrowed to (`null` for the account). */
 const QuietHoursPreference = Schema.Struct({ quiet: QuietHours, device: Schema.NullOr(BoundedId), updatedAt: Millis })
 
-/** Everything one person's settings read back: every rule and window they own, and nothing of anybody else's. */
-export const PreferencesView = Schema.Struct({ rules: Schema.Array(PreferenceRule), quietWindows: Schema.Array(QuietHoursPreference) })
+/** One kind a producer declared, as a settings surface lists it: its id, its title and how much it interrupts. */
+export const NotificationKindInfo = Schema.Struct({ id: BoundedId, title: Schema.String, severity: NotificationSeverity })
+export type NotificationKindInfo = typeof NotificationKindInfo.Type
+
+/**
+ * What one kind gets on one channel for the person's account, after every rule they stored: the same precedence a routed
+ * event uses, so a settings surface shows the answer instead of re-deriving it. `*` is every kind no narrower rule names.
+ */
+const EffectivePreference = Schema.Struct({ kind: BoundedId, channel: BoundedId, decision: PreferenceDecision, reason: RouteReason })
+
+/**
+ * Everything one person's settings read back: every rule and window they own, and nothing of anybody else's; the channels
+ * this installation dispatches to, the kinds its producers declared, each kind's effective answer per channel, and whether
+ * the installation asks a judge about urgency (so a surface offers the advice switch only where it can matter).
+ */
+export const PreferencesView = Schema.Struct({
+  rules: Schema.Array(PreferenceRule),
+  quietWindows: Schema.Array(QuietHoursPreference),
+  channels: Schema.Array(BoundedId),
+  kinds: Schema.Array(NotificationKindInfo),
+  effective: Schema.Array(EffectivePreference),
+  urgencyAdvice: Schema.Literals(['off', 'decide']),
+})
 export type PreferencesView = typeof PreferencesView.Type
 
 /** The preference rows could not be decoded or persisted; the notification itself is unaffected. */

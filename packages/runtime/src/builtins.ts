@@ -446,6 +446,40 @@ const notificationRefusal = (outcome: Exclude<RouteOutcome, { _tag: 'Routed' } |
         }
 
 /**
+ * Every notification kind this runtime's producers declare, each with the one owner the center accepts it from. The center
+ * registers them and the router lists them in Settings, so both read this one list; loaded only when either plugin loads.
+ */
+const producedNotificationKinds = async () => {
+  const web = await import('@maocode/web-auth/notification')
+  const budgets = await import('@maocode/budgets/notification')
+  const harness = await import('@maocode/ai-accounts/notification')
+  const queueNotifications = await import('@maocode/integration-queue/notification')
+  const shellNotifications = await import('@maocode/tools-core/notification')
+  const agentNotifications = await import('@maocode/agent-runtimes/notification')
+  const healthNotifications = await import('@maocode/observability/notification')
+  const reviewNotifications = await import('@maocode/reviews/notification')
+  const goalNotifications = await import('@maocode/goals/notification')
+  const clientNotifications = await import('@maocode/server-clients/notification')
+  const questionNotifications = await import('@maocode/agent-loop/notification')
+  const mailNotifications = await import('@maocode/agent-mail/notification')
+  return [
+    { kind: web.webAccessRequestKind, owner: { ...web.webAccessProducer, installation: null } },
+    { kind: budgets.budgetsThresholdKind, owner: { ...budgets.budgetsProducer, installation: null } },
+    { kind: budgets.budgetsExceededKind, owner: { ...budgets.budgetsProducer, installation: null } },
+    { kind: harness.harnessUpdateAvailableKind, owner: { ...harness.harnessUpdateProducer, installation: null } },
+    ...queueNotifications.queueNotificationKinds,
+    ...shellNotifications.shellNotificationKinds,
+    ...agentNotifications.agentRuntimeNotificationKinds,
+    ...healthNotifications.healthNotificationKinds,
+    ...reviewNotifications.reviewNotificationKinds,
+    ...goalNotifications.goalNotificationKinds,
+    ...clientNotifications.serverClientNotificationKinds,
+    ...questionNotifications.questionNotificationKinds,
+    ...mailNotifications.mailNotificationKinds,
+  ]
+}
+
+/**
  * The inbox's delivery-policy seam, answered by whichever router is installed: the inbox cannot import one (they compose
  * the same audience resolver, and a router may be a third-party plugin), so the runtime that composes both asks here. No
  * router answers `None`, which is the center's signal to route by category alone; a refusal keeps its own bounded health
@@ -549,18 +583,6 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     },
     load: async config => {
       const inbox = await loadPlugin('@maocode/inbox')
-      const web = await import('@maocode/web-auth/notification')
-      const budgets = await import('@maocode/budgets/notification')
-      const harness = await import('@maocode/ai-accounts/notification')
-      const queueNotifications = await import('@maocode/integration-queue/notification')
-      const shellNotifications = await import('@maocode/tools-core/notification')
-      const agentNotifications = await import('@maocode/agent-runtimes/notification')
-      const healthNotifications = await import('@maocode/observability/notification')
-      const reviewNotifications = await import('@maocode/reviews/notification')
-      const goalNotifications = await import('@maocode/goals/notification')
-      const clientNotifications = await import('@maocode/server-clients/notification')
-      const questionNotifications = await import('@maocode/agent-loop/notification')
-      const mailNotifications = await import('@maocode/agent-mail/notification')
       const desktop = config.desktopNotifications
       const webPush = config.webPush
       const options = {
@@ -570,21 +592,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
         terminalNotifications: config.terminalNotifications,
         categories: config.categories,
         // The kinds the center accepts, each from its one in-process producer.
-        notificationKinds: [
-          { kind: web.webAccessRequestKind, owner: { ...web.webAccessProducer, installation: null } },
-          { kind: budgets.budgetsThresholdKind, owner: { ...budgets.budgetsProducer, installation: null } },
-          { kind: budgets.budgetsExceededKind, owner: { ...budgets.budgetsProducer, installation: null } },
-          { kind: harness.harnessUpdateAvailableKind, owner: { ...harness.harnessUpdateProducer, installation: null } },
-          ...queueNotifications.queueNotificationKinds,
-          ...shellNotifications.shellNotificationKinds,
-          ...agentNotifications.agentRuntimeNotificationKinds,
-          ...healthNotifications.healthNotificationKinds,
-          ...reviewNotifications.reviewNotificationKinds,
-          ...goalNotifications.goalNotificationKinds,
-          ...clientNotifications.serverClientNotificationKinds,
-          ...questionNotifications.questionNotificationKinds,
-          ...mailNotifications.mailNotificationKinds,
-        ],
+        notificationKinds: await producedNotificationKinds(),
       }
       const center = inbox.makeInboxPlugin({ ...options, deliveryPolicy: notificationDeliveryPolicy })
       const ownedCenter = definePlugin({
@@ -651,7 +659,11 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
       },
     },
     load: async config => [
-      (await loadPlugin('@maocode/notification-routing')).notificationRoutingPlugin({ ...config, resolveAudience: resolveNotificationAudience }),
+      (await loadPlugin('@maocode/notification-routing')).notificationRoutingPlugin({
+        ...config,
+        resolveAudience: resolveNotificationAudience,
+        kinds: (await producedNotificationKinds()).map(entry => ({ id: entry.kind.id, title: entry.kind.title, severity: entry.kind.severity })),
+      }),
     ],
   }),
   // Imported lazily; its MCP client and server modules load only when a server is configured or `mao mcp` runs.

@@ -10,6 +10,7 @@ import {
   inAppChannel,
   NotificationSelectors,
   type NotificationAudienceUnsupported,
+  type NotificationKindInfo,
   type NotificationRecipient,
   NotificationSettingDenied,
   NotificationSettingInvalid,
@@ -55,6 +56,8 @@ export interface NotificationRoutingOptions {
     | undefined
   /** How many recipients one event may fan out to. Default 200. */
   readonly maxRecipients?: number | undefined
+  /** The kinds this installation's producers declared, in the order a settings surface lists them. Default none. */
+  readonly kinds?: ReadonlyArray<NotificationKindInfo> | undefined
 }
 
 const defaultChannels: ReadonlyArray<string> = [inAppChannel]
@@ -117,6 +120,9 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
       const breakthrough = options.breakthrough ?? defaultBreakthrough
       const maxRecipients = options.maxRecipients ?? defaultMaxRecipients
       const urgencyAdvice = options.urgencyAdvice ?? 'off'
+      const kinds = options.kinds ?? []
+      /** Every kind no narrower rule names first, then each declared kind: the rows a settings surface draws. */
+      const listedKinds = ['*', ...kinds.map(kind => kind.id)]
       const adviceCache = yield* Ref.make(new Map<string, { readonly advice: UrgencyAdvice; readonly at: number }>())
 
       const callerPrincipal = (invocation: Invocation): Principal => ({
@@ -149,7 +155,14 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
           const rules = yield* store.rules(principal)
           const windows = yield* store.quietWindows(principal)
           const allowed = yield* adviceDevices(principal)
+          const effective = listedKinds.flatMap(kind =>
+            channels.map(channel => ({ kind, channel, ...PreferenceRules.decide({ rules, kind, subject: undefined, channel, device: undefined }) })),
+          )
           return {
+            channels: [...channels],
+            kinds: kinds.map(kind => ({ id: kind.id, title: kind.title, severity: kind.severity })),
+            effective,
+            urgencyAdvice,
             rules: rules.map(rule => ({ ...rule })),
             quietWindows: windows.map(window => ({
               // The flag lives beside the window, so the settings read as the person saved them.

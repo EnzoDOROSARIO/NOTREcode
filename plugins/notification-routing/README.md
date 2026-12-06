@@ -19,14 +19,14 @@ producer contract in `@maocode/runtime-contracts/notifications`.
 
 ## Operations
 
-| Operation                     | Kind     | Exposure | What                                                                                            |
-| ----------------------------- | -------- | -------- | ----------------------------------------------------------------------------------------------- |
-| `notify.route`                | query    | Internal | One event → each recipient's effective decision per channel; the dispatcher calls it in-process |
-| `notifications.preferences`   | query    | Tool     | Every rule and quiet window the calling person owns                                             |
-| `notifications.setPreference` | mutation | Tool     | One rule: a kind selector, a channel selector, a decision, optionally one subject or one device |
-| `notifications.setQuietHours` | mutation | Tool     | The person's quiet window, or `quiet: null` to clear it                                         |
-| `notifications.mute`          | mutation | Tool     | Silence one kind or one subject for the caller                                                  |
-| `notifications.unmute`        | mutation | Tool     | Undo that mute                                                                                  |
+| Operation                     | Kind     | Exposure | What                                                                                                                       |
+| ----------------------------- | -------- | -------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `notify.route`                | query    | Internal | One event → each recipient's effective decision per channel; the dispatcher calls it in-process                            |
+| `notifications.preferences`   | query    | Tool     | The caller's rules and quiet windows, the installed channels, the declared kinds, each kind's effective answer per channel |
+| `notifications.setPreference` | mutation | Tool     | One rule: a kind selector, a channel selector, a decision, optionally one subject or one device                            |
+| `notifications.setQuietHours` | mutation | Tool     | The person's quiet window, or `quiet: null` to clear it                                                                    |
+| `notifications.mute`          | mutation | Tool     | Silence one kind or one subject for the caller                                                                             |
+| `notifications.unmute`        | mutation | Tool     | Undo that mute                                                                                                             |
 
 `notify.route` takes the audience, the kind, the severity, the subject, the channels to decide and an optional device.
 It carries no body and no payload, so a routing answer cannot leak content to a channel.
@@ -100,6 +100,7 @@ change notification can never leave a stale snapshot deciding to stay silent.
 | `urgencyAdvice`   | `'off'`        | `'decide'` asks the judge whether a notification held by quiet hours is urgent |
 | `resolveAudience` | none           | The Owner/Team/Thread resolver, composed from the members/team plugin          |
 | `maxRecipients`   | `200`          | The fan-out bound per event                                                    |
+| `kinds`           | none           | The kinds the producers declared (id, title, severity), listed by Settings     |
 
 ## Tests
 

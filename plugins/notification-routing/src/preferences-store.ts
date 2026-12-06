@@ -160,7 +160,7 @@ const quietSpecificity = (record: QuietRecord): ReadonlyArray<number> => [record
 const covers = (input: {
   readonly rule: RuleRecord
   readonly kind: string
-  readonly subject: NotificationSubjectRef
+  readonly subject: NotificationSubjectRef | undefined
   readonly channel: string
   readonly device: string | undefined
 }): boolean => {
@@ -169,7 +169,8 @@ const covers = (input: {
     if (input.channel === inAppChannel) return false
   } else if (input.rule.channel !== input.channel) return false
   if (!NotificationSelectors.matchesKind({ selector: input.rule.kind, kind: input.kind })) return false
-  return input.rule.subject === null || (input.rule.subject.kind === input.subject.kind && input.rule.subject.id === input.subject.id)
+  if (input.rule.subject === null) return true
+  return input.subject !== undefined && input.rule.subject.kind === input.subject.kind && input.rule.subject.id === input.subject.id
 }
 
 /** The effective decision for one recipient and channel, and the reason a surface can explain. */
@@ -187,7 +188,8 @@ export class PreferenceRules {
   static readonly decide = (input: {
     readonly rules: ReadonlyArray<RuleRecord>
     readonly kind: string
-    readonly subject: NotificationSubjectRef
+    /** Absent for a whole kind's answer, which no subject's own rule decides. */
+    readonly subject: NotificationSubjectRef | undefined
     readonly channel: string
     readonly device: string | undefined
   }): PreferenceDecisionResult => {

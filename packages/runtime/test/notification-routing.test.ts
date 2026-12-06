@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, type Kernel, Kernel as KernelService, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
-import { notifyRoute } from '@maocode/notification-routing/contracts'
+import { notificationsPreferences, notifyRoute } from '@maocode/notification-routing/contracts'
 import { NotificationKinds, notifyPublish, notifyResolve, type PublishReceipt, type RouteRequest } from '@maocode/runtime-contracts/notifications'
 import { Effect, Layer, Ref, Schema } from 'effect'
 import { builtin, builtinPlugins, local, type ProfileOptions } from '../src/index.ts'
@@ -103,6 +103,10 @@ describe('the notification router is composed like any other built-in', () => {
           const routed = yield* kernel.invoke(notifyRoute, request({ _tag: 'Caller' })).pipe(asLocal)
           assert.strictEqual(routed._tag, 'Routed')
           assert.strictEqual((yield* publish({ _tag: 'Caller' }))._tag, 'NoAdapter', 'nothing stores the event, and nothing claims it did')
+          // Settings lists every kind the producers declare, in words, with no center loaded to register them.
+          const settings = yield* kernel.invoke(notificationsPreferences, {}).pipe(asLocal)
+          assert.deepInclude(settings.kinds, { id: 'questions.asked', title: 'An agent asks you a question', severity: 'blocking' })
+          assert.deepStrictEqual(settings.channels, ['in-app'])
         }),
       })
     }).pipe(Effect.provide(platform)),

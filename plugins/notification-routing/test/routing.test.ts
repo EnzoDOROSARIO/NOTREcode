@@ -382,6 +382,43 @@ describe('notification preferences', () => {
     ),
   )
 
+  it.effect("reads the installation's channels, its declared kinds and what each kind gets on each channel", () =>
+    scenario(
+      {
+        kinds: [
+          { id: 'runs.failed', title: 'A run failed', severity: 'failed' },
+          { id: 'questions.asked', title: 'An agent asks you a question', severity: 'blocking' },
+        ],
+      },
+      ({ kernel }) =>
+        Effect.gen(function* () {
+          yield* kernel.invoke(notificationsSetPreference, { kind: 'runs.failed', channel: 'desktop', decision: 'muted' }).pipe(withInvocation(alice))
+          // A subject's own mute narrows one item, so it never reads as the whole kind's answer.
+          yield* kernel.invoke(notificationsMute, { subject: { kind: 'thread', id: 't1' } }).pipe(withInvocation(alice))
+          const view = yield* kernel.invoke(notificationsMute, { kind: 'questions.*' }).pipe(withInvocation(alice))
+          assert.deepStrictEqual(view.channels, ['in-app', 'desktop'])
+          assert.deepStrictEqual(view.urgencyAdvice, 'off')
+          assert.deepStrictEqual(view.kinds, [
+            { id: 'runs.failed', title: 'A run failed', severity: 'failed' },
+            { id: 'questions.asked', title: 'An agent asks you a question', severity: 'blocking' },
+          ])
+          assert.deepStrictEqual(
+            view.effective.map(cell => [cell.kind, cell.channel, cell.decision, cell.reason]),
+            [
+              ['*', 'in-app', 'enabled', 'default'],
+              ['*', 'desktop', 'enabled', 'default'],
+              ['runs.failed', 'in-app', 'enabled', 'default'],
+              ['runs.failed', 'desktop', 'muted', 'mute'],
+              ['questions.asked', 'in-app', 'enabled', 'default'],
+              ['questions.asked', 'desktop', 'muted', 'mute'],
+            ],
+          )
+          // The read answers the same grid the writes return.
+          assert.deepStrictEqual((yield* kernel.invoke(notificationsPreferences, {}).pipe(withInvocation(alice))).effective, view.effective)
+        }),
+    ),
+  )
+
   it.effect("lets the rule naming a kind's own namespace outrank a wilder namespace written after it", () =>
     scenario({}, ({ route, store }) =>
       Effect.gen(function* () {
