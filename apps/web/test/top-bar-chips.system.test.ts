@@ -282,6 +282,8 @@ describe("web: DSH's top bar chips", () => {
               yield* Effect.promise(() => threadMenu.click())
               yield* seeAttached(page, '[data-tab-menu-chips] #diff-stat')
               yield* seeAttached(page, '[data-tab-menu-item="pin"]')
+              // Replay's button leaves the phone's line for the ⋯, so the title keeps its room.
+              yield* seeAttached(page, '[data-tab-menu-item="replay"]')
               // Each chip's code is loaded now: one still drawn in the header would show there.
               yield* Effect.promise(() => page.keyboard.press('Escape'))
               yield* waitStep({ page, step: 'the ⋯ menu closes', locator: page.locator('[data-tab-menu]'), state: 'detached' })

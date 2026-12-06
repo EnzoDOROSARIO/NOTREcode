@@ -136,8 +136,11 @@ const layoutEntries = (facts: TabFacts): ReadonlyArray<Entry> => {
   ]
 }
 
-/** What the menu offers for the tab, section by section (a separator between two). */
-const sectionsOf = (facts: TabFacts): ReadonlyArray<ReadonlyArray<Entry>> => [
+/**
+ * What the menu offers for the tab, section by section (a separator between two). The thread's own ⋯ also offers Replay:
+ * a phone's header has no room for its button beside the title (`thread-panel-part.ts`), so the ⋯ carries it.
+ */
+const sectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<ReadonlyArray<Entry>> => [
   [
     { value: facts.pinned ? 'unpin' : 'pin', label: facts.pinned ? 'Unpin tab' : 'Pin tab', icon: 'pin' },
     ...(facts.editable ? [{ value: 'rename', label: facts.threadId === '' ? 'Rename' : 'Edit title', icon: 'pencil' } satisfies Entry] : []),
@@ -151,6 +154,7 @@ const sectionsOf = (facts: TabFacts): ReadonlyArray<ReadonlyArray<Entry>> => [
           { value: 'mention', label: '@Mention thread', icon: 'at' },
           { value: 'status', label: 'Change status', icon: 'circleCheck', entries: statusEntries },
           { value: 'copy', label: 'Copy', icon: 'copy', entries: copyEntries },
+          ...(header ? [{ value: 'replay', label: 'Replay this thread', icon: 'clock' } satisfies Entry] : []),
         ] satisfies ReadonlyArray<Entry>,
       ]),
   ...(facts.pluginEntries.length === 0
@@ -193,6 +197,8 @@ const commandOf = (facts: TabFacts, value: string): PaletteCommand | undefined =
       return run('tab.rename', tab)
     case 'mention':
       return run('thread.mention', thread)
+    case 'replay':
+      return run('thread.replay', {})
     case 'close':
       return run('tab.close', tab)
     case 'close-others':
@@ -344,7 +350,7 @@ export const TabMenuView = TabMenuDef.make({
           ),
       })
     const row = (menu: MenuParts, entry: Entry) => (entry.entries === undefined ? item(menu, entry) : submenu(menu, entry, entry.entries))
-    const sections = sectionsOf(props.facts)
+    const sections = sectionsOf(props.facts, props.header)
     const anchor = props.facts.anchor
     const chipRow = h.div.class(styles.chips).attr('data-tab-menu-chips', '')
     return Menu(h, {

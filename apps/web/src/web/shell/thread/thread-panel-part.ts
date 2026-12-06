@@ -705,7 +705,9 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     '&[aria-pressed="true"]': { backgroundColor: 'bg-hover', borderColor: 'border', color: 'fg' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
-    phone: { minWidth: '44px', minHeight: '44px' },
+    // A phone's line keeps the title its 200 px: Replay waits in the thread's ⋯ (`tab-menu-view.ts`), and only Back to live,
+    // the way out of a replay, takes a 44 px target beside it.
+    phone: { minWidth: '44px', minHeight: '44px', '&[aria-pressed="false"]': { display: 'none' } },
   }),
   replayNote: css.class({ margin: 0, paddingBlock: 0.75, color: 'fg-muted', fontSize: 'sm' }),
   runState: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', gap: 0.75, color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
