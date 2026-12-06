@@ -7,6 +7,7 @@ import { Menu, MenuEvents } from '@effect/ui-kit'
 import { Subscription } from '@effect/ui'
 import { Effect } from 'effect'
 import { IslandEvents } from '@maocode/web-plugin'
+import { pageMenuItems } from '@maocode/web-plugin/menu-items'
 import { shellChannel } from '@maocode/web-plugin/shell-channel'
 import {
   ArchiveSelected,
@@ -603,5 +604,31 @@ describe('the thread list archived view', () => {
       // The kept timer settles last, and finds nothing left to dismiss.
       s.resolve(ExpireToast, ThreadListMessage.ToastExpired({ id: 1 }))
     }),
+  )
+})
+
+/** A plugin's `thread.row` MenuItem is an entry of a row's menu, after the list's own, run with that row's thread. */
+describe("a row's menu lists the plugins' entries", () => {
+  it.effect('a contributed entry is drawn and runs its page command with the row', () =>
+    Effect.gen(function* () {
+      pageMenuItems.provide(() => [
+        {
+          _tag: 'MenuItem',
+          plugin: 'share',
+          id: 'row',
+          menu: 'thread.row',
+          title: 'Share thread',
+          command: 'page.share.thread',
+          input: { threadId: '{threadId}' },
+        },
+      ])
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageMenuItems.provide(() => [])))
+      const s = yield* loadedScene([thread('a', 2)])
+      s.click(Locator.attr('data-row-actions', 'a'))
+      s.expect(Locator.attr('data-row-menu-item', 'plugin:share/row')).toHaveText('Share thread')
+      s.childEmit(Menu, 'row-menu', MenuEvents.Picked({ value: 'plugin:share/row' })).emitted(
+        IslandEvents.RunCommand({ command: 'share.thread', input: { threadId: 'a' } }),
+      )
+    }).pipe(Effect.scoped),
   )
 })

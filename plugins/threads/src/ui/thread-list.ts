@@ -24,7 +24,8 @@ import { registryVersions, slotItems } from '@maocode/web-plugin/slot-items'
 import { ReachEdge } from '@maocode/web-plugin/reach-edge'
 import { describeError } from '@maocode/web-plugin/errors'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { iconMasks, isMask } from '@maocode/web-plugin/icons'
+import { pageMenuItems } from '@maocode/web-plugin/menu-items'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { toasts } from '@maocode/web-plugin/toast'
@@ -210,6 +211,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** The row menu's Snooze › or More › submenu opened, or closed. */
   OpenedSubmenu: { submenu: Schema.Literals(['snooze', 'more']) },
   ClosedSubmenu: {},
+  /** A plugin's row-menu entry picked (`MenuItem` on `thread.row`): the page runs its command (no `page.`), filled for the row. */
+  PickedMenuEntry: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
   BeganRename: { threadId: Schema.String, title: Schema.String },
   TypedRename: { value: Schema.String },
   CommittedRename: { threadId: Schema.String },
@@ -1726,6 +1729,7 @@ const makeThreadList = (compact: boolean) =>
       },
       OpenedSubmenu: ($, { submenu }) => $.evolve({ submenu }),
       ClosedSubmenu: $ => $.evolve({ submenu: '' }),
+      PickedMenuEntry: ($, { command, input }) => $.evolve({ menu: '', submenu: '' }).emit(IslandEvents.RunCommand({ command, input })),
       BeganRename: ($, { threadId, title }) => $.evolve({ menu: '', renaming: { threadId, title } }),
       TypedRename: ($, { value }) => ($.model.renaming === null ? $.evolve({}) : $.evolve({ renaming: { ...$.model.renaming, title: value } })),
       CommittedRename: ($, { threadId }) => {
@@ -2108,7 +2112,16 @@ const makeThreadList = (compact: boolean) =>
       const rowMenu = () => {
         const thread = model.threads.find(each => each.id === model.menu) ?? model.hits.find(hit => hit.thread.id === model.menu)?.thread
         const plan = thread === undefined ? null : rowMenuPlan(thread, model.facts[thread.id])
-        const pick = (value: string) => (thread === undefined ? undefined : rowAction(thread, value))
+        // What plugins add (`MenuItem` on `thread.row`), as Linear's row menu groups them under the list's own.
+        const added = thread === undefined ? [] : pageMenuItems.entries({ menu: 'thread.row', facts: { threadId: thread.id } })
+        const pick = (value: string) => {
+          const plugin = added.find(each => each.value === value)
+          if (plugin !== undefined) return ThreadListMessage.PickedMenuEntry(pageMenuItems.runArgs(plugin))
+          return thread === undefined ? undefined : rowAction(thread, value)
+        }
+        const addedEntries = added.map(
+          each => ({ value: each.value, label: each.label, icon: each.icon !== undefined && isMask(each.icon) ? each.icon : 'command' }) satisfies RowMenuEntry,
+        )
         const events = {
           Picked: ({ value }: { readonly value: string }) => pick(value),
           Highlighted: () => undefined,
@@ -2154,7 +2167,9 @@ const makeThreadList = (compact: boolean) =>
             id: 'thread-row-menu',
             triggerId: plan === null ? null : `row-actions-${model.menu}`,
             items:
-              plan === null ? [] : [...plan.main, plan.snooze, plan.more].flatMap(each => (each === null ? [] : [{ value: each.value, label: each.label }])),
+              plan === null
+                ? []
+                : [...plan.main, plan.snooze, ...addedEntries, plan.more].flatMap(each => (each === null ? [] : [{ value: each.value, label: each.label }])),
             side: 'bottom',
             align: 'end',
           },
@@ -2174,6 +2189,9 @@ const makeThreadList = (compact: boolean) =>
                     : [
                         ...plan.main.map(item => entry(menu, item)),
                         ...(plan.snooze === null ? [] : [submenu(menu, 'snooze', plan.snooze, plan.snoozeEntries)]),
+                        ...(addedEntries.length === 0
+                          ? []
+                          : [menu.separator(h.div.class(styles.menuSeparator)), ...addedEntries.map(item => entry(menu, item))]),
                         menu.separator(h.div.class(styles.menuSeparator)),
                         submenu(menu, 'more', plan.more, plan.moreEntries),
                       ]),
