@@ -164,16 +164,28 @@ describe('Update maocode: the checkout it runs from', () => {
     30_000,
   )
 
-  /** Owner r26 #5: Settings › General names the version, the commit (linked) and when it was made, from one operation. */
+  /**
+   * Owner r26 #5: Settings › General names the version, the commit (linked) and when it was made, from one operation.
+   * Panels walk: the page came from the release repository whatever the checkout followed, so it is derived from the
+   * remote the checkout follows now, and stays plain when that remote is not GitHub.
+   */
   it.effect(
-    'names the version, the checkout commit with its GitHub page and its time, or unknown with no checkout',
+    'names the version, the checkout commit with the page of the remote it follows, and its time',
     () =>
       Effect.gen(function* () {
         const { checkout } = yield* fixture([])
-        const version = yield* (yield* make(checkout)).version()
         const head = yield* git(checkout, 'rev-parse', 'HEAD')
-        assert.strictEqual(version.source, 'checkout')
-        assert.strictEqual(version.commit, head)
+        // The fixture's origin is a path on this machine: there is no page to open, so the id is plain text.
+        const local = yield* (yield* make(checkout)).version()
+        assert.strictEqual(local.source, 'checkout')
+        assert.strictEqual(local.commit, head)
+        assert.isNull(local.commitUrl)
+        assert.isNull((yield* (yield* make(checkout)).status()).checkout?.repositoryUrl)
+
+        yield* git(checkout, 'remote', 'set-url', 'origin', 'git@github.com:astahmer/maocode.git')
+        const github = yield* make(checkout)
+        assert.strictEqual((yield* github.status()).checkout?.repositoryUrl, 'https://github.com/astahmer/maocode')
+        const version = yield* github.version()
         assert.strictEqual(version.commitUrl, `https://github.com/astahmer/maocode/commit/${head}`)
         assert.match(version.releasedAt ?? '', /^\d{4}-\d{2}-\d{2}T/u)
         assert.match(version.version, /^\d+\.\d+\.\d+/u)
@@ -181,5 +193,20 @@ describe('Update maocode: the checkout it runs from', () => {
         assert.deepStrictEqual([none.source, none.commit, none.commitUrl, none.releasedAt], ['unknown', null, null, null])
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
+  )
+
+  /** Every shape a checkout's remote takes, and the two that name no GitHub page. */
+  it.effect('derives the repository page from the remote a checkout follows, and nothing off GitHub', () =>
+    Effect.sync(() => {
+      const page = 'https://github.com/astahmer/maocode'
+      assert.strictEqual(CheckoutUpdate.webRepository('git@github.com:astahmer/maocode.git'), page)
+      assert.strictEqual(CheckoutUpdate.webRepository('https://github.com/astahmer/maocode.git'), page)
+      assert.strictEqual(CheckoutUpdate.webRepository('https://github.com/astahmer/maocode'), page)
+      assert.strictEqual(CheckoutUpdate.webRepository('ssh://git@github.com/astahmer/maocode.git'), page)
+      assert.strictEqual(CheckoutUpdate.webRepository('git://github.com/astahmer/maocode.git/'), page)
+      assert.isNull(CheckoutUpdate.webRepository('git@gitlab.com:astahmer/maocode.git'))
+      assert.isNull(CheckoutUpdate.webRepository('/srv/maocode'))
+      assert.isNull(CheckoutUpdate.webRepository(''))
+    }),
   )
 })

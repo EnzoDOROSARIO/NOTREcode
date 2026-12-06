@@ -17,7 +17,14 @@ const version: InstallationVersion = {
 }
 
 const upToDate: UpdateStatus = {
-  checkout: { directory: '/home/pat/maocode', vcs: 'git', remote: 'origin', branch: 'main', head: 'a1b2c3d4' },
+  checkout: {
+    directory: '/home/pat/maocode',
+    vcs: 'git',
+    remote: 'origin',
+    branch: 'main',
+    head: 'a1b2c3d4',
+    repositoryUrl: 'https://github.com/astahmer/maocode',
+  },
   behind: 0,
   ahead: 0,
   incoming: [],

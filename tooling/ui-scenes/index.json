@@ -11813,7 +11813,8 @@
                   "vcs": "git",
                   "remote": "origin",
                   "branch": "main",
-                  "head": "a1b2c3d4"
+                  "head": "a1b2c3d4",
+                  "repositoryUrl": "https://github.com/astahmer/maocode"
                 },
                 "behind": 0,
                 "ahead": 0,
@@ -11908,7 +11909,8 @@
                   "vcs": "git",
                   "remote": "origin",
                   "branch": "main",
-                  "head": "a1b2c3d4"
+                  "head": "a1b2c3d4",
+                  "repositoryUrl": "https://github.com/astahmer/maocode"
                 },
                 "behind": 4,
                 "ahead": 0,
@@ -11983,7 +11985,8 @@
                   "vcs": "git",
                   "remote": "origin",
                   "branch": "main",
-                  "head": "a1b2c3d4"
+                  "head": "a1b2c3d4",
+                  "repositoryUrl": "https://github.com/astahmer/maocode"
                 },
                 "behind": 4,
                 "ahead": 0,

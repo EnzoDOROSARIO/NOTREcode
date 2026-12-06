@@ -6,7 +6,7 @@ import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { Kernel } from '@maocode/kernel'
 import { IslandEvents } from '@maocode/web-plugin'
 import { Effect, Schema } from 'effect'
-import { InstallationVersion, UpdateStatus, type IncomingRevision } from '../src/contracts.ts'
+import { InstallationVersion, UpdateStatus, type IncomingRevision, type UpdateCheckout } from '../src/contracts.ts'
 import { AskApply, CheckSummary, LoadBehind, LoadSummary, UpdateChipMessage, UpdateChipNoDeps } from '../src/ui/update-chip.ts'
 import { ApplyUpdate, AskUpdate, FetchUpdates, LoadStatus, LoadVersion, RestartServer, UpdateMaocodeNoDeps, UpdateMessage } from '../src/ui/update.ts'
 import { scratch, session } from './harness.ts'
@@ -30,8 +30,21 @@ const revision = (short: string, subject: string, author: string): IncomingRevis
 
 const now = 1_764_800_000_000
 
+/** The checkout the panel reads: a git clone that follows GitHub's `origin`, as a person's does. */
+const checkout: UpdateCheckout = {
+  directory: '/srv/maocode',
+  vcs: 'git',
+  remote: 'origin',
+  branch: 'main',
+  head: 'a1b2c3d4',
+  repositoryUrl: 'https://github.com/astahmer/maocode',
+}
+
+/** The page a revision's id links to (`checkout.repositoryUrl` plus the commit). */
+const commitPage = (short: string) => `https://github.com/astahmer/maocode/commit/${short}${'0'.repeat(32)}`
+
 const status = (over: Partial<UpdateStatus> = {}): UpdateStatus => ({
-  checkout: { directory: '/srv/maocode', vcs: 'git', remote: 'origin', branch: 'main', head: 'a1b2c3d4' },
+  checkout,
   behind: 0,
   ahead: 0,
   incoming: [],
@@ -145,6 +158,9 @@ describe('Update maocode', () => {
         .toHaveText('/srv/maocode· origin/main · at a1b2c3d4· fetched 3h ago')
         .expect(Locator.attr('data-revision', 'yxvllqnt'))
         .toHaveText('yxvllqntfix(ui): align the backdrop fadeneolectron')
+        // The id is the way to the revision itself, on the remote this checkout follows.
+        .expect(Locator.inside(Locator.attr('data-revision', 'yxvllqnt'), HtmlLocator.role('link', { name: 'yxvllqnt' })))
+        .toHaveAttribute('href', commitPage('yxvllqnt'))
         .expect(Locator.text('dependencies changed: pnpm install'))
         .toExist()
         .expect(Locator.attr('id', 'update-by-hand'))
@@ -179,6 +195,28 @@ describe('Update maocode', () => {
         .toHaveText('The new server took over; turns in progress finish on the old one, and this page reconnects on its own.')
         .expect(Locator.attr('data-update-action', 'restart'))
         .toBeAbsent()
+    }),
+  )
+
+  /**
+   * Owner report: the ids in What's new were text, so nothing let a person read a revision where it lives. Off GitHub
+   * there is no page to open, and the id stays text rather than a link to nowhere.
+   */
+  it.effect('panel: a revision id opens its commit page, and stays text when the remote is not GitHub', () =>
+    Effect.gen(function* () {
+      const s = yield* panel()
+      s.resolve(LoadStatus, UpdateMessage.Loaded({ status: behind, now }))
+        .expect(Locator.inside(Locator.attr('data-revision', 'tnwrytty'), HtmlLocator.role('link', { name: 'tnwrytty' })))
+        .toHaveAttribute('href', commitPage('tnwrytty'))
+        .expect(Locator.inside(Locator.attr('data-revision', 'tnwrytty'), HtmlLocator.role('link', { name: 'tnwrytty' })))
+        .toHaveAttribute('target', '_blank')
+      const elsewhere = yield* panel()
+      elsewhere
+        .resolve(LoadStatus, UpdateMessage.Loaded({ status: { ...behind, checkout: { ...checkout, repositoryUrl: null } }, now }))
+        .expect(Locator.inside(Locator.attr('data-revision', 'yxvllqnt'), HtmlLocator.role('link')))
+        .toBeAbsent()
+        .expect(Locator.attr('data-revision', 'yxvllqnt'))
+        .toHaveText('yxvllqntfix(ui): align the backdrop fadeneolectron')
     }),
   )
 

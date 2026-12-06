@@ -363,7 +363,7 @@
         {
           "kind": "system",
           "file": "plugins/plugin-manager/test/checkout-update.system.test.ts",
-          "test": "names the version, the checkout commit with its GitHub page and its time, or unknown with no checkout"
+          "test": "names the version, the checkout commit with the page of the remote it follows, and its time"
         },
         {
           "kind": "unit",

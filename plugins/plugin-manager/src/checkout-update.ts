@@ -114,6 +114,25 @@ const unavailableStatus = (unavailable: string): UpdateStatus => ({
 const notCheckout =
   'This maocode does not run from a checkout, so there is nothing to fetch here: `mao upgrade` names the command that updates this kind of install.'
 
+/** The owner and repository a GitHub remote names, from any of the URL shapes git accepts; `null` for another host. */
+const githubPath = (remote: string): string | null => {
+  const url = remote.trim()
+  // `git@github.com:owner/repo(.git)`, scp's own shorthand.
+  const scp = /^(?:[A-Za-z0-9._-]+@)?github\.com:(?<path>.+)$/u.exec(url)?.groups?.['path']
+  // `https://github.com/owner/repo(.git)`, `ssh://git@github.com/owner/repo`, `git://github.com/…`.
+  const absolute = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]+@)?github\.com(?::\d+)?\/(?<path>.+)$/iu.exec(url)?.groups?.['path']
+  const path = scp ?? absolute
+  if (path === undefined) return null
+  const trimmed = path.replace(/\/+$/u, '').replace(/\.git$/u, '')
+  return /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/u.test(trimmed) ? trimmed : null
+}
+
+/** The page of the repository a remote URL names, `https://github.com/<owner>/<repo>`: `null` when it is not GitHub's. */
+const webRepository = (remote: string): string | null => {
+  const path = githubPath(remote)
+  return path === null ? null : `https://github.com/${path}`
+}
+
 const restart = 'mao serve restart   # the new build takes the port over; turns in progress finish first'
 
 /**
@@ -137,6 +156,13 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
   /** jj keeps its own view of the history: a fast-forward through git would leave it to reconcile. */
   const vcsOf = (directory: string) =>
     Effect.map(fs.exists(path.join(directory, '.jj')).pipe(Effect.orElseSucceed(() => false)), (jj): UpdateCheckout['vcs'] => (jj ? 'jj' : 'git'))
+
+  /** The page of the repository the checkout follows (`git remote get-url <remote>`), `null` when that is not GitHub's. */
+  const repositoryOf = (directory: string): Effect.Effect<string | null> =>
+    git(directory, ['remote', 'get-url', options.remote]).pipe(
+      Effect.map(webRepository),
+      Effect.orElseSucceed(() => null),
+    )
 
   const handCommands = (vcs: UpdateCheckout['vcs'], directory: string) =>
     vcs === 'jj'
@@ -165,7 +191,8 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       const vcs = yield* vcsOf(directory)
       const head = yield* git(directory, ['rev-parse', '--short=8', 'HEAD'])
       const known = yield* provide(run({ command: 'git', args: ['rev-parse', '--verify', '--quiet', `refs/remotes/${tracking}`], cwd: directory }))
-      const checkout: UpdateCheckout = { directory, vcs, remote: options.remote, branch: options.branch, head }
+      const repositoryUrl = yield* repositoryOf(directory)
+      const checkout: UpdateCheckout = { directory, vcs, remote: options.remote, branch: options.branch, head, repositoryUrl }
       const commands = handCommands(vcs, directory)
       const fetchedAt = yield* fetchedAtOf(directory)
       if (known.exitCode !== 0)
@@ -269,13 +296,15 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
    */
   const readVersion = Effect.fn('maocode version read')(function* () {
     const stamped = globalThis.MAO_SOURCE_COMMIT
-    if (stamped !== undefined) return versionOf(stamped, globalThis.MAO_SOURCE_TIME ?? null, 'build')
-    if (options.checkout === null || (yield* missingOf(options.checkout)) !== null) return versionOf(null, null, 'unknown')
+    // A release binary has no checkout: the repository it was built from, as its build stamp names it.
+    if (stamped !== undefined) return versionOf(stamped, globalThis.MAO_SOURCE_TIME ?? null, 'build', sourceRepository)
+    if (options.checkout === null || (yield* missingOf(options.checkout)) !== null) return versionOf(null, null, 'unknown', null)
     const line = yield* git(options.checkout, ['log', '-1', `--format=%H${field}%cI`, 'HEAD']).pipe(Effect.option)
     const [commit = '', time = ''] = Option.getOrElse(line, () => '')
       .trim()
       .split(field)
-    return /^[0-9a-f]{40,64}$/u.test(commit) ? versionOf(commit, time === '' ? null : time, 'checkout') : versionOf(null, null, 'unknown')
+    const repository = yield* repositoryOf(options.checkout)
+    return /^[0-9a-f]{40,64}$/u.test(commit) ? versionOf(commit, time === '' ? null : time, 'checkout', repository) : versionOf(null, null, 'unknown', null)
   })
 
   const version = yield* Effect.cached(readVersion())
@@ -283,10 +312,15 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
   return { status, fetch, apply, version: () => version }
 })
 
-const versionOf = (commit: string | null, releasedAt: string | null, source: InstallationVersion['source']): InstallationVersion => ({
+const versionOf = (
+  commit: string | null,
+  releasedAt: string | null,
+  source: InstallationVersion['source'],
+  repository: string | null,
+): InstallationVersion => ({
   version: maocodeVersion,
   commit,
-  commitUrl: commit === null ? null : `${sourceRepository}/commit/${commit}`,
+  commitUrl: commit === null || repository === null ? null : `${repository}/commit/${commit}`,
   releasedAt,
   source,
 })
@@ -302,4 +336,5 @@ const runningCheckout = Effect.gen(function* () {
 export class CheckoutUpdate {
   static readonly make = makeCheckoutUpdate
   static readonly running = runningCheckout
+  static readonly webRepository = webRepository
 }

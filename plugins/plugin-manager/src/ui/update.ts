@@ -10,7 +10,7 @@ import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Clock, Effect, Layer, Schema } from 'effect'
-import { InstallationVersion, installationVersion, UpdateApplied, UpdateStatus } from '../contracts.ts'
+import { InstallationVersion, installationVersion, type IncomingRevision, UpdateApplied, UpdateStatus } from '../contracts.ts'
 import { UpdateCalls } from './update-calls.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import { serveRestart, ServeRestarted } from '@maocode/runtime-contracts/serve-restart'
@@ -213,6 +213,7 @@ const styles = {
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
   id: css.class({ flex: 'none', fontFamily: 'mono', color: 'fg-muted' }),
+  idLink: css.class({ flex: 'none', fontFamily: 'mono', color: 'accent-ink', textUnderlineOffset: '2px' }),
   subject: css.class({ flex: '1 1 auto', minWidth: 0 }),
   author: css.class({ flex: 'none', color: 'fg-muted', phone: { display: 'none' } }),
   impact: css.class({ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', columnGap: 1.5, rowGap: 0.25, margin: 0, fontSize: 'xs' }),
@@ -284,8 +285,19 @@ const blockedOf = (status: UpdateStatus): string | null => {
 }
 
 /** The incoming revisions, newest first, then what taking them changes. */
-const incomingView = UpdateDef.fragment((h, _model: UpdateModel, status: UpdateStatus) =>
-  h.div.class(styles.section).children(
+const incomingView = UpdateDef.fragment((h, _model: UpdateModel, status: UpdateStatus) => {
+  // Each id opens the revision on the remote this checkout follows; another remote's page is nobody's to guess.
+  const repository = status.checkout?.repositoryUrl ?? null
+  const idOf = (revision: IncomingRevision) =>
+    repository === null
+      ? h.span.class(styles.id).children(revision.short)
+      : h.a
+          .attr('href', `${repository}/commit/${revision.commit}`)
+          .attr('target', '_blank')
+          .attr('rel', 'noreferrer noopener')
+          .class(styles.idLink)
+          .children(revision.short)
+  return h.div.class(styles.section).children(
     h.h3.class(styles.heading).children('What’s new'),
     h.ul
       .attr('id', 'update-incoming')
@@ -298,7 +310,7 @@ const incomingView = UpdateDef.fragment((h, _model: UpdateModel, status: UpdateS
             .class(styles.row)
             .attr('data-revision', revision.short)
             .children(
-              h.span.class(styles.id).children(revision.short),
+              idOf(revision),
               h.span.class(`${styles.subject} ${truncate}`).attr('data-tip', revision.subject).attr('data-tip-when', 'cut').children(revision.subject),
               h.span.class(styles.author).children(revision.author),
             ),
@@ -316,8 +328,8 @@ const incomingView = UpdateDef.fragment((h, _model: UpdateModel, status: UpdateS
         h.dt.class(styles.term).children('Restart'),
         h.dd.class(styles.value).children('needed afterwards: the server keeps the code it started with'),
       ),
-  ),
-)
+  )
+})
 
 /** What this installation runs, VS Code's About line: the version, the commit it was built from (linked), and its age. */
 const versionView = UpdateDef.fragment((h, model: UpdateModel, version: InstallationVersion) =>
