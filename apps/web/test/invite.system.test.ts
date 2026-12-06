@@ -289,8 +289,8 @@ describe('web: the Invite panel', () => {
             yield* Effect.promise(() => page.locator('[data-invite="link"]').waitFor({ timeout: 0 }))
             const created = yield* Effect.promise(() => page.locator('[data-invite="link"]').inputValue())
             assert.match(created, new RegExp(`^${publicUrl.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}/\\?thread=[0-9a-f-]{36}#login=[A-Za-z0-9_-]{43}$`, 'u'))
-            const qr = yield* Effect.promise(() => page.locator('[data-invite-qr]').innerText())
-            assert.isAbove(qr.length, 100, 'the link comes with a scannable QR code')
+            const qr = yield* Effect.promise(() => page.locator('[data-invite-qr]').getAttribute('data-qr-modules'))
+            assert.isAtLeast(Number(qr), 21, 'the link comes with a scannable QR code')
             if (viewport.touch) yield* seeTouchTarget(page, '[data-invite="copy"]')
             yield* shoot(page, `invite-${viewport.name}-02-created.png`)
 

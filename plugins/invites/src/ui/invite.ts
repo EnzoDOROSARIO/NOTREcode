@@ -13,6 +13,8 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { closeButton, dialogClasses } from '@maocode/web-plugin/dialog-chrome'
+import { QrCode, qrView } from '@maocode/web-plugin/qr'
 
 /**
  * The Invite panel (plans/04-federation-multiplayer.md C6): the thread's invitations, and the sheet that makes one — one person or
@@ -36,7 +38,7 @@ export const InviteMessage = UiSchema.TaggedEnum({
   PickedTarget: { target: InviteTarget },
   TypedName: { value: Schema.String },
   ClickedCreate: {},
-  Created: { invite: InviteRow, link: Schema.String, warnings: Schema.Array(Schema.String), qr: Schema.String },
+  Created: { invite: InviteRow, link: Schema.String, warnings: Schema.Array(Schema.String), qr: QrCode },
   CreateFailed: { message: Schema.String, hint: Schema.NullOr(Schema.String) },
   ClickedCopy: { link: Schema.String },
   Copied: {},
@@ -123,13 +125,13 @@ export class CreateInvite extends Command.Service<CreateInvite>()('invite-island
         const input = { thread: args.thread, role: args.role, target: args.target, approve: args.approve }
         return client.invoke(invitesCreate, args.name === undefined ? input : { ...input, name: args.name }).pipe(
           Effect.flatMap(created =>
-            Effect.promise(() => import('uqr')).pipe(
+            Effect.promise(() => import('@maocode/web-plugin/qr-encode')).pipe(
               Effect.map(qr =>
                 InviteMessage.Created({
                   invite: created.invite,
                   link: created.link,
                   warnings: [...created.warnings],
-                  qr: qr.renderUnicodeCompact(created.link, { border: 2 }),
+                  qr: qr.encodeQr(created.link),
                 }),
               ),
             ),
@@ -226,71 +228,11 @@ export class CopyLink extends Command.Service<CopyLink>()('invite-island/CopyLin
 }
 
 const styles = {
-  layer: css.class({
-    position: 'fixed',
-    inset: 0,
-    zIndex: 40,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 2,
-    phone: { padding: 0, alignItems: 'flex-end' },
-  }),
-  backdrop: css.class({ position: 'absolute', inset: 0, backgroundColor: 'backdrop' }),
-  sheet: css.class({
-    position: 'relative',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-    width: '100%',
-    maxWidth: '480px',
-    maxHeight: '90vh',
-    overflowY: 'auto',
-    padding: 2.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'popover',
-    phone: {
-      maxHeight: '85vh',
-      borderTopLeftRadius: 'lg',
-      borderTopRightRadius: 'lg',
-      borderBottomLeftRadius: 'none',
-      borderBottomRightRadius: 'none',
-      borderBottomWidth: 'none',
-    },
-  }),
-  head: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5 }),
-  title: css.class({ margin: 0, fontSize: 'md', fontWeight: 'medium' }),
-  field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75 }),
-  label: css.class({ color: 'fg-muted', fontSize: 'sm' }),
-  segmented: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
-  /** The chosen half of a segmented control: a secondary button that states its selection instead of only reporting it. */
-  chosen: css.class({
-    '&[aria-pressed="true"]': { backgroundColor: 'accent-subtle', color: 'accent-ink', borderColor: 'accent' },
-  }),
-  check: css.class({ display: 'flex', alignItems: 'center', gap: 1, fontSize: 'sm' }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
-  link: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, '& input': { flex: '1 1 16rem', minWidth: 0 } }),
-  linkField: css.class({
-    flex: '1 1 16rem',
-    minWidth: 0,
-    paddingInline: 1,
-    paddingBlock: 0.75,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg',
-    color: 'fg',
-    fontFamily: 'mono',
-    fontSize: 'xs',
-  }),
-  // Half-block glyphs must be small to keep the code scannable at a phone's width: 6 px per module still renders
-  // crisp, where the text scale's 12 px made the sheet taller than the viewport.
-  qr: css.class({ margin: 0, alignSelf: 'center', fontFamily: 'mono', lineHeight: 'none', color: 'fg', $raw: { fontSize: '6px' } }),
+  /** The link and its Copy on one row; on a phone the button wraps under the field. */
+  link: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
+  linkField: css.class({ flex: '1 1 16rem', fontFamily: 'mono', fontSize: 'xs' }),
+  created: css.class({ display: 'flex', flexDirection: 'column', gap: 2 }),
   warnings: css.class({ margin: 0, paddingLeft: 3, color: 'warning-ink', fontSize: 'sm' }),
   hint: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
   list: css.class({ margin: 0, padding: 0, listStyle: 'none', borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg' }),
@@ -332,7 +274,7 @@ const InviteModel = Schema.Struct({
   approve: Schema.Boolean,
   name: Schema.String,
   creating: Schema.Boolean,
-  created: Schema.NullOr(Schema.Struct({ invite: InviteRow, link: Schema.String, warnings: Schema.Array(Schema.String), qr: Schema.String })),
+  created: Schema.NullOr(Schema.Struct({ invite: InviteRow, link: Schema.String, warnings: Schema.Array(Schema.String), qr: QrCode })),
   copied: Schema.Boolean,
   revoking: Schema.NullOr(Schema.String),
   error: Schema.String,
@@ -407,35 +349,32 @@ const sheetView = InviteDef.fragment((h, model: InviteModel) => {
     .attr('role', 'dialog')
     .attr('aria-modal', 'true')
     .attr('aria-label', 'Invite people to this thread')
-    .class(styles.layer)
+    .class(dialogClasses.layer)
+    .on('keydown', ({ key }) => (key === 'Escape' ? InviteMessage.ClosedSheet() : undefined))
     .children(
-      h.div.class(styles.backdrop).on('click', InviteMessage.ClosedSheet()),
-      h.div.class(classes(styles.sheet, phoneTargets)).children(
-        h.div.class(styles.head).children(
-          h.h2.class(styles.title).children('Invite people'),
-          Button(h, { props: { type: 'button' }, onPress: InviteMessage.ClosedSheet() })
-            .attr('data-invite', 'close')
-            .attr('aria-label', 'Close')
-            .class(buttonClasses.ghostSm)
-            .children('Close'),
-        ),
+      h.div.class(dialogClasses.backdrop).on('click', InviteMessage.ClosedSheet()),
+      h.div.class(classes(dialogClasses.sheet, phoneTargets)).children(
+        h.div
+          .class(dialogClasses.head)
+          .children(
+            h.h2.class(dialogClasses.title).children('Invite people'),
+            closeButton(h, { onPress: InviteMessage.ClosedSheet() }).attr('data-invite', 'close'),
+          ),
         created === null
-          ? h.div.class(styles.field).children(
-              h.span.class(styles.label).children('Role'),
-              h.div.class(styles.segmented).children(
-                ...InviteRole.literals.map(role =>
-                  Button(h, { props: { type: 'button' }, onPress: InviteMessage.PickedRole({ role }) })
-                    .attr('data-invite-role', role)
-                    .attr('aria-pressed', String(model.role === role))
-                    .class(classes(buttonClasses.secondarySm, styles.chosen))
-                    .children(roleLabels[role]),
-                ),
-              ),
+          ? h.div.class(panelClasses.field).children(
+              h.span.children('Role'),
+              PanelParts.segmented(h, {
+                label: 'Role',
+                value: model.role,
+                options: InviteRole.literals.map(role => ({ value: role, label: roleLabels[role] })),
+                onPick: role => InviteMessage.PickedRole({ role: Schema.is(InviteRole)(role) ? role : model.role }),
+                marker: 'data-invite-role',
+              }),
             )
           : [],
         created === null && model.role === 'member'
           ? h.label
-              .class(styles.check)
+              .class(panelClasses.check)
               .children(
                 h.input
                   .attr('type', 'checkbox')
@@ -447,29 +386,28 @@ const sheetView = InviteDef.fragment((h, model: InviteModel) => {
               )
           : [],
         created === null
-          ? h.div.class(styles.field).children(
-              h.span.class(styles.label).children('Target'),
-              h.div.class(styles.segmented).children(
-                Button(h, { props: { type: 'button' }, onPress: InviteMessage.PickedTarget({ target: 'person' }) })
-                  .attr('data-invite-target', 'person')
-                  .attr('aria-pressed', String(model.target === 'person'))
-                  .class(classes(buttonClasses.secondarySm, styles.chosen))
-                  .children('One person'),
-                Button(h, { props: { type: 'button' }, onPress: InviteMessage.PickedTarget({ target: 'anyone' }) })
-                  .attr('data-invite-target', 'anyone')
-                  .attr('aria-pressed', String(model.target === 'anyone'))
-                  .class(classes(buttonClasses.secondarySm, styles.chosen))
-                  .children('Anyone with the link'),
-              ),
+          ? h.div.class(panelClasses.field).children(
+              h.span.children('Target'),
+              PanelParts.segmented(h, {
+                label: 'Target',
+                value: model.target,
+                options: [
+                  { value: 'person', label: 'One person' },
+                  { value: 'anyone', label: 'Anyone with the link' },
+                ],
+                onPick: target => InviteMessage.PickedTarget({ target: Schema.is(InviteTarget)(target) ? target : model.target }),
+                marker: 'data-invite-target',
+              }),
             )
           : [],
         created === null && model.target === 'person'
-          ? h.label.class(styles.field).children(
+          ? h.label.class(panelClasses.field).children(
               'Name',
               h.input
                 .attr('id', 'invite-name')
                 .attr('type', 'text')
                 .attr('placeholder', 'Bea')
+                .class(panelClasses.input)
                 .value(model.name)
                 .on('input', ({ value }) => InviteMessage.TypedName({ value })),
             )
@@ -488,7 +426,7 @@ const sheetView = InviteDef.fragment((h, model: InviteModel) => {
           ? []
           : h.div
               .attr('data-invite-created', '')
-              .class(styles.field)
+              .class(styles.created)
               .children(
                 h.div.class(styles.link).children(
                   h.input
@@ -497,14 +435,14 @@ const sheetView = InviteDef.fragment((h, model: InviteModel) => {
                     .attr('type', 'text')
                     .attr('readonly', '')
                     .attr('aria-label', 'Invitation link')
-                    .class(styles.linkField)
+                    .class(classes(panelClasses.input, styles.linkField))
                     .value(created.link),
                   Button(h, { props: { type: 'button' }, onPress: InviteMessage.ClickedCopy({ link: created.link }) })
                     .attr('data-invite', 'copy')
                     .class(buttonClasses.secondary)
                     .children(model.copied ? 'Copied' : 'Copy'),
                 ),
-                h.pre.attr('data-invite-qr', '').attr('role', 'img').attr('aria-label', 'QR code of the invitation link').class(styles.qr).children(created.qr),
+                qrView(h, { code: created.qr, label: 'QR code of the invitation link' }).attr('data-invite-qr', ''),
                 created.warnings.length === 0
                   ? []
                   : h.ul.class(styles.warnings).children(...created.warnings.map(warning => h.li.key(warning).children(warning))),

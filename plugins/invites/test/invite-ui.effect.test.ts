@@ -4,6 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import type { Invite } from '../src/contracts.ts'
 import { Effect } from 'effect'
+import { encodeQr } from '@maocode/web-plugin/qr-encode'
 import { AskRevoke, CopyLink, CreateInvite, InviteMessage, InviteNoDeps, LoadInvites, RevokeInvite } from '../src/ui/invite.ts'
 
 /**
@@ -127,13 +128,15 @@ describe('Invite on Effect UI', () => {
             invite: invite('inv_aaaaaaaaaaaaaaaa'),
             link,
             warnings: [],
-            qr: '█▀▀█\n█▄▄█',
+            qr: encodeQr(link),
           }),
         )
         .expect(Locator.attr('data-invite', 'link'))
         .toHaveValue(link)
         .expect(Locator.attr('data-invite-qr', ''))
-        .toExist()
+        .toHaveAttribute('role', 'img')
+        .expect(Locator.attr('data-invite-qr', ''))
+        .toHaveAttribute('data-qr-modules', String(encodeQr(link).modules))
         .click(Locator.attr('data-invite', 'copy'))
         .expectExact(CopyLink.make({ link }))
         .resolve(CopyLink, InviteMessage.Copied())

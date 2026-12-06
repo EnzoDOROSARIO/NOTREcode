@@ -4,11 +4,11 @@ import { Button } from '@effect/ui-kit'
 import { Schema } from 'effect'
 
 import { css } from '../design/css.ts'
-import { buttonClasses } from '../ui/button-classes.ts'
 import { overlayStyles } from './overlay-styles.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
 import { pageRegistry } from '../shell/page-registry.ts'
 import { bindingOf, pageShortcutGroups, type Shortcut, type ShortcutGroup } from './shortcuts-list.ts'
+import { closeGlyph, dialogClasses } from '@maocode/web-plugin/dialog-chrome'
 
 /**
  * The keyboard shortcut sheet (`plans/onboarding.md`, chunk G) as an Effect UI component: the bindings the shell really
@@ -219,6 +219,7 @@ export const Shortcuts = ShortcutsDef.make({
       .children(
         h.div
           .attr('aria-hidden', 'true')
+          .attr('data-shortcuts-backdrop', '')
           .class(overlayStyles.dimmedBackdrop)
           .on('click', () => ShortcutsMessage.ClickedClose()),
         h.section
@@ -243,9 +244,10 @@ export const Shortcuts = ShortcutsDef.make({
               h.h2.attr('id', 'shortcuts-title').class(styles.title).children('Keyboard shortcuts'),
               Button(h, { props: { type: 'button' }, onPress: ShortcutsMessage.ClickedClose() })
                 .attr('id', 'shortcuts-close')
+                .attr('aria-label', 'Close')
                 .ref(SheetClose)
-                .class(buttonClasses.ghostSm)
-                .children('Close'),
+                .class(dialogClasses.close)
+                .children(closeGlyph(h)),
             ),
             h.input
               .attr('id', 'shortcuts-search')

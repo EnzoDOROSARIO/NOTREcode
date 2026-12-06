@@ -15,6 +15,7 @@ import { Picker, type PickerRow } from './picker.ts'
 import { PickerFacts, pickerChannel } from './picker-facts.ts'
 import { SettingsFix, SettingsFixTarget } from './settings-fix.ts'
 import { providerIcon } from '@maocode/web-plugin/provider-icon'
+import { closeGlyph } from '@maocode/web-plugin/dialog-chrome'
 
 /**
  * The model picker as an Effect UI component (`plans/30-effect-ui.md`, 3b.5), opening above the composer card
@@ -258,10 +259,9 @@ const styles = {
     minWidth: '44px',
     minHeight: '44px',
     border: 0,
-    borderRadius: 'full',
+    borderRadius: 'md',
     backgroundColor: 'transparent',
     color: 'fg-muted',
-    font: 'inherit',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     phone: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center' },
@@ -725,7 +725,7 @@ const PickerNoDeps = PickerDef.make({
             .class(styles.close)
             .attr('aria-label', 'Close')
             .on('click', PickerMessage.Dismissed())
-            .children('×'),
+            .children(closeGlyph(h)),
         ),
         ...(model.addingFallbackTo === ''
           ? []

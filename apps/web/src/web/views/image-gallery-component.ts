@@ -6,6 +6,7 @@ import { classes, phoneTargets, srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { ImageAction, inlineImageMenu } from './image-menu-component.ts'
+import { closeGlyph } from '@maocode/web-plugin/dialog-chrome'
 
 /**
  * DSH's image gallery: a thread's images at full size, one at a time, opened from a thumbnail in a sent message or an
@@ -72,7 +73,7 @@ const styles = {
   viewport: css.class({ position: 'fixed', inset: 0, display: 'grid', placeItems: 'center' }),
   popup: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, maxWidth: '92vw', maxHeight: '92vh' }),
   image: css.class({ display: 'block', maxWidth: '88vw', maxHeight: '80vh', objectFit: 'contain', borderRadius: 'lg', backgroundColor: 'bg' }),
-  // A pill on the scrim: readable over it in either theme.
+  // A card on the scrim: readable over it in either theme.
   caption: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -80,7 +81,7 @@ const styles = {
     paddingBlock: 0.5,
     paddingLeft: 1.5,
     paddingRight: 0.5,
-    borderRadius: 'full',
+    borderRadius: 'md',
     backgroundColor: 'bg-raised',
     color: 'fg-muted',
     fontSize: 'sm',
@@ -145,15 +146,19 @@ const styles = {
   flipped: css.class({ transform: 'scaleX(-1)' }),
   previous: classes(side, css.class({ left: '-56px', phone: { left: '4px' } })),
   next: classes(side, css.class({ right: '-56px', phone: { right: '4px' } })),
+  // A square on the scrim, the page's × in it: a ghost square would vanish over a dark picture.
   close: css.class({
-    minHeight: '32px',
-    paddingInline: 1.5,
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: 'none',
+    width: '32px',
+    height: '32px',
+    padding: 0,
     border: 0,
     borderRadius: 'md',
     backgroundColor: 'bg-raised',
     color: 'fg',
-    font: 'inherit',
-    fontSize: 'sm',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
   }),
@@ -242,8 +247,9 @@ export const ImageGallery = GalleryDef.make({
                         .attr('type', 'button')
                         .class(classes(styles.close, phoneTargets))
                         .attr('id', 'image-gallery-close')
+                        .attr('aria-label', 'Close')
                         .on('click', GalleryMessage.Closed())
-                        .children('Close'),
+                        .children(closeGlyph(h)),
                     ),
                   ...(many
                     ? [

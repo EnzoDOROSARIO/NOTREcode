@@ -7,6 +7,7 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
+import { QrCode, qrView } from '@maocode/web-plugin/qr'
 import { Clock, Effect, Schema } from 'effect'
 import { webLogin } from '../contracts.ts'
 
@@ -19,8 +20,8 @@ import { webLogin } from '../contracts.ts'
 
 export const Pairing = Schema.Struct({
   link: Schema.String,
-  /** The link as an SVG QR code, a `data:` URL the page's `img-src` allows. */
-  qr: Schema.String,
+  /** The link as the page's QR code (`@maocode/web-plugin/qr`). */
+  qr: QrCode,
   expiresAt: Schema.Int,
   warnings: Schema.Array(Schema.String),
 })
@@ -33,17 +34,17 @@ export const PairPhoneMessage = UiSchema.TaggedEnum({
 })
 
 /**
- * `web.login`, then the QR code from `uqr`, loaded only when a code is made (its own chunk): the panel's and the rail
+ * `web.login`, then the QR code (`@maocode/web-plugin/qr-encode`), loaded only when a code is made (its own chunk): the panel's and the rail
  * foot popover's (`./pair-phone-popover.ts`) one way to mint, each answering with its own messages.
  */
 export const mintPairing = (client: typeof KernelClient.Service) =>
   client.invoke(webLogin, {}).pipe(
     Effect.flatMap(login =>
-      Effect.all([Effect.promise(() => import('uqr')), Clock.currentTimeMillis]).pipe(
-        Effect.map(([uqr, now]) => ({
+      Effect.all([Effect.promise(() => import('@maocode/web-plugin/qr-encode')), Clock.currentTimeMillis]).pipe(
+        Effect.map(([qr, now]) => ({
           pairing: {
             link: login.link,
-            qr: `data:image/svg+xml,${encodeURIComponent(uqr.renderSVG(login.link, { ecc: 'M', border: 2, pixelSize: 8 }))}`,
+            qr: qr.encodeQr(login.link),
             expiresAt: login.expiresAt,
             warnings: [...login.warnings],
           },
@@ -88,8 +89,6 @@ const styles = {
     borderRadius: 'lg',
     backgroundColor: 'bg-raised',
   }),
-  // A QR code reads dark on light in either theme: the image carries its own white quiet zone.
-  qr: css.class({ display: 'block', width: '192px', height: '192px', borderRadius: 'md', imageRendering: 'pixelated' }),
   link: css.class({
     maxWidth: '100%',
     fontFamily: 'mono',
@@ -121,7 +120,7 @@ const pairingView = PairPhoneDef.fragment((h, model: PairPhoneModel, pairing: ty
     .class(styles.card)
     .attr('id', 'pair-phone-code')
     .children(
-      h.img.class(styles.qr).attr('src', pairing.qr).attr('alt', 'QR code that signs a phone in to this maocode').attr('data-pair-phone', 'qr'),
+      qrView(h, { code: pairing.qr, label: 'QR code that signs a phone in to this maocode' }).attr('data-pair-phone', 'qr'),
       h.p.class(styles.note).children(`Scan it once with the phone's camera. It expires in ${minutesLeft(pairing.expiresAt, model.now)} min.`),
       h.code.class(styles.link).attr('data-pair-phone', 'link').children(pairing.link),
       pairing.warnings.length === 0

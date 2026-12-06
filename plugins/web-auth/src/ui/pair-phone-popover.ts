@@ -8,6 +8,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { inlineError } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { iconMasks } from '@maocode/web-plugin/icons'
+import { qrView } from '@maocode/web-plugin/qr'
 import { Effect, Schema } from 'effect'
 import { minutesLeft, mintPairing, Pairing } from './pair-phone.ts'
 
@@ -72,16 +73,7 @@ const styles = {
     outline: 'none',
   }),
   title: css.class({ alignSelf: 'stretch', margin: 0, fontSize: 'sm', fontWeight: 'semibold' }),
-  // A QR code reads dark on light in either theme: the image carries its own white quiet zone.
-  qr: css.class({
-    display: 'block',
-    width: '192px',
-    height: '192px',
-    borderRadius: 'md',
-    imageRendering: 'pixelated',
-    phone: { width: '160px', height: '160px' },
-  }),
-  placeholder: css.class({ width: '192px', height: '192px', borderRadius: 'md', backgroundColor: 'bg-muted', phone: { width: '160px', height: '160px' } }),
+  placeholder: css.class({ width: '208px', height: '208px', borderRadius: 'md', backgroundColor: 'bg-muted' }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', textAlign: 'center' }),
   link: css.class({
     maxWidth: '100%',
@@ -122,7 +114,7 @@ const body = Def.fragment((h, model: Model) => {
   if (pairing === null)
     return [h.span.class(styles.placeholder).attr('aria-hidden', 'true'), h.p.class(styles.note).attr('aria-busy', 'true').children('Making a pairing code…')]
   return [
-    h.img.class(styles.qr).attr('src', pairing.qr).attr('alt', 'QR code that signs a phone in to this maocode').attr('data-pair-phone', 'qr'),
+    qrView(h, { code: pairing.qr, label: 'QR code that signs a phone in to this maocode' }).attr('data-pair-phone', 'qr'),
     h.p.class(styles.note).children(`Scan it once with the phone's camera. It expires in ${minutesLeft(pairing.expiresAt, model.now)} min.`),
     h.code.class(styles.link).attr('data-pair-phone', 'link').children(pairing.link),
     pairing.warnings.length === 0

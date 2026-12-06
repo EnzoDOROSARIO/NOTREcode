@@ -9,6 +9,7 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, phoneTargets } from '@maocode/web-plugin/design'
 import { PageDialog } from '@maocode/web-plugin/dialog'
+import { closeButton, dialogClasses } from '@maocode/web-plugin/dialog-chrome'
 import { describeError } from '@maocode/web-plugin/errors'
 import { headerChip } from '@maocode/web-plugin/header-chip'
 import { iconMasks } from '@maocode/web-plugin/icons'
@@ -146,39 +147,6 @@ const inviteFacts = (invite: Invite): string => {
 }
 
 const styles = {
-  layer: css.class({
-    position: 'fixed',
-    inset: 0,
-    zIndex: 40,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 2,
-    phone: { padding: 0, alignItems: 'flex-end' },
-  }),
-  backdrop: css.class({ position: 'absolute', inset: 0, backgroundColor: 'backdrop' }),
-  sheet: css.class({
-    position: 'relative',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1.5,
-    width: '100%',
-    maxWidth: '480px',
-    maxHeight: '76vh',
-    overflowY: 'auto',
-    padding: 2,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'popover',
-    color: 'fg',
-    textAlign: 'left',
-    phone: { maxHeight: '85vh', borderBottomLeftRadius: 'none', borderBottomRightRadius: 'none', borderBottomWidth: 'none' },
-  }),
-  head: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }),
-  title: css.class({ margin: 0, fontSize: 'md', fontWeight: 'medium' }),
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
   label: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
   list: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column' }),
@@ -219,26 +187,20 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
   const people = access.grants.filter(grant => !isGuestPattern(grant.participant) && grant.participant !== access.createdBy)
   const invites = model.invites.filter(invite => invite.status === 'joined' || invite.status === 'pending')
   return h.div
-    .class(styles.layer)
+    .class(dialogClasses.layer)
     .attr('data-share', 'sheet')
     .attr('role', 'dialog')
     .attr('aria-modal', 'true')
     .attr('aria-label', 'Share this thread')
     .on('keydown', ({ key }) => (key === 'Escape' ? ShareMessage.Closed() : undefined))
     .children(
-      h.div.class(styles.backdrop).on('click', ShareMessage.Closed()),
-      h.div.class(classes(styles.sheet, phoneTargets)).children(
+      h.div.class(dialogClasses.backdrop).on('click', ShareMessage.Closed()),
+      h.div.class(classes(dialogClasses.sheet, phoneTargets)).children(
         h.div
-          .class(styles.head)
+          .class(dialogClasses.head)
           .children(
-            h.h2.class(styles.title).children('Share this thread'),
-            h.button
-              .attr('type', 'button')
-              .class(buttonClasses.iconSm)
-              .attr('data-share', 'close')
-              .attr('aria-label', 'Close')
-              .on('click', ShareMessage.Closed())
-              .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+            h.h2.class(dialogClasses.title).children('Share this thread'),
+            closeButton(h, { onPress: ShareMessage.Closed() }).attr('data-share', 'close'),
           ),
         h.section.class(styles.section).children(
           h.h3.class(styles.label).children('People with access'),

@@ -163,7 +163,7 @@ export const SettingsDialog = SettingsDialogDef.make({
                             id: 'settings-as-tab',
                           }).attr('data-tip', 'Open as tab'),
                           // The close button carries the same icon square as Expand and Open as tab: an unstyled one drew a
-                          // 24 px dismiss beside two 36 px controls, and 31 px wide under a finger.
+                          // 24 px dismiss beside two icon squares, and 31 px wide under a finger.
                           dialog
                             .close(h.button.attr('type', 'button').class(buttonClasses.icon).attr('aria-label', 'Close settings'))
                             .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),

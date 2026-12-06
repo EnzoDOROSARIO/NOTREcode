@@ -23,8 +23,7 @@
     "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage": "workspace:*",
     "@maocode/web-plugin": "workspace:*",
-    "effect": "catalog:",
-    "uqr": "0.1.3"
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@maocode/events-bus": "workspace:*",

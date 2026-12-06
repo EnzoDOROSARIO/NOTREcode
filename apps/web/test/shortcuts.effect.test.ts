@@ -151,7 +151,7 @@ describe('the shortcut sheet', () => {
       s.click(close()).emitted(ShortcutsEvents.Closed())
       s.fire(Locator.attr('id', 'shortcuts'), 'keydown', { key: 'Escape' }).emitted(ShortcutsEvents.Closed())
       // The backdrop closes it too, as every dialog in the app does.
-      s.click(Locator.attr('aria-hidden', 'true')).emitted(ShortcutsEvents.Closed())
+      s.click(Locator.attr('data-shortcuts-backdrop', '')).emitted(ShortcutsEvents.Closed())
       s.fire(search(), 'input', { value: 'enter' }).expect(Locator.attr('data-shortcut', 'Enter')).toExist()
     }),
   )

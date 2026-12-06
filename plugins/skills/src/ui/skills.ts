@@ -22,6 +22,7 @@ import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { closeGlyph, dialogClasses } from '@maocode/web-plugin/dialog-chrome'
 
 /**
  * The Skills section (`plans/work/ui-parity.md` §4.5): the skills this installation and project offer (`skills.list`), one
@@ -438,8 +439,8 @@ const drawerView = SkillsDef.fragment((h, model: SkillsModel, name: string, deta
         Button(h, { props: { type: 'button' }, onPress: SkillsMessage.ClosedDetail() })
           .attr('data-skill-close', name)
           .attr('aria-label', 'Close')
-          .class(buttonClasses.secondarySm)
-          .children('Close'),
+          .class(dialogClasses.close)
+          .children(closeGlyph(h)),
       ),
       detail === null
         ? h.p.attr('data-skill-loading', name).attr('role', 'status').class(settingsNote).children(`Reading ${name}…`)

@@ -7,6 +7,7 @@ import { MintPairing, PairPhoneMessage, PairPhoneNoDeps } from '../src/ui/pair-p
 import { Configure, Mint, PairPhonePopoverNoDeps, PairPopoverMessage } from '../src/ui/pair-phone-popover.ts'
 import { IslandEvents } from '@maocode/web-plugin'
 import { Popover, PopoverEvents } from '@effect/ui-kit'
+import { encodeQr } from '@maocode/web-plugin/qr-encode'
 
 const opened = PopoverEvents.RequestedOpen({ triggerId: 'pair-phone', reason: 'trigger-press' })
 const closed = PopoverEvents.RequestedClose({ reason: 'outside-press' })
@@ -20,7 +21,7 @@ const now = 1_764_800_000_000
 
 const pairing = (warnings: ReadonlyArray<string> = []) => ({
   link: 'http://192.168.1.44:7340/#login=abc',
-  qr: 'data:image/svg+xml,%3Csvg%3E%3C/svg%3E',
+  qr: encodeQr('http://192.168.1.44:7340/#login=abc'),
   expiresAt: now + 10 * 60_000,
   warnings: [...warnings],
 })
@@ -42,7 +43,7 @@ describe('Pair a phone', () => {
         .expectExact(MintPairing.make())
         .resolve(MintPairing, PairPhoneMessage.Minted({ pairing: pairing(), now }))
         .expect(Locator.attr('data-pair-phone', 'qr'))
-        .toHaveAttribute('src', pairing().qr)
+        .toHaveAttribute('data-qr-modules', String(pairing().qr.modules))
         .expect(Locator.attr('data-pair-phone', 'link'))
         .toHaveText('http://192.168.1.44:7340/#login=abc')
         .expect(Locator.text("Scan it once with the phone's camera. It expires in 10 min."))
@@ -65,7 +66,7 @@ describe('Pair a phone', () => {
       s.childEmit(Popover, 'pair-phone', opened).expectExact(Mint.make())
       s.expect(Locator.text('Making a pairing code\u2026')).toExist()
       s.resolve(Mint, PairPopoverMessage.Minted({ pairing: pairing(), now }))
-      s.expect(Locator.attr('data-pair-phone', 'qr')).toHaveAttribute('src', pairing().qr)
+      s.expect(Locator.attr('data-pair-phone', 'qr')).toHaveAttribute('data-qr-modules', String(pairing().qr.modules))
       s.expect(Locator.text("Scan it once with the phone's camera. It expires in 10 min.")).toExist()
       s.childEmit(Popover, 'pair-phone', closed)
       s.expect(Locator.attr('data-pair-phone', 'qr')).toBeAbsent()
