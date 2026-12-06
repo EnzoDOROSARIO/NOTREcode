@@ -21,7 +21,7 @@ import { migrate } from '@maocode/storage'
 import { threadsGet } from '@maocode/threads/contracts'
 import { Cause, Clock, Duration, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { ApprovalDecision } from './approval.ts'
+import { ApprovalDecision, type ApprovalRemember } from './approval.ts'
 import { approvalDigest } from './approval-digest.ts'
 import {
   ApprovalChanged,
@@ -385,7 +385,13 @@ const makeEngine = (options: {
         const pending = current.state === 'waitingApproval' ? current.pendingApproval : null
         if (pending !== null && pending.key === signal.payload.key) {
           if (signal.kind === 'approve') {
-            if (Option.isNone(yield* decisionOf(pending.key))) yield* commitDecision(pending.key, { _tag: 'Approved', by: signal.payload.by })
+            if (Option.isNone(yield* decisionOf(pending.key)))
+              yield* commitDecision(
+                pending.key,
+                signal.payload.remember === undefined
+                  ? { _tag: 'Approved', by: signal.payload.by }
+                  : { _tag: 'Approved', by: signal.payload.by, remember: signal.payload.remember },
+              )
             yield* transition({ type: 'approve' }, undefined, { kind: 'approve', by: signal.payload.by })
           }
           if (signal.kind === 'reject') {
@@ -1014,7 +1020,13 @@ const makeEngine = (options: {
    * Approve and reject target the pending wait; one signal id names the wait for both kinds (`answer:<key>:<n>`), so the
    * first answer wins and every later one is idempotent on the approval (D6) and reports the winning decision.
    */
-  const answer = (input: { readonly runId: string; readonly approval?: string | undefined; readonly kind: 'approve' | 'reject'; readonly reason?: string }) =>
+  const answer = (input: {
+    readonly runId: string
+    readonly approval?: string | undefined
+    readonly kind: 'approve' | 'reject'
+    readonly reason?: string
+    readonly remember?: ApprovalRemember | undefined
+  }) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const row = yield* load(input.runId)
@@ -1045,7 +1057,8 @@ const makeEngine = (options: {
         })
       if (pinned._tag === 'Failure') return yield* pinned.failure
       const by = yield* caller
-      const payload = input.reason === undefined ? { key, by } : { key, by, reason: input.reason }
+      const answered = input.reason === undefined ? { key, by } : { key, by, reason: input.reason }
+      const payload = input.remember === undefined ? answered : { ...answered, remember: input.remember }
       const recorded = yield* journal.recordSignal({
         runId: input.runId,
         signalId: `answer:${key}:${view.approvalRequests}`,
@@ -1966,7 +1979,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
               const raw = input.runId ?? (yield* oneWaitingApproval)
               const runId = yield* resolveRunId(raw)
               yield* engine.boundTo(runId, input.request)
-              return yield* engine.answer({ runId, approval: input.approval, kind: 'approve', reason: 'approved' })
+              return yield* engine.answer({ runId, approval: input.approval, kind: 'approve', reason: 'approved', remember: input.remember })
             }),
         }),
         contribute(runsReject).impl({

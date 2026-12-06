@@ -1,0 +1,69 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Kernel } from '@maocode/kernel'
+import { runsApprove, runsGet } from '@maocode/runs'
+import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { Effect, type Scope } from 'effect'
+import { agentRun } from '../src/index.ts'
+import { scratch, session } from './harness.ts'
+
+/**
+ * "Allow for this thread" on the approval card (owner round 38): an approval given with `remember: 'thread'` lets the
+ * same tool run unasked for the rest of that thread's turns started by the same person, as Claude Code's "Yes, and
+ * don't ask again" and Codex's "Yes, always for this session". Another tool, or another thread, still asks.
+ */
+
+const model = 'scripted/default'
+
+const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
+  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)))
+
+const startThread = (text: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const thread = yield* kernel.invoke(threadsCreate, { title: text })
+    yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+    return thread.id
+  })
+
+describe('allow for this thread', () => {
+  live('a remembered approval lets the same tool run unasked in that thread; another tool and another thread still ask', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'careful', model, approvalMode: 'ask' }] },
+          turns: [
+            { toolCalls: [{ name: 'fs_write', params: { path: 'a.txt', content: 'one' } }] },
+            { toolCalls: [{ name: 'fs_write', params: { path: 'b.txt', content: 'two' } }] },
+            { toolCalls: [{ name: 'fs_edit', params: { path: 'b.txt', edits: [{ old: 'two', new: 'three' }] } }] },
+            { text: ['done'] },
+            { toolCalls: [{ name: 'fs_write', params: { path: 'c.txt', content: 'elsewhere' } }] },
+            { text: ['done'] },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('write two files')
+          const parked = yield* kernel.invoke(agentRun, { threadId, agent: 'careful', wait: true })
+          assert.strictEqual(parked.state, 'waitingApproval')
+          const asked = (yield* kernel.invoke(runsGet, { runId: parked.runId })).pendingApproval
+          const approved = yield* kernel.invoke(runsApprove, { runId: parked.runId, approval: asked?.key ?? '', remember: 'thread' })
+          // The second write runs unasked; the edit is another tool, so the run parks on it.
+          assert.strictEqual(approved.run.state, 'waitingApproval')
+          assert.strictEqual(yield* dirs.read('b.txt'), 'two', 'the remembered tool ran without asking')
+          const edit = (yield* kernel.invoke(runsGet, { runId: parked.runId })).pendingApproval
+          assert.include(edit?.request?.tool ?? '', 'fs.edit')
+          const finished = yield* kernel.invoke(runsApprove, { runId: parked.runId, approval: edit?.key ?? '' })
+          assert.strictEqual(finished.run.state, 'completed')
+
+          const other = yield* startThread('write elsewhere')
+          const elsewhere = yield* kernel.invoke(agentRun, { threadId: other, agent: 'careful', wait: true })
+          assert.strictEqual(elsewhere.state, 'waitingApproval', 'another thread still asks')
+        }),
+      )
+    }),
+  )
+})

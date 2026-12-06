@@ -57,7 +57,7 @@ import { toolNameOf } from './tools.ts'
 import { makeSteering } from './steering.ts'
 import { agentStopCheck } from './seams.ts'
 import { AgentPresets } from './presets.ts'
-import { hasPending, turnBody, TurnInput, TurnOutput } from './turn.ts'
+import { hasPending, RememberedApprovals, turnBody, TurnInput, TurnOutput } from './turn.ts'
 import { followInterrupts } from './interrupt-notice.ts'
 import { forkTurn } from './turn-fork.ts'
 import { questionOperations } from './question-contracts.ts'
@@ -169,6 +169,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
             }),
           ),
         markEnded: runId => Effect.sync(() => ended.add(runId)),
+        remembered: new RememberedApprovals(),
         settings,
         approvals,
         prefixes,

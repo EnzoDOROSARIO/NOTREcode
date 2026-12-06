@@ -4,9 +4,13 @@ import { Schema } from 'effect'
 export const ApprovalMode = Schema.Literals(['fail', 'return'])
 export type ApprovalMode = typeof ApprovalMode.Type
 
+/** How far an approval reaches past its one call: `thread` lets the same tool run unasked in that thread's later turns. */
+export const ApprovalRemember = Schema.Literal('thread')
+export type ApprovalRemember = typeof ApprovalRemember.Type
+
 /** A human's answer to a persisted approval wait, journaled so a replay returns it instead of asking again. */
 export const ApprovalDecision = Schema.Union([
-  Schema.TaggedStruct('Approved', { by: Schema.String }),
+  Schema.TaggedStruct('Approved', { by: Schema.String, remember: Schema.optionalKey(ApprovalRemember) }),
   Schema.TaggedStruct('Rejected', { by: Schema.String, reason: Schema.optionalKey(Schema.String) }),
 ])
 export type ApprovalDecision = typeof ApprovalDecision.Type

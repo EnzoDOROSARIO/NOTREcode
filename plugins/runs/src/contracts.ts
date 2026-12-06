@@ -1,5 +1,6 @@
 import { defineOperation, type Kernel, OperationDenied, PlanDrift } from '@maocode/kernel'
 import { Effect, Option, Schema, Stream } from 'effect'
+import { ApprovalRemember } from './approval.ts'
 import { CompensationState, PendingApproval, PendingWait, runMachineId, runMachineVersion, RunState, RunStateFilter, StoppedBy } from './run-schemas.ts'
 
 export { CompensationState, PendingApproval, PendingWait, RunState, StoppedBy }
@@ -297,6 +298,12 @@ export const runsApprove = defineOperation({
     request: Schema.optionalKey(
       Schema.String.annotate({
         description: 'The digest of the call the person read (`pendingApproval.request.digest` from runs.get): the approval binds to it.',
+      }),
+    ),
+    remember: Schema.optionalKey(
+      ApprovalRemember.annotate({
+        description:
+          'thread: the same tool also runs unasked in this thread for the rest of the turns the same person starts ("Allow for this thread"). Absent: this call only.',
       }),
     ),
   }),

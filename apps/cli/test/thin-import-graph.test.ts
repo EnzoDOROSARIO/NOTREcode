@@ -39,8 +39,9 @@ const forbidden: ReadonlyArray<{ readonly label: string; readonly pattern: RegEx
  * 725 600 B since 2026-12-06: `mcp.servers.list`'s `problem` (summary, fix, detail) in the MCP contracts (thin TUI 725 421 B).
  * 726 500 B since 2026-12-06: the `threads.replay` contract and its marker Schema in the threads contracts (thin TUI 726 281 B
  * before its input's description, same modules).
+ * 727 000 B since 2026-12-06: `threads.approvals.set` and `runs.approve`'s `remember` in their contracts (+358 B).
  */
-const budgetBytes = 726_500
+const budgetBytes = 727_000
 
 interface Bundled {
   readonly modules: ReadonlyArray<string>

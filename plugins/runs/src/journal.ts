@@ -2,6 +2,7 @@ import type { PinRef } from '@maocode/kernel'
 import { type Migration, transaction } from '@maocode/storage'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { ApprovalRemember } from './approval.ts'
 import { JournalError, RunEventBody, StaleEpoch, RunStates } from './contracts.ts'
 import { CompensationState, RunState, StoppedBy } from './run-schemas.ts'
 
@@ -171,6 +172,8 @@ const SignalPayload = Schema.Struct({
   as: Schema.optionalKey(StoppedBy.fields.as),
   reason: Schema.optionalKey(Schema.String),
   data: Schema.optionalKey(Schema.Json),
+  /** An approve that reaches past its call (`runs.approve { remember }`). */
+  remember: Schema.optionalKey(ApprovalRemember),
 })
 const SignalRow = Schema.Struct({ signal_id: Schema.String, kind: SignalKind, payload: Schema.fromJsonString(SignalPayload) })
 const SignalHistoryRow = Schema.Struct({ ...SignalRow.fields, received_at: Schema.Number, consumed_at: Schema.NullOr(Schema.Number) })

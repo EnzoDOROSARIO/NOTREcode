@@ -166,7 +166,23 @@ export interface TurnDeps {
   }) => ReturnType<typeof hasPending>
   /** Marks the turn ended (a resumed turn replays its journaled close). */
   readonly markEnded: (runId: string) => Effect.Effect<void>
+  /** "Allow for this thread": who approved a tool for a thread's turns started by one person, in this process. */
+  readonly remembered: RememberedApprovals
 }
+
+/**
+ * Approvals given with `remember: 'thread'`, by thread, tool and the person whose turn asked: the same tool runs unasked
+ * in that thread's later turns of the same person (Claude Code's "don't ask again", Codex's "always for this session").
+ * Kept in memory: a restart asks again, which is the safe way to forget.
+ */
+export class RememberedApprovals {
+  private readonly approvers = new Map<string, string>()
+  readonly find = (key: string): string | undefined => this.approvers.get(key)
+  readonly keep = (key: string, by: string): void => void this.approvers.set(key, by)
+}
+
+/** The person a turn acts for: the end of the agent's `onBehalfOf` chain. */
+const personOf = (participant: Participant): string => (participant.onBehalfOf === undefined ? participant.id : personOf(participant.onBehalfOf))
 
 /** What a tool call becomes when a `now` steer cancels or skips it: an error result the model reads before the message. */
 const steeredAway = (started: boolean): ToolOutcome => ({
@@ -586,9 +602,16 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             output: { error: `unknown tool ${call.toolName}; call one of the offered tools` },
             isError: true,
           } satisfies ToolOutcome
+        const rememberKey = [input.threadId, operation.id, personOf(as.participant)].join('\u0000')
+        const rememberedBy = deps.remembered.find(rememberKey)
         const sentence = yield* approvalSentence({ agent, operation, reason: first.reason })
         const request = { tool: operation.id, input: call.input, cwd: yield* callDirectory(call.input, as), agent: agent.id }
-        const approval = yield* awaitApproval(sentence, { key: name, onReject: 'return', request })
+        // A remembered approval is journaled under its own name, so a replay reads who allowed it instead of asking.
+        const approval =
+          rememberedBy === undefined
+            ? yield* awaitApproval(sentence, { key: name, onReject: 'return', request })
+            : { _tag: 'Approved' as const, by: yield* activity(`${name}:remembered`, Effect.succeed(rememberedBy), { output: Schema.String }) }
+        if (approval._tag === 'Approved' && 'remember' in approval && approval.remember === 'thread') deps.remembered.keep(rememberKey, approval.by)
         if (approval._tag === 'Rejected') {
           // The rejection is an answer to the model, not the end of the turn: an error result it can read and react to.
           const reason = approval.reason === undefined ? '' : `: ${approval.reason}`
