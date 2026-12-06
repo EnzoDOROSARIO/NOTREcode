@@ -8,7 +8,7 @@
  * instead of classes; the clock and the frame scheduler are passed in, so a test drives them; the stop after an idle
  * `maxInterval` is read from the clock instead of a `setTimeout`; an animation that ends with nothing queued draws its
  * exact target (the original could stop a frame short of it); `dispose` also cancels the pending frame; the spline keeps
- * only its points (its segment lengths were never read).
+ * only its points (its segment lengths were never read); a move its owner calls a jump (`teleports`) is drawn at once.
  */
 
 export interface Point {
@@ -65,6 +65,8 @@ export interface PerfectCursorOptions {
   readonly now: () => number
   readonly frame: (step: () => void) => number
   readonly cancelFrame: (id: number) => void
+  /** A move that is a jump rather than travel (a caret onto another line): drawn at once, ending any glide under way. */
+  readonly teleports?: (from: Point, to: Point) => boolean
 }
 
 export interface PerfectCursor {
@@ -100,8 +102,20 @@ export const makePerfectCursor = (options: PerfectCursorOptions): PerfectCursor 
     step()
   }
 
+  const teleport = (point: Point, now: number): void => {
+    if (pending !== undefined) options.cancelFrame(pending)
+    pending = undefined
+    queue.length = 0
+    points = []
+    state = 'stopped'
+    previous = point
+    heardAt = now
+    options.draw(point)
+  }
+
   const addPoint = (point: Point): void => {
     const now = options.now()
+    if (previous !== undefined && options.teleports?.(previous, point) === true) return teleport(point, now)
     const duration = Math.min(now - heardAt, maxInterval)
     if (state === 'idle' && now - idleSince >= maxInterval) state = 'stopped'
     if (previous === undefined) {

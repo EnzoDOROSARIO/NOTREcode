@@ -186,7 +186,8 @@ const makeProfiles = (options: {
 
 /**
  * The clock and frames a caret glides on (`perfect-cursor.ts`): a remote caret is heard every ~120 ms, and drawn where
- * each update lands it would hop letter by letter. `reduce` (the system's reduced-motion setting) draws every move at once.
+ * each update lands it would hop letter by letter; a move onto another line is drawn at once. `reduce` (the system's
+ * reduced-motion setting) draws every move at once.
  */
 type CaretMotion = Omit<PerfectCursorOptions, 'draw'> & { readonly reduce: boolean }
 
@@ -254,6 +255,9 @@ export const createCursorOverlay = (options: CursorOverlayOptions): CursorOverla
           const dy = at.y - Number.parseFloat(element.style.top)
           element.style.transform = Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 ? '' : `translate(${dx}px, ${dy}px)`
         },
+        // A caret onto another line jumps there, as Google Docs' and Figma's remote carets do: a glide would sweep it
+        // across the text in between.
+        teleports: (from, to) => Math.abs(from.y - to.y) >= Number.parseFloat(element.style.height) / 2,
       })
     glides.set(key, glide)
     glide.addPoint({ x: point.left, y: point.top })

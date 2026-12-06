@@ -5,7 +5,7 @@ import { makePerfectCursor, type Point } from '../src/web/views/perfect-cursor.t
  * The spline port of perfect-cursors (`perfect-cursor.ts`) on a clock and a frame queue the test owns: a frame runs only
  * when the test advances time, so every drawn point is exact and nothing waits on the wall clock.
  */
-const harness = () => {
+const harness = (teleports?: (from: Point, to: Point) => boolean) => {
   let time = 0
   let nextId = 1
   const frames = new Map<number, () => void>()
@@ -19,6 +19,7 @@ const harness = () => {
       return id
     },
     cancelFrame: id => void frames.delete(id),
+    teleports: teleports ?? (() => false),
   })
   /** Moves the clock by `ms` and runs the frames that were waiting, as one display refresh does. */
   const tick = (ms: number) => {
@@ -97,5 +98,27 @@ describe('perfect cursor', () => {
     assert.strictEqual(pendingFrames(), 1)
     cursor.dispose()
     assert.strictEqual(pendingFrames(), 0, 'dispose cancels the next frame')
+  })
+
+  // Lead decision 2026-12-06: a glide across lines draws a caret sweeping over the text between them.
+  it('teleports to a point its owner calls a jump (another line), mid-glide too, then glides again from there', () => {
+    const { cursor, drawn, tick, at, pendingFrames } = harness((from, to) => Math.abs(from.y - to.y) >= 10)
+    cursor.addPoint({ x: 0, y: 0 })
+    at(100)
+    cursor.addPoint({ x: 100, y: 0 })
+    tick(30)
+    const before = drawn.length
+    at(200)
+    cursor.addPoint({ x: 20, y: 40 })
+    assert.deepStrictEqual(drawn.slice(before), [{ x: 20, y: 40 }], 'the jump is drawn at once, nothing on the way')
+    assert.strictEqual(pendingFrames(), 0, 'the glide it interrupted stops')
+    at(300)
+    cursor.addPoint({ x: 120, y: 40 })
+    for (let frame = 0; frame < 10; frame++) tick(16)
+    assert.isTrue(
+      drawn.slice(before + 1).every(point => Math.abs(point.y - 40) < 1e-9 && point.x >= 20 && point.x <= 120),
+      'the next move on the line glides from the landing point',
+    )
+    assert.deepStrictEqual(drawn.at(-1), { x: 120, y: 40 })
   })
 })
