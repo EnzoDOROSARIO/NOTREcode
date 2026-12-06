@@ -78,6 +78,8 @@ export interface PageUrlState {
   readonly configQ: string
   /** Settings' Modified filter: only what differs from the defaults. */
   readonly configOnly: boolean
+  /** The full-page setup flow's screen (`?setup`, `views/setup-screens.ts`); `''` with the parameter present is its first. */
+  readonly setup: string
 }
 
 /** The state of a page whose URL names nothing: the new-thread page with the default list. */
@@ -100,6 +102,7 @@ const initial: PageUrlState = {
   plugin: '',
   configQ: '',
   configOnly: false,
+  setup: '',
 }
 
 /** A parameter's raw value, `''` when the URL does not carry it. */
@@ -172,6 +175,7 @@ export class PageUrl {
       plugin: raw(params, 'plugin'),
       configQ: raw(params, 'configQ'),
       configOnly: params.get('configOnly') === '1',
+      setup: raw(params, 'setup'),
     }
   }
 
@@ -238,6 +242,13 @@ export class PageUrl {
     const url = `${location.pathname}${search}${location.hash}`
     if (mode === 'push') globalThis.history.pushState(null, '', url)
     else globalThis.history.replaceState(null, '', url)
+  }
+
+  /** Loads the page at `changes` applied to the address bar: a full load, for a page that hands over to another one. */
+  static go(changes: UrlPatch): void {
+    const location = where()
+    if (location === undefined) return
+    location.assign(`${location.pathname}${PageUrl.patch(location.search, changes)}`)
   }
 
   /**

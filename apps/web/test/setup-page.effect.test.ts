@@ -1,0 +1,180 @@
+// @vitest-environment happy-dom
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { describe, it } from '@effect/vitest'
+import type { OnboardingReport, OnboardingStepStatus } from '@maocode/plugin-manager/contracts'
+import { Effect } from 'effect'
+import {
+  LeaveSetup,
+  LoadOnboarding,
+  OnboardingMessage,
+  OnboardingNoDeps,
+  PlaceSetupScreen,
+  RunOnboardingAction,
+  SaveSetupTheme,
+  SkipOnboardingStep,
+} from '../src/web/views/onboarding-component.ts'
+
+/**
+ * The full-page setup flow (`?setup`, owner round 34 item 12; Raycast's and Linear's first run): the first-run card's
+ * steps one per screen, with the page's welcome, theme and closing screens around them, a progress bar, Back, Skip and
+ * the arrow keys. It reads and writes through the same `onboarding.*` steps as `mao setup`.
+ */
+
+const step = (over: Partial<OnboardingStepStatus> & Pick<OnboardingStepStatus, 'plugin' | 'id' | 'title'>): OnboardingStepStatus => ({
+  status: 'todo',
+  optional: false,
+  unattended: 'run',
+  hint: `${over.title} hint.`,
+  command: null,
+  action: null,
+  ...over,
+})
+
+const given: OnboardingReport = {
+  complete: false,
+  steps: [
+    step({ plugin: 'harness', id: 'trust', title: 'Trust this project', status: 'done' }),
+    step({ plugin: 'ai-accounts', id: 'adopt-logins', title: 'Use the CLI logins already on this machine', optional: true }),
+    step({
+      plugin: 'harness',
+      id: 'model-source',
+      title: 'Connect a model',
+      action: { operation: 'accounts.adopt', input: {}, label: 'Adopt logins', prompts: [] },
+    }),
+    step({
+      plugin: 'harness',
+      id: 'approvals',
+      title: 'Choose what agents may do unasked',
+      action: {
+        operation: 'config.set',
+        input: { key: 'approvals.mode', value: '{{mode}}' },
+        label: 'Set approvals',
+        prompts: [{ key: 'mode', label: 'Approval mode', default: 'ask', choices: ['ask', 'auto-edit', 'full-access'], multiple: false, labels: [] }],
+      },
+    }),
+    step({
+      plugin: 'harness',
+      id: 'first-thread',
+      title: 'Start a first thread',
+      optional: true,
+      action: {
+        operation: 'threads.create',
+        input: { title: '{{title}}' },
+        label: 'Create thread',
+        prompts: [{ key: 'title', label: 'Title', default: 'First thread', choices: [], multiple: false, labels: [] }],
+      },
+    }),
+  ],
+}
+
+const button = (name: string | RegExp) => HtmlLocator.role('button', { name })
+const title = Locator.attr('id', 'setup-title')
+const page = Locator.attr('id', 'setup-page')
+
+const opened = (screen: string) => HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given), page: true, screen })
+
+describe('the setup page', () => {
+  it.effect('scene: welcome with one button and the progress bar, then theme; the arrow keys move both ways', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('')
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .expect(title)
+        .toHaveText('Welcome to maocode')
+        // One segment per screen: welcome, theme, accounts, project, approvals, first thread, done.
+        .expect(Locator.attr('data-setup-segment'))
+        .toHaveCount(7)
+        .expect(Locator.attr('id', 'setup-position'))
+        .toHaveText('1 of 7')
+        .click(button('Get started'))
+        .expectExact(PlaceSetupScreen.make({ screen: 'theme' }))
+        .resolve(PlaceSetupScreen, OnboardingMessage.Placed())
+        .expect(title)
+        .toHaveText('Choose your theme')
+        .keydown(page, 'ArrowLeft')
+        .expectExact(PlaceSetupScreen.make({ screen: 'welcome' }))
+        .resolve(PlaceSetupScreen, OnboardingMessage.Placed())
+        .keydown(page, 'ArrowRight')
+        .expectExact(PlaceSetupScreen.make({ screen: 'theme' }))
+        .resolve(PlaceSetupScreen, OnboardingMessage.Placed())
+        .expect(title)
+        .toHaveText('Choose your theme')
+    }),
+  )
+
+  it.effect('scene: a theme card repaints and saves web.theme, and shows itself picked', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('theme')
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .click(button(/^Dark/u))
+        .expectExact(SaveSetupTheme.make({ mode: 'dark' }))
+        .resolve(SaveSetupTheme, OnboardingMessage.ThemeSaved({ mode: 'dark' }))
+        .expect(button(/^Dark/u))
+        .toHaveAttribute('aria-pressed', 'true')
+    }),
+  )
+
+  it.effect('scene: the accounts screen draws the Accounts view; Skip leaves each step left to do and moves on', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('accounts')
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .expect(title)
+        .toHaveText('Connect your AI accounts')
+        .expect(Locator.attr('data-inline-accounts', 'setup'))
+        .toExist()
+        .click(button('Skip'))
+        .expectExact(
+          SkipOnboardingStep.make({ plugin: 'ai-accounts', step: 'adopt-logins', skipped: true }),
+          SkipOnboardingStep.make({ plugin: 'harness', step: 'model-source', skipped: true }),
+          PlaceSetupScreen.make({ screen: 'project' }),
+        )
+        .resolve(PlaceSetupScreen, OnboardingMessage.Placed())
+        .resolve(SkipOnboardingStep, OnboardingMessage.Done())
+        .resolve(SkipOnboardingStep, OnboardingMessage.Done())
+        .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .expect(title)
+        .toHaveText('Choose a project')
+    }),
+  )
+
+  it.effect('scene: a step screen runs its action with the answer, the same call the card and mao setup make', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('harness/approvals')
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .expect(title)
+        .toHaveText('Choose what agents may do unasked')
+        .click(button('Set approvals'))
+        .expectExact(RunOnboardingAction.make({ operation: 'config.set', input: { key: 'approvals.mode', value: 'ask' } }))
+        .resolve(RunOnboardingAction, OnboardingMessage.ActionDone({ output: null }))
+        .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+    }),
+  )
+
+  it.effect('scene: the first thread is created, and the closing screen opens it', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('thread')
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .click(button('Create thread'))
+        .expectExact(RunOnboardingAction.make({ operation: 'threads.create', input: { title: 'First thread' } }))
+        .resolve(RunOnboardingAction, OnboardingMessage.ActionDone({ output: { id: 'thread-1', title: 'First thread' } }))
+        .expectExact(LoadOnboarding.make(), PlaceSetupScreen.make({ screen: 'done' }))
+        .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .resolve(PlaceSetupScreen, OnboardingMessage.Placed())
+        .expect(title)
+        .toHaveText('You’re all set')
+        .click(button('Open maocode'))
+        .expectExact(LeaveSetup.make({ thread: 'thread-1' }))
+        .resolve(LeaveSetup, OnboardingMessage.Placed())
+    }),
+  )
+
+  it.effect('scene: Skip setup leaves for the app from any screen', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('theme')
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .click(button('Skip setup'))
+        .expectExact(LeaveSetup.make({ thread: '' }))
+        .resolve(LeaveSetup, OnboardingMessage.Placed())
+    }),
+  )
+})

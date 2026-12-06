@@ -11,6 +11,14 @@ import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { Ui } from '../ui/parts.ts'
 import { Accounts } from '@maocode/ai-accounts/ui/accounts'
+import { configSet } from '@maocode/config/contracts'
+import { ProjectPicker } from '@maocode/threads/project-picker'
+import { modeLabels, PageTheme, themeModes } from '../theme.ts'
+import { PageUrl } from '../url-state.ts'
+import { type SetupScreen, SetupScreens } from './setup-screens.ts'
+import { ThemeCards } from './theme-cards.ts'
+
+const CloneDialog = Component.lazy('CloneDialog', () => import('@maocode/workspace-jj/clone-dialog').then(module => module.CloneDialog))
 
 /**
  * The first-run screen (`plans/onboarding.md`, chunk F) as an Effect UI component: `onboarding.status` as a short
@@ -54,6 +62,16 @@ const fill = (value: Schema.Json, answers: Readonly<Record<string, string>>): Sc
   return value
 }
 
+const decodeRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
+
+/** The id `threads.create` answered with; `''` for any other answer. */
+const createdThread = (output: Schema.Json): string =>
+  Option.match(decodeRecord(output), { onNone: () => '', onSome: record => (typeof record['id'] === 'string' ? record['id'] : '') })
+
+/** An action's input with the folder a thread starts in. */
+const withProject = (input: Schema.Json, project: string): Schema.Json =>
+  Option.match(decodeRecord(input), { onNone: () => input, onSome: record => ({ ...record, project }) })
+
 const OnboardingModel = Schema.Struct({
   report: Schema.NullOr(OnboardingReport),
   /**
@@ -78,8 +96,20 @@ const OnboardingModel = Schema.Struct({
    * `steps`: one question per screen, Linear's onboarding (the step to answer, its form, a big button and Skip);
    * `list`: every step as a checklist with the done and optional ones folded.
    */
-  layout: Schema.Literals(['steps', 'list']),
+  layout: Schema.Literals(['steps', 'list', 'page']),
   error: Schema.String,
+  /** The full-page flow's screen (`?setup=<id>`, `setup-screens.ts`); `''` is the first one. */
+  screen: Schema.String,
+  /** The scheme the theme screen shows picked. */
+  theme: Schema.Literals(themeModes),
+  /** The project screen's folder: `''` is the server's own; the first thread starts in it. */
+  project: Schema.String,
+  /** The folders trusted from the project screen this visit. */
+  trusted: Schema.Array(Schema.String),
+  /** Clone a repository…, open with what the picker was given. */
+  cloning: Schema.NullOr(Schema.Struct({ parent: Schema.String, source: Schema.String })),
+  /** The thread the first-thread screen created: the closing screen opens it. */
+  thread: Schema.String,
 })
 
 export const OnboardingEvents = UiSchema.TaggedEnum({ Dismissed: {} })
@@ -99,11 +129,28 @@ export const OnboardingMessage = UiSchema.TaggedEnum({
   Ran: { plugin: Schema.String, step: Schema.String },
   Skipped: { plugin: Schema.String, step: Schema.String, skipped: Schema.Boolean },
   Done: {},
+  /** A step's action landed, with what it answered (the first thread's id). */
+  ActionDone: { output: Schema.Json },
   Dismissed: {},
   Expanded: {},
   LayoutPicked: { layout: Schema.Literals(['steps', 'list']) },
   Generation: {},
   AccountsChanged: {},
+  /** The setup page moved to another screen (Continue, Back, a progress segment, an arrow key). */
+  Moved: { screen: Schema.String },
+  /** The browser's Back or Forward landed on another screen: the page follows without writing the address again. */
+  UrlMoved: { screen: Schema.String },
+  Placed: {},
+  ThemePicked: { mode: Schema.Literals(themeModes) },
+  ThemeSaved: { mode: Schema.Literals(themeModes) },
+  /** Skip on a setup screen: every step it still asks is skipped, then the next screen. */
+  ScreenSkipped: {},
+  ProjectPicked: { project: Schema.String },
+  CloneRequested: { parent: Schema.String, source: Schema.String },
+  CloneClosed: { path: Schema.String },
+  TrustPressed: {},
+  /** Skip setup, or Open maocode on the closing screen. */
+  Left: {},
 })
 type OnboardingMessage = typeof OnboardingMessage.Type
 
@@ -157,10 +204,66 @@ export class RunOnboardingAction extends Command.Service<RunOnboardingAction>()(
       const client = yield* KernelClient
       return ({ operation, input }: { readonly operation: string; readonly input: Schema.Json }) =>
         client.invokeById(operation, input).pipe(
-          Effect.as(OnboardingMessage.Done()),
+          Effect.map(output => OnboardingMessage.ActionDone({ output: Option.getOrNull(Schema.decodeUnknownOption(Schema.Json)(output)) })),
           Effect.catch(error => failed(error)),
         )
     }),
+  )
+}
+
+/**
+ * The setup page's screen in the address bar (`?setup=<screen>`): each move is a history entry, so the browser's Back
+ * walks the flow too, and a reload stays on the screen. The screen's primary button takes the focus, so Enter presses it
+ * (Raycast's onboarding: Enter always continues).
+ */
+export class PlaceSetupScreen extends Command.Service<PlaceSetupScreen>()('onboarding/PlaceSetupScreen', {
+  args: { screen: Schema.String },
+  success: OnboardingMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ screen }: { readonly screen: string }) =>
+      Effect.sync(() => {
+        PageUrl.write({ setup: screen }, 'push')
+        const primary = document.querySelector('[data-setup-primary]')
+        if (primary instanceof HTMLElement) primary.focus()
+        return OnboardingMessage.Placed()
+      }),
+    ),
+  )
+}
+
+/** The theme screen's pick: painted at once, and saved as `web.theme` like Settings › Appearance saves it. */
+export class SaveSetupTheme extends Command.Service<SaveSetupTheme>()('onboarding/SaveSetupTheme', {
+  args: { mode: Schema.Literals(themeModes) },
+  success: OnboardingMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ mode }: { readonly mode: (typeof themeModes)[number] }) => {
+        const theme = { ...PageTheme.stored(), mode }
+        return Effect.sync(() => PageTheme.apply(theme)).pipe(
+          Effect.andThen(client.invoke(configSet, { key: 'web.theme', value: theme })),
+          Effect.as(OnboardingMessage.ThemeSaved({ mode })),
+          Effect.catch(error => failed(error)),
+        )
+      }
+    }),
+  )
+}
+
+/** Leaves the setup page for the app: the thread the flow created when there is one, else the new-thread page. */
+export class LeaveSetup extends Command.Service<LeaveSetup>()('onboarding/LeaveSetup', {
+  args: { thread: Schema.String },
+  success: OnboardingMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ thread }: { readonly thread: string }) =>
+      Effect.sync(() => {
+        PageUrl.go({ setup: null, thread: thread === '' ? null : thread })
+        return OnboardingMessage.Placed()
+      }),
+    ),
   )
 }
 
@@ -183,6 +286,8 @@ export class SkipOnboardingStep extends Command.Service<SkipOnboardingStep>()('o
 
 const markBase = {
   display: 'inline-flex',
+  flex: 'none',
+  boxSizing: 'border-box',
   alignItems: 'center',
   justifyContent: 'center',
   width: '22px',
@@ -363,6 +468,151 @@ const styles = {
 }
 
 /**
+ * The setup page (Linear's and Raycast's onboarding): a chrome-less window, the progress along the top, one centred
+ * column with the step count, the question as a heading, its one control, and Back / Skip / Continue under it.
+ */
+const page = {
+  root: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    minHeight: '100dvh',
+    boxSizing: 'border-box',
+    backgroundColor: 'bg',
+    color: 'fg',
+    _focusVisible: { outline: 'none' },
+  }),
+  top: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 2,
+    paddingBlock: 1.5,
+    paddingInline: 3,
+    phone: { paddingInline: 2 },
+  }),
+  brand: css.class({ fontSize: 'base', fontWeight: 'semibold', color: 'fg' }),
+  // A phone's touch-target rule would make each segment 44 px wide and push the bar off screen: the bar is one row.
+  progress: css.class({ display: 'flex', gap: 0.5, paddingInline: 3, phone: { paddingInline: 2, '& > button[data-setup-segment]': { minWidth: 0 } } }),
+  // Each segment is a jump to its screen: a 24 px hit area (44 under a finger) round a 3 px bar.
+  segment: css.class({
+    flex: 1,
+    display: 'flex',
+    alignItems: 'center',
+    height: '24px',
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    touch: { height: '44px' },
+    '& > span': { display: 'block', width: '100%', height: '3px', borderRadius: 'xs', backgroundColor: 'border' },
+    '&[data-state="past"] > span': { backgroundColor: 'fg-subtle' },
+    '&[aria-current="step"] > span': { backgroundColor: 'fg' },
+  }),
+  main: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 2,
+    flex: '1 0 auto',
+    // Linear's column sits in the middle of the window; a phone starts it at the top, under the thumb's reach of Back.
+    justifyContent: 'center',
+    width: '100%',
+    maxWidth: '560px',
+    marginInline: 'auto',
+    paddingBlock: 6,
+    paddingInline: 3,
+    boxSizing: 'border-box',
+    phone: { justifyContent: 'flex-start', paddingBlock: 3, paddingInline: 2, gap: 1.5 },
+  }),
+  position: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  title: css.class({ margin: 0, fontSize: 'xl', fontWeight: 'semibold', color: 'fg', overflowWrap: 'anywhere' }),
+  lead: css.class({ margin: 0, color: 'fg-muted', fontSize: 'base' }),
+  body: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }),
+  foot: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    marginTop: 1,
+    paddingTop: 2,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+  }),
+  spacer: css.class({ flex: 1 }),
+  // Linear's theme cards: a preview of the page in that scheme, its name under it.
+  themes: css.class({ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1.5, phone: { gap: 1 } }),
+  themeCard: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    padding: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    fontWeight: 'medium',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { borderColor: 'border-strong' },
+    '&[aria-pressed="true"]': { borderColor: 'fg', boxShadow: 'control' },
+  }),
+  preview: css.class({
+    display: 'flex',
+    height: '72px',
+    borderRadius: 'md',
+    overflow: 'hidden',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+  }),
+  previewHalf: css.class({ flex: 1, display: 'flex', flexDirection: 'column', gap: 0.75, padding: 1 }),
+  previewLine: css.class({ display: 'block', height: '6px', borderRadius: 'xs' }),
+  state: css.class({ margin: 0, display: 'flex', alignItems: 'center', gap: 1, color: 'fg-muted', fontSize: 'base' }),
+  summary: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+  }),
+  summaryRow: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.25,
+    minHeight: '40px',
+    paddingInline: 1.5,
+    fontSize: 'base',
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+  }),
+  // Linear's command-menu lesson: the keys drawn as keys, big enough to read across the room.
+  keys: css.class({ display: 'flex', alignItems: 'center', gap: 1, color: 'fg-muted', fontSize: 'base' }),
+  key: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: '36px',
+    height: '36px',
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderBottomWidth: '2px',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    fontSize: 'lg',
+    fontFamily: 'sans',
+  }),
+}
+
+/**
  * What the page hands the card: the checklist it read, as the JSON the operation answered with. The shell holds it as
  * `Schema.Json`, so the plugin-manager contract loads with the card and never with the page
  * (`bundle-budget.test.ts` pins that); the card decodes it here, once, and draws the report.
@@ -373,6 +623,10 @@ const OnboardingProps = Schema.Struct({
   dismissed: Schema.optionalKey(Schema.Boolean),
   /** A thread exists already: the card starts folded to one line, so the composer under it is the page's first thing. */
   compact: Schema.optionalKey(Schema.Boolean),
+  /** The full-page flow (`?setup`): one screen per decision instead of the card. */
+  page: Schema.optionalKey(Schema.Boolean),
+  /** The screen the address bar names (`?setup=<screen>`). */
+  screen: Schema.optionalKey(Schema.String),
 })
 
 /** The card's props, decoded: the JSON the page handed over, once, into the report the card draws. */
@@ -685,7 +939,313 @@ const skipButton = (h: H, label: string) =>
     .class(buttonClasses.ghostSm)
     .children(label)
 
+/** The previews' colours: the theme this browser paints, in each scheme (Settings › Appearance's own swatches). */
+const previewSwatches = () => {
+  const cards = ThemeCards.of([])
+  const card = cards.find(each => each.id === PageTheme.stored().name) ?? cards[0]
+  return { light: card?.light ?? null, dark: card?.dark ?? null }
+}
+
+const previewHalf = (h: H, swatch: ReturnType<typeof previewSwatches>['light']) =>
+  swatch === null
+    ? null
+    : h.span
+        .class(page.previewHalf)
+        .style({ backgroundColor: swatch.bg })
+        .children(
+          h.span.class(page.previewLine).style({ width: '70%', backgroundColor: swatch.text }),
+          h.span.class(page.previewLine).style({ width: '45%', backgroundColor: swatch.muted }),
+          h.span.class(page.previewLine).style({ width: '30%', backgroundColor: swatch.accent }),
+        )
+
+const themeScreen = (h: H, model: Model) => {
+  const swatches = previewSwatches()
+  return h.div
+    .class(page.themes)
+    .attr('role', 'group')
+    .attr('aria-label', 'Theme')
+    .children(
+      ...themeModes.map(mode =>
+        h.button
+          .key(mode)
+          .attr('type', 'button')
+          .attr('id', `setup-theme-${mode}`)
+          .attr('aria-pressed', model.theme === mode ? 'true' : 'false')
+          .class(page.themeCard)
+          .on('click', () => OnboardingMessage.ThemePicked({ mode }))
+          .children(
+            h.span
+              .attr('aria-hidden', 'true')
+              .class(page.preview)
+              .children(
+                ...(mode === 'dark'
+                  ? [previewHalf(h, swatches.dark)]
+                  : mode === 'light'
+                    ? [previewHalf(h, swatches.light)]
+                    : [previewHalf(h, swatches.light), previewHalf(h, swatches.dark)]),
+              ),
+            modeLabels[mode],
+          ),
+      ),
+    )
+}
+
+/** A done step says so in one line: the page never asks twice what the installation already answered. */
+const doneLine = (h: H, text: string) =>
+  h.p.attr('data-setup-done', '').class(page.state).children(h.span.attr('aria-hidden', 'true').class(marks.done).children(glyph.done), text)
+
+/** One step's form on its own screen: what it does, its plugin's lines, its prompts and its action as the primary button. */
+const stepScreen = (h: H, model: Model, step: Step) => {
+  if (step.status === 'done') return [h.p.class(page.lead).children(step.hint), doneLine(h, 'Done')]
+  const action = step.action
+  return [
+    h.p.class(page.lead).children(step.hint),
+    ...featureLines(model, step, h),
+    ...(action === null
+      ? step.command === null
+        ? []
+        : [h.span.class(styles.command).children(step.command)]
+      : [
+          h.div.class(styles.prompts).children(
+            ...promptsView(model, step, h),
+            Button(h, { props: { type: 'button', disabled: model.running !== '' }, onPress: OnboardingMessage.Ran({ plugin: step.plugin, step: step.id }) })
+              .attr('id', `onboarding-run-${step.plugin}-${step.id}`)
+              .attr('data-setup-primary', '')
+              .class(buttonClasses.primary)
+              .children(model.running === stepKey(step) ? 'Working…' : action.label),
+          ),
+        ]),
+  ]
+}
+
+const accountsScreen = (h: H, screen: SetupScreen) => {
+  const ready = screen.steps.find(step => stepKey(step) === 'harness/model-source')?.status === 'done'
+  return [
+    ...(ready ? [doneLine(h, 'A model is ready to answer')] : []),
+    h.div
+      .key('setup-accounts')
+      .attr('data-inline-accounts', 'setup')
+      .class(styles.inline)
+      .children(Accounts(h, { props: { scope: 'setup-accounts' }, onEmit: () => OnboardingMessage.AccountsChanged() })),
+  ]
+}
+
+const projectScreen = (h: H, model: Model, screen: SetupScreen) => {
+  const trust = screen.steps[0]
+  const trusted = model.project === '' ? trust?.status === 'done' : model.trusted.includes(model.project)
+  return [
+    h.p.class(page.lead).children('Pick the folder your first thread works in, or clone a repository. maocode loads its config and plugins once you trust it.'),
+    h.div.key(`setup-project:${model.project}`).children(
+      ProjectPicker(h, {
+        key: `setup-project:${model.project}`,
+        props: { id: 'setup-project', mode: 'choose', project: model.project, threadId: '' },
+        onEmit: event =>
+          event._tag === 'Chose'
+            ? OnboardingMessage.ProjectPicked({ project: event.project })
+            : event._tag === 'Added'
+              ? OnboardingMessage.ProjectPicked({ project: event.path })
+              : OnboardingMessage.CloneRequested({ parent: event.parent, source: event.source }),
+      }),
+    ),
+    trusted
+      ? doneLine(h, 'Trusted')
+      : h.div.children(
+          Button(h, { props: { type: 'button', disabled: model.running !== '' }, onPress: OnboardingMessage.TrustPressed() })
+            .attr('id', 'setup-trust')
+            .attr('data-setup-primary', '')
+            .class(buttonClasses.primary)
+            .children(model.running === 'harness/trust' ? 'Working…' : 'Trust this folder'),
+        ),
+    model.cloning === null
+      ? null
+      : h.div.key('setup-clone').children(
+          CloneDialog(h, {
+            key: `setup-clone:${model.cloning.source}`,
+            props: { id: 'setup-clone', host: '', parent: model.cloning.parent, source: model.cloning.source },
+            onEmit: ({ path }) => OnboardingMessage.CloneClosed({ path }),
+          }),
+        ),
+  ]
+}
+
+const pluginsScreen = (h: H, model: Model, step: Step | undefined) => {
+  if (step === undefined) return []
+  if (step.status === 'done') return [h.p.class(page.lead).children('Discover lists every other plugin: press ⌘K and pick Discover.'), doneLine(h, 'Done')]
+  return stepScreen(h, model, step)
+}
+
+const threadScreen = (h: H, model: Model, step: Step | undefined) => {
+  if (model.thread !== '') return [doneLine(h, 'Your thread is ready')]
+  if (step === undefined) return []
+  // The step's own hint names the CLI's way back to the thread; here the closing screen opens it.
+  return [h.p.class(page.lead).children('Name it; it opens once setup ends, ready for your first message.'), ...stepScreen(h, model, step).slice(1)]
+}
+
+const summaryMark = { done: glyph.done, skipped: glyph.skipped, todo: '', none: glyph.done } as const
+
+const doneScreen = (h: H, screens: ReadonlyArray<SetupScreen>) => [
+  h.ol
+    .attr('id', 'setup-summary')
+    .class(page.summary)
+    .children(
+      ...screens
+        .filter(screen => screen.steps.length > 0)
+        .map(screen => {
+          const status = SetupScreens.status(screen)
+          return h.li
+            .key(screen.id)
+            .attr('data-status', status)
+            .class(page.summaryRow)
+            .children(
+              h.span
+                .attr('aria-hidden', 'true')
+                .class(marks[status === 'none' ? 'done' : status])
+                .children(summaryMark[status]),
+              screen.title,
+            )
+        }),
+    ),
+  h.p
+    .attr('id', 'setup-shortcut')
+    .class(page.keys)
+    .children(
+      'Press',
+      ...commandKey()
+        .split(/(?=K)/u)
+        .map(key => h.kbd.key(key).class(page.key).children(key.replace('+', ''))),
+      'anywhere to find any action',
+    ),
+]
+
+const screenBody = (h: H, model: Model, screens: ReadonlyArray<SetupScreen>, screen: SetupScreen) => {
+  switch (screen.kind) {
+    case 'welcome':
+      return [
+        h.p.class(page.lead).children('Connect your accounts, pick a project and start a first thread. Every step can be skipped and found again in Settings.'),
+      ]
+    case 'theme':
+      return [themeScreen(h, model)]
+    case 'accounts':
+      return accountsScreen(h, screen)
+    case 'project':
+      return projectScreen(h, model, screen)
+    case 'plugins':
+      return pluginsScreen(h, model, screen.steps[0])
+    case 'thread':
+      return threadScreen(h, model, screen.steps[0])
+    case 'done':
+      return doneScreen(h, screens)
+    case 'step':
+      return screen.steps[0] === undefined ? [] : stepScreen(h, model, screen.steps[0])
+  }
+}
+
+/** Whether the screen's own action is the primary one: a step still to do with a form, the trust button, the theme cards. */
+const actsItself = (model: Model, screen: SetupScreen) => {
+  if (screen.kind === 'project') return model.project === '' ? screen.steps[0]?.status !== 'done' : !model.trusted.includes(model.project)
+  if (screen.kind === 'thread' && model.thread !== '') return false
+  return screen.kind !== 'accounts' && screen.steps.some(step => step.status === 'todo' && step.action !== null)
+}
+
+const pageView = (h: H, model: Model) => {
+  // Until the report answers, the screen the address bar names may not exist yet: a quiet frame, never the wrong screen.
+  if (model.report === null && model.error === '')
+    return h.div
+      .attr('id', 'setup-page')
+      .attr('data-setup-loading', '')
+      .class(page.root)
+      .children(h.header.class(page.top).children(h.span.class(page.brand).children('maocode')))
+  const screens = SetupScreens.of(model.report)
+  const index = SetupScreens.index(screens, model.screen)
+  const screen = screens[index] ?? screens[0]!
+  const previous = screens[index - 1]
+  const next = screens[index + 1]
+  const last = next === undefined
+  const own = actsItself(model, screen)
+  const continueButton = Button(h, {
+    props: { type: 'button' },
+    onPress: last ? OnboardingMessage.Left() : OnboardingMessage.Moved({ screen: next.id }),
+  })
+    .attr('id', 'setup-continue')
+    .attr('data-setup-primary', own ? undefined : '')
+    .class(own ? buttonClasses.secondary : buttonClasses.primary)
+    .children(screen.kind === 'welcome' ? 'Get started' : last ? 'Open maocode' : 'Continue')
+  return h.div
+    .attr('id', 'setup-page')
+    .attr('data-setup-screen', screen.id)
+    .attr('tabindex', '-1')
+    .class(classes(page.root, phoneTargets))
+    .on('keydown', ({ key, editable, alt, ctrl, meta, shift }) => {
+      if (editable || alt || ctrl || meta || shift) return undefined
+      if (key === 'ArrowRight' && next !== undefined) return OnboardingMessage.Moved({ screen: next.id })
+      if (key === 'ArrowLeft' && previous !== undefined) return OnboardingMessage.Moved({ screen: previous.id })
+      return undefined
+    })
+    .children(
+      h.header.class(page.top).children(
+        h.span.class(page.brand).children('maocode'),
+        last
+          ? null
+          : Button(h, { props: { type: 'button' }, onPress: OnboardingMessage.Left() })
+              .attr('id', 'setup-leave')
+              .class(buttonClasses.ghostSm)
+              .children('Skip setup'),
+      ),
+      h.nav
+        .attr('aria-label', 'Setup progress')
+        .attr('data-setup-progress', '')
+        .class(page.progress)
+        .children(
+          ...screens.map((each, at) =>
+            h.button
+              .key(each.id)
+              .attr('type', 'button')
+              .attr('data-setup-segment', each.id)
+              .attr('data-state', at < index ? 'past' : at === index ? 'current' : 'ahead')
+              .attr('aria-current', at === index ? 'step' : undefined)
+              .attr('aria-label', `${at + 1}. ${each.title}`)
+              .attr('tabindex', '-1')
+              .class(page.segment)
+              .on('click', () => OnboardingMessage.Moved({ screen: each.id }))
+              .children(h.span),
+          ),
+        ),
+      h.main
+        .attr('aria-labelledby', 'setup-title')
+        .class(page.main)
+        .children(
+          h.p
+            .attr('id', 'setup-position')
+            .class(page.position)
+            .children(`${index + 1} of ${screens.length}`),
+          h.h1.attr('id', 'setup-title').class(page.title).children(screen.title),
+          h.div
+            .key(screen.id)
+            .class(page.body)
+            .children(...screenBody(h, model, screens, screen)),
+          model.error === '' ? null : h.p.attr('id', 'onboarding-error').attr('role', 'alert').class(inlineError).children(model.error),
+          h.div.class(page.foot).children(
+            previous === undefined
+              ? null
+              : Button(h, { props: { type: 'button' }, onPress: OnboardingMessage.Moved({ screen: previous.id }) })
+                  .attr('id', 'setup-back')
+                  .class(buttonClasses.ghost)
+                  .children('Back'),
+            h.span.class(page.spacer),
+            SetupScreens.status(screen) === 'todo'
+              ? Button(h, { props: { type: 'button', disabled: model.running !== '' }, onPress: OnboardingMessage.ScreenSkipped() })
+                  .attr('id', 'setup-skip')
+                  .class(buttonClasses.ghost)
+                  .children('Skip')
+              : null,
+            continueButton,
+          ),
+        ),
+    )
+}
+
 const view = (h: H, model: Model) => {
+  if (model.layout === 'page') return pageView(h, model)
   const report = model.report
   if (report === null || report.complete || model.dismissed) return h.section.attr('id', 'onboarding').attr('hidden', '').children()
   const steps = report.steps
@@ -777,8 +1337,14 @@ export const OnboardingNoDeps = OnboardingDef.make({
       showExtras: false,
       dismissed: $.props.dismissed === true,
       collapsed: $.props.compact === true,
-      layout: 'steps',
+      layout: $.props.page === true ? 'page' : 'steps',
       error: '',
+      screen: $.props.screen ?? '',
+      theme: PageTheme.stored().mode,
+      project: '',
+      trusted: [],
+      cloning: null,
+      thread: '',
     }).run(LoadOnboarding.make()),
   update: {
     Loaded: ($, { report, features }) => $.evolve({ report, features: features ?? {}, running: '', error: '' }),
@@ -790,19 +1356,53 @@ export const OnboardingNoDeps = OnboardingDef.make({
     Ran: ($, { plugin, step }) => {
       const found = ($.model.report?.steps ?? []).find(each => each.plugin === plugin && each.id === step)
       if (found === undefined || found.action === null) return $.evolve({})
-      return $.evolve({ running: stepKey(found), error: '' }).run(
-        RunOnboardingAction.make({ operation: found.action.operation, input: fill(found.action.input, answersOf($.model, found)) }),
-      )
+      const input = fill(found.action.input, answersOf($.model, found))
+      // The setup page's first thread starts in the folder its project screen picked.
+      const placed =
+        $.model.layout === 'page' && stepKey(found) === 'harness/first-thread' && $.model.project !== '' ? withProject(input, $.model.project) : input
+      return $.evolve({ running: stepKey(found), error: '' }).run(RunOnboardingAction.make({ operation: found.action.operation, input: placed }))
     },
     Skipped: ($, { plugin, step, skipped }) => $.evolve({ running: `${plugin}/${step}`, error: '' }).run(SkipOnboardingStep.make({ plugin, step, skipped })),
     Done: $ => $.run(LoadOnboarding.make()),
+    ActionDone: ($, { output }) => {
+      // The first thread is the flow's last step: once it exists the closing screen opens it.
+      const created = $.model.layout === 'page' && $.model.running === 'harness/first-thread' ? createdThread(output) : ''
+      if (created === '') return $.run(LoadOnboarding.make())
+      return $.evolve({ thread: created, screen: 'done' }).run(LoadOnboarding.make(), PlaceSetupScreen.make({ screen: 'done' }))
+    },
     Dismissed: $ => $.evolve({ dismissed: true }).emit(OnboardingEvents.Dismissed()),
     Expanded: $ => $.evolve({ collapsed: false }),
     LayoutPicked: ($, { layout }) => $.evolve({ layout, expanded: '' }),
     Generation: $ => $.run(LoadOnboarding.make()),
     AccountsChanged: $ => $.run(LoadOnboarding.make()),
+    Moved: ($, { screen }) => $.evolve({ screen, error: '' }).run(PlaceSetupScreen.make({ screen })),
+    UrlMoved: ($, { screen }) => $.evolve({ screen, error: '' }),
+    Placed: $ => $.evolve({}),
+    ThemePicked: ($, { mode }) => $.evolve({ theme: mode }).run(SaveSetupTheme.make({ mode })),
+    ThemeSaved: ($, { mode }) => $.evolve({ theme: mode }),
+    ScreenSkipped: $ => {
+      const screens = SetupScreens.of($.model.report)
+      const index = SetupScreens.index(screens, $.model.screen)
+      const next = screens[index + 1]?.id ?? 'done'
+      const left = (screens[index]?.steps ?? []).filter(step => step.status === 'todo')
+      return $.evolve({ screen: next, error: '' }).run(
+        ...left.map(step => SkipOnboardingStep.make({ plugin: step.plugin, step: step.id, skipped: true })),
+        PlaceSetupScreen.make({ screen: next }),
+      )
+    },
+    ProjectPicked: ($, { project }) => $.evolve({ project }),
+    CloneRequested: ($, { parent, source }) => $.evolve({ cloning: { parent, source } }),
+    CloneClosed: ($, { path }) => $.evolve({ cloning: null, project: current => (path === '' ? current : path) }),
+    TrustPressed: $ =>
+      $.evolve({ running: 'harness/trust', error: '', trusted: current => [...current, $.model.project] }).run(
+        RunOnboardingAction.make({ operation: 'trust.grant', input: $.model.project === '' ? { confirm: true } : { project: $.model.project, confirm: true } }),
+      ),
+    Left: $ => $.run(LeaveSetup.make({ thread: $.model.thread })),
   },
-  subscriptions: () => [
+  subscriptions: $ => [
+    $.model.layout === 'page'
+      ? Subscription.make('setup-url', PageUrl.changes.pipe(Stream.map(() => OnboardingMessage.UrlMoved({ screen: PageUrl.read().setup }))))
+      : false,
     Subscription.make(
       'generations',
       Stream.unwrap(KernelClient.use(client => Effect.succeed(client.generations))).pipe(
@@ -816,4 +1416,13 @@ export const OnboardingNoDeps = OnboardingDef.make({
 })
 
 /** The card on Effect UI: its Commands read and write through the page's connection, provided by the island. */
-export const Onboarding = OnboardingNoDeps.pipe(Component.provide([LoadOnboarding.layer, RunOnboardingAction.layer, SkipOnboardingStep.layer]))
+export const Onboarding = OnboardingNoDeps.pipe(
+  Component.provide([
+    LoadOnboarding.layer,
+    RunOnboardingAction.layer,
+    SkipOnboardingStep.layer,
+    PlaceSetupScreen.layer,
+    SaveSetupTheme.layer,
+    LeaveSetup.layer,
+  ]),
+)

@@ -180,6 +180,11 @@ const watchSession = (token: string) => {
  * the layout store, and the WebMCP glue (`page-agent.ts`) is a chunk of its own, fetched only once that plugin is on.
  */
 const mountShell = (resources: Layer.Layer<KernelClient>) => {
+  // `?setup` is the first run as a page of its own, on the same connection; it loads only on its path.
+  if (new URLSearchParams(globalThis.location.search).has('setup')) {
+    Effect.runFork(Effect.promise(() => import('./setup-page.ts')).pipe(Effect.flatMap(setup => setup.mountSetupPage({ container, resources }))))
+    return
+  }
   const { ShellRoot } = makeShellRoot({
     registry: pageRegistry,
     loadShellActions,
