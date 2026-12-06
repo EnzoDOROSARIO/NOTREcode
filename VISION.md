@@ -403,6 +403,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 128. ○ A message has no length or image limit the person feels: long text is sent as an attachment or split without a trace, and many images are batched across requests. missing: long-text split and image batching; image size limits per provider are done.
 129. ◐ Settings › Export and import reads as a web page: one Download file and a secondary Copy share string, an import preview that lists section names and from → to rows without CLI text, Settings marked always included. missing: every copy fix; the preview still prints a mao command.
 130. ○ The new-thread where/branch picker lists existing workspaces, filters local or remote and shows each place's last change date, author and description. missing: all of it.
+131. ◐ An image in a thread opens full screen and zooms for real: ⌘/Ctrl + wheel and a two-finger pinch zoom around the point they turn on, a drag pans while zoomed, a double click or a double tap toggles fit and the picture's own pixels, + − 0 are the keys, ← → still walk the message's other images, and the picture never leaves a gap inside its box. missing: the Media panel's viewer and a plugin's own tool and card views still only toggle fit and actual size, and no phone or desktop screenshot of the zoom.
 
 ## 11. Distribution: federation, fleet, relay and pools
 

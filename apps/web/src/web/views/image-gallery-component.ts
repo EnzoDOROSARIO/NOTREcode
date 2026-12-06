@@ -1,12 +1,13 @@
-import { UiSchema } from '@effect/ui'
+import { Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { type AlertDialogParts, Dialog } from '@effect/ui-kit'
 import { Schema } from 'effect'
 import { classes, phoneTargets, srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
-import { ImageAction, inlineImageMenu } from './image-menu-component.ts'
 import { closeGlyph } from '@maocode/web-plugin/dialog-chrome'
+import { ImageAction, inlineImageMenu } from './image-menu-component.ts'
+import { ImageZoom, PannedFields, ToggledFields, Zoom, ZoomedFields, type ZoomGesture, ZoomImage } from './image-zoom.ts'
 
 /**
  * DSH's image gallery: a thread's images at full size, one at a time, opened from a thumbnail in a sent message or an
@@ -14,6 +15,10 @@ import { closeGlyph } from '@maocode/web-plugin/dialog-chrome'
  * or named, and the strip under it (DSH's r5-img3) jumps to any of them; a press outside, Escape or Close shuts it. A
  * plain dialog, loaded with the first opened image. The thread view owns which image is open (`page.thread.image.*`),
  * so this draws and reports: a jump is a step by the distance to it. An image still being read draws an empty frame.
+ *
+ * The picture zooms for real (`image-zoom.ts`): ⌘/Ctrl + wheel and a pinch around the point they turn on, a drag pans
+ * while zoomed, a double click (a double tap) goes to the picture's own pixels and back, `+` `−` `0` are the keys, and a
+ * step to another image starts fitted again.
  */
 
 /**
@@ -38,7 +43,13 @@ const GalleryMessage = UiSchema.TaggedEnum({
   OpenedMenu: { uri: Schema.String, x: Schema.Number, y: Schema.Number },
   PickedMenu: { action: ImageAction },
   ClosedMenu: {},
+  /** The picture's own gestures, from `image-zoom.ts`: the scale and the pan they ask for. */
+  Zoomed: ZoomedFields,
+  Panned: PannedFields,
+  Toggled: ToggledFields,
+  Fitted: {},
 })
+type GalleryMessage = typeof GalleryMessage.Type
 
 const GalleryEvents = UiSchema.TaggedEnum({
   Closed: {},
@@ -72,7 +83,22 @@ const styles = {
   backdrop: css.class({ position: 'fixed', inset: 0, backgroundColor: 'backdrop' }),
   viewport: css.class({ position: 'fixed', inset: 0, display: 'grid', placeItems: 'center' }),
   popup: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, maxWidth: '92vw', maxHeight: '92vh' }),
-  image: css.class({ display: 'block', maxWidth: '88vw', maxHeight: '80vh', objectFit: 'contain', borderRadius: 'lg', backgroundColor: 'bg' }),
+  // The picture's box, which clips it: zoomed, it is a window onto the picture, as every photo viewer's stage is.
+  stage: css.class({ position: 'relative', display: 'block', overflow: 'hidden', borderRadius: 'lg', backgroundColor: 'bg' }),
+  // Fit, then the picture's own pixels around the pointer: a wheel is a zoom, a drag a pan, a double tap a toggle.
+  image: css.class({
+    display: 'block',
+    maxWidth: '88vw',
+    maxHeight: '80vh',
+    objectFit: 'contain',
+    borderRadius: 'lg',
+    backgroundColor: 'bg',
+    cursor: 'zoom-in',
+    touchAction: 'none',
+    userSelect: 'none',
+    willChange: 'transform',
+  }),
+  zoomed: css.class({ cursor: 'grab', _active: { cursor: 'grabbing' } }),
   // A card on the scrim: readable over it in either theme.
   caption: css.class({
     display: 'flex',
@@ -164,22 +190,53 @@ const styles = {
   }),
 }
 
-const GalleryDef = Html.component({ name: 'ImageGallery', props: GalleryProps, model: Schema.Struct({}), message: GalleryMessage, events: GalleryEvents })
+const GalleryDef = Html.component({
+  name: 'ImageGallery',
+  props: GalleryProps,
+  model: Schema.Struct({ zoom: Zoom }),
+  message: GalleryMessage,
+  events: GalleryEvents,
+})
+
+/** The picture the gallery shows now: the only one the stored zoom was made on. */
+const shownUri = (props: typeof GalleryProps.Type) => props.images[props.index]?.uri ?? ''
+
+/** The component's message for a gesture the picture reported. */
+const fromGesture = (gesture: ZoomGesture): GalleryMessage => {
+  switch (gesture._tag) {
+    case 'Zoomed':
+      return GalleryMessage.Zoomed({ factor: gesture.factor, cx: gesture.cx, cy: gesture.cy, box: gesture.box })
+    case 'Panned':
+      return GalleryMessage.Panned({ dx: gesture.dx, dy: gesture.dy, box: gesture.box })
+    case 'Toggled':
+      return GalleryMessage.Toggled({ cx: gesture.cx, cy: gesture.cy, actual: gesture.actual, box: gesture.box })
+    case 'Fitted':
+      return GalleryMessage.Fitted()
+  }
+}
 
 export const ImageGallery = GalleryDef.make({
-  init: () => ({}),
+  // A picture opens fitted: nothing is zoomed until the reader says so.
+  init: () => ({ zoom: ImageZoom.fitted('') }),
   update: {
-    Closed: $ => $.emit(GalleryEvents.Closed()),
-    Stepped: ($, { delta }) => $.emit(GalleryEvents.Stepped({ delta })),
+    Closed: $ => $.evolve({ zoom: ImageZoom.fitted('') }).emit(GalleryEvents.Closed()),
+    // Another picture is a fresh one: it opens fitted, and the strip's jump is a step by the distance to it.
+    Stepped: ($, { delta }) => $.evolve({ zoom: ImageZoom.fitted('') }).emit(GalleryEvents.Stepped({ delta })),
     OpenedMenu: ($, { uri, x, y }) => $.emit(GalleryEvents.OpenedMenu({ uri, x, y })),
     PickedMenu: ($, { action }) => $.emit(GalleryEvents.PickedMenu({ action })),
     ClosedMenu: $ => $.emit(GalleryEvents.ClosedMenu()),
+    Zoomed: ($, input) => $.evolve({ zoom: ImageZoom.around(ImageZoom.of($.model.zoom, shownUri($.props)), input) }),
+    Panned: ($, input) => $.evolve({ zoom: ImageZoom.panned(ImageZoom.of($.model.zoom, shownUri($.props)), input) }),
+    Toggled: ($, input) => $.evolve({ zoom: ImageZoom.toggled(ImageZoom.of($.model.zoom, shownUri($.props)), input) }),
+    Fitted: $ => $.evolve({ zoom: ImageZoom.fitted(shownUri($.props)) }),
   },
-  view: h => {
+  view: (h, model) => {
     const images = h.props.images
     const current = images[h.props.index]
     const many = images.length > 1
     const menu = h.props.menu
+    // The stored zoom is drawn only on the picture it was made on: any other one opens fitted.
+    const zoom = ImageZoom.of(model.zoom, current?.uri ?? '')
     return Dialog(h, {
       props: { open: current !== undefined, id: 'image-gallery' },
       // Escape with the menu open closes the menu, not the gallery under it.
@@ -204,12 +261,28 @@ export const ImageGallery = GalleryDef.make({
                     ? []
                     : current.src === ''
                       ? h.div.class(styles.pending).attr('aria-busy', 'true').attr('data-gallery-image', current.uri).children('Reading the image…')
-                      : h.img
-                          .class(styles.image)
-                          .attr('src', current.src)
-                          .attr('alt', current.name)
-                          .attr('data-gallery-image', current.uri)
-                          .on('contextmenu', ({ x, y }) => GalleryMessage.OpenedMenu({ uri: current.uri, x, y }), { preventDefault: true }),
+                      : h.div
+                          .class(styles.stage)
+                          .attr('data-part', 'gallery-stage')
+                          .attr('data-gallery-zoom', String(Math.round(zoom.scale * 100)))
+                          // The stage holds the gestures: its box is the fitted picture's, and a transformed picture's own
+                          // rect is its scaled one.
+                          .onMount(ZoomImage({ uri: current.uri }).pipe(Mount.map(fromGesture)))
+                          .children(
+                            h.img
+                              .class(classes(styles.image, zoom.scale > 1 && styles.zoomed))
+                              .attr('src', current.src)
+                              .attr('alt', current.name)
+                              .attr('data-gallery-image', current.uri)
+                              .attr(
+                                'data-tip',
+                                zoom.scale > 1
+                                  ? 'Drag to pan; double-click or press 0 for fit'
+                                  : 'Pinch or ⌘/Ctrl + scroll to zoom; double-click for actual size',
+                              )
+                              .style(zoom.scale === 1 ? {} : { transform: ImageZoom.transform(zoom), transformOrigin: '0 0' })
+                              .on('contextmenu', ({ x, y }) => GalleryMessage.OpenedMenu({ uri: current.uri, x, y }), { preventDefault: true }),
+                          ),
                   ...(many
                     ? [
                         h.button
@@ -228,29 +301,35 @@ export const ImageGallery = GalleryDef.make({
                           .children(h.span.class(iconMasks.chevron).attr('aria-hidden', 'true')),
                       ]
                     : []),
-                  h.div
-                    .class(styles.caption)
-                    .children(
-                      h.span
-                        .attr('data-part', 'gallery-count')
-                        .children(
-                          current === undefined
-                            ? ''
-                            : current.place === null
-                              ? many
-                                ? `${h.props.index + 1} of ${images.length} · ${current.name}`
-                                : current.name
-                              : `Image ${current.place.number} of ${current.place.of} · ${current.name}`,
-                        ),
-                      dialog
-                        .initialFocus(h.button)
-                        .attr('type', 'button')
-                        .class(classes(styles.close, phoneTargets))
-                        .attr('id', 'image-gallery-close')
-                        .attr('aria-label', 'Close')
-                        .on('click', GalleryMessage.Closed())
-                        .children(closeGlyph(h)),
-                    ),
+                  h.div.class(styles.caption).children(
+                    h.span
+                      .attr('data-part', 'gallery-count')
+                      .children(
+                        current === undefined
+                          ? ''
+                          : current.place === null
+                            ? many
+                              ? `${h.props.index + 1} of ${images.length} · ${current.name}`
+                              : current.name
+                            : `Image ${current.place.number} of ${current.place.of} · ${current.name}`,
+                      ),
+                    // How far in the picture is, in the reader's words, the moment it is not fitted: the one number a
+                    // zoom needs to say.
+                    zoom.scale === 1
+                      ? null
+                      : h.span
+                          .attr('data-part', 'gallery-zoom')
+                          .attr('role', 'status')
+                          .children(`${Math.round(zoom.scale * 100)}%`),
+                    dialog
+                      .initialFocus(h.button)
+                      .attr('type', 'button')
+                      .class(classes(styles.close, phoneTargets))
+                      .attr('id', 'image-gallery-close')
+                      .attr('aria-label', 'Close')
+                      .on('click', GalleryMessage.Closed())
+                      .children(closeGlyph(h)),
+                  ),
                   ...(many
                     ? [
                         h.div

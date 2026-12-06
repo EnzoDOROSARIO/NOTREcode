@@ -4,6 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { ImageGallery } from '../src/web/views/image-gallery-component.ts'
+import { ZoomImage } from '../src/web/views/image-zoom.ts'
 
 /**
  * DSH's gallery strip (owner round 5, r5-img3): under the open image, one thumbnail per image the thread holds — sent or
@@ -23,6 +24,8 @@ describe('the image gallery’s strip', () => {
   it.effect('draws a thumbnail per image, marks the open one, and a press steps to its image', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ImageGallery, { images, index: 1, menu: null })
+      // The picture's own gestures mount with it (`image-zoom.ts`): nothing to resolve, only to acknowledge.
+      s.expectMount(ZoomImage({ uri: 'shots/second.png' }))
       s.expect(Locator.attr('data-gallery-thumb')).toHaveCount(3)
       s.expect(thumb('shots/second.png')).toHaveAttribute('aria-current', 'true')
       s.expect(thumb('artifact:first')).toHaveAttribute('aria-label', 'Image 1, first.png')
@@ -41,6 +44,7 @@ describe('the image gallery’s strip', () => {
         { uri: 'pending:0', name: 'c.png', src: 'data:image/png;base64,CCCC', place: { number: 1, of: 1 } },
       ]
       const s = yield* HtmlScene.make(ImageGallery, { images: numbered, index: 1, menu: null })
+      s.expectMount(ZoomImage({ uri: 'artifact:b' }))
       s.expect(Locator.attr('data-part', 'gallery-count')).toHaveText('Image 2 of 2 · b.png')
       s.expect(Locator.inside(thumb('artifact:b'), Locator.attr('data-part', 'thumb-number'))).toHaveText('2')
       s.expect(Locator.inside(thumb('pending:0'), Locator.attr('data-part', 'thumb-number'))).toHaveText('1')
@@ -48,6 +52,7 @@ describe('the image gallery’s strip', () => {
       s.expect(thumb('pending:0')).toHaveAttribute('data-run-start', '')
       s.expect(thumb('artifact:b')).toHaveAttribute('data-run-start', false)
       const alone = yield* HtmlScene.make(ImageGallery, { images: numbered.slice(2), index: 0, menu: null })
+      alone.expectMount(ZoomImage({ uri: 'pending:0' }))
       alone.expect(Locator.attr('data-part', 'gallery-count')).toHaveText('Image 1 of 1 · c.png')
     }),
   )
@@ -57,6 +62,7 @@ describe('the image gallery’s strip', () => {
       const reading = yield* HtmlScene.make(ImageGallery, { images, index: 2, menu: null })
       reading.expect(Locator.attr('data-gallery-image', 'shots/third.png')).toHaveText('Reading the image…')
       const one = yield* HtmlScene.make(ImageGallery, { images: images.slice(0, 1), index: 0, menu: null })
+      one.expectMount(ZoomImage({ uri: 'artifact:first' }))
       one.expect(Locator.attr('data-part', 'gallery-strip')).toBeAbsent()
     }),
   )
