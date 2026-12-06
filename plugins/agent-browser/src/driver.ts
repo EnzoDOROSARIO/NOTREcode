@@ -10,6 +10,8 @@ import { makeBrowserSupervisor, type BrowserSessionInfo } from './supervisor.ts'
  */
 interface BrowserDriver {
   readonly navigate: (input: { readonly threadId: string; readonly url: string }) => Effect.Effect<void, BrowserRefused>
+  /** Whether the thread's browser runs now; a read that never starts one. */
+  readonly isOpen: (threadId: string) => Effect.Effect<boolean>
   readonly snapshot: (threadId: string) => Effect.Effect<typeof SidecarSnapshot.Type, BrowserRefused>
   readonly click: (input: { readonly threadId: string; readonly ref: string }) => Effect.Effect<void, BrowserRefused>
   readonly fill: (input: { readonly threadId: string; readonly ref: string; readonly value: string }) => Effect.Effect<void, BrowserRefused>
@@ -38,6 +40,7 @@ export const makeSidecarDriver = (options: { readonly profileRoot?: string | und
   Effect.map(makeBrowserSupervisor(options), supervisor => {
     const driver: BrowserDriver = {
       navigate: input => Effect.asVoid(supervisor.call({ threadId: input.threadId, body: { method: 'navigate', url: input.url } })),
+      isOpen: threadId => supervisor.isOpen(threadId),
       snapshot: threadId => Effect.flatMap(supervisor.call({ threadId, body: { method: 'snapshot' } }), value => decode(SidecarSnapshot, value, 'snapshot')),
       click: input => Effect.asVoid(supervisor.call({ threadId: input.threadId, body: { method: 'click', ref: input.ref } })),
       fill: input => Effect.asVoid(supervisor.call({ threadId: input.threadId, body: { method: 'fill', ref: input.ref, value: input.value } })),

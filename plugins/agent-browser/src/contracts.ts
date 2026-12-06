@@ -30,6 +30,8 @@ const BrowserDone = Schema.Struct({ threadId: Schema.String })
 const BrowserConsole = Schema.Struct({ entries: Schema.Array(BrowserConsoleEntry) })
 const BrowserNetwork = Schema.Struct({ entries: Schema.Array(BrowserNetworkEntry) })
 const BrowserScreenshot = Schema.Struct({ base64: Schema.String })
+/** Whether the thread has a browser running now: answered from the supervisor's registry, never by starting one. */
+const BrowserStatus = Schema.Struct({ open: Schema.Boolean })
 
 export const browserNavigate = defineOperation({
   id: 'browser.navigate',
@@ -37,6 +39,14 @@ export const browserNavigate = defineOperation({
   description: 'Open a URL in the thread worker browser. Runs only when the user asked.',
   input: BrowserNavigateInput,
   output: BrowserDone,
+  error: BrowserRefused,
+})
+export const browserStatus = defineOperation({
+  id: 'browser.status',
+  kind: 'query',
+  description: 'Tell whether the thread has a browser open now, without starting one.',
+  input: BrowserThread,
+  output: BrowserStatus,
   error: BrowserRefused,
 })
 export const browserSnapshot = defineOperation({
@@ -98,6 +108,7 @@ export const browserClose = defineOperation({
 
 export const operations = [
   browserNavigate,
+  browserStatus,
   browserSnapshot,
   browserClick,
   browserFill,

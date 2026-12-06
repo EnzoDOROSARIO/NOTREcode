@@ -8,7 +8,7 @@ selector it guessed.
 
 Off by default (`plugins.builtin.agent-browser.enabled`, `mao plugins enable agent-browser`): a browser is a process
 and machine time this installation chooses to spend, and the isolation the plan owes (OS sandbox, egress and portal
-grants) is not proven yet. The eight operations reach agents, MCP, the CLI and the palette from one declaration, and
+grants) is not proven yet. The nine operations reach agents, MCP, the CLI and the palette from one declaration, and
 archiving or purging a thread closes its browser and removes its profile.
 
 It never falls back to the browser you are signed into: the profile is a fresh directory under the system temp
@@ -26,7 +26,9 @@ asks a person first (`Verdict.ask`): leaving this machine is a decision, never a
 4. `browser.screenshot` — the page as a base64 PNG.
 5. `browser.console` / `browser.network` — the bounded console messages (100) and request metadata (100, never a
    body).
-6. `browser.close` — end the browser and remove its profile; archiving or purging the thread does the same.
+6. `browser.status` — whether the thread has a browser running, read without starting one: the panel asks it before
+   it captures, so opening the panel never launches a Chromium.
+7. `browser.close` — end the browser and remove its profile; archiving or purging the thread does the same.
 
 ## Settings
 

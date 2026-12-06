@@ -11,6 +11,7 @@ import {
   browserNetwork,
   browserScreenshot,
   browserSnapshot,
+  browserStatus,
   operations,
 } from './contracts.ts'
 import { makeSidecarDriver } from './driver.ts'
@@ -27,7 +28,7 @@ import { browserPanelUi } from './ui-metadata.ts'
  *
  * The installation reaches it through the `agent-browser` runtime built-in
  * (`packages/runtime/src/agent-browser-builtin.ts`), which owns the switch a person flips (`mao plugins enable
- * agent-browser`), exposes these eight operations on every channel from one declaration and closes a thread's browser
+ * agent-browser`), exposes these nine operations on every channel from one declaration and closes a thread's browser
  * when that thread is archived or purged. This module keeps its own `enabled` option for an embedder that loads it
  * directly.
  */
@@ -65,6 +66,7 @@ export const browserPlugin = (options: BrowserOptions = {}) =>
       if (settings.enabled !== true)
         return [
           contribute(browserNavigate).impl({ name: 'off', strength: 'default', run: off }),
+          contribute(browserStatus).impl({ name: 'off', strength: 'default', run: off }),
           contribute(browserSnapshot).impl({ name: 'off', strength: 'default', run: off }),
           contribute(browserClick).impl({ name: 'off', strength: 'default', run: off }),
           contribute(browserFill).impl({ name: 'off', strength: 'default', run: off }),
@@ -82,6 +84,11 @@ export const browserPlugin = (options: BrowserOptions = {}) =>
           name: 'sidecar',
           strength: 'default',
           run: input => Effect.as(driver.navigate(input), { threadId: input.threadId }),
+        }),
+        contribute(browserStatus).impl({
+          name: 'sidecar',
+          strength: 'default',
+          run: input => Effect.map(driver.isOpen(input.threadId), open => ({ open })),
         }),
         contribute(browserSnapshot).impl({
           name: 'sidecar',

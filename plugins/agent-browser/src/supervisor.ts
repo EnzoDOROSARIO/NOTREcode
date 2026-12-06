@@ -36,6 +36,8 @@ interface BrowserSupervisor {
   /** One request to the thread's sidecar, opening it on first use. Serialized per thread: the page has one actor. */
   readonly call: (input: { readonly threadId: string; readonly body: SidecarBody }) => Effect.Effect<unknown, BrowserRefused>
   readonly session: (threadId: string) => Effect.Effect<BrowserSessionInfo, BrowserRefused>
+  /** Whether the thread's sidecar is running, read from the registry: never opens one. */
+  readonly isOpen: (threadId: string) => Effect.Effect<boolean>
   readonly close: (threadId: string) => Effect.Effect<void>
   readonly closeAll: Effect.Effect<void>
 }
@@ -244,6 +246,7 @@ export const makeBrowserSupervisor = (options: BrowserSupervisorOptions = {}) =>
           )
         }),
       session: threadId => Effect.map(get(threadId), opened => opened.info),
+      isOpen: threadId => Effect.map(Ref.get(sessions), map => map.has(threadId)),
       close,
       closeAll: Effect.gen(function* () {
         const open = [...(yield* Ref.get(sessions)).values()]

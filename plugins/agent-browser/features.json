@@ -48,7 +48,7 @@
     {
       "id": "off-by-default",
       "title": "Off until you turn it on, and gone when the thread is archived",
-      "summary": "A browser is a process and machine time this installation chooses to spend, so a default profile leaves the plugin disabled: every operation refuses with `mao plugins enable agent-browser` as the one step, and enabling it puts the eight operations on the agent, MCP, the CLI and the palette from one declaration. Archiving or purging a thread closes its browser and removes its profile.",
+      "summary": "A browser is a process and machine time this installation chooses to spend, so a default profile leaves the plugin disabled: every operation refuses with `mao plugins enable agent-browser` as the one step, and enabling it puts the nine operations on the agent, MCP, the CLI and the palette from one declaration. Archiving or purging a thread closes its browser and removes its profile.",
       "surfaces": ["server"],
       "operations": ["browser.close"],
       "proof": [
@@ -69,9 +69,14 @@
       "title": "The thread's browser, drawn beside the thread it belongs to",
       "summary": "The Thread browser panel shows the page that thread's browser is on: its URL and title, the frame the last capture took, who holds the input, and the one control that ends it. Take over pauses the captures and hands a person the link to drive the page themselves; Give it back captures what the agent inherits; Close asks twice and then leaves no Chromium and no profile. Open it from the palette (⌘K, \"Open Thread browser\"), or beside a thread through the layout's own open action so it shows that thread.",
       "surfaces": ["web"],
-      "operations": ["browser.snapshot", "browser.screenshot", "browser.close"],
+      "operations": ["browser.status", "browser.snapshot", "browser.screenshot", "browser.close"],
       "vision": ["3.18", "16.12"],
       "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-browser/test/browser-panel.effect.test.ts",
+          "test": "reads whether a browser is open and never starts one: a thread with none shows the no-page state"
+        },
         {
           "kind": "system",
           "file": "apps/web/test/thread-browser-panel.system.test.ts",

@@ -9,7 +9,7 @@ import { truncate } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { Clock, Effect, Schema } from 'effect'
-import { BrowserRefused, browserClose, browserOffMessage, browserScreenshot, browserSnapshot } from '../contracts.ts'
+import { BrowserRefused, browserClose, browserOffMessage, browserScreenshot, browserSnapshot, browserStatus } from '../contracts.ts'
 
 /**
  * The thread browser panel (work order Q33): the browser an agent drives for UI work, drawn beside the thread it
@@ -44,9 +44,14 @@ const titleOf = (client: KernelClient['Service']) => (threadId: string) =>
     Effect.orElseSucceed(() => ''),
   )
 
-/** One read of the page: the URL and title `browser.snapshot` answers, and the base64 PNG `browser.screenshot` does. */
-const frameOf = (client: KernelClient['Service']) => (threadId: string) =>
+/**
+ * One read of the page: the URL and title `browser.snapshot` answers, and the base64 PNG `browser.screenshot` does.
+ * `browser.status` comes first: a snapshot of a thread with no browser would launch a Chromium just to show nothing.
+ */
+export const readFrame = (client: KernelClient['Service']) => (threadId: string) =>
   Effect.gen(function* () {
+    const status = yield* client.invoke(browserStatus, { threadId })
+    if (!status.open) return { url: '', title: '', shot: '', capturedAt: yield* Clock.currentTimeMillis }
     const page = yield* client.invoke(browserSnapshot, { threadId })
     const shot = blank(page.url) ? '' : (yield* client.invoke(browserScreenshot, { threadId })).base64
     return { url: page.url, title: page.title, shot, capturedAt: yield* Clock.currentTimeMillis }
@@ -77,7 +82,7 @@ export const BrowserPanelMessage = UiSchema.TaggedEnum({
 /** The panel's thread, from the params the shell mounted it with; `''` when it was opened without one. */
 const threadOf = (params: Readonly<Record<string, string>>): string => params['threadId'] ?? ''
 
-/** `browser.snapshot` and `browser.screenshot` for this panel's thread, at mount and on each Refresh. */
+/** `browser.status`, then `browser.snapshot` and `browser.screenshot` for this panel's thread, at mount and on each Refresh. */
 export class LoadFrame extends Command.Service<LoadFrame>()('browser-panel/LoadFrame', {
   args: {},
   success: BrowserPanelMessage,
@@ -90,7 +95,7 @@ export class LoadFrame extends Command.Service<LoadFrame>()('browser-panel/LoadF
       return () =>
         threadId === ''
           ? Effect.succeed(BrowserPanelMessage.Unattached())
-          : Effect.all({ frame: frameOf(client)(threadId), threadTitle: titleOf(client)(threadId) }, { concurrency: 'unbounded' }).pipe(
+          : Effect.all({ frame: readFrame(client)(threadId), threadTitle: titleOf(client)(threadId) }, { concurrency: 'unbounded' }).pipe(
               Effect.match({
                 onSuccess: ({ frame, threadTitle }) => BrowserPanelMessage.Loaded({ threadId, threadTitle, ...frame }),
                 onFailure: failure,
@@ -112,7 +117,7 @@ export class CaptureScreen extends Command.Service<CaptureScreen>()('browser-pan
       return () =>
         threadId === ''
           ? Effect.succeed(BrowserPanelMessage.Unattached())
-          : frameOf(client)(threadId).pipe(
+          : readFrame(client)(threadId).pipe(
               Effect.match({
                 onSuccess: frame => BrowserPanelMessage.Captured(frame),
                 onFailure: failure,

@@ -4,9 +4,11 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
-import { Effect, Schema } from 'effect'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { Effect, Schema, Stream } from 'effect'
+import { browserStatus } from '../src/contracts.ts'
 import { browserPlugin } from '../src/plugin.ts'
-import { BrowserPanelMessage, BrowserPanelNoDeps, CaptureScreen, CloseBrowser, LoadFrame } from '../src/ui/browser-panel.ts'
+import { BrowserPanelMessage, BrowserPanelNoDeps, CaptureScreen, CloseBrowser, LoadFrame, readFrame } from '../src/ui/browser-panel.ts'
 import Island from '../src/ui/browser-panel.ts'
 import scenes from '../ui/scenes.ts'
 
@@ -89,6 +91,36 @@ describe('the thread browser panel kind', () => {
       assert.isDefined(Island.component)
       assert.isDefined(Island.events)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('opening the thread browser panel', () => {
+  // The profile root is a signed-in browser's, so any launch is refused before a process starts: the panel's read
+  // answering an empty page proves it asked `browser.status` and never had the supervisor open a Chromium.
+  it.effect('reads whether a browser is open and never starts one: a thread with none shows the no-page state', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([browserPlugin({ enabled: true, profileRoot: '/Users/someone/Library/Application Support/Google/Chrome' })])
+      // The page's connection, answered in process by the real plugin: every read the panel makes reaches its operations.
+      const client: KernelClient['Service'] = {
+        participant: { id: 'alice', kind: 'human' },
+        invoke: (operation, input) => kernel.invoke(operation, input),
+        invokeById: operation => Effect.die(new Error(`${operation} is not a read the frame makes`)),
+        stream: () => Stream.empty,
+        generations: Stream.empty,
+        status: Stream.empty,
+        nextAttempt: Stream.empty,
+        retryNow: Effect.void,
+        protocol: Effect.succeed(2),
+        backlog: Effect.succeed({ streams: 0, queued: 0 }),
+      }
+      const read = yield* readFrame(client)(threadId)
+      assert.deepStrictEqual([read.url, read.title, read.shot], ['', '', ''])
+      assert.deepStrictEqual(yield* kernel.invoke(browserStatus, { threadId }), { open: false })
+      // Drawn, that read is the no-page state, never a frame.
+      const s = yield* opened(loaded({ url: read.url, title: read.title, shot: read.shot }))
+      s.expect(Locator.attr('data-browser-empty', 'blank')).toExist()
+      s.expect(frame).toBeAbsent()
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 })
 
@@ -250,8 +282,9 @@ describe('the thread browser panel on Effect UI', () => {
       const shotOf = Schema.decodeUnknownSync(Schema.Struct({ base64: Schema.String }))(output('agent-browser-populated', 'browser.screenshot'))
       const s = yield* opened(loaded({ url: page.url, title: page.title, shot: shotOf.base64 }))
       s.expect(frame).toHaveAttribute('src', `data:image/png;base64,${shotOf.base64}`)
-      const blank = Schema.decodeUnknownSync(Schema.Struct({ url: Schema.String }))(output('agent-browser-empty', 'browser.snapshot'))
-      const empty = yield* opened(loaded({ url: blank.url, title: '', shot: '' }))
+      const status = Schema.decodeUnknownSync(Schema.Struct({ open: Schema.Boolean }))(output('agent-browser-empty', 'browser.status'))
+      assert.isFalse(status.open, 'the empty scene is a thread with no browser running')
+      const empty = yield* opened(loaded({ url: '', title: '', shot: '' }))
       empty.expect(Locator.attr('data-browser-empty', 'blank')).toExist()
     }),
   )
