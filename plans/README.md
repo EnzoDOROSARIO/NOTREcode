@@ -53,6 +53,7 @@ An assistant recommendation is not a decision until the user accepts it. Do not 
 
 33. [32-plans-as-steps.md](32-plans-as-steps.md) — `DECIDED` 2026-11-28: a plan is steps with win conditions (checks, an event, a judge through `decide.ask`, or a rare human gate that must name its reason); `goals` stays its own plugin.
 34. [Working plans](work/README.md) — versioned snapshots from 2026-11-26 and 2026-11-27, with landed chunks and open work.
+35. [Dropped ideas](dropped/README.md) — every idea the owner or the lead dropped or rejected, one line each with why and when, so the live plans carry current intent only.
 
 ## Sources
 

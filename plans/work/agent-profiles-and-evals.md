@@ -159,7 +159,6 @@ best-of-N batch per case with the matrix as its candidate list, plus isolated ho
 | Reasoning effort as a configuration axis | DEFERRED | `mao chat` has no effort flag; it needs one, or the run sets the agent's effort in its home first. |
 | Rubric scorer (a judge grades against a rubric), run-to-run comparison, web panel | DONE (2026-12-05) | §12: `judge` scorer on its own budget, `evals.history` by content hash, the Evals panel. |
 | Pareto front | DEFERRED | The history rows answer score against cost per configuration; a chart waits for more than one model per role. |
-| Evals built on `bestof.*` | REJECTED | A best-of batch shares one installation; an eval needs a home per run so nothing leaks between configurations. |
 | Concurrent runs | DEFERRED | Sequential runs keep wall times comparable; a `concurrency` knob once runs are real and slow. |
 
 ## 9. Open questions
@@ -421,7 +420,6 @@ tokens than code mode (the declarations' share). It does not match the best of b
 | Item | Status | Why |
 | ---- | ------ | --- |
 | `codemode.toolMode: hybrid` (tools + `code_run`, a batching note, no typed API) | DECIDED (2026-12-05) | Built and measured above; the cheapest way to offer code mode next to tools. |
-| `hybrid` as the default tool mode | REJECTED (2026-12-05) | +18 % cost over `tools` across the six tasks; `tools` stays the default. |
 | Switch to code mode when a turn's plan shows many reads | DEFERRED (2026-12-05) | No plan exists before a turn's first model call; a classifier call costs more than the note it would replace. |
 | A stronger note (edits never in `code_run`) re-measured on all six tasks | DONE (2026-12-05) | Below: the edit gap closed; 36 993 µ$ spent. |
 | Is psychoscript the weak part? `team-credits` under `process`, `psychoscript` and a new `quickjs` backend (eval `mxau5muf-bgcr`, estimate 55 800 µ$ printed first, spent 17 529 µ$) | DONE (2026-12-05) | 6/6 pass; 2 941 / 2 381 / 3 443 µ$ mean, inside model variance; a pre-started program starts in 9–15 ms on each. `quickjs` stays opt-in; numbers in the codemode README. |
@@ -453,5 +451,4 @@ the cheaper of tools and code mode per task is 18 233 µ$ against its 18 498, 1.
 | Item | Status | Why |
 | ---- | ------ | --- |
 | `hybrid` note: only batch independent reads or queries in `code_run`, never edit files inside it | DECIDED (2026-12-05) | Closed the edit gap in the fourth eval at no loss elsewhere in total. |
-| `hybrid` as codemode's default `toolMode` (code mode itself stays an opt-in plugin) | CANDIDATE (2026-12-05) | Proposed for the owner: strict hybrid matches the best of tools and code mode in total (−6 % against tools, −1.5 % from the per-task best of both); two repeats on one model, and `todo-report` still +62 %. Supersedes the REJECTED row above if accepted. |
-| A call-heavy model (not Flash) on strict hybrid | OPEN | Same gap as the row above: Flash batches on its own. |
+| A call-heavy model (not Flash) on strict hybrid | OPEN | Flash batches on its own; `hybrid` stays opt-in (owner 2026-12-06, [dropped](../dropped/agents-and-evals.md)) until another model is measured. |
