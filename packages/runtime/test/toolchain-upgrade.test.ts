@@ -8,10 +8,10 @@ import { environment, platform, scratch } from './harness.ts'
 /**
  * A host whose only `PATH` entry is a fixture directory: a `git` that prints the version a file next to it holds (2.43,
  * the release the fleet incident hit), a `brew` that raises that file to 2.50 on `brew upgrade git` and fails on anything
- * else, and an `apt-get` that only answers `--version`. Shell builtins only, so nothing outside the directory runs; the
- * release puts the host's `PATH` back.
+ * else, and an `apt-get` that only answers `--version`; with `aptOwnsGit`, a `dpkg -S` that claims that git. Shell builtins
+ * only, so nothing outside the directory runs; the release puts the host's `PATH` back.
  */
-const fixtureHost = (options: { readonly brewFails?: boolean }) =>
+const fixtureHost = (options: { readonly brewFails?: boolean; readonly aptOwnsGit?: boolean }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -28,6 +28,7 @@ const fixtureHost = (options: { readonly brewFails?: boolean }) =>
       `if [ "$1" = --version ]; then echo 'Homebrew 4.4.0'; exit 0; fi\nif [ "$1 $2" = "upgrade git" ]; then ${upgrade}; fi\necho "unexpected: $*" >&2; exit 2`,
     )
     yield* tool('apt-get', `if [ "$1" = --version ]; then echo 'apt 2.7.14'; exit 0; fi\necho "apt-get must not run" >&2; exit 2`)
+    if (options.aptOwnsGit === true) yield* tool('dpkg', `if [ "$1 $2" = "-S ${path.join(bin, 'git')}" ]; then echo "git: $2"; exit 0; fi\nexit 1`)
     const hostPath = process.env.PATH ?? ''
     yield* Effect.acquireRelease(
       Effect.sync(() => {
@@ -38,17 +39,26 @@ const fixtureHost = (options: { readonly brewFails?: boolean }) =>
           process.env.PATH = hostPath
         }),
     )
-    return { gitVersion: Effect.map(fs.readFileString(versionFile), text => text.trim()) }
+    return { bin, gitVersion: Effect.map(fs.readFileString(versionFile), text => text.trim()) }
   })
 
-/** One runtime on a scratch home, with `toolchainUpgrade` set as the installation config says. */
-const onHost = <A, E>(options: { readonly upgrades: boolean; readonly use: (kernel: typeof Kernel.Service) => Effect.Effect<A, E> }) =>
+/**
+ * One runtime on a scratch home, with `toolchainUpgrade` set as the installation config says. `path` is the `PATH` its
+ * environment holds, where the toolchain plugin looks an executable up to read who installed it.
+ */
+const onHost = <A, E>(options: {
+  readonly upgrades: boolean
+  readonly path?: string | undefined
+  readonly use: (kernel: typeof Kernel.Service) => Effect.Effect<A, E>
+}) =>
   Effect.gen(function* () {
     const dirs = yield* scratch
     if (options.upgrades) yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { doctor: { config: { toolchainUpgrade: true } } } } })
+    const variables = new Map([['MAOCODE_HOME', dirs.home]])
+    if (options.path !== undefined) variables.set('PATH', options.path)
     return yield* Effect.gen(function* () {
       return yield* options.use(yield* Kernel)
-    }).pipe(Effect.provide(local({ project: dirs.project, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home })))))
+    }).pipe(Effect.provide(local({ project: dirs.project, pluginLoad: 'off' }).pipe(Layer.provide(environment(Object.fromEntries(variables))))))
   })
 
 const upgradeOf = (kernel: typeof Kernel.Service, input: Record<string, Schema.Json>) =>
@@ -106,9 +116,10 @@ describe('toolchain.upgrade', () => {
     () =>
       Effect.gen(function* () {
         const host = yield* fixtureHost({})
-        const preview = yield* onHost({ upgrades: true, use: kernel => upgradeOf(kernel, { tool: 'git' }) })
+        const preview = yield* onHost({ upgrades: true, path: host.bin, use: kernel => upgradeOf(kernel, { tool: 'git' }) })
         assert.deepInclude(preview, { tool: 'git', before: '2.43.0', applied: false, exitCode: null, met: false })
         assert.deepStrictEqual(preview.step.command, ['brew', 'upgrade', 'git'])
+        assert.include(preview.why, 'no package manager claims', 'nothing claims the fixture git, so the fixed order decided')
         assert.include(preview.next, 'mao toolchain upgrade git --apply')
         assert.strictEqual(yield* host.gitVersion, '2.43.0')
       }).pipe(Effect.scoped, Effect.provide(platform)),
@@ -158,6 +169,27 @@ describe('toolchain.upgrade', () => {
         yield* fixtureHost({})
         const exit = yield* onHost({ upgrades: true, use: kernel => Effect.exit(upgradeOf(kernel, { tool: 'git', manager: 'apt-get', apply: true })) })
         assert.include(refusalOf(exit), 'sudo apt-get install --only-upgrade git')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    bootTimeout,
+  )
+
+  it.live(
+    'picks the manager that installed the tool: an apt-owned git is raised by apt-get, so the call names sudo',
+    () =>
+      Effect.gen(function* () {
+        const host = yield* fixtureHost({ aptOwnsGit: true })
+        const plan = yield* onHost({
+          upgrades: true,
+          path: host.bin,
+          use: kernel => Effect.map(kernel.invokeEncoded('toolchain.plan', {}), Schema.decodeUnknownSync(ToolchainPlan)),
+        })
+        const git = plan.plans.find(each => each.tool === 'git')
+        assert.deepInclude(git?.choice, { manager: 'apt-get', basis: 'installer' })
+        assert.include(git?.choice.why, `\`dpkg -S ${host.bin}/git\` answers \`git: ${host.bin}/git\``)
+        assert.strictEqual(git?.steps[0]?.manager, 'apt-get', 'the chosen step comes first')
+        const exit = yield* onHost({ upgrades: true, path: host.bin, use: kernel => Effect.exit(upgradeOf(kernel, { tool: 'git', apply: true })) })
+        assert.include(refusalOf(exit), 'sudo apt-get install --only-upgrade git')
+        assert.strictEqual(yield* host.gitVersion, '2.43.0', 'brew, which did not install this git, never ran')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     bootTimeout,
   )

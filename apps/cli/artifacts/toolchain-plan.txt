@@ -5,6 +5,8 @@ git   2.43.0    below      floor 2.45.0
 jj    0.46.0    met        floor 0.46.0
 
 git is below 2.45.0:
+  chose brew: <host>/bin/git → <host>/opt/homebrew/Cellar/git/2.43.0/bin/git resolves into Homebrew's Cellar, so brew raises the git on PATH
   brew upgrade git
+  nix profile install nixpkgs#git
 
 `mao toolchain upgrade <tool>` previews a step; `mao config set doctor.toolchainUpgrade true` lets --apply run it

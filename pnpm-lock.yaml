@@ -8215,6 +8215,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       effect:
         specifier: 'catalog:'
         version: 4.1.7

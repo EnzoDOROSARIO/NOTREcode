@@ -5,23 +5,28 @@ import { recordOutput, runCliIn, scratch } from './harness.ts'
 
 /**
  * A host whose whole `PATH` is one fixture directory: node, pnpm and jj at their floors, the git 2.43 the fleet incident
- * hit, and a `brew` that only answers `--version`. Shell builtins only, so nothing outside it runs; the release puts the
- * host's `PATH` back.
+ * hit as a link into a Homebrew Cellar tree, and a `nix` and a `brew` that only answer `--version`. Shell builtins only,
+ * so nothing outside it runs; the release puts the host's `PATH` back.
  */
 const oldGitHost = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-toolchain-host-' })
-  const tool = (name: string, banner: string) =>
-    Effect.andThen(
-      fs.writeFileString(path.join(bin, name), `#!/bin/sh\nif [ "$1" = --version ]; then echo '${banner}'; exit 0; fi\necho "unexpected: $*" >&2; exit 2\n`),
-      fs.chmod(path.join(bin, name), 0o755),
-    )
-  yield* tool('node', 'v24.11.1')
-  yield* tool('pnpm', '12.23.0')
-  yield* tool('jj', 'jj 0.46.0')
-  yield* tool('git', 'git version 2.43.0')
-  yield* tool('brew', 'Homebrew 4.4.0')
+  const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-toolchain-host-' }))
+  const bin = path.join(root, 'bin')
+  const tool = (file: string, banner: string) =>
+    Effect.gen(function* () {
+      yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+      yield* fs.writeFileString(file, `#!/bin/sh\nif [ "$1" = --version ]; then echo '${banner}'; exit 0; fi\necho "unexpected: $*" >&2; exit 2\n`)
+      yield* fs.chmod(file, 0o755)
+    })
+  yield* tool(path.join(bin, 'node'), 'v24.11.1')
+  yield* tool(path.join(bin, 'pnpm'), '12.23.0')
+  yield* tool(path.join(bin, 'jj'), 'jj 0.46.0')
+  const cellarGit = path.join(root, 'opt/homebrew/Cellar/git/2.43.0/bin/git')
+  yield* tool(cellarGit, 'git version 2.43.0')
+  yield* fs.symlink(cellarGit, path.join(bin, 'git'))
+  yield* tool(path.join(bin, 'nix'), 'nix (Nix) 2.24.0')
+  yield* tool(path.join(bin, 'brew'), 'Homebrew 4.4.0')
   const hostPath = process.env.PATH ?? ''
   yield* Effect.acquireRelease(
     Effect.sync(() => {
@@ -32,6 +37,7 @@ const oldGitHost = Effect.gen(function* () {
         process.env.PATH = hostPath
       }),
   )
+  return { root, env: { PATH: bin } }
 })
 
 describe('mao toolchain', () => {
@@ -65,26 +71,31 @@ describe('mao toolchain', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        yield* oldGitHost
-        const plan = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['toolchain', 'plan'] })
+        const host = yield* oldGitHost
+        const plan = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['toolchain', 'plan'], env: host.env })
         assert.isTrue(plan.success, plan.output)
         assert.include(plan.stdout, 'git   2.43.0    below      floor 2.45.0')
-        assert.include(plan.stdout, 'git is below 2.45.0:\n  brew upgrade git\n')
+        // nix comes first in the fixed order, but this git resolves into Homebrew's Cellar: brew is chosen, and said so.
+        assert.include(
+          plan.stdout,
+          `git is below 2.45.0:\n  chose brew: ${host.root}/bin/git → ${host.root}/opt/homebrew/Cellar/git/2.43.0/bin/git resolves into Homebrew's Cellar, so brew raises the git on PATH\n  brew upgrade git\n  nix profile install nixpkgs#git\n`,
+        )
         assert.include(plan.stdout, '`mao config set doctor.toolchainUpgrade true` lets --apply run it')
-        yield* recordOutput({ name: 'toolchain-plan', command: 'mao toolchain plan', text: plan.stdout, replace: [] })
+        yield* recordOutput({ name: 'toolchain-plan', command: 'mao toolchain plan', text: plan.stdout, replace: [[host.root, '<host>']] })
 
-        const preview = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['toolchain', 'upgrade', 'git'] })
+        const preview = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['toolchain', 'upgrade', 'git'], env: host.env })
         assert.isTrue(preview.success, preview.output)
         assert.strictEqual(
           preview.stdout.trimEnd(),
           [
             'would run brew upgrade git (git 2.43.0, floor 2.45.0)',
+            `why: ${host.root}/bin/git → ${host.root}/opt/homebrew/Cellar/git/2.43.0/bin/git resolves into Homebrew's Cellar, so brew raises the git on PATH`,
             'next: Run `mao config set doctor.toolchainUpgrade true`, then `mao toolchain upgrade git --apply` to run it.',
           ].join('\n'),
         )
-        yield* recordOutput({ name: 'toolchain-upgrade', command: 'mao toolchain upgrade git', text: preview.stdout, replace: [] })
+        yield* recordOutput({ name: 'toolchain-upgrade', command: 'mao toolchain upgrade git', text: preview.stdout, replace: [[host.root, '<host>']] })
 
-        const refused = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['toolchain', 'upgrade', 'git', '--apply'] })
+        const refused = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['toolchain', 'upgrade', 'git', '--apply'], env: host.env })
         assert.isFalse(refused.success, 'apply is refused while the installation keeps upgrades off')
         assert.include(refused.failure?.message ?? '', 'toolchain upgrades are off on this installation')
         assert.include(refused.failure?.hint ?? '', 'mao config set doctor.toolchainUpgrade true')

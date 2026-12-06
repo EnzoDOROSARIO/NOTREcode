@@ -6,7 +6,7 @@ import type { ToolRow } from '../src/toolchain.ts'
 import { type PackageManager, ToolchainFix } from '../src/fix.ts'
 
 /** Every manager a plan can name, in this build's preference order: the package manager a host has first comes first. */
-const everyManager: ReadonlyArray<PackageManager> = ['nix', 'brew', 'corepack', 'fnm', 'cargo', 'apt-get', 'dnf', 'pacman', 'winget']
+const everyManager: ReadonlyArray<PackageManager> = ['nix', 'brew', 'corepack', 'fnm', 'volta', 'cargo', 'apt-get', 'dnf', 'pacman', 'winget']
 
 /** One manifest row as a machine could have answered it, for example the `git 2.43` the fleet incident hit. */
 const rowOf = (overrides: Partial<ToolRow>): ToolRow => ({
@@ -57,6 +57,8 @@ describe('toolchain fix plans', () => {
     assert.deepEqual(stepOf(pnpm, 'corepack')?.command, ['corepack', 'install', '-g', 'pnpm@12.23.0'])
     const node = rowOf({ tool: 'node', minimum: '24.11.0', required: true, state: 'missing', version: null })
     assert.deepEqual(stepOf(node, 'fnm')?.command, ['fnm', 'install', '24.11.0'])
+    assert.deepEqual(stepOf(node, 'volta')?.command, ['volta', 'install', 'node@24.11.0'])
+    assert.deepEqual(stepOf(pnpm, 'volta')?.command, ['volta', 'install', 'pnpm@12.23.0'])
     assert.deepEqual(stepOf(node, 'winget')?.command, ['winget', 'install', '--id', 'OpenJS.NodeJS', '--exact'])
   })
 

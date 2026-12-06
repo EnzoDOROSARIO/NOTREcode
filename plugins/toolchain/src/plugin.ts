@@ -40,11 +40,12 @@ export const toolchainExposures = exposeTools({
             lines: [
               '',
               '{tool} {state|map:below=is below,missing=is missing} {minimum}:',
+              '  chose {choice.manager}: {choice.why}',
               { each: 'steps', lines: ['  {command|join: }{needsRoot|yes:  (writes the system tree: run it with sudo yourself)}'] },
             ],
           },
           '',
-          '{upgrades|yes:`mao toolchain upgrade <tool>` previews the first step that needs no root; --apply runs it}{upgrades|no:`mao toolchain upgrade <tool>` previews a step; `mao config set doctor.toolchainUpgrade true` lets --apply run it}',
+          '{upgrades|yes:`mao toolchain upgrade <tool>` previews the chosen step; --apply runs it}{upgrades|no:`mao toolchain upgrade <tool>` previews a step; `mao config set doctor.toolchainUpgrade true` lets --apply run it}',
         ],
       },
     },
@@ -56,6 +57,7 @@ export const toolchainExposures = exposeTools({
         _tag: 'Text',
         lines: [
           '{applied|no:would run}{applied|yes:ran} {step.command|join: } ({tool} {before|default:absent}, floor {minimum})',
+          'why: {why}',
           '[[{applied|guard}{tool} now {after|default:absent}{met|yes:, meets the floor}{met|no:, still below the floor}]]',
           '[[{output}]]',
           'next: {next}',

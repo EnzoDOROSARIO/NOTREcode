@@ -3,6 +3,7 @@ import { Effect, Option } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type ToolchainPlan, type ToolchainUpgrade, ToolchainUpgradeRefused, toolchainUpgrade } from './contracts.ts'
 import { ToolchainFix } from './fix.ts'
+import { ToolInstaller } from './installer.ts'
 import { Toolchain, type ToolRow } from './toolchain.ts'
 
 type ProcessSpawner = ChildProcessSpawner.ChildProcessSpawner['Service']
@@ -51,7 +52,19 @@ const readHost = Effect.fn('toolchain read host')(function* (deps: { readonly sp
   const [rows, managers] = yield* Effect.all([Toolchain.probe({ spawner, requirements: effective.requirements }), ToolchainFix.managers({ spawner })], {
     concurrency: 2,
   })
-  return { rows, managers }
+  // Who installed a tool is read only for the rows that get a plan: a met tool has nothing to raise.
+  const installers = new Map(
+    yield* Effect.forEach(
+      rows.filter(ToolchainFix.isProblem),
+      row =>
+        Effect.map(
+          ToolInstaller.detect({ spawner, tool: row.tool, installed: row.state === 'installed', managers }),
+          installer => [row.tool, installer] as const,
+        ),
+      { concurrency: 4 },
+    ),
+  )
+  return { rows, managers, installers }
 })
 
 /** Why a row has no plan, in the user's words: met, unreadable, or no manager on this host that raises it. */
@@ -89,10 +102,11 @@ export class ToolchainOperations {
       skipped: false,
       managers: host.managers,
       tools: host.rows.map(row => ({ tool: row.tool, minimum: row.minimum, required: row.required, version: row.version, status: Toolchain.statusOf(row) })),
-      plans: ToolchainFix.plans({ rows: host.rows, managers: host.managers }).map(plan => ({
+      plans: ToolchainFix.plans({ rows: host.rows, managers: host.managers, installers: host.installers }).map(plan => ({
         tool: plan.tool,
         minimum: plan.minimum,
         state: plan.state,
+        choice: { manager: plan.choice.manager, basis: plan.choice.basis, path: plan.choice.path, why: plan.choice.why },
         steps: plan.steps.map(step => ({ manager: step.manager, command: [...step.command], needsRoot: step.needsRoot, note: step.note })),
         recheck: [...plan.recheck],
       })),
@@ -112,11 +126,12 @@ export class ToolchainOperations {
     const row = host.rows.find(each => each.tool === deps.input.tool)
     if (row === undefined)
       return yield* refused(`${deps.input.tool} is not a tool this build holds to a floor`, `Name one of ${host.rows.map(each => each.tool).join(', ')}.`)
-    const plan = ToolchainFix.plan({ row, managers: host.managers })
+    const plan = ToolchainFix.plan({ row, managers: host.managers, installer: host.installers.get(row.tool) })
     if (Option.isNone(plan)) return yield* noPlan(row)
     const offered = plan.value.steps
-    const step =
-      deps.input.manager === undefined ? (offered.find(each => !each.needsRoot) ?? offered[0]) : offered.find(each => each.manager === deps.input.manager)
+    const chosen = deps.input.manager ?? plan.value.choice.manager
+    const step = offered.find(each => each.manager === chosen)
+    const why = deps.input.manager === undefined ? plan.value.choice.why : `you named --manager ${deps.input.manager}`
     if (step === undefined)
       return yield* refused(
         `${deps.input.manager ?? 'no manager'} cannot raise ${row.tool} on this host`,
@@ -135,6 +150,7 @@ export class ToolchainOperations {
         minimum: row.minimum,
         before: row.version,
         step: view,
+        why,
         applied: false,
         exitCode: null,
         after: row.version,
@@ -163,6 +179,7 @@ export class ToolchainOperations {
       minimum: row.minimum,
       before: row.version,
       step: view,
+      why,
       applied: true,
       exitCode: outcome.exitCode,
       after,

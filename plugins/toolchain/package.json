@@ -12,6 +12,7 @@
   "dependencies": {
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
   },
   "maocode": {

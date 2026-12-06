@@ -2,6 +2,7 @@ import { boundedOutput } from '@maocode/kernel/bounded-output'
 import { Duration, Effect, Option, type PlatformError } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { PackageManagerName } from './contracts.ts'
+import type { Installer } from './installer.ts'
 import { Toolchain, type ToolRow } from './toolchain.ts'
 
 /**
@@ -26,12 +27,21 @@ interface InstallStep {
   readonly note: string
 }
 
-/** The plan for one failing row: every manager on this host that can raise it, in the host's own preference order. */
+/** The manager an upgrade runs by default, and the reason in the user's words. */
+interface StepChoice {
+  readonly manager: PackageManager
+  readonly basis: 'installer' | 'preference'
+  readonly path: string | null
+  readonly why: string
+}
+
+/** The plan for one failing row: every manager on this host that can raise it, the chosen one first, then preference order. */
 export interface ToolchainFixPlan {
   readonly tool: string
   readonly minimum: string
   /** `below` is an old release, `missing` is an absent tool: the manager's upgrade and install commands differ. */
   readonly state: 'below' | 'missing'
+  readonly choice: StepChoice
   readonly steps: ReadonlyArray<InstallStep>
   /** The probe that re-reads the row afterwards: the same argv `mao doctor` uses, so a re-check compares like with like. */
   readonly recheck: ReadonlyArray<string>
@@ -45,7 +55,7 @@ export interface CommandOutcome {
 }
 
 /** The manager argv a host would try, in this build's preference order: a nix host first, a Windows host last. */
-const preference: ReadonlyArray<PackageManager> = ['nix', 'brew', 'corepack', 'fnm', 'cargo', 'apt-get', 'dnf', 'pacman', 'winget']
+const preference: ReadonlyArray<PackageManager> = ['nix', 'brew', 'corepack', 'fnm', 'volta', 'cargo', 'apt-get', 'dnf', 'pacman', 'winget']
 
 /** What a row is, or `null` when there is nothing a package manager could raise: an unreadable row needs a human look. */
 const fixableStateOf = (row: ToolRow): 'below' | 'missing' | null => {
@@ -95,6 +105,11 @@ const recipeTable = {
       needsRoot: false,
       note: 'fnm keeps `.node-version` authoritative: install the floor, then `fnm use` in that project.',
     },
+    volta: {
+      install: ['volta', 'install', 'node@{minimum}'],
+      needsRoot: false,
+      note: 'volta makes the floor its default Node; a project that pins `volta.node` still runs its own pin.',
+    },
     winget: {
       install: ['winget', 'install', '--id', 'OpenJS.NodeJS', '--exact'],
       below: ['winget', 'upgrade', '--id', 'OpenJS.NodeJS', '--exact'],
@@ -118,6 +133,11 @@ const recipeTable = {
       install: ['corepack', 'install', '-g', 'pnpm@{minimum}'],
       needsRoot: false,
       note: 'corepack reads `packageManager`, so this pins the floor instead of taking whatever is newest.',
+    },
+    volta: {
+      install: ['volta', 'install', 'pnpm@{minimum}'],
+      needsRoot: false,
+      note: 'volta makes the floor its default pnpm; a project that pins `volta.pnpm` still runs its own pin.',
     },
     winget: {
       install: ['winget', 'install', '--id', 'pnpm.pnpm', '--exact'],
@@ -195,6 +215,33 @@ const stepOf = (row: ToolRow, manager: PackageManager, recipe: Recipe, state: 'b
   note: recipe.note,
 })
 
+/** What a plan says when nothing read who installed the tool: the fixed order decides. */
+const unknownInstaller = (tool: string): Installer => ({ manager: null, path: null, evidence: `nothing read who installed ${tool}` })
+
+/**
+ * The step an upgrade runs by default: the installer's own when it can raise the tool here, because another manager's
+ * install adds a second copy that may stand behind the old one on `PATH`; otherwise the fixed order's first that needs
+ * no root, saying why the installer's was not it.
+ */
+const choose = (deps: {
+  readonly tool: string
+  readonly steps: readonly [InstallStep, ...Array<InstallStep>]
+  readonly managers: ReadonlyArray<PackageManager>
+  readonly installer: Installer
+}): StepChoice => {
+  const installer = deps.installer
+  const own = installer.manager === null ? undefined : deps.steps.find(step => step.manager === installer.manager)
+  if (own !== undefined)
+    return { manager: own.manager, basis: 'installer', path: installer.path, why: `${installer.evidence}, so ${own.manager} raises the ${deps.tool} on PATH` }
+  const fallback = deps.steps.find(step => !step.needsRoot) ?? deps.steps[0]
+  const order = `this host's first manager in the fixed order${fallback.needsRoot ? '' : ' that needs no root'}`
+  const why =
+    installer.manager === null
+      ? `${installer.evidence}: ${fallback.manager} is ${order}`
+      : `${installer.evidence}, but ${installer.manager} ${deps.managers.includes(installer.manager) ? `has no recipe for ${deps.tool}` : 'is not on this host'}; ${fallback.manager} is ${order}, and its ${deps.tool} must come before ${installer.path ?? 'the old one'} on PATH`
+  return { manager: fallback.manager, basis: 'preference', path: installer.path, why }
+}
+
 /** A process that did not print a version within this long is not answering a presence check, so it exists and hangs. */
 const probeTimeout = Duration.seconds(5)
 
@@ -239,7 +286,11 @@ export class ToolchainFix {
    * the probe by hand, a tool no recipe names has no command this build trusts, and a gap between the managers the host
    * has and the ones that can raise this tool is a dead end rather than a guessed `apt-get`.
    */
-  static readonly plan = (deps: { readonly row: ToolRow; readonly managers: ReadonlyArray<PackageManager> }): Option.Option<ToolchainFixPlan> => {
+  static readonly plan = (deps: {
+    readonly row: ToolRow
+    readonly managers: ReadonlyArray<PackageManager>
+    readonly installer?: Installer | undefined
+  }): Option.Option<ToolchainFixPlan> => {
     const state = fixableStateOf(deps.row)
     if (state === null) return Option.none()
     const toolRecipes = recipesOf(deps.row.tool)
@@ -248,25 +299,37 @@ export class ToolchainFix {
       const recipe = toolRecipes[manager]
       return recipe === undefined ? [] : [stepOf(deps.row, manager, recipe, state)]
     })
-    if (steps.length === 0) return Option.none()
+    const [first, ...rest] = steps
+    if (first === undefined) return Option.none()
+    const choice = choose({
+      tool: deps.row.tool,
+      steps: [first, ...rest],
+      managers: deps.managers,
+      installer: deps.installer ?? unknownInstaller(deps.row.tool),
+    })
     const versionArgs = deps.row.versionArgs ?? ['--version']
     return Option.some({
       tool: deps.row.tool,
       minimum: deps.row.minimum,
       state,
-      steps,
+      choice,
+      steps: [...steps.filter(step => step.manager === choice.manager), ...steps.filter(step => step.manager !== choice.manager)],
       recheck: [deps.row.tool, ...versionArgs],
     })
   }
+
+  /** Whether a row is one the doctor reports, so a caller reads who installed only the tools that get a plan. */
+  static readonly isProblem = isProblem
 
   /** The plans of a whole `mao doctor` read: one per row that is a problem and that this host can actually fix. */
   static readonly plans = (deps: {
     readonly rows: ReadonlyArray<ToolRow>
     readonly managers: ReadonlyArray<PackageManager>
+    readonly installers?: ReadonlyMap<string, Installer> | undefined
   }): ReadonlyArray<ToolchainFixPlan> =>
     deps.rows.flatMap(row => {
       if (!isProblem(row)) return []
-      const plan = ToolchainFix.plan({ row, managers: deps.managers })
+      const plan = ToolchainFix.plan({ row, managers: deps.managers, installer: deps.installers?.get(row.tool) })
       return Option.isSome(plan) ? [plan.value] : []
     })
 
