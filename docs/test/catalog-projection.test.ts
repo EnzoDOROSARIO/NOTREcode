@@ -306,7 +306,9 @@ describe('catalog projection', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const repo = path.resolve(import.meta.dirname, '..', '..')
-        const generated = yield* generatedManifest({ repo, file: 'catalog-projection.json' })
+        // A fresh build: a manifest left in the gitignored tree may come from another commit this checkout held before (the
+        // lander's worktree reads the previous line's), naming artifacts this commit renamed or never had.
+        const generated = yield* generatedManifest({ repo, file: 'catalog-projection.json', build: true })
         const projection = yield* Schema.decodeUnknownEffect(CatalogProjectionSchema)(JSON.parse(generated))
         // SAFETY: the generator writes catalog.json from Catalog.data, so it holds exactly CatalogData.
         const catalog = JSON.parse(yield* generatedManifest({ repo, file: 'catalog.json' })) as CatalogData
