@@ -88,6 +88,22 @@ export const discordReplyProfile = {
   model: 'opencode-go/deepseek-v4.1-flash',
 } satisfies AgentDefinition
 
+/**
+ * The role profiles every installation has (owner round 51: "These tool profiles should just be agent profiles"): who
+ * each one is and the policy it carries, the agent preset of the same id (`agentPresets.list`), whose role prompt and
+ * tool rules apply on its turns. Each runs on the default agent's model until it names its own; a configured agent of
+ * the same id replaces it whole, which is how the Agents panel edits one.
+ */
+export const roleProfiles: ReadonlyArray<AgentDefinition> = [
+  { id: 'designer', name: 'Designer', glyph: 'pen', description: 'UI, copy and visual polish from screenshots.', preset: 'designer' },
+  { id: 'drawer', name: 'Drawer', glyph: 'ruler', description: 'Diagrams on a whiteboard, drawn from the code.', preset: 'drawer' },
+  { id: 'executor', name: 'Executor', glyph: 'wrench', description: 'Carries out a written plan in its own workspace.', preset: 'executor' },
+  { id: 'planner', name: 'Planner', glyph: 'compass', description: 'Explores the code and answers with a plan.', preset: 'planner' },
+  { id: 'qa-tester', name: 'QA tester', glyph: 'flask', description: 'Drives the app like a user and ranks what breaks.', preset: 'qa-tester' },
+  { id: 'researcher', name: 'Researcher', glyph: 'book', description: 'Reads code, docs and the web, and writes notes.', preset: 'researcher' },
+  { id: 'reviewer', name: 'Reviewer', glyph: 'shield', description: 'Reads the change and ranks problems by impact.', preset: 'reviewer' },
+]
+
 export const CompactionSettings = Schema.Struct({
   /** Compact automatically before a model call whose prompt passes the threshold. On by default: without it a long thread fails once it outgrows the window. */
   enabled: Schema.optionalKey(Schema.Boolean),

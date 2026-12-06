@@ -850,6 +850,19 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
               }
         return step({ ...model, picker: pickerClosed(model.picker), threads, agentChoices: { ...model.agentChoices, [choiceKey]: choice } }, [focusChip(model)])
       }
+      // The composer's agent menu (owner round 51): an agent profile runs on its own model, so the choice names no model.
+      case 'PickerAgent': {
+        const item = ShellRead.currentThread(model)
+        if (item === undefined) return step(model)
+        const threadId = item.threadView.threadId
+        const choiceKey = threadId === '' ? newThreadChoiceKey : threadId
+        const choice = { id: message.agent, model: '', effort: item.threadView.effort }
+        return step({
+          ...model,
+          threads: { ...model.threads, [model.currentPanel]: { ...item, threadView: { ...item.threadView, agent: { id: choice.id, model: choice.model } } } },
+          agentChoices: { ...model.agentChoices, [choiceKey]: choice },
+        })
+      }
       // The effort row keeps the picker open: the model is the next thing a person often changes.
       case 'PickerEffort': {
         const item = ShellRead.currentThread(model)

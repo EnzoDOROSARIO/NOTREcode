@@ -92,6 +92,7 @@ const specs = {
   // A plugin's popover above the message box: the new-thread page's composer hangs one too.
   'composer.popover': { affects: [Overlays] },
   'picker.effort': { affects: [`items.${WebItems.effort}`], when: focused },
+  'picker.agent': { affects: [`items.${WebItems.agent}`], when: focused },
   // The new-thread page's folder chip: its `folder` row.
   'composer.folder': { affects: [`items.${WebItems.folder}`] },
   // The new-thread page's start bar: its `where` and `host` rows.

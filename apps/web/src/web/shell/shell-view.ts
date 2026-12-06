@@ -324,9 +324,13 @@ export const makeShellView = (options: ShellViewOptions) => {
       ): Content =>
         region(h, model, {
           name,
-          // A new thread has no record yet: its items read the agent its first message runs (its tools follow it).
-          // `reader`: who sits in the composer's place, so a plugin's item can stand in for the reader's line (`readerOf`).
-          input: threadId === '' ? { threadId, agent: threadView.agent.id } : { threadId, reader: ThreadAccess.readerOf(threadView.rights) },
+          // `agent`: the profile the page picked for the next turn (a new thread has no record yet; an open one keeps the
+          // pick until its turn runs), so an item names who answers next. `reader`: who sits in the composer's place, so a
+          // plugin's item can stand in for the reader's line (`readerOf`).
+          input:
+            threadId === ''
+              ? { threadId, agent: threadView.agent.id }
+              : { threadId, agent: threadView.agent.id, reader: ThreadAccess.readerOf(threadView.rights) },
           key: `${panel}:${threadId}`,
           core,
           onItemEvent,

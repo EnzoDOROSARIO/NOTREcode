@@ -56,7 +56,8 @@ describe('web: the Agents panel', () => {
           const page = yield* open(desktop)
           const call = yield* door(page)
           yield* openAgents(page)
-          yield* seeText(page, '#agents-panel [data-agents-count]', '1')
+          // The default agent, the seven role profiles and didi (owner round 51: the roles are agent profiles).
+          yield* seeText(page, '#agents-panel [data-agents-count]', '9')
 
           yield* clickOn(page, '#agents-panel [data-agent-action="new"]')
           yield* fill(page, '#agent-name', 'Code reviewer')
@@ -67,8 +68,7 @@ describe('web: the Agents panel', () => {
           const brief = 'Role: review the change.\nOutput: a ranked list of what breaks.'
           yield* fill(page, '#agent-instructions', brief)
           yield* seeText(page, '#agents-panel [data-agent-counter="agent-instructions"]', `${brief.length}/8,000`)
-          yield* clickOn(page, '#agents-panel [data-agent-action="add-model"]')
-          yield* clickOn(page, '[data-agent-add-option="scripted/default"]')
+          // A new agent starts on the default agent's model (owner round 51): no agent runs on an invisible default.
           yield* seeAttached(page, '#agents-panel [data-agent-route="0"][data-route-model="scripted/default"]')
           yield* clickOn(page, '#agents-panel [data-agent-action="add-model"]')
           // A fallback: whichever other model the scratch install can call.
@@ -78,7 +78,7 @@ describe('web: the Agents panel', () => {
           yield* clickOn(page, '[data-select-option="agent-effort"][data-value="high"]')
           yield* clickOn(page, '#agents-panel [data-agent-action="save"]')
           yield* seeText(page, '#agents-panel [data-agents-notice]', 'Created @code-reviewer')
-          yield* seeText(page, '#agents-panel [data-agents-count]', '2')
+          yield* seeText(page, '#agents-panel [data-agents-count]', '10')
           yield* seeText(page, '#agents-panel [data-agent-line="code-reviewer"]', 'scripted/default · high · Reads a diff and names what breaks.')
           yield* seeAttached(page, '#agent-handle[readonly]')
           yield* paths.shoot(page, 'agents/editor-desktop.png')

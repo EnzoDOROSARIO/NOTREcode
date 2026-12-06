@@ -1,4 +1,4 @@
-import { AgentLoopSettings, discordReplyProfile } from '@maocode/agent-loop/settings'
+import { AgentLoopSettings, discordReplyProfile, roleProfiles } from '@maocode/agent-loop/settings'
 import { ThreadSettings } from '@maocode/agent-loop/thread-settings'
 import { AiAccountsOptions } from '@maocode/ai-accounts/options'
 import { CodeIntelSettings } from '@maocode/code-intel/contracts'
@@ -424,7 +424,11 @@ const agentLoopEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
           ? { defaultModel: options.scriptedModel ?? 'scripted/default' }
           : {}
       const configured = config.agents ?? options.agentLoop?.agents ?? []
-      const agents = configured.some(agent => agent.id === discordReplyProfile.id) ? configured : [...configured, discordReplyProfile]
+      // The role profiles and the Discord profile, each unless a configured agent of its id replaces it. A role names the
+      // default agent's model, shown as its own in the Agents panel, until a save there gives it another.
+      const defaultModel = config.defaultModel ?? options.agentLoop?.defaultModel
+      const builtIns = [...roleProfiles.map(role => (defaultModel === undefined ? role : { ...role, model: defaultModel })), discordReplyProfile]
+      const agents = [...configured, ...builtIns.filter(builtIn => !configured.some(agent => agent.id === builtIn.id))]
       const agentLoop = agentLoopPlugin({ ...options.agentLoop, ...config, ...scriptedDefault, agents })
       // Only a profile that renders the web shell (not the CLI) serves the timeline views from the plugin's `ui/` folder.
       if (options.webUi !== true) return [agentLoop]

@@ -62,8 +62,18 @@ describe.concurrent('completions', () => {
         assert.deepStrictEqual(yield* complete(dirs, ['threads', 'show', '']), [thread.id])
         assert.deepStrictEqual(yield* complete(dirs, ['-p', '--resume', thread.id.slice(0, 4)]), [thread.id])
         assert.deepStrictEqual(yield* complete(dirs, ['runs', 'show', '']), [])
-        // `didi` is the built-in Discord reply profile (`discordReplyProfile`), listed beside the default agent.
-        assert.deepStrictEqual(yield* complete(dirs, ['agents', 'show', '']), ['default', 'didi'])
+        // The role profiles (`roleProfiles`) and `didi`, the built-in Discord reply profile, listed after the default agent.
+        assert.deepStrictEqual(yield* complete(dirs, ['agents', 'show', '']), [
+          'default',
+          'designer',
+          'drawer',
+          'executor',
+          'planner',
+          'qa-tester',
+          'researcher',
+          'reviewer',
+          'didi',
+        ])
         assert.deepStrictEqual(yield* complete(dirs, ['agents', 'show', 'def']), ['default'])
       }),
     bootsRuntime,

@@ -739,6 +739,14 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => [call.m.OpenedComposerPopover({ item: call.input.item })],
   }),
   action({
+    name: 'picker.agent',
+    title: 'Run the thread as another agent',
+    description:
+      "Makes the focused thread's next turns run as the agent profile `agent` names (`mao agents list`), on that profile's own model, instructions and policy. Run only when the user asked.",
+    input: Schema.Struct({ agent: Schema.String.annotate({ description: 'The agent profile’s handle, without the @.' }) }),
+    run: call => [call.m.PickerAgent({ agent: call.input.agent })],
+  }),
+  action({
     name: 'picker.effort',
     title: 'Set the reasoning effort',
     description:
@@ -2334,6 +2342,7 @@ export const paletteless = {
   'composer.folder': "it needs a folder: the new-thread page's folder chip lists the projects and browses the server's folders",
   'composer.host': "it needs a server name: the new-thread page's Runs on chip lists the paired servers",
   'thread.folder.pick': "a refused tool's Pick a folder runs it; the folder chip itself opens the same picker",
+  'picker.agent': "it needs an agent: the composer's agent menu lists the agent profiles, and the model picker lists them with their models",
   'composer.popover': "it needs a popover item: the composer's / and + rows that hang one (MCP servers) run it, and the item's own close",
   'thread.folder': "it needs a folder: a plain chat's folder chip (Pick a folder) lists the projects and browses the server's folders",
   'ui.locate': "it needs a slot and an item: the plugin panel's Contributions › Show runs it for each UI item a plugin adds",

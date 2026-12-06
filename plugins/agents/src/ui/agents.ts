@@ -1421,11 +1421,11 @@ const routesRow = AgentsDef.fragment((h, model: AgentsModel) => {
   )
 })
 
-/** Its reasoning effort and tool preset, side by side. */
+/** Its reasoning effort and its policy (the agent preset that limits its tools), side by side. */
 const runRow = AgentsDef.fragment((h, model: AgentsModel) => {
   const draft = model.draft
   const presetOptions = [
-    { value: '', label: 'Default tools' },
+    { value: '', label: 'All tools' },
     ...model.presets.map(preset => ({ value: preset.id, label: preset.name })),
     ...(draft.preset === '' || model.presets.some(preset => preset.id === draft.preset) ? [] : [{ value: draft.preset, label: `${draft.preset} (not found)` }]),
   ]
@@ -1450,7 +1450,7 @@ const runRow = AgentsDef.fragment((h, model: AgentsModel) => {
       h.span.class(styles.grow).children(
         SelectField(h, {
           key: 'agent-preset',
-          props: { id: 'agent-preset', label: 'Tools (preset)', value: draft.preset, placeholder: 'Default tools', options: presetOptions, wide: true },
+          props: { id: 'agent-preset', label: 'Policy', value: draft.preset, placeholder: 'All tools', options: presetOptions, wide: true },
           onEmit: ({ value }) => AgentsMessage.PickedPreset({ value }),
         }),
       ),

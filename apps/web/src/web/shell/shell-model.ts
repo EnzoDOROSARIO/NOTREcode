@@ -284,6 +284,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PickerRan: { key: Schema.String },
   /** The effort row: `''` follows the provider's default, else `low`, `medium` or `high`. */
   PickerEffort: { effort: Schema.String },
+  /** `page.picker.agent`: the agent profile the focused thread runs from its next turn, on that profile's own model. */
+  PickerAgent: { agent: Schema.String },
   PickerCatalog: { agents: Schema.Array(AgentInfo), models: Schema.Array(ModelInfo) },
   PickerFailed: { message: Schema.String },
   /** `from` is the control that opened it (`''` when a command did): where Cancel puts the focus back. */

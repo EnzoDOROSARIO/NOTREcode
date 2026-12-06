@@ -67,6 +67,9 @@ const stdoutUntilFirstLine = (options: CliRunOptions) =>
 
 interface AgentInfo {
   readonly id: string
+  readonly name?: string
+  readonly glyph?: string
+  readonly preset?: string | null
   readonly description: string
   readonly model: string | null
   readonly systemPrompt: string
@@ -111,6 +114,9 @@ describe.concurrent('agents and models', () => {
         assert.strictEqual(didi?.model, 'opencode-go/deepseek-v4.1-flash')
         assert.strictEqual(didi?.systemPrompt, agent?.systemPrompt)
         assert.isFalse(didi?.isDefault)
+        // Owner round 51: the tool presets are agent profiles, each carrying the policy of its id.
+        const designer = agents.find(profile => profile.id === 'designer')
+        assert.deepInclude(designer, { name: 'Designer', glyph: 'pen', preset: 'designer', isDefault: false })
 
         const shown = yield* run(['agents', 'show', 'default', '--json'])
         assert.isTrue(shown.success, shown.output)

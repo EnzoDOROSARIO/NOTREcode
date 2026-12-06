@@ -54,6 +54,8 @@ interface WebThreadTab {
     readonly gallery: string
     /** The reasoning effort picked for this thread (`''` follows the provider): the `effort` row. */
     readonly effort: string
+    /** The agent profile picked for this thread (`''` follows the thread's own): the `agent` row. */
+    readonly agent: { readonly id: string }
     /** The folder the new thread will run in (`''` is none, a plain chat): the `folder` row of the new-thread page. */
     readonly project: string
     /** Where the new thread works and the machine it runs on: the `where` and `host` rows of the new-thread page. */
@@ -95,6 +97,8 @@ export class WebItems {
   static readonly holds = 'holds'
   /** The composer's effort: one selected row named by the effort (`page.picker.effort`). */
   static readonly effort = 'effort'
+  /** The composer's agent profile: one selected row named by its handle, `default` until one is picked (`page.picker.agent`). */
+  static readonly agent = 'agent'
   /** The new-thread page's folder: one selected row, its path or `none` for a plain chat (`page.composer.folder`). */
   static readonly folder = 'folder'
   /** Where the new thread works: one selected row, `folder` or `workspace:<base>` (`page.composer.where`). */
@@ -192,6 +196,7 @@ const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> =>
     ...(threadView.adding === null ? [] : rows(WebItems.adding, [threadView.adding.flow])),
     // The reasoning effort the next turn asks for: one row, `default` while the provider decides.
     marked(WebItems.effort, threadView.effort === '' ? 'default' : threadView.effort, true),
+    marked(WebItems.agent, threadView.agent.id === '' ? 'default' : threadView.agent.id, true),
     // The column's width: one row named by its px, `default` until the handle moved.
     marked(WebItems.column, columnWidth === null ? 'default' : String(columnWidth), true),
   ]
