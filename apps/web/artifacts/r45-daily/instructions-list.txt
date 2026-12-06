@@ -1,0 +1,21 @@
+{
+  "workspaceRoot": "<scratch>/project",
+  "entries": [
+    {
+      "path": "<scratch>/project/AGENTS.md",
+      "scope": "project",
+      "reason": {
+        "_tag": "Ancestor",
+        "directory": "<scratch>/project",
+        "cwd": "<scratch>/project"
+      },
+      "status": {
+        "_tag": "Loaded"
+      },
+      "hash": "20dcae9d-5f30",
+      "bytes": 24430,
+      "fromCache": false
+    }
+  ],
+  "diagnostics": []
+}
