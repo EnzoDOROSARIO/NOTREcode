@@ -1,4 +1,6 @@
+import { PageCommands } from '@maocode/runtime-contracts/page-commands'
 import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { Schema } from 'effect'
 
 /**
  * The Ready work panel: what an agent can start now, and why every other item waits. An island, so the page loads the
@@ -121,4 +123,34 @@ export const backlogPaletteScope = {
     detail: ['b:{id}', '{status|words}', '{updatedAt|ago}'],
   },
   open: { command: 'page.panel.open', input: { kind: 'backlog.board', params: { item: '{target}' } } },
+} satisfies UiContribution
+
+/**
+ * Add to backlog: one item from a title and a body, a person's call (an agent creates items through `backlog.create`,
+ * which asks its own approval). Also a palette row and the run behind the message menu's entry.
+ */
+export const addCommand = {
+  _tag: 'PageCommand',
+  plugin: 'backlog',
+  id: 'page.backlog.add',
+  title: 'Add to backlog',
+  description: 'Add a backlog item with this title and body to the first column.',
+  input: PageCommands.input(Schema.Struct({ title: Schema.NonEmptyString, body: Schema.optionalKey(Schema.String) })),
+  authority: 'human',
+  run: { _tag: 'Operation', operation: 'backlog.create', input: { title: '{input.title}', body: '{input.body}' } },
+} satisfies UiContribution
+
+/**
+ * Add to backlog on a message's ⋯ (additions A1, Linear's "Create issue from message"): the message's first line is the
+ * title and its first 500 characters the body.
+ */
+export const addMessageMenuItem = {
+  _tag: 'MenuItem',
+  plugin: 'backlog',
+  id: 'add-message',
+  menu: 'message',
+  title: 'Add to backlog',
+  icon: 'kanban',
+  command: 'page.backlog.add',
+  input: { title: '{title}', body: '{text}' },
 } satisfies UiContribution
