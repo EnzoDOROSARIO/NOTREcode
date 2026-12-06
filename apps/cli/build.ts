@@ -11,7 +11,11 @@ import { SecureRandom } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
 import { bundleExternals } from '../../tooling/build-externals.ts'
+import { distributionFile, readDistribution } from '../../tooling/composition/distribution.ts'
+import { CompositionForge } from '../../tooling/composition/forge.ts'
+import { CompositionWorkspace } from '../../tooling/composition/workspace.ts'
 import { cliMinify } from './build-options.ts'
+import { contributedLoaders } from './src/contributed-loaders.gen.ts'
 import { readUiFolders, uiAssetsPlugin } from './ui-assets.ts'
 import { prepareWebAssets, webAssetsPlugin } from './web-assets.ts'
 
@@ -111,7 +115,8 @@ const buildCli = Effect.fn('cli build')(function* () {
   }
 
   // Dynamic imports stay lazy only when they are real chunks; the entry is one file and each command keeps its own.
-  yield* Effect.promise(() =>
+  const commandResolutions = CompositionForge.resolutions()
+  const output = yield* Effect.promise(() =>
     build({
       input: entry,
       platform: 'node',
@@ -119,7 +124,11 @@ const buildCli = Effect.fn('cli build')(function* () {
       // `bun:sqlite` has no ESM specifier for a Node bundle, and the iroh addon cannot be bundled at all.
       external: [...bundleExternals],
       // The only modules these maps replace; `--no-web` leaves the UI's placeholder `null`, so the bundle reads the disk.
-      plugins: [...(webAssets === undefined ? [] : [webAssetsPlugin(webAssets)]), ...(uiAssets.count === 0 ? [] : [uiAssetsPlugin(uiAssets)])],
+      plugins: [
+        commandResolutions.plugin,
+        ...(webAssets === undefined ? [] : [webAssetsPlugin(webAssets)]),
+        ...(uiAssets.count === 0 ? [] : [uiAssetsPlugin(uiAssets)]),
+      ],
       logLevel: 'warn',
       output: { dir: dist, entryFileNames: 'mao.mjs', format: 'esm', minify: cliMinify, codeSplitting: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },
     }),
@@ -127,6 +136,36 @@ const buildCli = Effect.fn('cli build')(function* () {
 
   const bundle = yield* fs.stat(path.join(dist, 'mao.mjs'))
   yield* Console.log(`dist/mao.mjs\t${(Number(bundle.size) / 1024).toFixed(0)} KiB\tbuild ${buildId}`)
+
+  // The forge manifest (plans/work/composition.md chunk 4): the distribution this bundle was generated from, the lazy
+  // graph it shipped and each command's chunk closure, read from rolldown's own output beside the bundle it describes.
+  const forgeFailed = (error: { readonly message: string }) =>
+    new BuildFailed({ message: error.message, hint: 'Run node --run regen, then rebuild: the forge reads the generated tables.' })
+  const distribution = yield* readDistribution({ root: repo }).pipe(Effect.mapError(forgeFailed))
+  const loaderTable = yield* fs.readFileString(path.join(repo, CompositionForge.loaderTableFile))
+  const commands = yield* CompositionForge.checkCommands({ rows: CompositionForge.commandsOf(loaderTable), registered: [...contributedLoaders.keys()] }).pipe(
+    Effect.mapError(forgeFailed),
+  )
+  const forge = yield* CompositionForge.manifest({
+    root: repo,
+    distribution: {
+      file: distributionFile,
+      text: yield* fs.readFileString(path.join(repo, distributionFile)),
+      packages: [...distribution.packages],
+      profile: distribution.profile,
+    },
+    plugins: yield* CompositionWorkspace.packages(repo).pipe(
+      Effect.mapError(() => forgeFailed({ message: 'could not read the plugin packages under plugins/' })),
+    ),
+    chunks: output.output.flatMap(file => (file.type === 'chunk' ? [file] : [])),
+    commands,
+    resolved: commandResolutions.resolved,
+  }).pipe(Effect.provide(Digest.layerWebCrypto))
+  yield* fs.writeFileString(path.join(dist, 'forge.json'), `${JSON.stringify(forge, null, 2)}\n`)
+  const unknown = forge.commands.filter(row => row.closure.status === 'unknown').length
+  yield* Console.log(
+    `dist/forge.json\t${forge.fingerprint.slice(0, 12)}\t${forge.chunks.length} chunks, ${forge.commands.length} commands (${unknown} unknown closure${unknown === 1 ? '' : 's'})`,
+  )
 
   // An isolated plugin child runs `node <runner>`: a bundle has no source tree to point at, so it ships the two files that
   // child needs beside itself. `plugin-api.mjs` is the one module the child reads the plugin API from (a bundle inlined the

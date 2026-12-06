@@ -5,6 +5,7 @@ import { Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import { build } from 'rolldown'
 import { bundleExternals } from '../build-externals.ts'
 import { classifyDependencies, type DependencyClass, dependencyRow, dependencyVerdicts } from './dependencies.ts'
+import { CompositionForge } from './forge.ts'
 import { type ClassifiedImport, CompositionImports, type ImportKind } from './imports.ts'
 import { CompositionWorkspace } from './workspace.ts'
 
@@ -119,16 +120,7 @@ const graphOf = (root: string) =>
     const byName = new Map(chunks.map(chunk => [chunk.fileName, chunk]))
     const sizeOf = (chunk: (typeof chunks)[number]) => new TextEncoder().encode(chunk.code).length
     // The entry plus whatever it imports statically: the modules a bare `mao` evaluates before any command is loaded.
-    const eager = new Map<string, (typeof chunks)[number]>()
-    const pending = [chunks.find(chunk => chunk.isEntry)?.fileName ?? chunks[0]?.fileName ?? '']
-    while (pending.length > 0) {
-      const name = pending.pop()
-      if (name === undefined || eager.has(name)) continue
-      const chunk = byName.get(name)
-      if (chunk === undefined) continue
-      eager.set(name, chunk)
-      pending.push(...chunk.imports)
-    }
+    const eagerChunks = CompositionForge.staticClosure({ chunks: byName, start: [chunks.find(chunk => chunk.isEntry)?.fileName ?? chunks[0]?.fileName ?? ''] })
     const owners = new Map<string, Owner>()
     for (const chunk of chunks)
       for (const [module, info] of Object.entries(chunk.modules)) {
@@ -139,7 +131,6 @@ const graphOf = (root: string) =>
         owners.set(name, owner)
       }
     const entryChunk = chunks.find(chunk => chunk.isEntry) ?? chunks[0]
-    const eagerChunks = [...eager.values()]
     return {
       entry: {
         chunk: entryChunk?.fileName ?? '',
