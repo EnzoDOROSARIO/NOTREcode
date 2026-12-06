@@ -132,6 +132,27 @@ describe('Portals on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: the populated thread’s open portal reads its address, owner and time left at the capture’s instant, with its four actions', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PortalsNoDeps, {})
+      // The instant the scene captures live at (`apps/web/test/scene-captures.ts` `sceneClock`).
+      s.resolve(LoadPortals, loaded(rowsOf('portals-populated'), 1_796_490_000_000))
+        .resolve(LoadProcesses, processes([]))
+        .expect(inPortal('ptl_k7m3n9p2q4r6', Locator.text('127.0.0.1:5173 · dev-server · local')))
+        .toExist()
+        .expect(inPortal('ptl_k7m3n9p2q4r6', Locator.attr('data-portal-left', '7 h 40 min left')))
+        .toExist()
+        .expect(inPortal('ptl_k7m3n9p2q4r6', button('Open in browser')))
+        .toExist()
+        .expect(inPortal('ptl_k7m3n9p2q4r6', button('Copy link')))
+        .toExist()
+        .expect(inPortal('ptl_k7m3n9p2q4r6', button('Extend')))
+        .toExist()
+        .expect(inPortal('ptl_k7m3n9p2q4r6', button('Close')))
+        .toExist()
+    }),
+  )
+
   it.effect('scene: a failed read shows why as an alert, and no empty state claims there is none', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PortalsNoDeps, {})

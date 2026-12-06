@@ -6911,7 +6911,7 @@
       },
       {
         "id": "portals-populated",
-        "label": "Three listening ports, one closed portal and one that ran out",
+        "label": "Three listening ports, an open portal, one closed and one that ran out",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -6920,6 +6920,18 @@
             "reply": {
               "ok": true,
               "output": [
+                {
+                  "id": "ptl_k7m3n9p2q4r6",
+                  "thread": "t1",
+                  "owner": "local",
+                  "port": 5173,
+                  "process": "dev-server",
+                  "title": "Review the new onboarding",
+                  "createdAt": 1796488800000,
+                  "expiresAt": 1796517600000,
+                  "closedAt": null,
+                  "status": "open"
+                },
                 {
                   "id": "ptl_a1b2c3d4e5f6",
                   "thread": "t1",
@@ -7035,6 +7047,18 @@
             "reply": {
               "ok": true,
               "output": [
+                {
+                  "id": "ptl_k7m3n9p2q4r6",
+                  "thread": "t1",
+                  "owner": "local",
+                  "port": 5173,
+                  "process": "dev-server",
+                  "title": "Review the new onboarding",
+                  "createdAt": 1796488800000,
+                  "expiresAt": 1796517600000,
+                  "closedAt": null,
+                  "status": "open"
+                },
                 {
                   "id": "ptl_a1b2c3d4e5f6",
                   "thread": "t1",
@@ -9828,8 +9852,8 @@
                     "signature": "c2lnbmVk"
                   },
                   "verified": true,
-                  "own": true,
-                  "project": "/home/pat/acme/app"
+                  "own": false,
+                  "project": null
                 }
               ]
             }
@@ -9880,14 +9904,7 @@
                     "owner": "Ada"
                   }
                 ],
-                "problems": [
-                  {
-                    "member": "did:key:z6MkLinus",
-                    "url": "https://linus.acme.dev:7340",
-                    "problem": "peers.ask answered unreachable after 5 s",
-                    "hint": "Ask Linus to start maocode, or check the address with mao team list."
-                  }
-                ],
+                "problems": [],
                 "accepted": 0
               }
             }

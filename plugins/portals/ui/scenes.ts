@@ -10,10 +10,11 @@ import type { Process } from '@maocode/processes/contracts'
  *
  * The thread a scene draws is the viewer's own (`apps/web/sandbox/islands.ts` passes it as the island's `threadId`).
  *
- * A moment in a capture never moves, and the panel reads "how long it has left" against the browser's clock: an `open`
- * row would say `N min left` for one day and `expired` the next, so the populated scene holds the two rows whose text is
- * a state — `closed` and `expired` — and an open portal's actions are proven by `portals-ui.effect.test.ts` instead. The
- * owner's port and process name are on the closed row (a `manage` holder sees them); the expired one is a reader's view.
+ * The panel reads "how long it has left" against the browser's clock, and a scene capture's page lives at one fixed
+ * instant (`apps/web/test/scene-captures.ts` `sceneClock`): the open portal is dated from that instant, so it reads
+ * `7 h 40 min left` with its Open in browser, Copy link, Extend and Close in every capture. The ended rows fold under one
+ * group; the owner's port and process name are on the closed row (a `manage` holder sees them), and the expired one is a
+ * reader's view.
  */
 
 const now = 1_766_000_000_000
@@ -41,6 +42,23 @@ const expired: PortalListed = {
   expiresAt: now - 2 * hour,
   closedAt: null,
   status: 'expired',
+}
+
+/** The instant a scene capture lives at (`sceneClock`): the open portal's time left is measured against it. */
+const captured = 1_796_490_000_000
+const minute = 60_000
+
+const open: PortalListed = {
+  id: 'ptl_k7m3n9p2q4r6',
+  thread: 't1',
+  owner: 'local',
+  port: 5173,
+  process: 'dev-server',
+  title: 'Review the new onboarding',
+  createdAt: captured - 20 * minute,
+  expiresAt: captured + 460 * minute,
+  closedAt: null,
+  status: 'open',
 }
 
 const portals = (rows: ReadonlyArray<PortalListed>) => ({ ok: true as const, output: rows })
@@ -99,11 +117,11 @@ export default defineScenes({
     },
     {
       id: 'portals-populated',
-      label: 'Three listening ports, one closed portal and one that ran out',
+      label: 'Three listening ports, an open portal, one closed and one that ran out',
       state: 'populated',
       viewport: 'desktop',
       fixtures: [
-        { operation: 'portals.list', reply: portals([closed, expired]) },
+        { operation: 'portals.list', reply: portals([open, closed, expired]) },
         { operation: 'processes.list', reply: listening },
       ],
     },
@@ -113,7 +131,7 @@ export default defineScenes({
       state: 'phone',
       viewport: 'phone',
       fixtures: [
-        { operation: 'portals.list', reply: portals([closed, expired]) },
+        { operation: 'portals.list', reply: portals([open, closed, expired]) },
         { operation: 'processes.list', reply: listening },
       ],
     },

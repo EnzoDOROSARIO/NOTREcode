@@ -7,6 +7,13 @@
       "summary": "A portal is one loopback port on the owner's machine: it is probed before it is recorded, never a reserved maocode port, and always bound to `127.0.0.1`; a process's exported port can be picked instead of typing one. Try the Portals panel's Open, `mao ops run portals.open '{\"thread\":\"<thread>\",\"port\":5173}'`, or `/portals` in the TUI.",
       "surfaces": ["web", "tui", "agent"],
       "operations": ["portals.open", "portals.list"],
+      "evidence": {
+        "web": {
+          "scenes": ["portals-populated", "portals-phone"],
+          "screenshots": ["apps/web/artifacts/scene-portals-populated-1280-dark.png", "apps/web/artifacts/scene-portals-phone-390-dark.png"],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",
@@ -46,6 +53,13 @@
       "summary": "Every portal of the thread lists its port, its owner and how long it has left; an expired one is refused and shown as expired even though nothing sweeps it, and a browser loses access the moment its read grant is gone. The status bar counts the thread's open portals and keeps the count honest.",
       "surfaces": ["web", "agent", "server"],
       "operations": ["portals.list", "portals.connect"],
+      "evidence": {
+        "web": {
+          "scenes": ["portals-populated", "portals-phone"],
+          "screenshots": ["apps/web/artifacts/scene-portals-populated-1280-dark.png", "apps/web/artifacts/scene-portals-phone-390-dark.png"],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",
@@ -80,6 +94,13 @@
       "summary": "`portals.extend` pushes the expiry forward within `maxTtl`; past the cap it needs an approval first and then reaches the requested lifetime. The panel's Extend asks for a lifetime before it runs.",
       "surfaces": ["web", "agent"],
       "operations": ["portals.extend"],
+      "evidence": {
+        "web": {
+          "scenes": ["portals-populated", "portals-phone"],
+          "screenshots": ["apps/web/artifacts/scene-portals-populated-1280-dark.png", "apps/web/artifacts/scene-portals-phone-390-dark.png"],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",
@@ -109,6 +130,13 @@
       "summary": "Closing needs the confirm literal once and is idempotent afterwards, so a second close changes nothing; the TUI arms the close on the first press and runs it on the second, and Cancel leaves the portal open. `mao ops run portals.close '{\"id\":\"<portal>\",\"confirm\":true}'`.",
       "surfaces": ["web", "tui", "agent"],
       "operations": ["portals.close"],
+      "evidence": {
+        "web": {
+          "scenes": ["portals-populated", "portals-phone"],
+          "screenshots": ["apps/web/artifacts/scene-portals-populated-1280-dark.png", "apps/web/artifacts/scene-portals-phone-390-dark.png"],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",
@@ -138,6 +166,13 @@
       "summary": "`portals.ticket` mints a one-use ticket the browser gateway exchanges for an HttpOnly cookie before it forwards the page to the local app, and `portals.link` reads the `mao-portal` link a teammate opens in their own maocode. A browser with no cookie gets a recovery page, never the app.",
       "surfaces": ["web", "agent", "server"],
       "operations": ["portals.ticket", "portals.link"],
+      "evidence": {
+        "web": {
+          "scenes": ["portals-populated", "portals-phone"],
+          "screenshots": ["apps/web/artifacts/scene-portals-populated-1280-dark.png", "apps/web/artifacts/scene-portals-phone-390-dark.png"],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",
