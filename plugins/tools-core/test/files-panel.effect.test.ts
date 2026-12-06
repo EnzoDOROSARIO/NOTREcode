@@ -54,7 +54,7 @@ const project = [
 const opened = (thread = 't1', entries: ReadonlyArray<(typeof root)[number] | (typeof project)[number]> = root) =>
   Effect.map(HtmlScene.make(FilesNoDeps, {}), s =>
     s
-      .resolve(StartFiles, FilesMessage.Started({ thread, file: '', line: 0, diff: false, view: 'preview' }))
+      .resolve(StartFiles, FilesMessage.Started({ thread, file: '', line: 0, diff: false, view: 'preview', changesAs: 'list' }))
       .resolve(LoadChanges, unchanged)
       .resolve(ListFolder, FilesMessage.Listed({ path: '', entries, truncated: false })),
   )
@@ -277,7 +277,7 @@ describe('the Files panel', () => {
         ],
       } as const
       const s = yield* HtmlScene.make(FilesNoDeps, {})
-      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: '', line: 0, diff: false, view: 'preview' }))
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: '', line: 0, diff: false, view: 'preview', changesAs: 'list' }))
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
         .resolve(LoadChanges, FilesMessage.LoadedChanges({ files: [change], note: '' }))
         .expect(Locator.attr('data-files-holds-changes'))
@@ -318,10 +318,118 @@ describe('the Files panel', () => {
     }),
   )
 
+  // VS Code's Source Control View as List / View as Tree, GitHub's pull request file tree: the changed files flat or by
+  // folder, single-child chains compacted into one row; a folder row opens and closes by click and by ← →, as the
+  // workspace tree's rows do; the choice is this panel's own URL state.
+  it.effect('lists the changed files flat or as a tree of compacted folders that open and close by click and by ← →', () =>
+    Effect.gen(function* () {
+      const change = (path: string, status: 'added' | 'modified') => ({ path, status, additions: 1, deletions: 0, binary: false, hunks: [] })
+      const files = [
+        change('src/queue/drain.ts', 'modified'),
+        change('src/queue/limits.ts', 'modified'),
+        change('src/upload.ts', 'added'),
+        change('packages/core/src/index.ts', 'modified'),
+        change('README.md', 'modified'),
+      ]
+      const withChanges = Effect.map(HtmlScene.make(FilesNoDeps, {}), s =>
+        s
+          .resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: '', line: 0, diff: false, view: 'preview', changesAs: 'list' }))
+          .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
+          .resolve(LoadChanges, FilesMessage.LoadedChanges({ files, note: '' }))
+          .click(Locator.attr('data-files-action', 'changed')),
+      )
+      const s = yield* withChanges
+      const other = yield* withChanges
+      const changes = Locator.attr('data-files-changed')
+      s.expect(changes)
+        .toHaveAttribute('data-files-changed', 'list')
+        .expect(Locator.attr('data-files-change'))
+        .toHaveCount(5)
+        .expect(Locator.attr('data-files-change-folder'))
+        .toBeAbsent()
+        .click(Locator.attr('data-files-changes-as', 'tree'))
+        .expectExact(filesUrl.save({ changesAs: 'tree' }))
+        .resolve(filesUrl.writing, undefined)
+        .expect(Locator.attr('data-files-change-folder', 'packages/core/src'))
+        .toHaveText('packages/core/src')
+        .expect(Locator.inside(Locator.attr('data-files-change-node', 'src'), Locator.attr('data-files-change-folder', 'src/queue')))
+        .toHaveText('queue')
+        .expect(Locator.attr('data-files-change', 'README.md'))
+        .toExist()
+        // A folder row is a button: a click closes it and hides what it holds, another opens it again.
+        .click(Locator.attr('data-files-change-folder', 'src'))
+        .expect(Locator.attr('data-files-change-node', 'src'))
+        .toHaveAttribute('aria-expanded', 'false')
+        .expect(Locator.attr('data-files-change', 'src/upload.ts'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-files-change-folder', 'src'))
+        .toHaveAttribute('tabindex', '0')
+        // → opens the folder under the cursor, then enters it; ← closes an open folder, then climbs to its parent.
+        .keydown(changes, 'ArrowRight')
+        .expect(Locator.attr('data-files-change-node', 'src'))
+        .toHaveAttribute('aria-expanded', 'true')
+        .keydown(changes, 'ArrowRight')
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(Locator.attr('data-files-change-folder', 'src/queue'))
+        .toHaveAttribute('tabindex', '0')
+        .keydown(changes, 'ArrowLeft')
+        .expect(Locator.attr('data-files-change-node', 'src/queue'))
+        .toHaveAttribute('aria-expanded', 'false')
+        .keydown(changes, 'ArrowLeft')
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(Locator.attr('data-files-change-folder', 'src'))
+        .toHaveAttribute('tabindex', '0')
+        .keydown(changes, 'End')
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(Locator.attr('data-files-change', 'README.md'))
+        .toHaveAttribute('tabindex', '0')
+        .click(Locator.attr('data-files-change', 'src/upload.ts'))
+        .expectExact(
+          filesUrl.save({ file: 'src/upload.ts', line: '', diff: '1', view: '' }, 'push'),
+          OpenFile.make({ thread: 't1', path: 'src/upload.ts' }),
+          ListFolder.make({ thread: 't1', path: 'src' }),
+        )
+        .resolve(filesUrl.writing, undefined)
+        .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'src/upload.ts', text: 'a\n', bytes: 2 }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'src/upload.ts', text: 'a\n', lines: null }))
+        .expect(Locator.attr('data-files-change', 'src/upload.ts'))
+        .toHaveAttribute('aria-current', 'true')
+      // Writing-plugins rule 7: the other panel keeps its own list.
+      other.expect(changes).toHaveAttribute('data-files-changed', 'list')
+      assert.deepStrictEqual(
+        FilesText.changedTree(files.map(file => ({ path: file.path }))).folders.map(folder => folder.label),
+        ['packages/core/src', 'src'],
+      )
+    }),
+  )
+
+  // The workspace tree's folder rows answer a click and ← → the same way (VS Code's explorer).
+  it.effect('opens and closes a workspace folder by clicking its row, and by → and ←', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const tree = Locator.attr('data-files-tree')
+      s.click(Locator.attr('data-files-folder', 'src'))
+        .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
+        .expect(Locator.attr('data-files-node', 'src'))
+        .toHaveAttribute('aria-expanded', 'true')
+        .click(Locator.attr('data-files-folder', 'src'))
+        .expect(Locator.attr('data-files-node', 'src'))
+        .toHaveAttribute('aria-expanded', 'false')
+        .keydown(tree, 'ArrowRight')
+        .expect(Locator.attr('data-files-node', 'src'))
+        .toHaveAttribute('aria-expanded', 'true')
+        .keydown(tree, 'ArrowLeft')
+        .expect(Locator.attr('data-files-node', 'src'))
+        .toHaveAttribute('aria-expanded', 'false')
+        .expectNone()
+    }),
+  )
+
   it.effect('without the reviews plugin it draws no change marks and keeps working', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(FilesNoDeps, {})
-      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: '', line: 0, diff: false, view: 'preview' }))
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: '', line: 0, diff: false, view: 'preview', changesAs: 'list' }))
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
         .resolve(LoadChanges, FilesMessage.ChangesFailed({ message: 'reviews.threadDiff: no such operation' }))
         .expect(Locator.attr('data-files-action', 'changed'))
@@ -335,7 +443,7 @@ describe('the Files panel', () => {
   it.effect('names the open file by its path, one button per folder that reveals the folder in the tree', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(FilesNoDeps, {})
-      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 0, diff: false, view: 'preview' }))
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 0, diff: false, view: 'preview', changesAs: 'list' }))
         .resolve(LoadChanges, unchanged)
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
         .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
@@ -380,7 +488,7 @@ describe('the Files panel', () => {
   it.effect('opens the file its opener named with its folders revealed, and scrolls to the line', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(FilesNoDeps, {})
-      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 2, diff: false, view: 'preview' }))
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 2, diff: false, view: 'preview', changesAs: 'list' }))
         .resolve(LoadChanges, unchanged)
         .expectHas(OpenFile)
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
@@ -402,7 +510,7 @@ describe('the Files panel', () => {
       const fileKey = Subscription.keyOf('files-watch', ['t1', 'src/index.ts'])
       const changed = (path: string) => FilesMessage.Watched({ path, event: { _tag: 'Changed' } })
       const s = yield* HtmlScene.make(FilesNoDeps, {})
-      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 2, diff: false, view: 'preview' }))
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 2, diff: false, view: 'preview', changesAs: 'list' }))
         .resolve(LoadChanges, unchanged)
         .expectHas(OpenFile)
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))

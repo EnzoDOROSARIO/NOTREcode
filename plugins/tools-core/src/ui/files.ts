@@ -15,7 +15,7 @@ import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { Effect, Schema, Stream } from 'effect'
 import { FsEntry, fsList, fsMentions, fsReadImage, fsReadText, FsWatchEvent, fsWatch, fsWrite } from '../contracts.ts'
 import { FilesPackage } from './files-package.ts'
-import { type DeletedLine, FilesText, type Match } from './files-text.ts'
+import { type ChangedFolder, type DeletedLine, FilesText, type Match } from './files-text.ts'
 
 /**
  * The Files panel (`plans/work/dsh-gap-2026-12-04.md` row 4), ported from dshfiles' `editor` panel and laid out like it:
@@ -31,8 +31,8 @@ import { type DeletedLine, FilesText, type Match } from './files-text.ts'
 /** This panel's shareable state: the open file and the selected line (`p.tools-core.<panel>.file`). */
 export const filesUrl = PanelUrl.make({
   plugin: 'tools-core',
-  fields: { file: Schema.String, line: Schema.String, diff: Schema.String, view: Schema.String },
-  defaults: { file: '', line: '', diff: '', view: '' },
+  fields: { file: Schema.String, line: Schema.String, diff: Schema.String, view: Schema.String, changesAs: Schema.String },
+  defaults: { file: '', line: '', diff: '', view: '', changesAs: '' },
 })
 
 /**
@@ -107,6 +107,8 @@ const DocStatus = Schema.Literals(['none', 'loading', 'text', 'image', 'binary',
 
 const FileView = Schema.Literals(['preview', 'source'])
 
+const ChangesAs = Schema.Literals(['list', 'tree'])
+
 /** The open file's text as the one highlighter coloured it: lines of tokens (`@maocode/web-plugin/highlight`). */
 const HighlightedLines = Schema.Array(Schema.Array(Schema.Struct({ text: Schema.String, tone: Schema.NullOr(Schema.Literals(Highlight.tones)) })))
 
@@ -127,11 +129,15 @@ const isFindKey = Schema.is(FindKey)
 
 export const FilesMessage = UiSchema.TaggedEnum({
   /** The panel's thread, file and line as it opened: params first, then its URL state. */
-  Started: { thread: Schema.String, file: Schema.String, line: Schema.Int, diff: Schema.Boolean, view: FileView },
+  Started: { thread: Schema.String, file: Schema.String, line: Schema.Int, diff: Schema.Boolean, view: FileView, changesAs: ChangesAs },
   /** The panel was opened without a thread: its one line is the hint that names it. */
   Refused: { hint: Schema.String },
   /** Back or Forward moved this panel's URL state. */
-  ReadUrl: { file: Schema.String, line: Schema.String, diff: Schema.String, view: Schema.String },
+  ReadUrl: { file: Schema.String, line: Schema.String, diff: Schema.String, view: Schema.String, changesAs: Schema.String },
+  /** The changed files as one flat list or as their folders (VS Code's Source Control View as List / View as Tree). */
+  ClickedChangesAs: { as: ChangesAs },
+  /** A folder of the changed-files tree opened or closed. */
+  ClickedChangeFolder: { path: Schema.String },
   /** The file bar's Preview or Source, for a file the viewer can draw as a document (GitHub's Preview and Code). */
   ClickedView: { view: FileView },
   /** A relative link in a rendered Markdown file: the file it names opens here, at its line when it names one. */
@@ -239,6 +245,10 @@ const FilesModel = Schema.Struct({
   treeMode: Schema.Literals(['all', 'changed']),
   /** A Markdown file or a package.json drawn as a document, or as its source: this panel's URL state. */
   view: FileView,
+  /** The changed files as a list or a tree: this panel's URL state, so two panels keep their own. */
+  changesAs: ChangesAs,
+  /** The changed-files tree's closed folders: every folder starts open, as VS Code's Source Control tree does. */
+  changesClosed: Schema.Array(Schema.String),
 })
 type FilesModel = typeof FilesModel.Type
 
@@ -271,7 +281,14 @@ export class StartFiles extends Command.Service<StartFiles>()('files-island/Star
           if (thread === '') return FilesMessage.Refused({ hint: 'Open Files from a thread: it shows that thread’s workspace.' })
           const file = url.file === '' ? (params['path'] ?? '') : url.file
           const line = lineOf(url.file === '' ? (params['line'] ?? '') : url.line)
-          return FilesMessage.Started({ thread, file, line, diff: url.diff === '1', view: viewOf({ view: url.view, line }) })
+          return FilesMessage.Started({
+            thread,
+            file,
+            line,
+            diff: url.diff === '1',
+            view: viewOf({ view: url.view, line }),
+            changesAs: url.changesAs === 'tree' ? 'tree' : 'list',
+          })
         })
     }),
   )
@@ -449,15 +466,36 @@ interface TreeRow {
   readonly open: boolean
 }
 
-const visibleRows = (model: FilesModel, folder = ''): ReadonlyArray<TreeRow> => {
+const explorerRows = (model: FilesModel, folder = ''): ReadonlyArray<TreeRow> => {
   const state = model.dirs[folder]
   if (state === undefined || state.status !== 'loaded') return []
   return state.entries.flatMap(entry => {
     const path = joinPath(folder, entry.name)
     if (entry.kind !== 'directory') return [{ path, parent: folder, folder: false, open: false }]
     const open = model.expanded.includes(path)
-    return [{ path, parent: folder, folder: true, open }, ...(open ? visibleRows(model, path) : [])]
+    return [{ path, parent: folder, folder: true, open }, ...(open ? explorerRows(model, path) : [])]
   })
+}
+
+/** Whether the tree column lists the changed files instead of the workspace (GitHub's pull request file tree). */
+const listsChanges = (model: FilesModel) => model.query === '' && model.treeMode === 'changed' && model.changes.status === 'loaded'
+
+const byPath = (files: ReadonlyArray<ChangedFile>) => [...files].sort((one, other) => one.path.localeCompare(other.path))
+
+/** The changed-files tree's rows in drawing order: a folder, then (while open) its folders and files. */
+const changedTreeRows = (model: FilesModel, folder: ChangedFolder<ChangedFile>, parent: string): ReadonlyArray<TreeRow> => [
+  ...folder.folders.flatMap(child => {
+    const open = !model.changesClosed.includes(child.path)
+    return [{ path: child.path, parent, folder: true, open }, ...(open ? changedTreeRows(model, child, child.path) : [])]
+  }),
+  ...folder.files.map(file => ({ path: file.path, parent, folder: false, open: false })),
+]
+
+/** The rows the tree keys walk: the workspace's, or the changed files' as a list or a tree. */
+const visibleRows = (model: FilesModel): ReadonlyArray<TreeRow> => {
+  if (!listsChanges(model)) return explorerRows(model)
+  if (model.changesAs === 'tree') return changedTreeRows(model, FilesText.changedTree(model.changes.files), '')
+  return byPath(model.changes.files).map(file => ({ path: file.path, parent: '', folder: false, open: false }))
 }
 
 /** The row holding the tab stop: the cursor while it is drawn, else the open file's row, else the first. */
@@ -536,8 +574,12 @@ const pickPath = ($: Step, pick: { readonly path: string; readonly line: number;
 /** Colours `text` when the highlighter knows the file's language: nothing runs for a file it leaves plain. */
 const highlight = ($: Step, path: string, text: string): Step => (Highlight.languageOf(path) === undefined ? $ : $.run(HighlightFile.make({ path, text })))
 
-/** Opens a folder (listing it the first time) or closes it. */
+/** Opens a folder (listing it the first time) or closes it; in the changed-files tree, opens or closes that folder. */
 const toggleFolder = ($: Step, path: string): Step => {
+  if (listsChanges($.model)) {
+    const closed = $.model.changesClosed
+    return $.evolve({ changesClosed: closed.includes(path) ? closed.filter(folder => folder !== path) : [...closed, path] })
+  }
   if ($.model.expanded.includes(path)) return $.evolve({ expanded: $.model.expanded.filter(folder => folder !== path) })
   const opened = $.evolve({ expanded: [...$.model.expanded, path] })
   return $.model.dirs[path]?.status === 'loaded' ? opened : opened.evolve({ dirs: { ...$.model.dirs, [path]: loadingDir } }).run(listFolder($.model, path))
@@ -895,6 +937,9 @@ const styles = {
     phone: { display: 'none' },
   }),
   resultName: css.class({ flex: 'none', maxWidth: '70%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  changeName: css.class({ flex: '1 1 0px', minWidth: 0 }),
+  changes: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 0px', minHeight: 0 }),
+  changesBar: css.class({ display: 'flex', alignItems: 'center', flex: 'none', paddingInline: 1, paddingTop: 1 }),
   resultFolder: css.class({ flex: '1 1 0px', minWidth: 0, fontSize: 'sm', color: 'fg-subtle' }),
   meta: css.class({ flex: 'none', fontSize: 'xs', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums', paneNarrow: { display: 'none' } }),
   /**
@@ -955,6 +1000,14 @@ const holdsChanges = (model: FilesModel, folder: string) =>
 /** Where a row at `depth` starts: 12 px a level, VS Code's explorer step with its chevron. */
 const indentOf = (depth: number) => 6 + depth * 12
 
+/** VS Code's indent guide: a hairline under an open folder's chevron. */
+const indentGuide = (depth: number) => ({
+  backgroundImage: 'linear-gradient(var(--mao-color-border), var(--mao-color-border))',
+  backgroundSize: '1px 100%',
+  backgroundRepeat: 'no-repeat',
+  backgroundPosition: `${indentOf(depth) + 6}px 0`,
+})
+
 /** One folder's rows, its open subfolders nested under it with an indent guide, as VS Code's explorer draws them. */
 const folderRows = (h: H, model: FilesModel, folder: string, depth: number, cursor: string): View.Children<FilesMessage> => {
   const state = model.dirs[folder]
@@ -992,12 +1045,7 @@ const folderRows = (h: H, model: FilesModel, folder: string, depth: number, curs
               ? h.ul
                   .attr('role', 'group')
                   .class(styles.nested)
-                  .style({
-                    backgroundImage: 'linear-gradient(var(--mao-color-border), var(--mao-color-border))',
-                    backgroundSize: '1px 100%',
-                    backgroundRepeat: 'no-repeat',
-                    backgroundPosition: `${indentOf(depth) + 6}px 0`,
-                  })
+                  .style(indentGuide(depth))
                   .children(...folderRows(h, model, path, depth + 1, cursor))
               : null,
           ),
@@ -1276,7 +1324,7 @@ const treeColumn = (h: H, model: FilesModel) =>
             .on('click', FilesMessage.ClickedRefresh())
             .children(h.span.attr('aria-hidden', 'true').class(iconMasks.refresh)),
         ),
-      model.query === '' && model.treeMode === 'changed' && model.changes.status === 'loaded'
+      listsChanges(model)
         ? changedList(h, model)
         : model.query === ''
           ? h.nav
@@ -1315,39 +1363,117 @@ const letterClass = (status: ChangedFile['status']) =>
 
 const statusLabel = { added: 'added', modified: 'modified', deleted: 'deleted', renamed: 'renamed' } as const
 
-/** The changed files, one row each: name, folder dimmed, `+N −M`, status letter; a deleted file has nothing to open. */
-const changedList = (h: H, model: FilesModel) =>
-  h.ul
-    .attr('role', 'list')
-    .attr('aria-label', 'Changed files')
-    .attr('data-files-changed', '')
-    .class(classes(styles.treeBody, phoneTargets))
+/**
+ * One changed file's row: name (its folder dimmed after it in the list, implied by the tree), `+N −M`, status letter;
+ * a deleted file has nothing to open.
+ */
+const changedFileRow = (
+  h: H,
+  model: FilesModel,
+  file: ChangedFile,
+  options: { readonly indent: number; readonly cursor: string; readonly folder: boolean },
+) => {
+  const button = h.button
+  return h.li
+    .key(file.path)
+    .attr('role', 'treeitem')
+    .attr('aria-selected', String(file.path === model.file))
     .children(
-      ...[...model.changes.files]
-        .sort((one, other) => one.path.localeCompare(other.path))
-        .map(file =>
-          h.li.key(file.path).children(
-            h.button
-              .attr('type', 'button')
-              .attr('data-files-change', file.path)
-              .attr('data-tip', `${file.path} (${statusLabel[file.status]})`)
-              .attr('aria-current', file.path === model.file ? 'true' : 'false')
-              .class(file.path === model.file ? styles.rowActive : styles.row)
-              .style({ paddingInlineStart: '8px' })
-              .disabled(file.status === 'deleted')
-              .on('click', FilesMessage.PickedChange({ path: file.path }))
-              .children(
-                icon(h, iconMasks.file),
-                h.span.class(styles.resultName).children(nameOf(file.path)),
-                h.span.class(classes(styles.resultFolder, truncate)).children(folderOf(file.path)),
-                h.span
-                  .class(styles.changeCounts)
-                  .children(h.span.class(styles.additions).children(`+${file.additions}`), h.span.class(styles.deletions).children(`−${file.deletions}`)),
-                h.span.attr('aria-label', statusLabel[file.status]).class(letterClass(file.status)).children(statusLetter[file.status]),
-              ),
-          ),
+      (file.path === options.cursor ? button.ref(cursorRef) : button)
+        .attr('type', 'button')
+        .attr('data-files-change', file.path)
+        .attr('data-tip', `${file.path} (${statusLabel[file.status]})`)
+        .attr('tabindex', file.path === options.cursor ? '0' : '-1')
+        .attr('aria-current', file.path === model.file ? 'true' : 'false')
+        .class(file.path === model.file ? styles.rowActive : styles.row)
+        .style({ paddingInlineStart: `${options.indent}px` })
+        .disabled(file.status === 'deleted')
+        .on('click', FilesMessage.PickedChange({ path: file.path }))
+        .children(
+          options.folder ? null : h.span.class(styles.spacer),
+          icon(h, iconMasks.file),
+          h.span.class(classes(options.folder ? styles.resultName : styles.changeName, truncate)).children(nameOf(file.path)),
+          options.folder ? h.span.class(classes(styles.resultFolder, truncate)).children(folderOf(file.path)) : null,
+          h.span
+            .class(styles.changeCounts)
+            .children(h.span.class(styles.additions).children(`+${file.additions}`), h.span.class(styles.deletions).children(`−${file.deletions}`)),
+          h.span.attr('aria-label', statusLabel[file.status]).class(letterClass(file.status)).children(statusLetter[file.status]),
         ),
     )
+}
+
+/** One folder of the changed-files tree and, while open, what it holds under an indent guide (VS Code's Source Control tree). */
+const changedFolderRows = (h: H, model: FilesModel, folder: ChangedFolder<ChangedFile>, depth: number, cursor: string): View.Children<FilesMessage> => [
+  ...folder.folders.map(child => {
+    const open = !model.changesClosed.includes(child.path)
+    const button = h.button
+    return h.li
+      .key(`${child.path}/`)
+      .attr('role', 'treeitem')
+      .attr('data-files-change-node', child.path)
+      .attr('aria-expanded', String(open))
+      .children(
+        (child.path === cursor ? button.ref(cursorRef) : button)
+          .attr('type', 'button')
+          .attr('data-files-change-folder', child.path)
+          .attr('data-tip', child.path)
+          .attr('tabindex', child.path === cursor ? '0' : '-1')
+          .class(styles.row)
+          .style({ paddingInlineStart: `${indentOf(depth)}px` })
+          .on('click', FilesMessage.ClickedChangeFolder({ path: child.path }))
+          .children(
+            h.span.attr('aria-hidden', 'true').class(classes(open ? iconMasks.chevronDown : iconMasks.chevron, styles.chevron)),
+            icon(h, iconMasks.folder),
+            h.span.class(truncate).children(child.label),
+          ),
+        open
+          ? h.ul
+              .attr('role', 'group')
+              .class(styles.nested)
+              .style(indentGuide(depth))
+              .children(...changedFolderRows(h, model, child, depth + 1, cursor))
+          : null,
+      )
+  }),
+  ...folder.files.map(file => changedFileRow(h, model, file, { indent: indentOf(depth), cursor, folder: false })),
+]
+
+/**
+ * The changed files (GitHub's pull request file tree), as one flat list or as their folders with single-child chains
+ * compacted (VS Code's Source Control View as List / View as Tree); the choice is this panel's.
+ */
+const changedList = (h: H, model: FilesModel) => {
+  const cursor = cursorOf(model)
+  return h.nav
+    .attr('aria-label', 'Changed files')
+    .attr('data-files-changed', model.changesAs)
+    .class(styles.changes)
+    .on('keydown', payload => panelKey(payload) ?? (isTreeKey(payload.key) ? FilesMessage.PressedTreeKey({ key: payload.key }) : undefined), {
+      preventDefault: true,
+    })
+    .children(
+      h.div.class(classes(styles.changesBar, phoneTargets)).children(
+        PanelParts.segmented(h, {
+          label: 'Show the changed files as',
+          value: model.changesAs,
+          options: [
+            { value: 'list', label: 'List' },
+            { value: 'tree', label: 'Tree' },
+          ],
+          onPick: value => FilesMessage.ClickedChangesAs({ as: value === 'tree' ? 'tree' : 'list' }),
+          marker: 'data-files-changes-as',
+        }),
+      ),
+      h.ul
+        .attr('role', 'tree')
+        .class(classes(styles.treeBody, phoneTargets))
+        .children(
+          ...(model.changesAs === 'tree'
+            ? changedFolderRows(h, model, FilesText.changedTree(model.changes.files), 0, cursor)
+            : byPath(model.changes.files).map(file => changedFileRow(h, model, file, { indent: 8, cursor, folder: true }))),
+        ),
+    )
+}
 
 /** Go to file (GitHub's box at the top of the tree, VS Code's ⌘P): a combobox over the ranked paths below it. */
 const queryField = (h: H, model: FilesModel) =>
@@ -1639,19 +1765,21 @@ export const FilesNoDeps = FilesDef.make({
       diff: false,
       treeMode: 'all',
       view: 'preview',
+      changesAs: 'list',
+      changesClosed: [],
     }).run(StartFiles.make()),
   update: {
-    Started: ($, { thread, file, line, diff, view }) => {
-      const started = $.evolve({ thread, diff, view, dirs: { '': loadingDir }, changes: { status: 'loading', files: [], note: '' } }).run(
+    Started: ($, { thread, file, line, diff, view, changesAs }) => {
+      const started = $.evolve({ thread, diff, view, changesAs, dirs: { '': loadingDir }, changes: { status: 'loading', files: [], note: '' } }).run(
         ListFolder.make({ thread, path: '' }),
         LoadChanges.make({ thread }),
       )
       return file === '' ? started : openFile(started.evolve({ pane: 'file' }), file, line)
     },
     Refused: ($, { hint }) => $.evolve({ refusal: hint }),
-    ReadUrl: ($, { file, line, diff, view }) => {
+    ReadUrl: ($, { file, line, diff, view, changesAs }) => {
       if ($.model.thread === '' || dirty($.model)) return $
-      const read = $.evolve({ diff: diff === '1', view: viewOf({ view, line: lineOf(line) }) })
+      const read = $.evolve({ diff: diff === '1', view: viewOf({ view, line: lineOf(line) }), changesAs: changesAs === 'tree' ? 'tree' : 'list' })
       if (file === $.model.file) return read.evolve({ line: lineOf(line) })
       return openFile(read, file, lineOf(line))
     },
@@ -1661,6 +1789,8 @@ export const FilesNoDeps = FilesDef.make({
         ? $.evolve({ view }).run(filesUrl.save({ view: 'source' }))
         : $.evolve({ view, line: 0, findOpen: false, diff: false }).run(filesUrl.save({ view: '', line: '', diff: '' })),
     ClickedLink: ($, { path, line }) => pickPath($, { path, line, diff: false }),
+    ClickedChangesAs: ($, { as }) => $.evolve({ changesAs: as }).run(filesUrl.save({ changesAs: as === 'tree' ? 'tree' : '' })),
+    ClickedChangeFolder: ($, { path }) => toggleFolder($.evolve({ cursor: path }), path),
     ClickedRun: ($, { command }) => $.emit(IslandEvents.RunCommand({ command: 'terminal.run', input: { thread: $.model.thread, text: command } })),
     LoadedChanges: ($, { files, note }) => $.evolve({ changes: { status: 'loaded', files: [...files], note } }),
     ChangesFailed: ($, { message }) => $.evolve({ changes: { status: 'failed', files: [], note: message } }),

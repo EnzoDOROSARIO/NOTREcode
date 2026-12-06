@@ -127,9 +127,49 @@ const resolveLink = (input: { readonly from: string; readonly target: string }) 
   return segments.join('/')
 }
 
+/**
+ * A folder of the changed files as VS Code's Source Control "View as Tree" draws it: `path` is the folder's full path,
+ * `label` what its row shows, several segments when single-child folders compact into one row (`src/queue`).
+ */
+export interface ChangedFolder<F> {
+  readonly path: string
+  readonly label: string
+  readonly folders: ReadonlyArray<ChangedFolder<F>>
+  readonly files: ReadonlyArray<F>
+}
+
+const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
+
+const buildFolder = <F extends { readonly path: string }>(path: string, files: ReadonlyArray<F>): ChangedFolder<F> => {
+  const prefix = path === '' ? '' : `${path}/`
+  const children = new Map<string, Array<F>>()
+  const own: Array<F> = []
+  for (const file of files) {
+    const rest = file.path.slice(prefix.length)
+    const slash = rest.indexOf('/')
+    if (slash === -1) own.push(file)
+    else children.set(rest.slice(0, slash), [...(children.get(rest.slice(0, slash)) ?? []), file])
+  }
+  const folders = [...children.entries()]
+    .sort(([one], [other]) => one.localeCompare(other))
+    .map(([name, inside]) => compact(buildFolder(`${prefix}${name}`, inside), name))
+  return { path, label: nameOf(path), folders, files: own.sort((one, other) => nameOf(one.path).localeCompare(nameOf(other.path))) }
+}
+
+/** A folder whose only child is one folder merges into it, its label growing a segment (`explorer.compactFolders`). */
+const compact = <F>(folder: ChangedFolder<F>, label: string): ChangedFolder<F> => {
+  const only = folder.folders[0]
+  if (folder.files.length > 0 || folder.folders.length !== 1 || only === undefined) return { ...folder, label }
+  return compact(only, `${label}/${only.label}`)
+}
+
+/** The changed files as a folder tree, folders first and by name at each level, single-child chains compacted. */
+const changedTree = <F extends { readonly path: string }>(files: ReadonlyArray<F>): ChangedFolder<F> => buildFolder('', files)
+
 /** The Files panel's pure text helpers, one namespace: find, the token split around matches, a change's line marks. */
 export class FilesText {
   static readonly resolveLink = resolveLink
+  static readonly changedTree = changedTree
   static readonly findMatches = findMatches
   static readonly splitPieces = splitPieces
   static readonly lineChanges = lineChanges
