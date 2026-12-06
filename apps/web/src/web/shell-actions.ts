@@ -1826,6 +1826,18 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => [{ label: 'Search threads', keywords: 'find thread search filter list', input: empty, onQuery: true }],
   }),
   action({
+    name: 'ui.locate',
+    webmcpLocal: true,
+    readOnly: true,
+    title: "Show where a plugin's UI item lives",
+    description:
+      "Outlines a plugin's UI item where it is drawn, as the plugin panel's Contributions › Show does: `slot` the slot it fills (`statusbar.items`, `thread.header.actions`), `item` its id (plugins.anatomy lists both). Without `item`, or when the item is not drawn, the whole slot is outlined; a slot not on screen says what to open. The outline goes at the next press or key.",
+    input: Schema.Struct({ slot: Schema.String.check(Schema.isNonEmpty()), item: Schema.optionalKey(Schema.String) }),
+    run: call => [
+      call.input.item === undefined ? call.m.LocatedUi({ slot: call.input.slot }) : call.m.LocatedUi({ slot: call.input.slot, item: call.input.item }),
+    ],
+  }),
+  action({
     name: 'palette.open',
     webmcpLocal: true,
     title: 'Open the command palette',
@@ -1968,6 +1980,7 @@ export const paletteless = {
   'composer.host': "it needs a server name: the new-thread page's Runs on chip lists the paired servers",
   'thread.folder.pick': "a refused tool's Pick a folder runs it; the folder chip itself opens the same picker",
   'thread.folder': "it needs a folder: a plain chat's folder chip (Pick a folder) lists the projects and browses the server's folders",
+  'ui.locate': "it needs a slot and an item: the plugin panel's Contributions › Show runs it for each UI item a plugin adds",
   'tab.menu': 'the menu is the tab’s own: a right click, Shift+F10 or the Menu key on the tab opens it',
   'rail.add': "the rail's own + opens it; the palette lists Organize rail… and New sidebar folder",
   'rail.folder.open': "it needs a folder id: a click on the folder's tile opens it",

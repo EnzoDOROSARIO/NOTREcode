@@ -186,6 +186,15 @@ const RevealFollowed = Command.make('RevealFollowed', { args: { messageId: Schem
   ),
 )
 
+/** Outlines a plugin's UI item where it lives (`locate-ui.ts`, lazy, with what to open when it is not on screen). */
+const LocateUiItem = Command.make('LocateUiItem', { args: { slot: Schema.String, item: Schema.String } }, ({ slot, item }) =>
+  Effect.gen(function* () {
+    const locate = yield* Effect.promise(() => import('./locate-ui.ts'))
+    locate.LocateUi.show({ slot, item })
+    return ShellMessage.MovedFocus()
+  }),
+)
+
 const MoveFocus = Command.make('MoveFocus', { args: { selector: Schema.String } }, ({ selector }) =>
   Effect.sync(() => {
     const element = document.querySelector(selector)
@@ -592,6 +601,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, threadOrder: message.threads })
       case 'FocusedThreadSearch':
         return step(model, [MoveFocus.make({ selector: '#thread-search' })])
+      case 'LocatedUi':
+        return step(model, [LocateUiItem.make({ slot: message.slot, item: message.item ?? '' })])
       // The browser landed on another URL: Back, Forward, a reload, a link. The page follows the address bar.
       case 'ChangedUrl':
         return appliedUrl({ ...model, followedUrl: message.search }, PageUrl.decode(message.search))

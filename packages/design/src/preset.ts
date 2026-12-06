@@ -249,6 +249,17 @@ export const maocodePreset = define.preset(
       '::highlight(mao-quote)': { textDecorationLine: 'underline', textDecorationColor: 'accent', textDecorationThickness: '2px' },
       '::highlight(mao-quote-active)': { backgroundColor: 'accent-subtle', color: 'fg' },
       '::highlight(mao-quote-flash)': { backgroundColor: 'accent-subtle', color: 'fg' },
+      // A plugin's UI item shown where it lives (`page.ui.locate`): outlined in the accent until the next press or key.
+      '[data-ui-located]': {
+        outlineWidth: '2px',
+        outlineStyle: 'solid',
+        outlineColor: 'accent',
+        outlineOffset: '2px',
+        borderRadius: 'sm',
+        animationName: 'pulse',
+        animationDuration: 'slow',
+        animationIterationCount: 3,
+      },
       // A control's label is not content: no long-press selection, no double-tap zoom delay.
       'button, [role="button"], [role="tab"]': {
         touchAction: 'manipulation',

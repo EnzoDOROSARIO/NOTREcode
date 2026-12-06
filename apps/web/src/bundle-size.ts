@@ -827,7 +827,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * on this Mac (open-another-in-a-tab and the evening dogfood fixes stacked past the budget); the waiting fleet, panels and
  * turn-land lines measure within ±40 B of that. ~100 B above the lander's reading.
  */
-export const webBudgets = { entryGzipBytes: 66_000, initialGzipBytes: 325_500 } as const
+/*
+ * Entry 66 000 → 66 090 and initial 325 500 → 325 600 on 2026-12-06 for owner round 33 items 9 and 16/17: a right click
+ * on a sidebar's header, tab strip and rail opens the layout's own menus (the layout draws them, so they cannot load
+ * later) and `page.ui.locate` is a shell Message. `node apps/web/src/bundle-size.ts` on this Mac: entry 65 985 / initial
+ * 325 494 B gz, against main@origin tpynrvpx's ~65 828 / ~325 335. Trimmed from +430 to +157 B gz first: the locate
+ * effect, its outline and its toast load with its first use (`shell/locate-ui.ts`), and the sidebar menu reuses the
+ * layout's labels. ~100 B over this Mac.
+ */
+export const webBudgets = { entryGzipBytes: 66_090, initialGzipBytes: 325_600 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

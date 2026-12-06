@@ -158,6 +158,8 @@ const specs = {
   'thread.previous': { affects: [Place, Tabs] },
   // The caret goes to the list's search: on a phone its Threads view comes to the front first.
   'threads.search.focus': { affects: ['layout.panels'] },
+  // A plugin's UI item outlined where it lives (the plugin panel's Show): it moves no list, only the page's outline.
+  'ui.locate': { affects: ['outline'] },
   'history.forward': { affects: [Place, Tabs] },
   'palette.tool': { affects: [Overlays] },
   'palette.forobject': { affects: [Overlays] },
