@@ -173,27 +173,17 @@ export interface Viewport {
   readonly touch?: boolean
 }
 
+interface DevServerOptions {
+  readonly devArgs?: ReadonlyArray<string>
+  readonly env?: Readonly<Record<string, string | undefined>>
+}
+
 /**
- * One dev session: a fresh installation home, a scripted model script, the dev process and the chosen engine booting
- * concurrently. `open` gives a page at a viewport, connected; page errors are collected for the test's final
- * assertion. The dev process runs sealed (`sealedEnv`): a scratch `HOME` and no account of the machine in reach.
- * Closing the scope kills the dev process and the browser.
+ * The dev process alone, sealed (`sealedEnv`): a fresh installation home, a scripted model script, a scratch `HOME` and
+ * no account of the machine in reach. `scratch` is the session's temp directory, gone with the scope, as is the process.
+ * A test that drives its own browser (no Playwright) starts only this.
  */
-export const openSession = (
-  script: string,
-  options: {
-    readonly devArgs?: ReadonlyArray<string>
-    readonly env?: Readonly<Record<string, string | undefined>>
-    /** Chromium flags; `webmcpBrowser` turns on the WebMCP API (`document.modelContext`). */
-    readonly browserArgs?: ReadonlyArray<string>
-    /**
-     * The folder this browser chose last for a new thread (`start-memory.ts`): the page never takes the server's own
-     * folder, so a session started with `--project <dir>` is a device that last chose `<dir>`. `''` is a fresh device,
-     * whose new threads start as plain chats.
-     */
-    readonly lastFolder?: string
-  } = {},
-) =>
+export const devServer = (script: string, options: DevServerOptions = {}) =>
   Effect.gen(function* () {
     const paths = yield* layout
     const fs = yield* FileSystem.FileSystem
@@ -205,32 +195,39 @@ export const openSession = (
     yield* stopSupervisorOnClose({ home })
     yield* fs.writeFileString(scriptFile, script)
     if (screenshots) yield* fs.makeDirectory(paths.artifacts, { recursive: true })
-
-    const launch = Effect.acquireRelease(
-      Effect.promise(() => engine.type.launch({ args: [...(options.browserArgs ?? [])] })),
-      browser => Effect.promise(() => browser.close()),
-    )
     // The suites written against the Settings dialog keep it; a test of the default passes `MAOCODE_WEB_SETTINGS_OPENS_IN: 'tab'`.
     // A fresh home's first visit would open `?setup` by itself: the suites drive the shell, and the setup test asks for it.
     const userHome = path.join(scratch, 'user-home')
     yield* fs.makeDirectory(userHome, { recursive: true })
     const env = { ...sealedEnv(userHome), MAOCODE_WEB_SETTINGS_OPENS_IN: 'overlay', MAOCODE_WEB_SETUP_OPENS: 'never', ...options.env }
-    const [ready, browser] = yield* Effect.all(
-      [
-        startDev({
-          paths,
-          home,
-          scriptFile,
-          viteCacheDir: sessionViteCacheDir({ path, scratch }),
-          args: options.devArgs ?? [],
-          env,
-        }),
-        launch,
-      ],
-      {
-        concurrency: 'unbounded',
-      },
+    const ready = yield* startDev({ paths, home, scriptFile, viteCacheDir: sessionViteCacheDir({ path, scratch }), args: options.devArgs ?? [], env })
+    return { ready, paths, home, scratch }
+  })
+
+/**
+ * One dev session: the dev process (`devServer`) and the chosen engine booting concurrently. `open` gives a page at a
+ * viewport, connected; page errors are collected for the test's final assertion. Closing the scope kills the dev
+ * process and the browser.
+ */
+export const openSession = (
+  script: string,
+  options: DevServerOptions & {
+    /** Chromium flags; `webmcpBrowser` turns on the WebMCP API (`document.modelContext`). */
+    readonly browserArgs?: ReadonlyArray<string>
+    /**
+     * The folder this browser chose last for a new thread (`start-memory.ts`): the page never takes the server's own
+     * folder, so a session started with `--project <dir>` is a device that last chose `<dir>`. `''` is a fresh device,
+     * whose new threads start as plain chats.
+     */
+    readonly lastFolder?: string
+  } = {},
+) =>
+  Effect.gen(function* () {
+    const launch = Effect.acquireRelease(
+      Effect.promise(() => engine.type.launch({ args: [...(options.browserArgs ?? [])] })),
+      browser => Effect.promise(() => browser.close()),
     )
+    const [{ ready, paths, home }, browser] = yield* Effect.all([devServer(script, options), launch], { concurrency: 'unbounded' })
     const pageErrors: Array<string> = []
     const devArgs = options.devArgs ?? []
     const projectAt = devArgs.indexOf('--project')

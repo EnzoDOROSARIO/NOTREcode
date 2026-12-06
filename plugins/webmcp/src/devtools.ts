@@ -143,7 +143,8 @@ const makeSession = (webSocketDebuggerUrl: string) =>
 
 /**
  * Runs `use` with a page reachable at `endpoint`: attaches to one open page (or to the `ws://` page URL given) and closes
- * the DevTools connection afterwards. `use` gets the driver's `Evaluates` shape, plus the page it talks to.
+ * the DevTools connection afterwards. `use` gets the driver's `Evaluates` shape, the page it talks to, and `send` for any
+ * other DevTools command (a trusted `Input` click, `Accessibility.getFullAXTree`), answered as JSON.
  */
 const withPage = <A>(
   options: {
@@ -152,7 +153,9 @@ const withPage = <A>(
     /** Named in a failure, so the message says which call could not reach the page. */
     readonly action?: string | undefined
   },
-  use: (page: Evaluates & { readonly target: PageTarget }) => Effect.Effect<A, PageUnavailable>,
+  use: (
+    page: Evaluates & { readonly target: PageTarget; readonly send: (method: string, params: Schema.Json) => Effect.Effect<Schema.Json, PageUnavailable> },
+  ) => Effect.Effect<A, PageUnavailable>,
 ): Effect.Effect<A, PageUnavailable, HttpClient.HttpClient> =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -197,6 +200,7 @@ const withPage = <A>(
       const known = Option.getOrUndefined(listed)
       return yield* use({
         evaluate,
+        send: session.request,
         target: { id: known?.id ?? '', title: location.title || known?.title || '', url: location.url || known?.url || '' },
       })
     }),

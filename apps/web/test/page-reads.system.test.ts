@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { pageCallOp, PageAccessibilitySnapshot, PageVisibleErrors } from '@maocode/webmcp/contracts'
 import { Effect, Schema } from 'effect'
+import { AxTree, compareWithPlatform, platformNames } from './ax-tree.ts'
 import { openSession, platform, seeAttached, type Viewport, webmcpBrowser } from './dev-session.ts'
 import { pageCaller, pairedTools } from './paired-page.ts'
 
@@ -15,30 +16,6 @@ const Waited = Schema.Struct({ waited: Schema.Boolean, renderRevision: Schema.In
 const snapshotOf = (answer: { readonly structuredContent: unknown }) => Schema.decodeUnknownSync(PageAccessibilitySnapshot)(answer.structuredContent)
 const errorsOf = (answer: { readonly structuredContent: unknown }) => Schema.decodeUnknownSync(PageVisibleErrors)(answer.structuredContent)
 const stateOf = (answer: { readonly structuredContent: unknown }) => Schema.decodeUnknownSync(State)(answer.structuredContent)
-
-const AxTree = Schema.Struct({
-  nodes: Schema.Array(
-    Schema.Struct({
-      ignored: Schema.optionalKey(Schema.Boolean),
-      role: Schema.optionalKey(Schema.Struct({ value: Schema.optionalKey(Schema.String) })),
-      name: Schema.optionalKey(Schema.Struct({ value: Schema.optionalKey(Schema.String) })),
-    }),
-  ),
-})
-
-/** The names Chromium's own tree carries: the approximation is checked against the browser, not only against itself. */
-const axNames = (response: typeof AxTree.Type) =>
-  new Set(
-    response.nodes.flatMap(entry =>
-      entry.ignored === true || entry.role?.value === undefined || entry.name?.value === undefined || entry.name.value === ''
-        ? []
-        : [`${entry.role.value}|${entry.name.value.replace(/\s+/gu, ' ').trim()}`],
-    ),
-  )
-
-/** The roles both trees name the same way; `img` is the one the DOM says and the platform calls `image`. */
-const sharedRoles = new Set(['button', 'link', 'heading', 'textbox', 'searchbox', 'combobox', 'dialog', 'navigation', 'main', 'list', 'listitem'])
-const platformRole = (role: string) => (role === 'img' ? 'image' : role)
 
 describe('webmcp page reads: what the page shows, read back as bounded data', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -78,13 +55,9 @@ describe('webmcp page reads: what the page shows, read back as bounded data', ()
 
             // The approximation is checked against Chromium's own accessibility tree, with the gaps this approach has.
             const cdp = yield* Effect.promise(() => page.context().newCDPSession(page))
-            const tree = Schema.decodeUnknownSync(AxTree)(yield* Effect.promise(() => cdp.send('Accessibility.getFullAXTree')))
-            const platform = axNames(tree)
+            const platform = platformNames(Schema.decodeUnknownSync(AxTree)(yield* Effect.promise(() => cdp.send('Accessibility.getFullAXTree'))))
             assert.include([...platform], `button|${stripControl}`, 'Chromium names the control the same way')
-            const named = snapshot.nodes.flatMap(entry =>
-              entry.name === undefined || !sharedRoles.has(entry.role) ? [] : [{ role: platformRole(entry.role), name: entry.name }],
-            )
-            const missing = named.filter(entry => !platform.has(`${entry.role}|${entry.name}`))
+            const { named, missing } = compareWithPlatform(snapshot, platform)
             assert.isAtLeast(named.length, 4, 'the snapshot names the controls the page shows')
             assert.isBelow(
               missing.length / named.length,

@@ -4,7 +4,7 @@ import { Effect, Schema } from 'effect'
 import { click, openMenu, type Viewport } from './dev-session.ts'
 
 /** A caller of one origin: one `POST /invoke/<operation>` per call, the input as its JSON body. */
-const callerAt = (options: { readonly origin: string; readonly token: string }) => (operation: string, input: Schema.Json) =>
+export const callerAt = (options: { readonly origin: string; readonly token: string }) => (operation: string, input: Schema.Json) =>
   Effect.promise(async () => {
     const response = await fetch(`${options.origin}/invoke/${operation}`, {
       method: 'POST',
@@ -32,20 +32,24 @@ const pairPage = (page: Page, viewport: Viewport) =>
     return yield* Effect.promise(() => page.locator('#webmcp-pairing-id').innerText())
   })
 
+/** `page.tools` / `page.call` on one pairing, through `request`; a refused call answers `isError` with the server's body. */
+export const pairingTools = (request: ReturnType<typeof callerAt>, pairing: string) => {
+  const list = request(pageToolsOp.id, { pairing }).pipe(Effect.map(reply => Schema.decodeUnknownSync(pageToolsOp.output)(reply.body).tools))
+  const call = (tool: string, input: Schema.Json = {}) =>
+    request(pageCallOp.id, { pairing, tool, input }).pipe(
+      Effect.map(reply => {
+        if (!reply.ok) return { isError: true, content: [{ text: JSON.stringify(reply.body) }], structuredContent: undefined }
+        const output = Schema.decodeUnknownSync(pageCallOp.output)(reply.body)
+        return { isError: false, content: [{ text: output.text }], structuredContent: output.structuredContent }
+      }),
+    )
+  return { pairing, call, list, request }
+}
+
 const pairedWith = (page: Page, viewport: Viewport, caller: Effect.Effect<ReturnType<typeof callerAt>>) =>
   Effect.gen(function* () {
     const request = yield* caller
-    const pairing = yield* pairPage(page, viewport)
-    const list = request(pageToolsOp.id, { pairing }).pipe(Effect.map(reply => Schema.decodeUnknownSync(pageToolsOp.output)(reply.body).tools))
-    const call = (tool: string, input: Schema.Json = {}) =>
-      request(pageCallOp.id, { pairing, tool, input }).pipe(
-        Effect.map(reply => {
-          if (!reply.ok) return { isError: true, content: [{ text: JSON.stringify(reply.body) }], structuredContent: undefined }
-          const output = Schema.decodeUnknownSync(pageCallOp.output)(reply.body)
-          return { isError: false, content: [{ text: output.text }], structuredContent: output.structuredContent }
-        }),
-      )
-    return { pairing, call, list, request }
+    return pairingTools(request, yield* pairPage(page, viewport))
   })
 
 export const pairedTools = (page: Page, viewport: Viewport) => pairedWith(page, viewport, pageCaller(page))
