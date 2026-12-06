@@ -1,4 +1,6 @@
+import { PageCommands } from '@maocode/runtime-contracts/page-commands'
 import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { Schema } from 'effect'
 
 /**
  * The thread parameter the Deliverables panel reads (`IslandParams`): the thread whose files it lists, so two panels of
@@ -24,4 +26,66 @@ export const deliverablesPanel = {
   icon: 'package',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/artifacts/ui/deliverables' },
+} satisfies UiContribution
+
+/** The thread parameter the Media panel reads: the thread whose media it shows; empty for every thread. */
+export const mediaThreadParam = 'threadId'
+
+/**
+ * The Media panel (owner round 43, `docs/research/thread-media-timeline-2026-12-06.md`): every picture, page card and file
+ * a thread's messages carry or name, as Google Photos' day-grouped grid with Telegram's shared-media scope, opened from
+ * the thread's ⋯ and the palette. `threadId` is filled from the focused thread; `page.artifacts.allmedia` opens it with
+ * none, over every thread. Two panels keep their own filters, order and open item (`PanelUrl`, rule 7).
+ */
+export const mediaPanel = {
+  _tag: 'PanelKind',
+  plugin: 'artifacts',
+  id: 'media',
+  title: 'Media',
+  description: 'Every picture, page and file sent in a thread, by day.',
+  icon: 'image',
+  multiple: true,
+  params: [mediaThreadParam],
+  keywords: 'gallery photos screenshots images pictures files',
+  source: { _tag: 'Island', module: '@maocode/artifacts/ui/media' },
+} satisfies UiContribution
+
+/** Media… on one thread: the thread's ⋯, a tab's menu, the palette and WebMCP all run it. */
+export const mediaCommand = {
+  _tag: 'PageCommand',
+  plugin: 'artifacts',
+  id: 'page.artifacts.media',
+  title: 'Media…',
+  description: 'Open the Media panel on one thread: every picture, page and file its messages carry or name, by day, with who sent each and in which turn.',
+  input: PageCommands.input(Schema.Struct({ threadId: Schema.NonEmptyString })),
+  authority: 'any',
+  readOnly: true,
+  run: { _tag: 'OpenPanel', kind: 'media', params: { threadId: '{input.threadId}' } },
+} satisfies UiContribution
+
+/** The Media panel over every thread the person may read. */
+export const allMediaCommand = {
+  _tag: 'PageCommand',
+  plugin: 'artifacts',
+  id: 'page.artifacts.allmedia',
+  title: 'All media',
+  description: 'Open the Media panel over every thread: every picture, page and file, by day, filterable by thread, sender and kind.',
+  input: PageCommands.input(Schema.Struct({})),
+  authority: 'any',
+  readOnly: true,
+  run: { _tag: 'OpenPanel', kind: 'media', params: { threadId: '' } },
+  palette: [{ label: 'Open all media', keywords: 'gallery photos screenshots images pictures files every thread', input: {} }],
+} satisfies UiContribution
+
+/** Media… as an entry of a thread tab's menu and the thread's ⋯ (a tab that is not a thread leaves it out). */
+export const mediaMenuItem = {
+  _tag: 'MenuItem',
+  plugin: 'artifacts',
+  id: 'media',
+  menu: 'tab',
+  title: 'Media…',
+  icon: 'image',
+  group: 'open',
+  command: 'page.artifacts.media',
+  input: { threadId: '{threadId}' },
 } satisfies UiContribution

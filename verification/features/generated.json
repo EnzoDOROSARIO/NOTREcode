@@ -114,6 +114,13 @@
     },
     {
       "kind": "panel",
+      "plugin": "artifacts",
+      "id": "media",
+      "title": "Media",
+      "threadView": true
+    },
+    {
+      "kind": "panel",
       "plugin": "inbox",
       "id": "notification-inbox",
       "title": "Notifications",
@@ -832,10 +839,13 @@
       "web": {
         "files": [
           "apps/web/artifacts/generated/panel-deliverables-desktop.png",
-          "apps/web/artifacts/generated/panel-deliverables-phone.png"
+          "apps/web/artifacts/generated/panel-deliverables-phone.png",
+          "apps/web/artifacts/generated/panel-media-desktop.png",
+          "apps/web/artifacts/generated/panel-media-phone.png"
         ],
         "from": [
-          "panel:deliverables"
+          "panel:deliverables",
+          "panel:media"
         ]
       }
     },
@@ -859,10 +869,13 @@
       "web": {
         "files": [
           "apps/web/artifacts/generated/panel-deliverables-desktop.png",
-          "apps/web/artifacts/generated/panel-deliverables-phone.png"
+          "apps/web/artifacts/generated/panel-deliverables-phone.png",
+          "apps/web/artifacts/generated/panel-media-desktop.png",
+          "apps/web/artifacts/generated/panel-media-phone.png"
         ],
         "from": [
-          "panel:deliverables"
+          "panel:deliverables",
+          "panel:media"
         ]
       }
     },

@@ -503,6 +503,21 @@ const drawn = {
         yield* mountIsland({ component: module.Runs, events: module.RunsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
+  artifacts: {
+    draw: ({ element, client, scene }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/artifacts/ui/media'))
+        yield* mountIsland({
+          component: module.Media,
+          events: module.MediaEvents,
+          props: {},
+          element,
+          // The all-threads scene opens the panel on no thread, as the palette's All media does; the others on one thread.
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: scene === 'artifacts-populated-all' ? '' : sceneThread })),
+          onEvent: () => {},
+        })
+      }),
+  },
   'thread-notify': {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {

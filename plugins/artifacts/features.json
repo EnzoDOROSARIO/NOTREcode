@@ -159,10 +159,17 @@
     {
       "id": "media",
       "title": "Every picture, card and file of a thread, by who sent it and when",
-      "summary": "artifacts.media lists what one thread's messages carry or name, or every thread's: attachments, files a tool stored (an artifacts.put result) and images the text only names (a Markdown link, a code span, a path or URL), newest first, each with its sender, turn, time, kind (image, screenshot, card, file), before/after side and a read handle. It reads messages through messages.list as the caller, so a thread the caller may not read lends nothing. Run `mao artifacts media --thread <id>`.",
-      "surfaces": ["agent", "mcp"],
+      "summary": "artifacts.media lists what one thread's messages carry or name, or every thread's: attachments, files a tool stored (an artifacts.put result) and images the text only names (a Markdown link, a code span, a path or URL), newest first, each with its sender, turn, time, kind (image, screenshot, card, file), before/after side and a read handle. It reads messages through messages.list as the caller, so a thread the caller may not read lends nothing. The Media panel (a thread's ⋯ › Media…, or the palette's Open all media) draws them as a justified grid by day, newest at the bottom like the chat, with sender, kind and thread filters, a before/after pair side by side, and a viewer with ← and →, actual size, copy, download and Jump to message. Run `mao artifacts media --thread <id>`.",
+      "surfaces": ["web", "agent", "mcp"],
       "operations": ["artifacts.media"],
       "settings": [],
+      "evidence": {
+        "web": {
+          "scenes": ["artifacts-populated", "artifacts-phone", "artifacts-populated-all", "artifacts-empty", "artifacts-loading", "artifacts-error"],
+          "screenshots": ["apps/web/artifacts/scene-artifacts-populated-1280-dark.png", "apps/web/artifacts/scene-artifacts-phone-390-dark.png"],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",
@@ -173,6 +180,26 @@
           "kind": "unit",
           "file": "plugins/artifacts/test/media.test.ts",
           "test": "every thread the caller may read, and none a guard on messages.list hides from it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/media-ui.effect.test.ts",
+          "test": "two panels: each draws its own thread by day, and a filter in one leaves the other alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/media-ui.effect.test.ts",
+          "test": "the viewer steps through the grid, shows a pair side by side, and Jump to message opens the thread there"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/artifacts/artifacts/media-desktop-01-grid.png",
+          "phone": "plugins/artifacts/artifacts/media-phone-01-grid.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/artifacts/artifacts/media-desktop-02-viewer.png",
+          "phone": "plugins/artifacts/artifacts/media-phone-02-viewer.png"
         }
       ]
     }

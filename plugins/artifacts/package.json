@@ -10,7 +10,8 @@
     "./local-source": "./src/local-source.ts",
     "./options": "./src/options.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./ui/deliverables": "./src/ui/deliverables.ts"
+    "./ui/deliverables": "./src/ui/deliverables.ts",
+    "./ui/media": "./src/ui/media.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

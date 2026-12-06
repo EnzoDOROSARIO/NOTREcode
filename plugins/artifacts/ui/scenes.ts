@@ -1,0 +1,206 @@
+import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import type { MediaItem } from '../src/contracts.ts'
+
+/**
+ * The Media panel's scenes (`plugins/artifacts/src/ui/media.ts`, owner round 43): a thread with nothing sent yet, the read
+ * in flight, a refused read, a three-day thread (a busy day with hour dividers, a before/after pair, a page card, a file
+ * and an image the agent only named by path), the same on a phone, and the all-threads panel.
+ */
+
+/** 2026-12-05T17:00:00Z: the scene clock (`apps/web/test/scene-captures.ts`). */
+const now = 1_796_490_000_000
+const minute = 60_000
+const hour = 60 * minute
+const day = 24 * hour
+
+/** A mock capture as an SVG data URL: a title bar, a sidebar and content rows in the given hue, at the given size. */
+const capture = (options: { readonly width: number; readonly height: number; readonly hue: number; readonly phone?: boolean }) => {
+  const { width, height, hue } = options
+  const side = options.phone === true ? 0 : Math.round(width * 0.22)
+  const rows = Array.from({ length: 6 }, (_, index) => {
+    const y = 90 + index * Math.round((height - 120) / 6)
+    return `<rect x="${side + 32}" y="${y}" width="${Math.round((width - side - 64) * (0.55 + (index % 3) * 0.15))}" height="${Math.round(height / 22)}" rx="6" fill="hsl(${hue} 30% 32%)"/>`
+  }).join('')
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
+    `<rect width="${width}" height="${height}" fill="hsl(${hue} 22% 14%)"/>` +
+    `<rect width="${width}" height="48" fill="hsl(${hue} 26% 20%)"/>` +
+    `<circle cx="24" cy="24" r="8" fill="hsl(${hue} 70% 60%)"/>` +
+    (side === 0 ? '' : `<rect y="48" width="${side}" height="${height - 48}" fill="hsl(${hue} 24% 18%)"/>`) +
+    rows +
+    `<rect x="${side + 32}" y="${height - 72}" width="${Math.round((width - side) * 0.4)}" height="40" rx="8" fill="hsl(${hue} 70% 55%)"/>` +
+    '</svg>'
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`
+}
+
+const person = { id: 'owner', kind: 'human' }
+const agent = { id: 'claude', kind: 'agent' }
+
+let next = 0
+const item = (over: Partial<MediaItem> & Pick<MediaItem, 'name' | 'at'>): MediaItem => {
+  next += 1
+  const messageId = over.messageId ?? `msg-${next}`
+  return {
+    id: `${messageId}:${next % 2}`,
+    thread: 't1',
+    threadTitle: 'Fix the header on phones',
+    messageId,
+    seq: next,
+    turn: 1,
+    sender: agent,
+    kind: 'screenshot',
+    source: 'stored',
+    uri: `artifact:sha256:${String(next).padStart(64, '0')}`,
+    mediaType: 'image/png',
+    width: 1280,
+    height: 800,
+    src: capture({ width: 1280, height: 800, hue: 210 }),
+    pair: null,
+    ...over,
+  }
+}
+
+/** The busy day: the agent's capture loop, one desktop and one phone capture every 20 minutes from 09:00. */
+const busy = Array.from({ length: 26 }, (_, index) => {
+  const phone = index % 2 === 1
+  return item({
+    name: `header-${phone ? 'phone' : 'desktop'}-${String(index + 1).padStart(2, '0')}.png`,
+    at: now - 8 * hour + Math.floor(index / 2) * 20 * minute + (phone ? minute : 0),
+    turn: 4 + Math.floor(index / 8),
+    width: phone ? 390 : 1280,
+    height: phone ? 844 : 800,
+    src: capture({ width: phone ? 390 : 1280, height: phone ? 844 : 800, hue: 200 + (index % 5) * 12, phone }),
+  })
+}).toReversed()
+
+const yesterday = now - day
+const older = now - 3 * day
+
+/** What `artifacts.media` answers for the thread: newest first. */
+const thread: ReadonlyArray<MediaItem> = [
+  ...busy,
+  item({
+    name: 'trace.log',
+    at: yesterday + 2 * hour,
+    kind: 'file',
+    mediaType: 'text/plain',
+    sender: person,
+    source: 'attachment',
+    turn: 3,
+    width: null,
+    height: null,
+    src: '/artifacts/x',
+  }),
+  item({ name: 'header-plan.html', at: yesterday + hour, kind: 'card', mediaType: 'text/html', turn: 2, width: null, height: null, src: '/artifacts/y' }),
+  item({
+    messageId: 'msg-pair',
+    name: 'header-after.png',
+    at: yesterday,
+    sender: person,
+    source: 'attachment',
+    turn: 2,
+    pair: 'after',
+    src: capture({ width: 1280, height: 800, hue: 150 }),
+  }),
+  item({
+    messageId: 'msg-pair',
+    name: 'header-before.png',
+    at: yesterday,
+    sender: person,
+    source: 'attachment',
+    turn: 2,
+    pair: 'before',
+    src: capture({ width: 1280, height: 800, hue: 0 }),
+  }),
+  item({
+    name: 'docs/shots/mobile-nav.png',
+    at: older + 3 * hour,
+    source: 'named',
+    uri: 'docs/shots/mobile-nav.png',
+    mediaType: null,
+    width: null,
+    height: null,
+    src: null,
+    turn: 1,
+  }),
+  item({
+    name: 'Screenshot 2026-12-02 at 14.10.png',
+    at: older + 2 * hour,
+    sender: person,
+    source: 'attachment',
+    turn: 1,
+    width: 1440,
+    height: 900,
+    src: capture({ width: 1440, height: 900, hue: 280 }),
+  }),
+]
+
+const others: ReadonlyArray<MediaItem> = [
+  item({ thread: 't2', threadTitle: 'Onboarding copy', name: 'welcome-desktop.png', at: now - 2 * hour, src: capture({ width: 1280, height: 800, hue: 40 }) }),
+  item({
+    thread: 't3',
+    threadTitle: 'Usage panel',
+    name: 'usage-chart.html',
+    at: yesterday + 5 * hour,
+    kind: 'card',
+    mediaType: 'text/html',
+    width: null,
+    height: null,
+    src: '/artifacts/z',
+  }),
+]
+
+const answer = (items: ReadonlyArray<MediaItem>, threads: number) => ({
+  operation: 'artifacts.media',
+  reply: { ok: true as const, output: { items: [...items], next: null, threads } },
+})
+
+const readImage = {
+  operation: 'fs.readImage',
+  reply: {
+    ok: true as const,
+    output: {
+      path: 'docs/shots/mobile-nav.png',
+      mediaType: 'image/png',
+      bytes: 198,
+      base64:
+        'iVBORw0KGgoAAAANSUhEUgAAADwAAAB4CAIAAAAhVwZfAAAAjUlEQVR42u3XoQkAIBRFUccwGMVkNBgcwf3nMRp/FOHAG+CkBze1Pr9bgoaGhoaGhoaGDtC51O8GDQ0NDQ0NHaHH2m8HDQ0NDQ0NDQ0NLQKgoaGFLTQ0NDQ0NDQ0NLQah4aGVuN+GhoaGhoaGhoaWo0rF2hoaD8NDQ0NDQ0NDQ0NrcahoaGhoaGhoaHvDn7tche0SJUqAAAAAElFTkSuQmCC',
+    },
+  },
+}
+
+export default defineScenes({
+  plugin: 'artifacts',
+  scenes: [
+    { id: 'artifacts-empty', label: 'A thread nothing was sent in yet', state: 'empty', viewport: 'desktop', fixtures: [answer([], 1)] },
+    { id: 'artifacts-loading', label: 'Reading the media', state: 'loading', viewport: 'desktop', fixtures: [] },
+    {
+      id: 'artifacts-error',
+      label: 'The read was refused',
+      state: 'error',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'artifacts.media', reply: { ok: false, error: 'ThreadNotFound: no thread t1 — pick a thread from the list' } }],
+    },
+    {
+      id: 'artifacts-populated',
+      label: 'Three days of a thread: a busy day with hour dividers, a before/after pair, a page, a file and a named image',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [answer(thread, 1), readImage],
+    },
+    { id: 'artifacts-phone', label: 'The same thread on a phone', state: 'phone', viewport: 'phone', fixtures: [answer(thread, 1), readImage] },
+    {
+      id: 'artifacts-populated-all',
+      label: 'All media: three threads, with the thread filter',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [
+        answer(
+          [...others, ...thread].toSorted((left, right) => right.at - left.at),
+          3,
+        ),
+        readImage,
+      ],
+    },
+  ],
+})
