@@ -235,6 +235,14 @@ describe('Team on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded())
+        // The control says the state it changes (r34): the row's own level is the pressed segment.
+        .expect(inRow(Locator.attr('data-level', 'steerable')))
+        .toHaveAttribute('aria-pressed', 'false')
+        .expect(inRow(Locator.attr('data-level', 'team')))
+        .toHaveAttribute('aria-pressed', 'true')
+        // Invite is the page's one primary action, in its header (Linear's and Vercel's Members pages).
+        .expect(Locator.inside(Locator.attr('data-panel-header'), button('Invite')))
+        .toExist()
         .click(inRow(Locator.attr('data-level', 'steerable')))
         .expectExact(SetLevel.make({ team: teamId, thread, level: 'steerable' }))
         .resolve(SetLevel, TeamMessage.Changed())
@@ -289,7 +297,7 @@ describe('Team on Effect UI', () => {
       const link = `mao://${ownerKey}/team/t1?at=${served()}#code=mt_abc123`
       const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ rows: [] }))
-        .click(button('Create invite code'))
+        .click(button('Invite'))
         .expectExact(InviteCode.make({ team: teamId }))
         .resolve(InviteCode, TeamMessage.Invited({ team: teamId, code: 'mt_abc123', expiresAt: Date.UTC(2026, 11, 3, 17, 2) }))
         .expect(Locator.attr('data-invite-code', link))

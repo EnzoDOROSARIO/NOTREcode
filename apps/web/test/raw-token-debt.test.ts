@@ -351,6 +351,8 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.rename', property: 'paddingInline', value: '3px', count: 1 },
   // The tool body's rail: 3 px of hairline offset beside the 8 px indent.
   { file: 'src/web/views/timeline-component.ts', recipe: 'styles.toolBody', property: 'marginLeft', value: '3px', count: 1 },
+  // Team's open tab underline sits on the tab strip's 1 px border; the scale has no negative hairline.
+  { file: '../../plugins/team/src/ui/team.ts', recipe: 'styles.tab', property: 'marginBottom', value: '-1px', count: 1 },
   // The wake menu is anchored under a 48 px header and hangs over the phone sheet's gutter.
 ]
 

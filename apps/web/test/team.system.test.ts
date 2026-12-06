@@ -150,7 +150,7 @@ describe('web: the Team panel', () => {
             yield* seeNothing(page, `[data-team="${data.other}"]`)
             yield* clickSelector(page, `[data-team-choice="${data.other}"]`)
             yield* seeAttached(page, `[data-team="${data.other}"]`)
-            yield* seeText(page, `[data-team="${data.other}"]`, 'globex')
+            yield* seeText(page, '#team-panel [data-panel-title]', 'globex')
             yield* seeNothing(page, `[data-team="${data.team}"]`)
             yield* seeNothing(page, `[data-feed-row$="${thread}"]`)
             yield* shoot('team-05-teams')
@@ -190,6 +190,8 @@ describe('web: the Team panel', () => {
             yield* shoot('team-04-comments')
             yield* clickSelector(page, `[data-feed-row$="${thread}"] [data-level="steerable"]`)
             yield* seeText(page, `[data-feed-row$="${thread}"]`, 'steerable')
+            // The level change lands before the next step: its notice shifts the page, and a press must not land mid-shift.
+            yield* seeText(page, '#team-notice', 'Team updated.')
 
             // The link field: a half-copied line is refused here, with what to paste instead, and no owner is asked.
             yield* fill(page, '[data-join] input', 'mao://zowner/team/t1?at=https://owner.example:7777')

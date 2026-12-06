@@ -331,26 +331,100 @@ export class RemoveMember extends Command.Service<RemoveMember>()('team-island/R
   )
 }
 
+/**
+ * The Team page, rebuilt after Linear's Settings › Members, GitHub's organisation People page and Vercel's team invite
+ * (r34): one team open at a time behind GitHub-style tabs, its repository and signature on one quiet line, Invite as the
+ * page's one primary action, members as rows with an initial, a role and quiet row actions, the shared threads as rows
+ * whose title opens the thread and whose visibility is one segmented control showing the current level, and joining
+ * another team as a single line at the bottom. No pill buttons, no card per section.
+ */
 const styles = {
-  team: css.class({ display: 'flex', flexDirection: 'column', gap: 2 }),
-  head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
-  name: css.class({ fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
-  facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }),
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
-  row: css.class({
+  team: css.class({ display: 'flex', flexDirection: 'column', gap: 2.5 }),
+  /** The team's line: its repository, its roster version and whether its signature verifies here. */
+  meta: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }),
+  /** GitHub's repository tabs: one team open at a time, the open one underlined. */
+  tabs: css.class({
     display: 'flex',
-    flexDirection: 'column',
-    gap: 1,
-    paddingBlock: 1.25,
-    paddingInline: 1.75,
-    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    gap: 2,
+    minWidth: 0,
+    overflowX: 'auto',
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
   }),
-  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
-  title: css.class({ fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
-  complete: css.class({ color: 'accent', fontSize: 'sm', fontWeight: 'medium' }),
+  tab: css.class({
+    boxSizing: 'border-box',
+    minHeight: '32px',
+    $raw: { marginBottom: '-1px' },
+    paddingInline: 0.25,
+    border: 0,
+    borderBottomWidth: '2px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'transparent',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    fontWeight: 'medium',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+    '&[aria-pressed="true"]': { color: 'fg', borderBottomColor: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+    phone: { minHeight: '44px' },
+  }),
+  /** A member's initial, Linear's square avatar without a picture to show. */
+  avatar: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '28px',
+    height: '28px',
+    borderRadius: 'sm',
+    backgroundColor: 'bg-muted',
+    color: 'fg-muted',
+    fontSize: 'sm',
+    fontWeight: 'semibold',
+    textTransform: 'uppercase',
+  }),
+  name: css.class({ fontWeight: 'medium', fontSize: 'md', color: 'fg', overflowWrap: 'anywhere' }),
+  role: css.class({ color: 'fg-muted', fontSize: 'sm', whiteSpace: 'nowrap' }),
+  /** A row's facts, side by side: who, where and what runs now. */
+  facts: css.class({ display: 'flex', flexWrap: 'wrap', columnGap: 1, rowGap: 0.25, margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  /** The thread title is the row's link (Linear's issue rows): quiet until hovered. */
+  open: css.class({
+    alignSelf: 'flex-start',
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'md',
+    fontWeight: 'medium',
+    textAlign: 'start',
+    cursor: 'pointer',
+    overflowWrap: 'anywhere',
+    _hover: { textDecoration: 'underline' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px', borderRadius: 'xs' },
+  }),
+  /** A shared thread's head: what it is on the left, who sees it on the right; stacked on a phone. */
+  feedHead: css.class({
+    display: 'flex',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 1.5,
+    minWidth: 0,
+    phone: { flexDirection: 'column', alignItems: 'stretch' },
+  }),
+  sectionHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, minWidth: 0 }),
+  /** A setting of the team on one line: its label, then its control. */
+  setting: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5, minWidth: 0 }),
+  complete: css.class({ color: 'warning-ink', fontSize: 'sm' }),
   code: css.class({
     boxSizing: 'border-box',
-    width: '100%',
+    flex: '1 1 0',
+    minWidth: 0,
     minHeight: '32px',
     paddingInline: 1.25,
     borderWidth: '1px',
@@ -364,34 +438,48 @@ const styles = {
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '0', borderColor: 'accent' },
     phone: { minHeight: '44px', fontSize: 'base' },
   }),
-  comments: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
+  comments: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    paddingLeft: 1.5,
+    borderLeftWidth: '2px',
+    borderLeftStyle: 'solid',
+    borderLeftColor: 'border',
+  }),
   comment: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, fontSize: 'sm' }),
   author: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   draft: css.class({
+    boxSizing: 'border-box',
     fontFamily: 'sans',
     fontSize: 'sm',
     width: '100%',
     minHeight: '44px',
     paddingInline: 1,
     paddingBlock: 0.5,
-    borderColor: 'border',
-    borderRadius: 'sm',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
   }),
   /** Who watches a row right now: a dot and a count, never the names. */
   watching: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   dot: css.class({ display: 'inline-block', width: '8px', height: '8px', borderRadius: 'full', backgroundColor: 'accent', flexShrink: 0 }),
-  /** A link line a person pastes or copies: the block wraps on a phone, so the button keeps its own row. */
-  paste: css.class({
+  /** A link a person pastes or copies: the field and its button on one line, stacked on a phone. */
+  inline: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, phone: { flexDirection: 'column', alignItems: 'stretch' } }),
+  /** The invite just minted: Vercel's invite link box, the link and Copy on one line. */
+  invite: css.class({
     display: 'flex',
     flexDirection: 'column',
     gap: 1,
-    padding: 2,
+    padding: 1.5,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
-    borderRadius: 'lg',
+    borderRadius: 'md',
     backgroundColor: 'bg-raised',
-    phone: { padding: 1.5 },
   }),
 }
 
@@ -424,108 +512,119 @@ const TeamDef = Html.component({ name: 'Team', model: TeamModel, message: TeamMe
 /** `2026-12-03 18:02` in UTC: when the invite code stops working. */
 const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
 
-const levelButton = (
+const levels = [
+  { level: 'private', label: 'Private' },
+  { level: 'team', label: 'Team' },
+  { level: 'steerable', label: 'Steerable' },
+] as const
+
+/**
+ * Who sees a thread or a project, as one segmented control (DSH's): the current level is the pressed segment, so the
+ * control says the state it changes. A project's level is not read back, so none of its segments is pressed.
+ */
+const levelControl = (
   h: H,
   options: {
     readonly team: string
     readonly thread: string | null
     readonly project: string | null
-    readonly level: 'private' | 'team' | 'steerable'
+    readonly current: string | null
     readonly busy: boolean
     readonly label: string
   },
 ) =>
-  Button(h, {
-    props: { type: 'button', disabled: options.busy },
-    onPress: TeamMessage.ClickedLevel({ team: options.team, level: options.level, thread: options.thread, project: options.project }),
-  })
-    .attr('data-level', options.level)
-    .class(buttonClasses.secondarySm)
-    .children(options.label)
+  h.div
+    .attr('role', 'group')
+    .attr('aria-label', options.label)
+    .class(panelClasses.segmented)
+    .children(
+      ...levels.map(each =>
+        h.button
+          .attr('type', 'button')
+          .attr('data-level', each.level)
+          .attr('aria-pressed', String(options.current === each.level))
+          .attr('disabled', options.busy ? '' : undefined)
+          .class(panelClasses.segment)
+          .on('click', TeamMessage.ClickedLevel({ team: options.team, level: each.level, thread: options.thread, project: options.project }))
+          .children(each.label),
+      ),
+    )
 
-/** One member: its role, its address, and the role and removal actions the creator may take on it. */
+/** One member: an initial, the name and address, the role, and the actions the creator may take on it. */
 const memberView = TeamDef.fragment((h, model: TeamModel, team: TeamView, member: MemberRow) => {
   const owner = team.own && member.installation === ownerOf(team.signed.roster.team)
   return h.li
     .key(member.installation)
-    .class(styles.row)
+    .class(panelClasses.row)
     .attr('data-member', member.installation)
     .children(
-      h.div
-        .class(styles.head)
-        .children(h.span.class(styles.name).children(member.name), h.span.class(styles.facts).children(`${member.role}${owner ? ' · owner' : ''}`)),
-      h.p.class(styles.facts).children(member.url),
+      h.span.class(styles.avatar).attr('aria-hidden', 'true').children(member.name.slice(0, 1)),
+      h.div.class(panelClasses.rowMain).children(h.span.class(styles.name).children(member.name), h.span.class(panelClasses.mono).children(member.url)),
+      h.span.class(styles.role).children(`${member.role}${owner ? ' · owner' : ''}`),
       team.own && !owner
-        ? h.div.class(styles.actions).children(
-            member.role === 'member'
-              ? Button(h, {
-                  props: { type: 'button', disabled: model.busy },
-                  onPress: TeamMessage.ClickedRole({ team: team.signed.roster.team, member: member.installation, role: 'admin' }),
-                })
-                  .attr('data-member-action', 'promote')
-                  .class(buttonClasses.secondarySm)
-                  .children('Make admin')
-              : Button(h, {
-                  props: { type: 'button', disabled: model.busy },
-                  onPress: TeamMessage.ClickedRole({ team: team.signed.roster.team, member: member.installation, role: 'member' }),
-                })
-                  .attr('data-member-action', 'demote')
-                  .class(buttonClasses.secondarySm)
-                  .children('Make member'),
+        ? h.div.class(panelClasses.rowActions).children(
+            Button(h, {
+              props: { type: 'button', disabled: model.busy },
+              onPress: TeamMessage.ClickedRole({
+                team: team.signed.roster.team,
+                member: member.installation,
+                role: member.role === 'member' ? 'admin' : 'member',
+              }),
+            })
+              .attr('data-member-action', member.role === 'member' ? 'promote' : 'demote')
+              .class(buttonClasses.ghostSm)
+              .children(member.role === 'member' ? 'Make admin' : 'Make member'),
             Button(h, {
               props: { type: 'button', disabled: model.busy },
               onPress: TeamMessage.ClickedRemove({ team: team.signed.roster.team, member: member.installation, name: member.name }),
             })
               .attr('data-member-action', 'remove')
-              .class(buttonClasses.danger)
+              .class(buttonClasses.dangerGhost)
               .children('Remove'),
           )
-        : [],
+        : null,
     )
 })
 
-/** One team: its name and repository key, whether the signature verifies here, its roster, and the code to invite with. */
+/** One team: its line, its members, the level its project is shared at, and the invite just minted. */
 const teamView = TeamDef.fragment((h, model: TeamModel, team: TeamView) =>
   h.div
     .key(team.signed.roster.team)
     .attr('data-team', team.signed.roster.team)
     .class(styles.team)
     .children(
-      h.div
-        .class(styles.head)
-        .children(
-          h.span.class(styles.name).children(team.signed.roster.name),
-          h.span.class(styles.facts).children(`${team.signed.roster.repoKey} · v${team.signed.roster.version} · ${team.verified ? 'verified' : 'unverified'}`),
-        ),
-      h.ul
-        .attr('data-team-roster', team.signed.roster.team)
-        .class(styles.list)
-        .children(...team.signed.roster.members.map(member => memberView(h, model, team, member))),
-      team.project === null
-        ? []
-        : h.div
-            .class(styles.actions)
-            .children(
-              h.span.class(styles.facts).children('Project visibility'),
-              levelButton(h, { team: team.signed.roster.team, project: team.project, thread: null, level: 'private', busy: model.busy, label: 'Private' }),
-              levelButton(h, { team: team.signed.roster.team, project: team.project, thread: null, level: 'team', busy: model.busy, label: 'Team' }),
-              levelButton(h, { team: team.signed.roster.team, project: team.project, thread: null, level: 'steerable', busy: model.busy, label: 'Steerable' }),
-            ),
-      team.own
-        ? h.div.class(styles.actions).children(
-            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: TeamMessage.ClickedInvite({ team: team.signed.roster.team }) })
-              .attr('data-invite', team.signed.roster.team)
-              .class(buttonClasses.primarySm)
-              .children('Create invite code'),
-          )
-        : [],
+      h.p.class(styles.meta).children(`${team.signed.roster.repoKey} · v${team.signed.roster.version} · ${team.verified ? 'verified' : 'unverified'}`),
       model.invite !== null && model.invite.team === team.signed.roster.team
         ? inviteView(h, { link: inviteLink(model.invite, served()), expiresAt: model.invite.expiresAt })
-        : [],
+        : null,
+      h.section.class(panelClasses.section).children(
+        h.div
+          .class(styles.sectionHead)
+          .children(
+            h.h2.class(panelClasses.sectionTitle).children('Members ', h.span.class(panelClasses.count).children(String(team.signed.roster.members.length))),
+          ),
+        h.ul
+          .attr('data-team-roster', team.signed.roster.team)
+          .class(panelClasses.list)
+          .children(...team.signed.roster.members.map(member => memberView(h, model, team, member))),
+      ),
+      team.project === null
+        ? null
+        : h.div.class(styles.setting).children(
+            h.span.class(panelClasses.sectionTitle).children('Project visibility'),
+            levelControl(h, {
+              team: team.signed.roster.team,
+              project: team.project,
+              thread: null,
+              current: null,
+              busy: model.busy,
+              label: 'Project visibility',
+            }),
+          ),
     ),
 )
 
-/** The thread's comments, its one comment box, and the two levels a thread may carry. */
+/** The thread's comments, its one comment box and its button, under the row. */
 const commentsView = TeamDef.fragment((h, model: TeamModel, row: TeamRow) =>
   h.div
     .attr('data-comments', row.thread)
@@ -533,20 +632,17 @@ const commentsView = TeamDef.fragment((h, model: TeamModel, row: TeamRow) =>
     .children(
       model.commentsOf === row.thread && model.comments.length === 0
         ? h.p.class(settingsNote).children('No comment yet: a comment stays here, and the agent never reads it.')
-        : [],
+        : null,
       ...(model.commentsOf === row.thread ? model.comments : []).map(comment =>
         h.div.key(comment.id).class(styles.comment).children(h.span.class(styles.author).children(comment.author), h.span.children(comment.text)),
       ),
-      h.label.class(styles.comment).children(
-        'Comment',
-        h.textarea
-          .attr('aria-label', 'Comment')
-          .attr('placeholder', 'Leave a note for the owner')
-          .value(model.commentsOf === row.thread ? model.draft : '')
-          .on('input', ({ value }) => TeamMessage.Drafted({ text: value }))
-          .class(styles.draft),
-      ),
-      h.div.class(styles.actions).children(
+      h.textarea
+        .attr('aria-label', 'Comment')
+        .attr('placeholder', 'Leave a note for the owner')
+        .value(model.commentsOf === row.thread ? model.draft : '')
+        .on('input', ({ value }) => TeamMessage.Drafted({ text: value }))
+        .class(styles.draft),
+      h.div.children(
         Button(h, { props: { type: 'button', disabled: model.busy || model.draft.trim() === '' }, onPress: TeamMessage.ClickedComment({ thread: row.thread }) })
           .attr('data-action', 'comment')
           .class(buttonClasses.secondarySm)
@@ -555,33 +651,35 @@ const commentsView = TeamDef.fragment((h, model: TeamModel, row: TeamRow) =>
     ),
 )
 
-/** One teammate's thread: who owns it, its title, what the owner runs, its level, and the actions it offers. */
+/** One teammate's thread: its title opens it, then who owns it, where and what runs; its level and its comments. */
 const feedRowView = TeamDef.fragment((h, model: TeamModel, row: TeamRow) =>
   h.li
     .key(row.thread)
-    .class(styles.row)
+    .class(classes(panelClasses.row, panelClasses.rowStack))
     .attr('data-feed-row', row.thread)
     .children(
-      h.div.class(styles.head).children(
-        Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedOpen({ thread: row.thread }) })
-          .attr('data-action', 'open')
-          .class(buttonClasses.ghostSm)
-          .children(row.title),
-        h.span.class(styles.facts).children(`${row.owner} · ${levelOf(row.level)}`),
-        ...watchingView(h, row),
+      h.div.class(styles.feedHead).children(
+        h.div.class(panelClasses.rowMain).children(
+          h.button
+            .attr('type', 'button')
+            .attr('data-action', 'open')
+            .class(styles.open)
+            .on('click', TeamMessage.ClickedOpen({ thread: row.thread }))
+            .children(row.title),
+          h.p
+            .class(styles.facts)
+            .children(h.span.children(`${row.owner} · ${levelOf(row.level)}`), h.span.children(`${row.project} · ${runOf(row)}`), ...watchingView(h, row)),
+        ),
+        levelControl(h, { team: row.team, thread: row.thread, project: null, current: row.level, busy: model.busy, label: 'Who sees this thread' }),
       ),
-      h.p.class(styles.facts).children(`${row.project} · ${runOf(row)}`),
-      h.div.class(styles.actions).children(
+      h.div.children(
         Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedComments({ thread: row.thread }) })
           .attr('data-action', 'comments')
-          .class(buttonClasses.secondarySm)
+          .attr('aria-expanded', String(model.commentsOf === row.thread))
+          .class(buttonClasses.ghostSm)
           .children(model.commentsOf === row.thread ? 'Hide comments' : 'Comments'),
-        h.span.class(styles.facts).children('This thread'),
-        levelButton(h, { team: row.team, thread: row.thread, project: null, level: 'private', busy: model.busy, label: 'Private' }),
-        levelButton(h, { team: row.team, thread: row.thread, project: null, level: 'team', busy: model.busy, label: 'Team' }),
-        levelButton(h, { team: row.team, thread: row.thread, project: null, level: 'steerable', busy: model.busy, label: 'Steerable' }),
       ),
-      model.commentsOf === row.thread || model.draft !== '' ? commentsView(h, model, row) : [],
+      model.commentsOf === row.thread || model.draft !== '' ? commentsView(h, model, row) : null,
     ),
 )
 
@@ -602,34 +700,31 @@ const watchingView = (h: H, row: TeamRow) =>
 
 /**
  * The invite as the one line a teammate pastes: the whole link (team, this installation's address and the code) is what
- * "Join with a link" accepts, so the code alone is never what is copied. The address is the page's own, so the hint says
- * which address the teammate will call.
+ * "Join with a link" accepts, so the code alone is never what is copied.
  */
 const inviteView = (h: H, invite: { readonly link: string; readonly expiresAt: number }) =>
   h.div
     .attr('data-invite-code', invite.link)
-    .class(styles.paste)
+    .class(styles.invite)
     .children(
-      h.span.class(styles.facts).children(`Paste it to your teammate before ${moment(invite.expiresAt)}.`),
-      h.input.attr('readonly', '').attr('aria-label', 'Invite link').value(invite.link).class(styles.code),
-      h.div.class(styles.actions).children(
+      h.span.class(styles.meta).children(`Paste it to your teammate before ${moment(invite.expiresAt)}.`),
+      h.div.class(styles.inline).children(
+        h.input.attr('readonly', '').attr('aria-label', 'Invite link').value(invite.link).class(styles.code),
         Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedCopy({ link: invite.link }) })
           .attr('data-action', 'copy-code')
           .class(buttonClasses.secondarySm)
           .children('Copy'),
       ),
-      // The address is this page's own: the teammate calls it, so it has to be one they reach.
-      h.p.class(settingsNote).children('The link names the address this page answers at: copy it from the address your teammate reaches you at.'),
     )
 
-/** The link a teammate sent, and the one button that joins it: `team.join` answers the roster the owner signed. */
-const joinView = (h: H, model: TeamModel) =>
-  h.div
+/** The link a teammate sent and the one button that joins it, on one line: `team.join` answers the signed roster. */
+const joinView = (h: H, model: TeamModel, title: string) =>
+  h.section
     .attr('data-join', '')
-    .class(styles.paste)
+    .class(panelClasses.section)
     .children(
-      h.label.class(styles.comment).children(
-        h.span.class(panelClasses.sectionTitle).children('Join with a link'),
+      h.h2.class(panelClasses.sectionTitle).children(title),
+      h.div.class(styles.inline).children(
         h.input
           .attr('aria-label', 'Join with a link')
           .attr('placeholder', 'mao://…/team/…?at=https://…#code=…')
@@ -637,11 +732,9 @@ const joinView = (h: H, model: TeamModel) =>
           .value(model.link)
           .on('input', ({ value }) => TeamMessage.Linked({ text: value }))
           .class(styles.code),
-      ),
-      h.div.class(styles.actions).children(
         Button(h, { props: { type: 'button', disabled: model.busy || model.link.trim() === '' }, onPress: TeamMessage.Joining() })
           .attr('data-action', 'join')
-          .class(buttonClasses.primarySm)
+          .class(buttonClasses.secondarySm)
           .children('Join'),
       ),
     )
@@ -659,6 +752,32 @@ const ownersOf = (rows: ReadonlyArray<TeamRow>): ReadonlyArray<string> => {
  */
 const shownOf = (teams: ReadonlyArray<TeamView>, selected: string): TeamView | undefined =>
   teams.find(candidate => candidate.signed.roster.team === selected) ?? teams[0]
+
+/** Quiet text tabs (GitHub's): the teams of this installation, or the owners whose threads the list keeps. */
+const tabsView = (
+  h: H,
+  options: {
+    readonly label: string
+    readonly marker: string
+    readonly items: ReadonlyArray<{ readonly id: string; readonly label: string; readonly open: boolean; readonly message: TeamMessage }>
+  },
+) =>
+  h.div
+    .attr(options.marker, '')
+    .attr('role', 'group')
+    .attr('aria-label', options.label)
+    .class(styles.tabs)
+    .children(
+      ...options.items.map(item =>
+        h.button
+          .attr('type', 'button')
+          .attr(`${options.marker === 'data-team-picker' ? 'data-team-choice' : 'data-filter'}`, item.id)
+          .attr('aria-pressed', String(item.open))
+          .class(styles.tab)
+          .on('click', item.message)
+          .children(item.label),
+      ),
+    )
 
 export const TeamNoDeps = TeamDef.make({
   init: $ =>
@@ -682,7 +801,8 @@ export const TeamNoDeps = TeamDef.make({
       teamUrl.load(values => TeamMessage.FilteredByUrl(values)),
     ),
   update: {
-    Loaded: ($, { teams, rows, problems }) => $.evolve({ teams, rows, problems, busy: false, error: '' }),
+    // A reload never clears the error: a hint shown while it was in flight (Join pressed meanwhile) stays until an action.
+    Loaded: ($, { teams, rows, problems }) => $.evolve({ teams, rows, problems, busy: false }),
     Invited: ($, { team, code, expiresAt }) =>
       $.evolve({ invite: { team, code, expiresAt }, busy: false, error: '', notice: 'Invite code minted: it works once and is shown here only.' }),
     Copied: ($, { link }) => $.evolve({ copied: link, notice: 'Invite link copied.' }),
@@ -744,9 +864,20 @@ export const TeamNoDeps = TeamDef.make({
       .attr('id', 'team-panel')
       .attr('data-panel-page', '')
       .attr('aria-busy', String(model.busy))
-      .class(classes(panelClasses.page, phoneTargets))
+      .class(classes(panelClasses.pageLane, phoneTargets))
       .children(
-        PanelParts.header(h, { title: 'Team', subtitle: 'Who works in this installation and what they share.' }),
+        PanelParts.header(h, {
+          title: shown === undefined ? 'Team' : shown.signed.roster.name,
+          actions:
+            shown !== undefined && shown.own
+              ? [
+                  Button(h, { props: { type: 'button', disabled: model.busy }, onPress: TeamMessage.ClickedInvite({ team: shown.signed.roster.team }) })
+                    .attr('data-invite', shown.signed.roster.team)
+                    .class(buttonClasses.primarySm)
+                    .children('Invite'),
+                ]
+              : [],
+        }),
         model.error === '' ? h.p.attr('id', 'team-error') : PanelParts.error(h, { message: model.error, id: 'team-error' }),
         model.notice === '' ? null : h.p.attr('id', 'team-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
         teams.length === 0
@@ -761,80 +892,75 @@ export const TeamNoDeps = TeamDef.make({
                     }),
                   )
                 : null,
-              joinView(h, model),
+              joinView(h, model, 'Join with a link'),
             ]
           : [
               // Several teams on one installation: one of them open at a time, and the pick is the link's `?team=`.
               teams.length < 2
                 ? null
-                : h.div
-                    .attr('data-team-picker', '')
-                    .attr('role', 'group')
-                    .attr('aria-label', 'Teams')
-                    .class(panelClasses.segmented)
-                    .children(
-                      ...teams.map(candidate => {
-                        const id = candidate.signed.roster.team
-                        const open = candidate === shown
-                        return Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedTeam({ team: id }) })
-                          .attr('data-team-choice', id)
-                          .attr('aria-pressed', String(open))
-                          .class(panelClasses.segment)
-                          .children(candidate.signed.roster.name)
-                      }),
-                    ),
+                : tabsView(h, {
+                    label: 'Teams',
+                    marker: 'data-team-picker',
+                    items: teams.map(candidate => ({
+                      id: candidate.signed.roster.team,
+                      label: candidate.signed.roster.name,
+                      open: candidate === shown,
+                      message: TeamMessage.ClickedTeam({ team: candidate.signed.roster.team }),
+                    })),
+                  }),
               shown === undefined ? null : teamView(h, model, shown),
-              h.h2.class(panelClasses.sectionTitle).children('Teammates’ threads'),
-              shared.length === 0
-                ? h.p
-                    .attr('data-feed-empty', '')
-                    .class(panelClasses.note)
-                    .children('No thread shared with the team yet: set one to Team or Steerable below, or in a teammate’s panel.')
-                : h.div
-                    .attr('role', 'group')
-                    .attr('aria-label', 'Owner')
-                    .class(panelClasses.segmented)
-                    .children(
-                      Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedFilter({ owner: '' }) })
-                        .attr('data-filter', 'everyone')
-                        .attr('aria-pressed', String(model.filter === ''))
-                        .class(panelClasses.segment)
-                        .children('Everyone'),
-                      ...ownersOf(shared).map(owner =>
-                        Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedFilter({ owner }) })
-                          .attr('data-filter', owner)
-                          .attr('aria-pressed', String(model.filter === owner))
-                          .class(panelClasses.segment)
-                          .children(owner),
+              h.section.class(panelClasses.section).children(
+                h.div
+                  .class(styles.sectionHead)
+                  .children(
+                    h.h2.class(panelClasses.sectionTitle).children('Shared threads ', h.span.class(panelClasses.count).children(String(shared.length))),
+                  ),
+                shared.length === 0
+                  ? h.p
+                      .attr('data-feed-empty', '')
+                      .class(panelClasses.note)
+                      .children('No thread shared with the team yet: set one to Team or Steerable from its thread menu.')
+                  : tabsView(h, {
+                      label: 'Owner',
+                      marker: 'data-feed-owners',
+                      items: [
+                        { id: 'everyone', label: 'Everyone', open: model.filter === '', message: TeamMessage.ClickedFilter({ owner: '' }) },
+                        ...ownersOf(shared).map(owner => ({
+                          id: owner,
+                          label: owner,
+                          open: model.filter === owner,
+                          message: TeamMessage.ClickedFilter({ owner }),
+                        })),
+                      ],
+                    }),
+                model.problems.length === 0
+                  ? null
+                  : h.ul
+                      .attr('data-feed-problems', '')
+                      .class(panelClasses.list)
+                      .children(
+                        ...model.problems.map(problem =>
+                          h.li
+                            .key(`${problem.member}:${problem.problem}`)
+                            .class(classes(panelClasses.row, panelClasses.rowStack))
+                            .children(
+                              h.span.class(styles.name).children(`${problem.member} did not answer`),
+                              h.p.class(styles.facts).children(problem.problem),
+                              h.p.class(styles.complete).children(problem.hint),
+                            ),
+                        ),
                       ),
-                    ),
-              model.problems.length === 0
-                ? null
-                : h.ul
-                    .attr('data-feed-problems', '')
-                    .class(styles.list)
-                    .children(
-                      ...model.problems.map(problem =>
-                        h.li
-                          .key(`${problem.member}:${problem.problem}`)
-                          .class(styles.row)
-                          .children(
-                            h.span.class(styles.name).children(`${problem.member} did not answer`),
-                            h.p.class(styles.facts).children(problem.problem),
-                            h.p.class(styles.complete).children(problem.hint),
-                          ),
-                      ),
-                    ),
-              shared.length === 0
-                ? null
-                : h.ul
-                    .attr('data-feed', '')
-                    .class(styles.list)
-                    .children(...rows.map(row => feedRowView(h, model, row))),
-              shared.length > 0 && rows.length === 0
-                ? h.p.attr('data-feed-filtered-empty', '').class(panelClasses.note).children(`Nothing from ${model.filter} right now.`)
-                : null,
-              joinView(h, model),
+                shared.length === 0
+                  ? null
+                  : h.ul
+                      .attr('data-feed', '')
+                      .class(panelClasses.list)
+                      .children(...rows.map(row => feedRowView(h, model, row))),
+                shared.length > 0 && rows.length === 0
+                  ? h.p.attr('data-feed-filtered-empty', '').class(panelClasses.note).children(`Nothing from ${model.filter} right now.`)
+                  : null,
+              ),
+              joinView(h, model, 'Join another team'),
             ],
       )
   },
