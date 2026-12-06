@@ -71,6 +71,20 @@ const propertyValue = (properties: ReadonlyArray<ObjectExpression['properties'][
   return named?.type === 'Property' ? named.value : undefined
 }
 
+/** The contribution kinds whose `title`, `description` and `paletteLabel` are copy about a view. */
+const entryTags: ReadonlyArray<string> = ['PanelKind', 'SettingsSection', 'SlotItem']
+
+/** The class names that make a `children` line a note, a notice, a hint or a subtitle. */
+const noteNames: ReadonlyArray<string> = ['note', 'notice', 'hint', 'subtitle', 'sectionNote', 'settingsNote', 'loading']
+
+/**
+ * Whether a module's text names any position the visitor reads: an entry tag, an `empty` builder, or a `children` call
+ * beside a note class. Turning 18 MB of source into a JS syntax tree is what the walk spends its time on, so a module that
+ * names none of them is never parsed; the names are the visitor's own, so the two cannot drift.
+ */
+const mayHoldCopy = (text: string) =>
+  entryTags.some(tag => text.includes(tag)) || /\bempty\b/u.test(text) || (text.includes('children') && noteNames.some(name => text.includes(name)))
+
 /** The `<tag>` of a contribution object, or none: only the kinds that carry copy about a view are read. */
 const tagOf = (properties: ReadonlyArray<ObjectExpression['properties'][number]>): string | undefined => staticText(propertyValue(properties, '_tag'))
 
@@ -84,7 +98,7 @@ const classNameOf = (argument: Argument | Expression): string | undefined => {
 }
 
 /** The class names a builder chain ends with, so a note line is told apart from a paragraph. */
-const noteClass = /(?:^|\.)(?:note|notice|hint|subtitle|sectionNote|settingsNote|loading)$/u
+const noteClass = new RegExp(`(?:^|\\.)(?:${noteNames.join('|')})$`, 'u')
 
 /** The class chain a `children` call hangs off: `h.p.class(styles.note)` and every `class` before it. */
 const classNamesOf = (call: CallExpression): ReadonlyArray<string> => {
@@ -105,8 +119,16 @@ const classNamesOf = (call: CallExpression): ReadonlyArray<string> => {
   return names
 }
 
+/**
+ * Raw transfer hands the tree over in shared memory: the default JSON round trip was four fifths of the walk's time.
+ * oxc-parser 0.148 reads `experimentalRawTransfer` (`src-js/index.js`) without declaring it in its types; `range` is its
+ * default, there so the options are a `ParserOptions`.
+ */
+const rawTransfer = { range: false, experimentalRawTransfer: true }
+
 /** Every copy string in one module, with the position and line it is drawn from. */
 const copyOf = (path: string, text: string): ReadonlyArray<Copy> => {
+  if (!mayHoldCopy(text)) return []
   const found: Array<Copy> = []
   const lineOf = (start: number) => text.slice(0, start).split('\n').length
   const metadataModule = path.endsWith('ui-metadata.ts')
@@ -117,7 +139,7 @@ const copyOf = (path: string, text: string): ReadonlyArray<Copy> => {
   new Visitor({
     ObjectExpression(node) {
       const tag = tagOf(node.properties)
-      const entry = tag === 'PanelKind' || tag === 'SettingsSection' || (metadataModule && tag === 'SlotItem')
+      const entry = tag !== undefined && entryTags.includes(tag) && (tag !== 'SlotItem' || metadataModule)
       if (!entry) return
       for (const key of ['title', 'description', 'paletteLabel']) {
         const value = propertyValue(node.properties, key)
@@ -150,7 +172,7 @@ const copyOf = (path: string, text: string): ReadonlyArray<Copy> => {
       if (!classNamesOf(node).some(name => noteClass.test(name))) return
       add('note', argument.start, label)
     },
-  }).visit(parseSync(path, text).program)
+  }).visit(parseSync(path, text, rawTransfer).program)
   return found
 }
 
@@ -193,6 +215,15 @@ describe('the words a view shows the person', () => {
     )
   })
 
+  it('parses only a module whose text names a copy position, so the walk over every plugin stays a quick static read', () => {
+    assert.isTrue(mayHoldCopy("const panel = { _tag: 'PanelKind', title: 'Deliverables' }"))
+    assert.isTrue(mayHoldCopy("PanelParts.empty(h, { title: 'Nothing yet' })"))
+    assert.isTrue(mayHoldCopy("h.p.class(styles.note).children('A note.')"))
+    assert.isTrue(mayHoldCopy("h.p.class(settingsNote).children('A note.')"))
+    assert.isFalse(mayHoldCopy("export const store = Effect.gen(function* () { return yield* Kernel.invoke('artifacts.put') })"))
+    assert.isFalse(mayHoldCopy("h.p.class(styles.row).children('A row.')"))
+  })
+
   it.layer(NodeServices.layer)(it => {
     it.effect('names no id, config key or backtick in the copy about a view', () =>
       Effect.gen(function* () {
@@ -202,16 +233,24 @@ describe('the words a view shows the person', () => {
         // Walked from the repository root, so a plugin added tomorrow is counted with no edit here.
         const repository = path.resolve(root, '..', '..')
         const plugins = (yield* fs.readDirectory(path.join(repository, 'plugins'))).filter(name => !name.startsWith('.'))
-        const modules: Array<string> = []
-        for (const directory of [...plugins.map(plugin => `plugins/${plugin}/src`), ...shellRoots]) {
-          const entries = yield* fs
-            .readDirectory(path.join(repository, directory), { recursive: true })
-            .pipe(Effect.catch(() => Effect.succeed<ReadonlyArray<string>>([])))
-          for (const name of [...entries].sort()) if (name.endsWith('.ts') && !name.endsWith(generated)) modules.push(`${directory}/${name}`)
-        }
+        // Read side by side: a loaded test host spends its time waiting on each of the ~1,750 reads, not on the reading.
+        const listed = yield* Effect.forEach(
+          [...plugins.map(plugin => `plugins/${plugin}/src`), ...shellRoots],
+          directory =>
+            fs.readDirectory(path.join(repository, directory), { recursive: true }).pipe(
+              Effect.map(entries => [...entries].sort().flatMap(name => (name.endsWith('.ts') && !name.endsWith(generated) ? [`${directory}/${name}`] : []))),
+              Effect.catch(() => Effect.succeed<ReadonlyArray<string>>([])),
+            ),
+          { concurrency: 16 },
+        )
+        const sources = yield* Effect.forEach(
+          listed.flat(),
+          module => Effect.map(fs.readFileString(path.join(repository, module)), text => ({ module, text })),
+          { concurrency: 16 },
+        )
         const findings: Array<string> = []
-        for (const module of modules) {
-          for (const copy of copyOf(module, yield* fs.readFileString(path.join(repository, module)))) {
+        for (const { module, text } of sources) {
+          for (const copy of copyOf(module, text)) {
             const tells = tellsOf(copy.text)
             if (tells.length === 0) continue
             const named = tells.map(tell => (tell.example === undefined ? tell.tell : `${tell.tell} ${tell.example}`)).join(', ')
