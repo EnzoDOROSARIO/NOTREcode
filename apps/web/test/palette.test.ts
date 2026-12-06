@@ -66,7 +66,9 @@ describe('command palette rows', () => {
         ['Actions', 'action:settings.open'],
         ['Actions', 'action:thread.replay'],
         ['Actions', 'action:thread.width:page'],
-        ['Actions', 'action:theme.choose:page'],
+        // Two ways into the theme quick pick share one page (owner round 41): Change theme… and Appearance.
+        ['Actions', 'action:theme.choose:page:pick'],
+        ['Actions', 'action:theme.choose:page:appearance'],
         ['Actions', 'action:thread.holds'],
         ['Actions', 'action:shortcuts.open'],
         ['Actions', 'action:island.discover'],
@@ -433,9 +435,13 @@ describe('command palette rows', () => {
 
   it('keeps a family of rows behind one row that opens their page, as Linear nests Change theme…', () => {
     const resting = rowsOf({ query: '', context })
-    const parent = resting.find(row => row.key === 'action:theme.choose:page')
+    const parent = resting.find(row => row.key === 'action:theme.choose:page:pick')
     assert.strictEqual(parent?.label, 'Change theme…')
     assert.strictEqual(parent?.opens, 'page:theme.choose')
+    // A second way in, as Raycast's Appearance names the same picker.
+    const alias = resting.find(row => row.key === 'action:theme.choose:page:appearance')
+    assert.strictEqual(alias?.label, 'Appearance')
+    assert.strictEqual(alias?.opens, 'page:theme.choose')
     assert.notInclude(
       resting.map(row => row.key),
       'action:theme.choose:dark',

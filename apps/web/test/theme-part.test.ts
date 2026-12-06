@@ -9,7 +9,7 @@ import { Schema } from 'effect'
  * move, and paints again once the page connects so its decoration and colours arrive with the first answer.
  */
 
-const model = (theme: WebTheme): ThemeModel => ({ theme, notice: '', saving: false, queued: null, profile: {}, shown: theme })
+const model = (theme: WebTheme): ThemeModel => ({ theme, notice: '', saving: false, queued: null, profile: {}, shown: theme, preview: null })
 const ran = (step: ReturnType<typeof ThemePart.update>) =>
   step.commands.map(command => (command._tag === 'Interrupt' ? command.name : { name: command.name, args: command.args }))
 

@@ -44,30 +44,40 @@ const actionRows = (input: {
     const listedEntries = [...action.palette(input.query), ...(action.rows?.listed(input.query, input.queried[action.name]) ?? [])]
     // Two rows of one action with no key of their own would share one, and the list cannot draw two siblings alike.
     const entries = listedEntries.map((entry, index) => (entry.key !== undefined || listedEntries.length === 1 ? entry : { ...entry, key: String(index) }))
-    const row = (entry: PaletteEntry<Schema.Json>, group: string): PaletteRow => ({
-      key: `action:${action.name}${entry.key === undefined ? '' : `:${entry.key}`}`,
-      label: entry.label,
-      description: entry.description ?? '',
-      keywords: entry.keywords,
-      action: { _tag: 'Page', name: action.name, input: entry.input },
-      group,
-    })
-    if (input.page !== undefined) return input.page === pageOf(action.name) ? entries.map(entry => row(entry, entry.page ?? action.title)) : []
+    const row = (entry: PaletteEntry<Schema.Json>, group: string): PaletteRow => {
+      const built: PaletteRow = {
+        key: `action:${action.name}${entry.key === undefined ? '' : `:${entry.key}`}`,
+        label: entry.label,
+        description: entry.description ?? '',
+        keywords: entry.keywords,
+        action: { _tag: 'Page', name: action.name, input: entry.input },
+        group,
+      }
+      return entry.previews === true ? { ...built, previews: true } : built
+    }
+    // The page's own rows: its choices, never the ways in that lead to it.
+    if (input.page !== undefined)
+      return input.page === pageOf(action.name) ? entries.filter(entry => entry.pageParent !== true).map(entry => row(entry, entry.page ?? action.title)) : []
     const typed = input.query.query.trim()
     const listed = entries
+      .filter(entry => entry.pageParent !== true)
       .filter(entry => entry.onQuery !== true || (typed !== '' && wordsStart(typed, `${entry.label} ${entry.keywords}`)))
       .map(entry => row(entry, entry.contextual === true ? groups.context : groups.actions))
-    const nested = entries.find(entry => entry.page !== undefined)
-    // At rest, or for a query whose words start the page's own: a letter-by-letter match would list every page.
-    if (nested?.page === undefined || (typed !== '' && !wordsStart(typed, `${nested.page} ${nested.keywords}`))) return listed
-    const parent: PaletteRow = {
-      ...row(nested, groups.actions),
-      key: `action:${action.name}:page`,
-      label: nested.page,
+    // The ways into a page: the ones an action declares (`Change theme…`, `Appearance`), or its first row's page under the
+    // page's own name. At rest, or for a query whose words start the page's own: a letter-by-letter match lists every page.
+    const pages = entries.filter(entry => entry.page !== undefined)
+    const aliases = pages.filter(entry => entry.pageParent === true)
+    const ways = aliases.length > 0 ? aliases : pages.slice(0, 1)
+    const named = ways.filter(entry => typed === '' || wordsStart(typed, `${entry.label} ${entry.keywords}`))
+    const parents: ReadonlyArray<PaletteRow> = named.map((entry, index) => ({
+      ...row(entry, groups.actions),
+      // One way in keeps the page's own key; several name themselves (`Change theme…`, `Appearance`).
+      key: `action:${action.name}:page${aliases.length > 1 ? `:${entry.key ?? String(index)}` : ''}`,
+      label: entry.pageParent === true ? entry.label : (entry.page ?? entry.label),
       description: '',
       opens: pageOf(action.name),
-    }
-    return [parent, ...listed]
+    }))
+    return [...parents, ...listed]
   })
 
 /** The nested page of one action's rows. */

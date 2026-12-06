@@ -332,10 +332,6 @@ const composerFallback = (model: ShellModel) => (model.panels.phone ? '' : Shell
 const focusComposer = (model: ShellModel): ReadonlyArray<ShellCommand> => (model.panels.phone ? [] : [MoveFocus.make({ selector: composerFallback(model) })])
 const focusChip = (model: ShellModel) => MoveFocus.make({ selector: ShellRead.inCurrent(model, '#model-chip') })
 
-/** Cancel or Escape: the focus goes back to the control the palette was opened from, and only then to the composer. */
-const closePalette = (model: ShellModel): ShellStep =>
-  step({ ...model, palette: paletteInitial, paletteFocus: '' }, [ReturnFocus.make({ launcher: model.paletteFocus, fallback: composerFallback(model) })])
-
 /** Opens the palette over the page, remembering what had the focus: `from` is that control's id (`''` for a command). */
 const openPalette = (model: ShellModel, from: string): ShellModel => ({
   ...model,
@@ -541,6 +537,32 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
   /** The command waiting on the actions' chunk runs once it is here. */
   const ranPage = (model: ShellModel, loaded: LoadedShellActions): ShellStep =>
     model.pageRun === null ? step(model) : ranCommand(model, model.pageRun, loaded)
+
+  /**
+   * A row's preview, declared by its action (`ShellAction.preview`): the highlight moved onto a row that shows what it
+   * would run, or off it (`ends`). The action paints or puts back; nothing is saved, so a preview costs no write.
+   */
+  const previewRow = (model: ShellModel, command: PaletteCommand, ends: boolean): ShellStep => {
+    const name = ends ? model.palettePreview : command.id.replace(/^page\./u, '')
+    if (name === '') return step(model)
+    const found = options.shellActions
+      .loaded()
+      ?.actions()
+      .find(each => each.name === name)
+    if (found?.preview === undefined) return step({ ...model, palettePreview: ends ? '' : name })
+    const told = found.preview({ m: ShellMessage, model, correlationId: '', input: ends ? undefined : command.input })
+    return (typeof told === 'string' ? [] : told).reduce(applied, step({ ...model, palettePreview: ends ? '' : name }))
+  }
+
+  /**
+   * Cancel or Escape: a preview the palette left behind goes back to the theme the page had, then the focus returns to the
+   * control the palette was opened from, and only then to the composer.
+   */
+  const closePalette = (model: ShellModel): ShellStep => {
+    const ended = previewRow(model, { id: '', input: {} }, true)
+    const closed = { ...ended.model, palette: paletteInitial, paletteFocus: '' }
+    return step(closed, [...ended.commands, ReturnFocus.make({ launcher: ended.model.paletteFocus, fallback: composerFallback(ended.model) })])
+  }
 
   /** A command now when the actions' chunk is here, or once it arrives (`page-run` loads it). */
   const runCommand = (model: ShellModel, command: PaletteCommand): ShellStep => {
@@ -929,6 +951,9 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         if (model.palette.open) return closePalette(model)
         if (model.composerPopover !== '') return step({ ...model, composerPopover: '' }, focusComposer(model))
         return model.picker.open ? step({ ...model, picker: pickerClosed(model.picker) }, [focusChip(model)]) : step(model)
+      // The palette's highlight moved onto a row that previews what it would run, or off it (the theme quick pick).
+      case 'PalettePreviewed':
+        return previewRow(model, message.command, message.ends)
       // A command typed into the palette (`page.palette.open`): the body mounts again with the query as its seed.
       case 'PaletteTyped':
         return step({ ...model, palette: Palette.seeded(model.palette, { query: message.value }) })
@@ -1223,6 +1248,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       palette: paletteInitial,
       paletteFocus: '',
       paletteRequest: null,
+      palettePreview: '',
       pageRun: null,
       picker: pickerInitial,
       composerPopover: '',

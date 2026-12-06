@@ -22,6 +22,11 @@ export const ThemeModel = Schema.Struct({
   profile: Schema.Struct({ mode: Schema.optionalKey(Schema.Literals(themeModes)), name: Schema.optionalKey(Schema.Literals(themeNames)) }),
   /** The theme the page has painted: the switch shows it, so the switch and the page never disagree for a frame. */
   shown: WebTheme,
+  /**
+   * A theme the palette's quick pick is over, painted for this page alone (`Chose` saves it, `PreviewEnded` puts the
+   * page back): the preview the installation's `web.theme` never sees.
+   */
+  preview: Schema.NullOr(WebTheme),
 })
 export type ThemeModel = typeof ThemeModel.Type
 
@@ -36,6 +41,14 @@ export const ThemeMessage = UiSchema.TaggedEnum({
   },
   ProfileAsked: { theme: Schema.NullOr(Schema.String) },
   SystemChanged: {},
+  /** The quick pick moved over a theme: paint it here, save nothing. */
+  Preview: {
+    mode: Schema.optionalKey(Schema.Literals(themeModes)),
+    name: Schema.optionalKey(WebTheme.fields.name),
+    motion: Schema.optionalKey(Schema.Boolean),
+  },
+  /** The quick pick closed without a pick (Escape): the page goes back to the theme it has. */
+  PreviewEnded: {},
   Painted: { theme: WebTheme },
   Saved: { theme: WebTheme },
   Failed: { message: Schema.String },
@@ -118,7 +131,7 @@ const same = (a: WebTheme, b: WebTheme) => a.mode === b.mode && a.name === b.nam
 
 const init = (): ThemeStep => {
   const theme = PageTheme.stored()
-  return { model: { theme, notice: '', saving: false, queued: null, profile: {}, shown: theme }, commands: [PaintTheme.make({ theme })] }
+  return { model: { theme, notice: '', saving: false, queued: null, profile: {}, shown: theme, preview: null }, commands: [PaintTheme.make({ theme })] }
 }
 
 /** The save in flight finished: the choice made meanwhile goes next, if any. */
@@ -133,6 +146,8 @@ const update = (model: ThemeModel, message: ThemeMessage): ThemeStep => {
     // any change to its colours arrive with the first answer.
     case 'Loaded':
       if (model.saving) return { model, commands: [] }
+      // A preview is what the page paints until it ends: the installation's own choice waits behind it.
+      if (model.preview !== null) return { model: { ...model, theme: message.theme }, commands: [] }
       if (same(message.theme, model.theme))
         return { model, commands: PageTheme.isBuiltIn(painted(model).name) ? [] : [PaintTheme.make({ theme: painted(model) })] }
       return { model: { ...model, theme: message.theme }, commands: [PaintTheme.make({ theme: painted({ ...model, theme: message.theme }) })] }
@@ -143,15 +158,32 @@ const update = (model: ThemeModel, message: ThemeMessage): ThemeStep => {
       const [mode, name] = [message.mode ?? model.theme.mode, message.name ?? model.theme.name]
       const moving = motion === undefined ? { mode, name } : { mode, name, motion }
       const theme: WebTheme = fps === undefined ? moving : { ...moving, fps }
-      if (model.saving) return { model: { ...model, theme, notice: '', queued: theme, profile: {} }, commands: [PaintTheme.make({ theme })] }
-      return { model: { ...model, theme, notice: '', saving: true, profile: {} }, commands: [PaintTheme.make({ theme }), SaveTheme.make({ theme })] }
+      if (model.saving) return { model: { ...model, theme, notice: '', queued: theme, profile: {}, preview: null }, commands: [PaintTheme.make({ theme })] }
+      return {
+        model: { ...model, theme, notice: '', saving: true, profile: {}, preview: null },
+        commands: [PaintTheme.make({ theme }), SaveTheme.make({ theme })],
+      }
     }
+    // The quick pick's arrow keys: the page paints the theme they are over, and nothing is saved until Enter.
+    case 'Preview': {
+      const base = painted(model)
+      // A row may name a theme, a scheme, or only the motion: what it leaves out is the theme the page has.
+      const [mode, name] = [message.mode ?? base.mode, message.name ?? base.name]
+      const motion = message.motion ?? base.motion
+      const moving = motion === undefined ? { mode, name } : { mode, name, motion }
+      const previewed: WebTheme = base.fps === undefined ? moving : { ...moving, fps: base.fps }
+      return { model: { ...model, preview: previewed }, commands: [PaintTheme.make({ theme: previewed })] }
+    }
+    // Escape: back to the theme the page had, and nothing to paint when no preview was up.
+    case 'PreviewEnded':
+      if (model.preview === null) return { model, commands: [] }
+      return { model: { ...model, preview: null }, commands: [PaintTheme.make({ theme: painted({ ...model, preview: null }) })] }
     case 'ProfileAsked': {
       const next = { ...model, profile: message.theme === null ? {} : PageTheme.fromWords(message.theme) }
-      return { model: next, commands: [PaintTheme.make({ theme: painted(next) })] }
+      return { model: next, commands: [PaintTheme.make({ theme: next.preview ?? painted(next) })] }
     }
     case 'SystemChanged':
-      return { model, commands: [PaintTheme.make({ theme: painted(model) })] }
+      return { model, commands: [PaintTheme.make({ theme: model.preview ?? painted(model) })] }
     case 'Painted':
       return { model: { ...model, shown: message.theme }, commands: [] }
     case 'Saved':

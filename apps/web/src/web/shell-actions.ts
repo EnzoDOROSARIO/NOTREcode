@@ -22,7 +22,7 @@ import { ThreadPanelMessage, type ThreadPanelModel } from './shell/thread/thread
 import { ThreadViewMessage } from './shell/thread/thread-view-part.ts'
 import { ScrubberEvents } from './replay/scrub.ts'
 import { ThreadReplayEvent } from './replay/thread-replay.ts'
-import { FrameRate, themeModes, themeNames, WebTheme } from './theme.ts'
+import { FrameRate, themeModes, WebTheme } from './theme.ts'
 import { MessageLines } from './timeline.ts'
 import type { PaletteContext } from './views/palette.ts'
 import { PromptRecall, RecallStep } from './views/composer-recall.ts'
@@ -63,6 +63,16 @@ export interface PaletteEntry<Input> {
    * palette lists them on that page, and for a query that names them.
    */
   readonly page?: string
+  /**
+   * This row is one of the page's own ways in (`Change theme…`, `Appearance`), not one of its choices: the palette draws
+   * it as a row that opens the page, and the page leaves it out.
+   */
+  readonly pageParent?: boolean
+  /**
+   * The palette previews what this row would run as the highlight moves over it (the theme quick pick: VS Code's theme
+   * picker paints the editor as the arrows move). `ShellAction.preview` says what a preview of the action is.
+   */
+  readonly previews?: boolean
 }
 
 /** The palette's view of the page when it lists actions: its context and the query typed. */
@@ -82,6 +92,12 @@ export interface ShellAction {
   /** Decodes `input`, then returns the Messages to dispatch, or why the input or the page refuses the action. */
   readonly run: (call: ActionCall & { readonly input: unknown }) => ReadonlyArray<ShellMessage> | string
   readonly palette: (query: PaletteQuery) => ReadonlyArray<PaletteEntry<Schema.Json>>
+  /**
+   * What moving the palette's highlight over one of this action's rows does, for the actions whose rows can show what
+   * they would run: called with the row's input, and with `undefined` when the highlight leaves it or the palette
+   * closes. It paints and saves nothing (`page.theme.choose` previews a theme on this page alone).
+   */
+  readonly preview?: (call: ActionCall & { readonly input: unknown }) => ReadonlyArray<ShellMessage> | string
   /**
    * A plugin's `PageCommand` carries its command spec with it (the state it changes, whether it needs a focused thread);
    * the shell's own actions have theirs in `ui-control/commands.ts`.
@@ -109,9 +125,10 @@ const action = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(option
   readonly webmcpLocal?: boolean
   readonly run: (call: ActionCall & { readonly input: S['Type'] }) => ReadonlyArray<ShellMessage> | string
   readonly palette?: (query: PaletteQuery) => ReadonlyArray<PaletteEntry<S['Type'] & Schema.Json>>
+  readonly preview?: (call: ActionCall & { readonly input: S['Type'] | undefined }) => ReadonlyArray<ShellMessage> | string
 }): ShellAction => {
   const decode = Schema.decodeUnknownResult(options.input)
-  return {
+  const built: ShellAction = {
     name: options.name,
     title: options.title,
     description: options.description,
@@ -121,6 +138,16 @@ const action = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(option
     webmcpLocal: options.webmcpLocal ?? false,
     run: call => Result.match(decode(call.input), { onFailure: error => error.message, onSuccess: input => options.run({ ...call, input }) }),
     palette: options.palette ?? (() => []),
+  }
+  const preview = options.preview
+  // Only the actions whose rows show what they would run carry one; no row input is the end of a preview, not a preview.
+  if (preview === undefined) return built
+  return {
+    ...built,
+    preview: (call: ActionCall & { readonly input: unknown }) =>
+      call.input === undefined
+        ? preview({ ...call, input: undefined })
+        : Result.match(decode(call.input), { onFailure: () => [], onSuccess: input => preview({ ...call, input }) }),
   }
 }
 
@@ -219,13 +246,119 @@ const imageVerbs = {
   },
 } as const
 
-const themeRows: ReadonlyArray<PaletteEntry<{ readonly mode?: (typeof themeModes)[number]; readonly name?: (typeof themeNames)[number] }>> = [
-  { key: 'light', label: 'Theme: light', keywords: 'appearance color scheme day', input: { mode: 'light' }, onQuery: true },
-  { key: 'dark', label: 'Theme: dark', keywords: 'appearance color scheme night', input: { mode: 'dark' }, onQuery: true },
-  { key: 'system', label: 'Theme: follow the system', keywords: 'appearance color scheme auto os', input: { mode: 'system' }, onQuery: true },
-  { key: 'default', label: 'Theme: graphite', keywords: 'appearance default palette', input: { name: 'default' }, onQuery: true },
-  { key: 'warm', label: 'Theme: warm', keywords: 'appearance palette stone', input: { name: 'warm' }, onQuery: true },
-  { key: 'contrast', label: 'Theme: high contrast', keywords: 'appearance accessibility palette', input: { name: 'contrast' }, onQuery: true },
+/** The words that name the theme quick pick: a query starting one of them reads `ui.contributions` for a plugin's themes. */
+const themeWords = 'theme themes appearance color colour scheme picker palette'
+
+/**
+ * Every word typed starts one of the theme words (`theme`, `appearance`, `palette`): the palette reads the plugin's
+ * themes then, not at rest and not for the stray `t` a prefix is typed through.
+ */
+const namesThemes = (query: PaletteQuery) => {
+  const typed = query.query
+    .toLowerCase()
+    .split(/[^a-z0-9]+/u)
+    .filter(part => part !== '')
+  return typed.length > 0 && typed.every(part => part.length >= 3 && themeWords.split(' ').some(word => word.startsWith(part)))
+}
+
+/** A theme as `ui.contributions` answers it: what the quick pick's row needs to name it and say whether it moves. */
+const ContributionTheme = Schema.Struct({
+  _tag: Schema.Literal('Theme'),
+  id: Schema.String,
+  title: Schema.String,
+  light: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({ decoration: Schema.optionalKey(Schema.NullOr(Schema.Struct({ animation: Schema.optionalKey(Schema.NullOr(Schema.Json)) }))) }),
+    ),
+  ),
+  dark: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({ decoration: Schema.optionalKey(Schema.NullOr(Schema.Struct({ animation: Schema.optionalKey(Schema.NullOr(Schema.Json)) }))) }),
+    ),
+  ),
+})
+const isTheme = Schema.is(ContributionTheme)
+// The answer holds every kind of contribution (panel kinds, slot items, page commands, themes): each entry is read on its
+// own, so a kind this row does not name cannot hide the themes beside it.
+const decodeContributions = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))
+
+/** The rows a plugin's themes make on the quick pick's page: a theme the preset paints alone is not listed twice. */
+const contributedThemeRows = (answer: Schema.Json | undefined): ReadonlyArray<PaletteEntry<Schema.Json>> =>
+  Option.match(decodeContributions(answer ?? null), {
+    onNone: () => [],
+    onSome: entries =>
+      entries.flatMap(entry => {
+        if (!isTheme(entry)) return []
+        const moves = entry.light?.decoration?.animation != null || entry.dark?.decoration?.animation != null
+        return [
+          {
+            key: `theme:${entry.id}`,
+            page: 'Change theme…',
+            previews: true,
+            label: `Theme: ${entry.title}`,
+            description: moves ? 'Animated' : '',
+            keywords: `appearance theme theme picker ${entry.title} ${entry.id}`,
+            input: { name: entry.id },
+            onQuery: true,
+          } satisfies PaletteEntry<Schema.Json>,
+        ]
+      }),
+  })
+
+/**
+ * The theme quick pick (VS Code's `Preferences: Color Theme`, Raycast's appearance page): two ways in — `Change theme…`
+ * and `Appearance` — then the scheme and the built-in themes, with a plugin's themes read from `ui.contributions`. Every
+ * choice previews on the page as the arrows move over it, so a person sees a theme before they keep it.
+ */
+const themeRows: ReadonlyArray<PaletteEntry<{ readonly mode?: (typeof themeModes)[number]; readonly name?: string }>> = [
+  { key: 'pick', page: 'Change theme…', pageParent: true, label: 'Change theme…', keywords: `${themeWords} look`, input: {}, onQuery: true },
+  { key: 'appearance', page: 'Change theme…', pageParent: true, label: 'Appearance', keywords: `${themeWords} look switch`, input: {}, onQuery: true },
+  {
+    key: 'light',
+    page: 'Change theme…',
+    previews: true,
+    label: 'Theme: light',
+    keywords: 'appearance color scheme day',
+    input: { mode: 'light' },
+    onQuery: true,
+  },
+  {
+    key: 'dark',
+    page: 'Change theme…',
+    previews: true,
+    label: 'Theme: dark',
+    keywords: 'appearance color scheme night',
+    input: { mode: 'dark' },
+    onQuery: true,
+  },
+  {
+    key: 'system',
+    page: 'Change theme…',
+    previews: true,
+    label: 'Theme: follow the system',
+    keywords: 'appearance color scheme auto os',
+    input: { mode: 'system' },
+    onQuery: true,
+  },
+  {
+    key: 'default',
+    page: 'Change theme…',
+    previews: true,
+    label: 'Theme: graphite',
+    keywords: 'appearance default palette',
+    input: { name: 'default' },
+    onQuery: true,
+  },
+  { key: 'warm', page: 'Change theme…', previews: true, label: 'Theme: warm', keywords: 'appearance palette stone', input: { name: 'warm' }, onQuery: true },
+  {
+    key: 'contrast',
+    page: 'Change theme…',
+    previews: true,
+    label: 'Theme: high contrast',
+    keywords: 'appearance accessibility palette',
+    input: { name: 'contrast' },
+    onQuery: true,
+  },
 ]
 
 interface ThreadTab {
@@ -1511,22 +1644,32 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       ]
     },
   }),
-  action({
-    name: 'theme.choose',
-    title: 'Choose the theme',
-    description:
-      "Paints the page light, dark or following the system, and/or with a theme by id: a built-in one (default, warm, contrast) or one a plugin contributes (`ui.contributions` lists each `Theme`: neutral, dracula, koi-pond…); `motion` lets its decoration move and `fps` caps its frame rate. Saved as the installation's web.theme. Run only when the user asked.",
-    input: Schema.Struct({
-      mode: Schema.optionalKey(Schema.Literals(themeModes)),
-      name: Schema.optionalKey(WebTheme.fields.name),
-      motion: Schema.optionalKey(Schema.Boolean),
-      fps: Schema.optionalKey(
-        Schema.NullOr(FrameRate).annotate({ description: 'The most frames a second a moving decoration draws (15, 24, 30, 60); `null` gives each its own.' }),
-      ),
+  {
+    ...action({
+      name: 'theme.choose',
+      title: 'Choose the theme',
+      description:
+        "Paints the page light, dark or following the system, and/or with a theme by id: a built-in one (default, warm, contrast) or one a plugin contributes (`ui.contributions` lists each `Theme`: neutral, dracula, koi-pond…); `motion` lets its decoration move and `fps` caps its frame rate. Saved as the installation's web.theme. Run only when the user asked.",
+      input: Schema.Struct({
+        mode: Schema.optionalKey(Schema.Literals(themeModes)),
+        name: Schema.optionalKey(WebTheme.fields.name),
+        motion: Schema.optionalKey(Schema.Boolean),
+        fps: Schema.optionalKey(
+          Schema.NullOr(FrameRate).annotate({ description: 'The most frames a second a moving decoration draws (15, 24, 30, 60); `null` gives each its own.' }),
+        ),
+      }),
+      run: call => [call.m.GotThemeMessage({ message: ThemeMessage.Chose(call.input) })],
+      palette: () => themeRows,
+      // The quick pick's arrow keys: painted on this page at once, saved only when Enter runs the row (`run`).
+      preview: call => [call.m.GotThemeMessage({ message: call.input === undefined ? ThemeMessage.PreviewEnded() : ThemeMessage.Preview(call.input) })],
     }),
-    run: call => [call.m.GotThemeMessage({ message: ThemeMessage.Chose(call.input) })],
-    palette: () => themeRows.map(row => ({ ...row, page: 'Change theme…' })),
-  }),
+    // The plugin's own themes join the quick pick's page, read once per open for a query that names them.
+    rows: {
+      read: query => (namesThemes(query) ? { operation: 'ui.contributions', input: {} } : undefined),
+      // The page it opens keeps the rows read for the query that found them: its field starts empty, as a nested page's does.
+      listed: (_query, answer) => contributedThemeRows(answer),
+    },
+  },
   action({
     name: 'plugins.disable',
     title: 'Turn a plugin off from Settings',

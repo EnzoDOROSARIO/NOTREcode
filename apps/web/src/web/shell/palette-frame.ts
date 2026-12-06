@@ -47,6 +47,11 @@ export interface PaletteFrameInputs<M, R> {
   readonly phone: boolean
   readonly onClose: M
   readonly onRan: (command: PaletteCommand) => M
+  /**
+   * The highlight moved onto a row that previews what it would run, or off it (the theme quick pick): the shell paints it
+   * or puts the page back (`ShellAction.preview`).
+   */
+  readonly onPreview: (event: { readonly _tag: 'Previewed' | 'Unpreviewed'; readonly command: PaletteCommand }) => M
   /** Plugin controls (`palette.actions`), drawn under the rows; omitted when nothing is contributed. */
   readonly pluginActions: View.Content<M, R> | null
 }
@@ -82,7 +87,17 @@ export const paletteFrame = <M, R>(h: Html.H<M>, inputs: PaletteFrameInputs<M, R
                   objectOnly: inputs.palette.objectOnly,
                   sheet: inputs.palette.objectOnly && inputs.phone,
                 },
-                onEmit: event => (event._tag === 'Closed' ? inputs.onClose : inputs.onRan(event.command)),
+                onEmit: event => {
+                  switch (event._tag) {
+                    case 'Closed':
+                      return inputs.onClose
+                    case 'Ran':
+                      return inputs.onRan(event.command)
+                    case 'Previewed':
+                    case 'Unpreviewed':
+                      return inputs.onPreview(event)
+                  }
+                },
               }),
             ),
           inputs.pluginActions,

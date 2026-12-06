@@ -270,7 +270,8 @@ describe('the palette lists and runs', () => {
     Effect.gen(function* () {
       const s = yield* opened()
       s.resolve(HtmlCommand.Focus, { found: true })
-      s.click(Locator.attr('data-value', 'action:theme.choose:page')).resolve(HtmlCommand.Focus, { found: true })
+      // Two ways in share one page (owner round 41): Change theme… and Appearance.
+      s.click(Locator.attr('data-value', 'action:theme.choose:page:pick')).resolve(HtmlCommand.Focus, { found: true })
       s.expect(Locator.attr('id', 'palette-tab-page')).toHaveAttribute('aria-selected', 'true')
       s.expect(Locator.attr('id', 'palette-tab-page')).toHaveText('Change theme…')
       s.expect(Locator.attr('data-value', 'action:thread.new')).toBeAbsent()

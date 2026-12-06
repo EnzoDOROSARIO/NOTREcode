@@ -86,6 +86,13 @@ export type PaletteMessage = typeof PaletteMessage.Type
 export const PaletteEvents = UiSchema.TaggedEnum({
   Ran: { command: PaletteCommand },
   Closed: {},
+  /**
+   * The highlight moved onto a row that shows what it would run (`PaletteRow.previews`, the theme quick pick): the page
+   * paints that row's command at once, and saves nothing until Enter runs the row.
+   */
+  Previewed: { command: PaletteCommand },
+  /** The highlight left the row that was previewing: the page goes back to what it had. */
+  Unpreviewed: { command: PaletteCommand },
 })
 
 /** The shell actions' chunk (`shell-actions.ts`), shared with WebMCP: fetched once, the rows list them from then on. */
@@ -619,11 +626,26 @@ export const PaletteNoDeps = PaletteDef.make({
         ReadScopes.make({ query: '', threadId: $.props.context.threadId }),
         HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused()),
       ),
-    Moved: ($, { key }) => $.evolve({ active: key }),
+    // VS Code's theme picker paints the editor as the arrows move: a row that previews what it would run tells the shell
+    // which one the highlight is on, and which one it left.
+    Moved: ($, { key }) => {
+      const rows = paletteRows($.model, $.props.context, $.props.object)
+      const before = rows.find(row => row.key === activeKey($.model, rows))
+      const after = rows.find(row => row.key === key)
+      const moved = $.evolve({ active: key })
+      if (after?.previews === true) return moved.emit(PaletteEvents.Previewed({ command: after.command }))
+      return before?.previews === true ? moved.emit(PaletteEvents.Unpreviewed({ command: before.command })) : moved
+    },
     // A row is the command it names (`ui-control/commands.ts`): the shell runs it through the page's controller, so a
     // row that opens an operation's form is `page.palette.tool` and this body remounts on the seed with the form.
     Ran: ($, { command }) => $.emit(PaletteEvents.Ran({ command })),
-    Closed: $ => $.emit(PaletteEvents.Closed()),
+    // Escape: a preview the highlight left behind is put back before the palette goes (`ShellAction.preview` with no input).
+    Closed: $ => {
+      const rows = paletteRows($.model, $.props.context, $.props.object)
+      const active = rows.find(row => row.key === activeKey($.model, rows))
+      const closed = $.emit(PaletteEvents.Closed())
+      return active?.previews === true ? $.emit(PaletteEvents.Unpreviewed({ command: active.command })).emit(PaletteEvents.Closed()) : closed
+    },
     // A tab whose plugin went off while the palette was open falls back to Everything.
     ScopesFound: ($, { query, read }) => {
       // A prefix seeded (`page.palette.open` with `t:`) or typed before the first read names its tab once the scopes are known.

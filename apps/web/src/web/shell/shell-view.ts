@@ -856,6 +856,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                   phone: model.panels.phone,
                   onClose: ShellMessage.ClosedPalette(),
                   onRan: command => ShellMessage.PaletteCommandRan({ command }),
+                  onPreview: event => ShellMessage.PalettePreviewed({ command: event.command, ends: event._tag === 'Unpreviewed' }),
                   pluginActions: filled(shellSlots.palette) ? slot(h, model, { name: shellSlots.palette, input: context, key: 'palette' }) : null,
                 }),
               'core:shortcuts': () => shortcuts(h, model),

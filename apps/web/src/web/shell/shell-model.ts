@@ -130,6 +130,11 @@ export const ShellModel = Schema.Struct({
   paletteFocus: Schema.String,
   /** The kernel write a palette row asked for; a subscription runs it once and reports back. */
   paletteRequest: Schema.NullOr(PaletteAction),
+  /**
+   * The action whose row the palette's highlight is previewing (`ShellAction.preview`, the theme quick pick), `''` for
+   * none: closing the palette that way puts the page back.
+   */
+  palettePreview: Schema.String,
   /** The command a palette row or a key named before the actions' chunk arrived; the update runs it once the chunk is here. */
   pageRun: Schema.NullOr(PaletteCommand),
   picker: PickerState,
@@ -333,6 +338,11 @@ export const ShellMessage = UiSchema.TaggedEnum({
   WroteDraft: { text: Schema.String },
   /** A palette row: the controller command it names (`ui-control/commands.ts`). */
   PaletteCommandRan: { command: PaletteCommand },
+  /**
+   * The palette's highlight moved onto a row that shows what it would run, or off it (`ends`): the action's `preview`
+   * paints it without saving (the theme quick pick, as VS Code's is).
+   */
+  PalettePreviewed: { command: PaletteCommand, ends: Schema.Boolean },
   /** A control bound to a page command (the rail foot's buttons, a plugin's command item): it runs as a row's does. */
   PressedCommand: { command: PaletteCommand },
   PaletteAnswered: { state: Schema.String },
