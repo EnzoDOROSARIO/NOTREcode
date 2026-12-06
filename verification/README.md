@@ -379,7 +379,8 @@ run on Playwright's fixed clock at the fixtures' newest anchor (`sceneClock` in 
 runs rewrote 0 of their PNGs, and a retake hours later no longer moves an age.
 
 Because of that, `node --run captures:check` gates: it fails when a plugin's UI files changed since its captures were
-stamped (`apps/web/artifacts/capture-stamps.json`), and names the runner that retakes them. Each runner stamps the
+stamped (one file per group in `apps/web/artifacts/capture-stamps/`, so lines that retake different groups never
+conflict), and names the runner that retakes them. Each runner stamps the
 plugins whose pictures it retook, so a plugin captured for the first time is stamped too. Retake on the machine the
 committed pictures came from (this Mac for the current set: font rendering differs per OS, so a Linux retake rewrites
 every picture), then commit the pictures with the stamps.

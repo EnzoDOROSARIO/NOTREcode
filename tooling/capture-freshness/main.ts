@@ -21,7 +21,7 @@ const program = Effect.gen(function* () {
   if (stale.length === 0) return yield* Console.log('captures: every committed capture shows its current UI')
   for (const group of stale) yield* Console.error(`✗ ${group.key}: its UI changed since its ${group.captures.length} capture(s)`)
   const commands = [...new Set(stale.map(group => group.refresh))]
-  yield* Console.error(`\nRetake them, then commit the pictures with ${CaptureFreshness.stampsFile}:\n${commands.map(command => `  ${command}`).join('\n')}`)
+  yield* Console.error(`\nRetake them, then commit the pictures with ${CaptureFreshness.stampsDir}/:\n${commands.map(command => `  ${command}`).join('\n')}`)
   return yield* new CapturesStale({ message: `${stale.length} capture group(s) are older than their UI` })
 })
 

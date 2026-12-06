@@ -6,8 +6,9 @@ import { SceneIndex } from '../ui-scenes/discovery.ts'
  * Whether the committed captures still show the code (r34: "screenshots must refresh when a view's code changes"). A
  * capture group is one plugin's scene captures (`scene:<plugin>`, `apps/web/artifacts/scene-*.png`) or its proofs:generate
  * panel and Settings captures (`panel:<plugin>`, `apps/web/artifacts/generated/*.png`). Its stamp is the content hash of
- * the plugin's UI files (`GateCache.fingerprint`), written by the runner that took the pictures; a group whose hash moved
- * since is stale, and names the command that retakes it.
+ * the plugin's UI files (`GateCache.fingerprint`), written by the runner that took the pictures into its own file
+ * (`apps/web/artifacts/capture-stamps/<kind>.<plugin>.txt`, so two lines that retake different groups never touch the
+ * same file); a group whose hash moved since is stale, and names the command that retakes it.
  *
  * Content, never mtimes: a checkout, a rebase or a copy to a test host rewrites every mtime, and a picture must not look
  * fresh or stale because of one. Shared kit or token changes are deliberately not inputs: they would mark every picture
@@ -28,8 +29,9 @@ interface StaleGroup extends CaptureGroup {
   readonly refresh: string
 }
 
-const stampsFile = 'apps/web/artifacts/capture-stamps.json'
-const Stamps = Schema.Record(Schema.String, Schema.String)
+const stampsDir = 'apps/web/artifacts/capture-stamps'
+const stampFileOf = (key: string) => `${key.replace(':', '.')}.txt`
+const keyOfStampFile = (file: string) => file.replace(/\.txt$/u, '').replace('.', ':')
 const GeneratedTargets = Schema.Struct({
   targets: Schema.Array(Schema.Struct({ kind: Schema.Literals(['panel', 'settings']), plugin: Schema.String, id: Schema.String })),
 })
@@ -96,9 +98,13 @@ const groups = Effect.fn('capture freshness groups')(function* (root: string) {
 const readStamps = Effect.fn('capture freshness read stamps')(function* (root: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const text = yield* fs.readFileString(path.join(root, stampsFile)).pipe(Effect.option)
-  const decoded = Option.flatMap(text, Schema.decodeUnknownOption(Schema.fromJsonString(Stamps)))
-  return Option.isSome(decoded) ? decoded.value : {}
+  const dir = path.join(root, stampsDir)
+  const files = yield* fs.readDirectory(dir).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+  const entries = yield* Effect.forEach(
+    files.filter(file => file.endsWith('.txt')),
+    file => Effect.map(fs.readFileString(path.join(dir, file)).pipe(Effect.orElseSucceed(() => '')), text => [keyOfStampFile(file), text.trim()] as const),
+  )
+  return Object.fromEntries(entries)
 })
 
 /** The groups whose UI source moved since their pictures were taken, sorted by key. */
@@ -124,17 +130,16 @@ const stamp = Effect.fn('capture freshness stamp')(function* (options: {
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const stamps = { ...(yield* readStamps(options.root)) }
+  const dir = path.join(options.root, stampsDir)
+  yield* fs.makeDirectory(dir, { recursive: true })
   for (const plugin of new Set(options.plugins)) {
     const fingerprint = yield* GateCache.fingerprint({ root: options.root, globs: sourcesOf(plugin) })
-    if (fingerprint.files > 0) stamps[`${options.kind}:${plugin}`] = fingerprint.key
+    if (fingerprint.files > 0) yield* fs.writeFileString(path.join(dir, stampFileOf(`${options.kind}:${plugin}`)), `${fingerprint.key}\n`)
   }
-  const sorted = Object.fromEntries(Object.entries(stamps).toSorted(([left], [right]) => left.localeCompare(right)))
-  yield* fs.writeFileString(path.join(options.root, stampsFile), `${JSON.stringify(sorted, null, 2)}\n`)
 })
 
 export class CaptureFreshness {
-  static readonly stampsFile = stampsFile
+  static readonly stampsDir = stampsDir
   static readonly stale = stale
   static readonly stamp = stamp
 }

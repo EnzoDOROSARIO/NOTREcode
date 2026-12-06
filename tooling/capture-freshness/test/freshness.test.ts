@@ -82,6 +82,27 @@ describe('capture freshness', () => {
       }).pipe(Effect.scoped),
     )
 
+    /**
+     * Every UI line retakes some group: with one shared stamps file, two lines that retook different groups conflicted in
+     * it at every landing (2026-12-06). One file per group means they never touch the same file.
+     */
+    it.effect('stamps each group in its own file, and a stamp for one group writes no other group’s file', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root, write } = yield* scratch
+        yield* write('plugins/other/src/ui/view.ts', 'export const view = 1\n')
+        yield* CaptureFreshness.stamp({ root, kind: 'panel', plugins: ['other'] })
+        const otherFile = path.join(root, CaptureFreshness.stampsDir, 'panel.other.txt')
+        const otherBefore = yield* fs.stat(otherFile)
+        yield* CaptureFreshness.stamp({ root, kind: 'panel', plugins: ['demo'] })
+        assert.deepStrictEqual((yield* fs.readDirectory(path.join(root, CaptureFreshness.stampsDir))).toSorted(), ['panel.demo.txt', 'panel.other.txt'])
+        assert.match(yield* fs.readFileString(path.join(root, CaptureFreshness.stampsDir, 'panel.demo.txt')), /^[0-9a-f]{64}\n$/u)
+        assert.deepStrictEqual((yield* fs.stat(otherFile)).mtime, otherBefore.mtime, 'stamping demo leaves other untouched')
+        assert.deepStrictEqual(yield* CaptureFreshness.stale(root), [])
+      }).pipe(Effect.scoped),
+    )
+
     it.effect('a file outside the plugin UI leaves its captures fresh', () =>
       Effect.gen(function* () {
         const { root, write } = yield* scratch
