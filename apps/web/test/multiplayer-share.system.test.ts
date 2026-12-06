@@ -245,7 +245,7 @@ describe('web: the commenter role and Share', () => {
           // The sheet reads who has access again when it opens: Lee has joined by now.
           const leeRow = sheet.locator('[data-share-invite]', { hasText: 'Lee', hasNotText: 'not joined yet' })
           yield* Effect.promise(() => leeRow.waitFor({ state: 'visible', timeout: 30_000 }))
-          assert.include(yield* Effect.promise(() => leeRow.innerText()), 'Can comment')
+          assert.include(yield* Effect.promise(() => leeRow.innerText()), 'Comment')
           assert.match(yield* Effect.promise(() => sheet.locator('[data-share-person="owner"]').innerText()), /Sam\s*Owner$/u, 'the owner by name')
           yield* shoot(sam, 'desktop-01-share.png')
 

@@ -10,10 +10,11 @@ import { AskShareChange, CopyShareLink, CreateShareInvite, LoadShare, MakeShareQ
 import { shareButton } from '../src/ui-metadata.ts'
 
 /**
- * The thread header's Share (multiplayer M8, rebuilt for owner round 38 on Google Docs', Figma's, Notion's and Linear's
- * share): Copy link on top with who it lets in and their role (one click mints and copies, QR behind a button); invite by
- * name below; everyone with access and every live link with a role select whose last choice removes them; and who must
- * approve agent changes in other people's turns (D38). It replaces the old Invite panel. Only a manager sees it.
+ * The thread header's Share (multiplayer M8; rebuilt for owner round 38, split as Google Docs for the round 40 council):
+ * Invite by name on top, then General access (Restricted, or anyone with the link and its role), then everyone with
+ * access with a role named by what it allows (View, Comment, Prompt agents; Owner fixed) and a Needs approval mark where
+ * the thread's policy asks, and a plain Copy link at the foot that only copies. Who needs approval is a thread setting
+ * Share links to (D43). Only a manager sees it.
  */
 
 const now = 1_796_490_000_000
@@ -40,7 +41,7 @@ const access = (rights: ReadonlyArray<'read' | 'comment' | 'queue' | 'steer' | '
   thread: 't1',
   org: null,
   visibility: 'shared' as const,
-  approvals: 'by-role' as const,
+  approvals: 'everyone' as const,
   createdBy: 'local',
   rights: [...rights],
   enforced: true,
@@ -89,7 +90,7 @@ describe('Share', () => {
     }),
   )
 
-  it.effect('lists the owner, people and guests with a role each, and the link for anyone with how many joined and when it ends', () =>
+  it.effect('lists the owner, then people and guests with a role named by what it allows; the live link is General access', () =>
     Effect.gen(function* () {
       const s = yield* openSheet
       s.expect(Locator.attr('data-share', 'sheet')).toHaveAttribute('role', 'dialog')
@@ -97,27 +98,48 @@ describe('Share', () => {
       s.expect(Locator.attr('data-share-person', 'bea')).toHaveText(/Bea/)
       s.expect(Locator.attr('data-share-invite', 'inv_lee')).toHaveText(/Lee\s*Guest · joined 2h ago/)
       s.expect(Locator.attr('data-share-invite', 'inv_old')).toBeAbsent()
-      s.expect(Locator.attr('data-share', 'link')).toHaveText(/Anyone with the link\s*3 of 10 joined · ends in 18 h/)
-      s.expect(Locator.attr('data-share', 'no-link')).toBeAbsent()
+      // The link for anyone is not a person: it is the General access row (Docs), with how many joined and when it ends.
+      s.expect(Locator.attr('data-share-invite', 'inv_link')).toBeAbsent()
+      s.expect(Locator.attr('data-share', 'general')).toHaveText(/3 of 10 joined · ends in 18 h/)
+      s.expect(Locator.attr('data-share', 'general')).toHaveAttribute('data-access', 'anyone')
+      s.expect(Locator.attr('data-share', 'general')).toHaveAttribute('data-role', 'viewer')
+      s.expect(Locator.attr('data-share-person', 'bea')).toHaveAttribute('data-role', 'member')
+      s.expect(Locator.attr('data-share-invite', 'inv_lee')).toHaveAttribute('data-role', 'commenter')
+    }),
+  )
+
+  it.effect('someone who may prompt agents wears Needs approval while the thread asks for them (D43)', () =>
+    Effect.gen(function* () {
+      const s = yield* openSheet
+      s.expect(Locator.inside(Locator.attr('data-share-person', 'bea'), Locator.attr('data-share', 'needs-approval'))).toHaveText('Needs approval')
+      s.expect(Locator.inside(Locator.attr('data-share-invite', 'inv_lee'), Locator.attr('data-share', 'needs-approval'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-share-person', 'local'), Locator.attr('data-share', 'needs-approval'))).toBeAbsent()
+      // Under Nobody, nobody's agent waits: no mark.
+      const free = yield* HtmlScene.make(shareComponent, {})
+      const nobody = ShareMessage.Loaded({ ...shared, access: { ...manager, approvals: 'nobody' } })
+      free.resolve(LoadShare, nobody)
+      free.click(open)
+      free.resolve(LoadShare, nobody)
+      free.expect(Locator.attr('data-share', 'needs-approval')).toBeAbsent()
     }),
   )
 
   it.effect('a role changes in place, and the last choice removes after asking', () =>
     Effect.gen(function* () {
       const s = yield* openSheet
-      s.childEmit(SelectField, 'role-bea', SelectFieldEvents.Changed({ value: 'approver' }))
-      s.expectHas(RunShareChange.make({ change: { _tag: 'Role', thread: 't1', participant: 'bea', label: 'Bea', role: 'approver' } }))
-      s.resolve(RunShareChange, ShareMessage.Changed({ notice: 'Bea can approve.' }))
+      s.childEmit(SelectField, 'role-bea', SelectFieldEvents.Changed({ value: 'commenter' }))
+      s.expectHas(RunShareChange.make({ change: { _tag: 'Role', thread: 't1', participant: 'bea', label: 'Bea', role: 'commenter' } }))
+      s.resolve(RunShareChange, ShareMessage.Changed({ notice: 'Bea: Comment.' }))
       s.resolve(LoadShare, shared)
-      s.expect(Locator.attr('data-share', 'notice')).toHaveText('Bea can approve.')
+      s.expect(Locator.attr('data-share', 'notice')).toHaveText('Bea: Comment.')
 
       // A guest's role is its invitation's grant: changed through the guest pattern, removed by revoking the invitation.
       s.childEmit(SelectField, 'role-inv_lee', SelectFieldEvents.Changed({ value: 'member' }))
       s.expectHas(RunShareChange.make({ change: { _tag: 'Role', thread: 't1', participant: 'guest:inv_lee:*', label: 'Lee', role: 'member' } }))
-      s.resolve(RunShareChange, ShareMessage.Changed({ notice: 'Lee can send.' }))
+      s.resolve(RunShareChange, ShareMessage.Changed({ notice: 'Lee: Prompt agents.' }))
       s.resolve(LoadShare, shared)
       s.childEmit(SelectField, 'role-inv_lee', SelectFieldEvents.Changed({ value: 'remove' }))
-      s.expectHas(AskShareChange.make({ change: { _tag: 'Revoke', thread: 't1', id: 'inv_lee', label: 'Lee' } }))
+      s.expectHas(AskShareChange.make({ change: { _tag: 'Revoke', thread: 't1', ids: ['inv_lee'], label: 'Lee' } }))
       s.resolve(AskShareChange, ShareMessage.Cancelled())
       s.childEmit(SelectField, 'role-bea', SelectFieldEvents.Changed({ value: 'remove' }))
       s.expectHas(AskShareChange.make({ change: { _tag: 'Unshare', thread: 't1', participant: 'bea', label: 'Bea' } }))
@@ -128,11 +150,23 @@ describe('Share', () => {
     }),
   )
 
-  // The lead's ask (owner round 38): "how do I quickly invite someone?" — one click on Copy link, as Docs and Figma.
-  it.effect('Copy link mints the link for anyone as a viewer and puts it on the clipboard in one click; a second click copies the same link', () =>
+  // Council round 40: General access sets who may open the link; Copy link only copies (Docs).
+  it.effect('General access: Anyone mints the link with its role, Copy link copies it and only copies; Restricted turns it off after asking', () =>
     Effect.gen(function* () {
-      const s = yield* openSheet
+      const s = yield* HtmlScene.make(shareComponent, {})
+      const restricted = ShareMessage.Loaded({ ...shared, invites: [invite('inv_lee')] })
+      s.resolve(LoadShare, restricted)
+      s.click(open)
+      s.resolve(LoadShare, restricted)
+      s.expect(Locator.attr('data-share', 'general')).toHaveAttribute('data-access', 'restricted')
+      s.expect(Locator.attr('data-share', 'general')).toHaveText(/Only people with access can open it/)
+      // Restricted: Copy link copies the thread's own address, which opens only for people with access.
       s.click(Locator.attr('data-share', 'copy-link'))
+      s.expectHas(CopyShareLink.make({ thread: 't1', link: null, foot: true }))
+      s.resolve(CopyShareLink, ShareMessage.CopiedLink({ copied: true }))
+      s.expect(Locator.attr('data-share', 'copy-link')).toHaveText(/Copied/)
+
+      s.childEmit(SelectField, 'general', SelectFieldEvents.Changed({ value: 'anyone' }))
       s.expectHas(CreateShareInvite.make({ thread: 't1', from: 'link', target: 'anyone', name: '', role: 'viewer' }))
       const minted = {
         from: 'link' as const,
@@ -142,37 +176,27 @@ describe('Share', () => {
         link: 'https://m.tail.ts.net/?thread=t1#login=xyz',
       }
       s.resolve(CreateShareInvite, ShareMessage.Minted({ minted }))
-      s.resolve(CopyShareLink, ShareMessage.Copied({ copied: true }))
       s.resolve(LoadShare, shared)
-      s.expect(Locator.attr('data-share', 'minted')).toHaveCount(1)
-      s.expect(Locator.attr('data-share', 'copy')).toHaveText('Copied')
       s.click(Locator.attr('data-share', 'copy-link'))
-      s.expectHas(CopyShareLink.make({ link: minted.link }))
-      s.resolve(CopyShareLink, ShareMessage.Copied({ copied: true }))
-      // The QR code waits behind its own button.
+      s.expectHas(CopyShareLink.make({ thread: 't1', link: minted.link, foot: true }))
+      s.resolve(CopyShareLink, ShareMessage.CopiedLink({ copied: true }))
+      // The QR code of that link waits behind its own button.
       s.expect(Locator.attr('data-share', 'qr-code')).toBeAbsent()
       s.click(Locator.attr('data-share', 'qr'))
       s.expectHas(MakeShareQr.make({ link: minted.link }))
-      // Owner round 40: a crisp QR, an SVG image as Pair a phone draws it, never half-block text.
-      // The kit's QR code (owner round 40): square modules from an SVG mask on a plate, named for a screen reader.
       s.resolve(MakeShareQr, ShareMessage.QrReady({ qr: { mask: 'url("data:image/svg+xml,%3Csvg%3E")', modules: 25 } }))
-      s.expect(Locator.attr('data-share', 'qr-code')).toHaveAttribute('role', 'img')
       s.expect(Locator.attr('data-share', 'qr-code')).toHaveAttribute('aria-label', 'QR code of the link')
-      s.expect(Locator.attr('data-share', 'qr-code')).toHaveAttribute('data-qr-modules', '25')
-    }),
-  )
 
-  it.effect('a link for one person comments by default (D17), and any role can be picked before copying', () =>
-    Effect.gen(function* () {
-      const s = yield* openSheet
-      s.childEmit(SelectField, 'link-target', SelectFieldEvents.Changed({ value: 'person' }))
-      s.click(Locator.attr('data-share', 'copy-link'))
-      s.expectHas(CreateShareInvite.make({ thread: 't1', from: 'link', target: 'person', name: '', role: 'commenter' }))
-      s.resolve(CreateShareInvite, ShareMessage.ChangeFailed({ message: 'No browser-reachable address. Try again.' }))
-      s.childEmit(SelectField, 'link-role', SelectFieldEvents.Changed({ value: 'approver' }))
-      s.click(Locator.attr('data-share', 'copy-link'))
-      s.expectHas(CreateShareInvite.make({ thread: 't1', from: 'link', target: 'person', name: '', role: 'approver' }))
-      s.resolve(CreateShareInvite, ShareMessage.ChangeFailed({ message: 'No browser-reachable address. Try again.' }))
+      // The link's role changes through its grant; Restricted revokes every live link, after asking.
+      s.childEmit(SelectField, 'general-role', SelectFieldEvents.Changed({ value: 'member' }))
+      s.expectHas(
+        RunShareChange.make({ change: { _tag: 'Role', thread: 't1', participant: 'guest:inv_link:*', label: 'Anyone with the link', role: 'member' } }),
+      )
+      s.resolve(RunShareChange, ShareMessage.Changed({ notice: 'Anyone with the link: Prompt agents.' }))
+      s.resolve(LoadShare, shared)
+      s.childEmit(SelectField, 'general', SelectFieldEvents.Changed({ value: 'restricted' }))
+      s.expectHas(AskShareChange.make({ change: { _tag: 'Revoke', thread: 't1', ids: ['inv_link'], label: 'Anyone with the link' } }))
+      s.resolve(AskShareChange, ShareMessage.Cancelled())
     }),
   )
 
@@ -192,7 +216,7 @@ describe('Share', () => {
         link: 'https://m.tail.ts.net/?thread=t1#login=abc',
       }
       s.resolve(CreateShareInvite, ShareMessage.Minted({ minted }))
-      s.expectHas(CopyShareLink.make({ link: minted.link }))
+      s.expectHas(CopyShareLink.make({ thread: 't1', link: minted.link, foot: false }))
       s.resolve(CopyShareLink, ShareMessage.Copied({ copied: false }))
       s.resolve(LoadShare, shared)
       s.expect(Locator.inside(Locator.attr('data-share', 'minted'), Locator.attr('data-share', 'copy'))).toHaveText('Copy')
@@ -203,7 +227,7 @@ describe('Share', () => {
   it.effect('who needs approval is a thread setting: the sheet names it and Change opens its panel (D43)', () =>
     Effect.gen(function* () {
       const s = yield* openSheet
-      s.expect(Locator.attr('data-share', 'policy')).toHaveText(/Needs approval: People who cannot approve/)
+      s.expect(Locator.attr('data-share', 'policy')).toHaveText(/Needs approval: Everyone but the owner/)
       s.click(Locator.attr('data-share', 'approvals')).emitted(
         IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'thread-approvals', params: { threadId: 't1' } } }),
       )

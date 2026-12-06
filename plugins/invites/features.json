@@ -163,19 +163,10 @@
     },
     {
       "id": "share",
-      "title": "Share in the thread header: invite in two clicks, roles in place, who approves",
-      "summary": "A person who may manage the thread gets Share in its header (kept on a phone), the one place to invite (it replaced the Invite panel): Copy link with who it lets in (anyone with the link or one person) and their role mints the link and copies it in one click, its QR code behind a small button; Invite by name does the same for one named person. Below, the owner, each person and guest with a role select whose last choice removes them (Remove takes a person's grant, or revokes a guest's invitation, ending its browser sessions), every live link with its joined count and end, and who must approve agent changes in other people's turns (D38). Nobody else sees Share.",
+      "title": "Share in the thread header, as Google Docs: invite by name, general access, roles by what they allow, Copy link",
+      "summary": "A person who may manage the thread gets Share in its header (kept on a phone), the one place to invite (it replaced the Invite panel), split as Google Docs for the round 40 council: Invite by name (name, role, Invite: the link is copied), General access (Restricted, or anyone with the link and its role: choosing Anyone mints the link, Restricted revokes it after asking), everyone with access with a role named by what it allows (View, Comment, Prompt agents; Owner fixed) whose last choice removes them, a Needs approval mark where the thread's policy makes their agent wait (D43), a link to Who needs approval, and Copy link at the foot, which only copies (the link made in this sheet, else the thread's own address), its QR code behind a small button. Nobody else sees Share.",
       "surfaces": ["web"],
-      "operations": [
-        "threads.access",
-        "invites.list",
-        "invites.create",
-        "invites.revoke",
-        "threads.share",
-        "threads.unshare",
-        "threads.approvals.set",
-        "participants.resolve"
-      ],
+      "operations": ["threads.access", "invites.list", "invites.create", "invites.revoke", "threads.share", "threads.unshare", "participants.resolve"],
       "proof": [
         {
           "kind": "unit",
@@ -185,7 +176,7 @@
         {
           "kind": "unit",
           "file": "plugins/invites/test/share.effect.test.ts",
-          "test": "Copy link mints the link for anyone as a viewer and puts it on the clipboard in one click; a second click copies the same link"
+          "test": "General access: Anyone mints the link with its role, Copy link copies it and only copies; Restricted turns it off after asking"
         },
         {
           "kind": "unit",

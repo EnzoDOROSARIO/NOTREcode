@@ -2,8 +2,8 @@ import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
 import type { Invite } from '../src/contracts.ts'
 
 /**
- * Share in the thread header (`plugins/invites/src/ui/share.ts`), opened: Copy link and Invite by name on top, then an
- * owner with no invitation yet, the read still in flight (no button yet), a refused read (no Share, as the page draws for
+ * Share in the thread header (`plugins/invites/src/ui/share.ts`), opened, in Docs' order (Invite by name, General access,
+ * people with a role and Needs approval, Copy link at the foot): an owner with no invitation yet, the read still in flight (no button yet), a refused read (no Share, as the page draws for
  * a person who may not manage), and a thread shared with a member, a commenter guest who joined and a link nobody used
  * yet, on a desktop and on a phone.
  */
@@ -14,7 +14,7 @@ const access = (grants: ReadonlyArray<{ readonly participant: string; readonly r
   thread: 't1',
   org: null,
   visibility: 'shared',
-  approvals: 'by-role',
+  approvals: 'everyone',
   createdBy: 'local',
   rights: ['read', 'comment', 'queue', 'steer', 'approve', 'manage'],
   enforced: true,
