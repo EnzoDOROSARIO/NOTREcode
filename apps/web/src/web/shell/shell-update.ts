@@ -655,7 +655,12 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'SettledRailUndo':
         return step(model.railUndo?.panel === message.panel ? { ...model, railUndo: null } : model)
       case 'Followed':
-        return step({ ...model, follow: { participant: message.participant, name: message.name, color: message.color ?? null } })
+        return step({ ...model, follow: { participant: message.participant, name: message.name, color: message.color ?? null, folded: false } })
+      // A tucked tag still follows: only the frame's tag goes, into the status bar's chip.
+      case 'FoldedFollow':
+        return step(model.follow === null ? model : { ...model, follow: { ...model.follow, folded: true } })
+      case 'RestoredFollow':
+        return step(model.follow === null ? model : { ...model, follow: { ...model.follow, folded: false } })
       case 'Unfollowed':
       case 'InterruptedFollow':
         return step(model.follow === null ? model : { ...model, follow: null })

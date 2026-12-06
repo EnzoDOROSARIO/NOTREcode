@@ -67,6 +67,8 @@ const TipsHostChild = Component.lazy('TipsHost', () => import('./tips-host.ts').
 const ContextColumnChild = Component.lazy('ContextColumn', () => import('../views/context-column-component.ts').then(module => module.ContextColumn))
 const RailUndo = Component.lazy('RailUndo', () => import('../views/rail-undo-toast.ts').then(module => module.RailUndo))
 const FollowFrame = Component.lazy('FollowFrame', () => import('../views/follow-frame.ts').then(module => module.FollowFrame))
+/** The folded tag's status-bar chip, from the same chunk: a follow that is tucked away loads one module, not two. */
+const FollowTagChip = Component.lazy('FollowTagChip', () => import('../views/follow-frame.ts').then(module => module.FollowTagChip))
 const SettingsDialogChild = Component.lazy('SettingsDialog', () => import('./settings-dialog.ts').then(module => module.SettingsDialog))
 
 const identity = (message: ShellMessage) => message
@@ -597,6 +599,19 @@ export const makeShellView = (options: ShellViewOptions) => {
     return item === undefined || item.threadView.threadId === '' ? 'maocode' : `${item.threadView.title} · maocode`
   }
 
+  /**
+   * The following tag folded into the status bar (owner ask, as the WebMCP strip folds into its chip): her name on the
+   * bar's one line where the page's state lives, never over the page's content, and a press puts the tag back.
+   */
+  const followChip = (h: H, model: ShellModel) =>
+    model.follow === null || !model.follow.folded
+      ? null
+      : FollowTagChip(h, {
+          key: 'follow-status-chip',
+          props: { name: model.follow.name, color: model.follow.color },
+          onEmit: () => ShellMessage.RestoredFollow(),
+        })
+
   // The root's own `h`, with `keepAlive`: the layout keeps each panel's view alive while it moves or waits behind a tab.
   const view = (h: LayoutH<ShellMessage>, model: ShellModel) => {
     // The thread list (the threads plugin's panel) marks the row the shell shows and keeps open threads unbadged.
@@ -646,14 +661,15 @@ export const makeShellView = (options: ShellViewOptions) => {
                     ),
                   'core:webmcp': () => webmcpStrip(h, model, false),
                   // The notices region stretches its items across the page; the frame is fixed, so its seat takes no row.
+                  // The frame draws the outline and the tag a person drags, moves with the arrow keys or folds away.
                   'core:follow': () =>
                     model.follow === null
                       ? null
                       : h.div.class(styles.seat).children(
                           FollowFrame(h, {
                             key: 'follow-frame',
-                            props: { name: model.follow.name, color: model.follow.color },
-                            onEmit: () => ShellMessage.Unfollowed(),
+                            props: { name: model.follow.name, color: model.follow.color, folded: model.follow.folded },
+                            onEmit: event => (event._tag === 'Fold' ? ShellMessage.FoldedFollow() : ShellMessage.Unfollowed()),
                           }),
                         ),
                   'core:rail-undo': () =>
@@ -765,6 +781,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                   .attr('data-statusbar', '')
                   .children(
                     webmcpStrip(h, model, true),
+                    followChip(h, model),
                     layoutView(h, model.panels, { wrap: toPanels, part: 'status' }),
                     // The plugins' items, each declared data a person drags into order or takes off the bar
                     // (`status-items.ts`); the menu at the end lists them all, the ones offered hidden included.

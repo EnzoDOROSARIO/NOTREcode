@@ -89,8 +89,9 @@ export const ShellModel = Schema.Struct({
   /**
    * Who the focused thread panel follows (M2, owner round 40), with the colour of their avatar the frame wears (`null`
    * until a profile names one). Any own input ends it. Transient: never in the URL.
+   * `folded`: the tag is tucked into the status bar's chip; the page still follows.
    */
-  follow: Schema.NullOr(Schema.Struct({ participant: Schema.String, name: Schema.String, color: Schema.NullOr(Schema.String) })),
+  follow: Schema.NullOr(Schema.Struct({ participant: Schema.String, name: Schema.String, color: Schema.NullOr(Schema.String), folded: Schema.Boolean })),
   webmcpRequested: Schema.Boolean,
   /**
    * Pairing on load (`webmcp.autoPair`): `unchecked` until the page asked `webmcp.page`, `pairing` while the current
@@ -242,6 +243,10 @@ export const ShellMessage = UiSchema.TaggedEnum({
   Followed: { participant: Schema.String, name: Schema.String, color: Schema.optionalKey(Schema.String) },
   /** `page.presence.unfollow`, the frame's Stop, Escape, or a second press on the followed avatar. */
   Unfollowed: {},
+  /** The frame's minimize control: the tag folds into the status bar's chip, and the follow goes on. */
+  FoldedFollow: {},
+  /** The status bar's chip: the follow's tag comes back where this browser left it. */
+  RestoredFollow: {},
   /** The followed participant moved (`presence.whereabouts`): its thread, if the follower can read one, and its anchor. */
   FollowMoved: { thread: Schema.NullOr(Schema.String), panel: Schema.NullOr(Schema.String), anchor: Schema.NullOr(Schema.String) },
   /** The followed agent called a tool (owner round 40 council): its row opens in the focused tab and scrolls into view. */
