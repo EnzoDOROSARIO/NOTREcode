@@ -31,7 +31,7 @@ import {
 } from './protocol.ts'
 
 export { Disconnected, ProtocolError, Unauthenticated } from './errors.ts'
-export { supportedProtocol, type ProtocolRange } from './protocol.ts'
+export { ClientInfo, supportedProtocol, type ProtocolRange } from './protocol.ts'
 
 /** What a remote call can fail with besides the operation's own error. */
 export type ClientError = InvokeError | Disconnected | Unauthenticated | ProtocolError

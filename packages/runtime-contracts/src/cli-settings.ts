@@ -41,6 +41,12 @@ export const CliFileSettings = Schema.Struct({
   /** Project runtimes one shared server hosts at once; past it the client runs in-process. Default 16. */
   sharedServerMaxProjects: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 256 }))),
   /**
+   * Whether a one-shot read (`mao threads list`, any generated query) asks this installation's running shared server
+   * instead of booting a runtime of its own. Off by default. It never starts a server, and any failure to reach one runs
+   * the read in-process; mutations, `--safe` and a profile switch always run in-process.
+   */
+  queriesViaDaemon: Schema.optionalKey(Schema.Boolean),
+  /**
    * The letters typed in place of a command word: `{"s": "inbox"}` makes `mao s` run `mao inbox`, and
    * `{"threads.l": "threads list"}` reaches a verb inside a group. Read before any runtime boots (the parser, `--help`,
    * completion and the unknown-command guard read the words it spells out), so `mao guide commands` lists the effective

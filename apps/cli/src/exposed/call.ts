@@ -1,4 +1,4 @@
-import { type KernelShape } from '@maocode/kernel'
+import { type KernelShape, type WireError } from '@maocode/kernel'
 import { renderedFromFormatter, type Rendered, type RenderedLine, RenderFormatterOutput, renderOutput, TableLayout } from '@maocode/runtime-contracts/render'
 import { Config, Effect, Option, Schema } from 'effect'
 import * as Terminal from 'effect/Terminal'
@@ -8,7 +8,7 @@ import { cliErrors, type CliFailure } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
-import type { ServerTarget } from '../remote.ts'
+import type { ServerTarget } from '../server-call.ts'
 import type { CliEnvironment, CliRequirements, CliRuntimeOptions } from '../runtime.ts'
 import { CliSettings } from '../settings.ts'
 import { readInput } from '../stdin.ts'
@@ -251,6 +251,20 @@ const ownerTarget = Effect.fn('call owner target')(function* (options: { readonl
   })
 })
 
+/**
+ * Where a query runs when this installation opted into `cli.queriesViaDaemon`: the running shared daemon of this build,
+ * home and secret set, found from its slot files without a runtime (`../shared-server/query-target.ts`). Off by default,
+ * a mutation never goes, and an explicit target always wins.
+ */
+const daemonTarget = Effect.fn('call daemon target')(function* (options: { readonly target: CallTarget; readonly command: GeneratedCommand }) {
+  if (options.target._tag !== 'Local' || options.command.exposed.kind !== 'query') return undefined
+  const found = yield* Effect.flatMap(
+    Effect.promise(() => import('../shared-server/query-target.ts')),
+    module => module.daemonQueryTarget,
+  )
+  return Option.getOrUndefined(found)
+})
+
 /** The terminal's width in columns, or the `80` a pipe has: a table is laid out even where nothing can report a width. */
 const terminalWidth = Effect.gen(function* () {
   const terminal = yield* Terminal.Terminal
@@ -276,7 +290,9 @@ export const callGenerated = (options: {
     const command = options.command
     const operationId = command.exposed.operation
     const usage = `mao ${command.path.join(' ')}`
-    const target = yield* ownerTarget({ target: options.target ?? { _tag: 'Local' }, operationId })
+    const owned = yield* ownerTarget({ target: options.target ?? { _tag: 'Local' }, operationId })
+    const daemon = yield* daemonTarget({ target: owned, command })
+    const target: CallTarget = daemon === undefined ? owned : { _tag: 'Remote', ...daemon }
     // A one-shot boot submits queue mutations and pumps nothing: the queue's pump belongs to the installation's server.
     const input = waitByDefault(command, yield* generatedInput(options), target._tag === 'Remote')
     // The call did not wait only when the input sent says so: then the server owns the run and the caller is told how to follow it.
@@ -303,7 +319,7 @@ export const callGenerated = (options: {
           ? target._tag === 'Remote'
             ? yield* onServer(target, server =>
                 Effect.flatMap(
-                  Effect.promise(() => import('../remote.ts')),
+                  Effect.promise(() => import('../server-call.ts')),
                   remote => remote.invokeServer(server, { id: operationId, output: Schema.Unknown }, input),
                 ),
               )
@@ -349,30 +365,44 @@ export const callGenerated = (options: {
         if (spec._tag !== 'Formatter') return { output, rendered: renderOutput({ spec, output, input: final }) }
         return { output, rendered: renderedFromFormatter(yield* format(spec.operation, { operation: operationId, input: final, output })) }
       })
+    const inProcess = locally({
+      command,
+      use: kernel =>
+        Effect.flatMap(kernel.invokeEncoded(operationId, sent).pipe(Effect.mapError(cliErrors.renderCommandError)), output =>
+          renderWith(output, (formatter, formatterInput) =>
+            kernel
+              .invokeEncoded(formatter, formatterInput)
+              .pipe(Effect.flatMap(Schema.decodeUnknownEffect(RenderFormatterOutput)), Effect.mapError(cliErrors.renderError)),
+          ),
+        ),
+    })
+    // What the daemon answered as the operation's own failure is the answer; anything else (it is gone, refused the
+    // project, or runs another shape) means the read runs here instead, as if no daemon had been found.
+    const answeredByServer = new WeakSet<CliFailure>()
+    const renderServerError = (error: WireError) => {
+      const failure = cliErrors.renderCommandError(error)
+      answeredByServer.add(failure)
+      return failure
+    }
     const { output, rendered } =
       target._tag === 'Remote'
         ? yield* onServer(target, server =>
             Effect.flatMap(
-              Effect.promise(() => import('../remote.ts')),
+              Effect.promise(() => import('../server-call.ts')),
               remote =>
-                Effect.flatMap(remote.invokeServer(server, { id: operationId, output: Schema.Unknown }, final), output =>
+                Effect.flatMap(remote.invokeServer(server, { id: operationId, output: Schema.Unknown }, final, { renderError: renderServerError }), output =>
                   renderWith(output, (formatter, formatterInput) =>
-                    remote.invokeServer(server, { id: formatter, output: RenderFormatterOutput }, formatterInput),
+                    remote.invokeServer(server, { id: formatter, output: RenderFormatterOutput }, formatterInput, { renderError: renderServerError }),
                   ),
                 ),
             ),
+          ).pipe(
+            Effect.catchIf(
+              failure => daemon !== undefined && !answeredByServer.has(failure),
+              () => inProcess,
+            ),
           )
-        : yield* locally({
-            command,
-            use: kernel =>
-              Effect.flatMap(kernel.invokeEncoded(operationId, sent).pipe(Effect.mapError(cliErrors.renderCommandError)), output =>
-                renderWith(output, (formatter, formatterInput) =>
-                  kernel
-                    .invokeEncoded(formatter, formatterInput)
-                    .pipe(Effect.flatMap(Schema.decodeUnknownEffect(RenderFormatterOutput)), Effect.mapError(cliErrors.renderError)),
-                ),
-              ),
-          })
+        : yield* inProcess
     const out = yield* Output
     /**
      * A rendered table is laid out here, where the terminal is: the server that answered a `--remote` call has no width

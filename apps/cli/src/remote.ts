@@ -1,55 +1,23 @@
 /* oxlint-disable antislop/no-export-bag -- this module is the one remote-call seam: `ServerCalls` groups the HTTP and socket
-   surface, but `serverTarget`, `thinServerTarget` and `invokeServer` are the pre-boot target resolution `../caller.ts`, the
-   contributed runtime and the tests import by name, both from the booted runtime and from the thin path's dynamic import. */
-import { type AnyOperation, type OperationDef, type StreamKind, type UnaryKind, WireError } from '@maocode/kernel'
+   surface, but `serverTarget` and `thinServerTarget` are the pre-boot target resolution `../caller.ts`, the contributed
+   runtime and the tests import by name, both from the booted runtime and from the thin path's dynamic import. */
+import { type OperationDef, type StreamKind, type UnaryKind, WireError } from '@maocode/kernel'
 import { layerEnvSecrets, type MaocodeConfig, Runtime, type SecretNotFound, Secrets, type SecretsShape } from '@maocode/runtime'
 import { sameAddress } from '@maocode/runtime-contracts/servers'
 import type { Connection } from '@maocode/sdk/client'
-import { ClientInfo } from '@maocode/transport'
+import type { ClientInfo } from '@maocode/transport/client'
 import { Config, Effect, type FileSystem, Option, type Path, Redacted, Schema, Stream } from 'effect'
-import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
 import { diskConfig } from './disk-config.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { projectPath } from './project.ts'
 import { serversOf } from './servers-config.ts'
+import { ServerHttp, type ServerTarget } from './server-call.ts'
 import { served } from './served.ts'
 import { version } from './version.ts'
 
-/** Where a local CLI command reaches the installation's running `mao serve`, and the token it authenticates with. */
-export interface ServerTarget {
-  readonly url: string
-  readonly token: string
-  /**
-   * The name `mao servers add` paired it under, when a pairing resolved the address: the server is another machine, so
-   * a failure names the pairing the reader can repair rather than "the installation's server".
-   */
-  readonly server?: string
-  /**
-   * What this command tells the server it is, sent with every call and every stream. Self-reported and untrusted: it
-   * labels the session in the server's client list, it grants nothing.
-   */
-  readonly client: ClientInfo
-  /**
-   * Where `url` came from: a flag the caller passed, the address this home's running `mao serve` recorded, or the
-   * configured `server.host:server.port`. A failure names the source, so a reader knows whether to start the server,
-   * pass the printed address, or look at another installation entirely. Absent on a target a thin client already holds.
-   */
-  readonly addressFrom?: 'flag' | 'recorded' | 'config' | undefined
-  /**
-   * The installation home that resolution read, named by the `config` failure so the reader knows whose record was
-   * checked. Set whenever `addressFrom` is.
-   */
-  readonly home?: string | undefined
-}
-
 const localHost = (host: string) => (host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host)
-
-const decodeWireError = Schema.decodeUnknownOption(WireError)
-
-/** The `x-maocode-client` header: the same struct as `Hello.client`, encoded as JSON. */
-const encodeClient = Schema.encodeSync(Schema.fromJsonString(ClientInfo))
 
 /** The first of these environment variables that is set: a login shell exports `USER` or `USERNAME`, not both. */
 const firstSet = (names: ReadonlyArray<string>) =>
@@ -202,73 +170,6 @@ export const thinServerTarget = (options: {
     return Option.some(yield* targetFrom({ url: options.url, server: options.server, config: disk.config, secrets }))
   }).pipe(Effect.catch(error => (cliErrors.isCliFailure(error) ? Effect.fail(error) : Effect.succeed(Option.none<ServerTarget>()))))
 
-/**
- * The one failure a caller meets before any operation runs. A server this installation runs is started here; a paired
- * one is another machine, so its name and the pairing commands that repair it are the only useful next step (QA remote
- * 2026-12-01: the paired case said "the installation's server … or pass --url", a flag no command takes). An address
- * that came from `server.host:server.port` says so: on a fleet host another installation's server may answer there, and
- * the fix is the address a `mao serve --port 0` printed, not a setting this reader never chose.
- */
-const unreachable = (target: ServerTarget) => (error: { readonly message: string }) => {
-  if (target.server !== undefined)
-    return cliErrors.failure(
-      `could not reach the paired server ${target.server} at ${target.url}: ${error.message}`,
-      `Check that \`mao serve\` is running there and still bound to that address: \`mao servers list\` shows every pairing, and \`mao servers add ${target.server} <url> --replace\` points this one at a new address once its \`mao web login\` prints a code. This machine cannot start it.`,
-      'server_unreachable',
-    )
-  if (target.addressFrom === 'config')
-    return cliErrors.failure(
-      `could not reach the installation's server at ${target.url} (server.host:server.port; no running mao serve of ${target.home ?? 'this installation'} recorded another address): ${error.message}`,
-      'Start it with `mao serve`, or pass the address a `mao serve --port 0` printed with --remote-url <address> (--server <name> for a paired one).',
-      'server_unreachable',
-    )
-  return cliErrors.failure(
-    `could not reach the installation's server at ${target.url}: ${error.message}`,
-    'Start it with `mao serve` on that address (config server.host/server.port).',
-    'server_unreachable',
-  )
-}
-
-/** The input as the transport sends it: canonical JSON, whatever the operation's input codec encodes to. */
-const toJson = (operationId: string, value: unknown): Effect.Effect<Schema.Json, CliFailure> =>
-  Schema.decodeUnknownEffect(Schema.Json)(value).pipe(
-    Effect.mapError(error =>
-      cliErrors.failure(`${operationId} input is not JSON: ${error.message}`, `Check the value against \`mao ops describe ${operationId}\`.`, 'invalid_value'),
-    ),
-  )
-
-/**
- * `POST /invoke/<id>` on the target's address, keeping its query: a shared daemon scopes its runtime with `?project=`, so
- * the project must survive the path join instead of landing after the operation id.
- */
-const invokeAddress = (target: ServerTarget, operationId: string) => {
-  const address = new URL(target.url)
-  address.pathname = `${address.pathname.replace(/\/+$/u, '')}/invoke/${operationId}`
-  return address.toString()
-}
-
-/** One `POST /invoke/<id>` with an already-encoded body: a non-200 answer fails with the wire error. */
-const post = (target: ServerTarget, operationId: string, input: Schema.Json): Effect.Effect<Schema.Json, WireError | CliFailure> =>
-  Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient
-    const request = HttpClientRequest.post(invokeAddress(target, operationId)).pipe(
-      HttpClientRequest.setHeader('authorization', `Bearer ${target.token}`),
-      HttpClientRequest.setHeader('x-maocode-client', encodeClient(target.client)),
-      HttpClientRequest.bodyJsonUnsafe(input),
-    )
-    const response = yield* client.execute(request).pipe(Effect.mapError(unreachable(target)))
-    const body = yield* response.json.pipe(Effect.mapError(unreachable(target)))
-    if (response.status === 200) return body
-    const wire = decodeWireError(body)
-    if (Option.isSome(wire)) return yield* Effect.fail(wire.value)
-    return yield* Effect.fail(
-      cliErrors.failure(
-        `${operationId} failed with HTTP ${response.status}: ${JSON.stringify(body).slice(0, 300)}`,
-        'The server and this command must run the same version; restart `mao serve` and retry.',
-      ),
-    )
-  }).pipe(Effect.provide(FetchHttpClient.layer))
-
 /** The operation's input encoded to JSON (its Schema validates it, naming the field and the fix), then its output decoded. */
 const exchange = <I, O, E>(target: ServerTarget, operation: OperationDef<I, O, E, UnaryKind>, input: I): Effect.Effect<O, WireError | CliFailure> =>
   Schema.encodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(
@@ -279,8 +180,8 @@ const exchange = <I, O, E>(target: ServerTarget, operation: OperationDef<I, O, E
         'invalid_value',
       ),
     ),
-    Effect.flatMap(body => toJson(operation.id, body)),
-    Effect.flatMap(body => post(target, operation.id, body)),
+    Effect.flatMap(body => ServerHttp.toJson(operation.id, body)),
+    Effect.flatMap(body => ServerHttp.post(target, operation.id, body)),
     Effect.flatMap(body =>
       Schema.decodeUnknownEffect(Schema.toCodecJson(operation.output))(body).pipe(
         Effect.mapError(error =>
@@ -294,7 +195,8 @@ const exchange = <I, O, E>(target: ServerTarget, operation: OperationDef<I, O, E
   )
 
 /**
- * The installation's HTTP surface, grouped so this module keeps three callable exports (`serverTarget`, `thinServerTarget`, `invokeServer`).
+ * The installation's HTTP surface, grouped so this module keeps two callable exports (`serverTarget`, `thinServerTarget`); one
+ * untyped call is `invokeServer` in `./server-call.ts`.
  * `wire` and `rendered` take the operation contract, so the input Schema validates a typed value before it crosses.
  */
 export class ServerCalls {
@@ -309,7 +211,7 @@ export class ServerCalls {
   static readonly stream = <I, O, E>(target: ServerTarget, operation: OperationDef<I, O, E, StreamKind>, input: I): Stream.Stream<O, CliFailure> =>
     overSocket(target, connection => connection.stream(operation, input))
 
-  /** A stream by operation id with a JSON input, answering encoded elements (`ops watch`), like `invokeServer` for a call. */
+  /** A stream by operation id with a JSON input, answering encoded elements (`ops watch`), like `invokeServer` (`./server-call.ts`) for a call. */
   static readonly streamEncoded = (target: ServerTarget, operationId: string, input: Schema.Json): Stream.Stream<unknown, CliFailure> =>
     overSocket(target, connection => connection.streamEncoded(operationId, input))
 
@@ -328,41 +230,10 @@ const overSocket = <A>(target: ServerTarget, open: (connection: Connection) => S
       const sdk = yield* Effect.promise(() => import('@maocode/sdk/client'))
       const connection = yield* sdk
         .remoteConnection(ServerCalls.webSocketUrl(target.url), { token: target.token, client: target.client })
-        .pipe(Effect.mapError(error => (error._tag === 'Disconnected' ? unreachable(target)(error) : cliErrors.renderError(error))))
+        .pipe(Effect.mapError(error => (error._tag === 'Disconnected' ? ServerHttp.unreachable(target)(error) : cliErrors.renderError(error))))
       return open(connection)
     }).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal)),
   ).pipe(Stream.mapError(cliErrors.renderError))
 
 /** The failure a command prints: a wire error rendered the way the command's own wording would, or the CLI failure as is. */
 const renderedFailure = (error: WireError | CliFailure): CliFailure => (Schema.is(WireError)(error) ? cliErrors.renderCommandError(error) : error)
-
-/**
- * One unary call over the transport's HTTP surface, with a failure rendered the way a command prints it: a command
- * names what failed, not the operation it called (`ThreadNotFound (thread nope)`), and the local call paths render the
- * same way, so one command reads the same whether it ran here or on the server.
- */
-export const invokeServer = <O, I>(
-  target: ServerTarget,
-  operation: Pick<AnyOperation, 'id'> & { readonly output: Schema.Codec<O, unknown> },
-  input: I,
-  /**
-   * How a wire failure renders. A generated command or a caller-less handler names what failed without the operation id
-   * (`ThreadNotFound (thread nope)`); `ops run` and `mao tool` keep the id they were told to call (`renderWireError`),
-   * exactly as their local call does.
-   */
-  options: { readonly renderError?: (error: WireError) => CliFailure } = {},
-): Effect.Effect<O, CliFailure> =>
-  toJson(operation.id, input).pipe(
-    Effect.flatMap(body => post(target, operation.id, body)),
-    Effect.flatMap(body =>
-      Schema.decodeUnknownEffect(Schema.toCodecJson(operation.output))(body).pipe(
-        Effect.mapError(error =>
-          cliErrors.failure(
-            `${operation.id} answered a value this CLI cannot decode: ${error.message}`,
-            'The server and this command must run the same version; restart `mao serve` and retry.',
-          ),
-        ),
-      ),
-    ),
-    Effect.mapError(error => (Schema.is(WireError)(error) ? (options.renderError ?? cliErrors.renderCommandError)(error) : error)),
-  )

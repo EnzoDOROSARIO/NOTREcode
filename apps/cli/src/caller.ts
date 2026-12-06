@@ -1,7 +1,8 @@
 import { type KernelShape, WireError } from '@maocode/kernel'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
-import { ServerCalls, invokeServer, serverTarget } from './remote.ts'
+import { ServerCalls, serverTarget } from './remote.ts'
+import { invokeServer } from './server-call.ts'
 import type { RemoteTarget } from './remote-flags.ts'
 import { type CliEnvironment, type CliRequirements, type CliRuntimeOptions, withCliRuntime, withCoreRuntime } from './runtime.ts'
 

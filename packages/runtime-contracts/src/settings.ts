@@ -75,6 +75,8 @@ export const runtimeSettings: RuntimeSettingTable = {
   },
   // Read by every `mao` invocation before it parses, so the next command line uses the letters it names.
   'cli.shortcuts': live,
+  // Read by each one-shot query before it boots, so the next read uses it.
+  'cli.queriesViaDaemon': live,
   // Read by `mao tui` each time it starts.
   'tui.mouse': live,
   // Read by `mao assist` each time it mints a line, so a mirror applies on the next run.

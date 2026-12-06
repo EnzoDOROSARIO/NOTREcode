@@ -123,6 +123,27 @@ describe('the thin clients’ import graph', () => {
   )
 
   /**
+   * `cli.queriesViaDaemon`: a query that finds a running shared daemon reads its slot and posts one call, so neither the
+   * slot reader nor the call may reach a runtime. The call lived in `remote.ts`, whose static `@maocode/runtime` import
+   * (secret store, config) put the whole catalogue back on that path: 2 186 → 1 535 M instructions for
+   * `mao threads list` once it moved to `server-call.ts` (Apple M4, 2026-12-06).
+   */
+  it.effect(
+    'a query read through the shared daemon loads no project runtime',
+    () =>
+      Effect.gen(function* () {
+        for (const file of ['shared-server/query-target.ts', 'server-call.ts']) {
+          const built = yield* bundle(`${import.meta.dirname}/../src/${file}`)
+          assert.isAbove(built.modules.length, 0, `${file} bundled no module`)
+          const pulled = built.modules.filter(id => /packages\/runtime\/src\/(?:index|builtins|profiles)\.ts$/u.test(id))
+          assert.deepStrictEqual(pulled, [], `${file} pulls a project runtime: find the import that reaches it`)
+        }
+      }),
+    // Two rolldown builds of the daemon read's modules.
+    60_000,
+  )
+
+  /**
    * The off-plugin guard runs before `mao help <group>`, `mao server status` and every hand-written command a plugin's
    * operations stand behind. It used to import `@maocode/runtime` to read the built-in catalogue: about a hundred chunks
    * (every built-in's contracts and settings), 1 877 → 1 082 M instructions for `mao server status` once it reads the
