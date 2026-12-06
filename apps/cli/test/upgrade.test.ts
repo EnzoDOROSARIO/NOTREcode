@@ -128,6 +128,28 @@ describe('mao upgrade --run', () => {
     expect(detectInstallation({ script: `${checkout}/apps/cli/src/main.ts`, execPath: '/usr/bin/node', moduleUrl: 'file:///x', checkout }).run).toBeNull()
   })
 
+  it("runs the launcher's declared update command for a checkout, and only a bare command name", () => {
+    // A Nix-built launcher (nixfiles devClis) runs a dedicated checkout and exports `MAO_UPDATE_COMMAND=mao-update`.
+    const launched = detectInstallation({
+      script: `${checkout}/apps/cli/src/main.ts`,
+      execPath: '/usr/bin/node',
+      moduleUrl: 'file:///x',
+      checkout,
+      updateCommand: 'mao-update',
+    })
+    expect(launched.kind).toBe('source')
+    expect(launched.run).toEqual(['mao-update'])
+    expect(launched.update[0]).toContain('mao-update')
+    expect(launched.update[0]).toContain('MAO_UPDATE_COMMAND')
+    // `mao upgrade` builds from the evidence of a source install: it must stay the checkout path.
+    expect(launched.evidence).toBe(checkout)
+    // Anything but a bare name is never run: no path, no argument, no shell.
+    for (const updateCommand of ['rm -rf ~', '/tmp/evil', '../mao-update', 'mao-update;id', ''])
+      expect(
+        detectInstallation({ script: `${checkout}/apps/cli/src/main.ts`, execPath: '/usr/bin/node', moduleUrl: 'file:///x', checkout, updateCommand }).run,
+      ).toBeNull()
+  })
+
   it.effect('prints the command without --yes and runs it with --yes', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

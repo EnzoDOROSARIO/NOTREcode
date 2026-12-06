@@ -62,7 +62,14 @@ const installation = Effect.gen(function* () {
   const here = yield* path.fromFileUrl(new URL('.', import.meta.url)).pipe(Effect.option)
   // The checkout the running code lives in, not the working directory's: a global install run inside a checkout is still npm.
   const checkout = Option.isSome(here) ? yield* Checkout.find(here) : Option.none<string>()
-  return detectInstallation({ script: host.script, execPath: host.execPath, moduleUrl: import.meta.url, checkout: Option.getOrUndefined(checkout) })
+  const updateCommand = yield* Config.option(Config.String('MAO_UPDATE_COMMAND')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+  return detectInstallation({
+    script: host.script,
+    execPath: host.execPath,
+    moduleUrl: import.meta.url,
+    checkout: Option.getOrUndefined(checkout),
+    updateCommand: Option.getOrUndefined(updateCommand),
+  })
 })
 
 /**

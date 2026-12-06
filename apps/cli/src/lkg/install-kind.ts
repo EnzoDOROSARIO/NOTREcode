@@ -13,6 +13,11 @@ export interface InstallFacts {
   readonly moduleUrl: string
   /** The maocode checkout above the running code, when there is one. */
   readonly checkout: string | undefined
+  /**
+   * `MAO_UPDATE_COMMAND`: the update a launcher that runs a checkout declares (nixfiles devClis exports `mao-update`,
+   * which fetches its dedicated checkout, refuses local edits, installs and rebuilds the bundle).
+   */
+  readonly updateCommand?: string | undefined
 }
 
 export interface Installation {
@@ -38,6 +43,9 @@ const binaryRun = (options: { readonly checkout: string; readonly execPath: stri
 ]
 
 const inNixStore = (value: string | undefined) => value?.startsWith('/nix/store/') === true
+
+/** A bare command name resolved on PATH: an env value is never a path, an argument list or a shell string. */
+const bareCommand = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u
 
 export const detectInstallation = (facts: InstallFacts): Installation => {
   // A node interpreter from the nix store runs any install: only a compiled binary, which has no script, is its own execPath.
@@ -70,6 +78,15 @@ export const detectInstallation = (facts: InstallFacts): Installation => {
     const run = script.includes('/pnpm/') ? ['pnpm', 'add', '--global', '@maocode/cli@latest'] : ['npm', 'install', '--global', '@maocode/cli@latest']
     return { kind: 'npm', evidence: script, update: [run.join(' ')], builds: false, run }
   }
+  if (facts.checkout !== undefined && facts.updateCommand !== undefined && bareCommand.test(facts.updateCommand))
+    return {
+      kind: 'source',
+      // The evidence stays the bare checkout: `mao upgrade` builds from that path after the update ran.
+      evidence: facts.checkout,
+      update: [`${facts.updateCommand}   # MAO_UPDATE_COMMAND: the launcher's own update of the checkout it is configured with`],
+      builds: true,
+      run: [facts.updateCommand],
+    }
   if (facts.checkout !== undefined)
     return {
       kind: 'source',
