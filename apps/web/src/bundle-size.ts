@@ -901,7 +901,9 @@ import { type BuiltChunk, buildWeb } from './build.ts'
 // (`replay/thread-replay.ts`, `replay/scrub.ts`), its two reads and its URL, palette and key commands ride the thread view
 // because the transcript at the playhead is drawn synchronously; the scrubber and the presenter's stream are lazy
 // chunks. 71 307 / 344 298 on this Mac (thread-view-part +1 776, scrub +1 031, thread-tab-act +644 B gz against main).
-export const webBudgets = { entryGzipBytes: 71_400, initialGzipBytes: 344_400 } as const
+// Initial 344 400 → 345 000 for owner round 37's second pass (the picker's account groups, the timeline's first-answer
+// receipt, `ModelChange.via` in the threads contracts; the theme previews are lazy): +~470 B gz measured on 340 669.
+export const webBudgets = { entryGzipBytes: 71_400, initialGzipBytes: 345_000 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
