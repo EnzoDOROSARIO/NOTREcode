@@ -55,7 +55,7 @@ export const PluginPanelMessage = UiSchema.TaggedEnum({
   ChoseShot: { step: Schema.Literals([-1, 1]) },
   /** The carousel's desktop / phone switch, when the plugin has both. */
   ChoseSurface: { surface: Schema.Literals(['desktop', 'phone']) },
-  /** Its change notes (newest first, with the versions not read yet) and, for a plugin file, its recorded versions. */
+  /** Its change notes (newest first, with the ones not read yet as `<version>@<date>`) and, for a plugin file, its recorded versions. */
   VersionsLoaded: { notes: Schema.Array(ChangeNote), unread: Schema.Array(Schema.String), entries: Schema.Array(HistoryEntry) },
   ClickedRevert: { to: Schema.Number },
   ConfirmedRevert: { to: Schema.Number },
@@ -120,6 +120,12 @@ export class LoadShot extends Command.Service<LoadShot>()('plugin-panel/LoadShot
 }
 
 /**
+ * A note's identity, `<version>@<date>` as the read cursor writes it: before a first release every note of a plugin
+ * shares one version, so the version alone named two notes alike.
+ */
+const noteId = (note: Pick<ChangeNote, 'version' | 'date'>) => `${note.version}@${note.date}`
+
+/**
  * The plugin's change notes from `plugins.whatsNew` (every one since the first release, and the ones not read yet), and
  * for a plugin file its versions from `plugins.history`. A read only: marking notes read stays the What's new panel's.
  */
@@ -143,7 +149,7 @@ export class LoadVersions extends Command.Service<LoadVersions>()('plugin-panel/
             onSuccess: ([all, unread, entries]) =>
               PluginPanelMessage.VersionsLoaded({
                 notes: all.notes.filter(note => note.plugin === id),
-                unread: unread.notes.filter(note => note.plugin === id).map(note => note.version),
+                unread: unread.notes.filter(note => note.plugin === id).map(noteId),
                 entries,
               }),
             onFailure: error => PluginPanelMessage.Failed({ message: describeError(error) }),
@@ -918,11 +924,11 @@ const versionsView = PluginPanelDef.fragment((h, model: PluginPanelModel, detail
             h.ul.class(styles.rows).children(
               ...model.notes.map(note =>
                 h.li
-                  .key(note.version)
-                  .attr('data-note', note.version)
-                  .attr('data-unread', String(model.unread.includes(note.version)))
+                  .key(noteId(note))
+                  .attr('data-note', noteId(note))
+                  .attr('data-unread', String(model.unread.includes(noteId(note))))
                   .children(
-                    h.strong.children(`${note.version}${model.unread.includes(note.version) ? ' · new' : ''}`),
+                    h.strong.children(`${note.version}${model.unread.includes(noteId(note)) ? ' · new' : ''}`),
                     h.span.class(styles.muted).children(` ${note.date}`),
                     h.ul.class(styles.rows).children(...note.lines.map(line => h.li.key(line).children(line))),
                   ),

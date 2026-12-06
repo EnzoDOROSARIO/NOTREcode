@@ -373,14 +373,14 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
           LoadVersions,
           PluginPanelMessage.VersionsLoaded({
             notes: notes.map(note => ({ ...note, lines: [...note.lines] })),
-            unread: ['1.1.0'],
+            unread: ['1.1.0@2026-12-03'],
             entries: [entry(2, 'active', 'bbbbbbbbbbbbbbbbbbbb'), entry(1, 'good', 'aaaaaaaaaaaaaaaaaaaa')],
           }),
         )
         .click(Locator.attr('data-plugin-tab', 'versions'))
-        .expect(Locator.attr('data-note', '1.1.0'))
+        .expect(Locator.attr('data-note', '1.1.0@2026-12-03'))
         .toHaveAttribute('data-unread', 'true')
-        .expect(Locator.attr('data-note', '1.0.0'))
+        .expect(Locator.attr('data-note', '1.0.0@2026-12-01'))
         .toHaveAttribute('data-unread', 'false')
         .expect(Locator.attr('data-version', '2'))
         .toHaveAttribute('data-version-status', 'active')
@@ -391,6 +391,30 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
         .resolve(RevertVersion, PluginPanelMessage.Retried())
         .expectExact(LoadPlugin.make())
         .resolve(LoadPlugin, PluginPanelMessage.Failed({ message: 'scene' }))
+    }),
+  )
+
+  it.effect('Versions lists two notes of one version, as every plugin before a first release has, each marked by its own day', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PluginPanelNoDeps, {})
+      s.resolve(LoadPlugin, PluginPanelMessage.Loaded({ detail: detail('greeter'), anatomy: anatomy('greeter'), impact: null }))
+        .emitted(IslandEvents.TitleChanged({ title: 'greeter' }))
+        .resolve(
+          LoadVersions,
+          PluginPanelMessage.VersionsLoaded({
+            notes: [
+              { plugin: 'greeter', version: '0.1.0', date: '2026-12-06', lines: ['Greets in French.'] },
+              { plugin: 'greeter', version: '0.1.0', date: '2026-11-29', lines: ['First release.'] },
+            ],
+            unread: ['0.1.0@2026-12-06'],
+            entries: [],
+          }),
+        )
+        .click(Locator.attr('data-plugin-tab', 'versions'))
+        .expect(Locator.attr('data-note', '0.1.0@2026-12-06'))
+        .toHaveAttribute('data-unread', 'true')
+        .expect(Locator.attr('data-note', '0.1.0@2026-11-29'))
+        .toHaveAttribute('data-unread', 'false')
     }),
   )
 })

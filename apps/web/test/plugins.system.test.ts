@@ -258,7 +258,7 @@ describe('Settings > Plugins and the first-run screen', () => {
             yield* Effect.promise(() => page.locator('#plugin-open-panel').click())
             yield* Effect.promise(() => page.keyboard.press('Escape'))
             yield* Effect.promise(() => page.locator('#plugin-panel [data-plugin-tab="versions"]').click())
-            yield* seeAttached(page, '#plugin-panel [data-plugin-section="changelog"] [data-note]')
+            yield* seeAttached(page, '#plugin-panel [data-plugin-section="changelog"] [data-note]:first-child')
             yield* paths.shoot(page, `plugins-${viewport.name}-12-versions.png`)
             yield* Effect.promise(() => page.close())
           }
