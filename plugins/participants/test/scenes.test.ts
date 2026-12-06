@@ -5,7 +5,7 @@ import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { participantsAvatar, participantsGet, participantsList } from '../src/contracts.ts'
 import scenes from '../ui/scenes.ts'
 
-/** Settings › Profile's scenes (`plugins/participants/ui/scenes.ts`) answer its reads through their Schemas. */
+/** Settings › You's scenes (`plugins/participants/ui/scenes.ts`) answer its reads through their Schemas. */
 const kernelFor = (id: string) => {
   const found = scenes.scenes.find(each => each.id === id)
   assert.isDefined(found, `scene ${id} is declared`)

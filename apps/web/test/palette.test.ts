@@ -1,4 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
+import { profileSettingsSection } from '@maocode/config/ui-metadata'
+import { profileSection } from '@maocode/participants/ui-metadata'
 import type { PaletteScope } from '@maocode/runtime-contracts/ui'
 import { landCommand } from '@maocode/workspace-jj/ui-metadata'
 import { pageActions, shellActions } from '../src/web/shell-actions.ts'
@@ -107,6 +109,29 @@ describe('command palette rows', () => {
       for (const query of ['graph', 'revisions', 'commits', 'git']) assert.include(keys(query), 'action:panel.open:test.graph', query)
     } finally {
       remove()
+    }
+  })
+
+  // Two Settings sections were both called Profile: your own identity (participants) and the configuration profiles
+  // (config). Yours is You, theirs Profiles, so the rail and the palette never offer the same row twice.
+  it('gives your identity and the configuration profiles two different Settings rows', () => {
+    const register = (section: typeof profileSection | typeof profileSettingsSection) =>
+      pageRegistry.registerSettingsSection({
+        plugin: section.plugin,
+        id: section.id,
+        title: section.title,
+        group: section.group,
+        keywords: section.keywords,
+      })
+    const removeMine = register(profileSection)
+    const removeProfiles = register(profileSettingsSection)
+    try {
+      const labels = rowsOf({ query: 'Settings', context }).map(row => row.label)
+      assert.include(labels, 'Settings: You')
+      assert.include(labels, 'Settings: Profiles')
+    } finally {
+      removeProfiles()
+      removeMine()
     }
   })
 

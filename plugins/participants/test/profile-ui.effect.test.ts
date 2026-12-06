@@ -11,7 +11,7 @@ import type { Profile } from '../src/contracts.ts'
 import { LoadMe, LoadPeople, ProfileMessage, ProfileSettingsNoDeps, ReadPicture, SaveNickname, SaveProfile } from '../src/ui/profile.ts'
 
 /**
- * Settings › Profile: the participants plugin declares one Settings section drawn by its own island, and the scenes
+ * Settings › You: the participants plugin declares one Settings section drawn by its own island, and the scenes
  * drive it — the name saved on its own, the default restored, a color picked, a picture uploaded and removed, and a
  * nickname set and cleared on someone else's row.
  */
@@ -40,7 +40,7 @@ describe('Profile settings section', () => {
       const sections = entries.flatMap(entry => (entry._tag === 'SettingsSection' && entry.plugin === 'participants' ? [entry] : []))
       assert.deepStrictEqual(
         sections.map(section => [section.id, section.title, section.category, section.source?._tag === 'Island' ? section.source.module : null]),
-        [['participants.profile', 'Profile', 'general', '@maocode/participants/ui/profile']],
+        [['participants.profile', 'You', 'general', '@maocode/participants/ui/profile']],
       )
     }).pipe(Effect.provide(database)),
   )

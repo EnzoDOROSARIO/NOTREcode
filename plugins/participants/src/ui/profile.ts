@@ -22,7 +22,7 @@ import {
 } from '../contracts.ts'
 
 /**
- * Settings › Profile: how you appear to the people and agents sharing your threads, and what you call them. The top
+ * Settings › You: how you appear to the people and agents sharing your threads, and what you call them. The top
  * half copies Linear's Settings › Profile (the picture first with Change and Remove, then the name, saved on its own;
  * initials stand in for a missing picture) with the three colors this installation draws presence and cursors in; the
  * People list copies a messenger's private contact name (Telegram, iOS Contacts): a nickname only you see, set and

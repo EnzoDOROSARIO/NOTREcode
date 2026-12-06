@@ -67,7 +67,7 @@ On by default (`mao plugins disable participants` turns it off). The entry cost 
 
 1. Federation: the peer announce wiring (after `capabilities.accept`, and re-announcing after the caller's own `set`) ships with the federation step of `plans`' participant-profiles plan; the operation and its capability allowlist are here.
 2. The palette ships three hues until design adds non-semantic hue tokens (`amber`, `red` and `violet` are semantic today).
-3. The Settings › Profile page (name, color, avatar, nicknames) is the UI step of the same plan.
+3. The Settings › You page (name, color, avatar, nicknames) is the UI step of the same plan.
 
 ## Progress
 

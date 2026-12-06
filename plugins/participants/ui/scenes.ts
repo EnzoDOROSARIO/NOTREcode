@@ -2,7 +2,7 @@ import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
 import type { Profile } from '../src/contracts.ts'
 
 /**
- * Settings › Profile (`plugins/participants/src/ui/profile.ts`): a fresh installation where you are your default name
+ * Settings › You (`plugins/participants/src/ui/profile.ts`): a fresh installation where you are your default name
  * and nobody else is known, the read in flight, a refused read, and a person with a name, a picture and a color beside
  * the agents and people they share threads with, one of them nicknamed — on a desktop and on a phone.
  */

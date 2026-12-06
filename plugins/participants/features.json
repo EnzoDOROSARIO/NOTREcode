@@ -93,7 +93,7 @@
     },
     {
       "id": "profile-settings",
-      "title": "Settings › Profile: your picture, name and color, and the nicknames you keep for others",
+      "title": "Settings › You: your picture, name and color, and the nicknames you keep for others",
       "summary": "One Settings section owned by the participants plugin, after Linear's Settings › Profile: the picture first (initials on your color when there is none) with Upload or Change picture and Remove, the display name saved on its own with the default as its placeholder and Use default name to go back, and the color as three swatches, each one participants.set with only that field. Below, People lists everyone else this installation knows with their kind; a nickname only you see is set in place (Enter saves, Escape cancels) and cleared, after a messenger's private contact name. A caller who may not list everyone still edits their own profile.",
       "surfaces": ["web"],
       "operations": ["participants.get", "participants.set", "participants.list", "participants.nickname", "participants.avatar"],
