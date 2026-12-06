@@ -1,4 +1,5 @@
 import { buttonKit } from './button-classes.kit.ts'
+import { checkboxKit } from './checkbox.kit.ts'
 import { countBadgeKit } from './count-badge.kit.ts'
 import { designKit } from './design.kit.ts'
 import { dialogChromeKit } from './dialog-chrome.kit.ts'
@@ -20,6 +21,7 @@ export const kitEntries: ReadonlyArray<KitEntry> = [
   buttonKit,
   headerChipKit,
   switchKit,
+  checkboxKit,
   selectFieldKit,
   countBadgeKit,
   iconsKit,

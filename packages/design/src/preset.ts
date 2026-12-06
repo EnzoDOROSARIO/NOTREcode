@@ -268,7 +268,9 @@ export const maocodePreset = define.preset(
       /*
        * One checkbox (DSH's, as its kit draws it): a 16 px box with the field's 3:1 edge and a 4 px corner, the switch's
        * "on" fill (`control-on`) and its check when on, a dash when mixed. The native control keeps its keys, form value and
-       * label click.
+       * label click. The base is zero-specificity (any class restyles it) and each state is one pseudo-class above it:
+       * YumCSS sorts global rules by selector, so a `:where(…:checked)` state of equal weight came before the base rule
+       * and a ticked box drew empty.
        */
       ':where(input[type="checkbox"])': {
         appearance: 'none',
@@ -301,13 +303,13 @@ export const maocodePreset = define.preset(
         maskPosition: 'center',
         opacity: 0,
       },
-      ':where(input[type="checkbox"]:checked, input[type="checkbox"]:indeterminate)': { backgroundColor: 'control-on', borderColor: 'control-on' },
-      ':where(input[type="checkbox"]:checked)::before': { opacity: 1 },
-      ':where(input[type="checkbox"]:indeterminate)::before': {
+      ':where(input[type="checkbox"]):checked, :where(input[type="checkbox"]):indeterminate': { backgroundColor: 'control-on', borderColor: 'control-on' },
+      ':where(input[type="checkbox"]):checked::before': { opacity: 1 },
+      ':where(input[type="checkbox"]):indeterminate::before': {
         opacity: 1,
         maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E")`,
       },
-      ':where(input[type="checkbox"]:disabled)': { opacity: 0.5, cursor: 'not-allowed' },
+      ':where(input[type="checkbox"]):disabled': { opacity: 0.5, cursor: 'not-allowed' },
       'p:empty': { display: 'none' },
       '::selection': { backgroundColor: 'accent-subtle', color: 'fg' },
       // Quoted passages (`@maocode/web-plugin/quote-marks`, CSS Custom Highlights): a draft annotation is underlined in
