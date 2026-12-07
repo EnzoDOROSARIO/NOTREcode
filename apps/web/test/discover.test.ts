@@ -3,7 +3,6 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { afterEach, assert, describe, it } from '@effect/vitest'
 import type { MarketEntry, PluginAnatomy } from '@maocode/plugin-manager/contracts'
-import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
 import {
   DiscoverGallery,
@@ -305,6 +304,7 @@ describe('Discover marketplace', () => {
           .toExist()
           .expect(Locator.inside(card('bell-ring'), Locator.attr('data-plugin-glyph', 'bell')))
           .toExist()
+          .click(Locator.attr('id', 'discover-display-toggle'))
           .click(Locator.attr('data-discover-layout', 'list'))
           .expect(Locator.inside(card('goals'), Locator.attr('data-plugin-tile')))
           .toHaveText('')
@@ -607,11 +607,13 @@ describe('Discover marketplace', () => {
         .toExist()
         .expect(Locator.inside(Locator.attr('data-thumb', backlogShot), Locator.tag('img')))
         .toExist()
-        // No screenshot: the plugin's glyph on its own tint (Obsidian's and VS Code's icon tiles), never its name in a grey box.
-        .expect(Locator.inside(Locator.inside(card('goals'), Locator.attr('data-thumb', '')), Locator.attr('data-plugin-glyph')))
+        // No screenshot: Obsidian's card, the plugin's glyph square beside its name, no empty picture frame.
+        .expect(Locator.inside(card('goals'), Locator.attr('data-compact')))
         .toExist()
-        .expect(Locator.inside(card('goals'), Locator.attr('data-thumb', '')))
-        .toHaveText('')
+        .expect(Locator.inside(card('goals'), Locator.attr('data-plugin-glyph', 'bot')))
+        .toExist()
+        .expect(Locator.inside(card('goals'), Locator.attr('data-thumb')))
+        .toBeAbsent()
     }),
   )
 
@@ -629,7 +631,8 @@ describe('Discover marketplace', () => {
           .expect(Locator.attr('data-size', 'medium'))
           .toExist()
       first
-        .childEmit(SelectField, 'discover-size', SelectFieldEvents.Changed({ value: 'large' }))
+        .click(Locator.attr('id', 'discover-display-toggle'))
+        .click(Locator.attr('data-discover-size', 'large'))
         .expectHas(discoverUrl.writing.make({ texts: { size: 'large' }, mode: 'replace' }))
         .resolve(discoverUrl.writing, undefined)
         .expect(Locator.attr('data-size', 'large'))
@@ -731,6 +734,33 @@ describe('Discover marketplace', () => {
         .toExist()
         .expect(Locator.inside(Locator.attr('data-group', 'agents'), card('goals')))
         .toExist()
+    }),
+  )
+
+  it.effect('Display (Linear) holds the view, the card size and the grouping, and on a phone the state and the categories; Escape closes it', () =>
+    Effect.gen(function* () {
+      const s = yield* scene()
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(LoadShot, thumb)
+        // Closed, the toolbar is the search, the state and Display: no layout or size control in it.
+        .expect(Locator.attr('data-discover-layout', 'grid'))
+        .toBeAbsent()
+        .expect(Locator.attr('id', 'discover-display-toggle'))
+        .toHaveAttribute('aria-expanded', 'false')
+        .click(Locator.attr('id', 'discover-display-toggle'))
+        .expect(Locator.inside(Locator.attr('id', 'discover-display'), Locator.attr('data-discover-layout', 'list')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('id', 'discover-display'), Locator.attr('data-discover-size', 'medium')))
+        .toExist()
+        // The phone's copy of the filters (drawn only at phone width), so the grid starts above the fold.
+        .expect(Locator.inside(Locator.attr('id', 'discover-display-tags'), Locator.attr('data-tag', 'agents')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('id', 'discover-display'), Locator.attr('data-discover-state', 'off')))
+        .toExist()
+        .keydown(Locator.attr('id', 'discover-display-toggle'), 'Escape')
+        .expect(Locator.attr('id', 'discover-display'))
+        .toBeAbsent()
     }),
   )
 })

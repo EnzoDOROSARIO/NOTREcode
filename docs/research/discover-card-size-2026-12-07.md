@@ -37,7 +37,7 @@ What none of them do that maocode needs: two Discover panels side by side keep t
 
 ## Built
 
-1. `discover-component.ts`: `discoverUrl` (`PanelUrl`, field `size`), the Card size select, three grid column widths
+1. `discover-component.ts`: `discoverUrl` (`PanelUrl`, field `size`), the Card size segment (in the Display menu since round 4), three grid column widths
    (200 / 300 / 440 px; small is two across a phone, large keeps the whole 16:9 picture on a phone), a small card hides
    its badge row (the switch says the state).
 2. Rows read the same screenshots the grid reads (one `shots` cache, six reads at a time); a row's tile shows the image,
@@ -59,18 +59,35 @@ Blinded pairs (ours against the reference, sides shuffled per pair): list 1280 (
 GPT 6.2 Sol (`codex exec -s read-only`) and DeepSeek 4.1 Flash (`flash-seat.sh --image`, pixels). The Opus seat was not
 run: `claude -p` could not be shown to avoid the account the brief excludes.
 
-| Round | Changes before it                                                        | Flash (ours, median) | Sol (ours, median) |
-| ----- | ------------------------------------------------------------------------ | -------------------- | ------------------ |
-| 1     | first build                                                              | 6.75                 | (seat failed)      |
-| 2     | rows 120 px (Steam), aligned switches, large cards less zoomed           | 7                    | 5.75               |
-| 3     | small cards icon-led (VS Code tiles, no screenshot read), semibold names | 6.5                  | 6                  |
+| Round | Changes before it                                                          | Flash (ours, median) | Sol (ours, median) |
+| ----- | -------------------------------------------------------------------------- | -------------------- | ------------------ |
+| 1     | first build                                                                | 6.75                 | (seat failed)      |
+| 2     | rows 120 px (Steam), aligned switches, large cards less zoomed             | 7                    | 5.75               |
+| 3     | small cards icon-led (VS Code tiles, no screenshot read), semibold names   | 6.5                  | 6                  |
+| 4     | Display menu (Linear); compact no-image cards at medium/large (Obsidian)   | 6.25                 | 6.5                |
+| 5     | phone rows: two lines of pitch, narrower picture and switch; one-line note | 7.25                 | 6.25               |
+
+A first round-5 run judged stale captures (the capture had failed under load) and was discarded; the table holds the
+rerun.
 
 Our pairs' scores swing between rounds on unchanged pairs (Flash: no-image 1280 8.5 → 7 → 7, list 390 8 → 7 → 6), so
 the median sits at 6–7 and has not reached 8. What both seats repeat:
 
-1. Phone: the results start below the fold, under the search, the state segment, the layout row, the catalog note and
-   the chips. That is the page's own chrome, not this change; Linear's Display menu (layout, size and grouping in one
-   popover) would take one row away. Left for a follow-up.
-2. A plugin with no screenshot as a compact card (Obsidian's icon beside the title) instead of a tinted 16:9 frame. Kept
-   the frame at medium and large so a row of cards keeps one height; the small size is now exactly that compact tile.
+1. Phone: the results started below the fold, under the search, the state segment, the layout row, the catalog note
+   and the chips. Done in round 4: Linear's Display menu (view, card size, grouping; on a phone also the state and the
+   categories), and the catalog note is one line on a phone. Phone results start at about 245 px instead of 470 px.
+2. A plugin with no screenshot as a compact card (Obsidian's icon beside the title) instead of a tinted 16:9 frame. Done
+   in round 4.
 3. Marketplace metadata (publisher, installs, rating) the catalog does not carry: skipped.
+
+Rounds 4–5 (after the Display menu and the compact cards):
+
+1. The asks reverse themselves. Rounds 1–3 asked for icon-led compact cards in place of the tinted 16:9 frame; round 5
+   asks for "a fixed-ratio thumbnail with an icon, never an oversized card area", the round-1 design. Both seats score
+   the medium grid's mixed geometry lowest (5.5–6.5) whichever way it is drawn.
+2. Both blame the screenshots themselves: at card size the catalog's captures are mostly empty window chrome. That is
+   each plugin's screenshot content, outside Discover.
+3. Sol named the product under review in rounds 2, 4 and 5 (`codex exec` sees the repository), so its rounds are not
+   blind.
+4. Asked and not done: drop the catalog note and move Refresh into the toolbar (its stale and unreachable wording is
+   pinned by its own tests), quieter per-card switches (the owner's one-click switch, round 34 item 5).

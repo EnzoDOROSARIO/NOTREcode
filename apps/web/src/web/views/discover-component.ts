@@ -1,4 +1,4 @@
-import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { CatalogView } from '@maocode/discover-ui/view'
 import {
@@ -81,6 +81,9 @@ export const DiscoverMessage = UiSchema.TaggedEnum({
   LayoutPicked: { layout: Schema.String },
   GroupPicked: { group: Schema.String },
   SizePicked: { size: Schema.String },
+  /** Display pressed (Linear's Display): the menu holding the view, the size, the grouping and, on a phone, the filters. */
+  DisplayToggled: {},
+  DisplayClosed: {},
   /** The panel's own URL state, read as it opens and on Back or Forward. */
   SizeByUrl: { size: CardSize },
   Selected: { id: Schema.String },
@@ -333,6 +336,8 @@ const DiscoverModel = Schema.Struct({
   layout: DiscoverLayout,
   group: DiscoverGroup,
   size: CardSize,
+  /** Whether the Display menu is open: transient, so never in the URL. */
+  display: Schema.Boolean,
   /** Where the public catalog stands; `null` until the catalog answered. */
   index: Schema.NullOr(MarketIndexStatus),
   /** The permissions a plugin being installed asks for, waiting for the person to allow them. */
@@ -387,16 +392,19 @@ const styles = {
   // A small card is VS Code's Marketplace tile: the plugin's glyph square beside its name, no screenshot (a 200 px crop
   // of a window shows nothing), the pitch, then the state and the switch on one line.
   cardBodySmall: css.class({ padding: 1.25, flex: '1 1 auto' }),
+  glyphTile: css.class({ display: 'grid', placeItems: 'center', flex: 'none' }),
   glyphSmall: css.class({
-    display: 'grid',
-    placeItems: 'center',
-    flex: 'none',
     width: '32px',
     height: '32px',
     borderRadius: 'md',
     '& > span': { width: '18px', height: '18px' },
   }),
   metaEnd: css.class({ marginInlineStart: 'auto' }),
+  // A plugin with no screenshot at medium or large: Obsidian's card, its glyph beside its name, a longer pitch in the
+  // room a picture would take, the badges at the foot so a row of cards still ends on one line.
+  glyphCompact: css.class({ width: '40px', height: '40px', borderRadius: 'lg', '& > span': { width: '22px', height: '22px' } }),
+  pitchLong: css.class({ maxHeight: '5.6em' }),
+  metaFoot: css.class({ marginTop: 'auto' }),
   card: css.class({
     boxSizing: 'border-box',
     display: 'flex',
@@ -435,16 +443,6 @@ const styles = {
   thumbZoom: css.class({ transform: 'scale(1.6)' }),
   // A large card has the room to show more of the window.
   thumbZoomLarge: css.class({ transform: 'scale(1.25)' }),
-  // No screenshot (Obsidian's community list, VS Code's Marketplace): the plugin's glyph on a square of its own colour,
-  // centred on the same colour's tint, so a card without a picture still reads as that plugin and not as a hole.
-  thumbGlyph: css.class({
-    display: 'grid',
-    placeItems: 'center',
-    height: '44%',
-    aspectRatio: '1',
-    borderRadius: 'lg',
-    '& > span': { width: '50%', height: '50%' },
-  }),
   cardHead: css.class({ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }),
   // A row's or a page's picture: the 16:9 frame of the card's screenshot, or the plugin's glyph centred in its tint.
   tile: css.class({
@@ -461,7 +459,7 @@ const styles = {
     '& > span': { width: '40%', height: '40%' },
   }),
   // A row's picture: Steam's search-result capsule, the card's screenshot at a list's size.
-  tileRow: css.class({ width: '120px', phone: { width: '88px' } }),
+  tileRow: css.class({ width: '120px', phone: { width: '72px' } }),
   tileHero: css.class({ width: '96px' }),
   tileImage: css.class({ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top left', transform: 'scale(1.6)', transformOrigin: '72% 0' }),
   // A tile with no screenshot: its tint shows, not the grey frame.
@@ -503,10 +501,10 @@ const styles = {
     color: 'fg-muted',
     fontSize: 'sm',
     lineHeight: 'snug',
-    // Two lines of pitch, so every card in a row has the same height.
-    maxHeight: '2.8em',
     overflow: 'hidden',
   }),
+  // Two lines of pitch, so every card in a row has the same height.
+  pitchShort: css.class({ maxHeight: '2.8em' }),
   meta: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, color: 'fg-subtle', fontSize: 'xs' }),
   cardSwitch: css.class({ position: 'relative', zIndex: 1, phone: { minHeight: '44px' } }),
   // One scrolling row on a phone (Linear's and Raycast's filter bars), wrapped rows on a desktop.
@@ -543,13 +541,52 @@ const styles = {
   toastAdds: css.class({ marginInlineStart: '8px', color: 'fg-muted' }),
   row: css.class({ position: 'relative' }),
   // One switch width down the list, so Enable and Disable line up (Steam's price column).
-  rowSwitch: css.class({ '& > button[data-toggle], & > button[data-install]': { minWidth: '84px', justifyContent: 'center' } }),
+  rowSwitch: css.class({ '& > button[data-toggle], & > button[data-install]': { minWidth: '84px', justifyContent: 'center', phone: { minWidth: '72px' } } }),
   // A phone row keeps the name, the pitch and the switch: the badges would squeeze the name to a few letters.
   rowMeta: css.class({ phone: { display: 'none' } }),
-  rowPitch: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  // One line of pitch on a desktop row; two on a phone, where the row is narrow (Steam's and the App Store's phone rows).
+  rowPitch: css.class({
+    margin: 0,
+    color: 'fg-muted',
+    fontSize: 'sm',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    phone: { whiteSpace: 'normal', lineHeight: 'snug', maxHeight: '2.75em' },
+  }),
   groups: css.class({ display: 'flex', flexDirection: 'column', gap: 2.5, minWidth: 0 }),
   groupTitle: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, margin: 0, fontSize: 'md', fontWeight: 'medium', color: 'fg' }),
-  viewControls: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, marginInlineStart: 'auto', phone: { marginInlineStart: 0 } }),
+  // The toolbar's end: the Display button and, under it, its menu.
+  displayAnchor: css.class({ position: 'relative', marginInlineStart: 'auto', flex: 'none' }),
+  displayButton: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, phone: { minHeight: '44px', minWidth: '44px' } }),
+  displayDot: css.class({ width: '6px', height: '6px', borderRadius: 'full', backgroundColor: 'accent' }),
+  // Backlog's Display popover (Linear's): under the button's end, never a strip that pushes the grid.
+  displayMenu: css.class({
+    position: 'absolute',
+    top: 'calc(100% + 4px)',
+    right: 0,
+    zIndex: 4,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.5,
+    width: '320px',
+    boxSizing: 'border-box',
+    padding: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+    fontSize: 'sm',
+    phone: { position: 'fixed', top: 'auto', bottom: '8px', left: '8px', right: '8px', width: 'auto', maxHeight: '70vh', overflowY: 'auto' },
+  }),
+  displayRow: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, minWidth: 0 }),
+  displayLabel: css.class({ color: 'fg-muted', flex: 'none' }),
+  // The filters live in the toolbar on a desktop and in Display on a phone, so the results start above the fold.
+  wideOnly: css.class({ phone: { display: 'none' } }),
+  phoneOnly: css.class({ display: 'none', phone: { display: 'flex' } }),
+  menuTags: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5, minWidth: 0 }),
   // A chip nothing matches under the other filters stays in place, quiet, so the bar never reflows as they change.
   tagEmpty: css.class({ '&[data-empty]': { opacity: 0.55 } }),
   tagRule: css.class({ alignSelf: 'stretch', width: '1px', marginInline: 0.5, backgroundColor: 'border', flex: 'none' }),
@@ -647,7 +684,16 @@ const styles = {
   feature: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
   featureTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'medium', color: 'fg' }),
   impact: css.class({ margin: 0, color: 'warning-ink', fontSize: 'sm' }),
-  indexNote: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, color: 'fg-muted', fontSize: 'sm' }),
+  // One line on a phone, the words cut before Refresh, so the results start higher.
+  indexNote: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 1,
+    color: 'fg-muted',
+    fontSize: 'sm',
+    phone: { flexWrap: 'nowrap', '& > span': { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+  }),
   grant: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -793,27 +839,27 @@ const thumbOf = (entry: MarketEntry): string | null => entry.screenshots.find(pa
 const loading = (shot: typeof Shot.Type | undefined) => shot !== undefined && shot.src === null && shot.error === ''
 
 const thumbView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: DiscoverModel) => {
-  const shots = model.shots
   const file = thumbOf(entry)
-  const shot = file === null ? undefined : shots[file]
-  const waiting = loading(shot) || (file !== null && shot === undefined)
-  const tinted = shot?.src === undefined || shot.src === null ? !waiting : false
-  const tone = toneOf(entry)
+  const src = file === null ? null : (model.shots[file]?.src ?? null)
   return h.div
-    .class(`${styles.thumb} ${model.size === 'large' ? '' : styles.thumbStrip} ${tinted ? tone.tint : styles.muted}`)
+    .class(`${styles.thumb} ${model.size === 'large' ? '' : styles.thumbStrip} ${styles.muted}`)
     .attr('data-thumb', file ?? '')
     .attr('aria-hidden', 'true')
     .children(
-      shot?.src !== undefined && shot.src !== null
-        ? h.img
+      src === null
+        ? null
+        : h.img
             .class(`${styles.thumbImage} ${model.size === 'large' ? styles.thumbZoomLarge : styles.thumbZoom}`)
-            .attr('src', shot.src)
+            .attr('src', src)
             .attr('alt', '')
-            .attr('loading', 'lazy')
-        : tinted
-          ? h.span.class(`${styles.thumbGlyph} ${tone.solid}`).children(glyph(h, entry))
-          : null,
+            .attr('loading', 'lazy'),
     )
+}
+
+/** No screenshot to lead with: none declared, or the one declared could not be read. */
+const pictureless = (entry: MarketEntry, shots: DiscoverModel['shots']) => {
+  const file = thumbOf(entry)
+  return file === null || (shots[file]?.error ?? '') !== ''
 }
 
 const cardTitle = (h: Html.H<DiscoverMessage>, entry: MarketEntry) =>
@@ -833,44 +879,62 @@ const cardMeta = (h: Html.H<DiscoverMessage>, entry: MarketEntry, options: { rea
   !options.full || entry.tags[0] === undefined ? null : h.span.children(pluginTagTitles[entry.tags[0]]),
 ]
 
-const cardView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: DiscoverModel) =>
-  h.li
+const glyphTile = (h: Html.H<DiscoverMessage>, entry: MarketEntry, size: string) =>
+  h.span
+    .attr('aria-hidden', 'true')
+    .attr('data-plugin-tile', entry.id)
+    .class(`${styles.glyphTile} ${size} ${toneOf(entry).solid}`)
+    .children(glyph(h, entry))
+
+const cardView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: DiscoverModel) => {
+  const pending = model.pending === entry.id
+  const pitch = (long: boolean) =>
+    h.p.class(`${styles.pitch} ${long ? styles.pitchLong : styles.pitchShort}`).children(InlineMarkdown(h, entry.pitch ?? entry.description))
+  const body = () => {
+    // Small is VS Code's Marketplace tile: the glyph square beside the name, the state and the switch on one line.
+    if (model.size === 'small')
+      return [
+        h.div
+          .class(`${styles.cardBody} ${styles.cardBodySmall}`)
+          .children(
+            h.div.class(styles.cardHead).children(glyphTile(h, entry, styles.glyphSmall), cardTitle(h, entry)),
+            pitch(false),
+            h.div
+              .class(styles.meta)
+              .children(...cardMeta(h, entry, { full: false }), h.span.class(styles.metaEnd).children(switchButton(h, entry, { pending, page: false }))),
+          ),
+      ]
+    if (pictureless(entry, model.shots))
+      return [
+        h.div
+          .class(`${styles.cardBody} ${styles.cardBodySmall}`)
+          .attr('data-compact', '')
+          .children(
+            h.div
+              .class(styles.cardHead)
+              .children(glyphTile(h, entry, styles.glyphCompact), cardTitle(h, entry), switchButton(h, entry, { pending, page: false })),
+            pitch(true),
+            h.div.class(`${styles.meta} ${styles.metaFoot}`).children(...cardMeta(h, entry, { full: true })),
+          ),
+      ]
+    return [
+      thumbView(h, entry, model),
+      h.div
+        .class(styles.cardBody)
+        .children(
+          h.div.class(styles.cardHead).children(cardTitle(h, entry), switchButton(h, entry, { pending, page: false })),
+          pitch(false),
+          h.div.class(styles.meta).children(...cardMeta(h, entry, { full: true })),
+        ),
+    ]
+  }
+  return h.li
     .key(entry.id)
     .class(`${styles.card} ${styles.relative} ${styles.cardFocus}`)
     .attr('data-plugin', entry.id)
     .attr('data-state', entry.status)
-    .children(
-      ...(model.size === 'small'
-        ? [
-            h.div.class(`${styles.cardBody} ${styles.cardBodySmall}`).children(
-              h.div.class(styles.cardHead).children(
-                h.span
-                  .attr('aria-hidden', 'true')
-                  .attr('data-plugin-tile', entry.id)
-                  .class(`${styles.glyphSmall} ${toneOf(entry).solid}`)
-                  .children(glyph(h, entry)),
-                cardTitle(h, entry),
-              ),
-              h.p.class(styles.pitch).children(InlineMarkdown(h, entry.pitch ?? entry.description)),
-              h.div
-                .class(styles.meta)
-                .children(
-                  ...cardMeta(h, entry, { full: false }),
-                  h.span.class(styles.metaEnd).children(switchButton(h, entry, { pending: model.pending === entry.id, page: false })),
-                ),
-            ),
-          ]
-        : [
-            thumbView(h, entry, model),
-            h.div
-              .class(styles.cardBody)
-              .children(
-                h.div.class(styles.cardHead).children(cardTitle(h, entry), switchButton(h, entry, { pending: model.pending === entry.id, page: false })),
-                h.p.class(styles.pitch).children(InlineMarkdown(h, entry.pitch ?? entry.description)),
-                h.div.class(styles.meta).children(...cardMeta(h, entry, { full: true })),
-              ),
-          ]),
-    )
+    .children(...body())
+}
 
 /** VS Code's Extensions list: the picture, the name and one line of pitch, the badges, the switch; the row opens the page. */
 const rowView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: DiscoverModel) =>
@@ -992,7 +1056,7 @@ const tagChip = (h: Html.H<DiscoverMessage>, options: { readonly facet: string; 
  * the whole catalog, so they never jump, and each count follows the search and the state (Steam's and Algolia's facets):
  * Collaboration says how many disabled plugins it holds once Disabled is picked.
  */
-const tagBar = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
+const tagBar = (h: Html.H<DiscoverMessage>, model: DiscoverModel, place: { readonly id: string; readonly className: string }) => {
   const narrowed = model.entries.filter(entry => stateMatches(model.state, entry) && matchesMarketQuery(entry, model.query))
   const totals = new Map<PluginTag, number>()
   for (const entry of model.entries) for (const tag of entry.tags) totals.set(tag, (totals.get(tag) ?? 0) + 1)
@@ -1002,8 +1066,8 @@ const tagBar = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
   return h.div
     .attr('role', 'group')
     .attr('aria-label', 'Category')
-    .attr('id', 'discover-tags')
-    .class(styles.tags)
+    .attr('id', place.id)
+    .class(place.className)
     .children(
       tagChip(h, { facet: '', title: 'All', count: narrowed.length, picked: model.tag }),
       ...tags.map(tag => tagChip(h, { facet: tag, title: pluginTagTitles[tag], count: countOf(tag), picked: model.tag })),
@@ -1074,35 +1138,43 @@ const stateCounts = (model: DiscoverModel) => {
   return { all: narrowed.length, on: count('on'), off: count('off'), available: count('available') }
 }
 
-const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
-  const visible = visibleOf(model)
+/** The state segment, with each state's count: in the toolbar on a desktop, in Display on a phone. */
+const stateSegment = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
   const counts = stateCounts(model)
-  return [
-    h.div.class(panelClasses.toolbar).children(
-      h.label.class(srOnly).attr('for', 'discover-search').children('Search plugins'),
-      h.input
-        .class(panelClasses.search)
-        .attr('id', 'discover-search')
-        .attr('type', 'search')
-        .attr('autocomplete', 'off')
-        .attr('placeholder', 'Search plugins and features')
-        .value(model.query)
-        .on('input', ({ value }) => DiscoverMessage.Searched({ query: value })),
-      PanelParts.segmented(h, {
-        label: 'State',
-        value: model.state,
-        marker: 'data-discover-state',
-        options: [
-          { value: 'all', label: `All ${counts.all}` },
-          { value: 'on', label: `Enabled ${counts.on}` },
-          { value: 'off', label: `Disabled ${counts.off}` },
-          ...(model.state === 'available' || model.entries.some(entry => entry.status === 'available')
-            ? [{ value: 'available', label: `Not installed ${counts.available}` }]
-            : []),
-        ],
-        onPick: state => DiscoverMessage.StatePicked({ state }),
-      }),
-      h.div.class(styles.viewControls).children(
+  return PanelParts.segmented(h, {
+    label: 'State',
+    value: model.state,
+    marker: 'data-discover-state',
+    options: [
+      { value: 'all', label: `All ${counts.all}` },
+      { value: 'on', label: `Enabled ${counts.on}` },
+      { value: 'off', label: `Disabled ${counts.off}` },
+      ...(model.state === 'available' || model.entries.some(entry => entry.status === 'available')
+        ? [{ value: 'available', label: `Not installed ${counts.available}` }]
+        : []),
+    ],
+    onPick: state => DiscoverMessage.StatePicked({ state }),
+  })
+}
+
+const displayRow = (h: Html.H<DiscoverMessage>, label: string, control: View.Input<DiscoverMessage>) =>
+  h.div.class(styles.displayRow).children(h.span.class(styles.displayLabel).children(label), control)
+
+/**
+ * Linear's Display: the view, the card size and the grouping in one menu under one button, so the toolbar is the
+ * search and the state. On a phone the state and the categories move in too, and the results start above the fold.
+ */
+const displayMenu = (h: Html.H<DiscoverMessage>, model: DiscoverModel) =>
+  h.div
+    .key('discover-display')
+    .attr('id', 'discover-display')
+    .attr('role', 'dialog')
+    .attr('aria-label', 'Display options')
+    .class(styles.displayMenu)
+    .children(
+      displayRow(
+        h,
+        'View',
         PanelParts.segmented(h, {
           label: 'Layout',
           value: model.layout,
@@ -1113,23 +1185,28 @@ const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
           ],
           onPick: layout => DiscoverMessage.LayoutPicked({ layout }),
         }),
-        // Beside the layout it sizes, as Notion's gallery puts Card size under Layout; a list has one size.
-        model.layout === 'grid'
-          ? SelectField(h, {
-              key: 'discover-size',
-              props: {
-                id: 'discover-size',
-                label: 'Card size',
-                value: model.size,
-                options: [
-                  { value: 'small', label: 'Small cards' },
-                  { value: 'medium', label: 'Medium cards' },
-                  { value: 'large', label: 'Large cards' },
-                ],
-              },
-              onEmit: { Changed: ({ value }) => DiscoverMessage.SizePicked({ size: value }) },
-            })
-          : null,
+      ),
+      // Notion's gallery Card size, under the layout it sizes; a list has one size.
+      model.layout === 'grid'
+        ? displayRow(
+            h,
+            'Card size',
+            PanelParts.segmented(h, {
+              label: 'Card size',
+              value: model.size,
+              marker: 'data-discover-size',
+              options: [
+                { value: 'small', label: 'Small' },
+                { value: 'medium', label: 'Medium' },
+                { value: 'large', label: 'Large' },
+              ],
+              onPick: size => DiscoverMessage.SizePicked({ size }),
+            }),
+          )
+        : null,
+      displayRow(
+        h,
+        'Grouping',
         SelectField(h, {
           key: 'discover-group',
           props: {
@@ -1145,9 +1222,51 @@ const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
           onEmit: { Changed: ({ value }) => DiscoverMessage.GroupPicked({ group: value }) },
         }),
       ),
+      h.div
+        .class(styles.phoneOnly)
+        .children(h.div.class(styles.menuTags).children(stateSegment(h, model), tagBar(h, model, { id: 'discover-display-tags', className: styles.menuTags }))),
+    )
+
+/** Something Display narrows that the phone's toolbar does not show: a dot on the button says so. */
+const filtered = (model: DiscoverModel) => model.state !== 'all' || model.tag !== ''
+
+const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
+  const visible = visibleOf(model)
+  return [
+    h.div.class(panelClasses.toolbar).children(
+      h.label.class(srOnly).attr('for', 'discover-search').children('Search plugins'),
+      h.input
+        .class(panelClasses.search)
+        .attr('id', 'discover-search')
+        .attr('type', 'search')
+        .attr('autocomplete', 'off')
+        .attr('placeholder', 'Search plugins and features')
+        .value(model.query)
+        .on('input', ({ value }) => DiscoverMessage.Searched({ query: value })),
+      h.div.class(styles.wideOnly).children(stateSegment(h, model)),
+      // Escape closes the menu from its button or from inside it (K5: focus stays where it was).
+      h.div
+        .class(styles.displayAnchor)
+        .on('keydown', ({ key }: Html.KeyPayload) => (key === 'Escape' && model.display ? DiscoverMessage.DisplayClosed() : undefined))
+        .children(
+          h.button
+            .attr('type', 'button')
+            .attr('id', 'discover-display-toggle')
+            .attr('aria-expanded', String(model.display))
+            .attr('aria-controls', 'discover-display')
+            .attr('aria-label', 'Display')
+            .class(`${buttonClasses.secondarySm} ${styles.displayButton}`)
+            .on('click', DiscoverMessage.DisplayToggled())
+            .children(
+              h.span.class(iconMasks.filter).attr('aria-hidden', 'true'),
+              h.span.class(styles.wideOnly).children('Display'),
+              filtered(model) ? h.span.class(`${styles.displayDot} ${styles.phoneOnly}`).attr('data-display-filtered', '') : null,
+            ),
+          model.display ? displayMenu(h, model) : null,
+        ),
     ),
     indexNote(h, model.index),
-    tagBar(h, model),
+    h.div.class(styles.wideOnly).children(tagBar(h, model, { id: 'discover-tags', className: styles.tags })),
     visible.length === 0
       ? PanelParts.empty(h, {
           title:
@@ -1564,6 +1683,7 @@ export const DiscoverNoDeps = DiscoverDef.make({
       layout: PageUrl.read().discoverView,
       group: PageUrl.read().discoverGroup,
       size: 'medium',
+      display: false,
       index: null,
       grant: null,
       selected: PageUrl.read().discover === '' ? null : PageUrl.read().discover,
@@ -1636,6 +1756,8 @@ export const DiscoverNoDeps = DiscoverDef.make({
       return $.evolve({ size: picked }).run(discoverUrl.save({ size: picked }))
     },
     SizeByUrl: ($, { size }) => $.evolve({ size }),
+    DisplayToggled: $ => $.evolve({ display: !$.model.display }),
+    DisplayClosed: $ => $.evolve({ display: false }),
     Selected: ($, { id }) => {
       PageUrl.write({ discover: id }, 'push')
       toTop()
