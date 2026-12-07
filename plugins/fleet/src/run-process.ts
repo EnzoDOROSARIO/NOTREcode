@@ -1,19 +1,7 @@
 import { Host } from '@maocode/host'
-import { Duration, Effect, Option, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { captureProcess } from '@maocode/kernel/bounded-output'
+import { Duration, Effect } from 'effect'
 import type { TestResult } from './contracts.ts'
-
-/** Keeps the tail of a stream: a test summary and an error message come last. */
-const makeTail = (limit: number) => {
-  let text = ''
-  return {
-    push: (chunk: string) => {
-      text += chunk
-      if (text.length > limit * 2) text = text.slice(-limit)
-    },
-    snapshot: () => (text.length > limit ? text.slice(-limit) : text),
-  }
-}
 
 export interface ProcessOutcome {
   readonly status: 'exited' | 'timedOut'
@@ -30,8 +18,8 @@ const testOutputLimit = 2_000
 export const commandOutputLimit = 10_000
 
 /**
- * Runs one process and collects the tail of its stdout and stderr. A timeout interrupts the collection, then closes the
- * scope, which kills the process group (Effect spawns children as group leaders and `forceKillAfter` escalates).
+ * Runs one process and keeps the tail of its stdout and stderr (`captureProcess`): a timeout closes the scope, which
+ * kills the process group. A program the platform cannot spawn reads as exit 127 with the reason on stderr, like a shell.
  */
 export const runProcess = Effect.fn('fleet run-process')(function* (input: {
   readonly command: string
@@ -41,45 +29,21 @@ export const runProcess = Effect.fn('fleet run-process')(function* (input: {
   readonly timeoutMs?: number | undefined
   readonly outputLimit: number
 }) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  const stdout = makeTail(input.outputLimit)
-  const stderr = makeTail(input.outputLimit)
-  const drain = (stream: Stream.Stream<Uint8Array, unknown>, sink: ReturnType<typeof makeTail>) =>
-    Stream.runForEach(Stream.decodeText(stream), chunk => Effect.sync(() => sink.push(chunk))).pipe(Effect.ignore)
   const startedAt = performance.now()
-
-  const outcome = yield* Effect.scoped(
-    Effect.gen(function* () {
-      const spawned = yield* Effect.result(
-        spawner.spawn(
-          ChildProcess.make(input.command, input.args ?? [], {
-            cwd: input.directory,
-            stdin: 'ignore',
-            shell: input.shell ?? false,
-            forceKillAfter: '1 second',
-          }),
-        ),
-      )
-      if (spawned._tag === 'Failure') return { status: 'exited' as const, exitCode: 127, spawnMessage: spawned.failure.message }
-      const handle = spawned.success
-      const finished = Effect.all([Effect.result(handle.exitCode), drain(handle.stdout, stdout), drain(handle.stderr, stderr)], {
-        concurrency: 'unbounded',
-      })
-      const completed = input.timeoutMs === undefined ? Option.some(yield* finished) : yield* Effect.timeoutOption(finished, Duration.millis(input.timeoutMs))
-      return Option.match(completed, {
-        onNone: () => ({ status: 'timedOut' as const, exitCode: null, spawnMessage: undefined }),
-        onSome: ([exit]) => ({ status: 'exited' as const, exitCode: exit._tag === 'Success' ? Number(exit.success) : null, spawnMessage: undefined }),
-      })
+  const captured = yield* Effect.result(
+    captureProcess({
+      command: input.command,
+      args: input.args,
+      cwd: input.directory,
+      shell: input.shell,
+      timeout: input.timeoutMs === undefined ? Duration.infinity : Duration.millis(input.timeoutMs),
+      maxBytes: input.outputLimit,
     }),
   )
-  if (outcome.spawnMessage !== undefined) stderr.push(outcome.spawnMessage)
-  return {
-    status: outcome.status,
-    exitCode: outcome.exitCode,
-    stdout: stdout.snapshot(),
-    stderr: stderr.snapshot(),
-    durationMs: performance.now() - startedAt,
-  } satisfies ProcessOutcome
+  const durationMs = performance.now() - startedAt
+  if (captured._tag === 'Failure') return { status: 'exited', exitCode: 127, stdout: '', stderr: captured.failure.message, durationMs } satisfies ProcessOutcome
+  const run = captured.success
+  return { status: run.timedOut ? 'timedOut' : 'exited', exitCode: run.exitCode, stdout: run.stdout, stderr: run.stderr, durationMs } satisfies ProcessOutcome
 })
 
 /**

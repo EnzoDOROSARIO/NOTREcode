@@ -1,5 +1,6 @@
-import { Duration, Effect, FileSystem, Option, Path, type PlatformError, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { captureProcess } from '@maocode/kernel/bounded-output'
+import { Duration, Effect, FileSystem, Option, Path } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import { maocodeVersion, sourceRepository } from '@maocode/runtime-contracts/build-stamp'
 import type { IncomingRevision, InstallationVersion, UpdateApplied, UpdateCheckout, UpdateStatus } from './contracts.ts'
 import { Store } from './store.ts'
@@ -12,7 +13,6 @@ import { TextKit } from '@maocode/runtime-contracts/text'
  * the commands to update by hand instead.
  */
 
-const decoder = new TextDecoder()
 const field = '\u001f'
 const record = '\u001e'
 /** The panel lists the newest revisions; `behind` still counts every one. */
@@ -25,46 +25,30 @@ interface Output {
   readonly stderr: string
 }
 
-const collect = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) =>
-  Stream.runFold(
-    stream,
-    () => '',
-    (text, chunk) => text + decoder.decode(chunk),
-  )
+/** A `git log` of the newest revisions is far below this; it bounds a checkout that prints something else. */
+const maxOutputBytes = 1024 * 1024
 
 const gitHint = 'Check that git is installed and that the checkout is a git repository (`git status` in it), then try again.'
 
 /** Runs a program in the checkout, never a shell, and never on a terminal prompt: a credential ask fails instead of hanging. */
-const run = (options: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd: string; readonly timeout?: Duration.Input }) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const result = yield* Effect.scoped(
-      Effect.gen(function* () {
-        const handle = yield* spawner.spawn(
-          ChildProcess.make(options.command, options.args, {
-            cwd: options.cwd,
-            env: { GIT_TERMINAL_PROMPT: '0' },
-            extendEnv: true,
-            stdin: 'ignore',
-            forceKillAfter: '1 second',
-          }),
-        )
-        return yield* Effect.all([handle.exitCode, collect(handle.stdout), collect(handle.stderr)], { concurrency: 'unbounded' })
-      }),
-    ).pipe(
-      Effect.mapError(error => Store.failed(`${options.command} could not run: ${error.message}`, gitHint)),
-      Effect.timeoutOption(options.timeout ?? '30 seconds'),
-      Effect.flatMap(
-        Option.match({
-          onNone: () => Effect.fail(Store.failed(`${options.command} ${options.args[0] ?? ''} did not finish in time`, gitHint)),
-          onSome: Effect.succeed,
-        }),
-      ),
-    )
-    const [exitCode, stdout, stderr] = result
-    const output: Output = { exitCode: Number(exitCode), stdout: stdout.trim(), stderr: stderr.trim() }
-    return output
-  }).pipe(Effect.withSpan(`${options.command} run`, { attributes: { subcommand: options.args[0] ?? '' } }))
+const run = Effect.fn('checkout command')(function* (options: {
+  readonly command: string
+  readonly args: ReadonlyArray<string>
+  readonly cwd: string
+  readonly timeout?: Duration.Input
+}) {
+  const result = yield* captureProcess({
+    command: options.command,
+    args: options.args,
+    cwd: options.cwd,
+    env: { GIT_TERMINAL_PROMPT: '0' },
+    timeout: options.timeout ?? '30 seconds',
+    maxBytes: maxOutputBytes,
+  }).pipe(Effect.mapError(error => Store.failed(`${options.command} could not run: ${error.message}`, gitHint)))
+  if (result.timedOut) return yield* Store.failed(`${options.command} ${options.args[0] ?? ''} did not finish in time`, gitHint)
+  const output: Output = { exitCode: result.exitCode ?? -1, stdout: result.stdout.trim(), stderr: result.stderr.trim() }
+  return output
+})
 
 /** stdout of a command that must succeed. */
 const text = (options: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd: string; readonly timeout?: Duration.Input }) =>

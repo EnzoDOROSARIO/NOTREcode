@@ -1,6 +1,7 @@
 import { Kernel } from '@maocode/kernel'
-import { Config, Duration, Effect, FileSystem, Option, Path, Schema, Stream, type PlatformError } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { captureProcess } from '@maocode/kernel/bounded-output'
+import { Config, Duration, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import type { Jj } from './jj.ts'
 
 /**
@@ -142,29 +143,19 @@ const runCommand = (options: {
   readonly cwd: string
   readonly timeoutMs: number
 }) =>
-  Effect.gen(function* () {
-    const chunks: Array<string> = []
-    const handle = yield* options.spawner.spawn(
-      ChildProcess.make(options.program, options.args, { cwd: options.cwd, stdin: 'ignore', forceKillAfter: '2 seconds' }),
-    )
-    const drain = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) =>
-      Stream.runForEach(stream, chunk =>
-        Effect.sync(() => {
-          chunks.push(new TextDecoder().decode(chunk))
-        }),
-      )
-    const outcome = yield* Effect.all([handle.exitCode, drain(handle.stdout), drain(handle.stderr)], { concurrency: 'unbounded' }).pipe(
-      Effect.timeoutOption(Duration.millis(options.timeoutMs)),
-      Effect.option,
-    )
-    const joined = chunks.join('').trim()
-    return {
-      exitCode: Option.isNone(outcome) || Option.isNone(outcome.value) ? -1 : Number(outcome.value.value[0]),
-      output: joined.length > maxOutputBytes ? joined.slice(-maxOutputBytes) : joined,
-    }
+  captureProcess({
+    command: options.program,
+    args: options.args,
+    cwd: options.cwd,
+    timeout: Duration.millis(options.timeoutMs),
+    maxBytes: maxOutputBytes,
   }).pipe(
-    Effect.scoped,
-    Effect.catch(error => Effect.succeed({ exitCode: -1, output: String(error) })),
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, options.spawner),
+    Effect.map(captured => {
+      const joined = `${captured.stdout}${captured.stderr}`.trim()
+      return { exitCode: captured.exitCode ?? -1, output: joined.length > maxOutputBytes ? joined.slice(-maxOutputBytes) : joined }
+    }),
+    Effect.catch(error => Effect.succeed({ exitCode: -1, output: error.message })),
   )
 
 /** A `jj` workspace name is also a directory name, and the scratch one must not exist yet. */

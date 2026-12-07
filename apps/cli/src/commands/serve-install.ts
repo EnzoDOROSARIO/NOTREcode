@@ -1,7 +1,8 @@
 import { Host, type HostShape } from '@maocode/host'
 import { ConfigStores, OwnerTokens, ProfileName, runtimePaths, UserProfiles } from '@maocode/runtime'
-import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { captureProcess } from '@maocode/kernel/bounded-output'
+import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import type { ChildProcessSpawner } from 'effect/process'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { cliErrors } from '../errors.ts'
 import { Output, type OutputShape } from '../output.ts'
@@ -164,19 +165,14 @@ type FailureCode = Parameters<typeof cliErrors.failure>[2]
 
 const failure = (message: string, hint: string, code: FailureCode = 'not_applied') => cliErrors.failure(message, hint, code)
 
-/** One external command: its exit code and both streams. A process the platform cannot spawn is a failure with its message. */
-const runProcess = (argv: ReadonlyArray<string>) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const [binary = '', ...rest] = argv
-      const child = yield* spawner.spawn(ChildProcess.make(binary, [...rest], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' }))
-      const streams = yield* Effect.all([child.stdout.pipe(Stream.decodeText(), Stream.mkString), child.stderr.pipe(Stream.decodeText(), Stream.mkString)], {
-        concurrency: 'unbounded',
-      })
-      return { code: Number(yield* child.exitCode), output: streams.join('') }
-    }),
-  ).pipe(Effect.catchTag('PlatformError', error => Effect.succeed({ code: 1, output: error.message })))
+/** One external command (`systemctl`, `launchctl`, `id`): its exit code and both streams. A process the platform cannot spawn is a failure with its message. */
+const runProcess = (argv: ReadonlyArray<string>) => {
+  const [binary = '', ...rest] = argv
+  return captureProcess({ command: binary, args: rest, timeout: '60 seconds', maxBytes: 64 * 1024 }).pipe(
+    Effect.map(run => ({ code: run.timedOut ? 1 : (run.exitCode ?? 1), output: `${run.stdout}${run.stderr}` })),
+    Effect.catchTag('PlatformError', error => Effect.succeed({ code: 1, output: error.message })),
+  )
+}
 
 /** A compiled binary's argv[1] is its `$bunfs` entry (`/snapshot/` for an older Bun), never a script: the process
  * supervisor re-enters its own binary the same way. Passing it made the unit die with `Unrecognized flag: --host`. */

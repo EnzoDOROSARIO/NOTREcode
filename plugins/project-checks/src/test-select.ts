@@ -1,5 +1,6 @@
-import { Duration, Effect, FileSystem, Option, Path, type PlatformError, Schema, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { captureProcess } from '@maocode/kernel/bounded-output'
+import { Duration, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import { type Selection, TestSelectFailed, type TestSelection } from './contracts.ts'
 import { LockfileImpact } from './lockfile-impact.ts'
 import { segmentPattern, treeGuardsIn } from './tree-guards.ts'
@@ -179,6 +180,9 @@ interface CommandResult {
   readonly timedOut: boolean
 }
 
+/** A whole repository's `jj diff --summary` fits; past this, the parsed answer would be wrong anyway. */
+const maxOutputBytes = 32 * 1024 * 1024
+
 /** One child process, bounded by a timeout; a timeout kills it and reports `timedOut`, never a code of 0. */
 const runCommand = (input: {
   readonly command: string
@@ -187,20 +191,8 @@ const runCommand = (input: {
   readonly env?: Record<string, string | undefined> | undefined
   readonly timeout: Duration.Input
 }) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const handle = yield* spawner.spawn(ChildProcess.make(input.command, [...input.args], { cwd: input.cwd, env: input.env, extendEnv: true }))
-      const run = Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))], {
-        concurrency: 'unbounded',
-      })
-      const finished = yield* run.pipe(Effect.timeoutOption(input.timeout))
-      return yield* Option.match(finished, {
-        onNone: (): Effect.Effect<CommandResult> => Effect.succeed({ code: -1, stdout: '', stderr: '', timedOut: true }),
-        onSome: ([code, stdout, stderr]) => Effect.succeed({ code: Number(code), stdout, stderr, timedOut: false }),
-      })
-    }),
-  ).pipe(
+  captureProcess({ command: input.command, args: input.args, cwd: input.cwd, env: input.env, timeout: input.timeout, maxBytes: maxOutputBytes }).pipe(
+    Effect.map((captured): CommandResult => ({ code: captured.exitCode ?? -1, stdout: captured.stdout, stderr: captured.stderr, timedOut: captured.timedOut })),
     Effect.catchTag('PlatformError', error =>
       Effect.fail(
         new TestSelectFailed({

@@ -1,7 +1,8 @@
 import { Kernel } from '@maocode/kernel'
+import { captureProcess } from '@maocode/kernel/bounded-output'
 import { ContentHash } from '@maocode/kernel/hash'
 import { Duration, Effect, Option, Schema, Stream } from 'effect'
-import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { SourceFailed, type SourceEvent } from '../contracts.ts'
 import { Durations } from '../duration.ts'
 import { triggerSource } from '../source.ts'
@@ -12,32 +13,20 @@ const toJson = Schema.decodeUnknownEffect(Schema.Json)
 
 const outputLimit = 256_000
 
-interface CommandResult {
-  readonly exitCode: number
-  readonly stdout: string
-  readonly stderr: string
-}
-
-/** Runs one command to completion (Template.bounded output, timeout kills the process group). */
+/** Runs one command to completion (bounded output, a timeout kills the process group). */
 const runCommand = (
   spawner: ChildProcessSpawner.ChildProcessSpawner['Service'],
-  input: { readonly command: ChildProcess.Command; readonly timeoutMs: number },
+  input: {
+    readonly command: string
+    readonly args?: ReadonlyArray<string>
+    readonly cwd?: string | undefined
+    readonly shell?: boolean
+    readonly timeoutMs: number
+  },
 ) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const handle = yield* spawner.spawn(input.command)
-      const collect = (stream: Stream.Stream<Uint8Array, unknown>) =>
-        Stream.runFold(
-          Stream.decodeText(stream),
-          () => '',
-          (text, chunk) => (text.length > outputLimit ? text : text + chunk),
-        )
-      const [exitCode, stdout, stderr] = yield* Effect.all([handle.exitCode, collect(handle.stdout), collect(handle.stderr)], { concurrency: 'unbounded' })
-      return { exitCode: Number(exitCode), stdout, stderr } satisfies CommandResult
-    }),
-  ).pipe(
-    Effect.timeoutOption(Duration.millis(input.timeoutMs)),
-    Effect.flatMap(Option.match({ onNone: () => Effect.fail(`timed out after ${input.timeoutMs} ms`), onSome: Effect.succeed })),
+  captureProcess({ ...input, timeout: Duration.millis(input.timeoutMs), maxBytes: outputLimit }).pipe(
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    Effect.flatMap(captured => (captured.timedOut ? Effect.fail(`timed out after ${input.timeoutMs} ms`) : Effect.succeed(captured))),
   )
 
 const shellCommand = (command: string, cwd: string | undefined) =>
@@ -212,7 +201,7 @@ export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner[
               return select(yield* Effect.mapError(toJson(output), error => error.message))
             })
           : Effect.gen(function* () {
-              const result = yield* runCommand(spawner, { command: shellCommand(config.command ?? '', config.cwd), timeoutMs }).pipe(
+              const result = yield* runCommand(spawner, { command: config.command ?? '', cwd: config.cwd, shell: true, timeoutMs }).pipe(
                 Effect.mapError(error => `\`${config.command}\` failed: ${String(error)}`),
               )
               if (result.exitCode !== 0) return yield* Effect.fail(`\`${config.command}\` exited ${result.exitCode}: ${result.stderr.trim().slice(0, 300)}`)
@@ -296,9 +285,9 @@ export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner[
     events: (config, context) => {
       const wanted: ReadonlyArray<string> | undefined = config.events
       const observe = Effect.gen(function* () {
-        const command = ChildProcess.make(
-          config.gh ?? 'gh',
-          [
+        const result = yield* runCommand(spawner, {
+          command: config.gh ?? 'gh',
+          args: [
             'pr',
             'view',
             String(config.number),
@@ -307,11 +296,8 @@ export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner[
             '--json',
             'state,url,title,mergedAt,reviewDecision,headRefOid,comments,statusCheckRollup',
           ],
-          { stdin: 'ignore', forceKillAfter: '1 second' },
-        )
-        const result = yield* runCommand(spawner, { command, timeoutMs: 60_000 }).pipe(
-          Effect.mapError(error => `gh failed: ${String(error)} (install gh and run gh auth login)`),
-        )
+          timeoutMs: 60_000,
+        }).pipe(Effect.mapError(error => `gh failed: ${String(error)} (install gh and run gh auth login)`))
         if (result.exitCode !== 0) return yield* Effect.fail(`gh pr view exited ${result.exitCode}: ${result.stderr.trim().slice(0, 300)}`)
         const view = Option.flatMap(decodeJson(result.stdout), decodePrView)
         if (Option.isNone(view)) return yield* Effect.fail('gh pr view returned no readable PR JSON')
@@ -348,16 +334,12 @@ export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner[
     events: (config, context) => {
       const tool = config.tool ?? 'jj'
       const executable = config.executable ?? tool
-      const vcsCommand = (args: ReadonlyArray<string>) =>
-        config.cwd === undefined
-          ? ChildProcess.make(executable, args, { stdin: 'ignore', forceKillAfter: '1 second' })
-          : ChildProcess.make(executable, args, { stdin: 'ignore', forceKillAfter: '1 second', cwd: config.cwd })
       const observe = Effect.gen(function* () {
-        const command =
+        const args =
           tool === 'git'
-            ? vcsCommand(['rev-parse', '--verify', `${config.ref}^{commit}`])
-            : vcsCommand(['--no-pager', '--color=never', 'log', '--ignore-working-copy', '--no-graph', '-r', config.ref, '-T', 'commit_id ++ "\n"'])
-        const result = yield* runCommand(spawner, { command, timeoutMs: 60_000 }).pipe(
+            ? ['rev-parse', '--verify', `${config.ref}^{commit}`]
+            : ['--no-pager', '--color=never', 'log', '--ignore-working-copy', '--no-graph', '-r', config.ref, '-T', 'commit_id ++ "\n"']
+        const result = yield* runCommand(spawner, { command: executable, args, cwd: config.cwd, timeoutMs: 60_000 }).pipe(
           Effect.mapError(error => `\`${executable}\` could not run: ${String(error)} (is it installed, and is the ref in this checkout?)`),
         )
         if (result.exitCode !== 0)

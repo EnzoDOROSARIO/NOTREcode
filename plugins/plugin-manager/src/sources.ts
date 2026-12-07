@@ -1,50 +1,33 @@
 import { PluginManifest } from '@maocode/runtime'
-import { Duration, Effect, FileSystem, Option, Path, type PlatformError, Schema, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { captureProcess } from '@maocode/kernel/bounded-output'
+import { Duration, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import type { PluginOperationFailed, PluginSource, Resolved } from './contracts.ts'
 import { Store } from './store.ts'
 
-const decoder = new TextDecoder()
-
-const collect = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) =>
-  Stream.runFold(
-    stream,
-    () => '',
-    (text, chunk) => text + decoder.decode(chunk),
-  )
+/** What a source command prints (a resolved ref, a packed file name) is short; a megabyte bounds a broken one. */
+const maxOutputBytes = 1024 * 1024
 
 /** Runs a program (never a shell) and returns its trimmed stdout; a nonzero exit fails with stderr and `hint`. */
-const runCommand = (options: {
+const runCommand = Effect.fn('plugin source command')(function* (options: {
   readonly command: string
   readonly args: ReadonlyArray<string>
   readonly cwd: string
   readonly hint: string
   readonly timeout?: Duration.Input
-}) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const result = yield* Effect.scoped(
-      Effect.gen(function* () {
-        const handle = yield* spawner.spawn(
-          ChildProcess.make(options.command, options.args, { cwd: options.cwd, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }),
-        )
-        return yield* Effect.all([handle.exitCode, collect(handle.stdout), collect(handle.stderr)], { concurrency: 'unbounded' })
-      }),
-    ).pipe(
-      Effect.mapError(error => Store.failed(`${options.command} could not run: ${error.message}`, options.hint)),
-      Effect.timeoutOption(options.timeout ?? '2 minutes'),
-      Effect.flatMap(
-        Option.match({
-          onNone: () => Effect.fail(Store.failed(`${options.command} ${options.args[0] ?? ''} did not finish in time`, options.hint)),
-          onSome: Effect.succeed,
-        }),
-      ),
-    )
-    const [exitCode, stdout, stderr] = result
-    if (Number(exitCode) !== 0)
-      return yield* Store.failed(`${options.command} ${options.args.join(' ')} exited with ${exitCode}: ${stderr.trim() || stdout.trim()}`, options.hint)
-    return stdout.trim()
-  }).pipe(Effect.withSpan(`${options.command} run`, { attributes: { subcommand: options.args[0] ?? '' } }))
+}) {
+  const result = yield* captureProcess({
+    command: options.command,
+    args: options.args,
+    cwd: options.cwd,
+    timeout: options.timeout ?? '2 minutes',
+    maxBytes: maxOutputBytes,
+  }).pipe(Effect.mapError(error => Store.failed(`${options.command} could not run: ${error.message}`, options.hint)))
+  if (result.timedOut) return yield* Store.failed(`${options.command} ${options.args[0] ?? ''} did not finish in time`, options.hint)
+  const { exitCode, stdout, stderr } = result
+  if (exitCode !== 0)
+    return yield* Store.failed(`${options.command} ${options.args.join(' ')} exited with ${exitCode}: ${stderr.trim() || stdout.trim()}`, options.hint)
+  return stdout.trim()
+})
 
 const gitHint = 'Check the URL and ref (`git ls-remote <url>`), that git is installed, and your access to the repository.'
 const npmHint = 'Check the package name and version (`npm view <spec> version`), that npm is installed, and the registry you are logged in to.'

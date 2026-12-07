@@ -1,4 +1,5 @@
-import { Effect, Stream } from 'effect'
+import { type Duration, Effect, Fiber, Option, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
  * What a command's output reads as once a caller bounds it: the tail of it, with the count of what was dropped, because
@@ -8,6 +9,8 @@ import { Effect, Stream } from 'effect'
 export interface BoundedOutput {
   readonly decode: (chunks: ReadonlyArray<Uint8Array>) => string
   readonly capture: <E, R>(stream: Stream.Stream<Uint8Array, E, R>) => Effect.Effect<string, E, R>
+  /** `capture`, and whether anything was dropped. */
+  readonly captureTail: <E, R>(stream: Stream.Stream<Uint8Array, E, R>) => Effect.Effect<{ readonly text: string; readonly truncated: boolean }, E, R>
 }
 
 const decoder = new TextDecoder()
@@ -49,25 +52,98 @@ export const boundedOutput = (options: { readonly maxBytes: number }): BoundedOu
     readonly dropped: number
   }
 
+  const captureTail = <E, R>(stream: Stream.Stream<Uint8Array, E, R>) =>
+    Stream.runFold(
+      stream,
+      (): OutputWindow => ({ chunks: [], size: 0, dropped: 0 }),
+      (state, chunk) => {
+        const chunks = [...state.chunks, chunk]
+        let size = state.size + chunk.length
+        let dropped = state.dropped
+        // Whole chunks leave, oldest first, while the window still holds `maxBytes`: never a partial one, so the text
+        // stays exact. The window keeps at most `maxBytes` plus the last chunk's length.
+        while (chunks.length > 1 && size - (chunks[0]?.length ?? 0) >= options.maxBytes) {
+          const first = chunks.shift()
+          size -= first?.length ?? 0
+          dropped += first?.length ?? 0
+        }
+        return { chunks, size, dropped }
+      },
+    ).pipe(
+      Effect.map(state => {
+        const kept = concatenate(state.chunks)
+        return { text: report(kept, state.dropped), truncated: state.dropped + kept.length > options.maxBytes }
+      }),
+    )
+
   return {
     decode: chunks => report(concatenate(chunks), 0),
-    capture: stream =>
-      Stream.runFold(
-        stream,
-        (): OutputWindow => ({ chunks: [], size: 0, dropped: 0 }),
-        (state, chunk) => {
-          const chunks = [...state.chunks, chunk]
-          let size = state.size + chunk.length
-          let dropped = state.dropped
-          // Whole chunks leave, oldest first, while the window still holds `maxBytes`: never a partial one, so the text
-          // stays exact. The window keeps at most `maxBytes` plus the last chunk's length.
-          while (chunks.length > 1 && size - (chunks[0]?.length ?? 0) >= options.maxBytes) {
-            const first = chunks.shift()
-            size -= first?.length ?? 0
-            dropped += first?.length ?? 0
-          }
-          return { chunks, size, dropped }
-        },
-      ).pipe(Effect.map(state => report(concatenate(state.chunks), state.dropped))),
+    capture: stream => Effect.map(captureTail(stream), tail => tail.text),
+    captureTail,
   }
 }
+
+/** One process run: its exit code (`null` when a signal or the timeout ended it), and the bounded tail of each stream. */
+interface CapturedProcess {
+  readonly exitCode: number | null
+  readonly stdout: string
+  readonly stderr: string
+  /** Either stream passed `maxBytes`, so its text starts with what was dropped. */
+  readonly truncated: boolean
+  /** The timeout passed and the process group was killed; the streams hold what it printed until then. */
+  readonly timedOut: boolean
+}
+
+/**
+ * Runs one program to its end and keeps the tail of both streams, the one runner every plugin that only needs a
+ * command's output shares. Never a terminal prompt (`stdin` is closed); past `timeout` the process group gets SIGTERM,
+ * then SIGKILL a second later, and the answer says `timedOut` with what it printed until then. A program the platform
+ * cannot spawn fails with its `PlatformError`. Long-lived supervised processes do not belong here.
+ */
+export const captureProcess = Effect.fn('process run')(function* (input: {
+  readonly command: string
+  readonly args?: ReadonlyArray<string> | undefined
+  readonly cwd?: string | undefined
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined
+  /** Run `command` through the platform shell; only for a command line a person wrote. */
+  readonly shell?: boolean | undefined
+  readonly timeout: Duration.Input
+  readonly maxBytes: number
+}) {
+  yield* Effect.annotateCurrentSpan({ command: input.command.split(/\s/u)[0] ?? input.command })
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const stdout = boundedOutput({ maxBytes: input.maxBytes })
+  const stderr = boundedOutput({ maxBytes: input.maxBytes })
+  const captured = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const handle = yield* spawner.spawn(
+        ChildProcess.make(input.command, [...(input.args ?? [])], {
+          cwd: input.cwd,
+          env: input.env,
+          extendEnv: true,
+          shell: input.shell ?? false,
+          stdin: 'ignore',
+          forceKillAfter: '1 second',
+        }),
+      )
+      const out = yield* Effect.forkScoped(stdout.captureTail(handle.stdout))
+      const err = yield* Effect.forkScoped(stderr.captureTail(handle.stderr))
+      const exited = yield* handle.exitCode.pipe(
+        Effect.map((code): number | null => Number(code)),
+        Effect.orElseSucceed(() => null),
+        Effect.timeoutOption(input.timeout),
+      )
+      if (Option.isNone(exited)) yield* Effect.ignore(handle.kill({ forceKillAfter: '1 second' }))
+      const [outTail, errTail] = yield* Effect.all([Fiber.join(out), Fiber.join(err)])
+      return {
+        exitCode: Option.getOrNull(exited),
+        stdout: outTail.text,
+        stderr: errTail.text,
+        truncated: outTail.truncated || errTail.truncated,
+        timedOut: Option.isNone(exited),
+      } satisfies CapturedProcess
+    }),
+  )
+  yield* Effect.annotateCurrentSpan({ exitCode: captured.exitCode ?? (captured.timedOut ? 'timeout' : 'signal') })
+  return captured
+})

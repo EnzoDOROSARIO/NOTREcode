@@ -1,6 +1,6 @@
-import { boundedOutput } from '@maocode/kernel/bounded-output'
+import { captureProcess } from '@maocode/kernel/bounded-output'
 import { Duration, Effect, Option, type PlatformError } from 'effect'
-import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { PackageManagerName } from './contracts.ts'
 import type { Installer } from './installer.ts'
 import { Toolchain, type ToolRow } from './toolchain.ts'
@@ -254,23 +254,21 @@ type ProcessSpawner = ChildProcessSpawner.ChildProcessSpawner['Service']
 /** Whether a spawn failed because nothing by that name is on `PATH`, which is a missing manager and not a broken one. */
 const isNotFound = (error: PlatformError.PlatformError): boolean => error.reason._tag === 'NotFound'
 
-/** The output of one argv that ran to its end, as the caller reads it. */
-const runCommand = (deps: { readonly spawner: ProcessSpawner; readonly command: ToolCommand }): Effect.Effect<CommandOutcome, PlatformError.PlatformError> =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const [executable, ...args] = deps.command
-      const handle = yield* deps.spawner.spawn(
-        // Never a shell: the executable and its words go through as they are, the same rule the version probe follows.
-        ChildProcess.make(executable, args, { stdin: 'ignore', forceKillAfter: '1 second' }),
-      )
-      const stdout = boundedOutput({ maxBytes: maxOutputBytes })
-      const stderr = boundedOutput({ maxBytes: maxOutputBytes })
-      const [exitCode, out, err] = yield* Effect.all([handle.exitCode, stdout.capture(handle.stdout), stderr.capture(handle.stderr)], {
-        concurrency: 'unbounded',
-      })
-      return { exitCode: Number(exitCode), stdout: out, stderr: err }
-    }),
+/** A source build (`cargo install`) is the slowest step a recipe runs; past this it is stuck, not slow. */
+const stepTimeout = Duration.minutes(30)
+
+/** The output of one argv that ran to its end, as the caller reads it. Never a shell: the words go through as they are. */
+const runCommand = (deps: { readonly spawner: ProcessSpawner; readonly command: ToolCommand }): Effect.Effect<CommandOutcome, PlatformError.PlatformError> => {
+  const [executable, ...args] = deps.command
+  return captureProcess({ command: executable, args, timeout: stepTimeout, maxBytes: maxOutputBytes }).pipe(
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, deps.spawner),
+    Effect.map(captured => ({
+      exitCode: captured.exitCode ?? -1,
+      stdout: captured.stdout,
+      stderr: captured.timedOut ? `${captured.stderr}\n${executable} did not finish within ${Duration.format(stepTimeout)}`.trim() : captured.stderr,
+    })),
   )
+}
 
 /**
  * The fix side of `mao doctor`: which package manager of this machine can raise a too-old or absent tool, what it would
