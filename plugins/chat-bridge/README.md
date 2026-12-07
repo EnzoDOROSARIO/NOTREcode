@@ -78,22 +78,24 @@ mao chat-bridge bind --thread <thread id> --name "<name>" --remote   # prints th
 Discord lets any number of Gateway sessions identify with one bot token and sends each the same events (sharding splits
 servers between sessions, it does not elect one; no API lists a bot's live sessions), so two maocode servers on one bot
 both answer every message. On 2026-12-05 a crashed helper's scratch server did exactly that to the owner. The bridge
-therefore keeps a lease in Discord, where every machine sees it: one message the bot writes in the configured channel
-(`🔒 maocode chat-bridge lock · held by <host> (<home>) · … until <time>`). The server that holds it listens and
-renews it every 30 s; any other server on the same bot stays out of the Gateway and reports `standby` in `mao chat-bridge
-status`, naming the holder's host and home. A lock not renewed for 90 s (its holder crashed) is free, a clean stop
-deletes it, and when two servers start together the older lock wins. To move the listener on purpose, a person runs, on
-the server that should listen:
+therefore keeps a lease in Discord, where every machine sees it: one pinned message the bot writes in the configured
+channel (`🔒 maocode chat-bridge lock · held by <host> (<home>) · … until <time>`, the time a Discord timestamp each
+reader sees in their own clock). The server that holds it listens and renews it every 30 s by editing that message, so
+renewals, restarts and clean stops notify nobody; any other server on the same bot stays out of the Gateway and reports
+`standby` in `mao chat-bridge status`, naming the holder's host and home. A lock not renewed for 90 s (its holder
+crashed) is free, a clean stop ends the lease in the same message, and when two servers start together the older lock
+wins. A new message is posted only when the holder changes (`🔒 The maocode chat-bridge now listens from …, not …`).
+To move the listener on purpose, a person runs, on the server that should listen:
 
 ```sh
 mao chat-bridge takeover            # preview: who holds the bot
 mao chat-bridge takeover --confirm  # this server listens now; the old holder stops at its next renewal (≤ 30 s)
 ```
 
-A busy mirror channel can push the lock out of the last 100 messages a new server reads: `mao config set
-chat-bridge.lockChannel <quiet channel id>` keeps it there instead. An agent is refused (`person-only`). The lock needs
-Read Message History in its channel: without it the bridge does not
-listen and its status names the permission.
+The lock is found through the channel's pins however far the channel scrolled; `mao config set
+chat-bridge.lockChannel <quiet channel id>` keeps it out of a busy mirror channel. An agent is refused (`person-only`).
+The lock needs Read Message History in its channel (without it the bridge does not listen and its status names the
+permission) and Pin Messages (without it the lock still works, unpinned, and the server logs the missing permission).
 
 ### On mao-live (cachyos)
 
@@ -124,8 +126,9 @@ mao-live chat-bridge bind --thread <thread id> --remote
 5. Live, 2026-12-05, scratch home and scripted model against the owner's server: [artifacts](artifacts/).
 6. `plugins/chat-discord/test/single-listener.test.ts` and `plugins/chat-bridge/test/takeover.test.ts`: two servers on
    one bot share one fake channel; the second waits in standby naming the holder and `mao chat-bridge takeover`, a
-   takeover moves the listener and the old holder stops, an expired lease is reclaimed, a clean stop deletes the lock,
-   and an agent's takeover is refused.
+   takeover moves the listener, rewrites the one pinned lock and posts one notice, an expired lease is reclaimed, a
+   clean stop and a restart reuse the same message, a lock scrolled out of the last 100 messages is found through the
+   pins, and an agent's takeover is refused.
 7. `plugins/chat-bridge/test/channels-list.test.ts`, `plugins/chat-discord/test/channels.test.ts`: the picker's list
    from roles and overwrites, add all-or-none with the repair, remove preview, per-channel profile.
 8. `plugins/chat-bridge/test/links.test.ts`: entries written before the turn, verdicts rewrite them (also a rejection),

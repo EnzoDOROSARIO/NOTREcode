@@ -61,9 +61,16 @@ const Created = Schema.Struct({ id: Schema.String })
 const decodeCreated = Schema.decodeUnknownEffect(Created)
 const decodeHistory = Schema.decodeUnknownEffect(Schema.Array(DiscordMessagePayload))
 const historyPageSize = 100
-const ChannelMessage = Schema.Struct({ id: Schema.String, author: Schema.Struct({ id: Schema.String }), content: Schema.String })
+const ChannelMessage = Schema.Struct({
+  id: Schema.String,
+  author: Schema.Struct({ id: Schema.String }),
+  content: Schema.String,
+  pinned: Schema.optionalKey(Schema.Boolean),
+})
 export type ChannelMessage = typeof ChannelMessage.Type
 const decodeMessages = Schema.decodeUnknownEffect(Schema.Array(ChannelMessage))
+const decodeMessage = Schema.decodeUnknownEffect(ChannelMessage)
+const decodePins = Schema.decodeUnknownEffect(Schema.Struct({ items: Schema.Array(Schema.Struct({ message: ChannelMessage })) }))
 
 const Application = Schema.Struct({
   id: Schema.String,
@@ -360,6 +367,25 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
         HttpClientRequest.get(`/channels/${channelId}/messages`).pipe(HttpClientRequest.setUrlParam('limit', String(historyPageSize))),
         'read a Discord channel',
       ).pipe(Effect.flatMap(value => decodeMessages(value).pipe(Effect.mapError(() => missingId('read a Discord channel'))))),
+    /** One message of a channel, or nothing when it was deleted (needs Read Message History). */
+    message: (input: { readonly channelId: string; readonly messageId: string }) =>
+      call(HttpClientRequest.get(`/channels/${input.channelId}/messages/${input.messageId}`), 'read a Discord message').pipe(
+        Effect.flatMap(value => decodeMessage(value).pipe(Effect.mapError(() => unexpected('read a Discord message')))),
+        Effect.map((message): ChannelMessage | undefined => message),
+        Effect.catchIf(
+          error => error.status === 404,
+          () => Effect.succeed(undefined),
+        ),
+      ),
+    /** The pinned messages of a channel, newest pin first (needs Read Message History). */
+    pinnedMessages: (channelId: string) =>
+      call(HttpClientRequest.get(`/channels/${channelId}/messages/pins`), 'read a Discord channel’s pins').pipe(
+        Effect.flatMap(value => decodePins(value).pipe(Effect.mapError(() => unexpected('read a Discord channel’s pins')))),
+        Effect.map(page => page.items.map(item => ({ id: item.message.id, author: item.message.author, content: item.message.content, pinned: true }))),
+      ),
+    /** Pin one message (needs Pin Messages in that channel). */
+    pin: (input: { readonly channelId: string; readonly messageId: string }) =>
+      call(HttpClientRequest.put(`/channels/${input.channelId}/messages/pins/${input.messageId}`), 'pin a Discord message').pipe(Effect.asVoid),
     /** Replace the text of one of the bot's own messages. */
     edit: (input: { readonly channelId: string; readonly messageId: string; readonly content: string }) =>
       call(

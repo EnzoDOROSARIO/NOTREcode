@@ -48,6 +48,7 @@ const server = (options: { readonly channel: FakeChannel; readonly home: string;
   }).pipe(Effect.provideService(Scope.Scope, options.scope))
 
 const locksIn = (channel: FakeChannel) => channel.messages.filter(message => message.content.startsWith('🔒 maocode chat-bridge lock'))
+const noticesIn = (channel: FakeChannel) => channel.messages.filter(message => message.content.startsWith('🔒 The maocode chat-bridge now listens'))
 
 describe('one listener per bot', () => {
   it.live('a second server on the same bot waits in standby, names the holder and how to take over', () =>
@@ -61,7 +62,27 @@ describe('one listener per bot', () => {
         assert.include(waiting.problem ?? '', 'test-host (/scratch/a)')
         assert.include(waiting.hint ?? '', 'mao chat-bridge takeover')
         assert.strictEqual(locksIn(channel).length, 1)
-        assert.include(locksIn(channel)[0]?.content ?? '', 'held by test-host (/scratch/a)')
+        const lock = locksIn(channel)[0]
+        assert.include(lock?.content ?? '', 'held by test-host (/scratch/a)')
+        assert.match(lock?.content ?? '', /until <t:\d+:T>$/mu, 'a person reads the lease end in their own clock, never an epoch')
+        assert.isTrue(lock?.pinned, 'the lock is pinned, so it is found however far the channel scrolls')
+        assert.deepStrictEqual(noticesIn(channel), [], 'taking a free bot posts nothing besides the lock')
+      }),
+    ),
+  )
+
+  it.live('a standby server finds the pinned lock after the channel scrolled past it, and posts nothing', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const channel = fakeChannel()
+        const first = yield* server({ channel, home: '/scratch/a', scope: yield* Effect.scope })
+        yield* first.listens
+        for (let index = 0; index < 150; index++) channel.messages.push({ id: String(2_000_000 + index), author: { id: 'person-1' }, content: `chat ${index}` })
+        const posted = channel.messages.length
+        const second = yield* server({ channel, home: '/scratch/b', scope: yield* Effect.scope })
+        const waiting = yield* second.reaches(connection => connection.state === 'standby')
+        assert.include(waiting.problem ?? '', 'test-host (/scratch/a)')
+        assert.strictEqual(channel.messages.length, posted, 'no second lock and no notice')
       }),
     ),
   )
@@ -79,26 +100,37 @@ describe('one listener per bot', () => {
         yield* second.listens
         const stopped = yield* first.reaches(connection => connection.state === 'standby')
         assert.include(stopped.problem ?? '', 'test-host (/scratch/b)')
-        assert.strictEqual(locksIn(channel).length, 1)
+        assert.strictEqual(locksIn(channel).length, 1, 'the same pinned lock now names the new holder')
+        assert.include(locksIn(channel)[0]?.content ?? '', 'held by test-host (/scratch/b)')
+        assert.deepStrictEqual(
+          noticesIn(channel).map(message => message.content),
+          ['🔒 The maocode chat-bridge now listens from test-host (/scratch/b), not test-host (/scratch/a).'],
+          'a holder change is the one thing that posts',
+        )
       }),
     ),
   )
 
-  it.live('a crashed holder’s expired lease frees the bot, and a clean stop removes the lock', () =>
+  it.live('a crashed holder’s expired lease frees the bot; a clean stop and a restart reuse the same lock message', () =>
     Effect.scoped(
       Effect.gen(function* () {
         const channel = fakeChannel()
         channel.messages.push({
           id: '1000000',
           author: { id: fakeBotId },
-          content: '🔒 maocode chat-bridge lock · held by other-host (/scratch/crashed) · instance 9 · until 1',
+          content: '🔒 maocode chat-bridge lock · held by other-host (/scratch/crashed) · instance 9 · until <t:1:T>',
         })
         const scope = yield* Scope.make()
         const survivor = yield* server({ channel, home: '/scratch/a', scope })
         yield* survivor.listens
         assert.include(locksIn(channel)[0]?.content ?? '', 'held by test-host (/scratch/a)')
+        assert.strictEqual(noticesIn(channel).length, 1, 'the holder changed: one notice')
+        const posted = channel.messages.length
         yield* Scope.close(scope, Exit.void)
-        assert.deepStrictEqual(locksIn(channel), [])
+        assert.strictEqual(locksIn(channel).length, 1, 'a clean stop ends the lease in place, it does not delete the lock')
+        const restarted = yield* server({ channel, home: '/scratch/a', scope: yield* Effect.scope })
+        yield* restarted.listens
+        assert.strictEqual(channel.messages.length, posted, 'a restart of the same server posts nothing')
       }),
     ),
   )

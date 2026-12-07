@@ -58,6 +58,7 @@ const fakeDiscord = Effect.gen(function* () {
           const index = messages.findIndex(message => message.id === own[2])
           const found = messages[index]
           if (found === undefined) return HttpServerResponse.jsonUnsafe({ code: 10008, message: 'Unknown Message' }, { status: 404 })
+          if (request.method === 'GET') return HttpServerResponse.jsonUnsafe(found)
           if (request.method === 'DELETE') {
             messages.splice(index, 1)
             return HttpServerResponse.empty({ status: 204 })
