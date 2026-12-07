@@ -154,6 +154,7 @@ const processReaders = [
   'bench/perf-hunt/prompt-estimate.ts',
   'bench/perf-hunt/surface-estimate.ts',
   'bench/perf-hunt/tool-schemas.ts',
+  'bench/recompute/config-resolve.ts',
   'bench/recompute/editors-detect.ts',
   'bench/recompute/markdown-parse.ts',
   'bench/recompute/trust-status.ts',

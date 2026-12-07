@@ -10,6 +10,7 @@ node bench/recompute/trust-status.ts [project=.] [runs=20] [burst=12]
 node bench/recompute/markdown-parse.ts [messages=80] [renders=50]
 node bench/recompute/workspace-changes.ts [asks=20]
 node bench/recompute/editors-detect.ts [runs=20]
+node bench/recompute/config-resolve.ts [calls=200]
 ```
 
 ## Results
@@ -23,3 +24,9 @@ node bench/recompute/editors-detect.ts [runs=20]
 
 After the memo a call still walks `.maocode/` and stats each file twice (the walk's `lstat` and the change stamp); the
 hashing is gone.
+
+## Measured, found to be noise
+
+1. `config.resolve` (audit row 5): 0.158-0.198 ms per call through the local kernel (`config-resolve.ts 200`, Apple M4,
+   load 19-23, two runs), so the ~20 calls of a turn cost about 4 ms. The 4-11 ms per call the traced session showed was
+   tracing and load on a shared host, not the resolve. Not cached.

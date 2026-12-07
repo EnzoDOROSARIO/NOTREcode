@@ -40,7 +40,7 @@ spans = []
 for db in glob.glob(f"{scratch}/**/*.db", recursive=True) + glob.glob(f"{scratch}/**/*.sqlite", recursive=True):
     try:
         con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-        spans += con.execute("SELECT name, start_us, end_us, trace_id, parent_span_id FROM trace_spans").fetchall()
+        spans += con.execute("SELECT name, start_us, end_us, trace_id, parent_span_id, span_id FROM trace_spans").fetchall()
     except sqlite3.Error:
         pass
 phases = [line.rstrip("\n").split("\t") for line in open(f"{out}/wall.tsv")]
@@ -73,6 +73,65 @@ for name in ["op config.get", "op profiles.list", "op onboarding.status", "op pl
     print(f"== median trace of {name}: {duration / 1000:.1f} ms, {len(rows)} spans")
     for r in rows[:45]:
         print(f"  +{(r[1] - t0) / 1000:8.1f} {(r[2] - r[1]) / 1000:8.1f} ms  {r[0]}")
+# N+1: one parent span calling the same child several times (one op per row).
+by_id = {row[5]: row for row in spans}
+children = collections.defaultdict(list)
+for row in spans:
+    if row[4] is not None:
+        children[row[4]].append(row)
+repeats = collections.defaultdict(lambda: [0, 0, 0.0])
+for parent_id, kids in children.items():
+    parent = by_id.get(parent_id)
+    if parent is None:
+        continue
+    counts = collections.Counter(kid[0] for kid in kids)
+    for name, count in counts.items():
+        if count < 2 or name == "policies check":
+            continue
+        entry = repeats[(parent[0], name)]
+        entry[0] += 1
+        entry[1] += count
+        entry[2] += sum((kid[2] - kid[1]) / 1000 for kid in kids if kid[0] == name)
+print("== repeated children (parent -> child: parents, calls, total ms)")
+for (parent, child), (parents, calls, total) in sorted(repeats.items(), key=lambda item: -item[1][2])[:25]:
+    print(f"  {total:9.1f} ms  {calls:5d} calls in {parents:4d} parents  {parent} -> {child} (x{calls / parents:.1f})")
+# Serial chains: a parent whose children never overlap, where running them together would save sum - max.
+chains = collections.defaultdict(lambda: [0, 0.0, 0.0])
+for parent_id, kids in children.items():
+    parent = by_id.get(parent_id)
+    work = sorted((kid for kid in kids if kid[0] != "policies check" and kid[2] - kid[1] > 500), key=lambda kid: kid[1])
+    if parent is None or len(work) < 2:
+        continue
+    if any(later[1] < earlier[2] for earlier, later in zip(work, work[1:])):
+        continue
+    durations = [(kid[2] - kid[1]) / 1000 for kid in work]
+    entry = chains[(parent[0], " > ".join(dict.fromkeys(kid[0] for kid in work)))]
+    entry[0] += 1
+    entry[1] += sum(durations)
+    entry[2] += sum(durations) - max(durations)
+print("== sequential children (parent: chain; times seen, serial ms, ms saved if all ran at once)")
+for (parent, chain), (seen, serial, saved) in sorted(chains.items(), key=lambda item: -item[1][2])[:20]:
+    print(f"  saved {saved:8.1f} of {serial:8.1f} ms  x{seen:3d}  {parent}: {chain[:160]}")
+# Bursts: the same root operation started many times within 200 ms (a client looping one call per row).
+roots_by_time = sorted(((min(rows, key=lambda r: r[1])) for rows in traces.values()), key=lambda r: r[1])
+bursts = collections.defaultdict(lambda: [0, 0, 0.0])
+window = collections.defaultdict(list)
+for root in roots_by_time:
+    seen = [r for r in window[root[0]] if root[1] - r[1] <= 200_000]
+    window[root[0]] = seen + [root]
+for name, rows in ((n, sorted(r for r in roots_by_time if r[0] == n)) for n in {r[0] for r in roots_by_time}):
+    group = []
+    for row in rows:
+        if group and row[1] - group[0][1] > 200_000:
+            if len(group) >= 3:
+                bursts[name][0] += 1; bursts[name][1] += len(group); bursts[name][2] += sum((r[2] - r[1]) / 1000 for r in group)
+            group = []
+        group.append(row)
+    if len(group) >= 3:
+        bursts[name][0] += 1; bursts[name][1] += len(group); bursts[name][2] += sum((r[2] - r[1]) / 1000 for r in group)
+print("== root bursts (>=3 starts of one operation within 200 ms: bursts, calls, total ms)")
+for name, (count, calls, total) in sorted(bursts.items(), key=lambda item: -item[1][2])[:15]:
+    print(f"  {total:9.1f} ms  {calls:5d} calls in {count:3d} bursts  {name}")
 for label, wall, rc, t0, t1 in phases:
     inside = [s for s in spans if int(t0) * 1000 <= s[1] <= int(t1) * 1000]
     print(f"== {label}: wall {wall} ms rc {rc}, {len(inside)} spans")
