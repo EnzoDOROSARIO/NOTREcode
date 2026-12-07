@@ -1118,7 +1118,21 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'models.catalog.refresh' },
   // What a route list tries right now and which accounts it skips (`mao models routes --routes '[…]'`, the Agents panel's
   // "Likely next"): account state only, no tokens.
-  { _tag: 'Tool', operation: 'models.routes' },
+  {
+    _tag: 'Tool',
+    operation: 'models.routes',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'attempts',
+          lines: ['try\t{model}\t[[{account}]]{account|missing:any account}\troute {route}[[\t{left}% left]]'],
+          empty: 'nothing to try: no route names a model an account here can pay for',
+        },
+        { each: 'skipped', lines: ['skip\t{model}\t{account}\troute {route}\t{reason}'] },
+      ],
+    },
+  },
   {
     _tag: 'Tool',
     operation: 'accounts.list',
