@@ -6,6 +6,7 @@ import { pageMenuItems } from '@maocode/web-plugin/menu-items'
 import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
 import { type DiffFile, type DiffLine } from '../contracts.ts'
 import { ThreadDiff, reviewsMarkViewed, reviewsThreadDiff } from '../thread-diff.ts'
+import { diffColors } from './diff-colors.ts'
 import { Effect, Schema, Stream } from 'effect'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '@maocode/web-plugin/design'
 import { css } from '@maocode/design/css'
@@ -294,8 +295,8 @@ const styles = {
     fontVariantNumeric: 'tabular-nums',
   }),
   totals: css.class({ color: 'fg', fontSize: 'sm' }),
-  added: css.class({ color: 'success-ink' }),
-  removed: css.class({ color: 'danger-ink' }),
+  added: diffColors.added,
+  removed: diffColors.removed,
   base: css.class({ color: 'fg-subtle' }),
   progress: css.class({ color: 'fg', fontVariantNumeric: 'tabular-nums' }),
   columns: css.class({

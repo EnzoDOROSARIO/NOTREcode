@@ -8,6 +8,7 @@ import { headerChip } from '@maocode/web-plugin/header-chip'
 import { messagesWatch } from '@maocode/threads/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { reviewsThreadDiff } from '../thread-diff.ts'
+import { diffColors } from './diff-colors.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
@@ -71,6 +72,8 @@ const styles = {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M9 10h6'/%3E%3Cpath d='M12 13V7'/%3E%3Cpath d='M9 17h6'/%3E%3C/svg%3E")`,
   }),
   numbers: css.class({ fontVariantNumeric: 'tabular-nums' }),
+  added: diffColors.added,
+  removed: diffColors.removed,
 }
 
 const Model = Schema.Struct({ thread: Schema.String, stat: Schema.NullOr(Stat), error: Schema.String, loaded: Schema.Boolean })
@@ -125,7 +128,12 @@ export const DiffStatNoDeps = Def.make({
       .on('click', Message.Pressed())
       .children(
         h.span.class(headerChip.icon, styles.fileIcon).attr('aria-hidden', 'true'),
-        h.span.class(styles.numbers).children(`+${stat.additions} −${stat.deletions}`),
+        h.span.class(styles.numbers).children(
+          // The counts read in the diff's own tones: what was added green, what was removed red.
+          h.span.class(styles.added).attr('data-part', 'diff-added').children(`+${stat.additions}`),
+          ' ',
+          h.span.class(styles.removed).attr('data-part', 'diff-removed').children(`−${stat.deletions}`),
+        ),
       )
   },
 })

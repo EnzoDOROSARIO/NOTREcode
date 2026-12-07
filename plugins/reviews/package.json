@@ -13,6 +13,7 @@
     "./ui-metadata": "./src/ui-metadata.ts",
     "./cli/review": "./src/cli/review.ts",
     "./tui/review": "./src/tui/review.ts",
+    "./diff-colors": "./src/ui/diff-colors.ts",
     "./ui/diff-stat": "./src/ui/diff-stat.ts",
     "./ui/pending": "./src/ui/pending.ts",
     "./ui/review": "./src/ui/review.ts"
