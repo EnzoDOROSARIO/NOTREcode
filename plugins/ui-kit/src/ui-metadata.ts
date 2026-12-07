@@ -10,7 +10,8 @@ export const kitPanel = {
   id: 'ui-kit',
   title: 'UI kit',
   description: 'Every shared component in its variants and states, and every design token.',
-  icon: 'panel',
+  // A kit of parts, not the generic panel square the rail and the + menu fall back to (`@maocode/web-plugin/icons`).
+  icon: 'package',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/ui-kit/ui/kit' },
 } satisfies UiContribution

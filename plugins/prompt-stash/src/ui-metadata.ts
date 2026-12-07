@@ -17,7 +17,8 @@ export const promptsPanel = {
   title: 'Prompts',
   description: 'Prompts you saved to send again.',
   // A name from the page's own outline set (`@maocode/web-plugin/icons`); an unknown one draws no glyph.
-  icon: 'plan',
+  // The bookmark its own "Saved prompts…" command draws, so the library reads as the saved prompts it holds.
+  icon: 'bookmark',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/prompt-stash/ui/prompts' },
 } satisfies UiContribution

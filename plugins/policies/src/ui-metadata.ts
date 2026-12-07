@@ -14,7 +14,8 @@ export const policiesPanel = {
   id: 'policies',
   title: 'Policies',
   description: 'Rules that refuse a call, whatever its approval mode says.',
-  icon: 'stop',
+  // A guardrail, not the stop square the composer draws on a running turn.
+  icon: 'shield',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/policies/ui/policies' },
 } satisfies UiContribution

@@ -9,24 +9,64 @@ import { Effect, FileSystem, Path } from 'effect'
  * the panels the rail shows side by side must not share one.
  */
 
-/** Every `icon: '<name>'` a plugin's `ui-metadata.ts` declares, with the panel kind or entry id it sits on. */
-const declaredIcons = Effect.gen(function* () {
+/**
+ * The generic glyphs the shell and the launcher draw for a view that names none: the rail's split-panel square
+ * (`rail-organize.ts`) and the launcher's box (`panel.ts`, `panelIcons.box`).
+ */
+const genericIcons = ['panel', 'box'] as const
+
+/** One `PanelKind`, as a plugin's source declares it: the file, the id it sits on and the glyph it names, if any. */
+interface DeclaredKind {
+  readonly file: string
+  readonly id: string
+  readonly tag: string
+  readonly icon: string | undefined
+}
+
+/**
+ * The fields of one entry: what it declares before its body's `source`, its own `actions` or the next entry begins. A
+ * `PanelKind` writes its `icon` before those, so an action's glyph or a body's tag never counts as the view's own.
+ */
+const ownFields = (block: string): string => {
+  const cuts = ['source:', 'actions:', "_tag: '"].map(marker => block.indexOf(marker)).filter(index => index >= 0)
+  return block.slice(0, cuts.length === 0 ? block.length : Math.min(...cuts))
+}
+
+/**
+ * Every entry a built-in plugin declares in its `src`, with the panel kind or entry id it sits on. The walk reads every
+ * module, not only `ui-metadata.ts`: a plugin may declare its panel beside its operations (`task-collab/src/plugin.ts`),
+ * and a declaration the walk skips is exactly the one that reaches the page without a glyph.
+ */
+const declaredEntries = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = path.resolve(import.meta.dirname, '../../../plugins')
-  const found: Array<{ readonly file: string; readonly id: string; readonly tag: string; readonly icon: string }> = []
-  for (const plugin of yield* fs.readDirectory(root)) {
-    const file = path.join(root, plugin, 'src', 'ui-metadata.ts')
-    if (!(yield* fs.exists(file))) continue
-    const text = yield* fs.readFileString(file)
-    for (const block of text.split(/_tag: '/u).slice(1)) {
-      const tag = block.slice(0, block.indexOf("'"))
-      const id = /\bid: '([^']+)'/u.exec(block)?.[1] ?? ''
-      const icon = /\bicon: '([^']+)'/u.exec(block)?.[1]
-      if (icon !== undefined) found.push({ file: `${plugin}/src/ui-metadata.ts`, id, tag, icon })
+  const found: Array<DeclaredKind> = []
+  for (const plugin of (yield* fs.readDirectory(root)).toSorted()) {
+    const src = path.join(root, plugin, 'src')
+    if (!(yield* fs.exists(src))) continue
+    for (const name of (yield* fs.readDirectory(src, { recursive: true })).toSorted()) {
+      if (!name.endsWith('.ts')) continue
+      const text = yield* fs.readFileString(path.join(src, name))
+      for (const block of text.split(/_tag: '/u).slice(1)) {
+        const tag = block.slice(0, block.indexOf("'"))
+        const own = ownFields(block)
+        // A quoted `id` is what tells a declaration from a type listing (`readonly _tag: 'PanelKind'`) in a comment or an
+        // interface, which names its id as `string`.
+        const id = /\bid: '([^']+)'/u.exec(own)?.[1]
+        if (id === undefined) continue
+        found.push({ file: `${plugin}/src/${name}`, id, tag, icon: /\bicon: '([^']+)'/u.exec(own)?.[1] })
+      }
     }
   }
   return found
+})
+
+/** Every `icon: '<name>'` a plugin declares, with the panel kind or entry id it sits on. */
+const declaredIcons = Effect.gen(function* () {
+  const icons: Array<{ readonly file: string; readonly id: string; readonly tag: string; readonly icon: string }> = []
+  for (const entry of yield* declaredEntries) if (entry.icon !== undefined) icons.push({ ...entry, icon: entry.icon })
+  return icons
 })
 
 describe('the glyphs plugins declare', () => {
@@ -34,6 +74,16 @@ describe('the glyphs plugins declare', () => {
     Effect.gen(function* () {
       const unknown = (yield* declaredIcons).filter(entry => !isMask(entry.icon)).map(entry => `${entry.file} ${entry.id}: ${entry.icon}`)
       assert.deepStrictEqual(unknown, [])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('no built-in view shares a generic fallback glyph: each names one of its own', () =>
+    Effect.gen(function* () {
+      const kinds = (yield* declaredEntries).filter(entry => entry.tag === 'PanelKind')
+      const generic = kinds
+        .filter(entry => entry.icon === undefined || genericIcons.some(icon => icon === entry.icon) || !isMask(entry.icon))
+        .map(entry => `${entry.file} ${entry.id}: ${entry.icon ?? 'no icon'}`)
+      assert.deepStrictEqual(generic, [], 'a view draws the generic panel square in the rail and the + menu: give it its own glyph from iconMasks')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
