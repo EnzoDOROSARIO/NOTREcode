@@ -682,3 +682,13 @@ Shipped [multiplayer](work/multiplayer.md) D52: the tunnel plugin, `web.publicOr
 | The iroh carrier as a third way to reach this server                 | DEFERRED | iroh joins two installations over QUIC: a browser guest has no iroh peer, so it gives no URL to share; worth it for installation peers only | [multiplayer](work/multiplayer.md) | 2026-12-06 |
 | A tunnel that survives a plugin reload                               | DEFERRED | a config change rebuilds the tunnel plugin's generation and its finalizer stops the tunnel; start it again after changing tunnel settings   | same                               | 2026-12-06 |
 | Funnel kept on across `mao serve` restarts (`tailscale funnel --bg`) | REJECTED | a background Funnel outlives its owner: a crash would leave the machine on the internet (golden rule 13)                                    | same                               | 2026-12-06 |
+
+## Vision for blind models (2026-12-07)
+
+| Item                                            | Status   | Why                                                                                                                                                                                       |
+| ----------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Probe-verified default describer                | DEFERRED | `vision.look` trusts the catalog's `vision` flag; Flash and Opus asked for a one-time screenshot test before a model becomes the default. Reopen when a catalog flag proves wrong in use. |
+| Same-provider describer by default              | DEFERRED | An image of a thread on one provider may be described by another; Opus wants the same provider or account first and a rule for crossing. Reopen with the per-account data policy.         |
+| Crops, tiles and browser DOM beside screenshots | DEFERRED | Small text and 2 px misalignments are where describers fail; the DOM and accessibility tree give exact text and boxes.                                                                    |
+| Persistent, coalesced `vision.look` cache       | DEFERRED | The cache is per process and in memory; two identical concurrent looks both pay.                                                                                                          |
+| PDF capability apart from image capability      | OPEN     | Flash reads images, not PDFs (models.dev), but `vision: true` sends it PDFs as file parts.                                                                                                |
