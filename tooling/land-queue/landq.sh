@@ -7,6 +7,7 @@
 #   landq.sh wait <seq> [--timeout <s>]         block until the entry is pushed, refused, cancelled or failed
 #   landq.sh run                                the consumer: drain the queue through land-git.sh on the lander
 #   landq.sh unlock                             remove a consumer lock whose owner is gone, unreachable or silent
+#   landq.sh stats [--days N] [--json]          gate times: p50/p90 per task, full-run rate and reasons, slow gates
 #
 # State lives in $LANDQ_DIR (default $MAOCODE_FLEET_DIR/landq): `ledger.tsv` is append-only, one event per line
 # (`<seq>\t<time>\t<branch>\t<state>\t<detail>`), and an entry's state is its last event. States: queued, running,
@@ -127,6 +128,8 @@ record_verdicts() { # record_verdicts <seq:branch>... < lander output
   done
   if printf '%s\n' "$out" | grep -q ' PUSHED '; then (cd "$FLEET" && nohup bash main-check.sh >>main-check.log 2>&1 &); fi
   scp -q -o ConnectTimeout=8 "$LANDER:fleet/known-reds.txt" "$LANDER:fleet/flakes.txt" "$FLEET/" 2>/dev/null || true
+  # The lander's gate records (one JSON line per gate, tooling/land-queue/gates.ts), mirrored beside the ledger.
+  scp -q -o ConnectTimeout=8 "$LANDER:fleet/gates.jsonl" "$Q/gates.jsonl" 2>/dev/null || true
 }
 
 full_lane() { # full_lane <branch>...: the ones whose own diff against main trips FULL_RE, asked of the lander's clone
@@ -209,6 +212,12 @@ cancel() {
   event "$s" "$b" cancelled "by $(whoami)"; echo "CANCELLED $s $b"
 }
 
+# stats: what `tooling/land-queue/gates-main.ts stats` makes of the lander's gates.jsonl, run on the lander's main-check
+# worktree (main's tip with its dependencies installed), so this queue needs no checkout of its own.
+stats() {
+  ssh -n -o ConnectTimeout=8 "$LANDER" "cd ~/fleet/wt/_main-check && node tooling/land-queue/gates-main.ts stats --file ~/fleet/gates.jsonl $*"
+}
+
 wait_for() {
   local s=${1:?seq} timeout=${3:-14400} start; start=$(date +%s)
   while :; do
@@ -231,7 +240,8 @@ case $cmd in
   status) status "$@" ;;
   cancel) cancel "$@" ;;
   wait) wait_for "$@" ;;
+  stats) stats "$@" ;;
   run) run ;;
   unlock) if owner_alive; then echo "landq: consumer $(cat "$LOCK/owner") is alive"; exit 1; fi; rm -rf "$LOCK"; echo "landq: unlocked" ;;
-  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 64 ;;
+  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 64 ;;
 esac

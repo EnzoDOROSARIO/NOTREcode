@@ -51,3 +51,23 @@ verdict or sat in its own wait.
 
 `test/landq-stub.sh` runs it against a fake lander: states, requeue caps, cancel, stale and unreachable owners, the
 heartbeat, batch budgets, import, lanes.
+
+## Gate records
+
+Every gate leaves one JSON line in the lander's `~/fleet/gates.jsonl` (`gates.ts`, schema `GateRecord`): the lines it
+covered, the verdict and commit, the gate's and each task's seconds, the unit mode (`selected`, `full`, `nothing`) with
+the refusal reason and every path that decided it, what the selection added beyond the record, the paths answered by
+their package's tests because nothing traced them (`fallbacks`), each shard's host, workers, files and seconds, cache
+hits, flakes, new reds and where they reran. `land-git.sh` writes it with `gates-main.ts record` from the staged tree, and
+appends `SLOW <n>x the 7-day median gate (<median>)` to the verdict when the gate took over 1.5 times the median of the
+previous seven days' gates in the same mode (at least five of them). The consumer mirrors the file to
+`$LANDQ_DIR/gates.jsonl` after each batch.
+
+```sh
+landq.sh stats [--days 7] [--json]   # p50/p90 per task, the full-run rate and its reasons, regressions, slow gates
+node tooling/land-queue/gates-main.ts backfill --log land-queue.log --file gates.jsonl   # older gates, from VERDICT lines
+```
+
+The backfill reads the verdicts that carry a gate time (2026-12-06 evening onwards), stamps each with its batch's
+`=== <time> git-batch` header and folds a pushed batch into one record. On 2026-12-07 at 10:17 it found 99 gates: p50
+4m44s, p90 9m25s, 70 % of them the whole unit project (added 29, toolchain 24, unrecorded input 14, deleted 2).
