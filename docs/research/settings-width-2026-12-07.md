@@ -40,10 +40,17 @@ Blind pairs, same prompt both rounds: pair 1 is the default width at 1920 px (ou
 ours dragged wider (`x2`) against VS Code (`y2`), and `p3` is ours at 390 px alone. The VS Code capture is the docs'
 1285 px crop, which two seats noted. Our side's scores (pair 1 / pair 2 / phone):
 
-| round | Sol           | Flash     | Opus      | median |
-| ----- | ------------- | --------- | --------- | ------ |
-| 1     | 8 / 8.5 / 7   | 9 / 6 / 7 | 7 / 8 / 6 | 7      |
-| 2     | 7.4 / 7.8 / 7 | 8 / 4 / 7 | 7 / 7 / 6 | 7      |
+| round | Sol             | Flash     | Opus      | median |
+| ----- | --------------- | --------- | --------- | ------ |
+| 1     | 8 / 8.5 / 7     | 9 / 6 / 7 | 7 / 8 / 6 | 7      |
+| 2     | 7.4 / 7.8 / 7   | 8 / 4 / 7 | 7 / 7 / 6 | 7      |
+| 3     | 7.8 / 8.2 / 7.5 | 8 / 8 / 7 | 7 / 8 / 6 | 7.8    |
+
+Round 3 followed two more fixes (the phone's one search field; the theme grid's balanced rows) and told every seat
+that x2 is the full-width drag of y1's screen. Still open after round 3, as the seats name them: on a phone, the "⋯"
+on every section row (all three seats), the chrome's height (tab strip, status footer, the last row under it) and
+"General" as both a group label and its first row; on a wide page, the ~550 px between a 72ch description and its
+right-aligned control (Opus), and the active section row's highlight (Sol).
 
 Fixed after round 1 (two seats): controls beside their words end on the row's right edge, and descriptions cap at
 72ch. Left, with the reason:
@@ -106,4 +113,30 @@ Opus 5.5 (Claude A, Read):
 PAIR1 x1: 6/4/8/6/6 overall=6 | y1: 7/8/7/7/7 overall=7 | ship=y1 | copy: 1) Put several settings on one screen under grouped section headings (About / Basics / Appearance), not one setting floating in a sea of black. 2) Show choices as segmented controls and visual theme previews instead of a bare dropdown. 3) Give the section list icons and group labels (General / Agents & models / Data) so it scans faster. Also, x1 is 1285 px wide, not 1920, and has a red annotation box, so it can't be judged on a wide window.
 PAIR2 x2: 7/8/7/7/7 overall=7 | y2: 6/4/8/6/6 overall=6 | ship=x2 | copy: 1) Let wide content actually reflow: in x2 the theme grid goes from 7+1 orphan to 8 per row and the ANIMATED row shows; y2 is the same picture as x1, so its width can't be judged. 2) Keep the Modified filter next to search as a visible button. 3) Give the content a sticky page header (title, description, search).
 P3 overall=6 | problems: 1) Two search fields stacked ("Search settings" and "Filter sections") with unclear roles, and the filter icon touches its placeholder text. 2) A "⋯" button on every section row adds noise and takes tap targets; there's also a stray blue bar after the Settings tab and a footer (Layout/Upstream/Update) eating height.
+```
+
+### Round 3
+
+GPT 6.2 Sol (codex, --image):
+
+```text
+PAIR1 x1: 6/7/8/7/7 overall=7 | y1: 8/8/7/8/8 overall=7.8 | ship=y1 | copy: 1) Wider default content column 2) Align controls at the right edge 3) Highlight the full active section row
+PAIR2 x2: 9/9/7/8/8 overall=8.2 | y2: 6/7/8/7/7 overall=7 | ship=x2 | copy: 1) Drag content to fill the pane (1,136 → 1,290 px) 2) Reflow theme tiles (4 → 8 per row) 3) Keep the theme preview beside the grid
+P3 overall=7.5 | problems: 1) Repeated ellipses make it unclear where to tap to open a section 2) Desktop tab and status bars eat into the scrollable area
+```
+
+DeepSeek Flash (flash-seat.sh, pixels):
+
+```text
+PAIR1 x1: L5/D4/T7/S6/P6 overall=5 | y1: L8/D8/T8/S8/P8 overall=8 | ship=y1 | copy: 1) flex content to fill wide pane with draggable width 2) denser grouped multi-column settings 3) clearer modified/selected states
+PAIR2 x2: L9/D8/T8/S8/P8 overall=8 | y2: L5/D4/T7/S6/P6 overall=5 | ship=x2 | copy: 1) expand/drag content to use full pane 2) responsive multi-column grids 3) explicit modified/selected state feedback
+P3 overall=7 | problems: 1) cramped/ambiguous filter tabs and Modified button at 390px 2) repeated ellipsis menus clutter rows and weaken touch clarity
+```
+
+Opus 5.5 (Claude A, Read):
+
+```text
+PAIR1 x1: 7/5/8/7/8 overall=6 | y1: 7/8/7/7/7 overall=7 | ship=y1 | copy: 1) section list grouped under small headers (General / Agents & models / Data) with icons, so long lists scan fast 2) segmented controls for small choices (Tab/Overlay, Queue/Steer) in place of dropdowns, so every option shows at once 3) content that fills a wide pane (theme grid with a live preview card, a Modified filter next to search) and doesn't leave a short form with empty space beside it
+PAIR2 x2: 8/8/7/7/7 overall=8 | y2: 6/5/8/7/8 overall=6 | ship=x2 | copy: 1) a draggable width handle for the content (the drag takes the content from about 1135 to 1290 px and the theme grid from 4 to 8 per row, so the extra width is used) 2) grids and controls that reflow to the chosen width, while descriptions keep a readable line length 3) a sticky preview beside the choice grid, plus a search field that spans the content width with a Modified filter next to it. Caveat for x2: descriptions stop at about 620 px while toggles sit at the far right edge, so the eye jumps about 550 px from a label to its control, and the drag makes that gap wider.
+P3 overall=6 | problems: 1) chrome takes too much height: the tab strip (with a stray blue drag-handle bar beside the Settings tab), search, scope tabs and the status footer leave about 60% of the screen for the list, and the last row ("Export and import") is cut off under the footer 2) every row has a "⋯" button, which is noise and a mis-tap risk on 44 px rows. It also shows a duplicate "General" (group label and item) and no hint of what each section holds.
 ```
