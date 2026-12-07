@@ -125,8 +125,12 @@ export const sqliteTransport = (options: SqliteTransportOptions = {}) =>
         const now = yield* Clock.currentTimeMillis
         const head = yield* sql<{ readonly head: number | null }>`SELECT MAX(offset) AS head FROM bus_events`
         const keepAfter = (head[0]?.head ?? 0) - maxRows
-        const byRows = yield* sql`DELETE FROM bus_events WHERE offset <= ${keepAfter} RETURNING offset`
-        const byAge = yield* sql`DELETE FROM bus_events WHERE at < ${now - maxAgeMs} RETURNING offset`
+        // Each DELETE runs only when a read found a row for it: a DELETE takes the write lock even when it removes
+        // nothing, and node:sqlite waits on a busy database synchronously, so an idle prune stalled the whole process.
+        const pastRows = yield* sql`SELECT 1 FROM bus_events WHERE offset <= ${keepAfter} LIMIT 1`
+        const byRows = pastRows.length === 0 ? [] : yield* sql`DELETE FROM bus_events WHERE offset <= ${keepAfter} RETURNING offset`
+        const pastAge = yield* sql`SELECT 1 FROM bus_events WHERE at < ${now - maxAgeMs} LIMIT 1`
+        const byAge = pastAge.length === 0 ? [] : yield* sql`DELETE FROM bus_events WHERE at < ${now - maxAgeMs} RETURNING offset`
         return byRows.length + byAge.length
       }).pipe(Effect.mapError(failure('pruning')), Effect.withSpan('events-bus prune', { attributes: { transport: 'sqlite' } })),
     }
