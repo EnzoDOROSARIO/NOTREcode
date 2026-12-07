@@ -699,7 +699,7 @@ const styles = {
     left: '-2px',
     // A pointer widens the drawn rule; a tap on a phone must not, so it rides the `hoverable` media (a condition key
     // cannot reach a pseudo-element: `_hover` composes `&::before` into `::before:is(:hover)`, which never matches).
-    hoverable: { '&:hover::before': { width: '2px', marginLeft: '-1px', backgroundColor: 'border-strong' } },
+    hoverable: { '&:hover::before': { width: '2px', marginLeft: -1, backgroundColor: 'border-strong' } },
     phone: { ...guideBand.phone, left: '-15px' },
   }),
   /** An open turn's work: the box its sticky header is held in, so the header lets go once the turn scrolls past. */
