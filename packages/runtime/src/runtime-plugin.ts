@@ -10,6 +10,7 @@ import { OwnerTokens } from './owner-token.ts'
 import { OwnerTokenFailure, serverOwnerToken } from './owner-token-operation.ts'
 import { pluginSwitch } from './plugin-switch.ts'
 import { pluginsDisable, pluginsEnable, pluginsList } from './plugin-switch-contracts.ts'
+import { NotificationAudienceUnsupported, notificationsAudience } from '@maocode/runtime-contracts/notifications'
 import { serveRestart, type ServeRestarted, ServeRestartFailed } from '@maocode/runtime-contracts/serve-restart'
 
 export const Profile = Schema.Literals(['local', 'server', 'worker'])
@@ -146,6 +147,7 @@ export const runtimePlugin = (
       pluginsList,
       pluginsEnable,
       pluginsDisable,
+      notificationsAudience,
     ],
     setup: Effect.gen(function* () {
       const trust = yield* TrustStore
@@ -167,6 +169,18 @@ export const runtimePlugin = (
       return [
         ...(yield* pluginSwitch),
         contribute(runtimeInfo).impl({ name: 'runtime', run: () => Ref.get(info) }),
+        // What no roster plugin's `around` decided: refused with the plugins that decide audiences, never guessed.
+        contribute(notificationsAudience).impl({
+          name: 'undecided',
+          run: request =>
+            Effect.fail(
+              new NotificationAudienceUnsupported({
+                audience: request.audience._tag,
+                message: `no loaded plugin decides the ${request.audience._tag} audience`,
+                hint: 'Turn on members (Owner, Thread, Participant, Caller) with `mao plugins enable members`, or team (Team) with `mao plugins enable team`: an audience is a selector, never a broadcast.',
+              }),
+            ),
+        }),
         contribute(configResolve).impl({ name: 'live', run: input => live.resolve(input) }),
         contribute(operationsExplain).impl({
           name: 'runtime',

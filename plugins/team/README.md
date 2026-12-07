@@ -77,7 +77,7 @@ and a new signature. Nothing re-signs an older version behind a person's back.
 | `team.peer.roster {team}`                        | served to peers: the signed roster, to member installations only                                    |
 | `team.peer.admin {team, action, input}`          | served to peers: an admin of a joined team changes the roster, the owner applies it                 |
 | `team.resolve {ref, project?}`                   | a commit or a thread link → `{thread, access, title, hint}`; backs `mao thread-of`                  |
-| `team.notificationAudience {audience, …}`        | a `Team` audience → its signed roster's members (one role if asked); Internal                       |
+| `notifications.audience {audience, …}` (around)  | a `Team` audience → its signed roster's members (one role if asked); other audiences pass on; Internal |
 
 ## Commit links
 

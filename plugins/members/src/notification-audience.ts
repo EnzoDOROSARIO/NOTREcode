@@ -1,9 +1,6 @@
-import { defineOperation } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { NotificationAudienceUnsupported, NotificationRecipient, RouteRequest } from '@maocode/runtime-contracts/notifications'
+import { NotificationAudienceUnsupported, type NotificationRecipient } from '@maocode/runtime-contracts/notifications'
 import { runsApprove } from '@maocode/runs/contracts'
 import { threadsGet } from '@maocode/threads/contracts'
-import { Schema } from 'effect'
 import type { Visibility } from './contracts.ts'
 import { Policy, type Snapshot, type ThreadFacts } from './policy.ts'
 
@@ -133,30 +130,3 @@ export class MembershipAudience {
 
 /** An audience this installation refuses to guess, with the recovery path whoever publishes it can act on. */
 export const audienceUnsupported = (audience: string, message: string, hint: string) => new NotificationAudienceUnsupported({ audience, message, hint })
-
-export const membersNotificationAudience = defineOperation({
-  id: 'members.notificationAudience',
-  kind: 'query',
-  version: '1',
-  description:
-    'Resolve a notification audience through membership: the people who own the installation (Owner), the participants who may read one thread (Thread), the people an approval in one thread asks (Deciders), and one named or calling person. Internal: the routing and inbox adapters ask it in-process when they publish, and it answers `Unsupported` for an audience membership does not decide (Team).',
-  input: RouteRequest,
-  output: Schema.Array(NotificationRecipient),
-  error: NotificationAudienceUnsupported,
-})
-
-/**
- * In-process only: the router and the center ask it while they publish, and a transport caller must not enumerate who
- * would hear about an event or which thread a participant may read.
- */
-export const notificationAudienceExposure = exposeTools({
-  name: 'members-notification-audience',
-  entries: [
-    {
-      _tag: 'Internal',
-      operation: membersNotificationAudience.id,
-      reason:
-        'The routing and inbox adapters resolve an audience in-process when they publish an event; a transport caller must not enumerate recipients or infer a thread audience.',
-    },
-  ],
-})

@@ -1,7 +1,4 @@
-import { defineOperation } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { NotificationAudienceUnsupported, NotificationRecipient, RouteRequest } from '@maocode/runtime-contracts/notifications'
-import { Schema } from 'effect'
+import { NotificationAudienceUnsupported, type NotificationRecipient } from '@maocode/runtime-contracts/notifications'
 import type { SignedRoster, TeamRole } from './contracts.ts'
 
 /**
@@ -35,30 +32,3 @@ export class TeamAudience {
 
 /** An audience this installation refuses to guess, with the recovery path whoever publishes it can act on. */
 export const teamAudienceUnsupported = (audience: string, message: string, hint: string) => new NotificationAudienceUnsupported({ audience, message, hint })
-
-export const teamNotificationAudience = defineOperation({
-  id: 'team.notificationAudience',
-  kind: 'query',
-  version: '1',
-  description:
-    'Resolve a Team notification audience through the signed roster of one team: each member installation and the participant that joined there, or only one role. Internal: the routing and inbox adapters ask it in-process when they publish, and it answers `Unsupported` for an audience the team plugin does not decide (Owner, Thread).',
-  input: RouteRequest,
-  output: Schema.Array(NotificationRecipient),
-  error: NotificationAudienceUnsupported,
-})
-
-/**
- * In-process only: the router and the center ask it while they publish, and a transport caller must not enumerate a
- * team's members.
- */
-export const teamNotificationAudienceExposure = exposeTools({
-  name: 'team-notification-audience',
-  entries: [
-    {
-      _tag: 'Internal',
-      operation: teamNotificationAudience.id,
-      reason:
-        'The routing and inbox adapters resolve an audience in-process when they publish an event; a transport caller must not enumerate a team roster through it.',
-    },
-  ],
-})

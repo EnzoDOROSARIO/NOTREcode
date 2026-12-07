@@ -1,6 +1,7 @@
 import { makeKernelWithBus } from '@maocode/events-bus/testing'
-import { CurrentInvocation, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
+import { NotificationAudienceUnsupported, notificationsAudience } from '@maocode/runtime-contracts/notifications'
 import { threadsPlugin } from '@maocode/threads'
 import { type MessagePart, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Queue, Stream } from 'effect'
@@ -20,7 +21,28 @@ export const dave = as('dave')
 
 export const text = (value: string): MessagePart => ({ _tag: 'Text', text: value })
 
-export const membersKernel = (options: MembersPluginOptions = {}) => makeKernelWithBus([threadsPlugin, makeMembersPlugin({ owners: ['root'], ...options })])
+/** The runtime's part of `notifications.audience` (its core plugin): an audience no roster plugin decides is refused. */
+const undecidedAudience = definePlugin({
+  id: 'notifications-audience-base',
+  version: '0.0.0',
+  operations: [notificationsAudience],
+  setup: Effect.succeed([
+    contribute(notificationsAudience).impl({
+      name: 'undecided',
+      run: request =>
+        Effect.fail(
+          new NotificationAudienceUnsupported({
+            audience: request.audience._tag,
+            message: `no loaded plugin decides the ${request.audience._tag} audience`,
+            hint: 'Turn on the plugin that decides it.',
+          }),
+        ),
+    }),
+  ]),
+})
+
+export const membersKernel = (options: MembersPluginOptions = {}) =>
+  makeKernelWithBus([threadsPlugin, makeMembersPlugin({ owners: ['root'], ...options }), undecidedAudience])
 
 export const createThread = (kernel: KernelShape, who: Invocation, title = 'Fix login') => kernel.invoke(threadsCreate, { title }).pipe(withInvocation(who))
 

@@ -1,7 +1,7 @@
 import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { KeyIdentities, LocalInstallation } from '@maocode/federation'
-import { type Invocation, type Plugin } from '@maocode/kernel'
+import { contribute, definePlugin, type Invocation, type Plugin } from '@maocode/kernel'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
@@ -11,6 +11,7 @@ import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { SecureRandom, Signature } from 'effect/crypto'
 import { teamPlugin } from '../src/plugin.ts'
+import { NotificationAudienceUnsupported, notificationsAudience } from '@maocode/runtime-contracts/notifications'
 
 /** JJ has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
 const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
@@ -108,6 +109,26 @@ export const initRepo = Effect.gen(function* () {
  * Threads, the team plugin and (when asked) the real workspace plugin, over one installation identity. The team plugin
  * signs rosters and computes commit links with this installation's key, so `did` is the owner key the trailer names.
  */
+/** The runtime's part of `notifications.audience` (its core plugin): an audience no roster plugin decides is refused. */
+export const undecidedAudience = definePlugin({
+  id: 'notifications-audience-base',
+  version: '0.0.0',
+  operations: [notificationsAudience],
+  setup: Effect.succeed([
+    contribute(notificationsAudience).impl({
+      name: 'undecided',
+      run: request =>
+        Effect.fail(
+          new NotificationAudienceUnsupported({
+            audience: request.audience._tag,
+            message: `no loaded plugin decides the ${request.audience._tag} audience`,
+            hint: 'Turn on the plugin that decides it.',
+          }),
+        ),
+    }),
+  ]),
+})
+
 export const makeTeamKernel = (options: { readonly workspaces?: boolean; readonly extraPlugins?: ReadonlyArray<Plugin<never>> } = {}) =>
   Effect.gen(function* () {
     const identities = yield* KeyIdentities

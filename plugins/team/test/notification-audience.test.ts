@@ -1,12 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
 import { CallerGrant, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
-import type { NotificationRecipient, RouteRequest } from '@maocode/runtime-contracts/notifications'
+import { type NotificationRecipient, notificationsAudience, type RouteRequest } from '@maocode/runtime-contracts/notifications'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Stream } from 'effect'
 import { type SignedRoster, teamCreate } from '../src/contracts.ts'
-import { TeamAudience, teamAudienceLimit, teamNotificationAudience } from '../src/notification-audience.ts'
-import { makeTeamKernel, services } from './harness.ts'
+import { TeamAudience, teamAudienceLimit } from '../src/notification-audience.ts'
+import { makeTeamKernel, services, undecidedAudience } from './harness.ts'
 
 const request = (audience: RouteRequest['audience']): RouteRequest => ({
   audience,
@@ -84,14 +84,14 @@ describe('team notification audience', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const { kernel, did } = yield* makeTeamKernel()
+        const { kernel, did } = yield* makeTeamKernel({ extraPlugins: [undecidedAudience] })
         const project = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-team-audience-' })
         yield* run(project, 'git', ['init'])
         yield* run(project, 'git', ['remote', 'add', 'origin', 'git@github.com:acme/app.git'])
         const owner = withInvocation(human('root', { correlationId: 'team-audience' }))
         const created = yield* kernel.invoke(teamCreate, { project, name: 'Acme app' }).pipe(owner)
 
-        const resolved = yield* kernel.invoke(teamNotificationAudience, request({ _tag: 'Team', team: created.roster.team })).pipe(owner)
+        const resolved = yield* kernel.invoke(notificationsAudience, request({ _tag: 'Team', team: created.roster.team })).pipe(owner)
         assert.deepStrictEqual(
           resolved.map(member => member.id),
           ['root'],
@@ -102,23 +102,23 @@ describe('team notification audience', () => {
         )
         // The owner's role is admin, so asking for a plain member resolves to nobody here.
         const members = yield* Effect.flip(
-          kernel.invoke(teamNotificationAudience, request({ _tag: 'Team', team: created.roster.team, role: 'member' })).pipe(owner),
+          kernel.invoke(notificationsAudience, request({ _tag: 'Team', team: created.roster.team, role: 'member' })).pipe(owner),
         )
         if (members._tag !== 'NotificationAudienceUnsupported') return assert.fail('expected an unsupported audience')
         assert.include(members.message, 'member to notify')
 
-        const unknown = yield* Effect.flip(kernel.invoke(teamNotificationAudience, request({ _tag: 'Team', team: 'mao://did:key:nobody/team/9' })).pipe(owner))
+        const unknown = yield* Effect.flip(kernel.invoke(notificationsAudience, request({ _tag: 'Team', team: 'mao://did:key:nobody/team/9' })).pipe(owner))
         if (unknown._tag !== 'NotificationAudienceUnsupported') return assert.fail('expected an unsupported audience')
         assert.include(unknown.message, 'no team mao://did:key:nobody/team/9 on this installation')
 
-        const foreign = yield* Effect.flip(kernel.invoke(teamNotificationAudience, request({ _tag: 'Owner' })).pipe(owner))
+        const foreign = yield* Effect.flip(kernel.invoke(notificationsAudience, request({ _tag: 'Owner' })).pipe(owner))
         if (foreign._tag !== 'NotificationAudienceUnsupported') return assert.fail('expected an unsupported audience')
-        assert.include(foreign.hint, 'members notification audience resolver')
+        assert.include(foreign.message, 'no loaded plugin decides the Owner audience', 'the team plugin passes it on to membership')
 
         const transport = yield* Effect.flip(
           kernel
-            .invoke(teamNotificationAudience, request({ _tag: 'Team', team: created.roster.team }))
-            .pipe(owner, Effect.provideService(CallerGrant, new Set(['team.notificationAudience']))),
+            .invoke(notificationsAudience, request({ _tag: 'Team', team: created.roster.team }))
+            .pipe(owner, Effect.provideService(CallerGrant, new Set(['notifications.audience']))),
         )
         if (transport._tag !== 'NotificationAudienceUnsupported') return assert.fail('expected an unsupported audience')
         assert.include(transport.message, 'transport caller')

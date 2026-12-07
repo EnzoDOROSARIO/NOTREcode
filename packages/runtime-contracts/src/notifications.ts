@@ -168,6 +168,23 @@ export const RouteRequest = Schema.Struct({
 })
 export type RouteRequest = typeof RouteRequest.Type
 
+/**
+ * Who one notification audience is (ownership-round-2 S5): a seam each roster plugin wraps (`around`) for the audiences
+ * it decides, passing the rest on — membership answers Owner, Thread, Participant and Caller, the team plugin answers
+ * Team — so a third roster plugin adds an audience without a core edit. What nobody decides is refused, never guessed.
+ */
+export const notificationsAudience = defineOperation({
+  id: 'notifications.audience',
+  kind: 'query',
+  seam: true,
+  version: '1',
+  description:
+    'Resolve one notification audience to its recipients through the roster plugin that decides it (membership: Owner, Thread, Participant, Caller; team: Team). Internal: the routing and inbox adapters ask it in-process when they publish, and an audience no loaded plugin decides is refused with the plugin to turn on.',
+  input: RouteRequest,
+  output: Schema.Array(NotificationRecipient),
+  error: NotificationAudienceUnsupported,
+})
+
 /** `Resolved`: the source closed the ask deliberately; `Expired`: its `expiresAt` passed first. */
 export const NotificationResolution = Schema.Literals(['resolved', 'expired'])
 export type NotificationResolution = typeof NotificationResolution.Type

@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { CallerGrant, withInvocation } from '@maocode/kernel'
-import type { NotificationRecipient, RouteRequest } from '@maocode/runtime-contracts/notifications'
+import { type NotificationRecipient, notificationsAudience, type RouteRequest } from '@maocode/runtime-contracts/notifications'
 import { Effect } from 'effect'
 import { membersAdd, membersRemove, orgsCreate, threadsShare, threadsUnshare } from '../src/contracts.ts'
-import { audienceLimit, MembershipAudience, membersNotificationAudience } from '../src/notification-audience.ts'
+import { audienceLimit, MembershipAudience } from '../src/notification-audience.ts'
 import type { Snapshot, ThreadFacts } from '../src/policy.ts'
 import { alice, createThread, database, membersKernel, root } from './harness.ts'
 
@@ -153,7 +153,7 @@ describe('members notification audience', () => {
       yield* kernel.invoke(orgsCreate, { id: 'acme' }).pipe(withInvocation(root))
       yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'alice', role: 'member' }).pipe(withInvocation(root))
       yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'carol', role: 'owner' }).pipe(withInvocation(root))
-      const owners = yield* kernel.invoke(membersNotificationAudience, request({ _tag: 'Owner' })).pipe(withInvocation(root))
+      const owners = yield* kernel.invoke(notificationsAudience, request({ _tag: 'Owner' })).pipe(withInvocation(root))
       assert.deepStrictEqual(
         owners.map(owner => owner.id),
         ['carol', 'root'],
@@ -177,14 +177,14 @@ describe('members notification audience', () => {
       const created = yield* createThread(kernel, alice)
       yield* kernel.invoke(threadsShare, { thread: created.id, with: 'dave' }).pipe(withInvocation(alice))
       const audience = request({ _tag: 'Thread', thread: created.id })
-      const shared = yield* kernel.invoke(membersNotificationAudience, audience).pipe(withInvocation(alice))
+      const shared = yield* kernel.invoke(notificationsAudience, audience).pipe(withInvocation(alice))
       assert.deepStrictEqual(
         shared.map(reader => reader.id),
         ['alice', 'bob', 'dave', 'root'],
       )
       // The thread's creator and every reader, minus the author when the event names one.
       const withoutAuthor = yield* kernel
-        .invoke(membersNotificationAudience, request({ _tag: 'Thread', thread: created.id, except: 'alice' }))
+        .invoke(notificationsAudience, request({ _tag: 'Thread', thread: created.id, except: 'alice' }))
         .pipe(withInvocation(alice))
       assert.notInclude(
         withoutAuthor.map(reader => reader.id),
@@ -193,14 +193,14 @@ describe('members notification audience', () => {
       yield* kernel.invoke(membersRemove, { org: 'acme', participant: 'bob', confirm: true }).pipe(withInvocation(root))
       yield* kernel.invoke(threadsUnshare, { thread: created.id, with: 'dave' }).pipe(withInvocation(alice))
       // A member revoked and a grant withdrawn still leave the thread shared, so the remaining members keep reading it.
-      const narrowed = yield* kernel.invoke(membersNotificationAudience, audience).pipe(withInvocation(alice))
+      const narrowed = yield* kernel.invoke(notificationsAudience, audience).pipe(withInvocation(alice))
       assert.deepStrictEqual(
         narrowed.map(reader => reader.id),
         ['alice', 'dave', 'root'],
       )
       // Made private again: only its creator, its grants and the installation owner read it.
       yield* kernel.invoke(threadsUnshare, { thread: created.id }).pipe(withInvocation(alice))
-      const closed = yield* kernel.invoke(membersNotificationAudience, audience).pipe(withInvocation(alice))
+      const closed = yield* kernel.invoke(notificationsAudience, audience).pipe(withInvocation(alice))
       assert.deepStrictEqual(
         closed.map(reader => reader.id),
         ['alice', 'root'],
@@ -208,15 +208,13 @@ describe('members notification audience', () => {
     }).pipe(Effect.provide(database)),
   )
 
-  it.effect('the Team audience is unsupported here: membership never guesses a roster it does not own', () =>
+  it.effect('the Team audience passes on: membership never guesses a roster it does not own', () =>
     Effect.gen(function* () {
       const kernel = yield* membersKernel()
-      const refused = yield* Effect.flip(
-        kernel.invoke(membersNotificationAudience, request({ _tag: 'Team', team: 'mao://key/team/1' })).pipe(withInvocation(root)),
-      )
+      const refused = yield* Effect.flip(kernel.invoke(notificationsAudience, request({ _tag: 'Team', team: 'mao://key/team/1' })).pipe(withInvocation(root)))
       if (refused._tag !== 'NotificationAudienceUnsupported') return assert.fail('expected an unsupported audience')
       assert.strictEqual(refused.audience, 'Team')
-      assert.include(refused.hint, 'team notification audience resolver')
+      assert.include(refused.message, 'no loaded plugin decides the Team audience', 'membership passed it on, and nothing here decides it')
     }).pipe(Effect.provide(database)),
   )
 
@@ -225,8 +223,8 @@ describe('members notification audience', () => {
       const kernel = yield* membersKernel()
       const refused = yield* Effect.flip(
         kernel
-          .invoke(membersNotificationAudience, request({ _tag: 'Owner' }))
-          .pipe(withInvocation(root), Effect.provideService(CallerGrant, new Set(['members.notificationAudience']))),
+          .invoke(notificationsAudience, request({ _tag: 'Owner' }))
+          .pipe(withInvocation(root), Effect.provideService(CallerGrant, new Set(['notifications.audience']))),
       )
       if (refused._tag !== 'NotificationAudienceUnsupported') return assert.fail('expected an unsupported audience')
       assert.include(refused.message, 'transport caller')
@@ -238,7 +236,7 @@ describe('members notification audience', () => {
     Effect.gen(function* () {
       const kernel = yield* membersKernel()
       const refused = yield* Effect.flip(
-        kernel.invoke(membersNotificationAudience, request({ _tag: 'Thread', thread: 'someone-elses-thread' })).pipe(withInvocation(root)),
+        kernel.invoke(notificationsAudience, request({ _tag: 'Thread', thread: 'someone-elses-thread' })).pipe(withInvocation(root)),
       )
       if (refused._tag !== 'NotificationAudienceUnsupported') return assert.fail('expected an unsupported audience')
       assert.include(refused.message, 'no thread someone-elses-thread here')

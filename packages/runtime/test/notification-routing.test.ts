@@ -145,8 +145,8 @@ describe('the notification router is composed like any other built-in', () => {
           assert.strictEqual(routed._tag, 'Unsupported')
           if (routed._tag !== 'Unsupported') return
           assert.strictEqual(routed.audience, 'Team')
-          assert.include(routed.hint, 'team notification audience resolver')
-          assert.isTrue((yield* Effect.option(kernel.operation('team.notificationAudience')))._tag === 'None', 'the team plugin is off by default')
+          assert.include(routed.hint, 'mao plugins enable team', 'the runtime names the plugin that decides a Team audience')
+          assert.isTrue((yield* Effect.option(kernel.operation('team.list')))._tag === 'None', 'the team plugin is off by default')
         }),
       })
     }).pipe(Effect.provide(platform)),

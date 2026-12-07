@@ -8,6 +8,12 @@ import { type Exposure, type ResourceDescriptor, type ToolDescriptor, type ToolE
  */
 export const defaultExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'runtime.info' },
+  {
+    _tag: 'Internal',
+    operation: 'notifications.audience',
+    reason:
+      'The routing and inbox adapters resolve an audience in-process when they publish an event; a transport caller must not enumerate recipients, infer a thread audience or read a team roster.',
+  },
   { _tag: 'Tool', operation: 'threads.list' },
   { _tag: 'Tool', operation: 'threads.get' },
   { _tag: 'Tool', operation: 'threads.search' },

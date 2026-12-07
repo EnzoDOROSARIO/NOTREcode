@@ -235,9 +235,9 @@
     {
       "id": "notification-audiences",
       "title": "Who a team notification reaches",
-      "summary": "team.notificationAudience answers the Team audience from a team’s signed roster: every member installation with the participant that joined there, or only one role. A roster that does not verify reaches nobody, the Owner and Thread audiences stay with membership, and a transport caller cannot enumerate a team.",
+      "summary": "The team plugin answers the Team audience of notifications.audience from a team’s signed roster: every member installation with the participant that joined there, or only one role. A roster that does not verify reaches nobody, the Owner and Thread audiences stay with membership, and a transport caller cannot enumerate a team.",
       "surfaces": ["server", "agent"],
-      "operations": ["team.notificationAudience"],
+      "operations": ["notifications.audience"],
       "proof": [
         {
           "kind": "unit",

@@ -34,11 +34,11 @@ It carries no body and no payload, so a routing answer cannot leak content to a 
 ## How a decision is made
 
 1. **Audience.** `Participant` and `Caller` resolve locally, with the installation the caller belongs to. `Owner`,
-   `Team` and `Thread` go to the composed resolver: the runtime built-in passes one that asks
-   `members.notificationAudience` (Owner, Thread, Participant, Caller) and then `team.notificationAudience` (Team,
-   from the signed roster), each by operation id, so a build that leaves either plugin off pays one lookup. Without a
-   resolver, or when none decides the audience, the answer is `Unsupported` with the recovery path, never a broadcast
-   or a guessed owner.
+   `Team` and `Thread` go to the composed resolver: the runtime built-in passes one that asks the
+   `notifications.audience` seam, which members wraps for Owner, Thread, Participant and Caller and team wraps for
+   Team (from the signed roster); a third roster plugin wraps it for its own audience. Without a resolver, or when
+   none decides the audience, the answer is `Unsupported` with the recovery path, never a broadcast or a guessed
+   owner.
 2. **Precedence.** The most specific stored rule wins: subject, then device, then exact kind, namespace wildcard, exact
    channel, then the newest write. A `*` channel rule is about interruptions, so it never covers the in-app record.
 3. **Permission.** A channel a device reports as `unavailable` (OS or browser permission refused) suppresses whatever

@@ -30,7 +30,7 @@ Changes publish `members.changes` on the event bus: every process sharing the bu
 
 ## Notification audiences
 
-`members.notificationAudience` answers who a notification event reaches when membership decides: `Owner` (the installation owners plus each organization's owner), `Thread` (its creator, every `read` grant, the members of its organization and the installation owners, minus `except` and minus browser guests, which have no inbox) and one named or calling person. A share revoked before an event leaves its reader out; nothing is guessed when the answer is empty, too wide (over 200) or names a thread this installation does not hold — each is a typed `NotificationAudienceUnsupported` with its recovery path. `Team` belongs to the team plugin, which owns the signed roster, so membership refuses it instead of inventing members.
+Membership wraps `notifications.audience` (an `around` on the runtime's seam) to answer who a notification event reaches when membership decides: `Owner` (the installation owners plus each organization's owner), `Thread` (its creator, every `read` grant, the members of its organization and the installation owners, minus `except` and minus browser guests, which have no inbox) and one named or calling person. A share revoked before an event leaves its reader out; nothing is guessed when the answer is empty, too wide (over 200) or names a thread this installation does not hold — each is a typed `NotificationAudienceUnsupported` with its recovery path. `Team` belongs to the team plugin, which owns the signed roster, so membership passes it on instead of inventing members.
 
 The operation is in-process only (`Internal`): a transport caller — a paired device, an MCP session — is refused, because who an event reaches is not its own business. A producer never imports this module: the routing and inbox adapters ask it through the neutral `notify.route` / `notify.publish` seams.
 
@@ -67,7 +67,7 @@ The web settings section is a Settings island in this plugin (`src/ui/members.ts
 
 ## Progress
 
-1. 2026-11-27: notification audiences — `members.notificationAudience` resolves `Owner`, `Thread`, `Participant` and `Caller` for the routing and inbox adapters, refuses `Team` to the team plugin, never guesses an empty audience and refuses a transport caller (`test/notification-audience.test.ts`, 10 tests).
+1. 2026-11-27: notification audiences — membership resolves `Owner`, `Thread`, `Participant` and `Caller` for the routing and inbox adapters, refuses `Team` to the team plugin, never guesses an empty audience and refuses a transport caller (`test/notification-audience.test.ts`, 10 tests).
 2. 2026-11-26: guests (`guest:<inviteId>:<n>`) are enforced with or without an organization, decided only by their invitation's pattern grant on the named thread; the `drafts.*` family is guarded per draft thread; `threads.share` accepts no wildcard but `guest:<inviteId>:*`; 36 tests.
 3. 2026-11-25 (second round): atomic sole-owner write across processes, federation peers and `capabilities.grant` under membership, viewer token refused over a real `mao serve`; 25 tests.
 4. 2026-11-25: contracts, policy, store, guards, stream revocation, exposures, settings frame, runtime built-in, exposure groups, CLI recording; 20 tests (`pnpm exec vitest run plugins/members`, `apps/cli/test/members.test.ts`).
