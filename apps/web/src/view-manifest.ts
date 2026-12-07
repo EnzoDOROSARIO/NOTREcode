@@ -1,7 +1,10 @@
 /**
  * What a served build says about its code, so a page built from an older one can tell how far behind it is
- * (`web/build-skew.ts`): the shell (the entry and every chunk it reaches without going through a view table) and each
- * view a table loads (`effect-ui/island-loaders.ts` for the built-in islands, `plugin-islands.gen.ts` for the plugins').
+ * (`web/build-skew.ts`): each view a table loads (`effect-ui/island-loaders.ts` for the built-in islands,
+ * `plugin-islands.gen.ts` for the plugins'), by its own chunk, and the shell: every other chunk, the entry's and the
+ * ones only views share alike. A shared chunk is a module two views may both hold: swapping one view onto a new copy of
+ * it while the other keeps the old one would run two copies of one module side by side, so a change there is a shell
+ * change, and the page asks for a reload instead of swapping.
  * Vite names every chunk by its content hash, and a chunk's name changes with the names of the chunks it imports, so a
  * set of file names is a content hash of the code behind it. The view tables keep a fixed name (`views/<name>.js`): a
  * view that changed renames its own chunk and rewrites its table, never the entry that imports the table, so the shell's
@@ -15,8 +18,6 @@
 /** The fields of a Rolldown output chunk the manifest reads. */
 export interface ManifestChunk {
   readonly fileName: string
-  readonly imports: ReadonlyArray<string>
-  readonly dynamicImports: ReadonlyArray<string>
   readonly isEntry: boolean
 }
 
@@ -28,31 +29,28 @@ export interface ViewTable {
   readonly views: ReadonlyArray<{ readonly key: string; readonly fileName: string }>
 }
 
-export interface ViewManifest {
+interface ViewManifest {
   /** Changes when anything in this manifest changes: what the page's `maocode-build` meta names. */
   readonly build: string
   readonly shell: string
   /** The one atomic stylesheet; a view swap brings the new one in when it changed. */
   readonly stylesheet: string | null
-  /** `island:<id>` / `plugin:<module>` → the content hash of what that view loads beyond the shell. */
+  /** `island:<id>` / `plugin:<module>` → that view's own chunk, whose content-hashed name moves when it changes. */
   readonly views: Readonly<Record<string, string>>
 }
 
 /** Where the manifest is served, beside the tables, under a name that never changes. */
-export const viewManifestPath = 'views/manifest.json'
+const path = 'views/manifest.json'
 
 /** The table chunks' fixed directory: everything else is content-addressed under `assets/`. */
-export const viewTableDirectory = 'views'
+const tableDirectory = 'views'
 
 /**
  * Every view a table chunk's code loads, by key: `health: () => import("../assets/health-component-Ab12Cd34.js")`, a
  * quoted key for a plugin module, and the import wrapped in Vite's preload helper (`__vitePreload(() => import(...))`,
  * renamed by the minifier). Paths are relative to the table chunk; the answer is each chunk's file name.
  */
-export const tableViewsOf = (options: {
-  readonly code: string
-  readonly fileName: string
-}): ReadonlyArray<{ readonly key: string; readonly fileName: string }> => {
+const tableViewsOf = (options: { readonly code: string; readonly fileName: string }): ReadonlyArray<{ readonly key: string; readonly fileName: string }> => {
   const directory = options.fileName.split('/').slice(0, -1)
   const entries =
     /(?:'([^']+)'|"([^"]+)"|([A-Za-z_$][\w$]*))\s*:\s*(?:async\s*)?\(\)\s*=>\s*(?:[A-Za-z_$][\w$]*\(\s*(?:async\s*)?\(\)\s*=>\s*)?import\(\s*["'`]([^"'`]+)["'`]\s*\)/gu
@@ -68,40 +66,44 @@ export const tableViewsOf = (options: {
   })
 }
 
-/** Every chunk `from` reaches, statically or lazily, without entering a chunk in `stop`. */
-const reach = (options: { readonly from: string; readonly chunks: ReadonlyMap<string, ManifestChunk>; readonly stop: ReadonlySet<string> }): Set<string> => {
-  const seen = new Set<string>()
-  const walk = (fileName: string) => {
-    if (seen.has(fileName) || options.stop.has(fileName)) return
-    seen.add(fileName)
-    const chunk = options.chunks.get(fileName)
-    for (const next of [...(chunk?.imports ?? []), ...(chunk?.dynamicImports ?? [])]) walk(next)
-  }
-  walk(options.from)
-  return seen
+/** A digest the manifest and the stylesheet name share: the first 48 bits of SHA-256, base64url. */
+const contentHash = async (text: string): Promise<string> => {
+  const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
+  return btoa(String.fromCodePoint(...digest.subarray(0, 6)))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
 }
 
 /** The manifest of one build. `hash` digests a string; the build passes SHA-256. */
-export const viewManifestOf = async (options: {
+const of = async (options: {
   readonly chunks: ReadonlyArray<ManifestChunk>
   readonly tables: ReadonlyArray<ViewTable>
   readonly stylesheet: string | null
   readonly hash: (text: string) => Promise<string>
 }): Promise<ViewManifest> => {
-  const chunks = new Map(options.chunks.map(chunk => [chunk.fileName, chunk]))
-  const tables = new Set(options.tables.map(table => table.fileName))
-  const entry = options.chunks.find(chunk => chunk.isEntry)
-  if (entry === undefined) throw new Error('the build has no entry chunk, so it has no shell to describe')
-  const shellFiles = reach({ from: entry.fileName, chunks, stop: tables })
-  const digest = (files: Iterable<string>) => options.hash([...files].toSorted().join('\n'))
+  if (!options.chunks.some(chunk => chunk.isEntry)) throw new Error('the build has no entry chunk, so it has no shell to describe')
+  const viewFiles = new Set(options.tables.flatMap(table => table.views.map(view => view.fileName)))
+  const notShell = new Set([...options.tables.map(table => table.fileName), ...viewFiles])
+  // A view's chunk is named by its content and by the names of the chunks it imports, so its own name says it changed.
   const views: Record<string, string> = {}
-  for (const table of options.tables)
-    for (const view of table.views) {
-      const own = [...reach({ from: view.fileName, chunks, stop: new Set([...tables, ...shellFiles]) })]
-      views[`${table.kind}:${view.key}`] = await digest(own)
-    }
-  const shell = await digest(shellFiles)
+  for (const table of options.tables) for (const view of table.views) views[`${table.kind}:${view.key}`] = await options.hash(view.fileName)
+  const shell = await options.hash(
+    options.chunks
+      .map(chunk => chunk.fileName)
+      .filter(fileName => !notShell.has(fileName))
+      .toSorted()
+      .join('\n'),
+  )
   const sorted = Object.fromEntries(Object.entries(views).toSorted(([a], [b]) => a.localeCompare(b)))
   const build = await options.hash(JSON.stringify({ shell, stylesheet: options.stylesheet, views: sorted }))
   return { build, shell, stylesheet: options.stylesheet, views: sorted }
+}
+
+/** The served build's description, read and written at build time and by the proofs. */
+export class ViewManifests {
+  static readonly path = path
+  static readonly tableDirectory = tableDirectory
+  static readonly tableViewsOf = tableViewsOf
+  static readonly contentHash = contentHash
+  static readonly of = of
 }

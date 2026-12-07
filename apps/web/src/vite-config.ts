@@ -1,7 +1,7 @@
 import { DevToolsVite } from '@effect/ui-devtools/node'
 import type { InlineConfig, Plugin } from 'vite'
 import { yumcssExtractVite } from 'yumcss/vite'
-import { tableViewsOf, viewManifestOf, viewManifestPath, viewTableDirectory } from './view-manifest.ts'
+import { ViewManifests } from './view-manifest.ts'
 import { UiSourceStamp } from './vite-ui-source.ts'
 import { css } from './web/design/css.ts'
 
@@ -58,13 +58,6 @@ export const cssExtractor = () => yumcssExtractVite(css, { root: repositoryRoot,
 /** Vite's eight-character content hash in a built file name: `assets/style-Sd2llkWG.css`. */
 const hashedName = /^(?<stem>.+)-[\w-]{8}\.css$/u
 
-const contentHash = async (text: string) => {
-  const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
-  return btoa(String.fromCodePoint(...digest.subarray(0, 6)))
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-}
-
 /**
  * Names the stylesheet after what it holds. YumCSS writes the atomic rules into the CSS asset in its own
  * `generateBundle`, after Vite hashed the file name over a one-line anchor, so the name never changed with the rules:
@@ -81,7 +74,7 @@ const stylesheetContentHash = (): Plugin => ({
       for (const output of Object.values(bundle)) {
         const stem = output.type === 'asset' && typeof output.source === 'string' ? hashedName.exec(output.fileName)?.groups?.['stem'] : undefined
         if (output.type !== 'asset' || typeof output.source !== 'string' || stem === undefined) continue
-        const renamed = `${stem}-${await contentHash(output.source)}.css`
+        const renamed = `${stem}-${await ViewManifests.contentHash(output.source)}.css`
         if (renamed === output.fileName) continue
         delete bundle[output.fileName]
         this.emitFile({ type: 'asset', fileName: renamed, source: output.source })
@@ -123,8 +116,8 @@ const bootModules = [
  * view rewrites its table without renaming it, and the entry that imports the table keeps its own name.
  */
 const viewTables = [
-  { kind: 'island', module: '/apps/web/src/web/effect-ui/island-loaders.ts', fileName: `${viewTableDirectory}/island-loaders.js` },
-  { kind: 'plugin', module: '/apps/web/src/web/plugin-islands.gen.ts', fileName: `${viewTableDirectory}/plugin-islands.js` },
+  { kind: 'island', module: '/apps/web/src/web/effect-ui/island-loaders.ts', fileName: `${ViewManifests.tableDirectory}/island-loaders.js` },
+  { kind: 'plugin', module: '/apps/web/src/web/plugin-islands.gen.ts', fileName: `${ViewManifests.tableDirectory}/plugin-islands.js` },
 ] as const
 
 /** Every other chunk keeps Vite's content-hashed name. */
@@ -145,15 +138,21 @@ const viewManifest = (): Plugin => ({
       const chunks = Object.values(bundle).flatMap(output => (output.type === 'chunk' ? [output] : []))
       const tables = viewTables.flatMap(table => {
         const chunk = chunks.find(candidate => candidate.fileName === table.fileName)
-        return chunk === undefined ? [] : [{ kind: table.kind, fileName: chunk.fileName, views: tableViewsOf({ code: chunk.code, fileName: chunk.fileName }) }]
+        return chunk === undefined
+          ? []
+          : [{ kind: table.kind, fileName: chunk.fileName, views: ViewManifests.tableViewsOf({ code: chunk.code, fileName: chunk.fileName }) }]
       })
       const pages = Object.values(bundle).flatMap(output =>
         output.type === 'asset' && typeof output.source === 'string' && output.fileName.endsWith('.html') ? [output] : [],
       )
       const stylesheet =
         pages.map(page => /<link\b[^>]*rel="stylesheet"[^>]*href="\/([^"]+\.css)"/u.exec(String(page.source))?.[1]).find(found => found !== undefined) ?? null
-      const manifest = await viewManifestOf({ chunks, tables, stylesheet, hash: contentHash })
-      this.emitFile({ type: 'asset', fileName: viewManifestPath, source: `${JSON.stringify(manifest)}\n` })
+      // A worker is emitted as an asset, and is code the page loads by its content-hashed name: shell, like a shared chunk.
+      const workers = Object.values(bundle).flatMap(output =>
+        output.type === 'asset' && output.fileName.endsWith('.js') ? [{ fileName: output.fileName, isEntry: false }] : [],
+      )
+      const manifest = await ViewManifests.of({ chunks: [...chunks, ...workers], tables, stylesheet, hash: ViewManifests.contentHash })
+      this.emitFile({ type: 'asset', fileName: ViewManifests.path, source: `${JSON.stringify(manifest)}\n` })
       for (const page of pages) page.source = String(page.source).replace('  </head>', `    <meta name="maocode-build" content="${manifest.build}">\n  </head>`)
     },
   },
