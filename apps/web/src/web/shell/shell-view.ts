@@ -359,14 +359,21 @@ export const makeShellView = (options: ShellViewOptions) => {
     }
   }
 
-  /** One registered island (`effect-ui/islands.ts`) with its params: its one event opens the panel it names. */
-  const island = (h: H, entry: (typeof islands)[number], params: Panel['params'], key: string) =>
+  /**
+   * One registered island (`effect-ui/islands.ts`) with its params and its panel (`''` in a Settings tab, one per page):
+   * its one event opens the panel it names.
+   */
+  const island = (h: H, entry: (typeof islands)[number], options: { readonly params: Panel['params']; readonly key: string; readonly instance: string }) =>
     h.div
-      .key(key)
+      .key(options.key)
       .attr('id', `island-${entry.id}`)
       .children(
-        islandChild(entry, params)(h, {
-          key,
+        islandChild(
+          entry,
+          options.params,
+          options.instance,
+        )(h, {
+          key: options.key,
           onEmit: event =>
             event._tag === 'OpenPanel'
               ? ShellMessage.GotIslandHostMessage({ message: IslandHostMessage.OpenPanel({ kind: event.kind, params: event.params }) })
@@ -431,7 +438,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       return h.div
         .key(`${panel}:${value}`)
         .class(settingsPanel)
-        .children(entry === undefined ? h.div.attr('id', `island-${id}`) : island(h, entry, {}, `${panel}:${value}`))
+        .children(entry === undefined ? h.div.attr('id', `island-${id}`) : island(h, entry, { params: {}, key: `${panel}:${value}`, instance: '' }))
     }
     return h.div
       .key(`${panel}:${value}`)
@@ -489,7 +496,8 @@ export const makeShellView = (options: ShellViewOptions) => {
         .children(settingsSectionPanel(h, model, panel.id, section))
     }
     const entry = islands.find(candidate => candidate.id === panel.kind)
-    if (entry !== undefined) return h.div.class(shellStyles.panelPadding).children(island(h, entry, panel.params, panel.id))
+    if (entry !== undefined)
+      return h.div.class(shellStyles.panelPadding).children(island(h, entry, { params: panel.params, key: panel.id, instance: panel.id }))
     return h.p.class(shellStyles.panelPadding).children(`No view for the ${panel.kind} panel: enable the plugin that provides it, or close this tab.`)
   }
 

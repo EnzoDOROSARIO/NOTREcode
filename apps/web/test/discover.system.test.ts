@@ -101,6 +101,15 @@ describe('web: Discover', () => {
             // The cards lead with their screenshots, read as the grid draws.
             yield* seeVisible(page, '#discover-plugins [data-thumb] img >> nth=0')
             yield* shoot('01-list')
+            // Card size (owner r69): this panel's own URL state, under its panel id, so a second Discover keeps its own.
+            yield* click(page, '#discover-size')
+            yield* click(page, '[data-select-option="discover-size"][data-value="large"]')
+            yield* seeVisible(page, '#discover-plugins ul[data-size="large"]')
+            const sized = yield* Effect.promise(() => page.evaluate(() => globalThis.location.search))
+            assert.match(sized, /p\.discover\.p\d+\.size=large/u, 'the size is written under the panel id')
+            yield* click(page, '#discover-size')
+            yield* click(page, '[data-select-option="discover-size"][data-value="medium"]')
+            yield* seeVisible(page, '#discover-plugins ul[data-size="medium"]')
 
             // The whole card opens the plugin's page (owner round 34 item 7): a press on its pitch, away from the title.
             // A pointer press where a person would make it: the title's hit area lies over the pitch, so this is not the pitch's own click.
@@ -154,6 +163,8 @@ describe('web: Discover', () => {
             yield* click(page, '#discover-group')
             yield* click(page, '[data-value="state"]')
             yield* seeVisible(page, '#discover-plugins section[data-group="on"]')
+            // A row leads with the card's screenshot (owner r69), not a grey box with the name.
+            yield* seeVisible(page, '#discover-plugins [data-plugin-tile] img >> nth=0')
             const url = yield* Effect.promise(() => page.evaluate(() => globalThis.location.search))
             assert.include(url, 'discoverView=list')
             assert.include(url, 'discoverGroup=state')

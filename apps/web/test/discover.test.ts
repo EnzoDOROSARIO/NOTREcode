@@ -3,6 +3,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { afterEach, assert, describe, it } from '@effect/vitest'
 import type { MarketEntry, PluginAnatomy } from '@maocode/plugin-manager/contracts'
+import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
 import {
   DiscoverGallery,
@@ -15,6 +16,7 @@ import {
   LoadShot,
   LoadSteps,
   ConfirmCatalog,
+  discoverUrl,
   ExpireToast,
   Toggle,
 } from '../src/web/views/discover-component.ts'
@@ -95,7 +97,8 @@ const png = 'data:image/png;base64,iVBORw0KGgo='
 /** Backlog's card screenshot, which the grid reads as it draws. */
 const thumb = DiscoverMessage.ShotLoaded({ file: backlogShot, src: png })
 
-const scene = () => HtmlScene.make(DiscoverNoDeps, {})
+/** The panel as it opens: its own URL state (`discoverUrl`, the card size) read first, at its defaults. */
+const scene = () => Effect.map(HtmlScene.make(DiscoverNoDeps, {}), s => s.resolve(discoverUrl.reading, discoverUrl.defaults))
 const card = (id: string) => Locator.attr('data-plugin', id)
 
 afterEach(() => globalThis.history.replaceState(null, '', '/'))
@@ -290,7 +293,7 @@ describe('Discover marketplace', () => {
   )
 
   it.effect(
-    'a plugin with no icon and no screenshot shows its name, never its first letter; Back sits on the title row; a screenshot that fails leaves the strip (owner round 38 item 7)',
+    'a plugin with no screenshot shows its glyph on its tint, its category’s when it declares none, never a letter; Back sits on the title row; a screenshot that fails leaves the strip (owner round 38 item 7, r69)',
     () =>
       Effect.gen(function* () {
         const bell = entry('bell-ring', { name: 'Bell ring', icon: 'bell', pitch: 'Rings.' })
@@ -298,18 +301,18 @@ describe('Discover marketplace', () => {
         s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [...catalog, bell] }))
           .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
           .resolve(LoadShot, thumb)
-          .expect(Locator.inside(card('goals'), Locator.attr('data-thumb')))
-          .toHaveText('Goals')
-          .expect(Locator.inside(card('bell-ring'), Locator.attr('data-plugin-icon', 'bell')))
+          .expect(Locator.inside(card('goals'), Locator.attr('data-plugin-glyph', 'bot')))
+          .toExist()
+          .expect(Locator.inside(card('bell-ring'), Locator.attr('data-plugin-glyph', 'bell')))
           .toExist()
           .click(Locator.attr('data-discover-layout', 'list'))
           .expect(Locator.inside(card('goals'), Locator.attr('data-plugin-tile')))
-          .toHaveText('Goals')
+          .toHaveText('')
           .click(Locator.attr('id', 'discover-open-backlog'))
           .expect(Locator.inside(Locator.attr('data-panel-header'), Locator.attr('id', 'discover-back')))
           .toExist()
-          .expect(Locator.inside(Locator.attr('id', 'discover-detail'), Locator.attr('data-plugin-tile')))
-          .toHaveText('Backlog')
+          .expect(Locator.inside(Locator.inside(Locator.attr('id', 'discover-detail'), Locator.attr('data-plugin-tile')), Locator.attr('data-plugin-glyph')))
+          .toExist()
           .resolve(LoadAnatomy, DiscoverMessage.AnatomyLoaded({ id: 'backlog', anatomy }))
           .resolve(LoadShot, DiscoverMessage.ShotFailed({ file: backlogPhone, message: 'ENOENT: no such file' }))
           .expect(Locator.attr('data-shot', backlogPhone))
@@ -324,8 +327,10 @@ describe('Discover marketplace', () => {
       const s = yield* scene()
       s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog, select: 'threads' }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
-        .expect(Locator.inside(Locator.attr('id', 'discover-detail'), Locator.attr('data-plugin-tile')))
-        .toHaveText('Threads')
+        .expect(Locator.inside(Locator.attr('id', 'discover-detail'), Locator.attr('data-plugin-glyph')))
+        .toExist()
+        .expect(Locator.attr('id', 'discover-detail'))
+        .toHaveText(/^Threads/)
         .resolve(LoadAnatomy, DiscoverMessage.AnatomyLoaded({ id: 'threads', anatomy: { ...anatomy, id: 'threads' } }))
         .resolve(LoadImpact, DiscoverMessage.ImpactLoaded({ id: 'threads', impact: { id: 'threads', core: true, turnsOff: [], degrades: [], ui: [] } }))
     }),
@@ -602,8 +607,48 @@ describe('Discover marketplace', () => {
         .toExist()
         .expect(Locator.inside(Locator.attr('data-thumb', backlogShot), Locator.tag('img')))
         .toExist()
+        // No screenshot: the plugin's glyph on its own tint (Obsidian's and VS Code's icon tiles), never its name in a grey box.
+        .expect(Locator.inside(Locator.inside(card('goals'), Locator.attr('data-thumb', '')), Locator.attr('data-plugin-glyph')))
+        .toExist()
         .expect(Locator.inside(card('goals'), Locator.attr('data-thumb', '')))
-        .toHaveText('Goals')
+        .toHaveText('')
+    }),
+  )
+
+  it.effect('card size: Small, Medium or Large, kept in the panel’s own URL state, two panels keep their own (owner r69)', () =>
+    Effect.gen(function* () {
+      assert.strictEqual(discoverUrl.nameOf({ instance: 'p3', name: 'size' }), 'p.discover.p3.size')
+      assert.deepStrictEqual(discoverUrl.decode({ instance: 'p4', search: '?p.discover.p3.size=large' }), { size: 'medium' })
+      assert.deepStrictEqual(discoverUrl.decode({ instance: 'p3', search: '?p.discover.p3.size=large' }), { size: 'large' })
+      const first = yield* scene()
+      const second = yield* scene()
+      for (const s of [first, second])
+        s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+          .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+          .resolve(LoadShot, thumb)
+          .expect(Locator.attr('data-size', 'medium'))
+          .toExist()
+      first
+        .childEmit(SelectField, 'discover-size', SelectFieldEvents.Changed({ value: 'large' }))
+        .expectHas(discoverUrl.writing.make({ texts: { size: 'large' }, mode: 'replace' }))
+        .resolve(discoverUrl.writing, undefined)
+        .expect(Locator.attr('data-size', 'large'))
+        .toExist()
+      second.expect(Locator.attr('data-size', 'medium')).toExist().expect(Locator.attr('data-size', 'large')).toBeAbsent()
+      // A link that names a size opens on it.
+      const linked = yield* HtmlScene.make(DiscoverNoDeps, {})
+      linked
+        .resolve(discoverUrl.reading, { size: 'small' })
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .expect(Locator.attr('data-size', 'small'))
+        .toExist()
+        // Small is VS Code's Marketplace tile: the glyph beside the name, no screenshot drawn, and none read (the scene
+        // ends with no LoadShot left unsettled).
+        .expect(Locator.inside(card('backlog'), Locator.attr('data-thumb')))
+        .toBeAbsent()
+        .expect(Locator.inside(card('backlog'), Locator.attr('data-plugin-glyph')))
+        .toExist()
     }),
   )
 
@@ -645,23 +690,31 @@ describe('Discover marketplace', () => {
       assert.include(globalThis.location.search, 'discoverTag=core')
     }),
   )
-  it.effect('a list shows one row per plugin and reads no screenshot; groups split the plugins by state or category (owner round 34 item 4)', () =>
+  it.effect('a list row leads with the card’s screenshot, small; groups split the plugins by state or category (owner round 34 item 4, r69)', () =>
     Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/?discoverView=list')
       const s = yield* scene()
       s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        // A list opened from a link reads the same screenshot the grid would.
+        .expectExact(LoadShot.make({ id: 'backlog', file: backlogShot }))
         .resolve(LoadShot, thumb)
-        .click(Locator.attr('data-discover-layout', 'list'))
         .expect(Locator.attr('data-layout', 'list'))
         .toExist()
-        .expect(Locator.inside(card('backlog'), Locator.attr('data-thumb')))
-        .toBeAbsent()
+        .expect(Locator.inside(Locator.inside(card('backlog'), Locator.attr('data-thumb', backlogShot)), Locator.tag('img')))
+        .toExist()
+        // No screenshot: the glyph tile, never the name in a grey box.
+        .expect(Locator.inside(card('goals'), Locator.attr('data-plugin-glyph')))
+        .toExist()
+        .expect(Locator.inside(card('goals'), Locator.attr('data-plugin-tile')))
+        .toHaveText('')
       // Grouped, as a link names it: by state, then by category.
       globalThis.history.replaceState(null, '', '/?discoverView=list&discoverGroup=state')
       const byState = yield* scene()
       byState
         .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(LoadShot, thumb)
         .expect(Locator.inside(Locator.attr('data-group', 'on'), card('goals')))
         .toExist()
         .expect(Locator.inside(Locator.attr('data-group', 'off'), card('backlog')))

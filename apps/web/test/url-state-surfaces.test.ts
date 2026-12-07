@@ -10,7 +10,7 @@ import { foldDashboard } from '@maocode/observability'
 import { LoadDashboard, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '@maocode/observability/ui/usage'
 import { SettingsSectionsMessage, type SettingsSectionsModel, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
 import { LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
-import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps } from '../src/web/views/discover-component.ts'
+import { DiscoverMessage, DiscoverNoDeps, discoverUrl, LoadCatalog, LoadSteps } from '../src/web/views/discover-component.ts'
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps, tracesUrl } from '@maocode/observability/ui/traces'
 import { LoadTeam, TeamMessage, TeamNoDeps, teamUrl } from '@maocode/team/ui/team'
 import { LoadNotes, MemoryMessage, MemoryNoDeps, memoryUrl, Search as SearchNotes } from '@maocode/memory/ui/memory'
@@ -257,7 +257,10 @@ const discover = (): Surface => {
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(DiscoverNoDeps, {})
-        panel = panel.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] })).resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        panel = panel
+          .resolve(discoverUrl.reading, discoverUrl.defaults)
+          .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] }))
+          .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
         choose = () => {
           panel = panel.send(DiscoverMessage.Selected({ id: 'goals' }))
         }

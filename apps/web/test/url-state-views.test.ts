@@ -8,7 +8,7 @@ import { Effect } from 'effect'
 import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '@maocode/threads/ui/thread-list'
 import { foldDashboard } from '@maocode/observability'
 import { LoadDashboard, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '@maocode/observability/ui/usage'
-import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps } from '../src/web/views/discover-component.ts'
+import { DiscoverMessage, DiscoverNoDeps, discoverUrl, LoadCatalog, LoadSteps } from '../src/web/views/discover-component.ts'
 import { LoadPluginDetail, LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps, tracesUrl } from '@maocode/observability/ui/traces'
@@ -110,7 +110,10 @@ describe('a view writes the choice it owns to the URL', () => {
   it.effect('the plugin page Discover has open, and Back closing it again', () =>
     Effect.gen(function* () {
       const panel = yield* Story.make(DiscoverNoDeps, {})
-      panel.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] })).resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+      panel
+        .resolve(discoverUrl.reading, discoverUrl.defaults)
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
       panel.send(DiscoverMessage.Selected({ id: 'goals' }))
       assert.include(search(), 'discover=goals')
 
@@ -122,7 +125,10 @@ describe('a view writes the choice it owns to the URL', () => {
       // A reload boots on the URL: the plugin page it names is open without a click.
       globalThis.history.replaceState(null, '', '/?discover=backlog')
       const reloaded = yield* Story.make(DiscoverNoDeps, {})
-      reloaded.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] })).resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+      reloaded
+        .resolve(discoverUrl.reading, discoverUrl.defaults)
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
       assert.strictEqual(reloaded.model.selected, 'backlog')
     }),
   )
@@ -130,7 +136,10 @@ describe('a view writes the choice it owns to the URL', () => {
   it.effect("Discover's search, category and state ride the URL, and a reload or Back puts them back", () =>
     Effect.gen(function* () {
       const panel = yield* Story.make(DiscoverNoDeps, {})
-      panel.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] })).resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+      panel
+        .resolve(discoverUrl.reading, discoverUrl.defaults)
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
       panel.send(DiscoverMessage.Searched({ query: 'linear' }))
       panel.send(DiscoverMessage.TagPicked({ tag: 'integrations' }))
       panel.send(DiscoverMessage.StatePicked({ state: 'available' }))
@@ -146,7 +155,10 @@ describe('a view writes the choice it owns to the URL', () => {
       // A reload boots on the URL.
       globalThis.history.replaceState(null, '', '/?discoverQ=review&discoverTag=agents&discoverState=off')
       const reloaded = yield* Story.make(DiscoverNoDeps, {})
-      reloaded.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] })).resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+      reloaded
+        .resolve(discoverUrl.reading, discoverUrl.defaults)
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
       assert.deepInclude(reloaded.model, { query: 'review', tag: 'agents', state: 'off' })
     }),
   )
@@ -154,7 +166,10 @@ describe('a view writes the choice it owns to the URL', () => {
   it.effect("Discover's layout and grouping ride the URL, and a reload puts them back (owner round 34 item 4)", () =>
     Effect.gen(function* () {
       const panel = yield* Story.make(DiscoverNoDeps, {})
-      panel.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] })).resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+      panel
+        .resolve(discoverUrl.reading, discoverUrl.defaults)
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
       panel.send(DiscoverMessage.LayoutPicked({ layout: 'list' }))
       panel.send(DiscoverMessage.GroupPicked({ group: 'state' }))
       assert.include(search(), 'discoverView=list')
@@ -164,7 +179,10 @@ describe('a view writes the choice it owns to the URL', () => {
 
       globalThis.history.replaceState(null, '', '/?discoverView=list&discoverGroup=category')
       const reloaded = yield* Story.make(DiscoverNoDeps, {})
-      reloaded.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] })).resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+      reloaded
+        .resolve(discoverUrl.reading, discoverUrl.defaults)
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [] }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
       assert.deepInclude(reloaded.model, { layout: 'list', group: 'category' })
     }),
   )

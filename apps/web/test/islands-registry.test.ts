@@ -137,10 +137,12 @@ describe('islands registry', () => {
   it('loads an island’s component on its first draw, not when the shell names it', () => {
     let loads = 0
     const fake = entry('fake-panel', 'Fake panel', 'panel', () => loads++)
-    const first = islandChild(fake, { threadId: 't1' })
+    const first = islandChild(fake, { threadId: 't1' }, 'p1')
     assert.strictEqual(loads, 0, 'naming the child loads nothing')
-    assert.strictEqual(islandChild(fake, { threadId: 't1' }), first, 'one child per entry and params, kept between draws')
-    assert.notStrictEqual(islandChild(fake, { threadId: 't2' }), first, 'another thread is another child')
+    assert.strictEqual(islandChild(fake, { threadId: 't1' }, 'p1'), first, 'one child per entry, params and panel, kept between draws')
+    assert.notStrictEqual(islandChild(fake, { threadId: 't2' }, 'p1'), first, 'another thread is another child')
+    // Each panel reads its own `IslandInstance`, so its `PanelUrl` state is its own (rule 7).
+    assert.notStrictEqual(islandChild(fake, { threadId: 't1' }, 'p2'), first, 'another panel is another child')
   })
 
   it.effect('mounts two panels of one view into their own elements, each reading its own params', () =>

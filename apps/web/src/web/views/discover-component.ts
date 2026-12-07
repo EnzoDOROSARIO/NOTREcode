@@ -23,6 +23,7 @@ import { iconMasks, isMask } from '@maocode/web-plugin/icons'
 import { InlineMarkdown } from '@maocode/web-plugin/markdown'
 import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { SelectField } from '@maocode/web-plugin/select-field'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
@@ -50,6 +51,16 @@ export const DiscoverGallery = Component.lazy('ImageGallery', () => import('./im
 /** What the section tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
 export const events = IslandEvents
 
+/** How large the grid draws its cards: Notion's gallery Card size and Raycast's grid `itemSize`, three steps. */
+const CardSize = Schema.Literals(['small', 'medium', 'large'])
+type CardSize = typeof CardSize.Type
+
+/**
+ * The card size is this panel's own (`p.discover.<panel>.size`): two Discover panels draw at their own sizes (rule 7),
+ * and a link carries it. The page-wide search and filters stay in `PageUrl`.
+ */
+export const discoverUrl = PanelUrl.make({ plugin: 'discover', fields: { size: CardSize }, defaults: { size: 'medium' } })
+
 /** How many screenshot pairs a plugin's page reads: the strip shows these, the rest stay on the docs page. */
 const shownPairs = 4
 
@@ -69,6 +80,9 @@ export const DiscoverMessage = UiSchema.TaggedEnum({
   StatePicked: { state: Schema.String },
   LayoutPicked: { layout: Schema.String },
   GroupPicked: { group: Schema.String },
+  SizePicked: { size: Schema.String },
+  /** The panel's own URL state, read as it opens and on Back or Forward. */
+  SizeByUrl: { size: CardSize },
   Selected: { id: Schema.String },
   /** Back to the list from a plugin's page. */
   Closed: {},
@@ -318,6 +332,7 @@ const DiscoverModel = Schema.Struct({
   state: DiscoverStateFilter,
   layout: DiscoverLayout,
   group: DiscoverGroup,
+  size: CardSize,
   /** Where the public catalog stands; `null` until the catalog answered. */
   index: Schema.NullOr(MarketIndexStatus),
   /** The permissions a plugin being installed asks for, waiting for the person to allow them. */
@@ -358,19 +373,30 @@ type DiscoverModel = typeof DiscoverModel.Type
 
 const isOn = (entry: MarketEntry) => entry.status === 'enabled'
 
-/** Two lines, then an ellipsis. */
-const clampTwo = { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: '2', overflow: 'hidden' } as const
-
 const styles = {
   setUp: css.class({ alignSelf: 'flex-start', phone: { minHeight: '44px' } }),
-  grid: css.class({
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))',
-    gap: 1.5,
-    margin: 0,
-    padding: 0,
-    listStyle: 'none',
+  grid: css.class({ display: 'grid', margin: 0, padding: 0, listStyle: 'none' }),
+  // Each size is a column width (Finder's and Raycast's grids): small fits two across a phone, large one across a laptop's half.
+  gridSmall: css.class({
+    gridTemplateColumns: 'repeat(auto-fill, minmax(min(200px, 100%), 1fr))',
+    gap: 1,
+    phone: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
   }),
+  gridMedium: css.class({ gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))', gap: 1.5 }),
+  gridLarge: css.class({ gridTemplateColumns: 'repeat(auto-fill, minmax(min(440px, 100%), 1fr))', gap: 2 }),
+  // A small card is VS Code's Marketplace tile: the plugin's glyph square beside its name, no screenshot (a 200 px crop
+  // of a window shows nothing), the pitch, then the state and the switch on one line.
+  cardBodySmall: css.class({ padding: 1.25, flex: '1 1 auto' }),
+  glyphSmall: css.class({
+    display: 'grid',
+    placeItems: 'center',
+    flex: 'none',
+    width: '32px',
+    height: '32px',
+    borderRadius: 'md',
+    '& > span': { width: '18px', height: '18px' },
+  }),
+  metaEnd: css.class({ marginInlineStart: 'auto' }),
   card: css.class({
     boxSizing: 'border-box',
     display: 'flex',
@@ -399,13 +425,28 @@ const styles = {
     borderBottomWidth: '1px',
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
-    backgroundColor: 'bg-muted',
-    phone: { aspectRatio: '2 / 1' },
   }),
+  // A phone crops the picture to a strip, so the card stays short; a large card keeps the whole 16:9 frame.
+  thumbStrip: css.class({ phone: { aspectRatio: '2 / 1' } }),
+  // The frame's grey, only under a screenshot or while one is read: a tint (`tones`) would lose to it in the one stylesheet.
+  muted: css.class({ backgroundColor: 'bg-muted', color: 'fg-muted' }),
   // A whole 1280 px window shrunk to a card is unreadable: the card shows the top of the panel, past the sidebar, larger.
-  thumbImage: css.class({ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top left', transform: 'scale(1.6)', transformOrigin: '72% 0' }),
+  thumbImage: css.class({ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top left', transformOrigin: '72% 0' }),
+  thumbZoom: css.class({ transform: 'scale(1.6)' }),
+  // A large card has the room to show more of the window.
+  thumbZoomLarge: css.class({ transform: 'scale(1.25)' }),
+  // No screenshot (Obsidian's community list, VS Code's Marketplace): the plugin's glyph on a square of its own colour,
+  // centred on the same colour's tint, so a card without a picture still reads as that plugin and not as a hole.
+  thumbGlyph: css.class({
+    display: 'grid',
+    placeItems: 'center',
+    height: '44%',
+    aspectRatio: '1',
+    borderRadius: 'lg',
+    '& > span': { width: '50%', height: '50%' },
+  }),
   cardHead: css.class({ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }),
-  // A thumbnail with no screenshot: the 16:9 frame of the card's screenshot, the icon or the name centred in it.
+  // A row's or a page's picture: the 16:9 frame of the card's screenshot, or the plugin's glyph centred in its tint.
   tile: css.class({
     boxSizing: 'border-box',
     display: 'inline-flex',
@@ -414,32 +455,18 @@ const styles = {
     justifyContent: 'center',
     aspectRatio: '16 / 9',
     overflow: 'hidden',
-    paddingInline: 0.5,
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: 'border',
     borderRadius: 'md',
-    backgroundColor: 'bg-muted',
-    color: 'fg-muted',
+    '& > span': { width: '40%', height: '40%' },
   }),
-  tileRow: css.class({ width: '64px', fontSize: '3xs' }),
-  tileHero: css.class({ width: '96px', fontSize: 'sm', paddingInline: 1 }),
-  tileIcon: css.class({ width: '40%', height: '40%' }),
-  // The name as the tile's picture: two lines at most, broken between words, the rest cut.
-  tileName: css.class(clampTwo, {
-    fontWeight: 'semibold',
-    lineHeight: 'snug',
-    textAlign: 'center',
-    overflowWrap: 'anywhere',
-  }),
-  // The card's frame with no screenshot: the name large, as the cover of a book with no picture.
-  thumbName: css.class({
-    display: 'flex',
-    paddingInline: 3,
-    color: 'fg-muted',
-    fontSize: 'xl',
-    '& > span[data-plugin-icon]': { width: '48px', height: '48px' },
-  }),
+  // A row's picture: Steam's search-result capsule, the card's screenshot at a list's size.
+  tileRow: css.class({ width: '120px', phone: { width: '88px' } }),
+  tileHero: css.class({ width: '96px' }),
+  tileImage: css.class({ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top left', transform: 'scale(1.6)', transformOrigin: '72% 0' }),
+  // A tile with no screenshot: its tint shows, not the grey frame.
+  tileTinted: css.class({ borderColor: 'transparent' }),
+  tileEdge: css.class({ borderColor: 'border' }),
   cardMain: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
   open: css.class({
     display: 'flex',
@@ -453,7 +480,7 @@ const styles = {
     color: 'fg',
     font: 'inherit',
     fontSize: 'md',
-    fontWeight: 'medium',
+    fontWeight: 'semibold',
     textAlign: 'start',
     cursor: 'pointer',
     // The whole card opens the page (owner round 34 item 7): the title's hit area covers the card, its buttons sit above.
@@ -515,6 +542,8 @@ const styles = {
   tagCount: css.class({ color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
   toastAdds: css.class({ marginInlineStart: '8px', color: 'fg-muted' }),
   row: css.class({ position: 'relative' }),
+  // One switch width down the list, so Enable and Disable line up (Steam's price column).
+  rowSwitch: css.class({ '& > button[data-toggle], & > button[data-install]': { minWidth: '84px', justifyContent: 'center' } }),
   // A phone row keeps the name, the pitch and the switch: the badges would squeeze the name to a few letters.
   rowMeta: css.class({ phone: { display: 'none' } }),
   rowPitch: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
@@ -635,20 +664,63 @@ const styles = {
 }
 
 /**
- * A plugin's thumbnail where it has no screenshot to show (owner round 38 item 7): the icon its manifest declares, else
- * its name, never a first letter (twenty plugins read "A"). One 16:9 shape at each size, like the card's screenshot.
+ * Each plugin's colour, the Agents directory's six identity tints (DSH's `AgentGlyph`): `tint` is the surface, `solid`
+ * the square its glyph sits on. The theme sets both, so a dark page lifts them.
  */
-const pluginTile = (h: Html.H<DiscoverMessage>, entry: MarketEntry, size: 'row' | 'hero') =>
-  h.span
+const tones = [
+  { tint: css.class({ backgroundColor: 'agent-1-subtle', color: 'agent-1' }), solid: css.class({ backgroundColor: 'agent-1', color: 'fg-inverse' }) },
+  { tint: css.class({ backgroundColor: 'agent-2-subtle', color: 'agent-2' }), solid: css.class({ backgroundColor: 'agent-2', color: 'fg-inverse' }) },
+  { tint: css.class({ backgroundColor: 'agent-3-subtle', color: 'agent-3' }), solid: css.class({ backgroundColor: 'agent-3', color: 'fg-inverse' }) },
+  { tint: css.class({ backgroundColor: 'agent-4-subtle', color: 'agent-4' }), solid: css.class({ backgroundColor: 'agent-4', color: 'fg-inverse' }) },
+  { tint: css.class({ backgroundColor: 'agent-5-subtle', color: 'agent-5' }), solid: css.class({ backgroundColor: 'agent-5', color: 'fg-inverse' }) },
+  { tint: css.class({ backgroundColor: 'agent-6-subtle', color: 'agent-6' }), solid: css.class({ backgroundColor: 'agent-6', color: 'fg-inverse' }) },
+] as const
+
+/** A stable hash of the plugin's id: it keeps one colour on every card, row and page. */
+const toneOf = (entry: MarketEntry) =>
+  tones[[...entry.id].reduce((hash, char) => (hash * 31 + (char.codePointAt(0) ?? 0)) % 9_973, 7) % tones.length] ?? tones[0]
+
+/** The glyph a plugin with no icon of its own wears: its first category's, else a package. */
+const categoryIcons = {
+  ui: 'panel',
+  agents: 'bot',
+  collaboration: 'users',
+  vcs: 'branch',
+  remote: 'globe',
+  observability: 'activity',
+  security: 'shield',
+  storage: 'archive',
+  integrations: 'link',
+  experimental: 'flask',
+} as const satisfies Record<PluginTag, keyof typeof iconMasks>
+
+const glyphOf = (entry: MarketEntry): keyof typeof iconMasks => {
+  if (entry.icon !== null && isMask(entry.icon)) return entry.icon
+  const tag = entry.tags[0]
+  return tag === undefined ? 'package' : categoryIcons[tag]
+}
+
+const glyph = (h: Html.H<DiscoverMessage>, entry: MarketEntry) => h.span.attr('data-plugin-glyph', glyphOf(entry)).class(iconMasks[glyphOf(entry)])
+
+/**
+ * A row's or a page's picture (owner round 38 item 7, r69): the card's screenshot once read, the empty frame while it
+ * is read, and the plugin's glyph on its tint when it has none. One 16:9 shape, so the rows' names line up.
+ */
+const pluginTile = (h: Html.H<DiscoverMessage>, entry: MarketEntry, options: { readonly size: 'row' | 'hero'; readonly shots: DiscoverModel['shots'] }) => {
+  // A page leads with its icon, as the App Store's product page: its screenshots are the strip below it.
+  const file = options.size === 'hero' ? null : thumbOf(entry)
+  const src = file === null ? null : (options.shots[file]?.src ?? null)
+  const failed = file !== null && (options.shots[file]?.error ?? '') !== ''
+  const tinted = file === null || failed
+  return h.span
     .attr('aria-hidden', 'true')
     .attr('data-plugin-tile', entry.id)
-    .class(`${styles.tile} ${size === 'hero' ? styles.tileHero : styles.tileRow}`)
-    .children(tileFace(h, entry))
-
-const tileFace = (h: Html.H<DiscoverMessage>, entry: MarketEntry) =>
-  entry.icon !== null && isMask(entry.icon)
-    ? h.span.attr('data-plugin-icon', entry.icon).class(`${iconMasks[entry.icon]} ${styles.tileIcon}`)
-    : h.span.class(styles.tileName).children(entry.name)
+    .attr('data-thumb', tinted ? undefined : file)
+    .class(
+      `${styles.tile} ${options.size === 'hero' ? styles.tileHero : styles.tileRow} ${tinted ? `${styles.tileTinted} ${toneOf(entry).tint}` : `${styles.muted} ${styles.tileEdge}`}`,
+    )
+    .children(src !== null ? h.img.class(styles.tileImage).attr('src', src).attr('alt', '').attr('loading', 'lazy') : tinted ? glyph(h, entry) : null)
+}
 
 const stateWord = (entry: MarketEntry): string => {
   switch (entry.status) {
@@ -720,21 +792,46 @@ const thumbOf = (entry: MarketEntry): string | null => entry.screenshots.find(pa
 /** A screenshot asked for and not answered yet. */
 const loading = (shot: typeof Shot.Type | undefined) => shot !== undefined && shot.src === null && shot.error === ''
 
-const thumbView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, shots: DiscoverModel['shots']) => {
+const thumbView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: DiscoverModel) => {
+  const shots = model.shots
   const file = thumbOf(entry)
   const shot = file === null ? undefined : shots[file]
+  const waiting = loading(shot) || (file !== null && shot === undefined)
+  const tinted = shot?.src === undefined || shot.src === null ? !waiting : false
+  const tone = toneOf(entry)
   return h.div
-    .class(styles.thumb)
+    .class(`${styles.thumb} ${model.size === 'large' ? '' : styles.thumbStrip} ${tinted ? tone.tint : styles.muted}`)
     .attr('data-thumb', file ?? '')
     .attr('aria-hidden', 'true')
     .children(
-      shot?.src === undefined || shot.src === null
-        ? loading(shot) || (file !== null && shot === undefined)
-          ? null
-          : h.span.class(styles.thumbName).children(tileFace(h, entry))
-        : h.img.class(styles.thumbImage).attr('src', shot.src).attr('alt', '').attr('loading', 'lazy'),
+      shot?.src !== undefined && shot.src !== null
+        ? h.img
+            .class(`${styles.thumbImage} ${model.size === 'large' ? styles.thumbZoomLarge : styles.thumbZoom}`)
+            .attr('src', shot.src)
+            .attr('alt', '')
+            .attr('loading', 'lazy')
+        : tinted
+          ? h.span.class(`${styles.thumbGlyph} ${tone.solid}`).children(glyph(h, entry))
+          : null,
     )
 }
+
+const cardTitle = (h: Html.H<DiscoverMessage>, entry: MarketEntry) =>
+  h.button
+    .attr('type', 'button')
+    .attr('id', `discover-open-${entry.id}`)
+    .attr('data-card-title', '')
+    .class(styles.open)
+    .on('click', DiscoverMessage.Selected({ id: entry.id }))
+    .children(h.span.class(styles.openText).children(entry.name))
+
+/** The badges under a card's pitch; a small card keeps the state and the signature, the switch beside them. */
+const cardMeta = (h: Html.H<DiscoverMessage>, entry: MarketEntry, options: { readonly full: boolean }) => [
+  entry.core ? null : h.span.class(isOn(entry) ? panelClasses.chipSuccess : panelClasses.chip).children(stateWord(entry)),
+  signatureBadge(h, entry),
+  !options.full || entry.features.length === 0 ? null : h.span.children(`${entry.features.length} ${entry.features.length === 1 ? 'feature' : 'features'}`),
+  !options.full || entry.tags[0] === undefined ? null : h.span.children(pluginTagTitles[entry.tags[0]]),
+]
 
 const cardView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: DiscoverModel) =>
   h.li
@@ -743,39 +840,47 @@ const cardView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: Discove
     .attr('data-plugin', entry.id)
     .attr('data-state', entry.status)
     .children(
-      thumbView(h, entry, model.shots),
-      h.div.class(styles.cardBody).children(
-        h.div.class(styles.cardHead).children(
-          h.button
-            .attr('type', 'button')
-            .attr('id', `discover-open-${entry.id}`)
-            .attr('data-card-title', '')
-            .class(styles.open)
-            .on('click', DiscoverMessage.Selected({ id: entry.id }))
-            .children(h.span.class(styles.openText).children(entry.name)),
-          switchButton(h, entry, { pending: model.pending === entry.id, page: false }),
-        ),
-        h.p.class(styles.pitch).children(InlineMarkdown(h, entry.pitch ?? entry.description)),
-        h.div
-          .class(styles.meta)
-          .children(
-            entry.core ? null : h.span.class(isOn(entry) ? panelClasses.chipSuccess : panelClasses.chip).children(stateWord(entry)),
-            signatureBadge(h, entry),
-            entry.features.length === 0 ? null : h.span.children(`${entry.features.length} ${entry.features.length === 1 ? 'feature' : 'features'}`),
-            entry.tags[0] === undefined ? null : h.span.children(pluginTagTitles[entry.tags[0]]),
-          ),
-      ),
+      ...(model.size === 'small'
+        ? [
+            h.div.class(`${styles.cardBody} ${styles.cardBodySmall}`).children(
+              h.div.class(styles.cardHead).children(
+                h.span
+                  .attr('aria-hidden', 'true')
+                  .attr('data-plugin-tile', entry.id)
+                  .class(`${styles.glyphSmall} ${toneOf(entry).solid}`)
+                  .children(glyph(h, entry)),
+                cardTitle(h, entry),
+              ),
+              h.p.class(styles.pitch).children(InlineMarkdown(h, entry.pitch ?? entry.description)),
+              h.div
+                .class(styles.meta)
+                .children(
+                  ...cardMeta(h, entry, { full: false }),
+                  h.span.class(styles.metaEnd).children(switchButton(h, entry, { pending: model.pending === entry.id, page: false })),
+                ),
+            ),
+          ]
+        : [
+            thumbView(h, entry, model),
+            h.div
+              .class(styles.cardBody)
+              .children(
+                h.div.class(styles.cardHead).children(cardTitle(h, entry), switchButton(h, entry, { pending: model.pending === entry.id, page: false })),
+                h.p.class(styles.pitch).children(InlineMarkdown(h, entry.pitch ?? entry.description)),
+                h.div.class(styles.meta).children(...cardMeta(h, entry, { full: true })),
+              ),
+          ]),
     )
 
-/** VS Code's Extensions list: the letter, the name and one line of pitch, the badges, the switch; the row opens the page. */
+/** VS Code's Extensions list: the picture, the name and one line of pitch, the badges, the switch; the row opens the page. */
 const rowView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: DiscoverModel) =>
   h.li
     .key(entry.id)
-    .class(`${panelClasses.row} ${styles.row}`)
+    .class(`${panelClasses.row} ${styles.row} ${styles.rowSwitch}`)
     .attr('data-plugin', entry.id)
     .attr('data-state', entry.status)
     .children(
-      pluginTile(h, entry, 'row'),
+      pluginTile(h, entry, { size: 'row', shots: model.shots }),
       h.div.class(panelClasses.rowMain).children(
         h.button
           .attr('type', 'button')
@@ -813,12 +918,19 @@ const groupsOf = (model: DiscoverModel, visible: ReadonlyArray<MarketEntry>) => 
     .map(key => ({ key, title: facetTitle(key) === key ? 'Other' : facetTitle(key), entries: visible.filter(entry => (entry.tags[0] ?? 'other') === key) }))
 }
 
+const gridSizes = { small: styles.gridSmall, medium: styles.gridMedium, large: styles.gridLarge } satisfies Record<CardSize, string>
+
+const sizeOf = (value: string): CardSize => (value === 'small' || value === 'large' ? value : 'medium')
+
 /** The plugins as cards or rows, under a title per group when they are grouped. */
 const pluginsView = (h: Html.H<DiscoverMessage>, model: DiscoverModel, visible: ReadonlyArray<MarketEntry>) => {
   const items = (entries: ReadonlyArray<MarketEntry>) =>
     model.layout === 'list'
       ? h.ul.class(panelClasses.list).children(...entries.map(entry => rowView(h, entry, model)))
-      : h.ul.class(styles.grid).children(...entries.map(entry => cardView(h, entry, model)))
+      : h.ul
+          .attr('data-size', model.size)
+          .class(`${styles.grid} ${gridSizes[model.size]}`)
+          .children(...entries.map(entry => cardView(h, entry, model)))
   return h.div
     .attr('id', 'discover-plugins')
     .attr('data-layout', model.layout)
@@ -1001,6 +1113,23 @@ const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
           ],
           onPick: layout => DiscoverMessage.LayoutPicked({ layout }),
         }),
+        // Beside the layout it sizes, as Notion's gallery puts Card size under Layout; a list has one size.
+        model.layout === 'grid'
+          ? SelectField(h, {
+              key: 'discover-size',
+              props: {
+                id: 'discover-size',
+                label: 'Card size',
+                value: model.size,
+                options: [
+                  { value: 'small', label: 'Small cards' },
+                  { value: 'medium', label: 'Medium cards' },
+                  { value: 'large', label: 'Large cards' },
+                ],
+              },
+              onEmit: { Changed: ({ value }) => DiscoverMessage.SizePicked({ size: value }) },
+            })
+          : null,
         SelectField(h, {
           key: 'discover-group',
           props: {
@@ -1199,7 +1328,7 @@ const detailView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: Disco
     .class(styles.detail)
     .children(
       h.div.class(styles.hero).children(
-        pluginTile(h, entry, 'hero'),
+        pluginTile(h, entry, { size: 'hero', shots: {} }),
         h.div.class(styles.cardMain).children(
           h.h2.class(styles.heroTitle).children(entry.name),
           h.div.class(styles.meta).children(
@@ -1312,7 +1441,7 @@ const thumbsInFlight = 6
  * each answer asks for the next ones, so the whole grid fills in without a read per card at once.
  */
 const thumbReads = (model: DiscoverModel) => {
-  if (!model.loaded || model.selected !== null || model.layout !== 'grid') return []
+  if (!model.loaded || model.selected !== null || (model.layout === 'grid' && model.size === 'small')) return []
   const busy = Object.values(model.shots).filter(loading).length
   return visibleOf(model)
     .flatMap(entry => {
@@ -1434,6 +1563,7 @@ export const DiscoverNoDeps = DiscoverDef.make({
       state: PageUrl.read().discoverState,
       layout: PageUrl.read().discoverView,
       group: PageUrl.read().discoverGroup,
+      size: 'medium',
       index: null,
       grant: null,
       selected: PageUrl.read().discover === '' ? null : PageUrl.read().discover,
@@ -1447,7 +1577,11 @@ export const DiscoverNoDeps = DiscoverDef.make({
       notice: null,
       toast: null,
       toastSeq: 0,
-    }).run(LoadCatalog.make({ refresh: false }), LoadSteps.make()),
+    }).run(
+      LoadCatalog.make({ refresh: false }),
+      LoadSteps.make(),
+      discoverUrl.load(values => DiscoverMessage.SizeByUrl(values)),
+    ),
   update: {
     CatalogLoaded: ($, { entries, catalog, select }) => {
       const first = !$.model.loaded
@@ -1497,6 +1631,11 @@ export const DiscoverNoDeps = DiscoverDef.make({
       PageUrl.write({ discoverGroup: picked === 'none' ? null : picked })
       return $.evolve({ group: picked })
     },
+    SizePicked: ($, { size }) => {
+      const picked = sizeOf(size)
+      return $.evolve({ size: picked }).run(discoverUrl.save({ size: picked }))
+    },
+    SizeByUrl: ($, { size }) => $.evolve({ size }),
     Selected: ($, { id }) => {
       PageUrl.write({ discover: id }, 'push')
       toTop()
@@ -1568,6 +1707,7 @@ export const DiscoverNoDeps = DiscoverDef.make({
   subscriptions: () => [
     // The open plugin's page is a place a link can name, so Back and Forward are that choice again. Read once more as it
     // starts: a tab shown again draws this view before the page puts its parameters back, and that word may come first.
+    Subscription.make('discoverSize', discoverUrl.changes.pipe(Stream.map(values => DiscoverMessage.SizeByUrl(values)))),
     Subscription.make(
       'discoverUrl',
       Stream.merge(Stream.make(undefined), PageUrl.changes).pipe(
