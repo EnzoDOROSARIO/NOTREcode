@@ -6,6 +6,18 @@ import { CheckpointRepoFailed, type FileChange } from './contracts.ts'
 /** JJ can print a lot for a large repository; a checkpoint only needs metadata and a summary. */
 const output = boundedOutput({ maxBytes: 64 * 1024 })
 
+/**
+ * Every call carries these: JJ pages and colors when it thinks it writes to a terminal, and this module parses most of what
+ * it prints. The reads that follow a capture's own snapshot add `--ignore-working-copy`, so a checkpoint does not write a
+ * second operation just to read what the first one recorded.
+ */
+const globalArgs = ['--no-pager', '--color=never']
+
+interface JjRunOptions {
+  /** Reads JJ's last snapshot (`--ignore-working-copy`): for the reads that follow a snapshot this call already took. */
+  readonly ignoreWorkingCopy?: boolean
+}
+
 interface JjResult {
   readonly stdout: string
   readonly stderr: string
@@ -55,14 +67,19 @@ export const makeJj = (options: JjOptions = {}) =>
     // The host environment plus these overrides; an `undefined` value removes a host variable.
     const env = options.environment ?? {}
     const commandLine = (args: ReadonlyArray<string>) => [command, ...args].join(' ')
+    /** JJ's global flags first; `ignoreWorkingCopy` keeps the repository's operation log untouched. */
+    const argv = (args: ReadonlyArray<string>, runOptions: JjRunOptions = {}) =>
+      runOptions.ignoreWorkingCopy === true ? [...globalArgs, '--ignore-working-copy', ...args] : [...globalArgs, ...args]
 
     const failure = (args: ReadonlyArray<string>, exitCode: number, stderr: string, hint: string) =>
       new CheckpointRepoFailed({ command: commandLine(args), exitCode, stderr, hint })
 
-    const run = (args: ReadonlyArray<string>, cwd: string): Effect.Effect<JjResult, CheckpointRepoFailed> =>
+    const run = (args: ReadonlyArray<string>, cwd: string, runOptions: JjRunOptions = {}): Effect.Effect<JjResult, CheckpointRepoFailed> =>
       Effect.scoped(
         Effect.gen(function* () {
-          const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }))
+          const handle = yield* spawner.spawn(
+            ChildProcess.make(command, argv(args, runOptions), { cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }),
+          )
           return yield* Effect.all([handle.exitCode, output.capture(handle.stdout), output.capture(handle.stderr)], { concurrency: 'unbounded' }).pipe(
             Effect.map(([exitCode, stdout, stderr]): JjResult => ({ stdout, stderr, exitCode: Number(exitCode) })),
           )
@@ -89,8 +106,8 @@ export const makeJj = (options: JjOptions = {}) =>
         Effect.withSpan(`checkpoints jj ${args[0] ?? 'run'}`, { attributes: { cwd } }),
       )
 
-    const text = (args: ReadonlyArray<string>, cwd: string) =>
-      Effect.flatMap(run(args, cwd), result =>
+    const text = (args: ReadonlyArray<string>, cwd: string, runOptions: JjRunOptions = {}) =>
+      Effect.flatMap(run(args, cwd, runOptions), result =>
         result.exitCode === 0
           ? Effect.succeed(result.stdout.trim())
           : Effect.fail(
@@ -103,7 +120,8 @@ export const makeJj = (options: JjOptions = {}) =>
             ),
       )
 
-    const revset = (template: string, cwd: string, rev: string) => text(['log', '--no-graph', '-r', rev, '-T', template], cwd)
+    const revset = (template: string, cwd: string, rev: string, runOptions: JjRunOptions = {}) =>
+      text(['log', '--no-graph', '-r', rev, '-T', template], cwd, runOptions)
 
     // `--summary` prints one line per file: the letter for the change, a space, then the path.
     const parseSummary = (output: string): ReadonlyArray<FileChange> =>
@@ -121,11 +139,13 @@ export const makeJj = (options: JjOptions = {}) =>
         })
 
     return {
+      // Two commands, one operation: `op log` records the working copy first (that snapshot is the operation a checkpoint
+      // names), then one template reads both ids from it. Three commands read one line each before this.
       state: (cwd: string) =>
         Effect.gen(function* () {
           const operationId = yield* text(['op', 'log', '-n1', '--no-graph', '-T', 'id'], cwd)
-          const changeId = yield* revset('change_id', cwd, '@')
-          const commitId = yield* revset('commit_id', cwd, '@')
+          const ids = yield* revset(String.raw`change_id ++ "\t" ++ commit_id`, cwd, '@', { ignoreWorkingCopy: true })
+          const [changeId = '', commitId = ''] = ids.split('\t')
           return { operationId, changeId, commitId }
         }),
       diff: (cwd: string, fromCommit: string) => Effect.map(text(['diff', '--from', fromCommit, '--to', '@', '--summary'], cwd), parseSummary),
