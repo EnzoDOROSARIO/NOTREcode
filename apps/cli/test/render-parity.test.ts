@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { writeFixtureHome } from '../../../plugins/sessions/test/fixtures.ts'
-import { scratch } from './harness.ts'
+import { scratch, withScript } from './harness.ts'
 import { firstId, mao, parityRecorder } from './parity.ts'
 import { writeRecording } from './scrub.ts'
 
@@ -120,9 +120,7 @@ describe('the second wave of retired commands prints what the hand-written ones 
         const dirs = yield* scratch
         yield* dirs.write('notes.txt', 'hello world\n')
         yield* dirs.write('readme.txt', 'plain text\n')
-        const script = dirs.file('turns.json')
-        yield* dirs.writeFile(script, editScript)
-        const env = { MAOCODE_SCRIPTED_MODEL: script }
+        const env = yield* withScript(dirs, editScript)
         const parity = yield* parityRecorder(dirs, env)
         const check = parity.check
         // `processes list` and `ps` below start this home's supervisor: stop it before the temporary home goes away.
@@ -201,19 +199,14 @@ describe('the second wave of retired commands prints what the hand-written ones 
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const script = dirs.file('turns.json')
-        yield* dirs.writeFile(
-          script,
-          JSON.stringify([
-            { toolCalls: [{ name: 'fs_write', params: { path: 'greeting.txt', content: 'hello\nworld\n' } }] },
-            { text: ['Added greeting.txt.'] },
-          ]),
-        )
+        const env = yield* withScript(dirs, [
+          { toolCalls: [{ name: 'fs_write', params: { path: 'greeting.txt', content: 'hello\nworld\n' } }] },
+          { text: ['Added greeting.txt.'] },
+        ])
         yield* dirs.writeFile(
           `${dirs.home}/config.json`,
           JSON.stringify({ approvals: { mode: 'auto-edit' }, plugins: { builtin: { reviews: { config: { mode: 'human' } } } } }),
         )
-        const env = { MAOCODE_SCRIPTED_MODEL: script }
         const parity = yield* parityRecorder(dirs, env)
         const check = parity.check
 

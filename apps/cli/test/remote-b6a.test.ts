@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { type CliResult, runCliIn, scratch, type Scratch } from './harness.ts'
+import { type CliResult, runCliIn, scratch, type Scratch, withScript } from './harness.ts'
 import { mao, remoteParity } from './parity.ts'
 import { writeRecording } from './scrub.ts'
 
@@ -126,9 +126,7 @@ describe('batch B6a commands print their recorded baseline', () => {
         const fs = yield* FileSystem.FileSystem
         const dirs = yield* scratch
         yield* dirs.write('notes.txt', 'hello world\n')
-        const script = dirs.file('turns.json')
-        yield* fs.writeFileString(script, parkedScript)
-        const env = { MAOCODE_SCRIPTED_MODEL: script }
+        const env = yield* withScript(dirs, parkedScript)
         const parity = yield* recorder(dirs, env)
         const check = parity.check
 
@@ -182,12 +180,11 @@ describe('batch B6a commands print the same text locally and over --remote-url',
         const fs = yield* FileSystem.FileSystem
         const dirs = yield* scratch
         yield* dirs.write('notes.txt', 'hello world\n')
-        const script = dirs.file('turns.json')
         // Two parked turns: the local steer and the remote one each need their own run still going.
-        yield* fs.writeFileString(script, parkedScript)
+        const scripted = yield* withScript(dirs, parkedScript)
         // `MAOCODE_SECRET_ME` is the token the parity server accepts (`server.tokens` names it); the local run of a
         // command that can reach `--remote-url` resolves the same alias.
-        const env = { MAOCODE_SCRIPTED_MODEL: script, MAOCODE_SECRET_ME: 'me-token' }
+        const env = { ...scripted, MAOCODE_SECRET_ME: 'me-token' }
         // Every operation these commands call: a 403 here is a command asking for something this installation would not
         // serve a token, not a parity failure (`agent.steer`/`agent.interrupt` are the UI group, `threads.import` @admin).
         const parity = yield* remoteParity(dirs, { expose: ['@default', '@admin', 'tools.list', 'agent.steer', 'agent.interrupt'], env })

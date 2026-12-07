@@ -4,7 +4,7 @@ import { contribute, defineOperation, definePlugin, Kernel, makeKernel } from '@
 import { layerStaticTokens, serve } from '@maocode/transport'
 import { Config, Deferred, Effect, FileSystem, Fiber, Option, Path, Schema, Stream } from 'effect'
 import { ServerCalls } from '../src/remote.ts'
-import { type CliResult, runCliIn, type Scratch, scratch, startCli } from './harness.ts'
+import { type CliResult, runCliIn, type Scratch, scratch, startCli, withScript } from './harness.ts'
 import { firstId, mao, remoteParity } from './parity.ts'
 import { writeRecording } from './scrub.ts'
 
@@ -90,12 +90,10 @@ const printTwoLines = "printf 'one\\ntwo\\n'"
 /** The state every case reads: a thread with two messages, a finished scripted run, a draft and an exited process. */
 const seed = (dirs: Scratch, env: Readonly<Record<string, string>>) =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
     const thread = (yield* mao(dirs, ['threads', 'new', 'tailed thread'], env)).stdout.split('\n')[0] ?? '<none>'
     for (const text of ['first message', 'second message']) assert.isTrue((yield* mao(dirs, ['threads', 'send', thread, text], env)).success)
-    const script = dirs.file('turns.json')
-    yield* fs.writeFileString(script, JSON.stringify([{ text: ['Done.'] }]))
-    const chat = yield* mao(dirs, ['chat', 'new', 'watched', '--yes', '--json'], { ...env, MAOCODE_SCRIPTED_MODEL: script })
+    const scripted = yield* withScript(dirs, [{ text: ['Done.'] }])
+    const chat = yield* mao(dirs, ['chat', 'new', 'watched', '--yes', '--json'], { ...env, ...scripted })
     assert.isTrue(chat.success, chat.output)
     const runId = /"runId":\s*"([^"]+)"/u.exec(chat.stdout)?.[1] ?? '<none>'
     // Shared drafts are off by default (their setup migrates tables): a case would wait for a line that never comes.

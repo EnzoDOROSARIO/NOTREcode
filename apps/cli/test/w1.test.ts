@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, type Scope } from 'effect'
-import { runCliIn, runMainIn, scratch } from './harness.ts'
+import { runCliIn, runMainIn, scratch, withScript } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -224,14 +224,13 @@ describe.concurrent('W1 wiring', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         yield* dirs.write('notes.txt', 'hello world\n')
-        const scriptFile = dirs.file('turns.json')
-        yield* dirs.writeFile(scriptFile, editScript)
+        const scripted = yield* withScript(dirs, editScript)
         const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         const chat = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
           args: ['chat', 'new', 'rename hello', '--yes', '--json'],
-          env: { MAOCODE_SCRIPTED_MODEL: scriptFile },
+          env: scripted,
         })
         assert.isTrue(chat.success, chat.output)
         assert.strictEqual(yield* dirs.read('notes.txt'), 'goodbye world\n')
@@ -275,9 +274,7 @@ describe.concurrent('W1 wiring', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const scriptFile = dirs.file('turns.json')
-        yield* dirs.writeFile(scriptFile, JSON.stringify([{ text: ['Hi.'] }]))
-        const env = { MAOCODE_SCRIPTED_MODEL: scriptFile }
+        const env = yield* withScript(dirs, [{ text: ['Hi.'] }])
         const first = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['repl'], lines: ['say hi', '/exit'], env })
         assert.isTrue(first.success, first.output)
         const threadId = /\[thread ([0-9a-f-]{36})\]/u.exec(first.output)?.[1] ?? ''
