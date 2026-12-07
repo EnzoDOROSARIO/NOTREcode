@@ -61,6 +61,10 @@ describe('the file-changed injection', () => {
       assert.include(changed.text, 'changed since you read it at')
       assert.notInclude(changed.text, 'changed outside the agent', 'paths and times, never the contents')
       yield* fs.writeFileString(path.join(root, 'a.txt'), 'changed twice, outside\n')
+      // A change is told by its write time: two writes inside one millisecond (a fast host) look like one, so the second
+      // write is dated in the future, as a real later edit would be.
+      const later = new Date('2100-01-01T00:00:00Z')
+      yield* fs.utimes(path.join(root, 'a.txt'), later, later)
       const again = yield* snapshot(kernel, 'thread-a')
       assert.lengthOf(again, 1)
       assert.strictEqual(again[0]?.key, 'a.txt')
