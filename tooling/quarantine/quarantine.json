@@ -1,12 +1,3 @@
 {
-  "entries": [
-    {
-      "file": "apps/tui/test/flows.test.ts",
-      "name": "flows > open a thread, send, approve, steer and resize, all from the keyboard",
-      "owner": "web-ux lead",
-      "since": "2026-12-07",
-      "reason": "Fails only on the macOS lander (m1-perso): 'the written bytes reproduce the frame' differs, likely the first-answer receipt line printing the host name (long on the lander) unmasked in written bytes while the frame masks it. Passes on this Mac and Linux.",
-      "issue": "Q2"
-    }
-  ]
+  "entries": []
 }

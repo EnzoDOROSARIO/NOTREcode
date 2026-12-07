@@ -1,13 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
+import { Host } from '@maocode/host'
 import { localConnection } from '@maocode/sdk'
-import { Deferred, Effect, Fiber, FileSystem, Path } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Layer, Path } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { view } from '../src/app/view.ts'
 import { darkTheme } from '../src/app/theme.ts'
 import { Paint } from '../src/render/paint.ts'
+import { Canvas } from '../src/render/screen.ts'
 import { runTui } from '../src/runtime.ts'
-import { demoPlugin, makeFrames, makeTestTerminal, maskFrameText, replay, scratchHome, type Seen } from './harness.ts'
+import { demoPlugin, makeFrames, makeTestTerminal, replay, scratchHome, type Seen } from './harness.ts'
 
 /**
  * Key-driven flows against a real local runtime (SQLite, runs, the agent loop) with a scripted model: every call the
@@ -37,6 +39,18 @@ const snapshot = (name: string, seen: Seen) =>
 
 /** The status line's `ctx` reads the prompt through the newest message, so a frame never depends on a load still in flight. */
 const contextCurrent = (seen: Seen) => seen.model.context !== null && seen.model.messages.every(message => message.seq <= (seen.model.context?.through ?? 0))
+
+/**
+ * The macOS lander's own name, long enough that the first answer's receipt wraps at 60 columns: pinned so the flow draws
+ * the same cells on every host, and a check that only holds for a short name fails here rather than on that machine.
+ */
+const longMachine = Layer.effect(
+  Host,
+  Effect.gen(function* () {
+    const host = yield* Host
+    return { ...host, hostname: Effect.succeed<string | undefined>('Alexandres-MacBook-Pro.local') }
+  }),
+)
 
 const settled = (seen: Seen) => seen.model.run === null && seen.text.includes('✓ done') && contextCurrent(seen)
 
@@ -68,6 +82,7 @@ describe('flows', () => {
               { toolCalls: [{ name: 'demo_wait', params: {} }] },
               { text: ['Bye.'] },
             ],
+            platform: Layer.merge(NodeServices.layer, longMachine),
           })
           yield* Effect.addFinalizer(() => connection.close)
 
@@ -123,7 +138,13 @@ describe('flows', () => {
           yield* snapshot('resized', resized)
           const output = term.output.join('')
           const repaint = output.lastIndexOf('\u001b[2J')
-          assert.strictEqual(maskFrameText(replay(output.slice(repaint), { columns: 60, rows: 20 })), resized.text, 'the written bytes reproduce the frame')
+          // Against the frame the loop drew, not `resized.text`: that one is laid out again with the machine folded to
+          // `<machine>` so snapshots hold on every host, and a longer name wraps the receipt onto lines the bytes never had.
+          assert.strictEqual(
+            replay(output.slice(repaint), { columns: 60, rows: 20 }),
+            Canvas.toPlainText(resized.frame.screen),
+            'the written bytes reproduce the frame',
+          )
 
           yield* term.press('ctrl+q')
           yield* Fiber.join(tui)

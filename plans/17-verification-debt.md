@@ -610,11 +610,11 @@ CI's non-gating `quarantine` job, and an entry with no owner or older than 14 da
 closed by fixing the test and deleting its entry, not by a green rerun.
 
 No test is quarantined: Q1 left the gate on 2026-11-30, when `apps/cli/test/headless.test.ts` began running its
-`mao -p` block serially instead of eight ways at once (`c829a699e`).
+`mao -p` block serially instead of eight ways at once (`c829a699e`), and Q2 on 2026-12-07.
 
-| ID  | Claim                                                                                                                                           | Where                                                         | Status                                                                                                                                       |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Q2  | The TUI flow "open a thread, send, approve, steer and resize" writes the same bytes as its frame on every host, whatever the host name's length | [apps/tui/test/flows.test.ts](../apps/tui/test/flows.test.ts) | quarantined 2026-12-07 (owner: web-ux lead): red only on the macOS lander, likely the receipt line's host name unmasked in the written bytes |
+| ID  | Claim                                                                                                                                                                     | Where                                                         | Status                                                                                                                                                                                                                                                            |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Q2  | ~~The TUI flow "open a thread, send, approve, steer and resize" writes the same bytes as its frame on every host, whatever the host name's length~~ **Closed 2026-12-07** | [apps/tui/test/flows.test.ts](../apps/tui/test/flows.test.ts) | the flow pins the lander's host name (`Alexandres-MacBook-Pro.local`) and checks the bytes against the frame the loop drew; the old check compared them with the snapshot frame, laid out again with `<machine>`, where a long name wraps the receipt differently |
 
 ## SR — Session record and offline replay
 
