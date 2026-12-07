@@ -593,6 +593,7 @@ describe('the Files panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(FilesNoDeps, {})
       s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: '', line: 0, diff: false, view: 'preview', changesAs: 'list', goto: true }))
+        .resolve(LoadDrafts, FilesMessage.DraftsUnavailable())
         .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
         .resolve(LoadChanges, FilesMessage.LoadedChanges({ files: [], note: '' }))
         // The caret goes to the box and its words are selected, as the panel's own ⌘P does.
