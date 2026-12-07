@@ -3,6 +3,7 @@ import { checkboxKit } from './checkbox.kit.ts'
 import { countBadgeKit } from './count-badge.kit.ts'
 import { designKit } from './design.kit.ts'
 import { dialogChromeKit } from './dialog-chrome.kit.ts'
+import { drawerKit } from './drawer.kit.ts'
 import { effectUiKitKit } from './effect-ui-kit.kit.ts'
 import { gripKit } from './grip.kit.ts'
 import { headerChipKit } from './header-chip.kit.ts'
@@ -33,5 +34,6 @@ export const kitEntries: ReadonlyArray<KitEntry> = [
   designKit,
   gripKit,
   dialogChromeKit,
+  drawerKit,
   ...effectUiKitKit,
 ]
