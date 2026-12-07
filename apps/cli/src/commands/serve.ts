@@ -1,5 +1,5 @@
 import { contribute, definePlugin, type KernelShape, whenLoaded } from '@maocode/kernel'
-import { titleProcess } from '@maocode/host'
+import { Host, titleProcess } from '@maocode/host'
 import { ConfigStores, LocalSignIn, OwnerTokens, maoCommandFor, ownerAuthorityOf, Runtime, type RuntimeShape, runtimePaths, uiExposure } from '@maocode/runtime'
 import { webLogin, webRequestAccess } from '@maocode/web-auth/contracts'
 import { Config, Effect, Option, Path, Ref, Schema, Stdio, Stream } from 'effect'
@@ -313,6 +313,25 @@ export const runServe = (options: ServeOptions) =>
                 'Set server.port with `mao config set server.port <n>`, or pass --port to bind another port.',
               )
             yield* Ref.set(address, Option.some(running.url))
+            // One line per server: a stop signal may end the process without draining the scope (a bundle exited with the
+            // record still in place on 2026-12-07), so the signal branch writes it, and the finalizer covers a clean end.
+            const announced = yield* Ref.make(false)
+            const announceStopped = Effect.gen(function* () {
+              const host = yield* Host
+              const already = yield* Ref.getAndSet(announced, true)
+              if (already) return
+              yield* out.status(`stopped ${running.url} (pid ${String(host.pid)})`)
+            })
+            // A stop signal ends the server at once; a successor's SIGUSR2 ends it once its runs finished (or its cap).
+            yield* Effect.forkChild(
+              Effect.gen(function* () {
+                const host = yield* Host
+                yield* Stream.merge(host.onSignal('SIGINT'), host.onSignal('SIGTERM')).pipe(
+                  Stream.take(1),
+                  Stream.runForEach(() => announceStopped),
+                )
+              }),
+            )
             if (Option.isSome(previous)) {
               yield* out.status(`took ${running.url} over from pid ${String(previous.value)}, which finishes its runs and exits`)
               yield* Effect.forkChild(serveHandoff.recoverWhenGone({ kernel, previous: previous.value }))
@@ -329,11 +348,19 @@ export const runServe = (options: ServeOptions) =>
                 `a shared server (pid ${String(other.pid)}) also serves this home at ${other.url}: it keeps running after this pid stops, and \`mao server stop --yes\` stops it`,
               )
             yield* announce({ kernel, runtime, url: running.url, out, page: options.page ?? 'app' })
-            // A stop signal ends the server at once; a successor's SIGUSR2 ends it once its runs finished (or its cap).
             return yield* Effect.raceFirst(
               Effect.scoped(whenStopped),
               Effect.scoped(serveHandoff.whenHandedOff({ kernel, runtime, url: running.url, out })),
-            ).pipe(Effect.ensuring(served.forget(runtime.config.home)))
+            ).pipe(
+              Effect.ensuring(
+                Effect.gen(function* () {
+                  // The log's last line: after a stop signal, a handoff drain or a clean exit, `serve.log` says how this
+                  // server ended. A SIGKILL writes nothing, so a missing line is itself the evidence.
+                  yield* announceStopped
+                  yield* served.forget(runtime.config.home)
+                }),
+              ),
+            )
           }),
         {
           mode: 'server',

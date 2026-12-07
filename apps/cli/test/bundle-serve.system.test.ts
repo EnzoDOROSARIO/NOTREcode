@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Duration, Effect, Fiber, FileSystem, Option, Path, Stream } from 'effect'
+import { Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Ref, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 const root = new URL('../../../', import.meta.url)
@@ -20,7 +20,7 @@ const firstServeLine = (command: ReadonlyArray<string>, env: Record<string, stri
     }),
   )
 
-/** Starts `mao serve --port 0` from a built artifact, waits for its URL, then stops it with `signal`. */
+/** Starts `mao serve --port 0` from a built artifact, waits for its URL, then stops it with `signal`, keeping both streams. */
 const stoppedBy = (options: {
   readonly command: ReadonlyArray<string>
   readonly env: Record<string, string>
@@ -33,16 +33,18 @@ const stoppedBy = (options: {
       const [binary = 'node', ...rest] = options.command
       const child = yield* spawner.spawn(ChildProcess.make(binary, [...rest, 'serve', '--port', '0'], { cwd: options.cwd, env: options.env, extendEnv: true }))
       const stderr = yield* Effect.forkScoped(Stream.mkString(Stream.decodeText(child.stderr)))
-      const bound = yield* child.stdout.pipe(
+      const lines = yield* Ref.make<ReadonlyArray<string>>([])
+      const bound = yield* Deferred.make<string>()
+      yield* child.stdout.pipe(
         Stream.decodeText(),
         Stream.splitLines,
-        Stream.filter(line => line.startsWith('http://')),
-        Stream.runHead,
-        Effect.timeout(Duration.seconds(60)),
+        Stream.runForEach(line => (line.startsWith('http://') ? Deferred.succeed(bound, line).pipe(Effect.asVoid) : Ref.update(lines, all => [...all, line]))),
+        Effect.forkScoped,
       )
-      if (Option.isNone(bound)) return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address`))
+      const url = yield* Deferred.await(bound).pipe(Effect.timeoutOption(Duration.seconds(60)))
+      if (Option.isNone(url)) return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address`))
       yield* child.kill({ killSignal: options.signal })
-      return { code: Number(yield* child.exitCode), stderr: yield* Fiber.join(stderr) }
+      return { code: Number(yield* child.exitCode), stderr: yield* Fiber.join(stderr), stdout: yield* Ref.get(lines) }
     }),
   )
 
@@ -83,6 +85,13 @@ describe('mao serve from the build', () => {
             const stopped = yield* stoppedBy({ command: ['node', path.join(dist, 'mao.mjs')], env, cwd: work, signal })
             assert.strictEqual(stopped.code, 0, `${signal} exits 0, got ${stopped.code}: ${stopped.stderr}`)
             assert.notInclude(stopped.stderr, 'interrupting', 'no Ctrl-C prompt when stdin is not a terminal')
+            // 2026-12-07: a server that died with no line at all left the silent mao-live death unexplainable (a SIGKILL
+            // cannot log, everything else can). The last thing a log keeps is how the server ended.
+            assert.match(
+              [...stopped.stdout, stopped.stderr].join('\n'),
+              /^stopped http:\/\/127\.0\.0\.1:\d+ \(pid \d+\)$/mu,
+              `${signal}: the log says the server stopped`,
+            )
           }
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
