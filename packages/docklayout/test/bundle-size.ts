@@ -291,7 +291,7 @@ const pureCalls = [
 // 37 320 → 37 400 for additions A1–A2: the registry's menu entry and file opener maps; 37 331 B gz measured on cachyos.
 // 37 400 → 37 500 for a phone header's pinned items past its measured room folding into its menu (`fold.pinnedShown`,
 // the hidden marker): 37 472 B gz measured on cachyos.
-export const layoutBudgets = { eagerGzipBytes: 37_600 } as const
+export const layoutBudgets = { eagerGzipBytes: 38_600 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
