@@ -165,6 +165,8 @@ const RunRow = Schema.Struct({
   project: Schema.NullOr(Schema.String),
   /** Restart recoveries that redrove this run; `runs.get` shows it and the redrive cap is read against it. */
   redrives: Schema.Number,
+  /** At most one queued or running run per key (`runs.start { exclusiveKey }`); null for most runs. */
+  exclusive_key: Schema.NullOr(Schema.String),
 })
 export type RunRow = typeof RunRow.Type
 

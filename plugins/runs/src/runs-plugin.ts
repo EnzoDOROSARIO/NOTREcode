@@ -920,6 +920,18 @@ const makeEngine = (options: {
       yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
       yield* Effect.forkScoped(heartbeat(runId, epoch))
       const cursor = makeCursor(row, epoch, kernel)
+      // A parked pass woken while a newer pass of its key is driven yields to it: driving both would break the
+      // one-pass-per-key rule (and the unique index), so the older one ends cancelled, with the newer one named.
+      if (row.exclusive_key !== null && !RunLifecycle.isFinal(cursor.view().state)) {
+        const holder = yield* journal.liveExclusive(row.exclusive_key)
+        if (Option.isSome(holder) && holder.value !== runId) {
+          yield* cursor.transition({ type: 'cancel', reason: `superseded by ${holder.value}, a newer run of ${row.exclusive_key}`, stoppedBy: null })
+          const yielded = yield* load(runId)
+          yield* afterSettled(yielded, epoch, pinOf(row))
+          yield* settlePin(yielded)
+          return advanced(summary(yielded))
+        }
+      }
       // A recovery drive counts against the run's cap before it does any work: past it the run fails here, with the
       // reason `runs.get` shows and the command that starts it again, instead of being driven on every restart.
       if (request.redrive === true) {
