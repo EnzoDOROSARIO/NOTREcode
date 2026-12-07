@@ -30,7 +30,9 @@ MAOCODE_FLEET_DIR=~/dev/maocode-threads tooling/land-line/land-line.sh <tip-comm
 6. **Sets the size budgets from the integrated build**: the web entry and initial chunks (`apps/web/src/bundle-size.ts`),
    the docklayout eager chunk (`packages/docklayout/test/print-bundle-size.ts`), the thin TUI import graph and the SDK
    client (their tests print the measurement when they fail). A budget within 60 B of its measurement moves to the next
-   hundred above it, in one `build:` commit with a `Budget-Raise:` trailer per number.
+   hundred above it, in one `build:` commit with a `Budget-Raise:` trailer per number. The step is
+   [`set-budgets.sh`](set-budgets.sh); the lander runs the same script once per batch when two stacked lines both moved a
+   budget against main alone ([tooling/land-shard](../land-shard/README.md#the-fleet-scripts-that-call-it)).
 7. **Refuses stale captures**: `node --run captures:check` must say every committed capture shows its current UI.
 8. **Pushes** the tip as `<bookmark>` and **enqueues** it (`landq.sh enqueue`, [tooling/land-queue](../land-queue/README.md)),
    then returns: it never waits on the lander. A detached follower waits for the entry's verdict, writes it to

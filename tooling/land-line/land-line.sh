@@ -9,6 +9,7 @@ usage() { echo "usage: land-line.sh <tip-commit-id> <bookmark> [--forget-workspa
 T0=$1; B=$2; shift 2
 FORGET=""
 while [ $# -gt 0 ]; do case $1 in --forget-workspace) FORGET=${2:?}; shift 2 ;; *) usage ;; esac; done
+HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=${LAND_LINE_REPO:-$(jj workspace root 2>/dev/null)}
 FLEET=${MAOCODE_FLEET_DIR:?set MAOCODE_FLEET_DIR to the folder holding land-remote.sh and land-queue.log}
 cd "$REPO" || exit 1
@@ -71,32 +72,12 @@ if [ -n "$(jj diff --name-only 2>/dev/null)" ]; then
   jj describe -m "chore(ui-scenes): regenerate the scene index for $B on today's main" >/dev/null
   T=$(jj log -r @ --no-graph -T 'commit_id.short(12)'); jj new >/dev/null 2>&1
 fi
-# Size budgets: helpers never edit them; the measured build on the integrated tree decides. A budget within 60 B of its
-# measurement moves to the next hundred above it, in one commit whose Budget-Raise trailer names every number.
-RAISES=""
-raise() { # raise <file> <constant-regex-prefix> <measured> <name>
-  local file=$1 prefix=$2 measured=$3 name=$4 old next
-  [ -n "$measured" ] || return 0
-  old=$(grep -oE "$prefix[0-9_]+" "$file" | head -1 | sed -E "s/^$prefix//" | tr -d _)
-  [ -n "$old" ] && [ "$measured" -gt $((old - 60)) ] || return 0
-  next=$(((measured / 100 + 2) * 100))
-  sed -i.bak -E "s/($prefix)[0-9_]+/\1${next:0:${#next}-3}_${next: -3}/" "$file" && rm -f "$file.bak"
-  RAISES="$RAISES
-Budget-Raise: $name $old → $next (measured $measured after rebasing onto main)"
-}
-M=$(node apps/web/src/bundle-size.ts 2>/dev/null | grep -a budget | tail -1); echo "$B: web $M"
-raise apps/web/src/bundle-size.ts 'entryGzipBytes: ' "$(echo "$M" | sed -nE 's/.*entry ([0-9]+) B gz.*/\1/p')" 'web entry B gz'
-raise apps/web/src/bundle-size.ts 'initialGzipBytes: ' "$(echo "$M" | sed -nE 's/.*initial ([0-9]+) B gz.*/\1/p')" 'web initial B gz'
-raise packages/docklayout/test/bundle-size.ts 'eagerGzipBytes: ' \
-  "$(node packages/docklayout/test/print-bundle-size.ts 2>/dev/null | sed -nE 's/^eager, gzipped together: ([0-9]+) B$/\1/p')" 'docklayout eager B gz'
-# The thin TUI graph and the SDK client print their measurement only when they fail.
-raise apps/cli/test/thin-import-graph.test.ts 'const budgetBytes = ' \
-  "$(pnpm exec vitest run apps/cli/test/thin-import-graph.test.ts 2>&1 | sed -nE 's/.* is ([0-9]+) B minified, over its .*/\1/p' | head -1)" 'thin TUI import graph B'
-raise packages/sdk/test/browser-bundle-size.test.ts 'const budgetGzipBytes = ' \
-  "$(pnpm exec vitest run packages/sdk/test/browser-bundle-size.test.ts 2>&1 | sed -nE 's/.*the client is ([0-9]+) B gzip, over its .*/\1/p' | head -1)" 'SDK client B gz'
+# Size budgets: helpers never edit them; the measured build on the integrated tree decides (set-budgets.sh, which the
+# lander also runs once per batch when stacked lines both moved a budget).
+RAISES=$(bash "$HERE/set-budgets.sh" 2>/dev/null)
 if [ -n "$RAISES" ]; then
-  pnpm exec oxfmt $budgets >/dev/null 2>&1
   jj describe -m "build: size budgets for $B on today's main
+
 $RAISES" >/dev/null
   T=$(jj log -r @ --no-graph -T 'commit_id.short(12)'); jj new >/dev/null 2>&1
 fi
