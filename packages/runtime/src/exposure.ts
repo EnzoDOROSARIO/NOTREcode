@@ -79,6 +79,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'runs.start',
   'runs.resume',
   'runs.retry',
+  // A waiting run's "Retry now": the event its wait reason names, delivered to that run only.
+  'runs.signal',
   'runs.pause',
   'runs.cancel',
   'runs.approve',
