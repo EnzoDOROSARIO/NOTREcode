@@ -8,15 +8,15 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
-│                      │┌─ commands 9 ─────────────────────────────────────────┐
+│                      │┌─ commands 8 ─────────────────────────────────────────┐
 │                      ││› /plan          Plan · todos.get                     │
-│                      ││  /plan          agent.mode · Set the working mode of…│
 │                      ││  /plugins       Plugins · plugins.list               │
 │                      ││  /people        People · participants.list           │
 │                      ││  /palette       Every action and exposed operation   │
 │                      ││  /problems      Problems · messages.list             │
 │                      ││  /profiles      Profiles · profiles.list             │
 │                      ││  /policies      Policies · policies.list             │
+│                      ││  /policies.list Every policy the installation holds. │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││ /pl                                                  │

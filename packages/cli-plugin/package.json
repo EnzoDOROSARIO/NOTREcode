@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./presentation": "./src/presentation.ts",
+    "./composer-commands": "./src/composer-commands.ts",
     "./tui": "./src/tui.ts"
   },
   "dependencies": {

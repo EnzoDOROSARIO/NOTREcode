@@ -1,8 +1,9 @@
 /* oxlint-disable antislop/no-export-bag -- the REPL's three seams: the loop itself, the `/status` renderer and the trigger supervisor. `commands/repl.ts` and `commands/repl-loop`'s own tests name them by name, and a namespace class would only put a level between the test and the four lines it asserts. */
-import { type AgentInfo, agentInterrupt, agentSteer, agentsList, contextCompact } from '@maocode/agent-loop/contracts'
+import { type AgentInfo, agentInterrupt, agentSteer, agentsList } from '@maocode/agent-loop/contracts'
 import { ContextReminder } from '@maocode/agent-loop/context-reminder'
 import { agentMode, agentPlanApprove } from '@maocode/agent-loop/modes'
 import { checkpointsList, checkpointsRewind } from '@maocode/checkpoints/contracts'
+import { type ContributedSlash, ComposerCommands } from '@maocode/cli-plugin/composer-commands'
 import { inboxList } from '@maocode/inbox/contracts'
 import { modelsList } from '@maocode/models/contracts'
 import { usageReport } from '@maocode/observability/contracts'
@@ -707,6 +708,12 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
 
       const help = Effect.gen(function* () {
         for (const command of replCommands) yield* out.line(`${command.usage.padEnd(28)}${command.summary}`)
+        const contributed = yield* calls.invokeEncoded('ui.contributions', {}).pipe(
+          Effect.map(ComposerCommands.read),
+          Effect.orElseSucceed(() => []),
+        )
+        for (const command of contributed)
+          if (!replCommands.some(own => own.name === command.slash)) yield* out.line(`${`/${command.slash}`.padEnd(28)}${command.description ?? command.title}`)
         yield* out.line(`${'!<command>'.padEnd(28)}Run a shell command in the project (shell.run).`)
         yield* out.line(`${'@path'.padEnd(28)}Attach a file's content to your message.`)
         yield* out.line('')
@@ -717,6 +724,24 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
 
       const pickFrom = <A>(label: string, list: ReadonlyArray<A>, render: (item: A) => string) =>
         list.length === 0 ? out.line(`no ${label}.`) : Effect.forEach(list, item => out.line(render(item)), { discard: true })
+
+      /** A plugin's `/` command by name (`ComposerCommand` in `ui.contributions`); none on a server without the layout. */
+      const contributedCommand = (name: string) =>
+        calls.invokeEncoded('ui.contributions', {}).pipe(
+          Effect.map(contributions => ComposerCommands.read(contributions).find(command => command.slash === name)),
+          Effect.orElseSucceed(() => undefined),
+        )
+
+      /** Runs it through the command the CLI generates for its operation, so its answer prints as `mao` prints it. */
+      const runContributed = (command: ContributedSlash, threadId: string | null) =>
+        Effect.gen(function* () {
+          const input = ComposerCommands.input(command, threadId)
+          if (input === null) return yield* out.status(`/${command.slash} acts on a thread: send a message first.`)
+          const operation = command.run.operation
+          const generated = (yield* generatedEntries).find(entry => entry.target.kind === 'operations' && entry.target.operations.includes(operation))
+          const encoded = JSON.stringify(input)
+          yield* options.slashFallback(generated === undefined ? ['ops', 'run', operation, encoded] : [...generated.path.split(' '), '--input', encoded])
+        })
 
       /** Returns true to leave the REPL. */
       const slash = (line: string): Effect.Effect<boolean, CliFailure, CliRequirements> =>
@@ -983,20 +1008,6 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
               yield* opened({ id: handed.handoff.threadId, project: current.project })
               return yield* drive({ _tag: 'message', parts: [] }, handed.handoff.threadId)
             }
-            case 'compact':
-              if (current.threadId === null) yield* out.status('no thread yet; send a message first.')
-              else {
-                const compacted = yield* calls
-                  .invoke(contextCompact, {
-                    threadId: current.threadId,
-                    force: true,
-                    ...(current.agent === undefined ? {} : { agent: current.agent }),
-                    ...(current.model === undefined ? {} : { model: current.model }),
-                  })
-                  .pipe(Effect.mapError(cliErrors.renderError))
-                yield* out.status(compacted.compacted ? `[compacted: ${compacted.tokensBefore} → ${compacted.tokensAfter} tokens]` : '[nothing to compact]')
-              }
-              return false
             case 'plan': {
               if (argument === 'approve') {
                 if (current.threadId === null) {
@@ -1052,7 +1063,9 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
               return false
             }
           }
-          yield* options.slashFallback(words)
+          const contributed = name === undefined ? undefined : yield* contributedCommand(name)
+          if (contributed !== undefined) yield* runContributed(contributed, current.threadId)
+          else yield* options.slashFallback(words)
           return false
         })
 

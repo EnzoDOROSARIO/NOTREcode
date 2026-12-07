@@ -149,7 +149,8 @@ Verified on `main@origin` `a10132a0`, 2026-12-07 (file:line or test named per ro
 | S2 accounts → ai-accounts | done in this run; `core-screens.test.ts`, `plugins/ai-accounts/test/tui-account-quota-words.test.ts` |
 | S2 elsewhere → runs (listed like every plugin screen: always on this installation, on a remote while `runs.elsewhere` is exposed) | done in this run; `apps/tui/test/screen-elsewhere.test.ts` |
 | S2 health | not started: `apps/tui/src/app/screens/health.ts` |
-| S3 `ComposerCommand` reader (C1, T2) | not started: `apps/tui/src/app/slash.ts:73-84` maps `compact`, `handoff`, `rewind`…; `apps/cli/src/repl-loop.ts:784-1040` |
+| S3(a) reader `@maocode/cli-plugin/composer-commands` (operation commands only); TUI lists contributed rows after screens, REPL falls through to them before table commands; `/compact` and the TUI's `/plan` alias now come from agent-loop's contribution (`force: true`) | done in this run; `apps/tui/test/slash-contributed.test.ts`, `apps/cli/test/repl-contributed.test.ts` |
+| S3(b) `/handoff`, `/rewind`, `/fork`, `/inbox`, `/usage` | not started: they take arguments or switch the session's thread (`repl-loop.ts` `carryingTo`); `ComposerCommand` needs an argument field and an `opens` field first |
 | S4 backup | not started: `packages/runtime/src/backup*.ts` (7 files) |
 | S5 declared, not listed | not started: `owner-token.ts:122` (4 ids now, `secrets.reveal` added), `notification-audience.ts:16` |
 | S6 toolchain → `plugins/toolchain` (R3) | landed 2026-12-06 (`plugins/toolchain/src`) |
@@ -159,4 +160,4 @@ Verified on `main@origin` `a10132a0`, 2026-12-07 (file:line or test named per ro
 | S8 drift fixes | not started: `apps/tui/src/app/goals.ts:7`, `apps/cli/src/mentions.ts:7-17` |
 | S9 web leftovers | not started: `apps/web/src/web/shell/thread/thread-regions.ts:95-123` `core:*` items |
 
-Resume here: S2's health; then S3 (it unblocks unify-duplicates D5), then S1(a).
+Resume here: S2's health; then S3(b), then S1(a). S3(a) gives unify-duplicates D5 its reader.

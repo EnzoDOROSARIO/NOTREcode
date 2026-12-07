@@ -559,7 +559,6 @@ export const replCommands: ReadonlyArray<{ readonly name: string; readonly usage
     summary: 'Hand the thread to another agent or runtime: a new thread from a brief (summarize), or this one with its history (continue).',
     target: ops('threads.handoff', 'agent.run'),
   },
-  { name: 'compact', usage: '/compact', summary: "Shrink the thread's prompt now.", target: ops('context.compact') },
   {
     name: 'plan',
     usage: '/plan [off|approve]',

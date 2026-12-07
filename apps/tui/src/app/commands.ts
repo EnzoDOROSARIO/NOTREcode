@@ -1,6 +1,7 @@
 import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { agentContext } from '@maocode/agent-loop/context'
 import { budgetsStatus } from '@maocode/budgets/contracts'
+import { ComposerCommands } from '@maocode/cli-plugin/composer-commands'
 import { StatusItemText } from '@maocode/runtime-contracts/status-items'
 import { goalsComplete, goalsGet, goalsPause, goalsResume } from '@maocode/goals/contracts'
 import { inboxAct, inboxCounts, inboxList, inboxMarkRead, inboxWatch } from '@maocode/inbox/contracts'
@@ -230,7 +231,18 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
     case 'LoadModels':
       return Effect.flatMap(connection.invoke(modelsList, {}), models => emit({ _tag: 'ModelsLoaded', models }))
     case 'LoadTools':
-      return Effect.flatMap(connection.invoke(toolsList, {}), result => emit({ _tag: 'ToolsLoaded', tools: result.tools }))
+      // The plugins' `/` commands come with the tools: a row is offered while its operation is, so both are read together.
+      // A server without the layout contributes none.
+      return Effect.all(
+        [
+          connection.invoke(toolsList, {}),
+          connection.invokeEncoded('ui.contributions', {}).pipe(
+            Effect.map(ComposerCommands.read),
+            Effect.orElseSucceed(() => []),
+          ),
+        ],
+        { concurrency: 'unbounded' },
+      ).pipe(Effect.flatMap(([result, composerCommands]) => emit({ _tag: 'ToolsLoaded', tools: result.tools, composerCommands })))
     case 'LoadThreads':
       // Every project, archived included. `threads.list` sorts by `updatedAt` descending, so one page of everything is
       // not the archive: a row archived long ago sits below every newer live thread, and the sidebar's filter would draw

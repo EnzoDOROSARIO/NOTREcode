@@ -512,7 +512,8 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               description: 'Compact older conversation history',
               icon: 'compact',
               section: 'commands',
-              run: { _tag: 'Operation', operation: 'context.compact', input: { threadId: '{threadId}' } },
+              // Asked for by name, so it compacts now: below the threshold `context.compact` would do nothing.
+              run: { _tag: 'Operation', operation: 'context.compact', input: { threadId: '{threadId}', force: true } },
               needsThread: true,
             },
           ],

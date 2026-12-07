@@ -1,4 +1,5 @@
 import type { AgentEvent } from '@maocode/agent-loop/contracts'
+import { ComposerCommands } from '@maocode/cli-plugin/composer-commands'
 import { InboxActions, type InboxItem } from '@maocode/inbox/contracts'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import { type FieldSpec, fieldsOf } from '@maocode/runtime-contracts/schema-fields'
@@ -611,6 +612,12 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
   const action = row.action
   if (action._tag === 'Operation') return openOperation(model, action.tool)
   if (action._tag === 'Screen') return openScreen(model, action.id)
+  if (action._tag === 'Contributed') {
+    const input = ComposerCommands.input(action.command, model.selected)
+    if (input === null) return stay({ ...model, notice: `/${action.command.slash} acts on a thread: open one first` })
+    const operation = action.command.run.operation
+    return run({ ...model, notice: `running ${operation}` }, { _tag: 'Invoke', operation, input: JSON.stringify(input), render: action.tool.render })
+  }
   switch (action.name) {
     case 'new':
       return openThread(model, null)
@@ -1892,7 +1899,7 @@ const update = (model: Model, msg: Msg): Next => {
     case 'ModelsLoaded':
       return stay({ ...model, models: msg.models })
     case 'ToolsLoaded':
-      return stay({ ...model, tools: msg.tools })
+      return stay({ ...model, tools: msg.tools, composerCommands: msg.composerCommands })
     // The draft's suggestions: a project without one, or an installation with no project, simply has no rows.
     case 'StartersLoaded':
       return stay({ ...model, starters: msg.tasks })

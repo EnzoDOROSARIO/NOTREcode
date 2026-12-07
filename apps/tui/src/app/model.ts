@@ -1,3 +1,4 @@
+import type { ContributedSlash } from '@maocode/cli-plugin/composer-commands'
 import type { RenderSpec } from '@maocode/runtime-contracts/render'
 import type { AgentEvent, AgentInfo } from '@maocode/agent-loop/contracts'
 import type { BudgetStatus } from '@maocode/budgets/contracts'
@@ -274,6 +275,8 @@ export interface Model {
    */
   readonly choices: Readonly<Record<string, ThreadChoice>>
   readonly tools: ReadonlyArray<ToolDescriptor> | null
+  /** The `/` commands plugins contribute (`ComposerCommand`), read with the tools: offered while their operation is. */
+  readonly composerCommands: ReadonlyArray<ContributedSlash>
   /** The current project's starter tasks, shown only on the new-thread draft (`starters.list`). */
   readonly starters: ReadonlyArray<StarterTask>
   readonly inbox: InboxCounts | null
@@ -343,6 +346,7 @@ const initialModel = (options: {
   choice: { agent: null, model: null },
   choices: {},
   tools: null,
+  composerCommands: [],
   starters: [],
   inbox: null,
   inboxItems: [],
@@ -394,7 +398,7 @@ export type Msg =
   | { readonly _tag: 'Unavailable'; readonly feature: Feature }
   | { readonly _tag: 'AgentsLoaded'; readonly agents: ReadonlyArray<AgentInfo> }
   | { readonly _tag: 'ModelsLoaded'; readonly models: ReadonlyArray<ModelInfo> }
-  | { readonly _tag: 'ToolsLoaded'; readonly tools: ReadonlyArray<ToolDescriptor> }
+  | { readonly _tag: 'ToolsLoaded'; readonly tools: ReadonlyArray<ToolDescriptor>; readonly composerCommands: ReadonlyArray<ContributedSlash> }
   /** The current project's starter tasks for the empty thread; empty when there is no project (or no plugin). */
   | { readonly _tag: 'StartersLoaded'; readonly tasks: ReadonlyArray<StarterTask> }
   /** The paths `fs.mentions` offered for the `@` query being typed, or why it could not list them. */

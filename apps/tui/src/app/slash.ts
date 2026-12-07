@@ -1,3 +1,4 @@
+import { type ContributedSlash, ComposerCommands } from '@maocode/cli-plugin/composer-commands'
 import type { ContributedScreen } from '@maocode/cli-plugin/tui'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import { rankByLabel } from './fuzzy.ts'
@@ -31,6 +32,8 @@ type SlashAction =
   | { readonly _tag: 'Screen'; readonly id: string }
   /** An exposed operation: opened like the palette does, with `threadId` filled from the open thread. */
   | { readonly _tag: 'Operation'; readonly tool: ToolDescriptor }
+  /** A plugin's `ComposerCommand`: its operation runs at once with its declared input, `{threadId}` filled. */
+  | { readonly _tag: 'Contributed'; readonly command: ContributedSlash; readonly tool: ToolDescriptor }
 
 export interface SlashRow extends Row<SlashAction> {
   /** What the user types after the slash. */
@@ -82,8 +85,6 @@ const operationCommands: ReadonlyArray<readonly [name: string, operation: string
   ['fork', 'threads.fork'],
   ['diff', 'threads.diff'],
   ['handoff', 'threads.handoff'],
-  ['compact', 'context.compact'],
-  ['plan', 'agent.mode'],
   ['context', 'agent.context'],
   ['rewind', 'checkpoints.rewind'],
   ['status', 'runtime.info'],
@@ -127,6 +128,24 @@ const allRows = (model: Model): ReadonlyArray<SlashRow> => {
       },
     ]
   })
+  // A plugin's `/` command, as the web composer lists it: offered while the connection exposes its operation and, when it
+  // acts on a thread, one is open. The shell's own names never yield to one (`/new`, `/exit`), and a screen of the same
+  // name is listed first (`/plan` the screen, then `/plan` the mode).
+  const taken = new Set(local.map(row => row.name))
+  const contributed = model.composerCommands.flatMap((command): ReadonlyArray<SlashRow> => {
+    const tool = tools.find(entry => entry.operation === command.run.operation)
+    if (tool === undefined || taken.has(command.slash) || (model.selected === null && ComposerCommands.needsThread(command))) return []
+    return [
+      {
+        key: `slash:${command.slash}`,
+        name: command.slash,
+        label: `/${command.slash}`,
+        detail: `${command.title} · ${command.description ?? command.run.operation}`,
+        argument: 'none',
+        action: { _tag: 'Contributed', command, tool },
+      },
+    ]
+  })
   const screenRows: ReadonlyArray<SlashRow> = ScreenRegistry.entries(model).map(screen => ({
     key: `slash:${screen.slash}`,
     name: screen.slash,
@@ -143,7 +162,7 @@ const allRows = (model: Model): ReadonlyArray<SlashRow> => {
     argument: 'none',
     action: { _tag: 'Operation', tool },
   }))
-  return [...local, ...screenRows, ...aliases, ...operations]
+  return [...local, ...screenRows, ...contributed, ...aliases, ...operations]
 }
 
 /** The word being typed after `/` while the menu applies: `/mo` → `mo`; null once a space starts the arguments. */

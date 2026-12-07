@@ -459,24 +459,24 @@ Bare `mao` on a terminal (or `mao repl`). Type a message to run a turn; text str
 prints a card (`⏸ approval needed: … /approve to run it, /reject [reason] to refuse`) and the run waits — answer it here
 or from any shell.
 
-| Input                                  | Does                                                                                                                                  |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `/new [title]`                         | a new thread now (with a title) or with the next message                                                                              |
-| `/threads`, `/switch <id>`             | `threads.list` for this project; open another thread and show its last messages                                                       |
-| `/model [id]`, `/agent [id]`           | `models.list` / `agents.list`, or use one for the next turns                                                                          |
-| `/approve`, `/reject [reason]`         | answer the current run's approval and follow the resumed run in the foreground                                                        |
-| `/interrupt`                           | `agent.interrupt` on the current run (Ctrl-C during a turn does the same)                                                             |
-| `/steer [--now] <text>`, `/now <text>` | `agent.steer` on the current run: at its next step, or now (the step in flight stops and the next starts with it)                     |
-| typing during a turn                   | Enter steers the running turn (`next-step`); `/now <text>` steers it now. Prints `[steer queued\|delivered\|applied]`                 |
-| `/compact`                             | `context.compact { force: true }`                                                                                                     |
-| `/plan [off\|approve]`                 | `agent.mode` (plan mode: queries only, the agent answers with a plan); `approve` runs `agent.plan.approve` and follows the build turn |
-| `/context`                             | `mao context <thread>` for the current thread: tokens per section, window, cache hit rate, compaction preview                         |
-| `/rewind [checkpointId]`               | the thread's checkpoints; with an id, `checkpoints.rewind` of files + conversation, and the session moves to the fork                 |
-| `/status`, `/help`                     | session state and `runtime.info`; every command                                                                                       |
-| `/exit`, `/quit`, Ctrl-D               | leave; a parked run is named with the `mao runs approve` line                                                                         |
-| `/<command …>`                         | any table command not marked `repl: false` (`/runs list`, `/ops describe threads.list`), run in the REPL's own runtime                |
-| `!<cmd>`                               | `shell.run` in the project as the human participant (humans are exempt from approval asks)                                            |
-| `@path` in a message                   | attaches the file's content (images and PDFs as attachments)                                                                          |
+| Input                                  | Does                                                                                                                                                                                      |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/new [title]`                         | a new thread now (with a title) or with the next message                                                                                                                                  |
+| `/threads`, `/switch <id>`             | `threads.list` for this project; open another thread and show its last messages                                                                                                           |
+| `/model [id]`, `/agent [id]`           | `models.list` / `agents.list`, or use one for the next turns                                                                                                                              |
+| `/approve`, `/reject [reason]`         | answer the current run's approval and follow the resumed run in the foreground                                                                                                            |
+| `/interrupt`                           | `agent.interrupt` on the current run (Ctrl-C during a turn does the same)                                                                                                                 |
+| `/steer [--now] <text>`, `/now <text>` | `agent.steer` on the current run: at its next step, or now (the step in flight stops and the next starts with it)                                                                         |
+| typing during a turn                   | Enter steers the running turn (`next-step`); `/now <text>` steers it now. Prints `[steer queued\|delivered\|applied]`                                                                     |
+| `/<plugin command>`                    | a plugin's `ComposerCommand` (the web composer's `/` commands): `/compact` (`context.compact { force: true }`, agent-loop), `/archive`…; runs its operation through its generated command |
+| `/plan [off\|approve]`                 | `agent.mode` (plan mode: queries only, the agent answers with a plan); `approve` runs `agent.plan.approve` and follows the build turn                                                     |
+| `/context`                             | `mao context <thread>` for the current thread: tokens per section, window, cache hit rate, compaction preview                                                                             |
+| `/rewind [checkpointId]`               | the thread's checkpoints; with an id, `checkpoints.rewind` of files + conversation, and the session moves to the fork                                                                     |
+| `/status`, `/help`                     | session state and `runtime.info`; every command                                                                                                                                           |
+| `/exit`, `/quit`, Ctrl-D               | leave; a parked run is named with the `mao runs approve` line                                                                                                                             |
+| `/<command …>`                         | any table command not marked `repl: false` (`/runs list`, `/ops describe threads.list`), run in the REPL's own runtime                                                                    |
+| `!<cmd>`                               | `shell.run` in the project as the human participant (humans are exempt from approval asks)                                                                                                |
+| `@path` in a message                   | attaches the file's content (images and PDFs as attachments)                                                                                                                              |
 
 Table commands run through `runMain` with a `SharedRuntime` reference set, so `withCliRuntime` reuses the REPL's kernel:
 a second boot in the same process would run `runs.recover` and could resume the REPL's own in-flight run.
