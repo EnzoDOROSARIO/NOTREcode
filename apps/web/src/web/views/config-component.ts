@@ -542,16 +542,24 @@ const styles = {
   }),
   text: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
   label: css.class({ color: 'fg', fontSize: 'md', fontWeight: 'medium', overflowWrap: 'anywhere' }),
-  description: css.class({ color: 'fg-muted', fontSize: 'sm', lineHeight: 'normal' }),
+  // A line a person reads in one sweep however wide the content is dragged (VS Code keeps its descriptions short).
+  description: css.class({ maxWidth: '72ch', color: 'fg-muted', fontSize: 'sm', lineHeight: 'normal' }),
   source: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
+  // Beside the words, the controls end on the row's right edge, one column down the page (VS Code's and DSH's settings);
+  // a field still fills its column, a segmented choice keeps its own width at that edge.
   control: css.class({
     display: 'flex',
     alignItems: 'flex-start',
+    justifyContent: 'flex-end',
     gap: 1,
     minWidth: 0,
-    '& > :first-child': { flex: '1 1 auto', minWidth: 0 },
+    '& > :first-child': { flex: '0 1 auto', minWidth: 0 },
     // A table, group or list keeps the row's whole width once Reset would squeeze it (a phone, a docked half): Reset wraps under.
-    '[data-wide="true"] > &': { flexWrap: 'wrap', '& > :first-child': { flexBasis: '420px' } },
+    '[data-wide="true"] > &': { justifyContent: 'flex-start', flexWrap: 'wrap', '& > :first-child': { flex: '1 1 420px' } },
+    // Under the words (a phone, a docked half, a narrow row) the control starts where they do.
+    phone: { justifyContent: 'flex-start' },
+    paneNarrow: { justifyContent: 'flex-start' },
+    '@container (inline-size < 40rem)': { justifyContent: 'flex-start' },
   }),
   // A font-size row's sample: a card of conversation text across the row, at the size being typed.
   preview: css.class({
