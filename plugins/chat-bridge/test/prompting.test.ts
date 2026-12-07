@@ -3,7 +3,7 @@ import type { ModelRequest } from '@maocode/models/contracts'
 import { runsList, runsWatch } from '@maocode/runs/contracts'
 import { messagesWatch, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Stream } from 'effect'
-import { chatBridgeBind, chatBridgeBindings, chatBridgeRoute } from '../src/index.ts'
+import { chatBridgeBind, chatBridgeBindings, chatBridgeRoute, chatBridgeStatus } from '../src/index.ts'
 import { messagesOf, serving, session, textOf } from './harness.ts'
 
 /** The scripted agent answers with the route it was called on, so a post in chat names the model, effort and profile. */
@@ -207,6 +207,21 @@ describe('prompting from chat', () => {
           assert.strictEqual(runs.length, 1)
         }),
       ),
+    timeout,
+  )
+
+  it.live(
+    'status says whose messages start a turn, and names the repair when the platform could not say who owns the bot',
+    () =>
+      Effect.gen(function* () {
+        const known = yield* session(options, ({ kernel }) => kernel.invoke(chatBridgeStatus, {}))
+        assert.deepStrictEqual(known.prompting, { who: 'the Discord bot’s owner', hint: null })
+        const unknown = yield* session({ ...options, owners: [] }, ({ kernel }) => kernel.invoke(chatBridgeStatus, {}))
+        assert.strictEqual(unknown.prompting.who, 'nobody yet')
+        assert.include(unknown.prompting.hint ?? '', 'mao config set chat-bridge.prompters')
+        const listed = yield* session({ ...options, prompters: ['123456789'] }, ({ kernel }) => kernel.invoke(chatBridgeStatus, {}))
+        assert.deepStrictEqual(listed.prompting, { who: '1 listed Discord account (chat-bridge.prompters)', hint: null })
+      }),
     timeout,
   )
 })

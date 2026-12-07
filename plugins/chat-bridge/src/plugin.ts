@@ -132,6 +132,19 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           return prompters.includes(authorId)
         })
 
+      /** Whose messages start a turn, in words, and the repair when `owner` resolves to nobody. */
+      const prompting = Effect.gen(function* () {
+        if (prompters === 'all') return { who: `everyone in the bridged ${where} channels`, hint: null }
+        if (prompters !== 'owner')
+          return { who: `${prompters.length} listed ${where} account${prompters.length === 1 ? '' : 's'} (chat-bridge.prompters)`, hint: null }
+        const owners = yield* adapter.owners
+        if (owners.length > 0) return { who: `the ${where} bot’s owner${owners.length > 1 ? ` (${owners.length} team members)` : ''}`, hint: null }
+        return {
+          who: 'nobody yet',
+          hint: `chat-bridge.prompters is \`owner\`, but this server could not read who owns the ${where} bot, so no message starts a turn. Check the bot token (\`mao secrets set DISCORD_BOT_TOKEN\`, then \`mao serve restart\`), or name yourself: copy your ${where} user id (Developer Mode, right-click your name, Copy User ID) and run \`mao config set chat-bridge.prompters '["<your id>"]'\`.`,
+        }
+      })
+
       /** The pauses that still hold now. */
       const pausesNow = Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis
@@ -680,7 +693,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         name: 'chat-bridge',
         run: () =>
           Effect.gen(function* () {
-            return { connection: yield* adapter.connection, bindings: (yield* store.all).length, pauses: yield* pausesNow }
+            return { connection: yield* adapter.connection, bindings: (yield* store.all).length, pauses: yield* pausesNow, prompting: yield* prompting }
           }),
       })
 
@@ -963,6 +976,8 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               lines: [
                 '{connection.platform}: {connection.state}[[ as {connection.bot}]]',
                 'mirrored threads: {bindings}',
+                'turns start from: {prompting.who}',
+                '[[{prompting.hint}]]',
                 { each: 'pauses', empty: 'answering everywhere', lines: ['paused: {scope} {target|default:everything} by {pausedBy}[[ until {until|time}]]'] },
                 '[[{connection.problem}: ]]{connection.hint}',
               ],

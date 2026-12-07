@@ -258,9 +258,17 @@ export const chatBridgeStatus = defineOperation({
   id: 'chatBridge.status',
   kind: 'query',
   description:
-    'Whether the chat bridge is connected (bot name, configured server and channel), how many threads it mirrors, what is paused and until when, and the repair when it is not connected. Read-only.',
+    'Whether the chat bridge is connected (bot name, configured server and channel), how many threads it mirrors, what is paused and until when, whose messages start a turn, and the repair when it is not connected or nobody can start one. Read-only.',
   input: Schema.Struct({}),
-  output: Schema.Struct({ connection: ChatConnection, bindings: Schema.Int, pauses: Schema.Array(ChatPause) }),
+  output: Schema.Struct({
+    connection: ChatConnection,
+    bindings: Schema.Int,
+    pauses: Schema.Array(ChatPause),
+    prompting: Schema.Struct({
+      who: Schema.String.annotate({ description: 'Whose chat messages start a turn (chat-bridge.prompters), in words.' }),
+      hint: Schema.NullOr(Schema.String).annotate({ description: 'The repair when nobody’s message can start a turn; null otherwise.' }),
+    }),
+  }),
   error: ChatBridgeStorageFailed,
 })
 

@@ -29,106 +29,109 @@ interface Post {
  * the post rather than a clock); `say` hands the bridge a person's message and `command` a slash command, as the
  * platform's listener would, and `command` resolves with the bridge's answer.
  */
-const recordingAdapter = Effect.gen(function* () {
-  const opened: Array<{ readonly name: string; readonly channel: string | undefined; readonly guild: string | undefined; readonly fromMessage?: string }> = []
-  let listenedGuilds: ReadonlyArray<string> = []
-  const posts: Array<Post> = []
-  const history: Array<ChatInbound> = []
-  const historyReads: Array<string> = []
-  const posted = yield* Queue.unbounded<Post>()
-  const inbound = yield* Queue.unbounded<ChatInbound>()
-  const commands = yield* Queue.unbounded<{ readonly command: ChatCommand; readonly answer: Deferred.Deferred<ChatCommandAnswer> }>()
-  let listeners = 0
-  let takeovers = 0
-  /** The channels the bot can see; a test adds its own. */
-  const visible: Array<ChatChannelOption> = [
-    { channel: 'channel-1', name: 'maobot', guild: 'guild-1', guildName: 'Maocode' },
-    { channel: 'channel-2', name: 'links', guild: 'guild-1', guildName: 'Maocode' },
-    { channel: 'channel-9', name: 'general', guild: 'guild-9', guildName: 'Friends' },
-  ]
-  const adapter: ChatAdapter = {
-    platform: 'discord',
-    openThread: input =>
-      Effect.sync(() => {
-        opened.push(
-          input.fromMessage === undefined
-            ? { name: input.name, channel: input.channel, guild: input.guild }
-            : { name: input.name, channel: input.channel, guild: input.guild, fromMessage: input.fromMessage },
-        )
-        return {
-          place: `place-${opened.length}`,
-          channel: input.channel ?? 'channel-1',
-          guild: input.guild ?? 'guild-1',
-          url: `https://chat.test/place-${opened.length}`,
-        }
+const recordingAdapter = (owners: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const opened: Array<{ readonly name: string; readonly channel: string | undefined; readonly guild: string | undefined; readonly fromMessage?: string }> = []
+    let listenedGuilds: ReadonlyArray<string> = []
+    const posts: Array<Post> = []
+    const history: Array<ChatInbound> = []
+    const historyReads: Array<string> = []
+    const posted = yield* Queue.unbounded<Post>()
+    const inbound = yield* Queue.unbounded<ChatInbound>()
+    const commands = yield* Queue.unbounded<{ readonly command: ChatCommand; readonly answer: Deferred.Deferred<ChatCommandAnswer> }>()
+    let listeners = 0
+    let takeovers = 0
+    /** The channels the bot can see; a test adds its own. */
+    const visible: Array<ChatChannelOption> = [
+      { channel: 'channel-1', name: 'maobot', guild: 'guild-1', guildName: 'Maocode' },
+      { channel: 'channel-2', name: 'links', guild: 'guild-1', guildName: 'Maocode' },
+      { channel: 'channel-9', name: 'general', guild: 'guild-9', guildName: 'Friends' },
+    ]
+    const adapter: ChatAdapter = {
+      platform: 'discord',
+      openThread: input =>
+        Effect.sync(() => {
+          opened.push(
+            input.fromMessage === undefined
+              ? { name: input.name, channel: input.channel, guild: input.guild }
+              : { name: input.name, channel: input.channel, guild: input.guild, fromMessage: input.fromMessage },
+          )
+          return {
+            place: `place-${opened.length}`,
+            channel: input.channel ?? 'channel-1',
+            guild: input.guild ?? 'guild-1',
+            url: `https://chat.test/place-${opened.length}`,
+          }
+        }),
+      post: input =>
+        Effect.gen(function* () {
+          posts.push({ place: input.place, text: input.text })
+          yield* Queue.offer(posted, { place: input.place, text: input.text })
+          return { id: `post-${posts.length}` }
+        }),
+      history: (input: { readonly place: string; readonly after: string }) =>
+        Stream.suspend(() => {
+          historyReads.push(input.after)
+          const messages = history.filter(message => message.place === input.place)
+          const start = messages.findIndex(message => message.id === input.after) + 1
+          return Stream.fromIterable(messages.slice(start))
+        }),
+      listen: handlers =>
+        Effect.gen(function* () {
+          listeners++
+          listenedGuilds = handlers.guilds
+          yield* handlers.ready()
+          yield* Queue.take(inbound).pipe(Effect.flatMap(handlers.message), Effect.forever, Effect.forkScoped)
+          yield* Queue.take(commands).pipe(
+            Effect.flatMap(entry => Effect.flatMap(handlers.command(entry.command), answer => Deferred.succeed(entry.answer, answer))),
+            Effect.forever,
+            Effect.forkScoped,
+          )
+        }),
+      channels: Effect.sync(() => visible),
+      admitGuild: guild =>
+        Effect.sync(() => {
+          listenedGuilds = listenedGuilds.includes(guild) ? listenedGuilds : [...listenedGuilds, guild]
+        }),
+      owners: Effect.succeed(owners),
+      takeover: Effect.sync(() => {
+        takeovers++
+        return { previous: 'other-host (/scratch/other)' }
       }),
-    post: input =>
-      Effect.gen(function* () {
-        posts.push({ place: input.place, text: input.text })
-        yield* Queue.offer(posted, { place: input.place, text: input.text })
-        return { id: `post-${posts.length}` }
-      }),
-    history: (input: { readonly place: string; readonly after: string }) =>
-      Stream.suspend(() => {
-        historyReads.push(input.after)
-        const messages = history.filter(message => message.place === input.place)
-        const start = messages.findIndex(message => message.id === input.after) + 1
-        return Stream.fromIterable(messages.slice(start))
-      }),
-    listen: handlers =>
-      Effect.gen(function* () {
-        listeners++
-        listenedGuilds = handlers.guilds
-        yield* handlers.ready()
-        yield* Queue.take(inbound).pipe(Effect.flatMap(handlers.message), Effect.forever, Effect.forkScoped)
-        yield* Queue.take(commands).pipe(
-          Effect.flatMap(entry => Effect.flatMap(handlers.command(entry.command), answer => Deferred.succeed(entry.answer, answer))),
-          Effect.forever,
-          Effect.forkScoped,
-        )
-      }),
-    channels: Effect.sync(() => visible),
-    admitGuild: guild =>
-      Effect.sync(() => {
-        listenedGuilds = listenedGuilds.includes(guild) ? listenedGuilds : [...listenedGuilds, guild]
-      }),
-    owners: Effect.succeed(['discord-owner']),
-    takeover: Effect.sync(() => {
-      takeovers++
-      return { previous: 'other-host (/scratch/other)' }
-    }),
-    connection: Effect.succeed({ platform: 'discord', state: 'ready', bot: 'maobot', guild: 'guild-1', channel: 'channel-1', problem: null, hint: null }),
-  }
-  return {
-    adapter,
-    opened,
-    posts,
-    listeners: () => listeners,
-    takeovers: () => takeovers,
-    listenedGuilds: () => listenedGuilds,
-    nextPost: Queue.take(posted).pipe(Effect.timeout('6 seconds')),
-    historyReads,
-    offline: (message: ChatInbound) => Effect.sync(() => history.push(message)),
-    say: (message: ChatInbound) =>
-      Effect.andThen(
-        Effect.sync(() => history.push(message)),
-        Queue.offer(inbound, message),
-      ),
-    command: (command: ChatCommand) =>
-      Effect.gen(function* () {
-        const answer = yield* Deferred.make<ChatCommandAnswer>()
-        yield* Queue.offer(commands, { command, answer })
-        return yield* Deferred.await(answer).pipe(Effect.timeout('6 seconds'))
-      }),
-  }
-})
+      connection: Effect.succeed({ platform: 'discord', state: 'ready', bot: 'maobot', guild: 'guild-1', channel: 'channel-1', problem: null, hint: null }),
+    }
+    return {
+      adapter,
+      opened,
+      posts,
+      listeners: () => listeners,
+      takeovers: () => takeovers,
+      listenedGuilds: () => listenedGuilds,
+      nextPost: Queue.take(posted).pipe(Effect.timeout('6 seconds')),
+      historyReads,
+      offline: (message: ChatInbound) => Effect.sync(() => history.push(message)),
+      say: (message: ChatInbound) =>
+        Effect.andThen(
+          Effect.sync(() => history.push(message)),
+          Queue.offer(inbound, message),
+        ),
+      command: (command: ChatCommand) =>
+        Effect.gen(function* () {
+          const answer = yield* Deferred.make<ChatCommandAnswer>()
+          yield* Queue.offer(commands, { command, answer })
+          return yield* Deferred.await(answer).pipe(Effect.timeout('6 seconds'))
+        }),
+    }
+  })
 
-export type Recording = Effect.Success<typeof recordingAdapter>
+export type Recording = Effect.Success<ReturnType<typeof recordingAdapter>>
 
 export interface SessionOptions {
   /** Who may prompt; the recording platform's owner is `discord-owner`. */
   readonly prompters?: 'owner' | 'all' | ReadonlyArray<string>
   readonly promptChannels?: 'all' | ReadonlyArray<string>
+  /** Who the platform says owns the bot; `[]` is a platform that could not tell. */
+  readonly owners?: ReadonlyArray<string>
   /** Every model call; defaults to answering "parser fixed". */
   readonly script?: (request: ModelRequest) => ScriptedTurn
   /** Agent profiles besides `default`. */
@@ -146,7 +149,7 @@ export const session = <A, E>(
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-chat-bridge-' }), 'home')
-    const chat = yield* recordingAdapter
+    const chat = yield* recordingAdapter(options.owners ?? ['discord-owner'])
     const script = options.script ?? (() => ({ text: ['parser fixed'] }))
     const runtime = local({
       project: null,
