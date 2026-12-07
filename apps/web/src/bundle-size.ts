@@ -905,7 +905,7 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
 // receipt, `ModelChange.via` in the threads contracts; the theme previews are lazy): +~470 B gz measured on 340 669.
 // Owner round 40: the shell writes who it follows on <html> for the watching chip (`followingAttribute`) and draws the
 // follow frame lazily (+79 B gz measured), so initial 346 100 → 346 300.
-export const webBudgets = { entryGzipBytes: 73_400, initialGzipBytes: 349_100 } as const
+export const webBudgets = { entryGzipBytes: 73_400, initialGzipBytes: 349_300 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

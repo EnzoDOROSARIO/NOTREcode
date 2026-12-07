@@ -45,7 +45,7 @@ import { rolldown } from 'rolldown'
 // against main@origin 544f2ef5. No module entered the chunk: the growth is contract fields the client decodes — the
 // per-thread approval policy and roles (members), an agent's presence state and who follows whom (presence), a remembered
 // approval (runs) — which cannot load later.
-const budgetGzipBytes = 77_500
+const budgetGzipBytes = 77_700
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
