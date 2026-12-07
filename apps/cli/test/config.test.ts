@@ -101,6 +101,11 @@ describe('mao config', () => {
         const broken = yield* mao(target, ['config', 'edit'], { EDITOR: 'perl -pi -e \'s/9090/"nine"/\'' })
         assert.isFalse(broken.success)
         assert.include(broken.failure?.message, '["server"]["port"]')
+        // A refused edit keeps the person's file in its own temp folder and names it: this run removes it once done, or
+        // every run leaves a `mao-config-*` folder in the system temp root for the leak check to find.
+        const kept = /kept in (\S+config\.json)/u.exec(broken.failure?.hint ?? '')?.[1] ?? assert.fail(broken.failure?.hint)
+        assert.isTrue(yield* fs.exists(kept), 'the refused edit is kept where the hint says')
+        yield* Effect.addFinalizer(() => fs.remove(path.dirname(kept), { recursive: true }).pipe(Effect.ignore))
         const after = yield* runCliIn({ home: target.home, project: target.project, args: ['config', 'get', 'server.port', '--json'] })
         assert.include(after.stdout, '"value": 9090')
 
