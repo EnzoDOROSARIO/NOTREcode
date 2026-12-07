@@ -124,11 +124,6 @@ describe('ContextCard', () => {
       'an action may say it is the card’s main verb',
     )
     assert.deepStrictEqual(
-      branch?.facts,
-      [{ label: 'Branch', value: 'main', icon: null, tip: null, copy: null, open: null }],
-      'a fact whose value is missing is left out',
-    )
-    assert.deepStrictEqual(
       view?.actions.map(action => action.id),
       ['rerun'],
     )

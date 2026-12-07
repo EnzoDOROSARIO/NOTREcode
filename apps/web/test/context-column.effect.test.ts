@@ -211,7 +211,14 @@ describe("a phone's context strip", () => {
       const folder = card('host-open.where', {
         title: 'Where',
         facts: [
-          { label: 'Folder', value: 'maocode workspace', icon: 'folder', tip: '/w/maocode-threads/thread-1', copy: '/w/maocode-threads/thread-1', open: null },
+          {
+            label: 'Folder',
+            value: 'maocode own workspace',
+            icon: 'folder',
+            tip: '/w/maocode-threads/thread-1',
+            copy: '/w/maocode-threads/thread-1',
+            open: null,
+          },
           {
             label: 'Files',
             value: '3',
@@ -223,7 +230,7 @@ describe("a phone's context strip", () => {
         ],
       })
       const scene = yield* loaded([folder])
-      scene.expect(Locator.attr('data-context-fact', 'Folder')).toHaveText(/Folder.*maocode workspace/su)
+      scene.expect(Locator.attr('data-context-fact', 'Folder')).toHaveText(/Folder.*maocode own workspace/su)
       scene.expect(Locator.attr('data-context-fact-value', 'Folder')).toHaveAttribute('data-tip', '/w/maocode-threads/thread-1')
       scene.click(Locator.attr('data-context-copy', 'Folder')).expectExact(CopyFact.make({ label: 'Folder', text: '/w/maocode-threads/thread-1' }))
       scene.resolve(CopyFact, ContextColumnMessage.Copied({ label: 'Folder', copied: true }))
@@ -237,7 +244,16 @@ describe("a phone's context strip", () => {
     Effect.gen(function* () {
       const graph = card('workspace-jj.changes', {
         title: 'Changes',
-        actions: [{ id: 'graph', title: 'VCS graph', icon: 'branch', command: 'page.panel.open', input: { kind: 'vcs-history', params: { threadId: 't1' } } }],
+        actions: [
+          {
+            id: 'graph',
+            title: 'VCS graph',
+            icon: 'branch',
+            command: 'page.panel.open',
+            input: { kind: 'vcs-history', params: { threadId: 't1' } },
+            primary: false,
+          },
+        ],
       })
       const scene = yield* loaded([graph])
       scene
