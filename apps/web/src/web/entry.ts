@@ -16,6 +16,7 @@ import { PageTheme } from './theme.ts'
 import { BootFlags } from './url-state.ts'
 import { loadShellActions } from './views/palette.ts'
 import { remoteView, viewer } from '@maocode/web-plugin/viewer'
+import type { HeldCredential } from './login/session.ts'
 
 const meta = (name: string): string => document.querySelector(`meta[name="${name}"]`)?.getAttribute('content') ?? ''
 
@@ -104,19 +105,14 @@ const servedConnection = async () => {
     const local = await Effect.runPromise(LoginSession.local())
     if (Option.isNone(local)) return false
     viewer.participant = Option.some(local.value.participant.id)
-    // The local credential lives as long as the server process: one that took this server's place (`mao serve
-    // --takeover`) refuses it, and the page asks this machine's server for its own instead of reloading.
-    let token = local.value.token
-    const renewToken = LoginSession.local().pipe(
-      Effect.map(Option.map(renewed => renewed.token)),
-      Effect.tap(renewed =>
-        Effect.sync(() => {
-          if (Option.isSome(renewed)) token = renewed.value
-        }),
+    const credential = LoginSession.localCredential(local.value.token)
+    mountShell(
+      kernelClientLayer({ url: wsOrigin, token: credential.current(), renewToken: credential.renew }).pipe(
+        Layer.provide(BrowserSocket.layerWebSocketConstructor),
+        Layer.orDie,
       ),
     )
-    mountShell(kernelClientLayer({ url: wsOrigin, token, renewToken }).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor), Layer.orDie))
-    watchSession(() => token, renewToken)
+    watchSession(credential)
     return true
   }
   let session = LoginSession.stored()
@@ -159,7 +155,7 @@ const servedConnection = async () => {
         Effect.map(problem => (problem === 'served' || problem === 'unreachable' ? undefined : strictReload())),
       ),
     )
-    watchSession(() => token)
+    watchSession({ current: () => token })
     return
   }
   const problem = await Effect.runPromise(LoginSession.probe(token))
@@ -182,21 +178,20 @@ const servedConnection = async () => {
       hint: 'Reload the page; if it persists, update maocode so the served page and the server come from one build.',
     })
   mountShell(kernelClientLayer({ url: wsOrigin, token }).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor), Layer.orDie))
-  watchSession(() => token)
+  watchSession({ current: () => token })
 }
 
 /**
  * Follows a live session: when the server stops accepting it (the owner revoked the invitation, or the session
  * expired), the app gives way to the sign-in screen that says so — never a page that keeps failing quietly. A local
- * credential is renewed first (`renew`): a takeover's new server refuses the old one, and the person is still at this
- * machine.
+ * credential is renewed first (`LoginSession.watched`): a takeover's new server refuses the old one, and the person is
+ * still at this machine.
  */
-const watchSession = (token: () => string, renew?: Effect.Effect<Option.Option<string>>) => {
+const watchSession = (credential: HeldCredential) => {
   const tick = async () => {
     await new Promise(resolve => globalThis.setTimeout(resolve, sessionWatchMillis))
     const { LoginSession } = await import('./login/session.ts')
-    const problem = await Effect.runPromise(LoginSession.probe(token()))
-    if (problem === 'expired' && renew !== undefined && Option.isSome(await Effect.runPromise(renew))) return void tick()
+    const problem = await Effect.runPromise(LoginSession.watched(credential))
     if (problem === 'expired') {
       // The running app owns its own root: reloading is the one plain way to give the page the sign-in screen, and the
       // fresh load finds no session, so it never mounts the app again. The address keeps the thread it was opened at.

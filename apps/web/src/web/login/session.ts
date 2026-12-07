@@ -305,6 +305,41 @@ const unservedUi = (token: string): Effect.Effect<{ readonly mode: 'exposure' } 
   )
 
 /** The login session this origin keeps, as one boundary: read, write, forget, trade a code for one, prove a kept one. */
+/** The credential a running page holds: the current token, and, for the local one, the way to renew it. */
+export interface HeldCredential {
+  readonly current: () => string
+  readonly renew?: Effect.Effect<Option.Option<string>>
+}
+
+/**
+ * The local credential lives as long as the server process: one that took this server's place (`mao serve --takeover`)
+ * refuses it, and the page asks this machine's server for its own instead of reloading.
+ */
+const localCredential = (initial: string): HeldCredential & { readonly renew: Effect.Effect<Option.Option<string>> } => {
+  let token = initial
+  return {
+    current: () => token,
+    renew: local().pipe(
+      Effect.map(Option.map(renewed => renewed.token)),
+      Effect.tap(renewed =>
+        Effect.sync(() => {
+          if (Option.isSome(renewed)) token = renewed.value
+        }),
+      ),
+    ),
+  }
+}
+
+/** The session watch's probe: a refused credential that renews is still served. */
+const watched = (credential: HeldCredential): Effect.Effect<SessionProblem> =>
+  probe(credential.current()).pipe(
+    Effect.flatMap(problem =>
+      problem === 'expired' && credential.renew !== undefined
+        ? Effect.map(credential.renew, renewed => (Option.isSome(renewed) ? ('served' as const) : problem))
+        : Effect.succeed(problem),
+    ),
+  )
+
 export class LoginSession {
   static readonly stored = LoginStore.stored
   static readonly clear = LoginStore.clear
@@ -321,4 +356,6 @@ export class LoginSession {
   static readonly forgetRequest = forgetRequest
   static readonly adopt = adopt
   static readonly local = local
+  static readonly localCredential = localCredential
+  static readonly watched = watched
 }
