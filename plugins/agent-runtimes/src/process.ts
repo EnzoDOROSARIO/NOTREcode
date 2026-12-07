@@ -177,53 +177,9 @@ export const runExternalProcess = <E>(
       const gateway =
         request.mcpGateway == null || request.protocol.gatewayEnvironment === undefined ? {} : request.protocol.gatewayEnvironment(request.mcpGateway)
       const environment = terminal === undefined ? { ...profile, ...gateway } : { ...terminal, ...profile, ...gateway }
-      const handle = yield* spawner
-        .spawn(
-          ChildProcess.make(request.binary, [...request.extraArgs, ...args], {
-            cwd: request.cwd,
-            // PWD too: a CLI that reads PWD instead of its own cwd (opencode does) would otherwise start in the terminal's
-            // directory. No account profile names it: a profile selects a login, never a directory.
-            env: { ...environment, PWD: request.cwd },
-            stdin: stdin === null ? 'ignore' : 'pipe',
-            stdout: 'pipe',
-            stderr: 'pipe',
-            extendEnv: terminal === undefined,
-            forceKillAfter: '1 second',
-          }),
-        )
-        .pipe(
-          Effect.mapError(
-            error =>
-              new ExternalAgentFailure({
-                message: `could not start ${request.binary}: ${error.message}`,
-                hint: `Install it and make sure "${request.binary}" is on PATH, or point the runtime at it with { binary: "/absolute/path" }.`,
-              }),
-          ),
-        )
-      request.register({ kill: Effect.ignore(handle.kill()), pid: handle.pid })
-      yield* Effect.addFinalizer(() => Effect.sync(request.unregister))
       const encoder = new TextEncoder()
       const answers = yield* Queue.unbounded<string, Cause.Done>()
       const turnEnded = prompt?.turnEnds()
-      if (stdin !== null && prompt !== undefined) {
-        yield* Queue.offer(answers, stdin)
-        yield* Effect.forkScoped(
-          Stream.run(Stream.fromQueue(answers).pipe(Stream.map(line => encoder.encode(line))), handle.stdin).pipe(
-            Effect.catchIf(PlatformError.isPlatformError, error =>
-              Effect.logWarning('the external agent closed its input while it could still ask; reading what it produced', { error: error.message }),
-            ),
-          ),
-        )
-      }
-      if (stdin !== null && prompt === undefined) {
-        yield* Stream.run(Stream.make(encoder.encode(stdin)), handle.stdin).pipe(
-          Effect.catchIf(PlatformError.isPlatformError, error =>
-            Effect.logWarning('the external agent closed its input before the prompt was written; reading what it produced', {
-              error: error.message,
-            }),
-          ),
-        )
-      }
       const stderr = yield* Ref.make<ReadonlyArray<string>>([])
       const unhandled = yield* Ref.make(0)
       const seen = yield* Ref.make(0)
@@ -302,8 +258,18 @@ export const runExternalProcess = <E>(
           )
         request.register({ kill: Effect.ignore(handle.kill()), pid: handle.pid })
         yield* Effect.addFinalizer(() => Effect.sync(request.unregister))
-        if (stdin !== null) {
-          yield* Stream.run(Stream.make(new TextEncoder().encode(stdin)), handle.stdin).pipe(
+        if (stdin !== null && prompt !== undefined) {
+          yield* Queue.offer(answers, stdin)
+          yield* Effect.forkScoped(
+            Stream.run(Stream.fromQueue(answers).pipe(Stream.map(line => encoder.encode(line))), handle.stdin).pipe(
+              Effect.catchIf(PlatformError.isPlatformError, error =>
+                Effect.logWarning('the external agent closed its input while it could still ask; reading what it produced', { error: error.message }),
+              ),
+            ),
+          )
+        }
+        if (stdin !== null && prompt === undefined) {
+          yield* Stream.run(Stream.make(encoder.encode(stdin)), handle.stdin).pipe(
             Effect.catchIf(PlatformError.isPlatformError, error =>
               Effect.logWarning('the external agent closed its input before the prompt was written; reading what it produced', {
                 error: error.message,

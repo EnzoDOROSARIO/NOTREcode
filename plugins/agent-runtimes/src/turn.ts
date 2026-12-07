@@ -679,7 +679,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     /**
      * The keeper a local CLI turn runs under (plans/03-harness.md, zero-downtime restart): its CLI then outlives this
      * server when the server hands its port over. Not for a CLI that writes a report file (the file is read from a
-     * directory this attempt owns) nor for one that keeps a session server (`promptOnSession`).
+     * directory this attempt owns), one that keeps a session server (`promptOnSession`), or one that asks before a call:
+     * the keeper takes the CLI's whole stdin up front and has no way to carry a later answer.
      */
     const keeperFor = (options: {
       readonly local: boolean
@@ -688,6 +689,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       readonly instructionsDirectory: string | null
     }): KeeperOptions | undefined => {
       if (deps.keeperHome === null || !options.local || report !== undefined || deps.protocol.promptOnSession === true) return undefined
+      if (askPermission !== undefined && deps.protocol.permissionPrompt !== undefined) return undefined
       const cleanup = [
         ...(options.images.length === 0 ? [] : [deps.path.join(root.root, '.tmp', 'maocode-images', runId)]),
         ...(options.instructionsDirectory === null ? [] : [options.instructionsDirectory]),
@@ -702,6 +704,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      */
     const reattached = Effect.gen(function* () {
       if (deps.keeperHome === null) return Option.none<ExternalProcessResult>()
+      // A turn that asks mid-turn never starts under a keeper: attaching would take a CLI whose stdin cannot be answered.
+      if (askPermission !== undefined && deps.protocol.permissionPrompt !== undefined) return Option.none<ExternalProcessResult>()
       const record = yield* KeeperClient.find({ home: deps.keeperHome, runId }).pipe(withPlatform)
       if (Option.isNone(record)) return Option.none<ExternalProcessResult>()
       yield* Ref.set(currentAccount, record.value.account)
