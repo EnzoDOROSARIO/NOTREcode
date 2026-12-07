@@ -243,6 +243,26 @@ pnpm exec alchemy destroy --config alchemy.cloudflare.ts --stage prod --yes
 CI: set `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` and `MAOCODE_TOKEN` and run the deploy with `--yes`. The free
 plan allows 3 MB gzip per Worker; this bundle is ~130 KB gzip, so more plugins fit.
 
+### Spend limits on the owner's account
+
+The owner's Cloudflare account (the one that runs `maocode-chat-bridge`) caps what Workers and Durable Objects may cost
+beyond the plan, with [spend policies](https://developers.cloudflare.com/billing/manage/spend-management/) created on
+2026-12-07 with Cloudflare's `cf` CLI (installed through nixfiles; `cf auth login` once per machine). Each product
+emails the account address at $5 of extra usage and blocks new usage at $10, until the next billing period or a change:
+
+| Product           | Action         | Threshold | Policy id                              |
+| ----------------- | -------------- | --------- | -------------------------------------- |
+| `workers`         | `notification` | 500 ¢     | `24d42f72-3c91-48d5-b283-32ed917a6b0f` |
+| `workers`         | `usage_block`  | 1000 ¢    | `afe94c60-e016-4794-a33b-1cc680fe9656` |
+| `durable_objects` | `notification` | 500 ¢     | `eb27e470-3a31-43df-951e-3a50718c77c6` |
+| `durable_objects` | `usage_block`  | 1000 ¢    | `3d06a75b-3d3f-43d3-b7a8-843e3ba62fd4` |
+
+A reached limit stops every Worker or Durable Object on the account, the Discord bridge included. Read them with
+`cf billing spend-policies list`; raise a limit with `cf billing spend-policies get <id>` then
+`cf billing spend-policies update <id> --if-match <version> …` with every option
+([cf CLI guide](https://developers.cloudflare.com/billing/manage/spend-management/cli/)); threshold events with
+`cf billing spend-policies audit <id>`.
+
 ### VPS (Node + node:sqlite + systemd)
 
 `alchemy.vps.ts` binds the `Command.Exec` resource to `scripts/vps-deploy.sh`: rsync the repo to `/opt/maocode`, install
