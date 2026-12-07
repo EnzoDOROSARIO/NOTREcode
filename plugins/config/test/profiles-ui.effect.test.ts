@@ -5,6 +5,7 @@ import { describe, it } from '@effect/vitest'
 import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
 import {
+  CompareProfile,
   CreateProfile,
   LoadProfiles,
   type ProfileList,
@@ -59,6 +60,45 @@ const testersLook = lookOf('tester', 'dusk', 'focus')
 const byId = (id: string) => Locator.attr('id', id)
 
 describe('Profiles on Effect UI', () => {
+  it.effect('scene: Compare shows what switching to a profile changes against the active one, plugins, look and settings apart', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ProfilesNoDeps, {})
+      s.resolve(LoadProfiles, ProfilesMessage.Loaded({ list: underTest, look: testersLook }))
+        .emitted(asked(testersLook))
+        .click(byId('profile-compare-minimal'))
+        .expectExact(CompareProfile.make({ name: 'minimal', against: 'tester' }))
+        .resolve(
+          CompareProfile,
+          ProfilesMessage.Compared({
+            name: 'minimal',
+            diff: {
+              against: 'tester',
+              rows: [
+                { kind: 'plugin', key: 'backlog.enabled', plugin: 'backlog', value: false, base: true },
+                { kind: 'theme', key: 'theme', plugin: 'web', value: null, base: 'dusk' },
+                { kind: 'setting', key: 'approvals.mode', plugin: 'runtime', value: 'ask', base: 'auto-edit' },
+              ],
+            },
+          }),
+        )
+        .expect(byId('profile-diff-minimal'))
+        .toHaveAttribute('aria-label', 'What minimal changes against tester')
+        .expect(byId('profile-diff-minimal-title'))
+        .toHaveText('tester → minimal')
+        .expect(byId('profile-diff-use-minimal'))
+        .toHaveText('Use minimal')
+        .expect(Locator.attr('data-diff-kind', 'plugin'))
+        .toHaveText('Pluginsbacklogon → off')
+        .expect(Locator.attr('data-diff-kind', 'theme'))
+        .toHaveText('Themethemedusk → none')
+        .expect(Locator.attr('data-diff-kind', 'setting'))
+        .toHaveText('Settingsapprovals.modeauto-edit → ask')
+        .click(byId('profile-compare-minimal'))
+        .expect(byId('profile-diff-minimal'))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('scene: every profile is a row, the active one is marked, and opening the panel only reads', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProfilesNoDeps, {})
@@ -78,7 +118,7 @@ describe('Profiles on Effect UI', () => {
         .expect(Locator.attr('data-profile', 'minimal'))
         .toHaveAttribute('data-active', 'false')
         .expect(Locator.attr('data-profile', 'minimal'))
-        .toHaveText('minimalBuilt inUse')
+        .toHaveText('minimalBuilt inUseCompare')
         .expect(byId('profile-use-minimal'))
         .toHaveAttribute('aria-label', 'Use the minimal profile')
         .expect(byId('profile-clear'))
@@ -216,7 +256,7 @@ describe('Profiles on Effect UI', () => {
         .expect(byId('profile-create-notice'))
         .toHaveText(notice)
         .expect(Locator.attr('data-profile', 'newcomer'))
-        .toHaveText('newcomerMy work accountIn your homeUseEdit')
+        .toHaveText('newcomerMy work accountIn your homeUseEditCompare')
         // The fields the person filled are free for the next profile; the starting point they picked stays.
         .expect(byId('profile-create-name'))
         .toHaveValue('')

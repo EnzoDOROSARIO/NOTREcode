@@ -54,6 +54,21 @@ export type ProfileList = typeof ProfileList.Type
 const ProfileDocument = Schema.Struct({
   document: Schema.Struct({ layout: Schema.optionalKey(Schema.String), theme: Schema.optionalKey(Schema.String) }),
 })
+/**
+ * One thing `profiles.diff` says a profile changes against another: a plugin switch, its theme or layout, a setting;
+ * `value` is the compared profile's, `base` the one it is compared with.
+ */
+const DiffRow = Schema.Struct({
+  kind: Schema.Literals(['setting', 'plugin', 'theme', 'layout']),
+  key: Schema.String,
+  plugin: Schema.String,
+  value: Schema.Json,
+  base: Schema.Json,
+})
+type DiffRow = typeof DiffRow.Type
+export const ProfileComparison = Schema.Struct({ against: Schema.NullOr(Schema.String), rows: Schema.Array(DiffRow) })
+export type ProfileComparison = typeof ProfileComparison.Type
+
 const UseResult = Schema.Struct({ hint: Schema.String, name: Schema.NullOr(Schema.String) })
 const CreateResult = Schema.Struct({ hint: Schema.String, name: Schema.String })
 const UpdateResult = Schema.Struct({ hint: Schema.String, name: Schema.String })
@@ -103,6 +118,9 @@ export const ProfilesMessage = UiSchema.TaggedEnum({
   /** Drop one plugin switch from the profile: the composition or the installation decides it again. */
   InheritAsked: { id: Schema.String },
   SaveAsked: {},
+  /** Compare: open (or close) what switching to this profile changes against the active one. */
+  CompareAsked: { name: Schema.String },
+  Compared: { name: Schema.String, diff: ProfileComparison },
 })
 
 /**
@@ -114,6 +132,24 @@ export const ProfilesEvents = IslandEvents
 const lookAsked = (look: ProfileLook) => ProfilesEvents.LookAsked({ owner: look.profile ?? '', theme: look.theme, layout: look.layout })
 
 type ProfilesMessage = typeof ProfilesMessage.Type
+
+/** `profiles.diff` of one profile against the active one (or the defaults when none applies). */
+export class CompareProfile extends Command.Service<CompareProfile>()('profiles-island/CompareProfile', {
+  args: { name: Schema.String, against: Schema.NullOr(Schema.String) },
+  success: ProfilesMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ name, against }: { readonly name: string; readonly against: string | null }) =>
+        client.invokeById('profiles.diff', against === null ? { name } : { name, against }).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(ProfileComparison)),
+          Effect.map(diff => ProfilesMessage.Compared({ name, diff })),
+          Effect.catch(error => failed(error)),
+        )
+    }),
+  )
+}
 
 /** The profiles and the active one's look: the only read this panel makes. */
 export class LoadProfiles extends Command.Service<LoadProfiles>()('profiles-island/LoadProfiles', {
@@ -244,6 +280,11 @@ const styles = {
     borderColor: 'border',
     borderRadius: 'lg',
   }),
+  diff: css.class({ display: 'flex', flexDirection: 'column', gap: 1, paddingBlock: 1, paddingInline: 1.75, backgroundColor: 'bg-raised' }),
+  diffGroup: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
+  diffTitle: css.class({ fontSize: 'sm', fontWeight: 'semibold' }),
+  diffRow: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 1.5, fontSize: 'sm' }),
+  diffKey: css.class({ fontFamily: 'mono', fontSize: 'sm', overflowWrap: 'anywhere' }),
   row: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -400,6 +441,9 @@ const ProfilesModelSchema = Schema.Struct({
   editing: Schema.String,
   edit: Schema.Struct({ name: Schema.String, description: Schema.String, use: Schema.String, inherit: Schema.Array(Schema.String) }),
   saving: Schema.Boolean,
+  /** The profile Compare is open on (`''`: none) and its diff, once read. */
+  comparing: Schema.String,
+  comparison: Schema.NullOr(ProfileComparison),
 })
 type ProfilesModel = typeof ProfilesModelSchema.Type
 type H = Html.Tags<ProfilesMessage>
@@ -446,9 +490,75 @@ const rowView = (h: H, model: ProfilesModel, row: ProfileRow) => {
               .attr('aria-label', `Edit the ${row.name} profile`)
               .class(buttonClasses.ghostSm)
               .children('Edit'),
+        current
+          ? null
+          : Button(h, { props: { type: 'button' }, onPress: ProfilesMessage.CompareAsked({ name: row.name }) })
+              .attr('id', `profile-compare-${row.name}`)
+              .attr('aria-label', `Compare ${row.name} with the active profile`)
+              .attr('aria-expanded', String(model.comparing === row.name))
+              .class(buttonClasses.ghostSm)
+              .children('Compare'),
       ),
     )
 }
+
+const diffGroups = [
+  { kind: 'plugin', title: 'Plugins' },
+  { kind: 'theme', title: 'Theme' },
+  { kind: 'layout', title: 'Layout' },
+  { kind: 'setting', title: 'Settings' },
+] as const
+
+/** A value as a person reads it: a switch on or off, nothing chosen as none, text as itself. */
+const diffValue = (row: DiffRow, value: Schema.Json): string => {
+  if (row.kind === 'plugin' && typeof value === 'boolean') return value ? 'on' : 'off'
+  if (value === null) return 'none'
+  return typeof value === 'string' ? value : JSON.stringify(value)
+}
+
+/** What switching to `name` changes, grouped as `mao profiles diff` groups it (GitHub's compare, VS Code's profile contents). */
+const diffView = (h: H, model: ProfilesModel, name: string, comparison: ProfileComparison) =>
+  h.li
+    .key(`${name}-diff`)
+    .attr('id', `profile-diff-${name}`)
+    .attr('aria-label', `What ${name} changes against ${comparison.against ?? 'the defaults'}`)
+    .class(styles.diff)
+    .children(
+      // Both profiles named first, and the switch under what it changes (council: GitHub's compare names base and head).
+      h.p
+        .class(styles.diffTitle)
+        .attr('id', `profile-diff-${name}-title`)
+        .children(`${comparison.against ?? 'The defaults'} → ${name}`),
+      comparison.rows.length === 0
+        ? h.p.class(styles.meta).children(`Nothing differs from ${comparison.against ?? 'the defaults'}.`)
+        : diffGroups.flatMap(group => {
+            const rows = comparison.rows.filter(row => row.kind === group.kind)
+            return rows.length === 0
+              ? []
+              : [
+                  h.div
+                    .key(group.kind)
+                    .attr('data-diff-kind', group.kind)
+                    .class(styles.diffGroup)
+                    .children(
+                      h.span.class(styles.diffTitle).children(group.title),
+                      ...rows.map(row =>
+                        h.div
+                          .key(row.key)
+                          .class(styles.diffRow)
+                          .children(
+                            h.span.class(styles.diffKey).children(row.kind === 'plugin' ? row.plugin : row.key),
+                            h.span.class(styles.meta).children(`${diffValue(row, row.base)} → ${diffValue(row, row.value)}`),
+                          ),
+                      ),
+                    ),
+                ]
+          }),
+      Button(h, { props: { type: 'button', disabled: model.busy !== '' }, onPress: ProfilesMessage.UseAsked({ name }) })
+        .attr('id', `profile-diff-use-${name}`)
+        .class(buttonClasses.secondarySm)
+        .children(`Use ${name}`),
+    )
 
 /** The `Starts from` choices: nothing, or another profile it is composed from (`full`, `minimal`, a teammate's). */
 const useChoices = (model: ProfilesModel, editing: string) => [
@@ -617,6 +727,8 @@ export const ProfilesNoDeps = ProfilesDef.make({
       editing: '',
       edit: { name: '', description: '', use: '', inherit: [] },
       saving: false,
+      comparing: '',
+      comparison: null,
     }).run(LoadProfiles.make({})),
   update: {
     Refresh: $ => $.run(LoadProfiles.make({})),
@@ -626,6 +738,16 @@ export const ProfilesNoDeps = ProfilesDef.make({
     Created: ($, { notice, list, look }) =>
       $.evolve({ list, look, creating: false, notice, error: '', draft: { ...$.model.draft, name: '', description: '' } }),
     Failed: ($, { message }) => $.evolve({ busy: '', creating: false, saving: false, error: message }),
+    CompareAsked: ($, { name }) =>
+      $.model.comparing === name
+        ? $.evolve({ comparing: '', comparison: null })
+        : $.evolve({ comparing: name, comparison: null }).run(
+            CompareProfile.make({
+              name,
+              against: $.model.list?.active === null || $.model.list?.active.source === 'missing' ? null : ($.model.list?.active.name ?? null),
+            }),
+          ),
+    Compared: ($, { name, diff }) => ($.model.comparing === name ? $.evolve({ comparison: diff }) : $),
     Saved: ($, { notice, list, look }) => $.evolve({ list, look, saving: false, editing: '', notice, error: '' }).emit(lookAsked(look)),
     EditAsked: ($, { name }) => {
       const row = $.model.list?.profiles.find(each => each.name === name)
@@ -699,7 +821,13 @@ export const ProfilesNoDeps = ProfilesDef.make({
             : null
           : h.ul
               .class(styles.list)
-              .children(...model.list.profiles.flatMap(row => [rowView(h, model, row), model.editing === row.name ? editorView(h, model, row) : null])),
+              .children(
+                ...model.list.profiles.flatMap(row => [
+                  rowView(h, model, row),
+                  model.editing === row.name ? editorView(h, model, row) : null,
+                  model.comparing === row.name && model.comparison !== null ? diffView(h, model, row.name, model.comparison) : null,
+                ]),
+              ),
         active === null
           ? null
           : Button(h, {
@@ -718,6 +846,8 @@ export const ProfilesNoDeps = ProfilesDef.make({
 })
 
 /** Profiles on Effect UI: its Commands read and write through the page's connection, provided by the island at mount. */
-export const Profiles = ProfilesNoDeps.pipe(Component.provide([LoadProfiles.layer, UseProfile.layer, CreateProfile.layer, SaveProfile.layer]))
+export const Profiles = ProfilesNoDeps.pipe(
+  Component.provide([LoadProfiles.layer, UseProfile.layer, CreateProfile.layer, SaveProfile.layer, CompareProfile.layer]),
+)
 
 export default { component: Profiles, events: ProfilesEvents } satisfies IslandModule
