@@ -21,6 +21,7 @@ import type { Layout, Panel } from '@maocode/docklayout/tree'
 import { Layouts } from '@maocode/docklayout/tree'
 import { foldedCard, readContextColumn, RememberContextColumn } from './context-column-state.ts'
 import { HistoryMenu } from './history-menu.ts'
+import { readBadges, RememberBadges } from './badge-cache.ts'
 import { readLastThreadPanel, RememberLastThreadPanel } from './last-thread.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from './rail-offers.ts'
 import { SettingsSectionsMessage, SettingsSectionsPart } from './settings-sections-part.ts'
@@ -770,8 +771,12 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return model.sidebarOpen ? step({ ...model, sidebarOpen: false }, [MoveFocus.make({ selector: '#open-sidebar' })]) : step(model)
       case 'MovedFocus':
         return step(model)
-      case 'ReceivedBadge':
-        return step({ ...model, badges: { ...model.badges, [message.kind]: message.count } })
+      case 'ReceivedBadge': {
+        const known = model.badges[message.kind]
+        if (known?.count === message.count && known.tone === message.tone) return step(model)
+        const badges = { ...model.badges, [message.kind]: { count: message.count, tone: message.tone } }
+        return step({ ...model, badges }, [RememberBadges.make({ badges })])
+      }
       case 'LoadedPluginUi': {
         const loaded = { ...model, enabledPlugins: message.enabled, pluginsLoaded: true }
         // A pairing belongs to one kernel generation (`plugins/webmcp/src/pages.ts`), and a tab pairs only once the first
@@ -1273,7 +1278,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       enabledPlugins: [],
       railOffered: readRailOffered(),
       railOfferSave: null,
-      badges: {},
+      badges: readBadges(),
       pluginsLoaded: false,
       settingsExpanded: false,
       regionLayout: {},

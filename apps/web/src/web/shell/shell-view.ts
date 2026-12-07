@@ -132,11 +132,15 @@ export const makeShellView = (options: ShellViewOptions) => {
     return layoutView(h, model.panels, { wrap: toPanels, slot: { ...input, fold } })
   }
 
-  /** The kind a `page.panel.open` command item opens, if it names one the page knows. */
+  /** The kind id a `page.panel.open` command item opens, if it names one. */
   const openedKind = (item: CommandItem) => {
     const kind = item.command.command === 'page.panel.open' ? item.command.input['kind'] : undefined
-    return typeof kind === 'string' ? registry.kind(kind) : undefined
+    return typeof kind === 'string' ? kind : undefined
   }
+
+  /** A kind's pill, from its live count or, until the plugins' kinds register, the one this device last saw. */
+  const badgeOf = (model: ShellModel, id: string | undefined) =>
+    PanelBadgeCounts.badgeOf({ counts: model.badges, id, kind: id === undefined ? undefined : registry.kind(id), registered: model.pluginsLoaded })
 
   /** One of the shell's regions (`regions.ts`): the slot's items, the shell's own among them as core items. */
   const { region } = makeRegion({ registry })
@@ -156,7 +160,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       pick: options.pick,
       core: ShellChrome.footControls(h, model, options),
       // A launcher that opens a panel wears that panel's pill (Notifications' unread count).
-      command: item => ShellChrome.commandButton(h, item, { ...options, badge: PanelBadgeCounts.badgeOf({ counts: model.badges, kind: openedKind(item) }) }),
+      command: item => ShellChrome.commandButton(h, item, { ...options, badge: badgeOf(model, openedKind(item)) }),
     })
 
   /**
@@ -750,7 +754,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                 wrap: toPanels,
                 panelView: panel => panelView(h, model, panel),
                 panelTitle: panel => ShellRead.panelTitle(model, panel),
-                badge: panel => PanelBadgeCounts.badgeOf({ counts: model.badges, kind: registry.kind(panel.kind) }),
+                badge: panel => badgeOf(model, panel.kind),
                 // A view whose plugin is gone leaves the rail; Organize rail lists it greyed with a Remove.
                 unavailable: panel => RailOrganize.unavailable(model, registry, panel),
                 folderIcons: RailFolderIcons.all,

@@ -16,11 +16,13 @@ interface BadgeSource {
 }
 
 /** One kind's count, as it changes. */
-const countsOf = (source: BadgeSource): Stream.Stream<{ readonly kind: string; readonly count: number }, never, KernelClient> =>
+const countsOf = (
+  source: BadgeSource,
+): Stream.Stream<{ readonly kind: string; readonly count: number; readonly tone: 'accent' | 'danger' }, never, KernelClient> =>
   queryAnswers(source.badge).pipe(
     Stream.map(answer => (answer === null ? 0 : PanelBadges.countOf(answer, source.badge.field))),
     Stream.changes,
-    Stream.map(count => ({ kind: source.kind, count })),
+    Stream.map(count => ({ kind: source.kind, count, tone: source.badge.tone ?? 'accent' })),
   )
 
 /** Every badge's count, merged: one stream per kind, so a slow query holds back only its own pill. */

@@ -1,4 +1,5 @@
 import { UiSchema } from '@effect/ui'
+import { BadgeCounts } from './badge-cache.ts'
 import { PendingDialog } from '@maocode/ui-control/dialog'
 import { AgentInfo } from '@maocode/agent-loop/contracts'
 import { LayoutMessage, LayoutModel } from '@maocode/docklayout/ui/model'
@@ -171,8 +172,11 @@ export const ShellModel = Schema.Struct({
   railOffered: Schema.Array(Schema.String),
   /** The layout revision holding the tabs just offered: storage records the offer once its save lands, not before. */
   railOfferSave: Schema.NullOr(Schema.Int),
-  /** How many things wait in each panel kind that declares a badge (`PanelKind.badge`), by kind id: its pill's count. */
-  badges: Schema.Record(Schema.String, Schema.Int),
+  /**
+   * How many things wait in each panel kind that declares a badge (`PanelKind.badge`), by kind id, with its tone: its
+   * pill. Starts from the counts this device last saw (`badge-cache.ts`), so the first paint draws them in place.
+   */
+  badges: BadgeCounts,
   /**
    * Whether `plugins.list` has answered: until it has, `enabledPlugins` is empty because nothing is known, not because
    * nothing is on. The launchers a menu draws from it arrive a moment after the page connects, so anything reading the
@@ -368,7 +372,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
   LocatedUi: { slot: Schema.String, item: Schema.optionalKey(Schema.String) },
   LoadedPluginUi: { entries: Schema.Int, enabled: Schema.Array(Schema.String) },
   /** A panel kind's badge query answered: how many things wait in that view now. */
-  ReceivedBadge: { kind: Schema.String, count: Schema.Int },
+  ReceivedBadge: { kind: Schema.String, count: Schema.Int, tone: Schema.Literals(['accent', 'danger']) },
   ChangedInstall: { event: Schema.Literals(['available', 'installed']) },
   PressedInstall: {},
   AnsweredInstall: { outcome: Schema.String },

@@ -8,7 +8,7 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { CountBadge } from '@maocode/web-plugin/count-badge'
 import { describeError } from '@maocode/web-plugin/errors'
-import { Clock, Effect, Schema, Stream } from 'effect'
+import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { type AttentionKind, inboxArchive, inboxCounts, InboxItem, inboxList, inboxMarkAllRead, inboxMarkRead } from '../contracts.ts'
 import { unreadInbox } from './inbox-feed.ts'
 
@@ -46,6 +46,35 @@ export const BellMessage = UiSchema.TaggedEnum({
 })
 type BellMessage = typeof BellMessage.Type
 
+const Counts = Schema.Struct({ unread: Schema.Number, forYou: Schema.Number, needsAction: Schema.Number, agents: Schema.Number })
+type Counts = typeof Counts.Type
+
+const countsKey = 'maocode.inbox.bell-counts'
+const noCounts: Counts = { unread: 0, forYou: 0, needsAction: 0, agents: 0 }
+const decodeCounts = Schema.decodeUnknownOption(Schema.fromJsonString(Counts))
+
+/**
+ * The counts this device last saw (owner r70 #3: the pill came 1–2 s after the bell): the bell draws them with its
+ * first frame, and `inbox.counts` replaces them when it answers. None when nothing is stored or storage is refused.
+ */
+const lastCounts = (): Counts => {
+  try {
+    return Option.getOrElse(decodeCounts(globalThis.localStorage.getItem(countsKey) ?? ''), () => noCounts)
+  } catch {
+    return noCounts
+  }
+}
+
+/** Keeps an answer of `inbox.counts` for the next load's first frame. */
+export const rememberCounts = (counts: Counts) =>
+  Effect.sync(() => {
+    try {
+      globalThis.localStorage.setItem(countsKey, JSON.stringify(counts))
+    } catch {
+      // No storage: the next load draws its pill when inbox.counts answers.
+    }
+  })
+
 /** Where the item sits: the left rail's foot (`compact`), or a row of the phone's menu. */
 export class Configure extends Command.Service<Configure>()('inbox-bell/Configure', { args: {}, success: BellMessage }) {
   static readonly layer = this.toLayer(
@@ -62,7 +91,9 @@ export class Count extends Command.Service<Count>()('inbox-bell/Count', { args: 
       KernelClient,
       client => () =>
         client.invoke(inboxCounts, {}).pipe(
-          Effect.map(counts => BellMessage.Counted({ unread: counts.unread, forYou: counts.forYou, needsAction: counts.needsAction, agents: counts.agents })),
+          Effect.map(counts => ({ unread: counts.unread, forYou: counts.forYou, needsAction: counts.needsAction, agents: counts.agents })),
+          Effect.tap(rememberCounts),
+          Effect.map(counts => BellMessage.Counted(counts)),
           Effect.orElseSucceed(() => BellMessage.Counted({ unread: 0, forYou: 0, needsAction: 0, agents: 0 })),
         ),
     ),
@@ -464,7 +495,7 @@ const head = (h: BellH, model: Model) => [
 
 export const InboxBellNoDeps = Def.make({
   init: $ =>
-    $.set({ compact: null, unread: 0, forYou: 0, needsAction: 0, agents: 0, open: false, filter: 'for-you', rows: null, now: 0, error: '' })
+    $.set({ compact: null, ...lastCounts(), open: false, filter: 'for-you', rows: null, now: 0, error: '' })
       .run(Configure.make())
       .run(Count.make()),
   subscriptions: ({ model }) => [
