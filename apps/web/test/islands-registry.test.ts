@@ -127,6 +127,20 @@ describe('islands registry', () => {
     }
   })
 
+  // r54 (VS Code's Open to the Side, JetBrains' Move to): a place picked from a card's chevron moves the panel there.
+  it('opens a kind in the place `to` names, moving an open instance there', () => {
+    const remove = pageRegistry.registerKind({ id: 'graph-r54', title: 'VCS graph', plugin: 'workspace-jj', multiple: true, params: ['threadId'] })
+    try {
+      assert.deepStrictEqual(panelOpenAction.run({ m: ShellMessage, model: withThread('t1'), correlationId: '', input: { kind: 'graph-r54', to: 'left' } }), [
+        ShellMessage.GotPanelsMessage({
+          message: LayoutMessage.OpenedPanel({ kind: 'graph-r54', params: { threadId: 't1' }, to: { _tag: 'Dock', side: 'left', index: 0 }, move: true }),
+        }),
+      ])
+    } finally {
+      remove()
+    }
+  })
+
   it('registers a panel kind per panel island: one without params opens once, a settings one none', () => {
     const registry = shellRegistry()
     assert.strictEqual(registry.kind('discover')?.title, 'Discover')

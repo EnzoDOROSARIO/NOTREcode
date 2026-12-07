@@ -4,6 +4,7 @@ import { agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { ContextCardView } from '@maocode/runtime-contracts/context-cards'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import { uiContextCards } from '@maocode/runtime-contracts/ui'
+import { copyText } from '@maocode/web-plugin/clipboard'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { classes, phoneTargets, srOnly, truncate } from '../design/common.ts'
@@ -56,6 +57,13 @@ export const ContextColumnMessage = UiSchema.TaggedEnum({
   OpenedSheet: { open: Schema.Boolean },
   PressedKey: { key: Schema.String },
   Focused: {},
+  /** A fact's copy button: its whole value (a folder's path) onto the clipboard. */
+  PressedCopy: { label: Schema.String, text: Schema.String },
+  Copied: { label: Schema.String, copied: Schema.Boolean },
+  /** A panel action's chevron: the menu of places the dock has opens under it, or closes (`''`). */
+  PressedPlace: { action: Schema.String },
+  /** A place picked in that menu: the action's command runs with `to` set. */
+  PickedPlace: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
 })
 type ContextColumnMessage = typeof ContextColumnMessage.Type
 
@@ -70,6 +78,10 @@ const ContextColumnModel = Schema.Struct({
   order: Schema.Array(Schema.String),
   now: Schema.Number,
   sheet: Schema.Boolean,
+  /** The panel action whose places menu is open (`<card>:<action>`), `''` for none. */
+  placing: Schema.String,
+  /** The fact whose value was just copied, so its button says so. */
+  copied: Schema.String,
 })
 type ContextColumnModel = typeof ContextColumnModel.Type
 
@@ -132,6 +144,25 @@ const orderOf = (order: ReadonlyArray<string>, cards: Cards): ReadonlyArray<stri
 
 const ordered = (model: ContextColumnModel): Cards => model.order.flatMap(id => model.cards.filter(card => card.id === id))
 
+/** The clipboard write behind a fact's copy: typed, so a test or a replay reads what it copied. */
+export const CopyFact = Command.make('ContextColumnCopyFact', { args: { label: Schema.String, text: Schema.String } }, ({ label, text }) =>
+  Effect.map(copyText(text), copied => ContextColumnMessage.Copied({ label, copied })),
+)
+
+/**
+ * The places a panel opened from a card can go (VS Code's Open to the Side, JetBrains' Move to): the dock's five. A plain
+ * press opens it where its view declares (`opensIn`), or focuses it where it already is.
+ */
+const places = [
+  { to: 'main', label: 'Main area', icon: 'tab' },
+  { to: 'beside', label: 'Split right', icon: 'panel' },
+  { to: 'left', label: 'Left sidebar', icon: 'sidebar' },
+  { to: 'right', label: 'Right sidebar', icon: 'sidebar' },
+  { to: 'bottom', label: 'Bottom panel', icon: 'terminal' },
+] as const
+
+const opensPanel = (command: string) => command === 'page.panel.open'
+
 const commandName = (command: string) => command.replace(/^page\./u, '')
 
 /** A card's icon by its name, when the page knows one; an unknown name draws none. */
@@ -146,7 +177,7 @@ const markTone = (state: string | null): 'running' | 'done' | 'failed' | 'waitin
   return 'idle'
 }
 
-const markBase = { flex: 'none', width: '6px', height: '6px', borderRadius: 'round' } as const
+const markBase = { flex: 'none', width: '8px', height: '8px', borderRadius: 'round' } as const
 const marks = {
   running: css.class(markBase, { backgroundColor: 'accent', animation: 'pulse 1.4s ease-in-out infinite' }),
   done: css.class(markBase, { backgroundColor: 'success' }),
@@ -203,29 +234,33 @@ const styles = {
     backgroundColor: 'bg-raised',
   }),
   attentionRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '24px', fontSize: 'xs', color: 'fg' }),
+  // Linear's issue sidebar: sections under a quiet title, a hairline between them, no boxes.
   card: css.class({
     display: 'flex',
     flexDirection: 'column',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
-    '&[data-needs]': { borderColor: 'warning' },
+    paddingBottom: 1,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    '&:last-child': { borderBottomWidth: 0 },
+    borderLeftWidth: '2px',
+    borderLeftStyle: 'solid',
+    borderLeftColor: 'transparent',
+    '&[data-needs]': { borderLeftColor: 'warning' },
   }),
   cardHead: css.class({
     display: 'flex',
     alignItems: 'center',
     gap: 1,
     width: '100%',
-    minHeight: '32px',
+    minHeight: '28px',
     paddingBlock: 0.5,
     paddingInline: 1,
     border: 'none',
-    borderRadius: 'lg',
+    borderRadius: 'sm',
     backgroundColor: 'transparent',
-    color: 'fg',
-    fontSize: 'sm',
+    color: 'fg-muted',
+    fontSize: 'xs',
     fontWeight: 'medium',
     textAlign: 'left',
     cursor: 'pointer',
@@ -238,9 +273,56 @@ const styles = {
   cardSummary: css.class({ flex: 1, minWidth: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'normal' }),
   delta: css.class({ flex: 'none', color: 'accent', fontSize: 'xs', fontWeight: 'normal' }),
   body: css.class({ display: 'flex', flexDirection: 'column', paddingBottom: 1 }),
-  fact: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '26px', paddingInline: 1, fontSize: 'xs' }),
-  factLabel: css.class({ flex: 'none', width: '68px', color: 'fg-muted' }),
-  factValue: css.class({ flex: 1, minWidth: 0, color: 'fg', fontFamily: 'mono' }),
+  // Linear's property row: a muted label column, the value in the page's text, its copy on hover.
+  fact: css.class({
+    display: 'grid',
+    gridTemplateColumns: '72px minmax(0, 1fr) auto',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '28px',
+    paddingInline: 1,
+    fontSize: 'sm',
+    phone: { minHeight: '44px' },
+  }),
+  factLabel: css.class({ color: 'fg-muted', fontSize: 'xs' }),
+  factValue: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, color: 'fg' }),
+  factOpen: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.75,
+    minWidth: 0,
+    minHeight: '24px',
+    paddingInline: 0.5,
+    border: 'none',
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    textAlign: 'left',
+    cursor: 'pointer',
+    phone: { minHeight: '44px' },
+    _hover: { backgroundColor: 'bg-hover' },
+    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+  }),
+  copy: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '24px',
+    height: '24px',
+    padding: 0,
+    border: 'none',
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    cursor: 'pointer',
+    opacity: 0,
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _groupHover: { opacity: 1 },
+    '&:focus-visible': { opacity: 1 },
+    touch: { opacity: 1 },
+    phone: { width: '44px', height: '44px', opacity: 1 },
+  }),
   rule: css.class({ height: '1px', marginBlock: 0.5, marginInline: 1, backgroundColor: 'border' }),
   rows: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none' }),
   row: css.class({
@@ -263,15 +345,30 @@ const styles = {
   rowDetail: css.class({ color: 'fg-subtle' }),
   rowValue: css.class({ flex: 'none', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
   more: css.class({ paddingInline: 1, color: 'fg-subtle', fontSize: 'xs' }),
-  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.5, paddingTop: 0.5, paddingInline: 1 }),
+  // The card's footer, apart from its properties: small bordered buttons, a panel's place menu a segment of its button.
+  actions: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: 0.75,
+    marginTop: 0.5,
+    paddingTop: 1,
+    paddingInline: 1,
+    borderTopWidth: '1px',
+    borderTopStyle: 'dashed',
+    borderTopColor: 'border',
+  }),
+  actionGroup: css.class({ position: 'relative', display: 'inline-flex', alignItems: 'stretch' }),
   action: css.class({
-    minHeight: '24px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.75,
+    minHeight: '26px',
     paddingInline: 1,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
     borderRadius: 'sm',
-    backgroundColor: 'bg',
+    backgroundColor: 'transparent',
     color: 'fg',
     fontSize: 'xs',
     cursor: 'pointer',
@@ -279,6 +376,45 @@ const styles = {
     '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
     // The card's main verb (GitHub's Merge, Linear's primary button): the page's ink as the fill.
     '&[data-primary]': { backgroundColor: 'fg', borderColor: 'fg', color: 'bg', _hover: { backgroundColor: 'fg', opacity: 0.88 } },
+    '&:has(+ button)': { borderTopRightRadius: 0, borderBottomRightRadius: 0 },
+  }),
+  placeSegment: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '22px',
+    padding: 0,
+    borderWidth: '1px',
+    borderLeftWidth: 0,
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderTopRightRadius: 'sm',
+    borderBottomRightRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    cursor: 'pointer',
+    phone: { width: '36px' },
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+  }),
+  placeMenu: css.class({
+    position: 'absolute',
+    top: '100%',
+    right: 0,
+    zIndex: 30,
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: '168px',
+    margin: 0,
+    marginTop: 0.5,
+    padding: 0.5,
+    listStyle: 'none',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
   }),
   folded: css.class({
     display: 'flex',
@@ -386,7 +522,11 @@ const rowView = (h: H, row: Cards[number]['rows'][number], now: number) => {
 /** A card's rows beyond this many fold into "N more": a 50-step plan stays a card, not a page. */
 const rowsShown = 8
 
-const cardView = (h: H, card: Cards[number], options: { readonly folded: boolean; readonly now: number; readonly id: string }) => {
+const cardView = (
+  h: H,
+  card: Cards[number],
+  options: { readonly folded: boolean; readonly now: number; readonly id: string; readonly placing: string; readonly copied: string },
+) => {
   const icon = iconOf(card.icon)
   return h.section
     .key(card.id)
@@ -413,45 +553,106 @@ const cardView = (h: H, card: Cards[number], options: { readonly folded: boolean
             .children(options.folded || card.rows.length > 0 ? (card.summary ?? '') : ''),
           card.delta === null ? null : h.span.class(styles.delta).attr('data-part', 'context-card-delta').children(card.delta),
         ),
-      options.folded ? null : bodyView(h, card, options.now),
+      options.folded ? null : bodyView(h, card, options),
     )
 }
 
-const bodyView = (h: H, card: Cards[number], now: number) => {
+/** One property row: its label, its value (a press when it opens a view, the whole value on hover) and its copy. */
+const factView = (h: H, fact: Cards[number]['facts'][number], copied: string) => {
+  const icon = iconOf(fact.icon)
+  const value = [icon === undefined ? null : h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'), h.span.class(truncate).children(fact.value)]
+  const tip = fact.tip ?? fact.value
+  return h.div
+    .class(classes('group', styles.fact))
+    .attr('data-context-fact', fact.label)
+    .children(
+      h.span.class(styles.factLabel).children(fact.label),
+      fact.open === null
+        ? h.span
+            .class(styles.factValue)
+            .attr('data-context-fact-value', fact.label)
+            .attr('data-tip', tip)
+            .attr('data-tip-when', fact.tip === null ? 'cut' : undefined)
+            .children(...value)
+        : h.button
+            .attr('type', 'button')
+            .class(styles.factOpen)
+            .attr('data-context-fact-value', fact.label)
+            .attr('data-tip', tip)
+            .attr('data-tip-when', fact.tip === null ? 'cut' : undefined)
+            .on('click', ContextColumnMessage.PressedRow({ command: fact.open.command, input: fact.open.input }))
+            .children(...value),
+      fact.copy === null
+        ? h.span
+        : h.button
+            .attr('type', 'button')
+            .class(styles.copy)
+            .attr('data-context-copy', fact.label)
+            .attr('aria-label', copied === fact.label ? `${fact.label} copied` : `Copy ${fact.label.toLowerCase()} path`)
+            .attr('data-tip', copied === fact.label ? 'Copied' : 'Copy path')
+            .on('click', ContextColumnMessage.PressedCopy({ label: fact.label, text: fact.copy }))
+            .children(h.span.class(classes(styles.icon, copied === fact.label ? iconMasks.check : iconMasks.copy)).attr('aria-hidden', 'true')),
+    )
+}
+
+/** One action: a quiet button; one that opens a panel has a chevron with the dock's places (VS Code's Open to the Side). */
+const actionView = (h: H, card: Cards[number], action: Cards[number]['actions'][number], placing: string) => {
+  const icon = iconOf(action.icon)
+  const key = `${card.id}:${action.id}`
+  const button = h.button
+    .attr('type', 'button')
+    .class(classes(styles.action, phoneTargets))
+    .attr('data-context-action', action.id)
+    .attr('data-primary', action.primary ? '' : undefined)
+    .on('click', ContextColumnMessage.PressedRow({ command: action.command, input: action.input }))
+    .children(icon === undefined ? null : h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'), action.title)
+  if (!opensPanel(action.command)) return button
+  const open = placing === key
+  return h.span.class(styles.actionGroup).children(
+    button,
+    h.button
+      .attr('type', 'button')
+      .class(classes(styles.placeSegment, phoneTargets))
+      .attr('data-context-place', action.id)
+      .attr('aria-haspopup', 'menu')
+      .attr('aria-expanded', open ? 'true' : 'false')
+      .attr('aria-label', `Open ${action.title} in…`)
+      .attr('data-tip', `Open ${action.title} in…`)
+      .on('click', ContextColumnMessage.PressedPlace({ action: open ? '' : key }))
+      .children(h.span.class(classes(styles.icon, iconMasks.chevronDown)).attr('aria-hidden', 'true')),
+    open
+      ? h.ul
+          .class(styles.placeMenu)
+          .attr('role', 'menu')
+          .attr('aria-label', `Open ${action.title} in`)
+          .children(
+            ...places.map(place =>
+              h.li.children(
+                h.button
+                  .attr('type', 'button')
+                  .attr('role', 'menuitem')
+                  .class(classes(styles.row, phoneTargets))
+                  .attr('data-context-place-item', place.to)
+                  .on('click', ContextColumnMessage.PickedPlace({ command: action.command, input: { ...action.input, to: place.to } }))
+                  .children(h.span.class(classes(styles.icon, iconOf(place.icon) ?? '')).attr('aria-hidden', 'true'), place.label),
+              ),
+            ),
+          )
+      : null,
+  )
+}
+
+const bodyView = (h: H, card: Cards[number], options: { readonly now: number; readonly placing: string; readonly copied: string }) => {
   const shown = card.rows.slice(0, rowsShown)
   return h.div
     .class(styles.body)
     .attr('data-part', 'context-card-body')
     .children(
-      ...card.facts.map(fact => {
-        const icon = iconOf(fact.icon)
-        return h.div.class(styles.fact).children(
-          icon === undefined ? h.span.class(styles.icon) : h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'),
-          h.span.class(styles.factLabel).children(fact.label),
-          // A short value with more behind it (a folder's name and its path) always tips; a plain one only when cut.
-          h.span
-            .class(classes(styles.factValue, truncate))
-            .attr('data-tip', fact.tip ?? fact.value)
-            .attr('data-tip-when', fact.tip === null ? 'cut' : undefined)
-            .children(fact.value),
-        )
-      }),
+      ...card.facts.map(fact => factView(h, fact, options.copied)),
       card.facts.length > 0 && shown.length > 0 ? h.div.class(styles.rule).attr('aria-hidden', 'true') : null,
-      shown.length === 0 ? null : h.ul.class(styles.rows).children(...shown.map(row => rowView(h, row, now))),
+      shown.length === 0 ? null : h.ul.class(styles.rows).children(...shown.map(row => rowView(h, row, options.now))),
       card.rows.length > rowsShown ? h.span.class(styles.more).children(`${card.rows.length - rowsShown} more`) : null,
-      card.actions.length === 0
-        ? null
-        : h.div.class(styles.actions).children(
-            ...card.actions.map(action =>
-              h.button
-                .attr('type', 'button')
-                .class(classes(styles.action, phoneTargets))
-                .attr('data-context-action', action.id)
-                .attr('data-primary', action.primary ? '' : undefined)
-                .on('click', ContextColumnMessage.PressedRow({ command: action.command, input: action.input }))
-                .children(action.title),
-            ),
-          ),
+      card.actions.length === 0 ? null : h.div.class(styles.actions).children(...card.actions.map(action => actionView(h, card, action, options.placing))),
     )
 }
 
@@ -489,7 +690,9 @@ const cardsView = (h: H, model: ContextColumnModel, options: { readonly id: stri
   const cards = ordered(model)
   return [
     attentionView(h, cards, options.id),
-    ...cards.map(card => cardView(h, card, { folded: options.folded.includes(card.id), now: model.now, id: options.id })),
+    ...cards.map(card =>
+      cardView(h, card, { folded: options.folded.includes(card.id), now: model.now, id: options.id, placing: model.placing, copied: model.copied }),
+    ),
   ]
 }
 
@@ -618,7 +821,7 @@ const withCards = (model: ContextColumnModel, cards: Cards): ContextColumnModel 
 
 export const ContextColumnNoDeps = ContextColumnDef.make({
   init: $ => {
-    const empty = { cards: [], loaded: false, order: [], now: 0, sheet: false }
+    const empty = { cards: [], loaded: false, order: [], now: 0, sheet: false, placing: '', copied: '' }
     if ($.props.part === 'strip') {
       const known = cardChannels.of($.props.panel).current()
       return $.set(known === null ? empty : withCards(empty, known))
@@ -644,7 +847,7 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
           )
         : false,
       timed ? Subscription.make('tick', ticks) : false,
-      $.model.sheet ? Subscription.make('escape', escapes) : false,
+      $.model.sheet || $.model.placing !== '' ? Subscription.make('escape', escapes) : false,
     ]
   },
   update: {
@@ -659,9 +862,13 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
     PressedToggle: ($, { open }) => $.emit(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open } })),
     PressedFold: ($, { card, folded }) => $.emit(ContextColumnEvents.Ran({ command: 'context.fold', input: { card, folded } })),
     // A row's or an action's command: the sheet makes way for what it opens.
-    PressedRow: ($, { command, input }) => $.evolve({ sheet: false }).emit(ContextColumnEvents.Ran({ command: commandName(command), input })),
+    PressedRow: ($, { command, input }) => $.evolve({ sheet: false, placing: '' }).emit(ContextColumnEvents.Ran({ command: commandName(command), input })),
+    PickedPlace: ($, { command, input }) => $.evolve({ sheet: false, placing: '' }).emit(ContextColumnEvents.Ran({ command: commandName(command), input })),
+    PressedPlace: ($, { action }) => $.evolve({ placing: action }),
+    PressedCopy: ($, { label, text }) => $.run(CopyFact.make({ label, text })),
+    Copied: ($, { label, copied }) => $.evolve({ copied: copied ? label : '' }),
     OpenedSheet: ($, { open }) => $.evolve({ sheet: open }).run(focusSheet(open)),
-    PressedKey: $ => $.evolve({ sheet: false }).run(focusSheet(false)),
+    PressedKey: $ => ($.model.placing !== '' ? $.evolve({ placing: '' }) : $.evolve({ sheet: false }).run(focusSheet(false))),
     Focused: $ => $,
   },
   view: (h, model) => (h.props.part === 'strip' ? stripView(h, model, h.props) : columnView(h, model, h.props)),

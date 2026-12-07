@@ -151,8 +151,13 @@ export const changesCard = {
   strip: 'phone',
   facts: [
     { label: 'Branch', value: ['{branch}'], icon: 'branch' },
-    { label: 'To land', value: ['{ahead} into {base}'], icon: 'merge' },
-    { label: 'Files', value: ['{files}'], icon: 'file' },
+    {
+      label: 'To land',
+      value: ['{ahead} into {base}'],
+      icon: 'merge',
+      open: { command: 'page.panel.open', input: { kind: 'vcs-history', params: { threadId: '{threadId}' } } },
+    },
+    { label: 'Files', value: ['{files}'], icon: 'file', open: { command: 'page.panel.open', input: { kind: 'review', params: { threadId: '{threadId}' } } } },
   ],
   actions: [
     { id: 'land', title: 'Land', icon: 'arrowUp', command: 'page.workspacejj.land', input: {}, when: { field: 'ahead' }, primary: true },

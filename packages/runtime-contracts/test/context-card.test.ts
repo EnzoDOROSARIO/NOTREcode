@@ -27,6 +27,36 @@ const checks = {
 const decode = Schema.decodeUnknownResult(UiContribution)
 
 describe('ContextCard', () => {
+  // r54 (Linear's issue properties, GitHub's PR sidebar): a value reads as a name, the whole path rides its tooltip and
+  // its copy, and a count opens the view that lists it.
+  it("fills a fact's tooltip, its copy text and the command its press runs", () => {
+    const card = {
+      _tag: 'ContextCard',
+      plugin: 'host-open',
+      id: 'where',
+      title: 'Where',
+      query: { operation: 'host.where' },
+      summary: ['{label}'],
+      facts: [
+        { label: 'Folder', value: ['{label}'], tip: ['{folder}'], copy: ['{folder}'] },
+        { label: 'Files', value: ['{files}'], open: { command: 'page.panel.open', input: { kind: 'review', params: { threadId: '{threadId}' } } } },
+      ],
+    } as const
+    assert.strictEqual(decode(card)._tag, 'Success')
+    const view = ContextCards.view({ card, answer: { label: 'maocode workspace', folder: '/w/maocode-threads/thread-1', files: 3 }, threadId: 't1' })
+    assert.deepStrictEqual(view?.facts, [
+      { label: 'Folder', value: 'maocode workspace', icon: null, tip: '/w/maocode-threads/thread-1', copy: '/w/maocode-threads/thread-1', open: null },
+      {
+        label: 'Files',
+        value: '3',
+        icon: null,
+        tip: null,
+        copy: null,
+        open: { command: 'page.panel.open', input: { kind: 'review', params: { threadId: 't1' } } },
+      },
+    ])
+  })
+
   it('is a UI contribution any client decodes', () => {
     assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(checks), checks)
   })
@@ -79,8 +109,8 @@ describe('ContextCard', () => {
     assert.deepStrictEqual(
       branch?.facts,
       [
-        { label: 'Branch', value: 'main', tip: null, icon: null },
-        { label: 'Folder', value: 'postplan own workspace', tip: '/srv/postplan-threads/thread-t1', icon: null },
+        { label: 'Branch', value: 'main', tip: null, icon: null, copy: null, open: null },
+        { label: 'Folder', value: 'postplan own workspace', tip: '/srv/postplan-threads/thread-t1', icon: null, copy: null, open: null },
       ],
       'a fact whose value is missing is left out',
     )
@@ -92,6 +122,11 @@ describe('ContextCard', () => {
       })?.actions.map(action => action.primary),
       [true],
       'an action may say it is the card’s main verb',
+    )
+    assert.deepStrictEqual(
+      branch?.facts,
+      [{ label: 'Branch', value: 'main', icon: null, tip: null, copy: null, open: null }],
+      'a fact whose value is missing is left out',
     )
     assert.deepStrictEqual(
       view?.actions.map(action => action.id),

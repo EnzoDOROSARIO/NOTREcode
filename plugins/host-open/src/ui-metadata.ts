@@ -115,17 +115,14 @@ export const whereCard = {
   summary: ['{machine} · {name}', '{name}'],
   facts: [
     { label: 'Machine', value: ['{machine}'], icon: 'monitor' },
-    // A person's name for the folder, its full path on hover and in Copy path: never a truncated `thread-9037b303-…`.
-    { label: 'Folder', value: ['{name}'], tip: ['{folder}'], icon: 'folder' },
+    // A person's name for the folder, its full path on hover and in the row's copy: never a truncated `thread-9037b303-…`.
+    { label: 'Folder', value: ['{name}'], tip: ['{folder}'], copy: ['{folder}'], icon: 'folder' },
   ],
   strip: false,
-  actions: [
-    { id: 'open', title: 'Open in editor', icon: 'externalLink', command: 'page.hostopen.open', input: {}, when: { field: 'editor' } },
-    { id: 'copy', title: 'Copy path', icon: 'copy', command: 'page.hostopen.copyfolder', input: {} },
-  ],
+  actions: [{ id: 'open', title: 'Open in editor', icon: 'externalLink', command: 'page.hostopen.open', input: {}, when: { field: 'editor' } }],
 } satisfies UiContribution
 
-/** Copy path: the focused thread's folder, as `host.where` names it, onto the page's clipboard (the Where card's action). */
+/** Copy path: the focused thread's folder, as `host.where` names it, onto the page's clipboard (the Where row's copy button). */
 export const copyFolderCommand = {
   _tag: 'PageCommand',
   plugin: 'host-open',

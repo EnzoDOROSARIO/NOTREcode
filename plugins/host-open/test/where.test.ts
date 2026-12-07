@@ -40,14 +40,11 @@ describe('host.where', () => {
       const card = ContextCards.view({ card: whereCard, answer: where, threadId: 't1' })
       assert.deepStrictEqual(
         card?.facts.find(fact => fact.label === 'Folder'),
-        { label: 'Folder', value: path.basename(root), tip: root, icon: 'folder' },
+        { label: 'Folder', value: path.basename(root), tip: root, copy: root, open: null, icon: 'folder' },
       )
       assert.deepStrictEqual(
         card?.actions.map(action => [action.command, action.input]),
-        [
-          ['page.hostopen.open', {}],
-          ['page.hostopen.copyfolder', {}],
-        ],
+        [['page.hostopen.open', {}]],
       )
       assert.strictEqual(card?.needs, null, 'where a thread runs never needs the person')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -76,7 +73,7 @@ describe('host.where', () => {
       const card = ContextCards.view({ card: whereCard, answer: where, threadId: 't1' })
       assert.deepStrictEqual(
         card?.facts.find(fact => fact.label === 'Folder'),
-        { label: 'Folder', value: 'postplan own workspace', tip: root, icon: 'folder' },
+        { label: 'Folder', value: 'postplan own workspace', tip: root, copy: root, open: null, icon: 'folder' },
       )
       assert.notInclude(card?.summary ?? '', 'thread-', 'the folded line never shows the raw id')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

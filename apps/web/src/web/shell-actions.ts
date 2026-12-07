@@ -510,7 +510,7 @@ const instanceToReuse = (model: ShellModel, kind: PanelOpening, params: JsonObje
  * Opens a kind the way it declares: a `threadId` it reads and the caller left out is the focused thread's, and it opens
  * where `opensIn` says. The one path for the built-in islands, a plugin's `PanelKind` and a `PageCommand` that opens one.
  */
-const openPanel = (call: ActionCall, kind: PanelOpening, given: JsonObject): ReadonlyArray<ShellMessage> | string => {
+const openPanel = (call: ActionCall, kind: PanelOpening, given: JsonObject, chosen?: PanelPlacement): ReadonlyArray<ShellMessage> | string => {
   const missing = (kind.needs ?? []).find(param => typeof given[param] !== 'string' || given[param] === '')
   if (missing !== undefined) return `${kind.title} opens on one ${missing}: pass params.${missing}, or open it from a row that names one.`
   const fill = showsThread(kind) && !Object.hasOwn(given, 'threadId')
@@ -521,10 +521,11 @@ const openPanel = (call: ActionCall, kind: PanelOpening, given: JsonObject): Rea
   // focuses that tab and its body mounts on what the opener added.
   const reused = instanceToReuse(call.model, kind, params)
   if (reused !== undefined) return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: kind.id, params: { ...reused.params, ...params } }) })]
-  const to = placement(kind.opensIn, call.model)
+  const to = placement(chosen ?? kind.opensIn, call.model)
   if (to === undefined) return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: kind.id, params }) })]
-  // A wide view (Usage) whose one tab sits in a sidebar's rail moves to the main area: shown 240 px wide it is unreadable.
-  const move = kind.opensIn === 'main' && docked(call.model, kind.id)
+  // A place the person picked moves an open instance there (VS Code's Open to the Side); a wide view (Usage) whose one tab
+  // sits in a sidebar's rail moves to the main area: shown 240 px wide it is unreadable.
+  const move = chosen !== undefined || (kind.opensIn === 'main' && docked(call.model, kind.id))
   return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel(move ? { kind: kind.id, params, to, move } : { kind: kind.id, params, to }) })]
 }
 
@@ -594,12 +595,20 @@ export const panelOpenAction = action({
   webmcpLocal: true,
   title: 'Open a panel',
   description:
-    'Opens a registered panel kind (`kind`, page.state lists `kinds`) in the dock layout, with `params` when given. A kind that shows one thread opens on the focused thread unless `params.threadId` names another; a kind that is open for the same thread (or a single-instance kind), or one keyed by a param the call leaves out, is focused instead.',
-  input: Schema.Struct({ kind: Schema.String, params: Schema.optionalKey(JsonObject) }),
+    'Opens a registered panel kind (`kind`, page.state lists `kinds`) in the dock layout, with `params` when given. A kind that shows one thread opens on the focused thread unless `params.threadId` names another; a kind that is open for the same thread (or a single-instance kind), or one keyed by a param the call leaves out, is focused instead. `to` picks the place (`main`, `beside` the focused tab, `left` or `right` sidebar, `bottom` panel) and moves an open instance there; left out, the kind opens where it declares.',
+  input: Schema.Struct({
+    kind: Schema.String,
+    params: Schema.optionalKey(JsonObject),
+    to: Schema.optionalKey(
+      Schema.Literals(['main', 'left', 'right', 'beside', 'bottom']).annotate({
+        description: 'Where it opens: main, beside, left, right or bottom. Default: where the view declares.',
+      }),
+    ),
+  }),
   run: call => {
     const kind = registry.kind(call.input.kind)
     if (kind === undefined) return 'This panel is no longer available. Reopen the palette to choose an installed view.'
-    return openPanel(call, kind, call.input.params ?? {})
+    return openPanel(call, kind, call.input.params ?? {}, call.input.to)
   },
   palette: query =>
     registry.kinds().flatMap(kind =>

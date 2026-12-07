@@ -33,8 +33,8 @@ type Check = typeof Check.Type
  * the number of rows. `delta` is what changed since the viewer last read the thread ("2 done since you looked"), drawn
  * beside the title: the entries of `list` (default: the answer itself; an answer that is no list is one entry) whose `at` (epoch ms) is later than
  * `{since}`, counted into `label`'s `{count}`; nothing on a first visit or with none newer. `facts` are fixed
- * label and value lines (Machine, Branch), each drawn when its value fills; `tip` is what a short value leaves out (a
- * folder's full path behind its name), shown on hover. `rows` lists the
+ * label and value lines (Machine, Branch), each drawn when its value fills, with an optional `tip` (the whole value behind a
+ * short one), `copy` text and `open` command (a count opening the view that lists it). `rows` lists the
  * answer's `list` (default: the answer itself), each row's `state` drawn as a mark (`running`, `failed`, `passed`…) and
  * `since` (epoch ms) as a live timer; a press runs `open`, whose string values `{field}` are the row's fields. `actions`
  * are buttons, each shown while its `when` holds. `island` names a bundled plugin's `./ui/*` component that draws the body
@@ -55,7 +55,17 @@ export const ContextCard = Schema.TaggedStruct('ContextCard', {
   delta: Schema.optionalKey(Schema.Struct({ list: Schema.optionalKey(FieldPath), at: FieldPath, label: Templates })),
   facts: Schema.optionalKey(
     Schema.Array(
-      Schema.Struct({ label: Schema.NonEmptyString, value: Templates, tip: Schema.optionalKey(Templates), icon: Schema.optionalKey(Schema.String) }),
+      Schema.Struct({
+        label: Schema.NonEmptyString,
+        value: Templates,
+        icon: Schema.optionalKey(Schema.String),
+        /** The whole value behind a short one (a folder's path behind its name), shown on hover. */
+        tip: Schema.optionalKey(Templates),
+        /** What the fact's copy button puts on the clipboard (the path, never the shortened name). */
+        copy: Schema.optionalKey(Templates),
+        /** The press of the value: a count opens the view that lists it. */
+        open: Schema.optionalKey(Schema.Struct({ command: PageCommandId, input: JsonObject })),
+      }),
     ).check(Schema.isMaxLength(6)),
   ),
   rows: Schema.optionalKey(
@@ -101,7 +111,16 @@ export const ContextCardView = Schema.Struct({
   needs: Schema.NullOr(Schema.String),
   summary: Schema.NullOr(Schema.String),
   delta: Schema.NullOr(Schema.String),
-  facts: Schema.Array(Schema.Struct({ label: Schema.String, value: Schema.String, tip: Schema.NullOr(Schema.String), icon: Schema.NullOr(Schema.String) })),
+  facts: Schema.Array(
+    Schema.Struct({
+      label: Schema.String,
+      value: Schema.String,
+      icon: Schema.NullOr(Schema.String),
+      tip: Schema.NullOr(Schema.String),
+      copy: Schema.NullOr(Schema.String),
+      open: Schema.NullOr(CardCommand),
+    }),
+  ),
   rows: Schema.Array(
     Schema.Struct({
       label: Schema.String,
@@ -207,7 +226,9 @@ const view = (options: {
     delta: card.delta === undefined || changed === 0 ? null : filled(card.delta.label, answer, changed),
     facts: (card.facts ?? []).flatMap(fact => {
       const value = filled(fact.value, answer, count)
-      return value === null ? [] : [{ label: fact.label, value, tip: filled(fact.tip, answer, count), icon: fact.icon ?? null }]
+      if (value === null) return []
+      const open = fact.open === undefined ? null : { command: fact.open.command, input: inputOf(fact.open.input, { threadId: options.threadId }) }
+      return [{ label: fact.label, value, icon: fact.icon ?? null, tip: filled(fact.tip, answer, count), copy: filled(fact.copy, answer, count), open }]
     }),
     rows,
     actions: (card.actions ?? []).flatMap(action =>

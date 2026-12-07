@@ -10,6 +10,7 @@ import {
   ContextColumnEvents,
   ContextColumnMessage,
   ContextColumnNoDeps,
+  CopyFact,
   LoadCards,
   SheetCloseButton,
   StripButton,
@@ -41,8 +42,8 @@ const where = card('host-open.where', {
   title: 'Where',
   strip: 'never',
   facts: [
-    { label: 'Machine', value: 'm1-perso', tip: null, icon: 'monitor' },
-    { label: 'Folder', value: 'postplan own workspace', tip: '/srv/postplan-threads/thread-9037b303', icon: 'folder' },
+    { label: 'Machine', value: 'm1-perso', tip: null, icon: 'monitor', copy: null, open: null },
+    { label: 'Folder', value: 'postplan own workspace', tip: '/srv/postplan-threads/thread-9037b303', icon: 'folder', copy: null, open: null },
   ],
 })
 const changes = card('workspace-jj.changes', {
@@ -200,6 +201,54 @@ describe("a phone's context strip", () => {
       scene.keydown(Locator.attr('data-part', 'context-sheet'), 'Escape').expectExact(HtmlCommand.Focus.make({ ref: StripButton }))
       scene.resolve(HtmlCommand.Focus, { found: true })
       scene.expect(Locator.attr('data-part', 'context-sheet')).toBeAbsent()
+    }),
+  )
+
+  // r54 (Linear's issue properties, GitHub's PR sidebar, VS Code's Open to the Side): a name with its path on hover and in
+  // the copy, a count that opens its view, and a panel action whose chevron offers every place the dock has.
+  it.effect('draws label and value rows: the path on hover and in the copy, a count that opens its view', () =>
+    Effect.gen(function* () {
+      const folder = card('host-open.where', {
+        title: 'Where',
+        facts: [
+          { label: 'Folder', value: 'maocode workspace', icon: 'folder', tip: '/w/maocode-threads/thread-1', copy: '/w/maocode-threads/thread-1', open: null },
+          {
+            label: 'Files',
+            value: '3',
+            icon: 'file',
+            tip: null,
+            copy: null,
+            open: { command: 'page.panel.open', input: { kind: 'review', params: { threadId: 't1' } } },
+          },
+        ],
+      })
+      const scene = yield* loaded([folder])
+      scene.expect(Locator.attr('data-context-fact', 'Folder')).toHaveText(/Folder.*maocode workspace/su)
+      scene.expect(Locator.attr('data-context-fact-value', 'Folder')).toHaveAttribute('data-tip', '/w/maocode-threads/thread-1')
+      scene.click(Locator.attr('data-context-copy', 'Folder')).expectExact(CopyFact.make({ label: 'Folder', text: '/w/maocode-threads/thread-1' }))
+      scene.resolve(CopyFact, ContextColumnMessage.Copied({ label: 'Folder', copied: true }))
+      scene
+        .click(Locator.attr('data-context-fact-value', 'Files'))
+        .emitted(ContextColumnEvents.Ran({ command: 'panel.open', input: { kind: 'review', params: { threadId: 't1' } } }))
+    }),
+  )
+
+  it.effect('a panel action opens where its view goes by default, and its chevron offers every place the dock has', () =>
+    Effect.gen(function* () {
+      const graph = card('workspace-jj.changes', {
+        title: 'Changes',
+        actions: [{ id: 'graph', title: 'VCS graph', icon: 'branch', command: 'page.panel.open', input: { kind: 'vcs-history', params: { threadId: 't1' } } }],
+      })
+      const scene = yield* loaded([graph])
+      scene
+        .click(Locator.attr('data-context-action', 'graph'))
+        .emitted(ContextColumnEvents.Ran({ command: 'panel.open', input: { kind: 'vcs-history', params: { threadId: 't1' } } }))
+      scene.expect(Locator.attr('data-context-place-item')).toBeAbsent()
+      scene.click(Locator.attr('data-context-place', 'graph')).expect(Locator.attr('data-context-place-item')).toHaveCount(5)
+      scene
+        .click(Locator.attr('data-context-place-item', 'bottom'))
+        .emitted(ContextColumnEvents.Ran({ command: 'panel.open', input: { kind: 'vcs-history', params: { threadId: 't1' }, to: 'bottom' } }))
+      scene.expect(Locator.attr('data-context-place-item')).toBeAbsent()
     }),
   )
 })
