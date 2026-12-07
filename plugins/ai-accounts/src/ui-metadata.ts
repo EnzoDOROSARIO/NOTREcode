@@ -56,7 +56,7 @@ export const accountsSettingsSection = {
   title: 'Accounts',
   group: 'harness',
   category: 'models',
-  icon: 'users',
+  icon: 'key',
   keywords: 'login sign in api key provider claude codex quota',
   description: 'The provider accounts agents run on, and how each signs in.',
   rank: 0,

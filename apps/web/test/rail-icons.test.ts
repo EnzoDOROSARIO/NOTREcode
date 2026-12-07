@@ -87,6 +87,17 @@ describe('the glyphs plugins declare', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  // Settings listed "You" (the participants' Profile), Profiles and AI accounts under one users glyph, so the list named
+  // none of them: each section carries a glyph of its own now, and the person's own keeps the users one.
+  it.effect('You, Profiles and AI accounts are three sections with three glyphs', () =>
+    Effect.gen(function* () {
+      const icons = yield* declaredIcons
+      const iconOf = (id: string) => icons.find(entry => entry.tag === 'SettingsSection' && entry.id === id)?.icon
+      const glyphs = ['participants.profile', 'profile', 'ai-accounts.accounts'].map(iconOf)
+      assert.deepStrictEqual(glyphs, ['users', 'layers', 'key'])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('the board is a kanban, and the default rail’s panels each have a glyph of their own', () =>
     Effect.gen(function* () {
       const icons = yield* declaredIcons

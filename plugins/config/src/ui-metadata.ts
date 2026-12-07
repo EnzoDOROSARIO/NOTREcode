@@ -8,7 +8,7 @@ export const profileSettingsSection = {
   title: 'Profiles',
   group: 'harness',
   category: 'models',
-  icon: 'users',
+  icon: 'layers',
   // The palette ranks a subsequence of label then keywords: "switch profile" needs a profile word after "switch".
   keywords: 'config configuration switch profile profiles preset layout theme',
   description: 'The active profile, where it comes from, and the others to switch to.',
