@@ -52,12 +52,19 @@ describe('models from the CLI', () => {
 
         const filtered = yield* mao(['models', 'list', '--provider', 'opencode-go'], secrets)
         assert.isTrue(filtered.success, filtered.output)
-        assert.strictEqual(filtered.stdout.trim().split('\n').length, 1, '--provider lists one line')
-        assert.include(filtered.stdout, 'opencode-go/deepseek-v4.1-flash')
+        // An OpenCode Go key buys a plan: the listing is every model the plan serves, and only that provider's.
+        const rows = filtered.stdout.trim().split('\n')
+        assert.isAbove(rows.length, 1, '--provider lists the whole plan')
+        assert.isTrue(
+          rows.every(row => row.split('\t')[2] === 'opencode-go'),
+          '--provider lists that provider only',
+        )
+        assert.include(filtered.stdout, 'ready\topencode-go/deepseek-v4.1-flash')
 
         const recommended = yield* mao(['models', 'recommend'], secrets)
         assert.isTrue(recommended.success, recommended.output)
-        assert.strictEqual(JSON.parse(recommended.stdout).recommended, 'opencode-go/deepseek-v4.1-flash')
+        // The plan's rows are available too, so the recommendation is one of them, never a provider with no account.
+        assert.match(JSON.parse(recommended.stdout).recommended, /^opencode-go\//)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
   )
