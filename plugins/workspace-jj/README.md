@@ -311,6 +311,15 @@ embedding, this plugin's own tests) has no trust model and applies the recipe as
   just created and fails with the JJ reason plus the recovery path; a half-created thread never stays usable in the
   project root.
 
+**How jj is called.** Every `jj` call is scripted and classified. `makeJj` puts `--no-pager --color=never` in front of every command, and a read
+whose answer an unrecorded edit cannot change passes `{ ignoreWorkingCopy: true }` (`--ignore-working-copy`): history, a
+frozen revision, a bookmark, this project's other workspaces, jj's config. A read that must see edits no jj command has
+recorded keeps the snapshot, and it is the first read of its request: the reads after it take `--ignore-working-copy`, so one
+request records a working copy once, not once per read. The rule exists because a snapshot writes an operation under the repository lock: the Workspaces panel took 5.9 s
+at one operation per row and 0.44 s once its reads stopped snapshotting (`bench/jj-reads/`). A plugin or a tool that
+spawns jj without the flags fails `plugins/project-checks/test/jj-spawn-flags.test.ts`, and the operation counts are
+pinned in `test/jj-reads.system.test.ts`.
+
 Setup needs `SqlClient` (the `@maocode/storage-sqlite` layer, whose migrations it applies) and `FileSystem`, `Path`,
 `ChildProcessSpawner` (all in `@effect/platform-node`'s `NodeServices.layer`); the spawner is captured for recipe setup
 commands, so a contribution needs no service beyond the kernel. There is no service to provide: the
