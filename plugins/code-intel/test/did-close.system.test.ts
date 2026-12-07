@@ -86,33 +86,37 @@ interface Recording {
 }
 
 /** A client over the recording server, in the caller's scope: closing that scope is the end of the session. */
-const recording = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'code-intel-did-close-' })
-  const script = path.join(root, 'recording-server.mjs')
-  yield* fs.writeFileString(script, serverSource)
-  const client = yield* makeLspClient({
-    language: 'typescript',
-    root,
-    rootUri: yield* WorkspacePaths.uriOf({ path, absolute: root }),
-    command: [globalThis.process.execPath, script],
-    environment: undefined,
-    initializationOptions: null,
-    startTimeoutMs: 5_000,
+const recordingWith = (limits: { readonly openDocumentLimit?: number } = {}) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'code-intel-did-close-' })
+    const script = path.join(root, 'recording-server.mjs')
+    yield* fs.writeFileString(script, serverSource)
+    const client = yield* makeLspClient({
+      language: 'typescript',
+      root,
+      rootUri: yield* WorkspacePaths.uriOf({ path, absolute: root }),
+      command: [globalThis.process.execPath, script],
+      environment: undefined,
+      initializationOptions: null,
+      startTimeoutMs: 5_000,
+      ...limits,
+    })
+    return { client, url: file => WorkspacePaths.uriOf({ path, absolute: path.join(root, file) }) } satisfies Recording
   })
-  return { client, url: file => WorkspacePaths.uriOf({ path, absolute: path.join(root, file) }) } satisfies Recording
-})
+
+const recording = recordingWith()
 
 /** Everything the recording client needs from the platform: the real Node services, as the plugin itself runs on them. */
 type Platform = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 
 const node = <A, E>(effect: Effect.Effect<A, E, Platform>) => Effect.provide(effect, NodeServices.layer)
 
-const withRecording = <A, E>(use: (started: Recording) => Effect.Effect<A, E>) =>
+const withRecording = <A, E>(use: (started: Recording) => Effect.Effect<A, E>, limits: { readonly openDocumentLimit?: number } = {}) =>
   Effect.scoped(
     Effect.gen(function* () {
-      return yield* use(yield* recording)
+      return yield* use(yield* recordingWith(limits))
     }),
   ).pipe(node, Effect.orDie)
 
@@ -156,6 +160,31 @@ describe('didClose releases a document', () => {
         ).pipe(node, Effect.orDie)
         assert.deepStrictEqual(synced(client), ['textDocument/didOpen', 'textDocument/didOpen', 'textDocument/didClose', 'textDocument/didClose'])
       }),
+    10_000,
+  )
+
+  it.live(
+    'a session keeps a working set: past its limit, the least recently used document is closed on the server',
+    () =>
+      withRecording(
+        started =>
+          Effect.gen(function* () {
+            const a = yield* started.url('src/a.ts')
+            const b = yield* started.url('src/b.ts')
+            const c = yield* started.url('src/c.ts')
+            yield* open(started.client, a, 'const a = 1\n')
+            yield* open(started.client, b, 'const b = 1\n')
+            // The same text again costs the server nothing, but the document was just read: it is the recent one now.
+            yield* open(started.client, a, 'const a = 1\n')
+            yield* open(started.client, c, 'const c = 1\n')
+            yield* barrier(started.client)
+            assert.deepStrictEqual(synced(started.client), ['textDocument/didOpen', 'textDocument/didOpen', 'textDocument/didOpen', 'textDocument/didClose'])
+            assert.isUndefined(started.client.versionOf(b), 'the least recently used document is the one that left')
+            assert.isDefined(started.client.versionOf(a))
+            assert.isDefined(started.client.versionOf(c))
+          }),
+        { openDocumentLimit: 2 },
+      ),
     10_000,
   )
 })

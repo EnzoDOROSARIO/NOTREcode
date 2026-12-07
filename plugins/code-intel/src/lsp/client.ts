@@ -58,7 +58,12 @@ export interface LspClientOptions {
   readonly initializationOptions: Json
   /** How long `initialize` may take before the server is treated as unusable. */
   readonly startTimeoutMs: number
+  /** How many documents stay open before the least recently used one is closed on the server. Defaults to 32. */
+  readonly openDocumentLimit?: number
 }
+
+/** Documents kept open in one server session: a working set, not every file the workspace ever touched. */
+const openDocumentLimit = 32
 
 const failure = (message: string, hint: string, server: string) => new CodeIntelFailure({ message, server, hint })
 
@@ -222,6 +227,19 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
         open.delete(uri)
       })
 
+    /**
+     * Puts `uri` at the most recent end of the working set (a `Map` keeps insertion order) and closes what falls out of
+     * it, so a long session over a large workspace does not keep every file it ever read open on the server.
+     */
+    const keepRecent = (uri: string, document: { readonly version: number; readonly text: string }) =>
+      Effect.gen(function* () {
+        open.delete(uri)
+        open.set(uri, document)
+        const excess = open.size - (options.openDocumentLimit ?? openDocumentLimit)
+        if (excess <= 0) return
+        yield* Effect.forEach([...open.keys()].slice(0, excess), closeDocument, { discard: true })
+      })
+
     const stop = Effect.gen(function* () {
       dead = true
       yield* failAll(`the ${options.language} language server stopped`)
@@ -315,6 +333,7 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
             params: { textDocument: { uri: input.uri, version }, contentChanges: [{ text: input.text }] },
           })
         }
+        yield* keepRecent(input.uri, { version, text: input.text })
         if (pullDiagnostics) {
           // TypeScript native servers answer pull requests and never publish for source files.
           set.delete(waiter)
@@ -363,7 +382,8 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
     const sync: LspClient['sync'] = input =>
       Effect.gen(function* () {
         const previous = open.get(input.uri)
-        if (previous !== undefined && previous.text === input.text) return previous.version
+        // The text the server already has costs no message, but the document was just read: it stays recent.
+        if (previous !== undefined && previous.text === input.text) return yield* Effect.as(keepRecent(input.uri, previous), previous.version)
         const version = previous === undefined ? 1 : previous.version + 1
         open.set(input.uri, { version, text: input.text })
         if (previous === undefined) {
@@ -377,6 +397,7 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
             params: { textDocument: { uri: input.uri, version }, contentChanges: [{ text: input.text }] },
           })
         }
+        yield* keepRecent(input.uri, { version, text: input.text })
         return version
       })
 
