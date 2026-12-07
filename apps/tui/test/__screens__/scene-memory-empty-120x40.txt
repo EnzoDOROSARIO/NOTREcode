@@ -13,7 +13,7 @@
 │              │ › No note yet press n to write one                                                     │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │
-│              │ [n] Add a note  [x] Forget twice  [/] filter  [esc] close                              │              │
+│              │ [n] Add a note  [x] Archive twice  [/] filter  [esc] close                             │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
@@ -37,4 +37,4 @@
 │                              │┌─ new thread · enter sends ───────────────────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- local  ● idle  default  pair <lease>                              esc close · ↑↓ move · n Add a note · x Forget twice
+ local  ● idle  default  pair <lease>                             esc close · ↑↓ move · n Add a note · x Archive twice
