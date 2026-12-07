@@ -59,7 +59,6 @@ export {
   runsPause,
   runsRecover,
   runsDriving,
-  runsHandover,
   runsReject,
   runsResume,
   runsRetry,
@@ -71,6 +70,7 @@ export {
   UnknownRunKind,
   WaitOutcome,
 } from './contracts.ts'
+export { runsHandover } from './handover.ts'
 export * from './authoring.ts'
 export { runsPlugin, type RunsOptions } from './runs-plugin.ts'
 

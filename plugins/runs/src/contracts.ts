@@ -120,7 +120,7 @@ export class SkipRejected extends Schema.TaggedError<SkipRejected>()('SkipReject
   ),
 }) {}
 
-const RunError = Schema.Union([RunNotFound, UnknownRunKind, RunStateConflict, PlanDrift, JournalError, StaleEpoch])
+export const RunError = Schema.Union([RunNotFound, UnknownRunKind, RunStateConflict, PlanDrift, JournalError, StaleEpoch])
 
 /**
  * Multiplayer M6: the approve named the digest of a request the run no longer waits on (the call changed after the
@@ -474,16 +474,6 @@ export const runsDriving = defineOperation({
   id: 'runs.driving',
   kind: 'query',
   description: 'Runs this runtime drives right now (holds a live lease on).',
-  input: Schema.Struct({}),
-  output: Schema.Struct({ runIds: Schema.Array(Schema.String) }),
-  error: RunError,
-})
-
-export const runsHandover = defineOperation({
-  id: 'runs.handover',
-  kind: 'mutation',
-  description:
-    "Internal: every run this runtime drives finishes the step it is in, then stops at its next step with its lease released and its state unchanged, so the next server's runs.recover continues it at once. Answers the runs it drove. The draining `mao serve` calls it after handing its port over; never call it otherwise.",
   input: Schema.Struct({}),
   output: Schema.Struct({ runIds: Schema.Array(Schema.String) }),
   error: RunError,

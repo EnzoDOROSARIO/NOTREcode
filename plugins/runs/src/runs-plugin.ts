@@ -55,7 +55,6 @@ import {
   runsChildren,
   runsCompensate,
   runsDriving,
-  runsHandover,
   runsSkip,
   runsTimeline,
   runsDiffRecords,
@@ -75,6 +74,7 @@ import {
   WaitOutcome,
   RunStates,
 } from './contracts.ts'
+import { runsHandover } from './handover.ts'
 import { runActivity } from './activity.ts'
 import { describe } from './run-control.ts'
 import { elsewhereChecked } from './elsewhere.ts'
