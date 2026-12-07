@@ -44,6 +44,7 @@ const config = { plugins: { builtin: { inbox: { enabled: false }, 'prompt-stash'
 
 const reviewText = 'Review the diff before merging.\nCheck the edge cases a test would catch.'
 const notesText = 'Summarize the changes since the last tag.'
+const promptId = (index: number): string => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`
 
 describe('the prompts screen', () => {
   it('is declared in the plugin manifest, so the palette and /prompts resolve without loading its code', () => {
@@ -63,9 +64,10 @@ describe('the prompts screen', () => {
         const home = yield* scratchHome(config)
         const connection = localConnection({ home, project: null, capabilities: [] })
         yield* Effect.addFinalizer(() => connection.close)
-        // Two prompts through the operation the form calls; the release notes are newer, so they open the list.
-        yield* connection.invokeEncoded('prompts.save', { title: 'Release notes', text: notesText, expectedRevision: null })
-        yield* connection.invokeEncoded('prompts.save', { text: reviewText, expectedRevision: null })
+        // Two prompts through the operation the form calls; the review is newer, so it opens the list. Both saves can land
+        // in one millisecond, where the library breaks the tie by id: fixed ids keep the review first either way.
+        yield* connection.invokeEncoded('prompts.save', { id: promptId(2), title: 'Release notes', text: notesText, expectedRevision: null })
+        yield* connection.invokeEncoded('prompts.save', { id: promptId(1), text: reviewText, expectedRevision: null })
 
         const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
         const frames = yield* makeFrames
