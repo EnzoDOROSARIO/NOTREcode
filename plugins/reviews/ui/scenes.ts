@@ -50,11 +50,162 @@ const appHunks = [
   },
 ]
 
+/** A realistic change set's other files: a nested package, a test, an added and a deleted file, and a manifest. */
+const modified = (path: string, fingerprint: string, hunks: ReadonlyArray<(typeof appHunks)[number]>) => {
+  const lines = hunks.flatMap(hunk => hunk.lines)
+  return {
+    path,
+    oldPath: null,
+    status: 'modified' as const,
+    additions: lines.filter(each => each.kind === 'add').length,
+    deletions: lines.filter(each => each.kind === 'delete').length,
+    binary: false,
+    fingerprint,
+    viewed: false,
+    hunks,
+  }
+}
+
+const loopHunks = [
+  {
+    header: '@@ -12,7 +12,8 @@ export const runLoop = Effect.fn(function* (input: LoopInput) {',
+    oldStart: 12,
+    oldLines: 7,
+    newStart: 12,
+    newLines: 8,
+    lines: [
+      line('context', '  const session = yield* Session', 12, 12),
+      line('context', '  const tools = yield* ToolRegistry', 13, 13),
+      line('delete', '  const limit = input.maxTurns ?? 20', 14, null),
+      line('add', '  const limit = input.maxTurns ?? defaultTurns', null, 14),
+      line('add', '  const retry = retryPolicy(input.retries)', null, 15),
+      line('context', '  for (let turn = 0; turn < limit; turn++) {', 15, 16),
+      line('delete', '    const answer = yield* session.ask(tools)', 16, null),
+      line('add', '    const answer = yield* session.ask(tools).pipe(Effect.retry(retry))', null, 17),
+      line('context', '    if (answer.done) return answer', 17, 18),
+      line('context', '  }', 18, 19),
+    ],
+  },
+  {
+    header: '@@ -64,4 +65,4 @@ const summarize = (answer: Answer) =>',
+    oldStart: 64,
+    oldLines: 4,
+    newStart: 65,
+    newLines: 4,
+    lines: [
+      line('context', 'const summarize = (answer: Answer) =>', 64, 65),
+      line('delete', "  answer.parts.map(part => part.text).join('')", 65, null),
+      line('add', "  answer.parts.map(part => part.text).join('\\n')", null, 66),
+      line('context', '', 66, 67),
+    ],
+  },
+]
+
+const retryLines = [
+  "import { Schedule } from 'effect'",
+  '',
+  '/** How often a failed model call is tried again: exponential, capped, at most `times`. */',
+  'export const retryPolicy = (times = 3) =>',
+  "  Schedule.exponential('200 millis').pipe(",
+  "    Schedule.upTo('10 seconds'),",
+  '    Schedule.compose(Schedule.recurs(times)),',
+  '  )',
+]
+
+const testHunks = [
+  {
+    header: "@@ -30,3 +30,9 @@ describe('runLoop', () => {",
+    oldStart: 30,
+    oldLines: 3,
+    newStart: 30,
+    newLines: 9,
+    lines: [
+      line('context', '  })', 30, 30),
+      line('add', '', null, 31),
+      line('add', "  it.effect('retries a failed call before giving up', () =>", null, 32),
+      line('add', '    Effect.gen(function* () {', null, 33),
+      line('add', '      const answer = yield* runLoop({ maxTurns: 1, retries: 2 })', null, 34),
+      line('add', '      assert.isTrue(answer.done)', null, 35),
+      line('add', '    }))', null, 36),
+      line('context', '})', 31, 37),
+    ],
+  },
+]
+
+const legacyLines = [
+  '/** The old flat file list, before the tree. */',
+  'export const legacyTree = (paths: ReadonlyArray<string>) =>',
+  '  paths.map(path => ({ path, depth: 0 }))',
+]
+
+const manifestHunks = [
+  {
+    header: '@@ -18,3 +18,3 @@',
+    oldStart: 18,
+    oldLines: 3,
+    newStart: 18,
+    newLines: 3,
+    lines: [
+      line('context', '  "dependencies": {', 18, 18),
+      line('delete', '    "effect": "4.1.0"', 19, null),
+      line('add', '    "effect": "4.1.2"', null, 19),
+      line('context', '  }', 20, 20),
+    ],
+  },
+]
+
+const moreFiles = [
+  modified('plugins/agent-loop/src/loop.ts', 'v4', loopHunks),
+  {
+    path: 'plugins/agent-loop/src/retry.ts',
+    oldPath: null,
+    status: 'added' as const,
+    additions: retryLines.length,
+    deletions: 0,
+    binary: false,
+    fingerprint: 'v5',
+    viewed: false,
+    hunks: [
+      {
+        header: `@@ -0,0 +1,${retryLines.length} @@`,
+        oldStart: 0,
+        oldLines: 0,
+        newStart: 1,
+        newLines: retryLines.length,
+        lines: retryLines.map((text, index) => line('add', text, null, index + 1)),
+      },
+    ],
+  },
+  modified('plugins/agent-loop/test/loop.test.ts', 'v6', testHunks),
+  {
+    path: 'plugins/reviews/src/legacy-tree.ts',
+    oldPath: null,
+    status: 'deleted' as const,
+    additions: 0,
+    deletions: legacyLines.length,
+    binary: false,
+    fingerprint: 'v7',
+    viewed: false,
+    hunks: [
+      {
+        header: `@@ -1,${legacyLines.length} +0,0 @@`,
+        oldStart: 1,
+        oldLines: legacyLines.length,
+        newStart: 0,
+        newLines: 0,
+        lines: legacyLines.map((text, index) => line('delete', text, index + 1, null)),
+      },
+    ],
+  },
+  modified('package.json', 'v8', manifestHunks),
+]
+
 const changeSet = {
   threadId: 'thread-review-scene',
   base: 'abcdef0123456789',
   source: 'jj' as const,
   files: [
+    ...moreFiles,
     {
       path: 'src/app.ts',
       oldPath: null,
@@ -89,7 +240,12 @@ const changeSet = {
       hunks: [],
     },
   ],
-  stats: { files: 3, additions: 3, deletions: 1, binary: 1 },
+  stats: {
+    files: 3 + moreFiles.length,
+    additions: 3 + moreFiles.reduce((sum, file) => sum + file.additions, 0),
+    deletions: 1 + moreFiles.reduce((sum, file) => sum + file.deletions, 0),
+    binary: 1,
+  },
   repos: [],
   truncated: false,
   note: null,
@@ -98,7 +254,7 @@ const changeSet = {
 const answer = { ok: true as const, output: changeSet }
 
 /** The same change set opened on its added image: the panel reads it through `fs.readImage` and draws it. */
-const imageFirst = { ...changeSet, files: [...changeSet.files.slice(2), ...changeSet.files.slice(0, 2)] }
+const imageFirst = { ...changeSet, files: [...changeSet.files.filter(file => file.binary), ...changeSet.files.filter(file => !file.binary)] }
 
 /** A 160 × 96 PNG with a transparent margin, as `fs.readImage` answers it. */
 const logo = {
@@ -171,14 +327,22 @@ export default defineScenes({
       label: 'A thread’s change set: a file tree over two hunks, a rename, a binary file and a pending comment',
       state: 'populated',
       viewport: 'desktop',
-      fixtures: [{ operation: 'reviews.threadDiff', reply: answer }, pendingComment],
+      fixtures: [
+        { operation: 'reviews.threadDiff', reply: answer },
+        { operation: 'fs.readImage', reply: { ok: true, output: logo } },
+        pendingComment,
+      ],
     },
     {
       id: 'reviews-thread-diff-phone',
       label: 'The same change set at 390 px, one column',
       state: 'phone',
       viewport: 'phone',
-      fixtures: [{ operation: 'reviews.threadDiff', reply: answer }, pendingComment],
+      fixtures: [
+        { operation: 'reviews.threadDiff', reply: answer },
+        { operation: 'fs.readImage', reply: { ok: true, output: logo } },
+        pendingComment,
+      ],
     },
     {
       id: 'reviews-changed-image',

@@ -328,6 +328,51 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'max(12px, env(safe-area-inset-bottom))',
     count: 1,
   },
+  // The Review panel's diff tints (r54, GitHub's quiet ones): a tenth of the tone over a changed line and a third over
+  // its changed words. The subtle tokens are a fixed step, too loud over long runs (owner: "big pink rows"), so the tint
+  // mixes the tone token itself with transparent.
+  {
+    file: '../../plugins/reviews/src/ui/review.ts',
+    recipe: 'styles.lineAdd',
+    property: 'backgroundColor',
+    value: 'color-mix(in srgb, var(--mao-color-success) 10%, transparent)',
+    count: 1,
+  },
+  {
+    file: '../../plugins/reviews/src/ui/review.ts',
+    recipe: 'styles.lineDel',
+    property: 'backgroundColor',
+    value: 'color-mix(in srgb, var(--mao-color-danger) 10%, transparent)',
+    count: 1,
+  },
+  {
+    file: '../../plugins/reviews/src/ui/review.ts',
+    recipe: 'styles.cellAdd',
+    property: 'backgroundColor',
+    value: 'color-mix(in srgb, var(--mao-color-success) 10%, transparent)',
+    count: 1,
+  },
+  {
+    file: '../../plugins/reviews/src/ui/review.ts',
+    recipe: 'styles.cellDel',
+    property: 'backgroundColor',
+    value: 'color-mix(in srgb, var(--mao-color-danger) 10%, transparent)',
+    count: 1,
+  },
+  {
+    file: '../../plugins/reviews/src/ui/review.ts',
+    recipe: 'styles.wordAdd',
+    property: 'backgroundColor',
+    value: 'color-mix(in srgb, var(--mao-color-success) 32%, transparent)',
+    count: 1,
+  },
+  {
+    file: '../../plugins/reviews/src/ui/review.ts',
+    recipe: 'styles.wordDel',
+    property: 'backgroundColor',
+    value: 'color-mix(in srgb, var(--mao-color-danger) 32%, transparent)',
+    count: 1,
+  },
   // The context column's phone sheet sits on the home bar too: its last card keeps clear of it.
   {
     file: 'src/web/views/context-column-component.ts',

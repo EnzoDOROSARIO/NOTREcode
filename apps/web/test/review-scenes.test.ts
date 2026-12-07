@@ -60,11 +60,20 @@ describe('Review scenes', () => {
     const diff = answerOf(kernelFor('reviews-thread-diff').client.invoke(reviewsThreadDiff, diffInput))
     assert.deepStrictEqual(
       diff.files.map(file => `${file.path} ${file.status} +${file.additions} -${file.deletions}${file.binary ? ' binary' : ''}`),
-      ['src/app.ts modified +3 -1', 'src/lib/read.ts renamed +0 -0', 'assets/logo.png added +0 -0 binary'],
+      [
+        'plugins/agent-loop/src/loop.ts modified +4 -3',
+        'plugins/agent-loop/src/retry.ts added +8 -0',
+        'plugins/agent-loop/test/loop.test.ts modified +6 -0',
+        'plugins/reviews/src/legacy-tree.ts deleted +0 -3',
+        'package.json modified +1 -1',
+        'src/app.ts modified +3 -1',
+        'src/lib/read.ts renamed +0 -0',
+        'assets/logo.png added +0 -0 binary',
+      ],
     )
-    assert.deepStrictEqual(diff.stats, { files: 3, additions: 3, deletions: 1, binary: 1 })
+    assert.deepStrictEqual(diff.stats, { files: 8, additions: 22, deletions: 8, binary: 1 })
     // The island reads the answer straight into its Loaded message: the same shape, by construction.
-    assert.strictEqual(Schema.decodeUnknownSync(ThreadDiff)(diff).files.length, 3)
+    assert.strictEqual(Schema.decodeUnknownSync(ThreadDiff)(diff).files.length, 8)
   })
 
   it('the image scene opens on the added image and answers fs.readImage with a PNG the panel draws', () => {
