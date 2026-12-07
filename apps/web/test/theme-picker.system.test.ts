@@ -1,14 +1,50 @@
 import { describe, it } from '@effect/vitest'
+import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
 import { openSession, openSettings, platform, seeAttached, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
  * Settings › Appearance's theme picker and the palette's quick pick, at a desk and on a phone: Light | Dark | System as
  * one segmented control, the themes as small cards under Still and Animated with the theme the pointer is over drawn in
- * the pane beside the list, and `Change theme…` previewing a theme on the page as the arrows move (owner round 41).
+ * the pane beside the list, and `Change theme…` previewing a theme on the whole page as the arrows move, at 1280 and
+ * 390 px, until Escape puts the page back (owner round 41).
  *
  * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/theme-picker/<step>.png`.
  */
+
+const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
+
+const scheme = (page: Page) => Effect.promise(() => page.evaluate(() => document.documentElement.dataset['scheme']))
+
+/**
+ * Change theme… from the palette, then one arrow from the light or dark theme the page has to the other one: the page
+ * paints it under the open quick pick, and nothing is saved yet. Returns the scheme the page had.
+ */
+const previewOther = (page: Page) =>
+  Effect.gen(function* () {
+    const had = yield* scheme(page)
+    yield* Effect.promise(() => page.keyboard.press(`${modKey}+k`))
+    yield* Effect.promise(async () => {
+      await page.locator('#palette-input').fill('theme')
+      await page.locator('[data-value="action:theme.choose:page:pick"]').click({ timeout: 20_000 })
+    })
+    yield* seeAttached(page, '[data-value="action:theme.choose:theme:koi-pond"]')
+    // The rows open on the theme the page has, Light then Dark: the arrow moves only once that row is active.
+    const active = (name: string) => page.locator('#palette-list [role="option"][aria-selected="true"]', { hasText: `Theme: ${name}` })
+    yield* Effect.promise(() => active(had ?? '').waitFor({ timeout: 10_000 }))
+    yield* Effect.promise(() => page.keyboard.press(had === 'dark' ? 'ArrowUp' : 'ArrowDown'))
+    const other = had === 'dark' ? 'light' : 'dark'
+    yield* Effect.promise(() => active(other).waitFor({ timeout: 10_000 }))
+    yield* Effect.promise(() => page.waitForFunction(want => document.documentElement.dataset['scheme'] === want, other, { timeout: 10_000 }))
+    return had ?? ''
+  })
+
+/** However the quick pick closes without a choice, the page goes back to the theme it had. */
+const closeRestores = (page: Page, had: string) =>
+  Effect.gen(function* () {
+    yield* Effect.promise(() => page.keyboard.press('Escape'))
+    yield* Effect.promise(() => page.waitForFunction(want => document.documentElement.dataset['scheme'] === want, had, { timeout: 10_000 }))
+  })
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
@@ -34,14 +70,9 @@ describe('web: the theme picker', () => {
           yield* paths.shoot(page, 'theme-picker/02-hover-preview-desktop.png')
           // The quick pick over the page: Change theme… opens it, and the arrows preview the theme they move to.
           yield* Effect.promise(() => page.keyboard.press('Escape'))
-          yield* Effect.promise(() => page.keyboard.press('Meta+k'))
-          yield* Effect.promise(async () => {
-            await page.locator('#palette-input').fill('theme')
-            await page.locator('[data-value="action:theme.choose:page:pick"]').click({ timeout: 20_000 })
-          })
-          yield* seeAttached(page, '[data-value="action:theme.choose:theme:koi-pond"]')
-          yield* Effect.promise(() => page.keyboard.press('ArrowDown'))
+          const had = yield* previewOther(page)
           yield* paths.shoot(page, 'theme-picker/03-quick-pick-desktop.png')
+          yield* closeRestores(page, had)
         }).pipe(Effect.scoped),
       // Justified: one dev process and a browser.
       120_000,
@@ -59,6 +90,11 @@ describe('web: the theme picker', () => {
           yield* seeAttached(small, '[data-theme-pane]')
           yield* seeAttached(small, '[data-theme-group="still"]')
           yield* paths.shoot(small, 'theme-picker/04-appearance-phone.png')
+          // The same quick pick on a phone: the page behind the sheet paints the theme the arrows are on.
+          yield* Effect.promise(() => small.keyboard.press('Escape'))
+          const had = yield* previewOther(small)
+          yield* paths.shoot(small, 'theme-picker/05-quick-pick-phone.png')
+          yield* closeRestores(small, had)
         }).pipe(Effect.scoped),
       // Justified: one dev process and a browser.
       120_000,

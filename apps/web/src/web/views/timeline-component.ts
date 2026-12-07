@@ -206,6 +206,33 @@ const processLine = {
   phone: { position: 'relative', '&::after': { content: '""', position: 'absolute', top: '-10px', bottom: '-10px', left: 0, right: 0 } },
 } as const
 
+/** A fold's header line, closed or open: one quiet row, a chevron that turns when open. */
+const foldLine = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 1,
+  ...processLine,
+  marginLeft: '-1',
+  paddingInline: 1,
+  border: 0,
+  borderRadius: 'sm',
+  color: 'fg-muted',
+  font: 'inherit',
+  fontSize: 'sm',
+  lineHeight: 'none',
+  cursor: 'pointer',
+  _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+  '& > [data-part="fold-chevron"]': {
+    flex: 'none',
+    width: '14px',
+    height: '14px',
+    color: 'fg-subtle',
+    transitionProperty: 'transform',
+    transitionDuration: 'fast',
+  },
+  '&[aria-expanded="true"] > [data-part="fold-chevron"]': { transform: 'rotate(90deg)' },
+} as const
+
 const styles = {
   // `web.fontSize`, set on the thread panel: prose and code follow it, the meta lines keep their own fixed sizes. A phone
   // reads it at 15 px or more, DSH's phone prose step (dshfiles `--dshx-density-text-prose`).
@@ -632,8 +659,20 @@ const styles = {
   /** The fold and thought rows: one quiet line, a chevron that turns when open. */
   /** An open turn's work: the box its sticky header is held in, so the header lets go once the turn scrolls past. */
   foldGroup: css.class({ display: 'flex', flexDirection: 'column', gap: 'inherit', minWidth: 0 }),
-  /** An open fold's header stays at the top of the timeline while its turn's rows scroll under it. */
-  foldSticky: css.class({ position: 'sticky', top: 0, zIndex: 1, backgroundColor: 'bg' }),
+  /**
+   * An open fold's header stays at the top of the timeline while its turn's rows scroll under it: the full width and opaque,
+   * so nothing shows through or beside it, and sticky on a phone too, where a closed line's hit area is `relative`. It is
+   * its own class rather than one added to `foldHead`, whose `transparent` and `relative` atoms would win.
+   */
+  foldSticky: css.class({
+    ...foldLine,
+    alignSelf: 'stretch',
+    position: 'sticky',
+    top: 0,
+    zIndex: 1,
+    backgroundColor: 'bg',
+    phone: { ...processLine.phone, position: 'sticky' },
+  }),
   /** The row after an open turn's work: folds it back in one press, where the reading ended. */
   foldCollapse: css.class({
     display: 'flex',
@@ -656,33 +695,7 @@ const styles = {
     '& > [data-part="fold-chevron"]': { transform: 'rotate(-90deg)' },
     phone: { minHeight: '44px' },
   }),
-  foldHead: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 1,
-    alignSelf: 'flex-start',
-    ...processLine,
-    marginLeft: '-1',
-    paddingInline: 1,
-    border: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    lineHeight: 'none',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    '& > [data-part="fold-chevron"]': {
-      flex: 'none',
-      width: '14px',
-      height: '14px',
-      color: 'fg-subtle',
-      transitionProperty: 'transform',
-      transitionDuration: 'fast',
-    },
-    '&[aria-expanded="true"] > [data-part="fold-chevron"]': { transform: 'rotate(90deg)' },
-  }),
+  foldHead: css.class({ ...foldLine, alignSelf: 'flex-start', backgroundColor: 'transparent' }),
   /** A Thought row is a process line like a tool row: its glyph, "Thought", and the thinking's first line. */
   thoughtHead: css.class({
     display: 'flex',
@@ -1644,7 +1657,7 @@ export const Timeline = TimelineDef.make({
             h.button
               .key(item.key)
               .attr('type', 'button')
-              .class(item.open ? classes(styles.foldHead, styles.process, styles.foldSticky) : classes(styles.foldHead, styles.process))
+              .class(classes(item.open ? styles.foldSticky : styles.foldHead, styles.process))
               .attr('data-part', 'fold')
               .attr('data-run', item.runId)
               .attr('aria-expanded', item.open ? 'true' : 'false')
