@@ -18,8 +18,8 @@ import type { DraftField } from './composer-field.ts'
  * 2. A remote edit keeps the caret where the person left it: the selection is held as Yjs relative positions across
  *    the update, so text inserted before the caret pushes it along instead of the caret jumping.
  * 3. An IME composition is never interrupted and never shared: remote text waits for `compositionend`, and the word the
- *    composition commits is the only composition text the document ever sees (`apps/web/test/draft-ime.system.test.ts`
- *    drives a real composition through CDP).
+ *    composition commits is the only composition text the document ever sees (unproven since 2026-12-07: the test that
+ *    drove a real composition through CDP went with the standalone draft panel; plans/17 DR1).
  * 4. An edit that echoes back from the server is a no-op (Yjs updates are idempotent), so the field is not rewritten.
  * 5. A page that clears the field on Send clears the shared text too, whether it submitted a form or read Enter on the
  *    keydown: the clear is reconciled a frame later, and at a low interval for the keydown path.
@@ -31,7 +31,8 @@ const remote = Symbol('remote')
 /** The transport surface a bound field needs: a call and a subscription, nothing else (a test binds a kernel directly). */
 export type DraftClient = Pick<TransportClient, 'invoke' | 'stream'>
 
-export type DraftSyncEvent =
+/** What a bound field reports to its editor's header, as the composer draws it. */
+type DraftSyncEvent =
   | { readonly _tag: 'Synced'; readonly title: string; readonly characters: number; readonly seq: number; readonly draft: DraftSummary | undefined }
   | { readonly _tag: 'Saving'; readonly saving: boolean }
   | { readonly _tag: 'Failed'; readonly message: string }

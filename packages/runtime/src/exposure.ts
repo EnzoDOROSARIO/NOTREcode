@@ -251,8 +251,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'discovery.list',
   'discovery.search',
   'discovery.revoke',
-  // Shared drafts (drafts built-in, off by default): the co-editing view opens, follows and edits one draft; removal and
-  // compaction stay with the caller that asked.
+  // Shared drafts (drafts built-in, off by default): the thread composer and the features that own a draft (annotations,
+  // members, spaces) open, follow and edit one; removal and compaction stay with the caller that asked.
   'drafts.list',
   'drafts.get',
   'drafts.watch',

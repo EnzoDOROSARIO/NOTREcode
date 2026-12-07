@@ -221,10 +221,10 @@ pass.
 
 ## Not built
 
-1. **A web editor view.** Built 2026-11-25 in `apps/web` (the `draft` panel kind; "Share as draft" on a message left with the DSH-parity thread, 2026-12-02;
-   apps/web README design decision 21, `apps/web/test/drafts.system.test.ts`, plans/17 DR1). The kind is registered by
-   the shell while this plugin is on, not declared here with `contributeUi` (a Builtin source would move the
-   declaration into this plugin).
+1. **A web editor view.** A standalone panel for a draft was built 2026-11-25 and removed 2026-12-07: with "Share as draft"
+   gone (DSH-parity thread, 2026-12-02) and annotations, members and spaces using the CRDT through their own views, nobody
+   opened it on its own. A draft is edited in the thread composer (`apps/web` `views/shared-composer.ts`, apps/web README
+   design decision 21).
 2. **Per-draft permissions.** Any caller that may invoke `drafts.*` may read any draft, like the backlog board; the
    members plugin guards threads and messages, not drafts. Sharing a draft is sharing its id. An owned draft carries `owner`
    and `project` so a guard can decide it on the owning scope: the members side (a `drafts.update` on a page body denied on

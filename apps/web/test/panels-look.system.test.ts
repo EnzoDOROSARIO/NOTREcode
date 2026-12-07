@@ -20,19 +20,7 @@ const phoneKinds = ['access-requests', 'activity', 'server-clients.clients', 'co
  * Views that draw a whole surface of their own instead of a list page (AI accounts and Agents: DSH's list and detail;
  * the backlog's board: Linear's board, columns under a capture toolbar).
  */
-const ownSurface = new Set([
-  'thread',
-  'draft',
-  'settings',
-  'threads',
-  'side-chat',
-  'browser',
-  'launcher',
-  'ai-accounts',
-  'agents',
-  'backlog.board',
-  'rail-organize',
-])
+const ownSurface = new Set(['thread', 'settings', 'threads', 'side-chat', 'browser', 'launcher', 'ai-accounts', 'agents', 'backlog.board', 'rail-organize'])
 
 const Plugins = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String }))
 

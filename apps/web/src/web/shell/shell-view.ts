@@ -22,24 +22,13 @@ import { maxPending } from '../views/attachments.ts'
 import { connectionNotice } from '../views/connection-notice.ts'
 import type { PaletteContext } from '../views/palette.ts'
 import { pickerChannel } from '../views/picker-facts.ts'
-import {
-  ConfigChild,
-  DraftChild,
-  islandChild,
-  OnboardingChild,
-  PickerChild,
-  SetupNoticeChild,
-  PluginManagerChild,
-  PluginsChild,
-  ShortcutsChild,
-} from './children.ts'
+import { ConfigChild, islandChild, OnboardingChild, PickerChild, SetupNoticeChild, PluginManagerChild, PluginsChild, ShortcutsChild } from './children.ts'
 import { type CommandItem, ShellChrome, shellStyles } from './chrome.ts'
 import { IslandHostMessage, OnboardingMessage, PluginManagerMessage, PluginsMessage, SettingsDialogMessage, ShortcutsMessage } from './chrome-parts.ts'
 import { PanelBadgeCounts } from './panel-badges.ts'
 import { RailOrganize } from './rail-organize.ts'
 import { RailFolderIcons } from './rail-folder-icons.ts'
 import { paletteFrame } from './palette-frame.ts'
-import { draftKind } from './plugin-contributions.ts'
 import { makeRegion, type RegionOptions, ShellRegions } from './regions.ts'
 import { SettingsSectionsPart } from './settings-sections-part.ts'
 import { StatusItems } from './status-items.ts'
@@ -462,22 +451,6 @@ export const makeShellView = (options: ShellViewOptions) => {
         .class(classes(shellStyles.panelPadding, phoneTargets))
         .attr('data-settings-section-tab', section)
         .children(settingsSectionPanel(h, model, section))
-    }
-    // A shared draft: the panel's params name the draft (`''` lists them); picking or starting one retargets this tab.
-    if (panel.kind === draftKind) {
-      const draftId = typeof panel.params['draftId'] === 'string' ? panel.params['draftId'] : ''
-      const draftTitle = typeof panel.params['title'] === 'string' ? panel.params['title'] : ''
-      const key = `draft:${panel.id}:${draftId}`
-      return h.div.key(key).children(
-        DraftChild(h, {
-          key,
-          props: { draftId, title: draftTitle },
-          onEmit: event =>
-            toPanels(
-              LayoutMessage.OpenedPanel({ kind: draftKind, params: { draftId: event.draftId, title: event.title }, title: event.title, panel: panel.id }),
-            ),
-        }),
-      )
     }
     const entry = islands.find(candidate => candidate.id === panel.kind)
     if (entry !== undefined) return h.div.class(shellStyles.panelPadding).children(island(h, entry, panel.params, panel.id))
