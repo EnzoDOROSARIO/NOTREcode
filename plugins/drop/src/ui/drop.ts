@@ -92,6 +92,8 @@ export const DropMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   /** The pictures of the rows, as data URLs, and why one could not be read. */
   Thumbs: { read: Schema.Record(Schema.String, Schema.String), failed: Schema.Record(Schema.String, Schema.String) },
+  /** An opened picture read whole, as a data URL; `src` is `''` and `why` says why when it could not be read. */
+  Picture: { id: Schema.String, src: Schema.String, why: Schema.String },
   /** A picture pressed: the viewer opens it full size. */
   ClickedImage: { id: Schema.String },
   ClickedCloseImage: {},
@@ -338,6 +340,31 @@ export class LoadThumbs extends Command.Service<LoadThumbs>()('drop-island/LoadT
   )
 }
 
+/**
+ * An opened picture's whole bytes, for the detail and the viewer: a row's thumbnail is at most 256 px a side, so the
+ * picture a person opens is read in full, once, while the thumbnail holds its place.
+ */
+export class LoadPicture extends Command.Service<LoadPicture>()('drop-island/LoadPicture', {
+  args: { id: Schema.String, artifact: Schema.String },
+  success: DropMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ id, artifact }: { readonly id: string; readonly artifact: string }) =>
+        client.invokeById('artifacts.get', { id: artifact, include: 'base64' }).pipe(
+          Effect.map(answered => {
+            const stored = Stored(answered)
+            return stored._tag === 'None' || stored.value.base64 === null
+              ? DropMessage.Picture({ id, src: '', why: 'The store holds no bytes for this picture: download it instead.' })
+              : DropMessage.Picture({ id, src: `data:${stored.value.artifact.mediaType};base64,${stored.value.base64}`, why: '' })
+          }),
+          Effect.catch(error => Effect.succeed(DropMessage.Picture({ id, src: '', why: describeError(error) }))),
+        )
+    }),
+  )
+}
+
 /** A dropped, picked or pasted file, read for `drop.send`. A folder has no bytes to read: the person is told to send what is inside. */ export class ReadSendFile extends Command.Service<ReadSendFile>()(
   'drop-island/ReadSendFile',
   {
@@ -579,6 +606,8 @@ const DropModel = Schema.Struct({
   download: Schema.NullOr(Schema.Struct({ name: Schema.String, href: Schema.String })),
   /** The pictures of the rows, as data URLs, keyed by drop id; `unreadable` keeps why one could not be read. */
   thumbs: Schema.Record(Schema.String, Schema.String),
+  /** The opened pictures read whole, keyed by drop id: the detail and the viewer draw these, a row its thumbnail. */
+  pictures: Schema.Record(Schema.String, Schema.String),
   unreadable: Schema.Record(Schema.String, Schema.String),
   /** Picture reads asked for and not answered yet. */
   asked: Schema.Array(Schema.String),
@@ -618,6 +647,17 @@ const wantedPictures = (model: DropModel) =>
 const withThumbs = (next: DropModel) => {
   const wanted = wantedPictures(next)
   return { next: { ...next, asked: [...next.asked, ...wanted.map(want => want.id)] }, wanted }
+}
+
+/** An opened picture as drawn: the whole picture once read, its thumbnail until then; `''` when neither is read. */
+const shownPicture = (model: DropModel, id: string): string => model.pictures[id] ?? model.thumbs[id] ?? ''
+
+/** The read an opened picture needs: its stored file, unless it was read already or is not a picture. */
+const pictureRead = (model: DropModel, id: string) => {
+  const row = model.opened?.id === id ? model.opened : model.rows.find(each => each.id === id)
+  return row === undefined || !isPicture(row) || row.artifact === null || model.pictures[id] !== undefined
+    ? []
+    : [LoadPicture.make({ id, artifact: row.artifact })]
 }
 
 /** `2026-11-29 09:04` in UTC: the same moment in every reader's browser. */
@@ -724,8 +764,8 @@ const payloadView = DropsDef.fragment((h, model: DropModel) => {
   if (payload.kind === 'file')
     return h.div.class(styles.detail).children(
       // The picture itself, above its download: what arrived, not only its name.
-      model.opened !== null && model.thumbs[model.opened.id] !== undefined
-        ? pictureView(h, { src: model.thumbs[model.opened.id] ?? '', id: model.opened.id, name: payload.name, detail: true })
+      model.opened !== null && shownPicture(model, model.opened.id) !== ''
+        ? pictureView(h, { src: shownPicture(model, model.opened.id), id: model.opened.id, name: payload.name, detail: true })
         : [],
       h.p.class(panelClasses.note).children(`${payload.name} · ${payload.mediaType} · ${bytes(payload.size)}`),
       payload.risky ? riskyWarning(h, 'A file:') : [],
@@ -887,7 +927,7 @@ const boxView = DropsDef.fragment((h, model: DropModel) =>
  * is AirDrop's Quick Look, so a drop never sends the person to another panel to see what arrived.
  */
 const imageView = DropsDef.fragment((h, model: DropModel) => {
-  const src = model.thumbs[model.viewing] ?? ''
+  const src = shownPicture(model, model.viewing)
   const name = model.rows.find(each => each.id === model.viewing)?.name ?? model.opened?.name ?? 'the picture'
   return Dialog(h, {
     key: `drop-image-${model.instance}`,
@@ -977,6 +1017,7 @@ export const DropsNoDeps = DropsDef.make({
       revealed: '',
       download: null,
       thumbs: {},
+      pictures: {},
       unreadable: {},
       asked: [],
       viewing: '',
@@ -1019,7 +1060,8 @@ export const DropsNoDeps = DropsDef.make({
         viewing: '',
         error: '',
       })
-      return wanted.length === 0 ? $.set(next) : $.set(next).run(LoadThumbs.make({ wanted }))
+      const opening = $.set(next).run(...pictureRead(next, drop.id))
+      return wanted.length === 0 ? opening : opening.run(LoadThumbs.make({ wanted }))
     },
     Closed: $ => $.evolve({ openId: '', opened: null, payload: null, revealed: '', download: null, viewing: '' }),
     Thumbs: ($, { read, failed }) => {
@@ -1032,7 +1074,9 @@ export const DropsNoDeps = DropsDef.make({
       })
       return wanted.length === 0 ? $.set(next) : $.set(next).run(LoadThumbs.make({ wanted }))
     },
-    ClickedImage: ($, { id }) => $.evolve({ viewing: id }),
+    ClickedImage: ($, { id }) => $.evolve({ viewing: id }).run(...pictureRead($.model, id)),
+    // A picture that cannot be read whole keeps its thumbnail, and the notice says why.
+    Picture: ($, { id, src, why }) => (src === '' ? $.evolve({ notice: why }) : $.evolve({ pictures: { ...$.model.pictures, [id]: src } })),
     ClickedCloseImage: $ => $.evolve({ viewing: '' }),
     ClickedHide: $ => $.evolve({ revealed: '' }),
     ClickedReveal: $ => {
@@ -1192,6 +1236,7 @@ export const Drops = DropsNoDeps.pipe(
     RevokeDrop.layer,
     DownloadFile.layer,
     LoadThumbs.layer,
+    LoadPicture.layer,
     ReadSendFile.layer,
     LoadTargets.layer,
     SendFile.layer,

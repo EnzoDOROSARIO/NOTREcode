@@ -45,7 +45,7 @@ describe('the Drops panel from its scenes', () => {
     }),
   )
 
-  it.effect('a picture row reads its thumbnail, never the full image', () =>
+  it.effect('a picture row reads its thumbnail, and the opened picture reads the full image', () =>
     Effect.gen(function* () {
       const scene = scenes.scenes.find(each => each.id === 'drop-populated')
       assert.isDefined(scene)
@@ -98,6 +98,16 @@ describe('the Drops panel from its scenes', () => {
       assert.deepStrictEqual(
         asked.filter(call => call.operation === 'artifacts.get'),
         [{ operation: 'artifacts.get', input: { id: 'art_whiteboard', include: 'thumbnail' } }],
+      )
+      // Opened in the viewer, the picture is read whole: the thumbnail is only for the row.
+      yield* play.click(Locator.inside(Locator.attr('data-drop', picture.id), Locator.attr('data-drop-action', 'view')))
+      yield* play.expect(Locator.attr('data-drop-image', picture.id)).toHaveAttribute('src', 'data:image/png;base64,UklGRg==')
+      assert.deepStrictEqual(
+        asked.filter(call => call.operation === 'artifacts.get').map(call => call.input),
+        [
+          { id: 'art_whiteboard', include: 'thumbnail' },
+          { id: 'art_whiteboard', include: 'base64' },
+        ],
       )
     }),
   )

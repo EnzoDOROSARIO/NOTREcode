@@ -13,6 +13,7 @@ import {
   DropsEvents,
   DropsNoDeps,
   LoadDrops,
+  LoadPicture,
   LoadThumbs,
   OpenDrop,
   RegisterDropKey,
@@ -91,7 +92,10 @@ const shot: Drop = {
 }
 
 /** Its bytes as the panel reads them: a data URL, since a drop is never served from a URL that outlives it. */
-const shotSrc = 'data:image/png;base64,iVBORw0KGgo='
+const shotSrc = 'data:image/webp;base64,UklGRg=='
+
+/** The whole picture, read once it is opened: the thumbnail is only for the row. */
+const shotFull = 'data:image/png;base64,iVBORw0KGgo='
 
 /** A sealed secret as `drop.open` answers it: the header and the parts, never plaintext. */
 const envelope: SealedEnvelope = {
@@ -433,8 +437,13 @@ describe('Drops on Effect UI', () => {
         .click(inDrop(shot.id, Locator.attr('data-drop-action', 'view')))
         .expect(Locator.attr('data-drop-image-view', shot.id))
         .toExist()
+        // The thumbnail holds the place while the whole picture is read, then the viewer shows the picture itself.
         .expect(Locator.attr('data-drop-image', shot.id))
         .toHaveAttribute('src', shotSrc)
+        .expectExact(LoadPicture.make({ id: shot.id, artifact: 'art_shot' }))
+        .resolve(LoadPicture, DropMessage.Picture({ id: shot.id, src: shotFull, why: '' }))
+        .expect(Locator.attr('data-drop-image', shot.id))
+        .toHaveAttribute('src', shotFull)
         .click(Locator.attr('data-drop-action', 'close-image'))
         .expect(Locator.attr('data-drop-image-view', shot.id))
         .toBeAbsent()
@@ -455,7 +464,12 @@ describe('Drops on Effect UI', () => {
         )
         .expect(Locator.attr('data-drop-detail', shot.id))
         .toExist()
+        .expectExact(LoadPicture.make({ id: shot.id, artifact: 'art_shot' }))
+        .resolve(LoadPicture, DropMessage.Picture({ id: shot.id, src: shotFull, why: '' }))
         .expect(Locator.attr('data-drop-image', shot.id))
+        .toHaveAttribute('src', shotFull)
+        // The row keeps its thumbnail: only the opened picture is read whole.
+        .expect(inDrop(shot.id, Locator.attr('data-drop-thumb', shot.id)))
         .toHaveAttribute('src', shotSrc)
         .expect(Locator.attr('data-drop-action', 'download'))
         .toExist()
