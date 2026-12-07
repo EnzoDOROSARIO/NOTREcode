@@ -5,7 +5,7 @@ import { Console, Effect, Path } from 'effect'
 import { PlanTruth } from './plan-truth.ts'
 
 /**
- * `node --run plans:check`: plan rows marked not started (`open`, `○`) that name a test file or an operation id main
+ * `node --run plans:truth`: plan rows marked not started (`open`, `○`) that name a test file or an operation id main
  * already has, and decision ids used twice in one plan. Warnings only, exit 0: the lead reads the list and decides;
  * nothing here rewrites a plan.
  */
