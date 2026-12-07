@@ -44,7 +44,9 @@ for r in $(jj log -r "roots(main@origin..$(tip))" --no-graph -T 'commit_id.short
 
 # The budget files and pictures take main's side (budgets are set from the measured build below, and a stale picture is
 # caught by captures:check); generated files take main's copy and are regenerated. A plan or doc both sides only added
-# to keeps both additions, and the flat stamps file merges key by key (resolve.sh). Anything else is a real conflict.
+# to keeps both additions, and the flat stamps file merges key by key (resolve.sh). A CLI render-parity recording or a TUI
+# frame takes the line's side: the gate's tests re-run it on the integrated tree and judge it. Anything else is a real
+# conflict.
 budgets='apps/web/src/bundle-size.ts apps/cli/test/thin-import-graph.test.ts packages/docklayout/test/bundle-size.ts packages/sdk/test/browser-bundle-size.test.ts'
 for _ in $(seq 1 12); do
   r=$(first_conflict); [ -z "$r" ] && break
@@ -55,6 +57,7 @@ for _ in $(seq 1 12); do
     case " $budgets " in *" $f "*) jj restore --from main@origin "$f" >/dev/null 2>&1; continue ;; esac
     case $f in
       *.png | apps/web/artifacts/capture-stamps/*) jj restore --from main@origin "$f" >/dev/null 2>&1 ;;
+      apps/cli/artifacts/render-parity/* | apps/tui/test/__screens__/*) jj resolve -r "$r" --tool :theirs "$f" >/dev/null 2>&1 ;;
       tooling/ui-scenes/index.json | docs/research/README.md | *.gen.ts | *.gen.json | */generated/*) jj restore --from main@origin "$f" >/dev/null 2>&1; regen=1 ;;
       plans/*.md | docs/*.md | apps/web/artifacts/capture-stamps.json)
         bash "$HERE/resolve.sh" "$f" || { echo "$B: UNHANDLED $f in $r (a side changes lines, not only adds)"; jj new main@origin >/dev/null 2>&1; exit 2; } ;;
@@ -86,6 +89,30 @@ if [ -n "$RAISES" ]; then
 
 $RAISES" >/dev/null
   T=$(jj log -r @ --no-graph -T 'commit_id.short(12)'); jj new >/dev/null 2>&1
+fi
+# A capture main left stale under the line is retaken here, one group at a time, and committed on the line; a group with
+# no known retake, or one still stale after its retake, refuses the line as before.
+retake_stale() {
+  local out groups g
+  out=$(timeout 900 node --run captures:check 2>&1)
+  case "$out" in *"every committed capture"*) return 0 ;; esac
+  groups=$(echo "$out" | sed -nE 's/^✗ ((panel|scene):[A-Za-z0-9._-]+):.*/\1/p')
+  [ -n "$groups" ] || return 1
+  for g in $groups; do
+    case $g in
+      panel:*) MAOCODE_SCREENSHOTS=1 timeout 900 node --run proofs:generate -- --group "$g" >/dev/null 2>&1 ;;
+      scene:*)
+        MAOCODE_SCREENSHOTS=1 MAOCODE_SCENE_PLUGINS="${g#scene:}" timeout 900 \
+          pnpm exec vitest run --project system apps/web/test/scene-captures.system.test.ts -t 'opens every scene' >/dev/null 2>&1 ;;
+    esac || return 1
+  done
+  echo $groups
+}
+RETAKEN=$(retake_stale)
+if [ -n "$RETAKEN" ] && [ -n "$(jj diff --name-only 2>/dev/null)" ]; then
+  jj describe -m "test(web): retake $RETAKEN on today's main" >/dev/null
+  T=$(jj log -r @ --no-graph -T 'commit_id.short(12)'); jj new >/dev/null 2>&1
+  echo "$B: retook $RETAKEN"
 fi
 CC=$(timeout 900 node --run captures:check 2>&1 | tail -3); echo "$B: captures: $(echo "$CC" | tail -1)"
 jj new main@origin >/dev/null 2>&1

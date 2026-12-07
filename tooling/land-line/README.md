@@ -22,7 +22,8 @@ MAOCODE_FLEET_DIR=~/dev/maocode-threads tooling/land-line/land-line.sh <tip-comm
    | Conflicted path                                                                                      | Resolution                                                                                                                                                          |
    | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
    | the four budget files (web, thin TUI graph, docklayout, SDK client)                                  | main's side; step 6 sets them from the measured build                                                                                                               |
-   | `*.png`, `apps/web/artifacts/capture-stamps/*`                                                       | main's side; step 7 refuses the line if a picture is stale                                                                                                          |
+   | `*.png`, `apps/web/artifacts/capture-stamps/*`                                                       | main's side; step 7 retakes a picture that is stale                                                                                                                 |
+   | `apps/cli/artifacts/render-parity/*`, `apps/tui/test/__screens__/*`                                  | the line's side (`jj resolve --tool :theirs`): the gate's tests re-run them on the integrated tree and judge them                                                   |
    | `tooling/ui-scenes/index.json`, `docs/research/README.md`, `*.gen.ts`, `*.gen.json`, `*/generated/*` | main's copy, then `node --run regen` once                                                                                                                           |
    | `plans/**/*.md`, `docs/**/*.md`                                                                      | a word-level three-way merge: edits on different lines both apply, two at one spot only when both add lines (main's first), then oxfmt ([`resolve.sh`](resolve.sh)) |
    | `apps/web/artifacts/capture-stamps.json` (a line built before the split)                             | key by key: a stamp the line changed wins, every other keeps main's                                                                                                 |
@@ -35,7 +36,10 @@ MAOCODE_FLEET_DIR=~/dev/maocode-threads tooling/land-line/land-line.sh <tip-comm
    hundred above it, in one `build:` commit with a `Budget-Raise:` trailer per number. The step is
    [`set-budgets.sh`](set-budgets.sh); the lander runs the same script once per batch when two stacked lines both moved a
    budget against main alone ([tooling/land-shard](../land-shard/README.md#the-fleet-scripts-that-call-it)).
-7. **Refuses stale captures**: `node --run captures:check` must say every committed capture shows its current UI.
+7. **Retakes stale captures**: each group `node --run captures:check` names as `panel:<x>` or `scene:<plugin>` is retaken
+   one at a time (`proofs:generate -- --group panel:<x>`, or the scene captures with `MAOCODE_SCENE_PLUGINS=<plugin>`) and
+   committed as `test(web): retake … on today's main`; a group of another kind, or one still stale after its retake,
+   refuses the line.
 8. **Pushes** the tip as `<bookmark>` and **enqueues** it (`landq.sh enqueue`, [tooling/land-queue](../land-queue/README.md)),
    then returns: it never waits on the lander. A detached follower waits for the entry's verdict, writes it to
    `$MAOCODE_FLEET_DIR/landq/follow-<seq>-<bookmark>.log` and runs `LAND_LINE_AFTER_LAND` or `LAND_LINE_ON_REFUSAL`. On
@@ -55,7 +59,7 @@ MAOCODE_FLEET_DIR=~/dev/maocode-threads tooling/land-line/land-line.sh <tip-comm
 
 Machine names, addresses and paths live in those variables, never in this directory.
 
-Exit codes: 0 queued (or landed with `LAND_LINE_WAIT=1`), 1 bad tip, 2 conflicts left, 3 stale captures, 4 push refused or
+Exit codes: 0 queued (or landed with `LAND_LINE_WAIT=1`), 1 bad tip, 2 conflicts left, 3 captures still stale after the retake, 4 push refused or
 not enqueued, 5 the lander refused (`LAND_LINE_WAIT=1`), 64 usage.
 
 Provenance: ported from the lead's scratch `land1.sh` (2026-12-06). Its two merge resolvers (`union.py` for Markdown
