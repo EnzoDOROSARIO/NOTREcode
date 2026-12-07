@@ -45,6 +45,63 @@ describe('the Drops panel from its scenes', () => {
     }),
   )
 
+  it.effect('a picture row reads its thumbnail, never the full image', () =>
+    Effect.gen(function* () {
+      const scene = scenes.scenes.find(each => each.id === 'drop-populated')
+      assert.isDefined(scene)
+      const picture = {
+        id: 'drp_7p8q9r0s1t2v3w4x',
+        from: 'Pixel 9',
+        to: 'owner',
+        kind: 'file',
+        name: 'whiteboard.png',
+        size: 4_194_304,
+        risky: false,
+        mediaType: 'image/png',
+        artifact: 'art_whiteboard',
+        note: null,
+        thread: null,
+        status: 'delivered',
+        createdAt: 1_767_225_600_000,
+        expiresAt: 1_767_312_000_000,
+        viewOnce: false,
+      }
+      const thumbnail = {
+        operation: 'artifacts.get',
+        reply: {
+          ok: true as const,
+          output: {
+            artifact: { mediaType: 'image/png' },
+            base64: 'UklGRg==',
+            thumbnail: { mediaType: 'image/webp', width: 256, height: 192, hint: null },
+          },
+        },
+      }
+      const kernel = yield* SceneKernel.make({
+        scene: 'drop-picture',
+        fixtures: [
+          { operation: 'drop.list', reply: { ok: true, output: { drops: [picture] } } },
+          ...scene.fixtures.filter(fixture => fixture.operation !== 'drop.list' && fixture.operation !== 'artifacts.get'),
+          thumbnail,
+        ],
+      })
+      const asked: Array<{ readonly operation: string; readonly input: unknown }> = []
+      const recording: typeof kernel.client = {
+        ...kernel.client,
+        invokeById: (operation, input) => {
+          asked.push({ operation, input })
+          return kernel.client.invokeById(operation, input)
+        },
+      }
+      const play = yield* HtmlPlay.make(Drops, {}).pipe(Effect.provide(TestHost.layer()), Effect.provideService(KernelClient, KernelClient.of(recording)))
+      yield* play.expect(Locator.attr('data-drop-thumb', picture.id)).toHaveAttribute('src', 'data:image/webp;base64,UklGRg==')
+      assert.deepStrictEqual(
+        asked.filter(call => call.operation === 'artifacts.get'),
+        [{ operation: 'artifacts.get', input: { id: 'art_whiteboard', include: 'thumbnail' } }],
+      )
+    }),
+  )
+
   it.effect('error: the read failure with its recovery, never the empty state', () =>
     Effect.gen(function* () {
       const play = yield* panelOn('drop-error')

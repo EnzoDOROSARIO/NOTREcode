@@ -70,7 +70,7 @@ const targets = {
     },
   },
 }
-/** The screenshot's stored bytes, which its row reads for the thumbnail. */
+/** The screenshot's thumbnail (`include: "thumbnail"`), which its row reads; the PNG is small enough to be its own. */
 const stored = {
   operation: 'artifacts.get',
   reply: {
@@ -92,7 +92,7 @@ const stored = {
       text: null,
       truncated: false,
       base64: screenshotBytes,
-      thumbnail: null,
+      thumbnail: { mediaType: 'image/png', width: 256, height: 160, hint: null },
     },
   },
 }

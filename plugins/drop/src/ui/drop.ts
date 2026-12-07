@@ -273,6 +273,9 @@ export class RevokeDrop extends Command.Service<RevokeDrop>()('drop-island/Revok
 
 /** The bytes of an opened file, as a data URL: the download never routes a drop through a URL that outlives it. */
 const Stored = Schema.decodeUnknownOption(Schema.Struct({ artifact: Schema.Struct({ mediaType: Schema.String }), base64: Schema.NullOr(Schema.String) }))
+const StoredThumbnail = Schema.decodeUnknownOption(
+  Schema.Struct({ base64: Schema.NullOr(Schema.String), thumbnail: Schema.NullOr(Schema.Struct({ mediaType: Schema.String })) }),
+)
 
 export class DownloadFile extends Command.Service<DownloadFile>()('drop-island/DownloadFile', {
   args: { artifact: Schema.String, name: Schema.String },
@@ -297,8 +300,9 @@ export class DownloadFile extends Command.Service<DownloadFile>()('drop-island/D
 }
 
 /**
- * The pictures of the rows, as data URLs: `artifacts.get` on the artifact each row names, so a thumbnail costs one read
- * of the bytes the drop already stores and never an `open` that would mark a one-time drop as read.
+ * The pictures of the rows, as data URLs: `artifacts.get` with `include: "thumbnail"` on the artifact each row names, so a
+ * row costs a picture at most 256 px a side (the stored bytes when the server cannot resize) and never an `open` that
+ * would mark a one-time drop as read.
  */
 export class LoadThumbs extends Command.Service<LoadThumbs>()('drop-island/LoadThumbs', {
   args: { wanted: Schema.Array(Schema.Struct({ id: Schema.String, artifact: Schema.String })) },
@@ -312,12 +316,12 @@ export class LoadThumbs extends Command.Service<LoadThumbs>()('drop-island/LoadT
         Effect.forEach(
           wanted,
           want =>
-            client.invokeById('artifacts.get', { id: want.artifact, include: 'base64' }).pipe(
+            client.invokeById('artifacts.get', { id: want.artifact, include: 'thumbnail' }).pipe(
               Effect.map(answered => {
-                const stored = Stored(answered)
-                return stored._tag === 'None' || stored.value.base64 === null
+                const stored = StoredThumbnail(answered)
+                return stored._tag === 'None' || stored.value.base64 === null || stored.value.thumbnail === null
                   ? { id: want.id, src: '', why: 'The store holds no bytes for this picture: open the drop to download it.' }
-                  : { id: want.id, src: `data:${stored.value.artifact.mediaType};base64,${stored.value.base64}`, why: '' }
+                  : { id: want.id, src: `data:${stored.value.thumbnail.mediaType};base64,${stored.value.base64}`, why: '' }
               }),
               Effect.catch(error => Effect.succeed({ id: want.id, src: '', why: describeError(error) })),
             ),
