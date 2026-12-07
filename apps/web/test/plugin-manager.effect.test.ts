@@ -94,6 +94,34 @@ describe('Settings › Plugins on Effect UI', () => {
   // The sheet a case opens is written to the URL (`plugin=`), and the next case's init reads it back.
   beforeEach(() => globalThis.history.replaceState(null, '', '/'))
 
+  it.effect('scene: Saving to names the own profile, a switch goes there, and This machine writes the installation', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
+      s.resolve(
+        LoadPlugins,
+        PluginManagerMessage.Loaded({ plugins: [summary({ id: 'tracing', status: 'disabled' })], packs: [pack], profile: { name: 'alex', own: true } }),
+      )
+        .expect(Locator.attr('data-save-to', 'auto'))
+        .toHaveText('alex profile')
+        .click(Locator.attr('id', 'plugin-toggle-tracing'))
+        .expectExact(SetPluginEnabled.make({ id: 'tracing', enabled: true, open: '', withDependents: false, scope: 'profile' }))
+        .resolve(SetPluginEnabled, PluginManagerMessage.Changed({ notice: 'Enabled tracing', open: '' }))
+        .resolve(LoadPlugins, loaded([summary({ id: 'tracing' })]))
+        .click(Locator.attr('data-save-to', 'installation'))
+        .click(Locator.attr('id', 'plugin-toggle-tracing'))
+        .expectExact(LoadImpact.make({ id: 'tracing' }))
+        .resolve(LoadImpact, PluginManagerMessage.ReceivedImpact({ impact: { id: 'tracing', core: false, turnsOff: [], degrades: [], ui: [] } }))
+        .expectExact(SetPluginEnabled.make({ id: 'tracing', enabled: false, open: '', withDependents: false, scope: null }))
+        .resolve(SetPluginEnabled, PluginManagerMessage.Changed({ notice: 'Disabled tracing', open: '' }))
+        .resolve(LoadPlugins, loaded([summary({ id: 'tracing', status: 'disabled' })]))
+      const builtin = yield* HtmlScene.make(PluginManagerNoDeps, {})
+      builtin
+        .resolve(LoadPlugins, PluginManagerMessage.Loaded({ plugins: [], packs: [pack], profile: { name: 'minimal', own: false } }))
+        .expect(Locator.attr('id', 'plugin-new-profile'))
+        .toHaveText('New profile')
+    }),
+  )
+
   it.effect('scene: the list counts what is on, and a switch asks for that plugin to be disabled', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
@@ -105,7 +133,7 @@ describe('Settings › Plugins on Effect UI', () => {
         .click(Locator.attr('id', 'plugin-toggle-inbox'))
         .expectExact(LoadImpact.make({ id: 'inbox' }))
         .resolve(LoadImpact, PluginManagerMessage.ReceivedImpact({ impact: { id: 'inbox', core: false, turnsOff: [], degrades: [], ui: [] } }))
-        .expectExact(SetPluginEnabled.make({ id: 'inbox', enabled: false, open: '', withDependents: false }))
+        .expectExact(SetPluginEnabled.make({ id: 'inbox', enabled: false, open: '', withDependents: false, scope: null }))
         .resolve(SetPluginEnabled, PluginManagerMessage.Changed({ notice: 'Disabled inbox', open: '' }))
         .resolve(LoadPlugins, loaded([summary({ id: 'inbox', status: 'disabled' }), summary({ id: 'tracing', status: 'disabled' })]))
         .expect(Locator.attr('data-plugin', 'inbox'))
@@ -374,7 +402,7 @@ describe('Settings › Plugins on Effect UI', () => {
         .expectExact(LoadImpact.make({ id: 'members' }))
         .resolve(LoadImpact, PluginManagerMessage.ReceivedImpact({ impact }))
         .resolve(AskDisable, PluginManagerMessage.ConfirmedDisable({ id: 'members' }))
-        .expectExact(SetPluginEnabled.make({ id: 'members', enabled: false, open: '', withDependents: true }))
+        .expectExact(SetPluginEnabled.make({ id: 'members', enabled: false, open: '', withDependents: true, scope: null }))
         .resolve(
           SetPluginEnabled,
           PluginManagerMessage.Disabled({
@@ -388,7 +416,7 @@ describe('Settings › Plugins on Effect UI', () => {
         .expect(Locator.attr('data-follow-up', 'processes'))
         .toHaveText('invites keeps a link server runningmao processes stop invites')
         .click(Locator.attr('id', 'plugin-undo'))
-        .expectExact(EnablePlugins.make({ ids: ['members', 'invites'] }))
+        .expectExact(EnablePlugins.make({ ids: ['members', 'invites'], scope: null }))
         .resolve(EnablePlugins, PluginManagerMessage.Changed({ notice: 'Turned back on members, invites', open: '' }))
         .resolve(LoadPlugins, loaded([summary({ id: 'members' }), summary({ id: 'invites' })]))
         .expect(Locator.attr('id', 'plugin-undo'))

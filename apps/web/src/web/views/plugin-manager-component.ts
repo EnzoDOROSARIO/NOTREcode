@@ -27,6 +27,7 @@ import { Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
+import { ProfileTarget, SaveTarget, SaveTargets } from './save-target.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
 import { askPerson } from '@maocode/web-plugin/ask-person'
@@ -51,7 +52,18 @@ import { disableCommand } from '@maocode/runtime-contracts/plugin-surface'
 const FollowUp = Schema.Struct({ plugin: Schema.String, message: Schema.String, next: Schema.String })
 
 export const PluginManagerMessage = UiSchema.TaggedEnum({
-  Loaded: { plugins: Schema.Array(PluginSummary), packs: Schema.Array(PackSummary) },
+  Loaded: {
+    plugins: Schema.Array(PluginSummary),
+    packs: Schema.Array(PackSummary),
+    /** The profile that applies here (`profiles.list`); absent when nothing answered. */
+    profile: Schema.optionalKey(Schema.NullOr(ProfileTarget)),
+  },
+  /** Saving to: where the next switch goes. */
+  ChoseTarget: { target: SaveTarget },
+  /** New profile's name as typed; `null` closes it. */
+  ProfileDrafted: { name: Schema.NullOr(Schema.String) },
+  CreateProfileAsked: {},
+  ProfileCreated: { error: Schema.String },
   Typed: { value: Schema.String },
   Toggled: { id: Schema.String, enabled: Schema.Boolean },
   Opened: { id: Schema.String },
@@ -168,8 +180,8 @@ export class LoadPlugins extends Command.Service<LoadPlugins>()('plugin-manager-
     Effect.gen(function* () {
       const client = yield* KernelClient
       return () =>
-        Effect.all([client.invoke(pluginsList, {}), client.invoke(packsList, {})], { concurrency: 'unbounded' }).pipe(
-          Effect.map(([plugins, packs]) => PluginManagerMessage.Loaded({ plugins, packs })),
+        Effect.all([client.invoke(pluginsList, {}), client.invoke(packsList, {}), SaveTargets.load(client)], { concurrency: 'unbounded' }).pipe(
+          Effect.map(([plugins, packs, profile]) => PluginManagerMessage.Loaded({ plugins, packs, profile })),
           Effect.catch(failed),
         )
     }),
@@ -226,17 +238,46 @@ export class RevertPluginVersion extends Command.Service<RevertPluginVersion>()(
   )
 }
 
-export class SetPluginEnabled extends Command.Service<SetPluginEnabled>()('plugin-manager-island/SetPluginEnabled', {
-  args: { id: Schema.String, enabled: Schema.Boolean, open: Schema.String, withDependents: Schema.Boolean },
+/** A switch's file: `null` this machine, `profile` the person's own profile (Saving to). */
+const SwitchTarget = Schema.NullOr(Schema.Literal('profile'))
+type SwitchTarget = typeof SwitchTarget.Type
+
+/** New profile: one of the person's own, from the built-in that applies, made the one that applies (R14). */
+class CreatePluginsProfile extends Command.Service<CreatePluginsProfile>()('plugin-manager-island/CreateProfile', {
+  args: { name: Schema.String, from: Schema.NullOr(ProfileTarget) },
   success: PluginManagerMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return (args: { readonly id: string; readonly enabled: boolean; readonly open: string; readonly withDependents: boolean }) =>
-        (args.enabled
-          ? client.invoke(pluginsEnable, { id: args.id })
-          : client.invoke(pluginsDisable, args.withDependents ? { id: args.id, withDependents: true } : { id: args.id })
+      return ({ name, from }: { readonly name: string; readonly from: ProfileTarget | null }) =>
+        SaveTargets.create(client, { name, from }).pipe(
+          Effect.as(PluginManagerMessage.ProfileCreated({ error: '' })),
+          Effect.catch(error => Effect.succeed(PluginManagerMessage.ProfileCreated({ error: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+export class SetPluginEnabled extends Command.Service<SetPluginEnabled>()('plugin-manager-island/SetPluginEnabled', {
+  args: { id: Schema.String, enabled: Schema.Boolean, open: Schema.String, withDependents: Schema.Boolean, scope: SwitchTarget },
+  success: PluginManagerMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return (args: {
+        readonly id: string
+        readonly enabled: boolean
+        readonly open: string
+        readonly withDependents: boolean
+        readonly scope: SwitchTarget
+      }) => {
+        const target = args.scope === null ? { id: args.id } : { id: args.id, scope: args.scope }
+        return (
+          args.enabled
+            ? client.invoke(pluginsEnable, target)
+            : client.invoke(pluginsDisable, args.withDependents ? { ...target, withDependents: true } : target)
         ).pipe(
           Effect.map(result => {
             const notice = changeNotice(
@@ -250,6 +291,7 @@ export class SetPluginEnabled extends Command.Service<SetPluginEnabled>()('plugi
           }),
           Effect.catch(failed),
         )
+      }
     }),
   )
 }
@@ -273,14 +315,14 @@ export class LoadImpact extends Command.Service<LoadImpact>()('plugin-manager-is
 
 /** Undo: turns the set back on one by one, requirements first, as the disable named them. */
 export class EnablePlugins extends Command.Service<EnablePlugins>()('plugin-manager-island/EnablePlugins', {
-  args: { ids: Schema.Array(Schema.String) },
+  args: { ids: Schema.Array(Schema.String), scope: SwitchTarget },
   success: PluginManagerMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ ids }: { readonly ids: ReadonlyArray<string> }) =>
-        Effect.forEach(ids, id => client.invoke(pluginsEnable, { id }), { concurrency: 1, discard: true }).pipe(
+      return ({ ids, scope }: { readonly ids: ReadonlyArray<string>; readonly scope: SwitchTarget }) =>
+        Effect.forEach(ids, id => client.invoke(pluginsEnable, scope === null ? { id } : { id, scope }), { concurrency: 1, discard: true }).pipe(
           Effect.map(() => PluginManagerMessage.Changed({ notice: `Turned back on ${ids.join(', ')}`, open: '' })),
           Effect.catch(failed),
         )
@@ -520,6 +562,7 @@ export class AskRemovePlugin extends Command.Service<AskRemovePlugin>()('plugin-
 
 /** The Commands the panel runs, and the services their layers provide at mount. */
 type ManagerService =
+  | CreatePluginsProfile
   | LoadImpact
   | AskDisable
   | EnablePlugins
@@ -567,8 +610,18 @@ const PluginManagerModel = Schema.Struct({
   /** The set the last disable turned off, for Undo; empty when there is nothing to undo. */
   undo: Schema.Array(Schema.String),
   error: Schema.String,
+  /** Where the next switch goes (Saving to). */
+  saveTo: SaveTarget,
+  /** The profile that applies here, `null` when none does. */
+  profile: Schema.NullOr(ProfileTarget),
+  /** New profile's name while it is open. */
+  profileDraft: Schema.NullOr(Schema.String),
+  profileError: Schema.String,
 })
 type PluginManagerModel = typeof PluginManagerModel.Type
+
+/** The file a switch goes to: the person's own profile while Saving to names it, else this machine. */
+const switchScope = (model: PluginManagerModel): SwitchTarget => (SaveTargets.scopeOf(model) === null ? null : 'profile')
 
 /** A step the panel takes: the Model it holds, and the Commands it runs. */
 interface ManagerStep {
@@ -1193,6 +1246,16 @@ const listView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
   const on = model.plugins.filter(PluginGroups.isOn).length
   const failed = model.plugins.filter(plugin => plugin.status === 'failed').length
   return [
+    SaveTargets.view(h, {
+      id: 'plugin',
+      saveTo: model.saveTo,
+      profile: model.profile,
+      draft: model.profileDraft,
+      error: model.profileError,
+      onPick: target => PluginManagerMessage.ChoseTarget({ target }),
+      onDraft: name => PluginManagerMessage.ProfileDrafted({ name }),
+      onCreate: PluginManagerMessage.CreateProfileAsked(),
+    }),
     h.div.class(styles.toolbar).children(
       h.input
         .attr('type', 'search')
@@ -1410,6 +1473,10 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       followUps: [],
       undo: [],
       error: '',
+      saveTo: 'auto',
+      profile: null,
+      profileDraft: null,
+      profileError: '',
     }).run(
       LoadPlugins.make(),
       ...(opened === '' ? [] : [LoadPluginDetail.make({ id: opened })]),
@@ -1417,7 +1484,15 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
     )
   },
   update: {
-    Loaded: ($, { plugins, packs }) => $.evolve({ plugins, packs, busy: false }),
+    Loaded: ($, { plugins, packs, profile }) => $.evolve({ plugins, packs, busy: false, profile: profile === undefined ? $.model.profile : profile }),
+    ChoseTarget: ($, { target }) => $.evolve({ saveTo: target }),
+    ProfileDrafted: ($, { name }) => $.evolve({ profileDraft: name, profileError: '' }),
+    CreateProfileAsked: $ =>
+      $.model.profileDraft === null || $.model.profileDraft.trim() === ''
+        ? $
+        : $.run(CreatePluginsProfile.make({ name: $.model.profileDraft.trim(), from: $.model.profile })),
+    ProfileCreated: ($, { error }) =>
+      error === '' ? $.evolve({ profileDraft: null, profileError: '', saveTo: 'auto' }).run(LoadPlugins.make()) : $.evolve({ profileError: error }),
     Typed: ($, { value }) => {
       PageUrl.write({ pluginsQ: value.trim() === '' ? null : value })
       return $.evolve({ query: value })
@@ -1442,20 +1517,23 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
     // Turning on acts at once; turning off reads what goes with it first (D5), so the switch never fails silently.
     Toggled: ($, { id, enabled }) =>
       $.evolve({ busy: true, error: '' }).run(
-        enabled ? SetPluginEnabled.make({ id, enabled, open: $.model.selected, withDependents: false }) : LoadImpact.make({ id }),
+        enabled ? SetPluginEnabled.make({ id, enabled, open: $.model.selected, withDependents: false, scope: switchScope($.model) }) : LoadImpact.make({ id }),
       ),
     ReceivedImpact: ($, { impact }) =>
       impact.turnsOff.length === 0
-        ? $.run(SetPluginEnabled.make({ id: impact.id, enabled: false, open: $.model.selected, withDependents: false }))
+        ? $.run(SetPluginEnabled.make({ id: impact.id, enabled: false, open: $.model.selected, withDependents: false, scope: switchScope($.model) }))
         : $.evolve({ busy: false }).run(AskDisable.make({ id: impact.id, turnsOff: impact.turnsOff, degrades: impact.degrades, ui: impact.ui.length })),
     ConfirmedDisable: ($, { id }) =>
-      $.evolve({ busy: true, error: '' }).run(SetPluginEnabled.make({ id, enabled: false, open: $.model.selected, withDependents: true })),
+      $.evolve({ busy: true, error: '' }).run(
+        SetPluginEnabled.make({ id, enabled: false, open: $.model.selected, withDependents: true, scope: switchScope($.model) }),
+      ),
     Disabled: ($, { notice, open, followUps, undo }) =>
       $.evolve({ busy: false, notice, followUps, undo, error: '', selected: open !== '' && $.model.selected !== '' ? open : $.model.selected }).run(
         LoadPlugins.make(),
         ...(open !== '' && $.model.selected !== '' ? [LoadPluginDetail.make({ id: open })] : []),
       ),
-    Undo: $ => ($.model.undo.length === 0 ? $ : $.evolve({ busy: true, error: '' }).run(EnablePlugins.make({ ids: $.model.undo }))),
+    Undo: $ =>
+      $.model.undo.length === 0 ? $ : $.evolve({ busy: true, error: '' }).run(EnablePlugins.make({ ids: $.model.undo, scope: switchScope($.model) })),
     Opened: ($, { id }) => {
       PageUrl.write({ plugin: id === '' ? null : id }, 'push')
       return $.evolve({ selected: id, detail: null, error: '' }).run(LoadPluginDetail.make({ id }))
@@ -1588,6 +1666,7 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
 /** Settings › Plugins on Effect UI: its Commands read and write through the page's connection, provided by the island at mount. */
 export const PluginManager = PluginManagerNoDeps.pipe(
   Component.provide([
+    CreatePluginsProfile.layer,
     LoadImpact.layer,
     EnablePlugins.layer,
     AskDisable.layer.pipe(Layer.provide(PageDialog.layer)),

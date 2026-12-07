@@ -15,6 +15,7 @@ import {
   ConfigMessage,
   ConfigNoDeps,
   ConfigureOutside,
+  CreateProfile,
   LoadConfig,
   LoadOutside,
   LoadSource,
@@ -1235,7 +1236,22 @@ describe('Settings › Config on Effect UI', () => {
         .resolve(LoadConfig, loaded({ infos: [poll], values: [masked] }))
       const builtin = yield* HtmlScene.make(ConfigNoDeps, every)
       builtin.resolve(LoadConfig, ConfigMessage.Loaded({ plugins: [], settings: [], themes: [], profile: { name: 'minimal', own: false } }))
-      builtin.expect(Locator.attr('data-save-to', 'auto')).toHaveText('This machine').expect(Locator.attr('data-save-to', 'installation')).toBeAbsent()
+      builtin
+        .expect(Locator.attr('data-save-to', 'auto'))
+        .toHaveText('This machine')
+        .expect(Locator.attr('data-save-to', 'installation'))
+        .toBeAbsent()
+        .expect(Locator.attr('id', 'config-new-profile'))
+        .toHaveText('New profile')
+      const created = yield* Story.make(ConfigNoDeps, every)
+      created
+        .resolve(LoadConfig, ConfigMessage.Loaded({ plugins: [], settings: [], themes: [], profile: { name: 'minimal', own: false } }))
+        .send(ConfigMessage.ProfileDrafted({ name: 'work' }))
+        .send(ConfigMessage.CreateProfileAsked())
+        .expectExact(CreateProfile.make({ name: 'work', from: { name: 'minimal', own: false } }))
+        .resolve(CreateProfile, ConfigMessage.ProfileCreated({ error: '' }))
+        .resolve(LoadConfig, ConfigMessage.Loaded({ plugins: [], settings: [], themes: [], profile: { name: 'work', own: true } }))
+      assert.deepInclude(created.model, { profileDraft: null, saveTo: 'auto', profile: { name: 'work', own: true } })
     }),
   )
 })

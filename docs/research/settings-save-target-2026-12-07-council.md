@@ -225,3 +225,70 @@ OUGABOUGA
 **Ship:** B, after fixes 1 and 3. It solves the actual need better.
 
 SCORES a=7.5 b=7
+
+## Plugins page (2026-12-07, after S4), one round
+
+Blind: a = VS Code Profiles, b = ours (Plugins with the own profile, phone, New profile). Seats: Sol, Opus, DeepSeek Flash (briefs/flash-seat.sh --image).
+
+### psol
+
+OUGABOUGA
+
+**SHOWCASE**
+
+| Criterion | a /10 | b /10 |
+|---|---|---|
+| Layout | **8** · Profiles and details sit side by side. | **7** · Phone Back navigation works visually. The desktop overlay squeezes the list. |
+| Density | **8** · Compact, scannable profile and contents rows. | **5** · Two searches and stacked filters push plugin rows down. |
+| Type | **7** · Strong title, faint secondary labels. | **8** · Clear hierarchy and readable control labels on both screens. |
+| States | **8** · Selection, “In use,” and the new-window default have distinct cues. | **7** · “Create and use” and “Cancel” are clear. The draft name crowds the current destination. |
+| Polish | **8** · Consistent alignment and quiet chrome. | **7** · Consistent controls. The phone filter strip clips mid-label. |
+| Save target | **5** · “In use” identifies the active profile. The write destination is implicit. | **9** · “Saving to” names the selected profile or machine before the editable controls. |
+| Value origin | **2** · Contents lists resource categories. Individual origins are opaque. | **5** · The Overlay setting names its source and default. Plugin rows and Queue/Steer leave their source implicit. |
+
+**a should copy** b’s explicit “Saving to” selector and the source and default shown beside the Overlay setting.
+
+**I’d ship b**, with the save target kept visible on scroll and the effective layer named beside every editable value. Those two cues carry the most weight for autosave.
+
+SCORES a=6 b=7
+
+### popus
+
+OUGABOUGA
+
+**SHOWCASE**
+
+**a: VS Code Profiles**
+1. Layout 8: a clean master/detail split with the profile list on the left and its contents on the right.
+2. Density 7: calm and spacious, though a lot of the right pane is empty.
+3. Type 8: the hierarchy is clear (title, then section, then rows).
+4. States 6: it shows which profile is in use (✓ In use), but it has no empty, created or error states.
+5. Polish 8.
+6. Save target and value origin 4: you can see the active profile, but nothing on the settings themselves says where a change will land or which layer a value comes from.
+
+**b: ours**
+1. Layout 6: "Saving to" sits under the search box and a divider, so it reads like a filter. Plugins has 4 stacked rows of filters and chips before the first plugin.
+2. Density 5: too much filtering at the top. On the 390 px phone the category chip row is cut off at the right edge.
+3. Type 7: good headings. The lowercase "alex profile" next to "This machine" looks uneven.
+4. States 7: the New profile form works inline (name field, Create and use, Cancel). It leaves "This machine" next to the name field, and the buttons wrap onto their own line.
+5. Polish 6.
+6. Save target and value origin 8: the target is shown before any change, and each changed setting shows its origin ("Set in installation · default tab") with an accent bar and Reset. Plugin rows don't say which layer turned them on.
+
+**What each side should copy**
+1. b from a: move the target into the page header as one control with a ✓ In use mark on the active profile. Fold the filter rows into a single filter menu. Show which layer turned each plugin on, like a settings row does.
+2. a from b: show each value's origin on the row and offer Reset.
+
+**Ship: b.** It is the only one that meets the need of showing where a change saves and where each value comes from. It needs the header and filter cleanup first.
+
+SCORES a=6 b=7
+
+### pflash
+
+a — layout 8, density 7, type 8, states 8, polish 8; save-target 7, origin 3.  
+b — layout 7, density 6, type 8, states 8, polish 7; save-target 9, origin 4.
+
+a’s profile sidebar, selected/in-use state, and content grouping are calmer. b’s “Saving to: alex profile / This machine” is the strongest pre-change target cue, and pc’s inline “This machine → work0 / Create and use” handles the no-profile case well; phone keeps it visible. Neither shows per-value origin (local vs inherited/profile vs machine). b is denser with chip counts and two search fields, but target clarity matters more.
+
+Weaker a should copy b’s persistent save-target control, inline new-profile creation, and explicit autosave assurance. b should copy a’s simpler sidebar/selected-profile context and tighter category grouping; add origin badges per value. Ship b, after adding origin indicators; a feels cleaner but doesn’t satisfy the core target cue as directly.
+
+SCORES a=7 b=8

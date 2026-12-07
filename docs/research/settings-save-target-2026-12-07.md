@@ -42,3 +42,7 @@ Both seats would ship ours from round 3 on. Under 8, gaps left with their reason
 dialog's header belongs to the Settings page, not this form; a later slice), an origin line on rows at their default
 (the page shows one only for modified rows, as VS Code does), shorter descriptions (each plugin's own text). DeepSeek
 Flash's seat was not run: its script cannot pass images.
+
+Plugins page, one round (Sol, Opus, Flash): ours 7, 7, 8 (median 7); every seat would ship ours. Gap all three named,
+left for a later slice: a plugin row does not say which layer turned it on (`plugins.list` carries no layer; a
+settings row does).

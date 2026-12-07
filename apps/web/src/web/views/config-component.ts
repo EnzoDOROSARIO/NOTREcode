@@ -24,7 +24,7 @@ import { ThemeCard, ThemeCards } from './theme-cards.ts'
 import { ThemePicker } from './theme-picker.ts'
 import { FrameRate } from '../theme.ts'
 import { SelectField } from '@maocode/web-plugin/select-field'
-import { PanelParts } from '@maocode/web-plugin/panel'
+import { ProfileTarget, SaveTarget, SaveTargets } from './save-target.ts'
 
 const { applyAt, invalidText, isWide, omitIn, parseText, problemOf, at: shapeAt, of: shapeOf } = SettingShape
 
@@ -44,19 +44,6 @@ const ThemeChoice = {
 }
 const decodeFrameRate = Schema.decodeUnknownOption(Schema.NumberFromString.pipe(Schema.decodeTo(FrameRate)))
 
-/**
- * Where the form's writes go (portability R15, VS Code's User / Workspace target): `auto` lets `config.set` pick where
- * the value wins (the layer that sets it, else the person's profile for what travels with them, else this machine).
- */
-const SaveTarget = Schema.Literals(['auto', 'profile', 'installation'])
-type SaveTarget = typeof SaveTarget.Type
-const decodeSaveTarget = Schema.decodeUnknownOption(SaveTarget)
-
-/** The profile that applies here, and whether it is the person's own (a built-in one is never written). */
-const ProfileTarget = Schema.Struct({ name: Schema.String, own: Schema.Boolean })
-type ProfileTarget = typeof ProfileTarget.Type
-const ProfilesAnswer = Schema.Struct({ active: Schema.NullOr(Schema.Struct({ name: Schema.String, source: Schema.String })) })
-
 export const ConfigMessage = UiSchema.TaggedEnum({
   Loaded: {
     plugins: Schema.Array(PluginSettings),
@@ -69,6 +56,11 @@ export const ConfigMessage = UiSchema.TaggedEnum({
   },
   /** The Saving to picker: where the next writes go. */
   ChoseTarget: { target: SaveTarget },
+  /** New profile's name as typed; `null` closes it. */
+  ProfileDrafted: { name: Schema.NullOr(Schema.String) },
+  CreateProfileAsked: {},
+  /** New profile was made and applies now (or why not). */
+  ProfileCreated: { error: Schema.String },
   Failed: { message: Schema.String },
   /** A group's head was pressed: its rows are shown, or hidden again. */
   ToggledGroup: { plugin: Schema.String },
@@ -135,15 +127,7 @@ export class LoadConfig extends Command.Service<LoadConfig>()('config-island/Loa
             // Which maocode this is, for General's About: the same answer the CLI and agents get.
             client.invoke(installationVersion, {}).pipe(Effect.option),
             // The profile Saving to names; without the config plugin's profiles the picker offers this machine only.
-            client.invokeById('profiles.list', {}).pipe(
-              Effect.flatMap(Schema.decodeUnknownEffect(ProfilesAnswer)),
-              Effect.map(answer =>
-                answer.active === null || answer.active.source === 'missing'
-                  ? null
-                  : { name: answer.active.name, own: answer.active.source === 'home' || answer.active.source === 'project' },
-              ),
-              Effect.orElseSucceed(() => null),
-            ),
+            SaveTargets.load(client),
           ],
           { concurrency: 'unbounded' },
         ).pipe(
@@ -191,6 +175,23 @@ export class UnsetConfigValue extends Command.Service<UnsetConfigValue>()('confi
         client.invoke(configUnset, scope === null ? { key } : { key, scope }).pipe(
           Effect.map(result => ConfigMessage.Saved({ key, notice: `Reset ${key}.${result.restartRequired ? ' Applies after a restart.' : ''}` })),
           Effect.catch(error => Effect.succeed(ConfigMessage.Refused({ key, message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/** New profile: one of the person's own, from the built-in that applies, made the one that applies (R14). */
+export class CreateProfile extends Command.Service<CreateProfile>()('config-island/CreateProfile', {
+  args: { name: Schema.String, from: Schema.NullOr(ProfileTarget) },
+  success: ConfigMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ name, from }: { readonly name: string; readonly from: ProfileTarget | null }) =>
+        SaveTargets.create(client, { name, from }).pipe(
+          Effect.as(ConfigMessage.ProfileCreated({ error: '' })),
+          Effect.catch(error => Effect.succeed(ConfigMessage.ProfileCreated({ error: describeError(error) }))),
         )
     }),
   )
@@ -332,11 +333,14 @@ const ConfigModel = Schema.Struct({
   saveTo: SaveTarget,
   /** The profile that applies here, `null` when none does. */
   profile: Schema.NullOr(ProfileTarget),
+  /** New profile's name while it is open. */
+  profileDraft: Schema.NullOr(Schema.String),
+  profileError: Schema.String,
 })
 type ConfigModel = typeof ConfigModel.Type
 
 /** The Commands the panel runs, and the services their layers provide at mount. */
-type ConfigService = LoadConfig | SetConfigValue | UnsetConfigValue | LoadOutside | ConfigureOutside | LoadSource
+type ConfigService = LoadConfig | SetConfigValue | UnsetConfigValue | LoadOutside | ConfigureOutside | LoadSource | CreateProfile
 
 /** A step the panel takes: the Model it holds, and the one Command it runs when the step writes something. */
 interface ConfigStep {
@@ -421,7 +425,8 @@ const writeOf = (model: ConfigModel, key: string, value: Schema.Json | undefined
   const plugin = infoOf(model, key)?.plugin ?? ''
   if (model.outside.includes(plugin)) return ConfigureOutside.make({ id: plugin, key, config: outsideConfig(model, plugin, key, value) })
   // A target the profile can no longer take (another profile applies now) falls back to where the value wins.
-  const scope: WriteTarget = model.saveTo === 'auto' || (model.saveTo === 'profile' && model.profile?.own !== true) ? null : model.saveTo
+  // `auto` lets config.set put it where it wins; this machine names the installation.
+  const scope: WriteTarget = model.saveTo === 'installation' ? 'installation' : null
   return value === undefined ? UnsetConfigValue.make({ key, scope }) : SetConfigValue.make({ key, value, scope })
 }
 
@@ -499,8 +504,6 @@ const commitAt = (model: ConfigModel, key: string, path: ReadonlyArray<string>, 
 
 const styles = {
   notice: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
-  target: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
-  targetLabel: css.class({ color: 'fg-muted', fontSize: 'sm' }),
   group: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0 }),
   groupHead: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0 }),
   // The title and its count on one line; the description and the id below, as before.
@@ -948,39 +951,18 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
     )
 })
 
-/**
- * What Saving to offers: the person's own profile (where a value wins: machine settings stay on this machine), or this
- * machine for everything. Without an own profile this machine is the only target.
- */
-const targetOptions = (profile: ProfileTarget | null) =>
-  profile?.own === true
-    ? [
-        { value: 'auto', label: `${profile.name} profile` },
-        { value: 'installation', label: 'This machine' },
-      ]
-    : [{ value: 'auto', label: 'This machine' }]
-
-/**
- * Saving to: the file the next change writes, named before it is made (portability R15; VS Code's Settings target,
- * Chrome's profile). Each row's "Set in" line names the layer its value comes from.
- */
+/** Saving to (shared with Plugins): the file the next change writes, named before it is made. */
 const targetView = ConfigDef.fragment((h, model: ConfigModel) =>
-  h.div
-    .attr('id', 'config-target')
-    .class(styles.target)
-    .children(
-      h.span.class(styles.targetLabel).attr('id', 'config-save-to-label').children('Saving to'),
-      // Two short choices on show at once, as VS Code's User / Workspace row (council round 3), in the page's segmented control.
-      h.div.attr('id', 'config-save-to').children(
-        PanelParts.segmented(h, {
-          label: 'Saving to',
-          value: model.saveTo,
-          options: targetOptions(model.profile),
-          onPick: value => ConfigMessage.ChoseTarget({ target: Option.getOrElse(decodeSaveTarget(value), (): SaveTarget => 'auto') }),
-          marker: 'data-save-to',
-        }),
-      ),
-    ),
+  SaveTargets.view(h, {
+    id: 'config',
+    saveTo: model.saveTo,
+    profile: model.profile,
+    draft: model.profileDraft,
+    error: model.profileError,
+    onPick: target => ConfigMessage.ChoseTarget({ target }),
+    onDraft: name => ConfigMessage.ProfileDrafted({ name }),
+    onCreate: ConfigMessage.CreateProfileAsked(),
+  }),
 )
 
 /** The last save's one line, with Undo while it can still write back what it replaced (Linear's and Notion's undo toast). */
@@ -1264,9 +1246,18 @@ export const ConfigNoDeps = ConfigDef.make({
       registry: 0,
       saveTo: 'auto',
       profile: null,
+      profileDraft: null,
+      profileError: '',
     }).run(LoadConfig.make()),
   update: {
     ChoseTarget: ($, { target }) => $.evolve({ saveTo: target }),
+    ProfileDrafted: ($, { name }) => $.evolve({ profileDraft: name, profileError: '' }),
+    CreateProfileAsked: $ =>
+      $.model.profileDraft === null || $.model.profileDraft.trim() === ''
+        ? $
+        : $.run(CreateProfile.make({ name: $.model.profileDraft.trim(), from: $.model.profile })),
+    ProfileCreated: ($, { error }) =>
+      error === '' ? $.evolve({ profileDraft: null, profileError: '', saveTo: 'auto' }).run(LoadConfig.make()) : $.evolve({ profileError: error }),
     Loaded: ($, { plugins, settings, themes, version, profile }) => {
       // A plugin the registry does not list keeps the rows `plugins.info` gave it; one asked for is read once.
       const listed = new Set(plugins.map(plugin => plugin.id))
@@ -1477,5 +1468,13 @@ export const ConfigNoDeps = ConfigDef.make({
 
 /** Settings › General on Effect UI: its Commands read and write through the page's connection, provided by the island at mount. */
 export const Config = ConfigNoDeps.pipe(
-  Component.provide([LoadConfig.layer, SetConfigValue.layer, UnsetConfigValue.layer, LoadOutside.layer, ConfigureOutside.layer, LoadSource.layer]),
+  Component.provide([
+    LoadConfig.layer,
+    SetConfigValue.layer,
+    UnsetConfigValue.layer,
+    LoadOutside.layer,
+    ConfigureOutside.layer,
+    LoadSource.layer,
+    CreateProfile.layer,
+  ]),
 )
