@@ -3,7 +3,12 @@ import { BrowserHost, Html } from '@effect/ui/html'
 import { UiSchema } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import { SettingsListSplitter, SettingsSectionsMessage as SettingsSectionsPartMessage, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
+import {
+  SettingsContentHandle,
+  SettingsListSplitter,
+  SettingsSectionsMessage as SettingsSectionsPartMessage,
+  SettingsSectionsPart,
+} from '../src/web/shell/settings-sections-part.ts'
 import { appeared } from './fixtures/appeared.ts'
 
 /**
@@ -104,6 +109,64 @@ describe('web: Settings section list width', () => {
       const reset = SettingsSectionsPart.update(wide.model, SettingsSectionsPartMessage.Resized({ panel: 'p1', width: null }))
       assert.strictEqual(SettingsSectionsPart.columns(reset.model, 'p1'), '260px 5px minmax(0, 1fr)')
       assert.strictEqual(SettingsSectionsPart.columns(reset.model, 'p2'), '200px 5px minmax(0, 1fr)', 'resetting one leaves the other')
+    }),
+  )
+
+  /**
+   * Owner r70 #4: the shown section's content was a narrow fixed column on a big screen. Its right edge is a handle: the
+   * centred content grows both ways from its middle as it is dragged, each panel keeps its own width, and a reload
+   * opens it as it was left.
+   */
+  it.effect('a drag on the content’s right edge sets its width from the middle, and a double-click goes back to the default', () =>
+    Effect.gen(function* () {
+      const element = document.createElement('div')
+      document.body.append(element)
+      const ContentHost = Html.component({
+        name: 'SettingsContentHost',
+        model: Schema.Struct({ width: Schema.Number, heard: Schema.Array(Schema.NullOr(Schema.Number)) }),
+        message: DividerMessage,
+      }).make({
+        init: $ => $.set({ width: 880, heard: [] }),
+        update: { Resized: ($, { width }) => $.set({ width: width ?? 880, heard: [...$.model.heard, width] }) },
+        view: (h, model) =>
+          h.div
+            .attr('data-settings-page', '')
+            .attr('data-width', String(model.width))
+            .attr('data-heard', JSON.stringify(model.heard))
+            .children(
+              SettingsContentHandle(h, { props: { width: model.width, min: 560, max: 2400 }, onEmit: event => DividerMessage.Resized({ width: event.width }) }),
+            ),
+      })
+      yield* BrowserHost.mountEffect(ContentHost, {}, element, { head: false })
+      const handle = yield* appeared(element, '[data-part="settings-content-handle"]')
+      handle.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 440, button: 0 }))
+      // The page measures 0 px wide in this DOM, its middle at 0: a pointer at 600 asks for 1200 px.
+      window.dispatchEvent(new PointerEvent('pointermove', { clientX: 600 }))
+      yield* appeared(element, '[data-width="1200"]')
+      window.dispatchEvent(new PointerEvent('pointerup', { clientX: 600 }))
+      handle.dispatchEvent(new PointerEvent('dblclick', { bubbles: true, cancelable: true }))
+      yield* appeared(element, '[data-width="880"]')
+      assert.strictEqual(heard(element), '[1200,null]')
+      element.remove()
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('each panel keeps its own content width, clamped, and a reload opens both widths as they were left', () =>
+    Effect.gen(function* () {
+      globalThis.localStorage.removeItem('maocode.settings.widths')
+      const start = SettingsSectionsPart.init()
+      assert.deepStrictEqual(start.contentWidths, {})
+      const first = SettingsSectionsPart.update(start, SettingsSectionsPartMessage.ResizedContent({ panel: 'p1', width: 1300 }))
+      const both = SettingsSectionsPart.update(first.model, SettingsSectionsPartMessage.ResizedContent({ panel: 'p2', width: 100 }))
+      assert.deepStrictEqual(both.model.contentWidths, { p1: 1300, p2: 560 }, 'the second panel keeps its own, clamped to the narrowest')
+      const listed = SettingsSectionsPart.update(both.model, SettingsSectionsPartMessage.Resized({ panel: 'p1', width: 300 }))
+      for (const command of listed.commands) if (command._tag === 'Effect' && command.name === 'RememberSettingsWidths') yield* command.effect
+      const reloaded = SettingsSectionsPart.init()
+      assert.deepStrictEqual(reloaded.contentWidths, { p1: 1300, p2: 560 })
+      assert.strictEqual(SettingsSectionsPart.columns(reloaded, 'p1'), '300px 5px minmax(0, 1fr)')
+      const reset = SettingsSectionsPart.update(reloaded, SettingsSectionsPartMessage.ResizedContent({ panel: 'p1', width: null }))
+      assert.deepStrictEqual(reset.model.contentWidths, { p2: 560 }, 'resetting one leaves the other')
+      globalThis.localStorage.removeItem('maocode.settings.widths')
     }),
   )
 })

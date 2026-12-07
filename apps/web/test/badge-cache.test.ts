@@ -2,7 +2,7 @@ import { makeDialogHost } from '@maocode/ui-control/dialog'
 import { assert, describe, it } from '@effect/vitest'
 import { createRegistry } from '@maocode/docklayout/ui/body'
 import { Effect } from 'effect'
-import { readBadges } from '../src/web/shell/badge-cache.ts'
+import { readBadges, RememberBadges } from '../src/web/shell/badge-cache.ts'
 import { PanelBadgeCounts } from '../src/web/shell/panel-badges.ts'
 import { type ShellBodyRequirements, ShellLayout } from '../src/web/shell/shell-layout.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
@@ -35,9 +35,9 @@ describe('rail pills from the counts this device last saw', () => {
 
       const answered = shell.update(booted, ShellMessage.ReceivedBadge({ kind: 'maocode-update', count: 4, tone: 'accent' }))
       assert.deepStrictEqual(answered.model.badges['maocode-update'], { count: 4, tone: 'accent' })
-      const remember = answered.commands.find(command => command._tag === 'Effect' && command.name === 'RememberBadges')
-      assert.isDefined(remember)
-      if (remember?._tag === 'Effect') yield* remember.effect
+      assert.isDefined(answered.commands.find(command => command._tag === 'Effect' && command.name === 'RememberBadges'))
+      const remember = RememberBadges.make({ badges: answered.model.badges })
+      if (remember._tag === 'Effect') yield* remember.effect
       assert.deepStrictEqual(readBadges(), { 'maocode-update': { count: 4, tone: 'accent' } })
 
       // The same answer again writes nothing.

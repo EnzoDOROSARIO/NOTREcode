@@ -1,6 +1,6 @@
 import { Command, Component, Mount, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Effect, Queue, Schema, Stream } from 'effect'
+import { Effect, Option, Queue, Schema, Stream } from 'effect'
 import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { islands } from '../effect-ui/islands.ts'
@@ -21,7 +21,9 @@ import type { ShellRegistry } from './shell-layout.ts'
  * section from the narrowed list keeps them and scrolls those results to it (VS Code's settings editor).
  *
  * The boundary between the list and the shown section is a splitter, as VS Code's settings editor has one: dragged, or
- * moved with the arrows (Home or a double-click for the default), and each panel instance keeps the width it chose.
+ * moved with the arrows (Home or a double-click for the default). The shown section's right edge is a handle the same
+ * way (owner r70 #4): its content is as wide as the person drags it, and wider by default on a wide pane (VS Code's
+ * settings editor grows to 1400 px). Each panel instance keeps both widths, on this device, across reloads.
  */
 export const SettingsSectionsModel = Schema.Struct({
   /** Searches section words and every setting's key and description (`configQ`). */
@@ -35,6 +37,8 @@ export const SettingsSectionsModel = Schema.Struct({
   pushed: Schema.Boolean,
   /** The width each panel instance chose for its section list, by panel id (`SettingsSectionsPart.columns`). */
   listWidths: Schema.Record(Schema.String, Schema.Number),
+  /** The width each panel instance chose for the shown section's content, by panel id; none follows the pane. */
+  contentWidths: Schema.Record(Schema.String, Schema.Number),
 })
 export type SettingsSectionsModel = typeof SettingsSectionsModel.Type
 
@@ -50,6 +54,8 @@ export const SettingsSectionsMessage = UiSchema.TaggedEnum({
   FocusSet: {},
   /** One panel's section list was dragged or nudged that wide; `null` goes back to the default. */
   Resized: { panel: Schema.String, width: Schema.NullOr(Schema.Number) },
+  /** One panel's section content was dragged or nudged that wide; `null` goes back to the pane's default. */
+  ResizedContent: { panel: Schema.String, width: Schema.NullOr(Schema.Number) },
 })
 export type SettingsSectionsMessage = typeof SettingsSectionsMessage.Type
 
@@ -134,10 +140,56 @@ interface SettingsSectionsStep {
   readonly selected?: string
 }
 
+/** Both widths per panel, as this device keeps them: a reload opens each Settings panel as wide as it was left. */
+const SettingsWidths = Schema.Struct({ list: Schema.Record(Schema.String, Schema.Number), content: Schema.Record(Schema.String, Schema.Number) })
+type SettingsWidths = typeof SettingsWidths.Type
+
+const widthsKey = 'maocode.settings.widths'
+const noWidths: SettingsWidths = { list: {}, content: {} }
+const decodeWidths = Schema.decodeUnknownOption(Schema.fromJsonString(SettingsWidths))
+
+const readWidths = (): SettingsWidths => {
+  try {
+    return Option.getOrElse(decodeWidths(globalThis.localStorage.getItem(widthsKey) ?? ''), () => noWidths)
+  } catch {
+    return noWidths
+  }
+}
+
+const RememberWidths = Command.make('RememberSettingsWidths', { args: SettingsWidths.fields }, widths =>
+  Effect.sync(() => {
+    try {
+      globalThis.localStorage.setItem(widthsKey, JSON.stringify(widths))
+    } catch {
+      // No storage: the widths last until the page reloads.
+    }
+  }).pipe(Effect.as(Component.noop)),
+)
+
 const init = (): SettingsSectionsModel => {
   const url = PageUrl.read()
-  return { query: url.configQ, modified: url.configOnly, origin: url.settingsIn, focused: '', pushed: false, listWidths: {} }
+  const kept = readWidths()
+  return {
+    query: url.configQ,
+    modified: url.configOnly,
+    origin: url.settingsIn,
+    focused: '',
+    pushed: false,
+    listWidths: kept.list,
+    contentWidths: kept.content,
+  }
 }
+
+/** One panel's width set (`null`: forgotten, back to the default), the others kept, and the result kept for the next load. */
+const withWidth = (widths: Readonly<Record<string, number>>, panel: string, width: number | null) => {
+  const { [panel]: _chosen, ...others } = widths
+  return width === null ? others : { ...others, [panel]: width }
+}
+
+const resized = (model: SettingsSectionsModel): SettingsSectionsStep => ({
+  model,
+  commands: [RememberWidths.make({ list: model.listWidths, content: model.contentWidths })],
+})
 
 const writing = (model: SettingsSectionsModel): SettingsSectionsStep => ({
   model,
@@ -167,12 +219,14 @@ const update = (model: SettingsSectionsModel, message: SettingsSectionsMessage):
       return { model: { ...model, pushed: false }, commands: [] }
     case 'FocusSet':
       return { model, commands: [] }
-    case 'Resized': {
-      // Per panel instance: two Settings panels each keep the width they were given, and a reset forgets one only.
-      const { [message.panel]: _chosen, ...others } = model.listWidths
-      const listWidths = message.width === null ? others : { ...others, [message.panel]: clampListWidth(message.width) }
-      return { model: { ...model, listWidths }, commands: [] }
-    }
+    // Per panel instance: two Settings panels each keep the widths they were given, and a reset forgets one only.
+    case 'Resized':
+      return resized({ ...model, listWidths: withWidth(model.listWidths, message.panel, message.width === null ? null : clampListWidth(message.width)) })
+    case 'ResizedContent':
+      return resized({
+        ...model,
+        contentWidths: withWidth(model.contentWidths, message.panel, message.width === null ? null : clampContentWidth(message.width)),
+      })
   }
 }
 
@@ -184,6 +238,16 @@ const widestListWidth = 440
 const splitterWidth = 5
 
 const clampListWidth = (width: number) => Math.round(Math.min(widestListWidth, Math.max(narrowestListWidth, width)))
+
+/**
+ * The shown section's content: until a panel picks a width it is 880 px, growing with a wide pane to 1200 px (VS Code's
+ * settings editor grows its content to 1400 px; Linear keeps a narrow column). A dragged width holds between these.
+ */
+const defaultContentWidth = 'max(880px, min(1200px, 75cqi))'
+const narrowestContentWidth = 560
+const widestContentWidth = 2400
+
+const clampContentWidth = (width: number) => Math.round(Math.min(widestContentWidth, Math.max(narrowestContentWidth, width)))
 
 /** The width a panel's section list gets: the one it chose, else the default. */
 const listWidth = (model: SettingsSectionsModel, panel: string): number => model.listWidths[panel] ?? defaultListWidth
@@ -205,15 +269,18 @@ const ListSplitterProps = Schema.Struct({ width: Schema.Number, min: Schema.Numb
 const ListSplitterMessage = UiSchema.TaggedEnum({ Resized: { width: Schema.NullOr(Schema.Number) } })
 const ListSplitterEvents = UiSchema.TaggedEnum({ Resized: { width: Schema.NullOr(Schema.Number) } })
 
-const DragListWidth = Mount.makeStream('DragSettingsListWidth', { args: {} }, (splitter: HTMLElement) =>
+/**
+ * A drag on a handle, as the width it names: `widthAt` turns the pointer's x into a width, from the box the handle
+ * measures against (the layout's left edge for the list; the centred content's middle, which it grows both ways from).
+ */
+const dragWidth = (widthAt: (handle: HTMLElement) => ((x: number) => number) | undefined) => (handle: HTMLElement) =>
   Stream.callback<number>(queue =>
     Effect.gen(function* () {
       const onDown = (down: PointerEvent) => {
-        const layout = splitter.closest('[data-settings-layout]')
-        if (layout === null) return
+        const measure = widthAt(handle)
+        if (measure === undefined) return
         down.preventDefault()
-        const left = layout.getBoundingClientRect().left
-        const onMove = (move: PointerEvent) => Queue.offerUnsafe(queue, Math.round(move.clientX - left))
+        const onMove = (move: PointerEvent) => Queue.offerUnsafe(queue, Math.round(measure(move.clientX)))
         const onUp = () => {
           window.removeEventListener('pointermove', onMove)
           window.removeEventListener('pointerup', onUp)
@@ -222,12 +289,34 @@ const DragListWidth = Mount.makeStream('DragSettingsListWidth', { args: {} }, (s
         window.addEventListener('pointerup', onUp)
       }
       yield* Effect.acquireRelease(
-        Effect.sync(() => splitter.addEventListener('pointerdown', onDown)),
-        () => Effect.sync(() => splitter.removeEventListener('pointerdown', onDown)),
+        Effect.sync(() => handle.addEventListener('pointerdown', onDown)),
+        () => Effect.sync(() => handle.removeEventListener('pointerdown', onDown)),
       )
       return yield* Effect.never
     }),
-  ),
+  )
+
+const DragListWidth = Mount.makeStream(
+  'DragSettingsListWidth',
+  { args: {} },
+  dragWidth(handle => {
+    const layout = handle.closest('[data-settings-layout]')
+    if (layout === null) return undefined
+    const left = layout.getBoundingClientRect().left
+    return x => x - left
+  }),
+)
+
+const DragContentWidth = Mount.makeStream(
+  'DragSettingsContentWidth',
+  { args: {} },
+  dragWidth(handle => {
+    const page = handle.closest('[data-settings-page]')
+    if (page === null) return undefined
+    const box = page.getBoundingClientRect()
+    const middle = box.left + box.width / 2
+    return x => 2 * (x - middle)
+  }),
 )
 
 const splitterStyles = {
@@ -240,47 +329,87 @@ const splitterStyles = {
     wide: { paneCompact: { display: 'none' } },
     phone: { display: 'none' },
   }),
+  // The content's handle: a strip over the page's right edge, its rule showing only while it is pointed at or focused
+  // (VS Code's sashes), so a settings page reads as before until someone reaches for it.
+  contentHandle: css.class({
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: '-3px',
+    width: '6px',
+    zIndex: 2,
+    cursor: 'col-resize',
+    touchAction: 'none',
+    opacity: 0,
+    _hover: { opacity: 1 },
+    _focusVisible: { opacity: 1, outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    wide: { paneCompact: { display: 'none' } },
+    phone: { display: 'none' },
+  }),
   // The rule the list's border used to draw, down the middle of the strip the pointer grabs.
   line: css.class({ position: 'absolute', inset: 0, width: '1px', marginInline: 'auto', backgroundColor: 'border', pointerEvents: 'none' }),
 }
 
-const ListSplitterDef = Html.component({
-  name: 'SettingsListSplitter',
-  props: ListSplitterProps,
-  model: Schema.Struct({}),
-  message: ListSplitterMessage,
-  events: ListSplitterEvents,
-})
+/**
+ * A width handle: dragged, nudged with the arrows (Shift further), Home or a double-click for the default. The owner
+ * keeps the width; the handle reports moves. One for the section list, one for the shown section's content.
+ */
+const makeSplitter = (options: {
+  readonly name: string
+  readonly part: string
+  readonly label: string
+  readonly tip: string
+  readonly className: string
+  readonly drag: typeof DragListWidth
+}) =>
+  Html.component({ name: options.name, props: ListSplitterProps, model: Schema.Struct({}), message: ListSplitterMessage, events: ListSplitterEvents }).make({
+    init: $ => $.set({}),
+    update: { Resized: ($, { width }) => $.emit(ListSplitterEvents.Resized({ width })) },
+    view: h =>
+      h.div
+        .attr('data-part', options.part)
+        .attr('role', 'separator')
+        .attr('aria-orientation', 'vertical')
+        .attr('aria-label', options.label)
+        .attr('aria-valuemin', String(h.props.min))
+        .attr('aria-valuemax', String(h.props.max))
+        .attr('aria-valuenow', String(h.props.width))
+        .attr('tabindex', '0')
+        .attr('data-tip', options.tip)
+        .class(options.className)
+        .onMount(options.drag({}).pipe(Mount.map(width => ListSplitterMessage.Resized({ width }))))
+        .on('dblclick', ListSplitterMessage.Resized({ width: null }))
+        .on(
+          'keydown',
+          ({ key, shift }) => {
+            const step = shift ? 64 : 16
+            if (key === 'ArrowLeft') return ListSplitterMessage.Resized({ width: h.props.width - step })
+            if (key === 'ArrowRight') return ListSplitterMessage.Resized({ width: h.props.width + step })
+            return key === 'Home' ? ListSplitterMessage.Resized({ width: null }) : undefined
+          },
+          { preventDefault: true },
+        )
+        .children(h.span.class(splitterStyles.line).attr('aria-hidden', 'true')),
+  })
 
 /** The section list's splitter: `SettingsSectionsPart.view` draws it between the list and the shown section. */
-export const SettingsListSplitter = ListSplitterDef.make({
-  init: $ => $.set({}),
-  update: { Resized: ($, { width }) => $.emit(ListSplitterEvents.Resized({ width })) },
-  view: h =>
-    h.div
-      .attr('data-part', 'settings-list-splitter')
-      .attr('role', 'separator')
-      .attr('aria-orientation', 'vertical')
-      .attr('aria-label', 'Resize the settings sections')
-      .attr('aria-valuemin', String(h.props.min))
-      .attr('aria-valuemax', String(h.props.max))
-      .attr('aria-valuenow', String(h.props.width))
-      .attr('tabindex', '0')
-      .attr('data-tip', 'Drag to resize the sections; double-click to reset')
-      .class(splitterStyles.splitter)
-      .onMount(DragListWidth({}).pipe(Mount.map(width => ListSplitterMessage.Resized({ width }))))
-      .on('dblclick', ListSplitterMessage.Resized({ width: null }))
-      .on(
-        'keydown',
-        ({ key, shift }) => {
-          const step = shift ? 64 : 16
-          if (key === 'ArrowLeft') return ListSplitterMessage.Resized({ width: h.props.width - step })
-          if (key === 'ArrowRight') return ListSplitterMessage.Resized({ width: h.props.width + step })
-          return key === 'Home' ? ListSplitterMessage.Resized({ width: null }) : undefined
-        },
-        { preventDefault: true },
-      )
-      .children(h.span.class(splitterStyles.line).attr('aria-hidden', 'true')),
+export const SettingsListSplitter = makeSplitter({
+  name: 'SettingsListSplitter',
+  part: 'settings-list-splitter',
+  label: 'Resize the settings sections',
+  tip: 'Drag to resize the sections; double-click to reset',
+  className: splitterStyles.splitter,
+  drag: DragListWidth,
+})
+
+/** The shown section's content handle, on its right edge: the content grows both ways from the middle as it is dragged. */
+export const SettingsContentHandle = makeSplitter({
+  name: 'SettingsContentHandle',
+  part: 'settings-content-handle',
+  label: 'Resize the settings content',
+  tip: 'Drag to resize the content; double-click to reset',
+  className: splitterStyles.contentHandle,
+  drag: DragContentWidth,
 })
 
 const maskOf = (name: string | undefined, fallback: string) => (name !== undefined && isMask(name) ? iconMasks[name] : fallback)
@@ -415,12 +544,13 @@ const styles = {
     '& [data-panel-header]': { display: 'none' },
   }),
   page: css.class({
+    position: 'relative',
     display: 'flex',
     flexDirection: 'column',
     gap: 3,
     boxSizing: 'border-box',
     width: '100%',
-    maxWidth: '880px',
+    maxWidth: defaultContentWidth,
     marginInline: 'auto',
     paddingTop: 1.5,
     paddingBottom: 3,
@@ -699,28 +829,37 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
     active.value !== 'general' &&
     inputs.index.plugins.some(plugin => plugin.id === active.plugin && plugin.settings.length > 0)
   const results = model.modified && model.query.trim() === '' ? 'Modified settings' : 'Search results'
+  // The content at the width this panel chose, else the pane's default; its handle on the right edge.
+  const chosen = model.contentWidths[inputs.panel]
+  const page = (...children: ReadonlyArray<View.Content<M, R> | null>) =>
+    h.div
+      .class(styles.page)
+      .attr('data-settings-page', '')
+      .style(chosen === undefined ? {} : { maxWidth: `${chosen}px` })
+      .children(
+        ...children,
+        SettingsContentHandle(h, {
+          key: `settings-content-handle:${inputs.panel}`,
+          props: { width: chosen ?? 880, min: narrowestContentWidth, max: widestContentWidth },
+          onEmit: event => inputs.wrap(SettingsSectionsMessage.ResizedContent({ panel: inputs.panel, width: event.width })),
+        }),
+      )
   const panel = searching
     ? panelBox
         .attr('aria-label', results)
         .attr('data-settings-section-panel', 'search')
-        .children(
-          h.div
-            .class(styles.page)
-            .children(head(results, iconMasks.search, null, ''), inputs.form({ plugin: '', query: model.query, modified: model.modified })),
-        )
+        .children(page(head(results, iconMasks.search, null, ''), inputs.form({ plugin: '', query: model.query, modified: model.modified })))
     : active === undefined
       ? panelBox
       : panelBox
           .attr('aria-labelledby', 'settings-section-title')
           .attr('data-settings-section-panel', active.value)
           .children(
-            h.div
-              .class(styles.page)
-              .children(
-                head(active.label, active.icon, active.group, active.description),
-                active.value.startsWith('config:') ? inputs.form({ plugin: active.plugin, query: '', modified: false }) : inputs.draw(active.value),
-                ownsForm ? inputs.form({ plugin: active.plugin, query: '', modified: false, omit: active.draws ?? [] }) : null,
-              ),
+            page(
+              head(active.label, active.icon, active.group, active.description),
+              active.value.startsWith('config:') ? inputs.form({ plugin: active.plugin, query: '', modified: false }) : inputs.draw(active.value),
+              ownsForm ? inputs.form({ plugin: active.plugin, query: '', modified: false, omit: active.draws ?? [] }) : null,
+            ),
           )
   // A phone pushes the panel past the full-screen list, with Back; a wide page draws both columns, the splitter between.
   const columns = { gridTemplateColumns: listColumns(model, inputs.panel) }
