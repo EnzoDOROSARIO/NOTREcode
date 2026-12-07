@@ -1,4 +1,4 @@
-import { Command, Component, Mount, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button, Menu, MenuTrigger } from '@effect/ui-kit'
 import { iconMasks, isMask } from '@maocode/web-plugin/icons'
@@ -19,6 +19,7 @@ import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import { fsReadImage, fsReadText } from '@maocode/tools-core/contracts'
 import { Highlight } from '@maocode/web-plugin/highlight'
+import { PanelUrl } from '@maocode/web-plugin/url-state'
 
 /**
  * The Review panel (`plans/work/ui-parity.md`, redesigned in r54 after GitHub's "Files changed", Graphite, Linear's
@@ -59,6 +60,9 @@ type LineComment = typeof LineComment.Type
 
 const DraftsAnswer = Schema.Struct({ annotations: Schema.Array(LineComment) })
 
+/** This panel's shareable state: the file tree's filter (`p.reviews.<panel>.q`), so a link opens the same files. */
+export const reviewUrl = PanelUrl.make({ plugin: 'reviews', fields: { q: Schema.String }, defaults: { q: '' } })
+
 export const ReviewMessage = UiSchema.TaggedEnum({
   /** The change set and the comments waiting on it; `comments` is null without the annotations plugin: no comment input. */
   Loaded: { diff: ThreadDiff, comments: Schema.NullOr(Schema.Array(LineComment)) },
@@ -74,6 +78,8 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   /** A file head's chevron: its body folds or opens. */
   ToggledFold: { path: Schema.String },
   FilteredFiles: { query: Schema.String },
+  /** This panel's URL state, as it opened or as Back and Forward left it. */
+  ReadUrl: { q: Schema.String },
   /** `/`: the filter takes the focus. */
   FocusedFilter: {},
   Focused: {},
@@ -1733,7 +1739,10 @@ export const ReviewNoDeps = ReviewDef.make({
       context: {},
       comments: null,
       tones: {},
-    }).run(LoadThreadDiff.make()),
+    }).run(
+      LoadThreadDiff.make(),
+      reviewUrl.load(values => ReviewMessage.ReadUrl(values)),
+    ),
   update: {
     Loaded: ($, { diff, comments }) => {
       const file = diff.files.some(known => known.path === $.model.file)
@@ -1767,7 +1776,8 @@ export const ReviewNoDeps = ReviewDef.make({
       const file = $.model.diff?.files.find(known => known.path === path)
       return file === undefined ? $ : $.evolve({ fold: { ...$.model.fold, [path]: !isOpen($.model, file) } })
     },
-    FilteredFiles: ($, { query }) => $.evolve({ filter: query }),
+    FilteredFiles: ($, { query }) => $.evolve({ filter: query }).run(reviewUrl.save({ q: query })),
+    ReadUrl: ($, { q }) => $.evolve({ filter: q }),
     FocusedFilter: $ => $.evolve({ treeOpen: true }).run(focusFilter),
     Focused: $ => $,
     ToggledTree: $ => $.evolve({ treeOpen: !$.model.treeOpen }),
@@ -1833,6 +1843,7 @@ export const ReviewNoDeps = ReviewDef.make({
       return $.evolve({ error: message, diff: withViewed(diff, paths, viewed) })
     },
   },
+  subscriptions: () => [Subscription.make('reviewUrl', reviewUrl.changes.pipe(Stream.map(values => ReviewMessage.ReadUrl(values))))],
   view: (h, model) => {
     const key = { 'data-review-panel': '' }
     const diff = model.diff

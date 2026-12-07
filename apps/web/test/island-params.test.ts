@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, Exit, Option, Schema } from 'effect'
 import { IslandParams } from '@maocode/web-plugin'
 import { ThreadId, islandParams } from '@maocode/web-plugin/island-params'
-import { LoadThreadDiff, ReviewMessage, ReviewNoDeps } from '@maocode/reviews/ui/review'
+import { LoadThreadDiff, ReviewMessage, ReviewNoDeps, reviewUrl } from '@maocode/reviews/ui/review'
 
 /**
  * A panel's parameters are decoded once, by the island's own Schema (`islandParams`): a panel the host drew without its
@@ -41,7 +41,7 @@ describe('island panel params', () => {
   it.effect('the refused panel draws that one line, and no panel body behind it', () =>
     Effect.gen(function* () {
       const hint = 'Open this panel from the view that names its threadId: a panel opened on its own has no threadId to read.'
-      const s = yield* HtmlScene.make(ReviewNoDeps, {})
+      const s = (yield* HtmlScene.make(ReviewNoDeps, {})).resolve(reviewUrl.reading, reviewUrl.defaults)
       s.resolve(LoadThreadDiff, ReviewMessage.Refused({ hint }))
         .expect(Locator.attr('data-review-note', 'no-thread'))
         .toHaveText(hint)
