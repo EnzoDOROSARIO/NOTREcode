@@ -196,9 +196,14 @@ export const makeCatalog = (sql: SqlClient.SqlClient) => ({
       return orphans.map(row => row.artifact_id)
     }).pipe(Effect.mapError(storageFailure)),
 
-  /** The handle-signing key, created on first use. */
+  /**
+   * The handle-signing key, created on first use. Read first: the insert takes the write lock even when the key exists,
+   * which stalls every boot behind another process's transaction.
+   */
   handleKey: (fresh: Uint8Array) =>
     Effect.gen(function* () {
+      const stored = yield* decodeKey(yield* sql`SELECT key FROM artifact_handle_key WHERE id = 1`)
+      if (stored[0] !== undefined) return stored[0].key
       yield* sql`INSERT INTO artifact_handle_key (id, key) VALUES (1, ${fresh}) ON CONFLICT (id) DO NOTHING`
       const rows = yield* decodeKey(yield* sql`SELECT key FROM artifact_handle_key WHERE id = 1`)
       return rows[0]?.key ?? fresh
