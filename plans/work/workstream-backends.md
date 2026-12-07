@@ -1,0 +1,40 @@
+# Workstream backends: the Markdown files and a tracker at once (WH28)
+
+Mechanical plan for the tracker adapters [work-hierarchy.md](work-hierarchy.md) WH28 decided (owner, 2026-12-07:
+"several at once, e.g. .md AND Linear"). Research and council:
+[docs/research/workstream-backends-2026-12-07.md](../../docs/research/workstream-backends-2026-12-07.md). Not started:
+the lead parked it on 2026-12-07 after the keeper landed.
+
+Fixed by WH28: the work files are the one source of truth; a tracker is a projection with per-field ownership. The repo
+owns title, checklist and status (status comes from landed trailers). The tracker owns assignee, priority and comments.
+A tracker edit to a repo-owned field becomes a proposed change to the work file, never an overwrite. Deletions are
+tombstones. The sync runs from main after landing.
+
+## Slices (in order; each lands alone, failing-first test first)
+
+| # | Slice | Files | Schemas | Failing-first test |
+| --- | --- | --- | --- | --- |
+| B1 | The backend seam: operations, no adapter | `plugins/workstream/src/backend.ts` (new), `contracts.ts`, `plugin.ts` | `WorkBackend` (`id`, `kind: 'linear' \| 'github'`), `Projection { nodeId, title, checklist[{ id, text, checked }], status: 'open' \| 'partial' \| 'done' \| 'reverted' }`, `RemoteState { remoteId, url, assignee: NullOr, priority: NullOr, title, checklistText }`; ops `workstream.backends` (query), `workstream.sync` (mutation, `dryRun` default true) | `test/backend.test.ts`: an in-memory backend registered as a contribution gets one `Projection` per node changed in `from..to`; `dryRun` writes nothing and lists the calls it would make |
+| B2 | The link in front matter | `markdown.ts` (front matter `links`), `check.ts` (rule `bad-link`) | `links: Schema.optionalKey(Schema.Struct({ linear: optionalKey({ team: String, issue: String, id: String }), github: optionalKey({ repo: String, number: Int, id: String }) }))`; `id` is the tracker's immutable id | `test/check.test.ts`: a link with no `id`, or two nodes linking one issue, are `bad-link` errors; `recap.test.ts`: a linked file still decodes and recaps the same |
+| B3 | Repo → tracker projection, pure | `projection.ts` (new) | `ProjectionDiff { create[], update[{ remoteId, fields }], tombstone[] }` from (work files at `to`, recap, `RemoteState[]`, last-synced hashes) | `test/projection.test.ts`: unchanged node → no call; title edited in the file → one update; node removed → tombstone, never delete; a field the tracker owns (assignee) is never in an update |
+| B4 | Sync state outside main | `sync-state.ts` (new, SQLite through `migrate`) | table `workstream_sync (backend, node_id, remote_id, field, hash, synced_at)` | `test/sync-state.test.ts`: a second sync of the same tip makes no call (echo suppression by hash); a hash written by the bot is not read back as a person's edit |
+| B5 | Linear adapter | `plugins/workstream-linear/` (new plugin, off by default) | Linear GraphQL responses decoded once (`Issue { id, identifier, title, description, state { type }, assignee, priority, updatedAt }`); token as `secret:LINEAR_API_KEY` | `test/linear.test.ts` against a loopback HTTP fixture (recorded responses, no network): create, update, archive; a 429 waits; a 401 names the secret to set |
+| B6 | Tracker → repo intake | `intake.ts` (new), `workstream.intake` (mutation) | `Intake { backend, remoteId, field, from, to, by, at }`; batched into one proposed revision per debounce window, idempotent by `(backend, remoteId, updatedAt)` | `test/intake.test.ts`: a title edited in the tracker yields one proposed work-file change, the same event twice yields it once, an assignee change yields none (tracker-owned) |
+| B7 | Tracker-created issue → intake stub | `intake.ts`, `markdown.ts` (id allocation) | `Stub { remoteId, title, target: plan id }` | `test/intake.test.ts`: an issue with no link gets one stub item with a new `^id` and a `links` entry; a retry finds the same stub |
+| B8 | Run from main after landing | `plugins/integration-queue` observer or a trigger, `README.md` | none new | `test/after-land.test.ts`: a pushed landing with a `Work-Done` trailer calls `workstream.sync` once for the window; with no backend configured it calls nothing |
+| B9 | GitHub Issues adapter | `plugins/workstream-github/` (new, off by default) | REST `Issue { node_id, number, title, body, state, assignees, labels, updated_at }`; checklist as task-list Markdown in the body | same shape as B5 against a loopback fixture |
+
+Every operation exists on every channel (`exposeTools` in `plugin.ts`), each mutation says it runs only when the user
+asked, and `workstream.sync` without `dryRun: false` previews only (golden rule 17).
+
+## Stop and ask (decisions this plan does not settle)
+
+1. Before B1: which tracker comes first, Linear or GitHub Issues, and for which team or repository.
+2. Before B2: may agents write `links` into work files, or only the sync bot in its own revision?
+3. Before B3: what a phase or workstream becomes in the tracker (a Linear project or cycle, a GitHub milestone, or nothing).
+4. Before B4: where the sync state lives for the fleet (the lander's home, or a state branch). The council named both.
+5. Before B6: how a proposed change reaches the repo: a jj revision queued for the lander, or a PR on GitHub.
+6. Before B6: how long the intake debounce window is, and who is the author of record of an intake revision.
+7. Before B8: does a failed sync block or warn the landing that triggered it? (This plan assumes warn.)
+8. Before B5/B9: who owns the token, and whether a colleague's tracker comments may be mirrored into a thread (WH28 says
+   they stay in the tracker).
