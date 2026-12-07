@@ -51,6 +51,7 @@ const entry = (overrides: Partial<UsageEntry>): UsageEntry => ({
   outputTokens: 100,
   cachedTokens: 400,
   cacheWriteTokens: 100,
+  reasoningTokens: 0,
   costMicros: 3_000_000,
   measured: true,
   purpose: 'agent',

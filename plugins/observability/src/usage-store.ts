@@ -130,7 +130,17 @@ const aggregate = (entries: Iterable<UsageEntry>, query: UsageQuery): UsageRepor
   for (const entry of entries) {
     if (!matches(entry, query)) continue
     const key = keyOf(entry, query.groupBy)
-    const group = groups.get(key) ?? { key, calls: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, costMicros: 0, estimatedCalls: 0 }
+    const group = groups.get(key) ?? {
+      key,
+      calls: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedTokens: 0,
+      cacheWriteTokens: 0,
+      reasoningTokens: 0,
+      costMicros: 0,
+      estimatedCalls: 0,
+    }
     groups.set(key, {
       key,
       calls: group.calls + 1,
@@ -138,6 +148,7 @@ const aggregate = (entries: Iterable<UsageEntry>, query: UsageQuery): UsageRepor
       outputTokens: group.outputTokens + entry.outputTokens,
       cachedTokens: group.cachedTokens + entry.cachedTokens,
       cacheWriteTokens: group.cacheWriteTokens + entry.cacheWriteTokens,
+      reasoningTokens: group.reasoningTokens + entry.reasoningTokens,
       costMicros: group.costMicros + entry.costMicros,
       estimatedCalls: group.estimatedCalls + (entry.measured ? 0 : 1),
     })

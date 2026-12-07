@@ -47,6 +47,12 @@ export const UsageRecordInput = Schema.Struct({
    * predates the field meant exactly that.
    */
   cacheWriteTokens: Schema.optionalKey(Count),
+  /**
+   * The share of `outputTokens` the model spent reasoning before it answered, when the provider reports it (DeepSeek's
+   * `completion_tokens_details.reasoning_tokens`, Anthropic's thinking tokens). Optional and 0 when omitted: a provider
+   * or recorder that predates the field reported nothing, and the output count already includes whatever it reasoned.
+   */
+  reasoningTokens: Schema.optionalKey(Count),
   costMicros: Count,
   /** False when tokens or cost were estimated instead of reported by the provider. */
   measured: Schema.Boolean,
@@ -76,6 +82,8 @@ export const UsageEntry = Schema.Struct({
   outputTokens: Count,
   cachedTokens: Count,
   cacheWriteTokens: Count,
+  /** The part of `outputTokens` spent reasoning: the part an effort setting moves first. */
+  reasoningTokens: Count,
   costMicros: Count,
   measured: Schema.Boolean,
   /** `null` for calls recorded before the purpose was: they read as `other`. */
@@ -119,6 +127,8 @@ export const UsageGroup = Schema.Struct({
   cachedTokens: Count,
   /** The part of `inputTokens` written into the cache: what a later call in the same cache lifetime can read. */
   cacheWriteTokens: Count,
+  /** The part of `outputTokens` spent reasoning, when any call reported it. */
+  reasoningTokens: Count,
   costMicros: Count,
   /** Calls whose numbers were estimated; their share of the totals is approximate. */
   estimatedCalls: Count,

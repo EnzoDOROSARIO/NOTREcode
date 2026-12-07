@@ -94,6 +94,7 @@ const recordFinish = (part: Finish, timing: CallTiming, now: number) =>
     outputTokens: part.usage.outputTokens,
     cachedTokens: part.usage.cachedTokens,
     cacheWriteTokens: part.usage.cacheWriteTokens,
+    reasoningTokens: part.usage.reasoningTokens,
     costMicros: part.costMicros,
     measured: part.measured,
     reason: part.reason,

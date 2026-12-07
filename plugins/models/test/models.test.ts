@@ -120,10 +120,22 @@ describe('usage', () => {
           outputTokens: 10_000,
           cachedTokens: 0,
           cacheWriteTokens: 0,
+          reasoningTokens: 0,
           costMicros: 3_000_000 + 150_000,
           estimatedCalls: 0,
         },
       ])
+    }),
+  )
+
+  it.effect('records the reasoning tokens the provider reports, apart from the output it spent them on', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([
+        scriptedModels({ price, turns: [{ text: ['a'], usage: { inputTokens: 1_000, outputTokens: 400, reasoningTokens: 250 } }] }),
+      ])
+      yield* collect(kernel, ask('scripted/default', 'hi'))
+      const report = yield* kernel.invoke(usageReport, { groupBy: 'model' })
+      assert.deepInclude(report.groups[0], { outputTokens: 400, reasoningTokens: 250 })
     }),
   )
 

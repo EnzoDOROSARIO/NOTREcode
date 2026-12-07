@@ -172,6 +172,7 @@ export const usagePlugin = definePlugin({
               outputTokens: input.outputTokens,
               cachedTokens: input.cachedTokens,
               cacheWriteTokens: input.cacheWriteTokens ?? 0,
+              reasoningTokens: input.reasoningTokens ?? 0,
               costMicros: input.costMicros,
               measured: input.measured,
               purpose: input.purpose ?? 'other',

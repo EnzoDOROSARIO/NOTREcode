@@ -86,7 +86,17 @@ describe('usage groups by hour', () => {
   )
 
   it('prints an hour key as the ISO hour it starts', () => {
-    const first = { key: String(TEN_AM), calls: 2, inputTokens: 20, outputTokens: 8, cachedTokens: 4, cacheWriteTokens: 0, costMicros: 12, estimatedCalls: 0 }
+    const first = {
+      key: String(TEN_AM),
+      calls: 2,
+      inputTokens: 20,
+      outputTokens: 8,
+      cachedTokens: 4,
+      cacheWriteTokens: 0,
+      reasoningTokens: 0,
+      costMicros: 12,
+      estimatedCalls: 0,
+    }
     assert.isTrue(usageLine(first, 'hour').startsWith('2026-12-01T10:00Z\t2 calls'))
   })
 })

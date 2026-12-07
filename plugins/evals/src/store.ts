@@ -83,6 +83,17 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`ALTER TABLE evals_results ADD COLUMN subagents INTEGER NOT NULL DEFAULT 0`),
     ),
   },
+  {
+    id: '008-evals-tokens',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`ALTER TABLE evals_results ADD COLUMN cached_tokens INTEGER NOT NULL DEFAULT 0`,
+          sql`ALTER TABLE evals_results ADD COLUMN reasoning_tokens INTEGER NOT NULL DEFAULT 0`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -99,6 +110,8 @@ const Row = Schema.Struct({
   cost_micros: Schema.Number,
   input_tokens: Schema.Number,
   output_tokens: Schema.Number,
+  cached_tokens: Schema.Number,
+  reasoning_tokens: Schema.Number,
   millis: Schema.Number,
   budget_micros: Schema.Number,
   score: Schema.Number,
@@ -151,11 +164,11 @@ const storageFailure = (cause: { readonly message: string }) =>
 /** The results table: one row per run, in the order the eval ran them. */
 export const makeStore = (sql: SqlClient.SqlClient) => {
   const record = (result: EvalResult, seq: number) =>
-    sql`INSERT INTO evals_results (eval_id, seq, at, task, config, model, preset, attempt, dry, pass, detail, cost_micros, input_tokens, output_tokens, millis, budget_micros,
-                                   score, threshold, scores, judge_model, judge_cost_micros, role, task_hash, role_hash, skill_hash, stopped, cost_estimated, tool_calls, subagents)
+    sql`INSERT INTO evals_results (eval_id, seq, at, task, config, model, preset, attempt, dry, pass, detail, cost_micros, input_tokens, output_tokens, cached_tokens, reasoning_tokens,
+                                   millis, budget_micros, score, threshold, scores, judge_model, judge_cost_micros, role, task_hash, role_hash, skill_hash, stopped, cost_estimated, tool_calls, subagents)
         VALUES (${result.evalId}, ${seq}, ${result.at}, ${result.task}, ${result.config}, ${result.model}, ${result.preset}, ${result.attempt},
                 ${result.dry ? 1 : 0}, ${result.pass ? 1 : 0}, ${result.detail}, ${result.costMicros}, ${result.inputTokens}, ${result.outputTokens},
-                ${result.millis}, ${result.budgetMicros}, ${result.score}, ${result.threshold}, ${encodeScores(result.scores)}, ${result.judgeModel},
+                ${result.cachedTokens}, ${result.reasoningTokens}, ${result.millis}, ${result.budgetMicros}, ${result.score}, ${result.threshold}, ${encodeScores(result.scores)}, ${result.judgeModel},
                 ${result.judgeCostMicros}, ${result.role}, ${result.taskHash}, ${result.roleHash}, ${result.skillHash}, ${result.stopped}, ${result.costEstimated ? 1 : 0}, ${result.toolCalls},
                 ${result.subagents})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
@@ -189,6 +202,8 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
             costEstimated: row.cost_estimated === 1,
             inputTokens: row.input_tokens,
             outputTokens: row.output_tokens,
+            cachedTokens: row.cached_tokens,
+            reasoningTokens: row.reasoning_tokens,
             toolCalls: row.tool_calls,
             subagents: row.subagents,
             millis: row.millis,

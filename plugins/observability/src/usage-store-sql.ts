@@ -67,6 +67,14 @@ const migrations: ReadonlyArray<Migration> = [
       yield* sql`ALTER TABLE usage_entries ADD COLUMN reason TEXT`
     }),
   },
+  {
+    id: '008_usage_reasoning_tokens',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // Rows written before this column reported no reasoning apart from their output: 0 is what they meant.
+      yield* sql`ALTER TABLE usage_entries ADD COLUMN reasoning_tokens INTEGER NOT NULL DEFAULT 0`
+    }),
+  },
 ]
 
 /** One `usage_entries` row as SQL answers it: `measured` is 0 or 1, and a column written before 005 may be null. */
@@ -81,6 +89,7 @@ const EntryRow = Schema.Struct({
   outputTokens: Schema.Number,
   cachedTokens: Schema.Number,
   cacheWriteTokens: Schema.Number,
+  reasoningTokens: Schema.Number,
   costMicros: Schema.Number,
   measured: Schema.Number,
   purpose: Schema.NullOr(UsagePurpose),
@@ -102,6 +111,7 @@ const entryOf = (row: typeof EntryRow.Type): UsageEntry => {
     outputTokens: row.outputTokens,
     cachedTokens: row.cachedTokens,
     cacheWriteTokens: row.cacheWriteTokens,
+    reasoningTokens: row.reasoningTokens,
     costMicros: row.costMicros,
     measured: row.measured === 1,
     purpose: row.purpose,
@@ -115,7 +125,7 @@ const entryOf = (row: typeof EntryRow.Type): UsageEntry => {
 }
 
 const entryColumns = `provider, model, participant, thread, account, project, input_tokens AS "inputTokens", output_tokens AS "outputTokens",
-  cached_tokens AS "cachedTokens", cache_write_tokens AS "cacheWriteTokens", cost_micros AS "costMicros", measured, purpose, outcome,
+  cached_tokens AS "cachedTokens", cache_write_tokens AS "cacheWriteTokens", reasoning_tokens AS "reasoningTokens", cost_micros AS "costMicros", measured, purpose, outcome,
   duration_ms AS "durationMs", ttft_ms AS "ttftMs", reason, at`
 
 const OutcomeCount = Schema.Struct({ outcome: UsageOutcome, count: Schema.Number })
@@ -172,6 +182,7 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
             SUM(output_tokens) AS "outputTokens",
             SUM(cached_tokens) AS "cachedTokens",
             SUM(cache_write_tokens) AS "cacheWriteTokens",
+            SUM(reasoning_tokens) AS "reasoningTokens",
             SUM(cost_micros) AS "costMicros",
             SUM(1 - measured) AS "estimatedCalls"
           FROM usage_entries
@@ -250,10 +261,10 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
           Effect.mapError(toStoreError),
         ),
       append: entry =>
-        sql`INSERT INTO usage_entries (provider, model, participant, thread, account, project, input_tokens, output_tokens, cached_tokens, cache_write_tokens, cost_micros, measured,
+        sql`INSERT INTO usage_entries (provider, model, participant, thread, account, project, input_tokens, output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens, cost_micros, measured,
             purpose, outcome, duration_ms, ttft_ms, reason, at)
           VALUES (${entry.provider}, ${entry.model}, ${entry.participant}, ${entry.thread ?? null}, ${entry.account}, ${entry.project}, ${entry.inputTokens}, ${entry.outputTokens},
-            ${entry.cachedTokens}, ${entry.cacheWriteTokens}, ${entry.costMicros}, ${entry.measured ? 1 : 0}, ${entry.purpose}, ${entry.outcome}, ${entry.durationMs},
+            ${entry.cachedTokens}, ${entry.cacheWriteTokens}, ${entry.reasoningTokens}, ${entry.costMicros}, ${entry.measured ? 1 : 0}, ${entry.purpose}, ${entry.outcome}, ${entry.durationMs},
             ${entry.ttftMs}, ${entry.reason}, ${entry.at})`.pipe(Effect.asVoid, Effect.mapError(toStoreError)),
       report: query =>
         findGroups(query).pipe(

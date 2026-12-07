@@ -130,6 +130,10 @@ export const EvalResult = Schema.Struct({
   judgeCostMicros: Count,
   inputTokens: Count,
   outputTokens: Count,
+  /** The part of `inputTokens` the provider served from its prompt cache. */
+  cachedTokens: Count,
+  /** The part of `outputTokens` spent reasoning, when the provider reported it. */
+  reasoningTokens: Count,
   /** Tool calls the model made in the turn (a `code.run` program's own calls are inside one). */
   toolCalls: Count,
   /** Threads other than the turn's own that spent tokens: the subagents its delegation or workflows started. */

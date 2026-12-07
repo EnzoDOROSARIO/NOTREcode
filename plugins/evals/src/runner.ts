@@ -17,7 +17,15 @@ type Plan = typeof evalsEstimate.input.Type
 /** What a run reads of `mao -p`'s result line and `usage.report`: the settled state, its thread, and the thread's spend. */
 const RunSummary = Schema.Struct({ type: Schema.Literal('result'), threadId: Schema.String, state: Schema.String, reason: Schema.NullOr(Schema.String) })
 const UsageGroups = Schema.Struct({
-  groups: Schema.Array(Schema.Struct({ costMicros: Schema.Number, inputTokens: Schema.Number, outputTokens: Schema.Number })),
+  groups: Schema.Array(
+    Schema.Struct({
+      costMicros: Schema.Number,
+      inputTokens: Schema.Number,
+      outputTokens: Schema.Number,
+      cachedTokens: Schema.Number,
+      reasoningTokens: Schema.Number,
+    }),
+  ),
 })
 const decodeSummary = Schema.decodeUnknownOption(Schema.fromJsonString(RunSummary))
 
@@ -535,17 +543,19 @@ export const makeRunner = (services: RunnerServices) => {
         // The home is this run's alone, so its whole usage is the run's, a turn stopped at its time limit included.
         const usage =
           refused !== null
-            ? { costMicros: 0, inputTokens: 0, outputTokens: 0, subagents: 0 }
+            ? { costMicros: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, reasoningTokens: 0, subagents: 0 }
             : yield* mao(['ops', 'run', 'usage.report', '--input', JSON.stringify({ groupBy: 'thread' }), '--json'], place).pipe(
                 Effect.flatMap(read => decodeUsage(read.stdout)),
                 Effect.map(report => ({
                   costMicros: report.groups.reduce((sum, group) => sum + group.costMicros, 0),
                   inputTokens: report.groups.reduce((sum, group) => sum + group.inputTokens, 0),
                   outputTokens: report.groups.reduce((sum, group) => sum + group.outputTokens, 0),
+                  cachedTokens: report.groups.reduce((sum, group) => sum + group.cachedTokens, 0),
+                  reasoningTokens: report.groups.reduce((sum, group) => sum + group.reasoningTokens, 0),
                   // One group per thread that spent: the turn's own, then every subagent thread it started.
                   subagents: Math.max(0, report.groups.filter(group => group.inputTokens + group.outputTokens > 0).length - 1),
                 })),
-                Effect.orElseSucceed(() => ({ costMicros: 0, inputTokens: 0, outputTokens: 0, subagents: 0 })),
+                Effect.orElseSucceed(() => ({ costMicros: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, reasoningTokens: 0, subagents: 0 })),
               )
         const wantsReply = cell.task.scorers.some(scorer => scorer.type === 'judge' && scorer.reply !== false)
         const reply = Option.isSome(summary) && wantsReply ? yield* replyOf(summary.value.threadId, place) : ''
