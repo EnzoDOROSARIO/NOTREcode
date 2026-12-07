@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Option, Path } from 'effect'
 import { editors, type EditorDefinition, type EditorId } from './editors.ts'
 
 /**
@@ -63,11 +63,33 @@ const macBundlePaths = (path: Path.Path, editor: EditorDefinition, options: Dete
   return applicationsDirsOf(path, options).flatMap(directory => app.binaries.map(binary => path.join(directory, app.name, binary)))
 }
 
+const toolboxScriptsDirectory = (path: Path.Path, options: DetectEditorsOptions) =>
+  path.join(homeOf(path, options.env), 'Library', 'Application Support', 'JetBrains', 'Toolbox', 'scripts')
+
 /** JetBrains Toolbox's launcher scripts, the CLI a Toolbox install has and `PATH` often does not. */
 const toolboxScriptPath = (path: Path.Path, editor: EditorDefinition, options: DetectEditorsOptions): string | undefined =>
-  editor.toolboxScript === undefined
-    ? undefined
-    : path.join(homeOf(path, options.env), 'Library', 'Application Support', 'JetBrains', 'Toolbox', 'scripts', editor.toolboxScript)
+  editor.toolboxScript === undefined ? undefined : path.join(toolboxScriptsDirectory(path, options), editor.toolboxScript)
+
+/**
+ * What a detection's answer depends on: `PATH` and the folders it searches, each by its mtime, which moves when a program
+ * or an app is added, removed or renamed in it. Equal keys mean the same editors, for a few stats instead of a probe per
+ * editor per folder.
+ */
+export const detectionKey = Effect.fnUntraced(function* (options: DetectEditorsOptions) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const folders = [
+    ...searchDirectories(path, options.env.PATH ?? ''),
+    ...(options.platform === 'darwin' ? [...applicationsDirsOf(path, options), toolboxScriptsDirectory(path, options)] : []),
+  ]
+  const stamps = yield* Effect.forEach(folders, folder =>
+    fs.stat(folder).pipe(
+      Effect.map(info => `${folder}\t${Option.match(info.mtime, { onNone: () => 'unknown', onSome: date => String(date.getTime()) })}`),
+      Effect.orElseSucceed(() => `${folder}\tmissing`),
+    ),
+  )
+  return [options.platform, options.env.PATH ?? '', ...stamps].join('\n')
+})
 
 /** The platform's own folder opener: macOS and Windows always have it, Linux only with `xdg-open`. */
 const fileManagerCommand = Effect.fn('file manager find')(function* (options: {

@@ -4,7 +4,7 @@ import { makeKernel } from '@maocode/kernel'
 import { ContextCards } from '@maocode/runtime-contracts/context-cards'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
-import { hostWhere } from '../src/contracts.ts'
+import { hostEditors, hostWhere } from '../src/contracts.ts'
 import { whereCard } from '../src/ui-metadata.ts'
 import { makeHostOpenPlugin } from '@maocode/host-open'
 import { folderName } from '../src/folder-name.ts'
@@ -76,6 +76,52 @@ describe('host.where', () => {
         { label: 'Folder', value: 'postplan own workspace', tip: root, copy: root, open: null, icon: 'folder' },
       )
       assert.notInclude(card?.summary ?? '', 'thread-', 'the folded line never shows the raw id')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('an ask on an unchanged machine probes no editor, and a program added to PATH is found at once', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'host-where-root-' })
+      const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'host-where-bin-' })
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'host-where-home-' })
+      const program = (name: string) => Effect.andThen(fs.writeFileString(path.join(bin, name), '#!/bin/sh\nexit 0\n'), fs.chmod(path.join(bin, name), 0o755))
+      yield* program('zed')
+      // Every stat of a would-be editor program on PATH: what one detection costs.
+      const probes = { count: 0 }
+      const counting = FileSystem.FileSystem.of({
+        ...fs,
+        stat: file => {
+          if (path.dirname(file) === bin) probes.count += 1
+          return fs.stat(file)
+        },
+      })
+      const kernel = yield* makeKernel([makeHostOpenPlugin({ home, applicationsDirs: [], cacheMillis: 0 }), toolsCorePlugin()], {}).pipe(
+        Effect.provideService(FileSystem.FileSystem, counting),
+        Effect.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            Workspace.layer(root),
+            ShellJobs.layer,
+            ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: bin, HOME: home } })),
+          ),
+        ),
+      )
+      const first = yield* kernel.invoke(hostEditors, {})
+      assert.isAbove(probes.count, 0)
+      probes.count = 0
+      const second = yield* kernel.invoke(hostEditors, {})
+      assert.strictEqual(probes.count, 0, 'the second ask probes no editor')
+      assert.deepStrictEqual(second, first)
+
+      yield* program('code')
+      const third = yield* kernel.invoke(hostEditors, {})
+      assert.include(
+        third.editors.map(editor => editor.id),
+        'vscode',
+        'a new program in a PATH folder moves its mtime, so the editors are detected again',
+      )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

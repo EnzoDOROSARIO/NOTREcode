@@ -5,7 +5,7 @@ import { Config, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { Host } from '@maocode/host'
 import { editorById, editorLabels, EditorId } from './editors.ts'
-import { detectEditors, type FoundEditor } from './detect.ts'
+import { detectEditors, detectionKey, type FoundEditor } from './detect.ts'
 import { EditorNotFound, hostEditors, hostOpen, hostWhere, OpenRefused } from './contracts.ts'
 import { launchEditor } from './open.ts'
 import { HostOpenOptions } from './settings.ts'
@@ -33,6 +33,8 @@ type State = typeof State.Type
 
 interface DetectionCache {
   readonly at: number
+  /** `detectionKey` when it ran: the folders it searched, unchanged since, found the same editors. */
+  readonly key: string
   readonly found: ReadonlyArray<FoundEditor>
 }
 
@@ -80,19 +82,22 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
       const cache = yield* Ref.make<DetectionCache | undefined>(undefined)
       const deps = { fs, path, home }
 
-      /** `host.editors`' list: one detection per cache window, then the same array for every read or open. */
+      const detectOptions = { platform, env, applicationsDirs: options.applicationsDirs }
+      /**
+       * `host.editors`' list: the same array within a cache window, and after it while the searched folders are unchanged
+       * (the context column's Where card asks every 30 s; a cold detection took 1.66 s on the owner's server).
+       */
       const detect = Effect.gen(function* () {
         const cached = yield* Ref.get(cache)
-        if (cached !== undefined && cacheMillis > 0) {
-          const now = yield* Effect.sync(() => Date.now())
-          if (now - cached.at < cacheMillis) return cached.found
+        const now = yield* Effect.sync(() => Date.now())
+        if (cached !== undefined && cacheMillis > 0 && now - cached.at < cacheMillis) return cached.found
+        const key = yield* detectionKey(detectOptions).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
+        if (cached !== undefined && cached.key === key) {
+          yield* Ref.set(cache, { ...cached, at: now })
+          return cached.found
         }
-        const found = yield* detectEditors({
-          platform,
-          env,
-          applicationsDirs: options.applicationsDirs,
-        }).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
-        yield* Ref.set(cache, { at: yield* Effect.sync(() => Date.now()), found })
+        const found = yield* detectEditors(detectOptions).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
+        yield* Ref.set(cache, { at: now, key, found })
         return found
       })
 
