@@ -47,7 +47,18 @@ describe('the TUI scene picker', () => {
     const health = listed.find(group => group.screen.id === 'health')
     assert.deepStrictEqual(
       health?.scenes.map(entry => entry.scene.id),
-      ['health-empty', 'health-loading', 'health-error', 'health-populated', 'health-populated-doctor', 'health-phone'],
+      [
+        'health-empty',
+        'health-loading',
+        'health-error',
+        'health-populated',
+        'health-populated-doctor',
+        'health-phone',
+        'health-meter-populated',
+        'health-meter-stats',
+        'health-meter-tokens',
+        'health-meter-phone',
+      ],
       'the Health scenes open the Health screen, in declaration order',
     )
     assert.deepStrictEqual(
@@ -86,10 +97,14 @@ describe('the TUI scene picker', () => {
         'health health-populated',
         'health health-populated-doctor',
         'health health-phone',
+        'health health-meter-populated',
+        'health health-meter-stats',
+        'health health-meter-tokens',
+        'health health-meter-phone',
       ],
     )
-    assert.strictEqual(Sandbox.move(rows, 0, -1), 5, 'up from the first row wraps to the last')
-    assert.strictEqual(Sandbox.move(rows, 5, 1), 0, 'down from the last row wraps to the first')
+    assert.strictEqual(Sandbox.move(rows, 0, -1), 9, 'up from the first row wraps to the last')
+    assert.strictEqual(Sandbox.move(rows, 9, 1), 0, 'down from the last row wraps to the first')
     assert.strictEqual(Sandbox.selectedScene(listed, 3)?.scene.id, 'health-populated')
     assert.strictEqual(Sandbox.selectedScene(listed, 99), undefined, 'no row is selected on an index nobody drew')
   })
@@ -97,7 +112,7 @@ describe('the TUI scene picker', () => {
   it('draws one header per screen, the selected scene marked, and the keys', () => {
     const frame = picker({ selected: 3 })
     const drawn = lines(frame)
-    assert.strictEqual(drawn[0], 'maocode TUI scenes · 2 screens · 6 scenes')
+    assert.strictEqual(drawn[0], 'maocode TUI scenes · 2 screens · 10 scenes')
     assert.include(frame, '  Health  /health')
     assert.match(frame, /^ {4}› health-populated +populated +Background failures, one of them recovered/mu)
     assert.include(frame, '    (no scenes declared)')
