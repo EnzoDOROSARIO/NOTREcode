@@ -3,11 +3,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@maocode/kernel'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Exit, FileSystem } from 'effect'
+import { Base64 } from 'effect/encoding'
 import { SqlClient } from 'effect/sql'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { TestClock } from 'effect/testing'
 import { HttpServerResponse } from 'effect/http'
 import { artifactsGet, artifactsList, artifactsOpen, artifactsPrune, artifactsPut, artifactsRelease, artifactsRemove } from '../src/contracts.ts'
+import { loadSharp } from '../src/image.ts'
 import { sniffMediaType } from '../src/sniff.ts'
 import { runsPlugin, runsStorage } from '@maocode/runs'
 import { alice, artifactsKernel, httpStub, pngBase64, pngBytes, scratch } from './harness.ts'
@@ -53,6 +55,36 @@ describe('artifacts store', () => {
       assert.strictEqual(read.base64, pngBase64)
       const metadataOnly = yield* kernel.invoke(artifactsGet, { id: first.id })
       assert.isNull(metadataOnly.base64, 'bytes travel only when asked')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a thumbnail is a small WebP of a large image, the stored bytes of a small one, and the stored bytes with a reason for a non-image', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const kernel = yield* artifactsKernel({ scratch: dir })
+      const sharp = yield* loadSharp
+      const large = yield* Effect.promise(() =>
+        sharp({ create: { width: 2048, height: 1024, channels: 3, background: '#336699' } })
+          .png({ compressionLevel: 0 })
+          .toBuffer(),
+      )
+      const photo = yield* kernel.invoke(artifactsPut, { base64: Base64.encode(large), name: 'wide.png' })
+      const thumb = yield* kernel.invoke(artifactsGet, { id: photo.id, include: 'thumbnail' })
+      assert.deepStrictEqual(thumb.thumbnail, { mediaType: 'image/webp', width: 256, height: 128, hint: null })
+      const sent = Base64.decode(thumb.base64 ?? '')
+      assert.isTrue(sent._tag === 'Success' && sent.success.byteLength * 20 < large.byteLength, 'the thumbnail is a fraction of the image')
+      const again = yield* kernel.invoke(artifactsGet, { id: photo.id, include: 'thumbnail' })
+      assert.deepStrictEqual([again.base64, again.thumbnail], [thumb.base64, thumb.thumbnail], 'the same id answers the same thumbnail')
+
+      const dot = yield* kernel.invoke(artifactsPut, { base64: pngBase64, name: 'dot.png' })
+      const small = yield* kernel.invoke(artifactsGet, { id: dot.id, include: 'thumbnail' })
+      assert.strictEqual(small.base64, pngBase64, 'an image within the side is sent as stored')
+      assert.deepStrictEqual(small.thumbnail, { mediaType: 'image/png', width: 1, height: 1, hint: null })
+
+      const note = yield* kernel.invoke(artifactsPut, { text: 'plain words', name: 'note.txt' })
+      const text = yield* kernel.invoke(artifactsGet, { id: note.id, include: 'thumbnail' })
+      assert.include(text.thumbnail?.hint ?? '', 'is not an image')
+      assert.isNull((yield* kernel.invoke(artifactsGet, { id: dot.id, include: 'base64' })).thumbnail)
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

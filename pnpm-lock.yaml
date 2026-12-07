@@ -3170,6 +3170,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.7
+      sharp:
+        specifier: 0.35.5
+        version: 0.35.5(@types/node@24.19.2)
 
   plugins/artifacts/test:
     devDependencies:
@@ -8824,6 +8827,9 @@ importers:
       '@excalidraw/excalidraw':
         specifier: 0.18.1
         version: 0.18.1(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@maocode/artifacts':
+        specifier: workspace:*
+        version: link:../artifacts
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -8848,9 +8854,6 @@ importers:
       react-dom:
         specifier: 18.3.1
         version: 18.3.1(react@18.3.1)
-      sharp:
-        specifier: 0.35.5
-        version: 0.35.5(@types/node@24.19.2)
     devDependencies:
       '@maocode/kernel-test':
         specifier: workspace:*

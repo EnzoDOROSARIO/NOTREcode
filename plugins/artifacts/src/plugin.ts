@@ -51,6 +51,7 @@ import {
 } from './contracts.ts'
 import { makeHandles } from './handles.ts'
 import { imageSizeOf } from './image-size.ts'
+import { makeThumbnails } from './thumbnails.ts'
 import { type MediaDraft, MediaIndex } from './media.ts'
 import { artifactLeftovers } from './leftovers.ts'
 import { ArtifactLocalSource, makeLocalSource } from './local-source.ts'
@@ -402,6 +403,8 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           ),
         )
 
+      const thumbnails = makeThumbnails()
+
       const lookup = (id: string) => Effect.flatMap(entries.get(id), found => (found === undefined ? Effect.fail(notFound(id)) : Effect.succeed(found)))
 
       /** The artifact a copied id names: the full id, or any unique prefix of at least `minIdPrefix` characters. */
@@ -610,9 +613,13 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
               const artifact = yield* lookup(yield* resolveId(input.id))
               const handle = yield* handleFor(artifact)
               const include = input.include ?? 'none'
-              if (include === 'none') return { artifact, handle, text: null, truncated: false, base64: null }
+              if (include === 'none') return { artifact, handle, text: null, truncated: false, base64: null, thumbnail: null }
               const bytes = yield* readBytes(artifact)
-              if (include === 'base64') return { artifact, handle, text: null, truncated: false, base64: Base64.encode(bytes) }
+              if (include === 'base64') return { artifact, handle, text: null, truncated: false, base64: Base64.encode(bytes), thumbnail: null }
+              if (include === 'thumbnail') {
+                const small = yield* thumbnails.of({ artifact, bytes })
+                return { artifact, handle, text: null, truncated: false, base64: Base64.encode(small.bytes), thumbnail: small.facts }
+              }
               const text = isTextual(artifact.mediaType) ? new TextDecoder().decode(bytes) : null
               const max = input.maxChars ?? settings.maxInlineTextChars
               const offset = input.offset ?? 0
@@ -622,6 +629,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                 text: text === null ? null : text.slice(offset, offset + max),
                 truncated: text !== null && text.length > offset + max,
                 base64: null,
+                thumbnail: null,
               }
             }),
         }),

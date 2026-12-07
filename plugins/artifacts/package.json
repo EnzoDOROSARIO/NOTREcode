@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
+    "./image": "./src/image.ts",
     "./local-source": "./src/local-source.ts",
     "./options": "./src/options.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
@@ -29,6 +30,7 @@
     "@maocode/tools-core": "workspace:*",
     "@maocode/web-plugin": "workspace:*",
     "@maocode/web-tools": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "sharp": "0.35.5"
   }
 }

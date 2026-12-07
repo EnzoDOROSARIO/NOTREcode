@@ -129,10 +129,10 @@ export const artifactsGet = defineOperation({
   id: 'artifacts.get',
   kind: 'query',
   description:
-    'Metadata of one artifact and a short-lived read handle. The bytes are included only when asked: `include: "text"` (UTF-8, `maxChars` characters from `offset`) or `include: "base64"`.',
+    'Metadata of one artifact and a short-lived read handle. The bytes are included only when asked: `include: "text"` (UTF-8, `maxChars` characters from `offset`), `include: "base64"`, or `include: "thumbnail"` (an image at most 256 px a side as WebP, base64; `thumbnail` says what was sent).',
   input: Schema.Struct({
     id: ArtifactAddress,
-    include: Schema.optionalKey(Schema.Literals(['none', 'text', 'base64'])),
+    include: Schema.optionalKey(Schema.Literals(['none', 'text', 'base64', 'thumbnail'])),
     maxChars: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000_000 }))),
     offset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
       description: 'With `include: "text"`: the character to start at, to read on past a clipped text. Default 0.',
@@ -145,6 +145,18 @@ export const artifactsGet = defineOperation({
     /** True when text follows past `offset + maxChars`. */
     truncated: Schema.Boolean,
     base64: Schema.NullOr(Schema.String),
+    /**
+     * With `include: "thumbnail"`: the media type and pixel size of the bytes in `base64`. When the server cannot resize
+     * (no image library on this platform, or bytes it cannot decode) `base64` is the original and `hint` says why.
+     */
+    thumbnail: Schema.NullOr(
+      Schema.Struct({
+        mediaType: Schema.String,
+        width: Schema.NullOr(Schema.Int),
+        height: Schema.NullOr(Schema.Int),
+        hint: Schema.NullOr(Schema.String),
+      }),
+    ),
   }),
   error: Schema.Union([ArtifactNotFound, ArtifactIdInvalid, ArtifactStorageFailure]),
 })

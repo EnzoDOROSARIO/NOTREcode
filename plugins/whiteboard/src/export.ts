@@ -1,3 +1,4 @@
+import { loadSharp } from '@maocode/artifacts/image'
 import { Effect } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { BoardExportUnavailable, type Scene } from './contracts.ts'
@@ -142,13 +143,12 @@ const unavailable = (detail: string) =>
     hint: 'export with format svg instead, or run maocode where the sharp image library installs (macOS, Linux)',
   })
 
-/** PNG through sharp (libvips + librsvg), loaded on the first PNG export so a server that never exports pays nothing. */
+/** PNG through the server's image library (`loadSharp`: libvips + librsvg), loaded on the first PNG export. */
 export const renderPng = Effect.fn('whiteboard png render')(function* (input: { readonly svg: string; readonly scale: number }) {
-  const sharp = yield* Effect.tryPromise({ try: () => import('sharp'), catch: cause => unavailable(String(cause)) })
+  const sharp = yield* loadSharp.pipe(Effect.mapError(error => unavailable(error.detail)))
   const bytes = yield* Effect.tryPromise({
     try: () =>
-      sharp
-        .default(new TextEncoder().encode(input.svg), { density: 72 * input.scale })
+      sharp(new TextEncoder().encode(input.svg), { density: 72 * input.scale })
         .png()
         .toBuffer({ resolveWithObject: true }),
     catch: cause => unavailable(String(cause)),

@@ -395,6 +395,44 @@ describe('thread view attachments', () => {
     assert.strictEqual(Object.values(loaded.model.thumbs)[0], dot.dataUrl)
   })
 
+  it('a thumbnail is the small copy: the gallery and Copy read the stored image whole, once', () => {
+    const uri = `artifact:sha256:${'b'.repeat(64)}`
+    const withImage: ThreadMessage = { ...message(1), parts: [{ _tag: 'AttachmentRef', uri, mediaType: 'image/png', name: 'shot.png', size: 900_000 }] }
+    const thumb = 'data:image/webp;base64,c21hbGw='
+    const whole = 'data:image/png;base64,d2hvbGU='
+    const arrived = ThreadViewPart.update(threadViewInitial('t1', 'x'), received({ _tag: 'Delta', message: withImage, cursor: 1 }))
+    const shown = send(arrived.model, { _tag: 'LoadedThumb', uri, dataUrl: thumb })
+
+    const opened = send(shown.model, { _tag: 'OpenedImage', uri })
+    assert.include(
+      opened.commands.map(command => command.name),
+      'LoadFull',
+      'opening a stored image reads it whole',
+    )
+    assert.deepInclude(argsOf(opened.commands.find(command => command.name === 'LoadFull')), { uri, after: '' })
+    const stepped = send(opened.model, { _tag: 'SteppedImage', delta: 0 })
+    assert.notInclude(
+      stepped.commands.map(command => command.name),
+      'LoadFull',
+      'an image in flight is not read twice',
+    )
+    const full = send(stepped.model, { _tag: 'LoadedFull', uri, dataUrl: whole, after: '' })
+    assert.strictEqual(full.model.thumbs[uri], thumb, 'the timeline keeps its thumbnail')
+    assert.strictEqual(full.model.full[uri], whole)
+
+    const copy = send({ ...shown.model, gallery: '' }, { _tag: 'ActedOnImage', uri, action: 'copy' })
+    assert.deepStrictEqual(
+      copy.commands.map(command => command.name),
+      ['LoadFull'],
+      'Copy from a thumbnail waits for the whole image',
+    )
+    const copied = send(copy.model, { _tag: 'LoadedFull', uri, dataUrl: whole, after: 'copy' })
+    assert.deepStrictEqual(
+      copied.commands.map(command => [command.name, argsOf(command)]),
+      [['CopyImage', { src: whole }]],
+    )
+  })
+
   it('removing a pending file drops only that one', () => {
     const other = { ...dot, name: 'b.txt', mediaType: 'text/plain' }
     const next = send({ ...threadViewInitial('t1', 'x'), pending: [dot, other] }, { _tag: 'RemovedFile', index: 0 })
