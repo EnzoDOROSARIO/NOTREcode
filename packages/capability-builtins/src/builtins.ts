@@ -624,7 +624,7 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
         commandcodeRuntime,
         copilotRuntime,
         McpGateway,
-        mcpGatewayFor,
+        McpGatewayServers,
         opencodeRuntime,
         piRuntime,
         protocolsLayer,
@@ -653,7 +653,7 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
           setup: Effect.flatMap(RuntimeConfig, runtimeConfig =>
             plugin.setup.pipe(
               Effect.provideService(CliLedger, { home: runtimeConfig.home }),
-              gateway && config.mcpGateway ? Effect.provideService(McpGateway, mcpGatewayFor({ home: runtimeConfig.home })) : effect => effect,
+              gateway && config.mcpGateway ? Effect.provideServiceEffect(McpGateway, McpGatewayServers.of(runtimeConfig.home)) : effect => effect,
             ),
           ),
         })

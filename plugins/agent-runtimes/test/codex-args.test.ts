@@ -4,7 +4,7 @@ import { Kernel, type Plugin } from '@maocode/kernel'
 import { runsWatch } from '@maocode/runs'
 import type { RuntimeServices } from '@maocode/runtime'
 import { Effect, Stream } from 'effect'
-import { codexProtocol, codexProtocolId, McpGateway, mcpGatewayFor } from '../src/index.ts'
+import { codexProtocol, codexProtocolId, McpGateway, McpGatewayServers } from '../src/index.ts'
 import { type Scratch, accountIn, live, messagesOf, scratch, session, spawns, textOf, threadWith } from './harness.ts'
 
 /**
@@ -176,7 +176,7 @@ describe.concurrent('a codex turn on the CLI', () => {
             assert.strictEqual(run.state, 'completed')
             return { threadId, runId: run.runId, text: textOf(yield* messagesOf(threadId)) }
           }),
-        ).pipe(Effect.provideService(McpGateway, mcpGatewayFor({ home: dirs.home })))
+        ).pipe(Effect.provideService(McpGateway, McpGatewayServers.for({ home: dirs.home, host: { execPath: 'mao', script: undefined } })))
         assert.include(seen.text, '--sandbox read-only -c mcp_servers.maocode.command="mao" -c mcp_servers.maocode.args=')
         // The calls the agent makes through maocode's server run in its own thread, as its shell commands' `mao` calls do.
         assert.include(

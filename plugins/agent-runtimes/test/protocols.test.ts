@@ -5,7 +5,7 @@ import { harnessVersionTargets } from '@maocode/agent-runtime-contracts'
 import { fakeProtocol } from '@maocode/agent-runtime-contracts/testing'
 import { contribute, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
 import { Effect, Layer, Option, Schema } from 'effect'
-import { claudeCodeProtocol, codexProtocol, externalAgentPlugin, mcpGatewayFor, withProtocols } from '../src/index.ts'
+import { claudeCodeProtocol, codexProtocol, externalAgentPlugin, McpGatewayServers, withProtocols } from '../src/index.ts'
 import { cliModel } from '../src/protocols.ts'
 import { scratch, session } from './harness.ts'
 
@@ -264,22 +264,29 @@ describe('claude code arguments', () => {
 })
 
 describe('the MCP gateway a CLI turn is handed', () => {
-  const gateway = mcpGatewayFor({ home: '/tmp/a home/.maocode' })
+  const gateway = McpGatewayServers.for({ home: '/tmp/a home/.maocode', host: { execPath: '/opt/mao/bin/mao', script: undefined } })
 
   it('is maocode on stdio against this installation, serving a native agent’s catalog without the administration', () => {
     assert.deepStrictEqual(gateway, {
       name: 'maocode',
-      command: 'mao',
+      command: '/opt/mao/bin/mao',
       args: ['mcp', 'serve', '--expose', 'mcp.*', '--exclude', 'mcp.servers.*', '--exclude', 'mcp.approvals.*'],
       env: { MAOCODE_HOME: '/tmp/a home/.maocode' },
     })
+  })
+
+  it('runs the very CLI that serves the turn, never whichever `mao` is first on PATH', () => {
+    // A source or bundle run is `node <entry>`: the PATH `mao` was another build in the 2026-12-07 quality session (no vision.look).
+    const fromScript = McpGatewayServers.for({ home: '/h', host: { execPath: '/nix/node', script: '/repo/apps/cli/dist/main.mjs' } })
+    assert.strictEqual(fromScript.command, '/nix/node')
+    assert.deepStrictEqual(fromScript.args.slice(0, 3), ['/repo/apps/cli/dist/main.mjs', 'mcp', 'serve'])
   })
 
   it('goes in Claude Code’s --mcp-config, with its tools allowed, before the model and the session', () => {
     const args = claudeCodeProtocol.args({ prompt: 'hi', sessionId: 's1', fullAccess: false, model: 'claude-opus-4-1', mcpGateway: gateway })
     const at = args.indexOf('--mcp-config')
     assert.deepStrictEqual(JSON.parse(args[at + 1] ?? 'null'), {
-      mcpServers: { maocode: { type: 'stdio', command: 'mao', args: gateway.args, env: gateway.env } },
+      mcpServers: { maocode: { type: 'stdio', command: gateway.command, args: gateway.args, env: gateway.env } },
     })
     assert.deepStrictEqual(args.slice(at + 2, at + 4), ['--allowedTools', 'mcp__maocode'])
     assert.deepStrictEqual(args.slice(-4), ['--model', 'claude-opus-4-1', '--resume', 's1'])
@@ -289,7 +296,7 @@ describe('the MCP gateway a CLI turn is handed', () => {
     const args = codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, model: 'gpt-5-codex', mcpGateway: gateway })
     assert.deepStrictEqual(args.slice(5, -3), [
       '-c',
-      'mcp_servers.maocode.command="mao"',
+      'mcp_servers.maocode.command="/opt/mao/bin/mao"',
       '-c',
       'mcp_servers.maocode.args=["mcp","serve","--expose","mcp.*","--exclude","mcp.servers.*","--exclude","mcp.approvals.*"]',
       '-c',
