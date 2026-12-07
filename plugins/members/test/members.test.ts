@@ -46,7 +46,8 @@ describe('members', () => {
       yield* send(kernel, thread.id, bob, 'from a stranger')
       assert.strictEqual((yield* kernel.invoke(messagesList, { thread: thread.id }).pipe(withInvocation(carol))).messages.length, 1)
       const tables = yield* sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE name LIKE 'members_%'`
-      assert.isAbove(tables.length, 0, 'the first guarded call created the tables, not the boot')
+      // A guarded call only reads memberships: with none stored there is nothing to find, so it creates nothing either.
+      assert.lengthOf(tables, 0, 'a guarded call created the membership tables to read an empty snapshot')
       const me = yield* kernel.invoke(membersMe, {}).pipe(withInvocation(bob))
       assert.deepInclude(me, { enforced: false, installationOwner: false })
     }).pipe(Effect.provide(database)),

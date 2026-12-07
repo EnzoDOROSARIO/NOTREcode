@@ -120,10 +120,30 @@ export const makeShareUntil = (options: ShareUntilOptions) =>
     )
     const run = <A, E>(what: string, effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
       Effect.flatMap(ready, () => effect.pipe(transaction, Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(failed(what))))
+    // Every guarded call reads the deadlines, so a read takes no write lock and never waits behind another process's
+    // writer: no transaction (a writable SQLite client begins IMMEDIATE), and no migration before the first write
+    // created the tables, since there is nothing to find until then.
+    let created = false
+    const tablesCreated = Effect.suspend(() =>
+      created
+        ? Effect.succeed(true)
+        : sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'members_share_requests'`.pipe(
+            Effect.map(rows => {
+              created = rows.length > 0
+              return created
+            }),
+          ),
+    )
+    const read = <A, E>(what: string, effect: Effect.Effect<A, E, SqlClient.SqlClient>, none: A) =>
+      Effect.flatMap(tablesCreated, exists => (exists ? effect : Effect.succeed(none))).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(failed(what)),
+      )
 
-    const deadlines: Effect.Effect<ReadonlyArray<Deadline>, MembersFailure> = run(
+    const deadlines: Effect.Effect<ReadonlyArray<Deadline>, MembersFailure> = read(
       'read the share deadlines',
       sql`SELECT thread, participant, until FROM members_share_until ORDER BY until, participant`.pipe(Effect.flatMap(rowsOf(DeadlineRow))),
+      [],
     )
 
     const remember = (rows: ReadonlyArray<Deadline>) =>
@@ -219,7 +239,7 @@ export const makeShareUntil = (options: ShareUntilOptions) =>
         ),
       /** The requests on one thread, or every request this installation holds, oldest first. */
       list: (thread: string | undefined) =>
-        run(
+        read(
           'read the requests',
           (thread === undefined
             ? sql`SELECT ${sql.literal(requestColumns)} FROM members_share_requests`
@@ -228,14 +248,16 @@ export const makeShareUntil = (options: ShareUntilOptions) =>
             Effect.flatMap(rowsOf(RequestRow)),
             Effect.map(rows => rows.map(toRequest).sort((one, other) => one.createdAt - other.createdAt)),
           ),
+          [],
         ),
       get: (id: string) =>
-        run(
+        read(
           'read the request',
           sql`SELECT ${sql.literal(requestColumns)} FROM members_share_requests WHERE id = ${id}`.pipe(
             Effect.flatMap(rowsOf(RequestRow)),
             Effect.map(rows => rows.map(toRequest).at(0)),
           ),
+          undefined,
         ),
       /** Answers a pending request once; `undefined` when it was already decided, so a second answer changes nothing. */
       decide: (input: { readonly id: string; readonly by: string; readonly at: number; readonly until: number | undefined }) =>

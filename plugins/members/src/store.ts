@@ -139,6 +139,38 @@ const toInvitation = (row: typeof InvitationRow.Type): Invitation => ({
 
 const toGrant = (row: typeof GrantRow.Type): ThreadGrant => ({ participant: row.participant, rights: row.rights, grantedBy: row.granted_by, at: row.at })
 
+/** Every table a snapshot reads, each as one JSON array, so a single statement reads them all at one point in time. */
+const SnapshotRow = Schema.Struct({
+  orgs: Schema.fromJsonString(Schema.Array(OrgRow)),
+  memberships: Schema.fromJsonString(Schema.Array(MembershipRow)),
+  roles: Schema.fromJsonString(Schema.Array(RoleRow)),
+  projects: Schema.fromJsonString(Schema.Array(ProjectRow)),
+  threads: Schema.fromJsonString(Schema.Array(ThreadRow)),
+  grants: Schema.fromJsonString(Schema.Array(GrantRow)),
+  approvals: Schema.fromJsonString(Schema.Array(ApprovalsRow)),
+})
+
+const emptySnapshot: Snapshot = { orgs: [], memberships: [], roles: [], projects: [], threads: new Map() }
+
+const toSnapshot = (tables: typeof SnapshotRow.Type): Snapshot => {
+  const settings = new Map<string, ThreadSetting>(tables.threads.map(row => [row.thread, { visibility: row.visibility, grants: [] }]))
+  for (const grant of tables.grants) {
+    const current = settings.get(grant.thread)
+    settings.set(grant.thread, { ...current, visibility: current?.visibility ?? 'shared', grants: [...(current?.grants ?? []), toGrant(grant)] })
+  }
+  for (const row of tables.approvals) {
+    const current = settings.get(row.thread)
+    settings.set(row.thread, { visibility: current?.visibility ?? 'shared', grants: current?.grants ?? [], approvals: row.policy })
+  }
+  return {
+    orgs: tables.orgs.map(toOrg),
+    memberships: tables.memberships.map(toMembership),
+    roles: tables.roles.map((row): CustomRole => ({ org: row.org, name: row.name, operations: row.operations })),
+    projects: tables.projects.map((row): OrgProject => ({ org: row.org, project: row.project })),
+    threads: settings,
+  }
+}
+
 const encodeOperations = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)))
 const encodeRights = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Right)))
 
@@ -156,38 +188,30 @@ export const makeStore = (sql: SqlClient.SqlClient) =>
     /** One statement, atomic on its own: no explicit transaction to hold a write lock across a scheduler yield. */
     const runStatement = <A, E>(what: string, effect: Effect.Effect<A, E>) => Effect.flatMap(ready, () => Effect.mapError(effect, failed(what)))
 
-    const snapshot: Effect.Effect<Snapshot, MembersFailure> = run(
-      'read memberships',
-      Effect.gen(function* () {
-        const [orgs, memberships, roles, projects, threads, grants, approvals] = yield* Effect.all([
-          sql`SELECT id, name, is_default, created_by, created_at FROM members_orgs ORDER BY created_at, id`.pipe(Effect.flatMap(rowsOf(OrgRow))),
-          sql`SELECT org, participant, project, name, source, role, added_by, added_at, reports_to FROM members_memberships ORDER BY added_at, participant`.pipe(
-            Effect.flatMap(rowsOf(MembershipRow)),
-          ),
-          sql`SELECT org, name, operations FROM members_roles ORDER BY org, name`.pipe(Effect.flatMap(rowsOf(RoleRow))),
-          sql`SELECT project, org FROM members_projects ORDER BY project`.pipe(Effect.flatMap(rowsOf(ProjectRow))),
-          sql`SELECT thread, visibility FROM members_threads`.pipe(Effect.flatMap(rowsOf(ThreadRow))),
-          sql`SELECT thread, participant, rights, granted_by, at FROM members_grants ORDER BY at, participant`.pipe(Effect.flatMap(rowsOf(GrantRow))),
-          sql`SELECT thread, policy FROM members_thread_approvals`.pipe(Effect.flatMap(rowsOf(ApprovalsRow))),
-        ])
-        const settings = new Map<string, ThreadSetting>(threads.map(row => [row.thread, { visibility: row.visibility, grants: [] }]))
-        for (const grant of grants) {
-          const current = settings.get(grant.thread)
-          settings.set(grant.thread, { ...current, visibility: current?.visibility ?? 'shared', grants: [...(current?.grants ?? []), toGrant(grant)] })
-        }
-        for (const row of approvals) {
-          const current = settings.get(row.thread)
-          settings.set(row.thread, { visibility: current?.visibility ?? 'shared', grants: current?.grants ?? [], approvals: row.policy })
-        }
-        return {
-          orgs: orgs.map(toOrg),
-          memberships: memberships.map(toMembership),
-          roles: roles.map((row): CustomRole => ({ org: row.org, name: row.name, operations: row.operations })),
-          projects: projects.map((row): OrgProject => ({ org: row.org, project: row.project })),
-          threads: settings,
-        }
-      }),
-    )
+    /**
+     * Every guarded call reads the snapshot, so it takes no write lock and never waits behind another process's writer:
+     * one statement reads every table at one point in time (a transaction on a writable SQLite client begins IMMEDIATE),
+     * and an installation that never created the tables reads an empty snapshot instead of migrating to find nothing.
+     */
+    const snapshot: Effect.Effect<Snapshot, MembersFailure> = Effect.gen(function* () {
+      const created = yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'members_orgs'`
+      if (created.length === 0) return emptySnapshot
+      yield* ready
+      const rows = yield* sql`SELECT
+          (SELECT json_group_array(json_object('id', id, 'name', name, 'is_default', is_default, 'created_by', created_by, 'created_at', created_at)
+            ORDER BY created_at, id) FROM members_orgs) AS orgs,
+          (SELECT json_group_array(json_object('org', org, 'participant', participant, 'project', project, 'name', name, 'source', source, 'role', role,
+            'added_by', added_by, 'added_at', added_at, 'reports_to', reports_to) ORDER BY added_at, participant) FROM members_memberships) AS memberships,
+          (SELECT json_group_array(json_object('org', org, 'name', name, 'operations', operations) ORDER BY org, name) FROM members_roles) AS roles,
+          (SELECT json_group_array(json_object('project', project, 'org', org) ORDER BY project) FROM members_projects) AS projects,
+          (SELECT json_group_array(json_object('thread', thread, 'visibility', visibility)) FROM members_threads) AS threads,
+          (SELECT json_group_array(json_object('thread', thread, 'participant', participant, 'rights', rights, 'granted_by', granted_by, 'at', at)
+            ORDER BY at, participant) FROM members_grants) AS grants,
+          (SELECT json_group_array(json_object('thread', thread, 'policy', policy)) FROM members_thread_approvals) AS approvals`.pipe(
+        Effect.flatMap(rowsOf(SnapshotRow)),
+      )
+      return rows[0] === undefined ? emptySnapshot : toSnapshot(rows[0])
+    }).pipe(Effect.mapError(failed('read memberships')))
 
     /**
      * Inserts or changes a membership in one statement. The `WHERE` on the update refuses to demote the last
