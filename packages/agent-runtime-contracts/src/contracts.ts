@@ -113,7 +113,14 @@ export const ExternalEvent = Schema.Union([
   Schema.TaggedStruct('Reasoning', { text: Schema.String }),
   Schema.TaggedStruct('ToolCall', { callId: Schema.String, tool: Schema.String, input: Schema.Json }),
   Schema.TaggedStruct('ToolResult', { callId: Schema.String, output: Schema.Json, isError: Schema.Boolean }),
-  Schema.TaggedStruct('Usage', UsageFields),
+  Schema.TaggedStruct('Usage', {
+    ...UsageFields,
+    /**
+     * The CLI process's running total so far rather than one segment's spend (Claude Code's `modelUsage` and
+     * `total_cost_usd`): the turn records only what it grew by since the last total of the same process.
+     */
+    ledger: Schema.optionalKey(Schema.Literal(true)),
+  }),
   Schema.TaggedStruct('Failure', { message: Schema.String }),
   Schema.TaggedStruct('RateLimits', { windows: Schema.Array(ExternalRateLimitWindow) }),
 ])

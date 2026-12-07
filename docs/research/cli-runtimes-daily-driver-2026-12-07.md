@@ -27,6 +27,12 @@ provider signed in: the free `opencode/deepseek-v4.1-flash-free` model). Eight s
 | 5   | Claude after the fixes                                        | "`tools_search` `vision` → 2 results (`vision.look`, …), `searched: 554`" · "`approvals_getMode` → `"mode":"full-access"`, `"source":"thread"`" | Fixed: the running CLI serves, calls run in the turn's thread                            |
 | 6   | OpenCode after the fix                                        | "keys: `opencode`, `automation`, `browser`, `maocode`, …" · "Earlier call, before catalog update: absent."                                      | Fixed, with a caveat: OpenCode may build the first step before the server answered       |
 
+A recorded Claude Code turn with a background subagent printed two `result` lines carrying the same process-wide ledger
+(`modelUsage`, `total_cost_usd` 0.0147): maocode recorded both, so the turn's cost and tokens counted twice. Fixed here:
+the turn records the ledger once. OpenCode's `step-finish` is per step (summing is right); whether Codex's `turn.usage`
+(app-server) and `turn.completed.usage` (exec) are per turn or thread-wide is ⚠ unverified (t3code reads the app-server's
+`total` as thread-wide and counts its growth).
+
 What worked: `mao chat --agent claude-code|codex|opencode` printed the answer (daily-drive P12 is gone), resume on the
 same thread, live tool rows, usage and the CLI's global instructions (`OUGABOUGA`).
 

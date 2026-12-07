@@ -163,6 +163,26 @@ describe.concurrent('external agent runtimes', () => {
   )
 
   live(
+    'records a turn whose stream ends with two result lines once: the process ledger, subagent work included',
+    () =>
+      withSession('claude', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('background-agent')
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })).state, 'completed')
+          const usage = yield* kernel.invoke(usageReport, { groupBy: 'thread' })
+          // 12 uncached + 142 648 cache reads + 78 097 cache writes is the whole prompt; 1 911 output is more than the two
+          // segments' 479 + 354, because the ledger also counts the subagent.
+          assert.deepInclude(
+            usage.groups.find(entry => entry.key === threadId),
+            { inputTokens: 220_757, cachedTokens: 142_648, outputTokens: 1_911, costMicros: 14_735 },
+          )
+        }),
+      ),
+    spawns(1),
+  )
+
+  live(
     'the thread shows the model the CLI reported, once: a second turn on the same model records no change',
     () =>
       withSession('claude', () =>

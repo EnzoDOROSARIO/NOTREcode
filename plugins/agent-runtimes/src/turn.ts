@@ -245,6 +245,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       runModel === null ? { agent: input.agent, sessionId: session, account } : { agent: input.agent, sessionId: session, account, model: runModel }
     const model = yield* Ref.make<string | null>(null)
     const failure = yield* Ref.make<string | null>(null)
+    /** The running total the current CLI process last reported (`Usage.ledger`); each process starts from zero. */
+    const noSpend = { inputTokens: 0, outputTokens: 0, cachedTokens: 0, costMicros: 0 }
+    const ledgerSoFar = yield* Ref.make(noSpend)
     const toolCalls = yield* Ref.make(0)
     /** Content messages posted (not session markers): a refused account is retried only before any. */
     const produced = yield* Ref.make(0)
@@ -402,7 +405,20 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             continue
           }
           if (event._tag === 'Usage') {
-            if ((event.inputTokens === 0 && event.outputTokens === 0) || !live) continue
+            // A running total counts only what it grew by since the same process's previous one.
+            const spent =
+              event.ledger === true
+                ? yield* Ref.modify(ledgerSoFar, before => [
+                    {
+                      inputTokens: Math.max(0, event.inputTokens - before.inputTokens),
+                      outputTokens: Math.max(0, event.outputTokens - before.outputTokens),
+                      cachedTokens: Math.max(0, event.cachedTokens - before.cachedTokens),
+                      costMicros: Math.max(0, event.costMicros - before.costMicros),
+                    },
+                    { inputTokens: event.inputTokens, outputTokens: event.outputTokens, cachedTokens: event.cachedTokens, costMicros: event.costMicros },
+                  ])
+                : event
+            if ((spent.inputTokens === 0 && spent.outputTokens === 0 && spent.costMicros === 0) || !live) continue
             const account = yield* Ref.get(currentAccount)
             yield* kernel
               .invoke(usageRecord, {
@@ -410,12 +426,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 model: event.model ?? (yield* Ref.get(model)) ?? runModel ?? deps.protocol.defaultModel,
                 thread: input.threadId,
                 ...attribution(account),
-                inputTokens: event.inputTokens,
-                outputTokens: event.outputTokens,
-                cachedTokens: event.cachedTokens,
+                inputTokens: spent.inputTokens,
+                outputTokens: spent.outputTokens,
+                cachedTokens: spent.cachedTokens,
                 // A CLI runtime reports reads only; a write is its own cache's business.
                 cacheWriteTokens: 0,
-                costMicros: event.costMicros,
+                costMicros: spent.costMicros,
                 measured: true,
               })
               .pipe(
@@ -722,6 +738,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           images: ReadonlyArray<ExternalImage>,
         ) =>
           Effect.gen(function* () {
+            yield* Ref.set(ledgerSoFar, noSpend)
             const leasedEnvironment =
               deps.protocol.id === vibeProtocolId && deps.auth === 'oidc' ? { ...leased.environment, ...vibeSubscriptionEnvironment } : leased.environment
             const request = {

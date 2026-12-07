@@ -49,6 +49,14 @@ const ClaudeRateLimitInfo = Schema.Struct({
 /** Set on the lines a subagent (Claude Code's `Agent` tool) writes: the id of the `Agent` call that started it. */
 const parentToolUseId = Schema.optionalKey(Schema.NullOr(Schema.String))
 
+/** One model's line of the process-wide ledger a result carries (`modelUsage`), subagents included. */
+const ClaudeModelUsage = Schema.Struct({
+  inputTokens: Schema.Number,
+  outputTokens: Schema.Number,
+  cacheReadInputTokens: Schema.optionalKey(Schema.Number),
+  cacheCreationInputTokens: Schema.optionalKey(Schema.Number),
+})
+
 const ClaudeLine = Schema.Union([
   Schema.Struct({ type: Schema.Literal('rate_limit_event'), rate_limit_info: ClaudeRateLimitInfo }),
   // A background subagent finished: its outcome is the answer of the `Agent` call that started it.
@@ -84,6 +92,7 @@ const ClaudeLine = Schema.Union([
     result: Schema.optionalKey(Schema.String),
     session_id: Schema.String,
     total_cost_usd: Schema.optionalKey(Schema.Number),
+    modelUsage: Schema.optionalKey(Schema.Record(Schema.String, ClaudeModelUsage)),
     usage: Schema.optionalKey(
       Schema.Struct({
         input_tokens: Schema.Number,
@@ -182,8 +191,25 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
   // `result`: `is_error` carries the CLI's own failure text. The result text itself duplicates the assistant messages,
   // which are already in the thread, so it is not posted again.
   const events: Array<ExternalEvent> = []
-  if (value.usage !== undefined) {
-    const cost = value.total_cost_usd ?? 0
+  const cost = value.total_cost_usd ?? 0
+  const costMicros = Number.isFinite(cost) ? Math.max(0, Math.round(cost * 1_000_000)) : 0
+  const ledger = Object.values(value.modelUsage ?? {})
+  // A result's `usage` is its own segment only, and a turn with a background subagent prints two of them, while
+  // `modelUsage` and `total_cost_usd` are the process's running totals, the subagent's work included (t3code reads the
+  // same ledger): the turn records that total once.
+  if (ledger.length > 0) {
+    const cached = ledger.reduce((sum, entry) => sum + Math.trunc(entry.cacheReadInputTokens ?? 0), 0)
+    events.push({
+      _tag: 'Usage',
+      provider: claudeCodeProtocolId,
+      model: null,
+      inputTokens: ledger.reduce((sum, entry) => sum + Math.trunc(entry.inputTokens) + Math.trunc(entry.cacheCreationInputTokens ?? 0), cached),
+      outputTokens: ledger.reduce((sum, entry) => sum + Math.trunc(entry.outputTokens), 0),
+      cachedTokens: cached,
+      costMicros,
+      ledger: true,
+    })
+  } else if (value.usage !== undefined) {
     const cached = Math.trunc(value.usage.cache_read_input_tokens ?? 0)
     // Claude Code reports `input_tokens` as the uncached part of the prompt, its cache reads and writes beside it.
     // Every usage row counts the whole prompt in `inputTokens` (the models providers do the same), so that a cache hit
@@ -196,7 +222,7 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
       inputTokens: input,
       outputTokens: Math.trunc(value.usage.output_tokens),
       cachedTokens: cached,
-      costMicros: Number.isFinite(cost) ? Math.max(0, Math.round(cost * 1_000_000)) : 0,
+      costMicros,
     })
   }
   if (value.is_error) events.push({ _tag: 'Failure', message: short(value.result ?? 'the Claude Code result reported an error', 2_000) })

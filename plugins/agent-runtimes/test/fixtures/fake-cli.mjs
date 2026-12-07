@@ -82,6 +82,26 @@ const claude = prompt => {
       message: { content: [{ type: 'tool_result', tool_use_id: 'toolu-1', content: 'file body', is_error: false }] },
     })
     write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: 'done' }] } })
+    // A background subagent makes the CLI print two result lines (claude 2.1.314, recorded 2026-12-07): each carries its
+    // own segment's `usage`, and both carry the same process-wide ledger, `modelUsage` and `total_cost_usd`.
+    if (prompt.includes('background-agent')) {
+      const ledger = {
+        'claude-haiku-5-5': { inputTokens: 12, outputTokens: 1911, cacheReadInputTokens: 142648, cacheCreationInputTokens: 78097, costUSD: 0.014734605 },
+      }
+      const segment = usage => ({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: 'done',
+        session_id: session,
+        total_cost_usd: 0.014734605,
+        usage,
+        modelUsage: ledger,
+      })
+      write(segment({ input_tokens: 4, output_tokens: 479, cache_read_input_tokens: 58228, cache_creation_input_tokens: 36875 }))
+      write(segment({ input_tokens: 4, output_tokens: 354, cache_read_input_tokens: 48727, cache_creation_input_tokens: 728 }))
+      return
+    }
     write({
       type: 'result',
       subtype: 'success',
