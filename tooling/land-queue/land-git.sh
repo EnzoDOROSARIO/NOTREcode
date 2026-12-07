@@ -390,16 +390,62 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
   fi
   # Timed: every gate writes its seconds; the verdict prints them, so a step over budget names itself.
   # A shell function (cached, unit_tests) cannot run under `timeout`: its own commands carry theirs.
+  # A step running as its own background job: `$!` is kept so fail_fast can end it, and `set -m` gives each job its own
+  # process group, so ending it takes its vitest workers with it (never a pkill pattern).
   g() { local n=$1; shift; ( t=$(date +%s); if declare -F "$1" >/dev/null; then "$@"; else timeout 1800 "$@"; fi >"$G/$n.log" 2>&1; echo $? >"$G/$n.rc"; echo $(($(date +%s) - t)) >"$G/$n.secs" ) & }
-  TESTNOTE=""; SELECTNOTE=""; rm -f "$G"/*.failing "$G"/*.new "$G"/*.flaky
+  gm() { local n=$1; shift; g "$n" "$@"; eval "SP_$n=\$!"; }
+  kill_group() { # kill_group <pid>: the job's group, plus its children's groups (GNU timeout puts its command in its own)
+    local p=$1 c g groups=" -$p"
+    for c in $(ps -o pid=,ppid= -A 2>/dev/null | awk -v p="$p" '$2 == p { print $1 }'); do
+      g=$(ps -o pgid= -p "$c" 2>/dev/null | tr -d ' ')
+      [ -n "$g" ] && groups="$groups -$g"
+    done
+    for g in $groups; do kill -TERM -- "$g" 2>/dev/null; done
+    sleep 1
+    for g in $groups; do kill -KILL -- "$g" 2>/dev/null; done
+  }
+  # Fail fast (2026-12-07): the unit and system runs are the slow steps (300-500 s), and every check runs at once, so a
+  # line already red on a cheap step used to hold the whole lander for its test run too. As soon as typecheck, lint,
+  # features (or a step a generator owns) is red for good, the slow steps are ended and the verdict names the cheap
+  # step; a derived red is not acted on here because derived_fix repairs and re-checks it after this wait.
+  fast_wait() {
+    local n p pending red
+    while :; do
+      red=""
+      for n in typecheck lint fmt regen map features; do
+        [ -f "$G/$n.rc" ] || continue
+        [ "$(cat "$G/$n.rc")" = 0 ] && continue
+        case $n in fmt | regen | map) continue ;; esac
+        red=$n; break
+      done
+      if [ -n "$red" ]; then
+        for n in tests system; do
+          [ -f "$G/$n.rc" ] && continue
+          echo "$red" >"$G/$n.killed"
+          eval "p=\$SP_$n"
+          kill_group "$p"
+          STOPNOTE="${STOPNOTE:-}; stopped at $red after $(cat "$G/$red.secs" 2>/dev/null)s, $n not waited for"
+        done
+        break
+      fi
+      pending=""
+      for n in typecheck lint fmt regen map features tests system; do [ -f "$G/$n.rc" ] || pending="$pending $n"; done
+      [ -z "$pending" ] && break
+      sleep 1
+    done
+    wait
+  }
+  TESTNOTE=""; SELECTNOTE=""; STOPNOTE=""; rm -f "$G"/*.failing "$G"/*.new "$G"/*.flaky "$G"/*.killed
   # Everything at once: the static checks are mostly cache hits, the unit selection is small, and the system gate is
   # the bundle smoke plus the system files the stack changed.
-  g typecheck cached typecheck node --run typecheck; g lint cached lint node --run lint; g fmt cached fmt-check node --run fmt:check
-  g regen cached regen-check node --run regen -- --check
-  g map node verification/src/scratch/main.ts map --check; g features node --run features:check
-  g tests unit_tests
-  g system pnpm exec vitest run --project system --maxWorkers=2 $SYSTEM_ALWAYS $(for t in $TESTS; do case $t in *.system.test.ts) echo "$t" ;; esac; done)
-  wait
+  set -m  # each step is its own process group: fail_fast ends the slow ones as a group
+  gm typecheck cached typecheck node --run typecheck; gm lint cached lint node --run lint; gm fmt cached fmt-check node --run fmt:check
+  gm regen cached regen-check node --run regen -- --check
+  gm map node verification/src/scratch/main.ts map --check; gm features node --run features:check
+  gm tests unit_tests
+  gm system pnpm exec vitest run --project system --maxWorkers=2 $SYSTEM_ALWAYS $(for t in $TESTS; do case $t in *.system.test.ts) echo "$t" ;; esac; done)
+  fast_wait
+  set +m
   # A red only a generator can explain is repaired, not refused (see derived_fix above).
   DERIVEDNOTE=""
   derived_owned && derived_fix
@@ -407,8 +453,9 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
   [ "$(cat "$G/tests.rc")" != 0 ] && triage tests
   [ "$(cat "$G/system.rc")" != 0 ] && triage system
   HITS=$(cat "$G"/*.cache.json 2>/dev/null | grep -c '"hit":"')
-  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE)"
+  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE$STOPNOTE)"
   for n in typecheck lint fmt regen map features tests system; do
+    [ -f "$G/$n.killed" ] && continue  # ended by fail_fast: its red is the cheap step's, named below
     if [ "$(cat "$G/$n.rc" 2>/dev/null)" != 0 ]; then
       FAILGATE=$n
       if [ -s "$G/$n.host" ]; then FAILGATE=host; FAILLINE=$(cat "$G/$n.host"); return 1; fi
