@@ -80,7 +80,7 @@ only, checked on main `wntxnksu`.
 | R9 | Exact plugin export | `plugins/config/test/config.test.ts` (a plugin export is exact): `--plugin a` export lists no row for installed plugin `b` | — | done: built-in switches, installed rows, configs and grants follow `plugins`; an installed plugin's id is a valid `--plugin`; plugin directories travel only in a whole export |
 | R8 | Shared scrub and path rule | `plugins/config/test/profiles.test.ts` (profiles.export scrub): a profile with an `sk-…` value exports `secret:REDACTED_*` | — | ◐ the scrub: `profiles.export` runs `SecretReferences.redact` on the document it shares (own or resolved) and reports `redacted`; missing: the machine-path rule for `plugins.directories` |
 | R11 | Profiles in backups | `packages/runtime/test/backup.test.ts`: a home with one user profile restores it | — | done: `<home>/profiles` is one of the backed-up home directories |
-| R10 | `--install` | `apps/cli/test/config-import-install.test.ts` on a scratch home | R1 | open |
+| R10 | `--install` | `apps/cli/test/config-import-install.test.ts` on a scratch home | R1 | done: `config.import` `install` (CLI `--install`) previews each missing plugin with the source and version the document names, installs it through `plugins.install` on apply (switched off when it asks for permissions: a person grants), reports the content hash, then applies its settings in the same run; recording `apps/cli/artifacts/config-import-install.txt` |
 | R12 | A picked theme that cannot paint says so (themes-v2 T13, council Q4 Flash) | `apps/web/test/config.effect.test.ts` (a picked theme no plugin draws says so under Appearance) | — | ◐ Settings › General › Appearance names it: with the Themes plugin off, the notice offers Enable (the off-plugin Enable button); with no plugin drawing it, it says to pick another; missing: the page itself (outside Settings) shows nothing, and a third-party theme's own plugin is not named while it is off (its contribution is gone) |
 
 ## 6. Where a settings change lands (owner question, 2026-12-06)
@@ -102,4 +102,4 @@ Facts on main and the council's answers verbatim: [research](../../docs/research
 | S4 | Saving-to picker and origin chips | `apps/web/test/config.effect.test.ts`: the settings page names the target, and a masked row names the winning layer | S1, S3 | open |
 | S5 | Undo last change | `plugins/config/test/config.test.ts`: `config.undo` restores the previous value in the layer written | R13 | open |
 
-Resume here (2026-12-07, r61-port): R1, R2a, R2c, R5 done, R4 partial (rows above say what is missing); slice ids name the decision they build; next: R10 `--install`, S1–S5, the web profile diff view; R2b waits on themes-v2 T3.
+Resume here (2026-12-07, r61-port): R1, R2a, R2c, R5, R10 done, R4 partial (rows above say what is missing); slice ids name the decision they build; next: S1–S5, the web profile diff view; R2b waits on themes-v2 T3.

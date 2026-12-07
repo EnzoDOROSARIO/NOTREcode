@@ -16,6 +16,7 @@ import {
   type ExportResult,
   type ImportChange,
   type ImportResult,
+  type PluginInstall,
   type SectionName,
   type SetResult,
   type WriteResult,
@@ -156,6 +157,26 @@ const sourcesOf = (installed: Schema.Json | null): ReadonlyMap<string, string> =
       isObject(row) && typeof row['id'] === 'string' && typeof row['source'] === 'string' ? [[row['id'], row['source']] as const] : [],
     ),
   )
+
+/** The version and the permissions each row's plugin requested, so an install can name the version and leave grants to a person. */
+const requestsOf = (installed: Schema.Json | null): ReadonlyMap<string, { readonly version: string | null; readonly permissions: boolean }> =>
+  new Map(
+    rowsOf(installed).flatMap(row =>
+      isObject(row) && typeof row['id'] === 'string'
+        ? [
+            [
+              row['id'],
+              {
+                version: typeof row['version'] === 'string' ? row['version'] : null,
+                permissions: Array.isArray(row['permissions']) && row['permissions'].length > 0,
+              },
+            ] as const,
+          ]
+        : [],
+    ),
+  )
+
+const Installed = Schema.Struct({ version: Schema.String, lock: Schema.Struct({ integrity: Schema.String }) })
 
 /** `mao plugins install acme` is refused (`acme is neither a directory, a git URL nor an npm package`): say which forms it takes. */
 const notInstalledHint = (id: string, source: string | undefined): string =>
@@ -521,12 +542,13 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       return result
     })
 
-    const importConfig = Effect.fn('config import')(function* (input: {
+    const planImport = Effect.fn('config import plan')(function* (input: {
       readonly document?: Schema.Json | undefined
       readonly share?: string | undefined
       readonly plugins?: ReadonlyArray<string> | undefined
       readonly sections?: ReadonlyArray<SectionName> | undefined
       readonly mode?: 'merge' | 'replace' | undefined
+      readonly install?: boolean | undefined
       readonly apply?: boolean | undefined
       readonly confirm?: boolean | undefined
       readonly project?: string | null | undefined
@@ -558,11 +580,22 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       const remoteInstalled = pluginIdsOf(document.plugins?.installed ?? null).filter(id => wanted === null || wanted.has(id))
       const unknownIds = [...new Set([...unknownKeys.map(entry => pluginOfKey(entry.key)), ...remoteInstalled.filter(id => !localIds.has(id))])]
       const documentSources = sourcesOf(document.plugins?.installed ?? null)
-      const unknownPlugins = unknownIds.map(id => ({
-        id,
-        keys: unknownKeys.filter(entry => pluginOfKey(entry.key) === id).map(entry => entry.key),
-        hint: notInstalledHint(id, documentSources.get(id)),
-      }))
+      const requests = requestsOf(document.plugins?.installed ?? null)
+      const installs =
+        input.install === true
+          ? unknownIds.flatMap(id => {
+              const source = documentSources.get(id)
+              return source === undefined ? [] : [{ id, source, version: requests.get(id)?.version ?? null, integrity: null }]
+            })
+          : []
+      const installing = new Set(installs.map(plugin => plugin.id))
+      const unknownPlugins = unknownIds
+        .filter(id => !installing.has(id))
+        .map(id => ({
+          id,
+          keys: unknownKeys.filter(entry => pluginOfKey(entry.key) === id).map(entry => entry.key),
+          hint: notInstalledHint(id, documentSources.get(id)),
+        }))
 
       // Documents per target scope, read once; every change applies to them in memory before anything is validated.
       const targets = new Map<string, { readonly target: ConfigTarget; before: JsonObject; after: JsonObject }>()
@@ -680,21 +713,66 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         for (const item of effective) yield* PubSub.publish(changes, { key: item.key, scope: item.scope, value: item.to })
         yield* portable.apply
       }
-      const total = effective.length + sectionWrites
+      const total = effective.length + sectionWrites + installs.length
       const appliedLive = applied && effective.length > 0 ? yield* applyAfter(effective.map(item => item.scope)) : null
       const result: ImportResult = {
         applied,
         mode,
         changes: changesList,
         unknownPlugins,
+        installs,
         pendingGrants,
         sections: portable.changes,
         missingSecrets,
         restartRequired: applied && restartRequired,
         hint: applied
           ? `Wrote ${TextKit.plural({ count: total, one: 'change' })}; a running runtime applies them now.${restartRequired ? ' Restart `mao serve` or the web app for the restart-only ones (`runtime.info.pendingRestart` lists them).' : ''}${missingSecrets.length === 0 ? '' : ` Provide ${missingSecrets.map(alias => `MAOCODE_SECRET_${alias}`).join(', ')} before the settings that use them work.`}`
-          : `Nothing was written. ${TextKit.plural({ count: total, one: 'change' })} would apply: re-run with apply and confirm (\`mao config import <file> --apply --yes\`).`,
+          : `Nothing was written. ${TextKit.plural({ count: total, one: 'change' })} would apply: re-run with apply and confirm (\`mao config import <file>${input.install === true ? ' --install' : ''} --apply --yes\`).`,
         live: appliedLive,
+      }
+      return result
+    })
+
+    type ImportInput = Parameters<typeof planImport>[0]
+
+    /**
+     * `install` first installs, through the plugin manager, the missing plugins the document names a source for, then
+     * applies the import as if they had been there: their rows' settings land in the same run.
+     */
+    const importConfig = Effect.fn('config import')(function* (input: ImportInput) {
+      if (input.install !== true || input.apply !== true) return yield* planImport(input)
+      const preview = yield* planImport({ ...input, apply: false })
+      const installs = preview.installs
+      if (installs.length === 0) return yield* planImport({ ...input, install: false })
+      const kernel = options.sections
+      if (kernel === undefined || !(yield* kernel.served('plugins.install')))
+        return yield* new ConfigImportInvalid({
+          message: 'installing the missing plugins needs the plugin manager, which is off here',
+          hint: 'Enable it (`mao plugins enable plugin-manager`), or import without install and install them yourself.',
+        })
+      const document = input.share !== undefined ? yield* ConfigShare.decode(input.share) : yield* ConfigShare.decodeDocument(input.document)
+      const asks = requestsOf(document.plugins?.installed ?? null)
+      const installed = yield* Effect.forEach(installs, plugin =>
+        kernel
+          // A plugin that asks for permissions installs switched off: an import never grants them, a person does.
+          .invoke('plugins.install', { source: plugin.source, enable: asks.get(plugin.id)?.permissions !== true })
+          .pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(Installed)),
+            Effect.map((done): PluginInstall => ({ ...plugin, version: done.version, integrity: done.lock.integrity })),
+            Effect.mapError(
+              error =>
+                new ConfigImportInvalid({
+                  message: `${plugin.id} could not be installed from ${plugin.source}: ${error.message}`,
+                  hint: `Install it yourself (\`mao plugins install ${plugin.source}\`), then import again without install.`,
+                }),
+            ),
+          ),
+      )
+      const applied = yield* planImport({ ...input, install: false })
+      const result: ImportResult = {
+        ...applied,
+        installs: installed,
+        hint: `Installed ${TextKit.plural({ count: installed.length, one: 'plugin' })}. ${applied.hint}`,
       }
       return result
     })

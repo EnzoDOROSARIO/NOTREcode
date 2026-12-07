@@ -414,7 +414,9 @@ const exportDocument = (options: {
       yield* fs
         .writeFileString(options.out, `${text}\n`)
         .pipe(Effect.mapError(error => failure(`${options.out} cannot be written: ${error.message}`, 'Pick a writable path.')))
-      yield* out.status(`wrote ${options.out}: ${exportedParts(result.document).join(', ')} (${result.bytes} bytes)`)
+      // The size names what a whole-setup export weighs; a settings-only one stays byte-identical wherever it runs.
+      const size = result.document.sections === undefined ? '' : ` (${result.bytes} bytes)`
+      yield* out.status(`wrote ${options.out}: ${exportedParts(result.document).join(', ')}${size}`)
     }
     if (result.document.secrets.length > 0)
       yield* out.status(`secrets are exported as references only: ${result.document.secrets.map(alias => `secret:${alias}`).join(', ')}`)
@@ -461,6 +463,12 @@ const actionLine = (change: ImportChange) => {
 const describeImport = (result: ImportResult, options: { readonly hint: boolean } = { hint: true }) =>
   Effect.gen(function* () {
     const out = yield* Output
+    for (const plugin of result.installs)
+      yield* out.line(
+        plugin.integrity === null
+          ? `install ${plugin.id}${plugin.version === null ? '' : ` ${plugin.version}`} from ${plugin.source}`
+          : `installed ${plugin.id}${plugin.version === null ? '' : ` ${plugin.version}`} (${plugin.integrity})`,
+      )
     for (const change of result.changes) yield* out.line(actionLine(change))
     for (const change of result.sections) yield* out.line(sectionLine(change))
     for (const plugin of result.unknownPlugins) yield* out.status(`unknown plugin ${plugin.id}: ${plugin.hint}`)
@@ -475,6 +483,7 @@ const importDocument = (options: {
   readonly apply: boolean
   readonly yes: boolean
   readonly replace: boolean
+  readonly install: boolean
   readonly plugins: ReadonlyArray<string>
   readonly sections: ReadonlyArray<string>
 }) =>
@@ -507,12 +516,14 @@ const importDocument = (options: {
     const unscoped = {
       ...payload,
       mode: options.replace ? ('replace' as const) : ('merge' as const),
+      install: options.install,
       ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
     }
     const base = sections.length === 0 ? unscoped : { ...unscoped, sections }
     const preview = yield* caller.invoke(configImport, base)
     if (!options.apply) return yield* render(preview, describeImport(preview))
     const pending =
+      preview.installs.length +
       preview.changes.filter(change => change.action !== 'unchanged').length +
       preview.sections.filter(change => change.action === 'set' || change.action === 'install' || change.action === 'propose').length
     if (pending === 0) return yield* render(preview, describeImport({ ...preview, hint: 'Nothing was written: no applicable changes.' }))
@@ -717,6 +728,7 @@ export const importConfig = defineCliCommand({
     apply: toggle('Write the changes (default: preview only).'),
     yes: toggle('With --apply: write without asking.'),
     replace: toggle('Unset local settings of the imported plugins that the document does not name (default: merge).'),
+    install: toggle('Install the plugins the document lists and this installation lacks, from the source it names, then apply their settings.'),
     plugin: pluginIds,
     section: Schema.optionalKey(Schema.String.annotate({ description: 'Comma-separated sections to import (default: every one the document carries).' })),
   }),
@@ -726,6 +738,7 @@ export const importConfig = defineCliCommand({
       apply: flags.apply === true,
       yes: flags.yes === true,
       replace: flags.replace === true,
+      install: flags.install === true,
       plugins: commaList(flags.plugin),
       sections: commaList(flags.section),
     }),

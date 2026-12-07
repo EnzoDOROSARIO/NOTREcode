@@ -387,6 +387,18 @@ export type ImportChange = typeof ImportChange.Type
 
 export const UnknownPlugin = Schema.Struct({ id: Schema.String, keys: Schema.Array(Schema.String), hint: Schema.String })
 
+/**
+ * A plugin `install` brings in from the document's own source: before the apply `integrity` is `null`; once installed
+ * it is the content hash the plugin manager recorded.
+ */
+export const PluginInstall = Schema.Struct({
+  id: Schema.String,
+  source: Schema.String,
+  version: Schema.NullOr(Schema.String),
+  integrity: Schema.NullOr(Schema.String),
+})
+export type PluginInstall = typeof PluginInstall.Type
+
 /** Permissions the document's side granted an installed plugin that this side has not: a person grants them, an import never does. */
 export const PendingGrant = Schema.Struct({ id: Schema.String, permissions: Schema.Array(Schema.String), hint: Schema.String })
 
@@ -396,6 +408,8 @@ export const ImportResult = Schema.Struct({
   changes: Schema.Array(ImportChange),
   /** Plugins the document configures or lists as installed that this installation does not have, with how to install them. */
   unknownPlugins: Schema.Array(UnknownPlugin),
+  /** With `install`: the missing plugins installed (or, in a preview, to install) before their settings apply. */
+  installs: Schema.Array(PluginInstall),
   pendingGrants: Schema.Array(PendingGrant),
   /** The document's sections, item by item, as their owners would apply them. */
   sections: Schema.Array(SectionChange),
@@ -420,6 +434,10 @@ export const configImport = defineOperation({
       description: 'Which of the document’s sections to import (layouts, packs, skills, compositions). Default: every section it carries.',
     }),
     mode: Schema.optionalKey(Schema.Literals(['merge', 'replace'])),
+    install: Schema.optionalKey(Schema.Boolean).annotate({
+      description:
+        'Also install the plugins the document lists that this installation lacks, from the source the document names, then apply their settings in the same run. Permissions are never granted by an import.',
+    }),
     apply: Schema.optionalKey(Schema.Boolean),
     confirm: Schema.optionalKey(Schema.Boolean),
     project: Schema.optionalKey(Schema.NullOr(Schema.String)),
