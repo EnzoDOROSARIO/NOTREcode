@@ -6,15 +6,18 @@
 #
 #   setup-lander.sh --config <path> --clone <dir> --wt <dir> --main-wt <dir> --gates <dir> --gate-logs <dir> \
 #     --test-map <dir> --known-reds <file> --flakes <file> --gates-file <file> --shard-hosts <file> \
-#     [--vitest-cache <dir>] [--cache-env <file>] [--shard-remote-root <dir>] [--shard-remote-path <PATH>] \
-#     [--shard-remote-tmp <dir>]
+#     [--vitest-cache <dir>] [--cache-env <file>] [--path <dirs prepended to PATH>] [--shard-remote-root <dir>] \
+#     [--shard-remote-path <PATH on the shard hosts>] [--shard-remote-tmp <dir>]
 #
 #   setup-lander.sh --queue --config <path> --fleet <dir> --state <dir> --repo <dir> \
-#     [--delete-landed <file>] [--main-check <file>] [--stats-cmd <command>] [--never "emi emi-wsl"] \
+#     [--delete-landed <file>] [--main-check <file>] [--stats-cmd <command>] [--never "emi emi-wsl"] [--origin <url>] \
 #     --host <name>[,ssh=<alias>][,config=<lander.conf>][,cmd=<command>] ...   (one --host per candidate, in order)
 set -uo pipefail
 mode=lander
-out=""; declare -A v=()
+out=""; declare -A v=(); hosts=()
+# kv <KEY> <flag>: one shell-quoted line, only when the flag was given; a `$` in a value stays literal (a remote PATH such
+# as '$HOME/.nix-profile/bin' expands on the host that runs it, never on the one that reads the file).
+kv() { [ -n "${v[$2]:-}" ] && printf '%s=%q\n' "$1" "${v[$2]}"; return 0; }
 while [ $# -gt 0 ]; do
   case $1 in
     --queue) mode=queue; shift ;;
@@ -31,21 +34,10 @@ if [ "$mode" = lander ]; then
   mkdir -p "$(dirname "$out")"
   {
     echo "# lander.conf — written by setup-lander.sh $(date '+%F %T'); read by land-git.sh, shard-unit.sh, rerun-alone.sh."
-    echo "LANDER_CLONE=\"${v[clone]}\""
-    echo "LANDER_WT=\"${v[wt]}\""
-    echo "LANDER_MAIN_WT=\"${v[main-wt]}\""
-    echo "LANDER_GATES=\"${v[gates]}\""
-    echo "LANDER_GATE_LOGS=\"${v[gate-logs]}\""
-    echo "LANDER_TEST_MAP=\"${v[test-map]}\""
-    echo "LANDER_KNOWN_REDS=\"${v[known-reds]}\""
-    echo "LANDER_FLAKES=\"${v[flakes]}\""
-    echo "LANDER_GATES_FILE=\"${v[gates-file]}\""
-    echo "LANDER_SHARD_HOSTS=\"${v[shard-hosts]}\""
-    [ -n "${v[vitest-cache]:-}" ] && echo "LANDER_VITEST_CACHE_DIR=\"${v[vitest-cache]}\""
-    [ -n "${v[cache-env]:-}" ] && echo "LANDER_CACHE_ENV=\"${v[cache-env]}\""
-    [ -n "${v[shard-remote-root]:-}" ] && echo "LANDER_SHARD_REMOTE_ROOT=\"${v[shard-remote-root]}\""
-    [ -n "${v[shard-remote-path]:-}" ] && echo "LANDER_SHARD_REMOTE_PATH=\"${v[shard-remote-path]}\""
-    [ -n "${v[shard-remote-tmp]:-}" ] && echo "LANDER_SHARD_REMOTE_TMP=\"${v[shard-remote-tmp]}\""
+    kv LANDER_CLONE clone; kv LANDER_WT wt; kv LANDER_MAIN_WT main-wt; kv LANDER_GATES gates; kv LANDER_GATE_LOGS gate-logs
+    kv LANDER_TEST_MAP test-map; kv LANDER_KNOWN_REDS known-reds; kv LANDER_FLAKES flakes; kv LANDER_GATES_FILE gates-file
+    kv LANDER_SHARD_HOSTS shard-hosts; kv LANDER_VITEST_CACHE_DIR vitest-cache; kv LANDER_CACHE_ENV cache-env; kv LANDER_PATH path
+    kv LANDER_SHARD_REMOTE_ROOT shard-remote-root; kv LANDER_SHARD_REMOTE_PATH shard-remote-path; kv LANDER_SHARD_REMOTE_TMP shard-remote-tmp
   } >"$out"
   mkdir -p "$(dirname "${v[gates]}")" 2>/dev/null || true
   echo "setup-lander: wrote $out"
@@ -56,13 +48,8 @@ need="fleet state repo"; for k in $need; do [ -n "${v[$k]:-}" ] || { echo "setup
 mkdir -p "$(dirname "$out")"
 {
   echo "# landq.conf — written by setup-lander.sh $(date '+%F %T'); read by landq.sh. Hosts are candidates in order."
-  echo "fleet=\"${v[fleet]}\""
-  echo "state=\"${v[state]}\""
-  echo "repo=\"${v[repo]}\""
-  [ -n "${v[delete-landed]:-}" ] && echo "delete_landed=\"${v[delete-landed]}\""
-  [ -n "${v[main-check]:-}" ] && echo "main_check=\"${v[main-check]}\""
-  [ -n "${v[stats-cmd]:-}" ] && echo "stats_cmd=\"${v[stats-cmd]}\""
-  [ -n "${v[never]:-}" ] && echo "never=\"${v[never]}\""
+  kv fleet fleet; kv state state; kv repo repo; kv delete_landed delete-landed; kv main_check main-check
+  kv stats_cmd stats-cmd; kv never never; kv origin origin
   for h in "${hosts[@]}"; do echo "host $h"; done
 } >"$out"
 echo "setup-lander: wrote $out ($(printf '%s\n' "${hosts[@]}" | wc -l | tr -d ' ') candidate(s))"

@@ -12,7 +12,12 @@ git init -q --bare "$T/origin.git"
 git init -q -b main "$T/work" && cd "$T/work" || exit 1
 echo base >a.txt && git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
 base=$(git rev-parse HEAD)
-mkdir -p "$T/gates" && : >"$T/gates/tests.failing" && : >"$T/gates/system.failing" && : >"$T/gates/reds.main"
+# Every path from a lander.conf whose dirs live outside any home (setup-lander.sh writes it).
+bash "$(dirname "$LG")/setup-lander.sh" --config "$T/conf/lander.conf" --clone "$T/work" --wt "$T/x/wt" --main-wt "$T/x/main" \
+  --gates "$T/gates" --gate-logs "$T/x/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
+  --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
+export LANDER_CONFIG=$T/conf/lander.conf
+mkdir -p "$T/gates" "$T/x" && : >"$T/gates/tests.failing" && : >"$T/gates/system.failing" && : >"$T/gates/reds.main"
 out=$(LAND_SOURCE_ONLY=1 LANDQ_TOKEN=batch-token bash -c '
   . "$1"
   stage() { MEMBERS=(one two); }
@@ -23,6 +28,17 @@ check "land() names the token and the verified commit" 'echo "$out" | grep -Eq "
 check "one READY verdict per line, naming the same sha" '[ "$(echo "$out" | grep -c "^VERDICT agent-imp-one READY (git batch of 2) $head gate")" = 1 ] && [ "$(echo "$out" | grep -c "^VERDICT agent-imp-two READY (git batch of 2) $head gate")" = 1 ]'
 check "no verdict claims a push" '! echo "$out" | grep -q PUSHED'
 check "origin did not move: the lander never pushed" '[ "$(git ls-remote origin refs/heads/main | cut -f1)" = "$base" ]'
+check "the known reds go where the config says" '[ -s "$T/x/known-reds.txt" ] && ! [ -e "$T/fleet" ]'
+miss=$(LANDER_CONFIG=$T/absent.conf bash "$LG" one two 2>/dev/null); rc=$?
+check "no lander.conf: a host failure per line naming setup-lander.sh, nothing staged" '[ $rc = 78 ] && [ "$(echo "$miss" | grep -c "HOST_FAILED missing-config: .*setup-lander.sh")" = 2 ]'
+grep -v LANDER_FLAKES "$T/conf/lander.conf" >"$T/conf/partial.conf"
+miss=$(LANDER_CONFIG=$T/conf/partial.conf bash "$LG" one 2>/dev/null)
+check "a config without a required key names the key" 'echo "$miss" | grep -q "HOST_FAILED missing-config: .*has no LANDER_FLAKES"'
+cache=$(LAND_SOURCE_ONLY=1 bash -c '. "$1"; echo "${LAND_VITEST_CACHE_DIR:-}|$SHARD_HOSTS_FILE|$SHARD_DURATIONS"' _ "$LG")
+check "no vitest cache key: LAND_VITEST_CACHE_DIR stays unset; shard keys come from the config" '[ "$cache" = "|$T/x/hosts.tsv|$T/x/map/results.json" ]'
+echo "LANDER_VITEST_CACHE_DIR=$T/vcache" >>"$T/conf/lander.conf"
+cache=$(LAND_SOURCE_ONLY=1 bash -c '. "$1"; echo "$LAND_VITEST_CACHE_DIR"' _ "$LG")
+check "LANDER_VITEST_CACHE_DIR is exported as LAND_VITEST_CACHE_DIR" '[ "$cache" = "$T/vcache" ]'
 if [ "$(uname -s)" != Darwin ]; then
   check "a Linux lander says the Mac-only frames were not checked" 'echo "$out" | grep -q " frames=mac-only"'
 fi

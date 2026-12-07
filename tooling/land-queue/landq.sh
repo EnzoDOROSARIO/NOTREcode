@@ -10,7 +10,7 @@
 #   landq.sh stats [--days N] [--json]          gate times: p50/p90 per task, full-run rate and reasons, slow gates
 #   landq.sh landers                            probe each candidate and print whether it can land, and why not
 #
-# Landing fails over: a batch goes to the first host in $LANDQ_LANDERS (default `m1-perso cachyos-x8664-alex`) that answers, has
+# Landing fails over: a batch goes to the first `host` line of landq.conf (or $LANDQ_LANDERS) that answers, has
 # the clone and proves it can push in principle (`git push --dry-run` through its own ssh alias). A host that cannot is
 # skipped and named in the ledger: it never runs a gate it cannot land. emi never lands main (it crashes and runs one
 # suite at a time); it stays a test shard.
@@ -32,7 +32,24 @@
 # process group and the batch is host-failed, requeued. Why: on 2026-12-06 two shell loops each waited on the other's
 # lock for two hours (land-line ran land-remote.sh, which exited at once because another drainer held its lock).
 set -uo pipefail
-FLEET=${MAOCODE_FLEET_DIR:-/Users/astahmer/dev/maocode-threads}
+# Every location comes from landq.conf (written by setup-lander.sh --queue) or an explicit variable; nothing is derived
+# from a home directory. LANDQ_CONFIG names the file (default: landq.conf beside this script). Keys: fleet, state, repo,
+# delete_landed, main_check, stats_cmd, never, origin, then ordered `host <name>[,ssh=<alias>][,config=<lander.conf on
+# that host>][,cmd=<land-git command>]` lines: the failover order.
+CONF=${LANDQ_CONFIG:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/landq.conf}
+CONF_HOSTS=()
+if [ -f "$CONF" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    case $line in
+      host\ *) CONF_HOSTS+=("${line#host }") ;;
+      fleet=* | state=* | repo=* | delete_landed=* | main_check=* | stats_cmd=* | never=* | origin=*) eval "conf_$line" ;;
+    esac
+  done <"$CONF"
+elif [ -n "${LANDQ_CONFIG:-}" ]; then
+  echo "landq: LANDQ_CONFIG=$LANDQ_CONFIG does not exist; write it with tooling/land-queue/setup-lander.sh --queue" >&2; exit 78
+fi
+FLEET=${MAOCODE_FLEET_DIR:-${conf_fleet:-}}
+[ -n "$FLEET" ] || { echo "landq: no fleet folder: write $CONF with tooling/land-queue/setup-lander.sh --queue --config $CONF --fleet <dir> … (or set MAOCODE_FLEET_DIR)" >&2; exit 78; }
 Q=${LANDQ_DIR:-$FLEET/landq}
 L=$Q/ledger.tsv
 LOCK=$Q/consumer.lock
@@ -41,20 +58,31 @@ HB_STALE=${LANDQ_HEARTBEAT_STALE:-300}
 MAX_SELECTED=${LANDQ_MAX_SELECTED:-600}
 MAX_FULL=${LANDQ_MAX_FULL:-1500}
 POLL=${LANDQ_POLL:-30}
-# The lander's gate folder, expanded on the lander (land-git.sh's G; 2026-12-07: was /tmp, which a reboot wipes).
-LANDER_GATES=${LANDQ_LANDER_GATES:-'~/fleet/land-git-gates'}
 BATCH=${LANDQ_BATCH:-4}
 # A line whose own change trips the selector's toolchain rule runs the whole unit project: it is gated alone, so the
 # lines around it keep their selection and no batch pays its full run (council 2026-12-07, Sol and DeepSeek Flash).
 FULL_RE='^(pnpm-lock\.yaml|pnpm-workspace\.yaml|vitest\.config\.ts|\.node-version|tooling/vitest/)|(^|/)tsconfig[^/]*\.json$'
 LANDER=${LANDQ_LANDER:-}
-# Ordered candidates, first that can land takes the batch. emi never lands: it takes test shards only.
-LANDERS=${LANDQ_LANDERS:-${LANDER:-m1-perso cachyos-x8664-alex}}
-LANDERS_NEVER=${LANDQ_LANDERS_NEVER:-emi emi-wsl}
-LAND_CMD=${LANDQ_LAND_CMD:-bash ~/fleet/bin/land-git.sh}
+# Ordered candidates, first that can land takes the batch: LANDQ_LANDERS (or one LANDQ_LANDER) overrides the host lines
+# of landq.conf, and its hosts take their config and command from LANDQ_LANDER_CONFIG and LANDQ_LAND_CMD. emi never
+# lands: it takes test shards only.
+declare -A H_SSH=() H_CONFIG=() H_CMD=()
+for spec in "${CONF_HOSTS[@]:-}"; do
+  [ -n "$spec" ] || continue
+  name=${spec%%,*}; rest=${spec#"$name"}; rest=${rest#,}
+  case $rest in *cmd=*) H_CMD[$name]=${rest#*cmd=}; rest=${rest%%cmd=*} ;; esac
+  for kv in ${rest//,/ }; do case $kv in ssh=*) H_SSH[$name]=${kv#ssh=} ;; config=*) H_CONFIG[$name]=${kv#config=} ;; esac; done
+  CONF_LANDERS="${CONF_LANDERS:-}${CONF_LANDERS:+ }$name"
+done
+LANDERS=${LANDQ_LANDERS:-${LANDER:-${CONF_LANDERS:-}}}
+[ -n "$LANDERS" ] || { echo "landq: no lander candidates: add --host lines to $CONF with tooling/land-queue/setup-lander.sh --queue" >&2; exit 78; }
+LANDERS_NEVER=${LANDQ_LANDERS_NEVER:-${conf_never:-emi emi-wsl}}  # owner: emi never lands, even unconfigured
+ssh_of() { echo "${H_SSH[$1]:-$1}"; }
+config_of() { echo "${H_CONFIG[$1]:-${LANDQ_LANDER_CONFIG:-}}"; }
+cmd_of() { echo "${H_CMD[$1]:-${LANDQ_LAND_CMD:-}}"; }
 PUSHLOCK=$Q/push.lock
 # The mirror of the lander's state, kept here so a failover host starts from the last good test map.
-STATE=${LANDQ_STATE:-$Q/state}
+STATE=${LANDQ_STATE:-${conf_state:-$Q/state}}
 # A probe result is cached for LANDQ_PROBE_TTL seconds (600): a batch does not re-ssh every candidate. A failed batch
 # forgets its host at once, and an expired entry is reprobed.
 PROBE_DIR=$Q/probe
@@ -63,8 +91,11 @@ PROBE_TTL=${LANDQ_PROBE_TTL:-600}
 # burn every batch of a run.
 DOWN_DIR=$Q/down
 # The bare repo this host fetches a verified commit into and pushes main from (never another agent's checkout).
-REPO=${LANDQ_REPO:-$Q/git}
-DELETE_LANDED=${LANDQ_DELETE_LANDED:-$FLEET/delete-landed.sh}
+REPO=${LANDQ_REPO:-${conf_repo:-$Q/git}}
+# Optional: unset means that step is off (no branch deletion, no main-check, stats from the mirror only).
+DELETE_LANDED=${LANDQ_DELETE_LANDED:-${conf_delete_landed:-}}
+MAIN_CHECK=${LANDQ_MAIN_CHECK:-${conf_main_check:-}}
+STATS_CMD=${LANDQ_STATS_CMD:-${conf_stats_cmd:-}}
 mkdir -p "$Q"; touch "$L"
 
 now() { date '+%F %T'; }
@@ -98,19 +129,28 @@ enqueue_one() { # enqueue_one <branch> <by>
 
 budget_of() { case $1 in *mode=full*) echo "$MAX_FULL" ;; *) echo "$MAX_SELECTED" ;; esac; }
 
-# probe_lander <host>: 0 when the host can land — reachable over ssh, has ~/dev/maocode with origin/main, can fetch it, and
-# has the gate's node + pnpm + git. Prints the one-line reason it cannot land (empty on success). Under the queue-host
+# probe_lander <host>: 0 when the host can land — reachable over ssh, has its lander.conf (the `config=` of its host line)
+# with every required key, the clone that config names with origin/main, the gate's node + pnpm + git, the land command's
+# script, and can fetch origin. Prints the one-line reason it cannot land (empty on success): `missing-config` and
+# `missing-scripts` name what to run. On success it keeps the paths that config names in $PROBE_DIR/<host>.env, which every
+# later ssh to that host reads (clone, gates, test map, known reds, flakes, gate records, gate logs). Under the queue-host
 # push (C) a lander fetches only; LANDQ_REQUIRE_PUSH=1 also proves `git push --dry-run` through its own ssh alias.
-# rssh <host> <command>: the same command on a fleet host or, for `local`, in this queue host; the last-resort lander.
+# rssh <host> <command>: the same command on a fleet host or, for `local`, on this queue host (the last-resort lander).
 local_host() { [ "$1" = local ] || [ "$1" = "$(hostname -s)" ]; }
-rssh() { local h=$1; shift; if local_host "$h"; then bash -c "$*"; else ssh -n -o ConnectTimeout=8 -o BatchMode=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$h" "$*"; fi; }
+rssh() { local h=$1; shift; if local_host "$h"; then bash -c "$*"; else ssh -n -o ConnectTimeout=8 -o BatchMode=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$(ssh_of "$h")" "$*"; fi; }
+# rpath <host> <path>: an scp/rsync/git location on that host (a plain path for `local`).
+rpath() { if local_host "$1"; then echo "$2"; else echo "$(ssh_of "$1"):$2"; fi; }
+ENV_KEYS="LANDER_CLONE LANDER_WT LANDER_GATES LANDER_GATE_LOGS LANDER_TEST_MAP LANDER_KNOWN_REDS LANDER_FLAKES LANDER_GATES_FILE LANDER_SHARD_HOSTS"
+# henv <host> <KEY>: a path from that host's lander.conf, as its last successful probe reported it.
+henv() { [ -f "$PROBE_DIR/$1.env" ] && sed -n "s/^$2=//p" "$PROBE_DIR/$1.env" | tail -1; }
 
 probe_lander() {
-  local h=$1 why proof fail=cannot-fetch at cached force=${2:-0}
+  local h=$1 why proof fail=cannot-fetch at cached force=${2:-0} cfg cmd script out
   mkdir -p "$PROBE_DIR"
   if [ "$force" != 1 ] && [ -f "$PROBE_DIR/$h" ]; then
     IFS='|' read -r at cached <"$PROBE_DIR/$h"
-    if [ $(( $(date +%s) - ${at:-0} )) -lt "$PROBE_TTL" ]; then
+    # An ok without the paths it reported (a probe from before lander.conf) is probed again.
+    if [ $(( $(date +%s) - ${at:-0} )) -lt "$PROBE_TTL" ] && { [ "$cached" != ok ] || [ -s "$PROBE_DIR/$h.env" ]; }; then
       [ "$cached" = ok ] && return 0
       echo "$cached"; return 1
     fi
@@ -118,20 +158,29 @@ probe_lander() {
   proof='GIT_SSH_COMMAND="ssh -o ConnectTimeout=10 -o BatchMode=yes" git fetch --dry-run origin main'
   [ "${LANDQ_REQUIRE_PUSH:-0}" = 1 ] && { proof='GIT_SSH_COMMAND="ssh -o ConnectTimeout=10 -o BatchMode=yes" git push --dry-run origin origin/main:main'; fail=cannot-push; }
   if local_host "$h"; then :; else
-    ssh -n -o ConnectTimeout=5 -o BatchMode=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$h" true >/dev/null 2>&1 \
+    ssh -n -o ConnectTimeout=5 -o BatchMode=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$(ssh_of "$h")" true >/dev/null 2>&1 \
       || { printf '%s|%s\n' "$(date +%s)" unreachable >"$PROBE_DIR/$h" 2>/dev/null; echo "unreachable"; return 1; }
   fi
-  why=$(rssh "$h" "bash -lc 'cd \$HOME/dev/maocode || { echo no-clone; exit 1; }; command -v node >/dev/null && command -v pnpm >/dev/null && command -v git >/dev/null || { echo no-node-pnpm; exit 1; }; git rev-parse --verify -q origin/main >/dev/null || { echo no-origin-main; exit 1; }; for t in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.sh tooling/land-shard/rerun-alone.sh tooling/land-line/set-budgets.sh; do git show origin/main:\$t >/dev/null 2>&1 || { echo missing-scripts:\$t; exit 1; }; done; $proof >/dev/null 2>&1 || { echo $fail; exit 1; }'" 2>&1) \
-    || {
-      why=${why:-$fail}
-      case $why in
-        no-clone*) why="no-clone (run tooling/land-queue/setup-lander.sh $h)";;
-        no-node-pnpm*) why="no-node-pnpm (install node+pnpm on $h)";;
-        missing-scripts*) why="$why (deploy main: the gate runs its helpers from the gated tree)";;
-      esac
-      printf '%s|%s\n' "$(date +%s)" "$(printf '%s' "$why" | tr '\n' ' ')" >"$PROBE_DIR/$h.tmp" && mv "$PROBE_DIR/$h.tmp" "$PROBE_DIR/$h"
-      echo "$why"; return 1
-    }
+  cfg=$(config_of "$h"); cmd=$(cmd_of "$h")
+  # The land command's own script (the first *.sh word of `cmd=`) must exist there: a host without it is skipped.
+  script=$(printf '%s\n' "$cmd" | tr ' ' '\n' | grep -m1 '\.sh$')
+  if [ -z "$cfg" ] || [ -z "$cmd" ]; then why="missing-config"
+  else
+    out=$(rssh "$h" "bash -lc 'c=$cfg; [ -f \"\$c\" ] || { echo missing-config; exit 1; }; . \"\$c\"; [ -n \"\${LANDER_PATH:-}\" ] && export PATH=\"\$LANDER_PATH:\$PATH\"; for k in $ENV_KEYS; do [ -n \"\${!k:-}\" ] || { echo missing-config:\$k; exit 1; }; done; [ -z \"$script\" ] || [ -f $script ] || { echo missing-scripts:$script; exit 1; }; cd \"\$LANDER_CLONE\" || { echo no-clone; exit 1; }; command -v node >/dev/null && command -v pnpm >/dev/null && command -v git >/dev/null || { echo no-node-pnpm; exit 1; }; git rev-parse --verify -q origin/main >/dev/null || { echo no-origin-main; exit 1; }; for t in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.sh tooling/land-shard/rerun-alone.sh tooling/land-line/set-budgets.sh; do git show origin/main:\$t >/dev/null 2>&1 || { echo missing-scripts:\$t; exit 1; }; done; $proof >/dev/null 2>&1 || { echo $fail; exit 1; }; for k in $ENV_KEYS; do echo \"@env \$k=\${!k}\"; done'" 2>&1) \
+      && { printf '%s\n' "$out" | sed -n 's/^@env //p' >"$PROBE_DIR/$h.env"; why=""; } \
+      || { why=$(printf '%s\n' "$out" | grep -v '^@env ' | tail -1); why=${why:-$fail}; }
+  fi
+  if [ -n "$why" ]; then
+    case $why in
+      missing-config*) why="$why (write ${cfg:-its lander.conf} on $h with tooling/land-queue/setup-lander.sh, and name it in $CONF: host $h,config=…,cmd=…)";;
+      no-clone*) why="no-clone (the clone LANDER_CLONE names in $cfg is missing on $h)";;
+      no-node-pnpm*) why="no-node-pnpm (install node+pnpm on $h, or set its LANDER_PATH with setup-lander.sh --path)";;
+      missing-scripts:tooling*) why="$why (deploy main: the gate runs its helpers from the gated tree)";;
+      missing-scripts*) why="$why (copy the land command's script to $h)";;
+    esac
+    printf '%s|%s\n' "$(date +%s)" "$(printf '%s' "$why" | tr '\n' ' ')" >"$PROBE_DIR/$h.tmp" && mv "$PROBE_DIR/$h.tmp" "$PROBE_DIR/$h"
+    echo "$why"; return 1
+  fi
   printf '%s|%s\n' "$(date +%s)" ok >"$PROBE_DIR/$h.tmp" && mv "$PROBE_DIR/$h.tmp" "$PROBE_DIR/$h"
   return 0
 }
@@ -176,16 +225,18 @@ push_lock_end() { [ -f "$PUSHLOCK" ] && { push_lock_valid "${PUSH_TOKEN:-none}" 
 ensure_repo() {
   [ -f "$REPO/HEAD" ] && return 0
   mkdir -p "$REPO" && git init -q --bare "$REPO" || return 1
-  local url=${LANDQ_ORIGIN_URL:-$(git -C "$FLEET/thread-ed676b" remote get-url origin 2>/dev/null)}
-  [ -n "$url" ] || url=git@github.com:astahmer/maocode.git
+  local url=${LANDQ_ORIGIN_URL:-${conf_origin:-}}
+  [ -n "$url" ] || { echo "landq: $REPO has no repo yet and no origin: set origin in $CONF (setup-lander.sh --queue --origin <url>)" >&2; return 1; }
   git --git-dir="$REPO" remote add origin "$url"
 }
 
 fetch_verified() { # fetch_verified <lander> <sha>
   ensure_repo || return 1
-  git --git-dir="$REPO" fetch -q --no-tags "$1:dev/maocode" "$2" 2>/dev/null && return 0
+  local clone; clone=$(henv "$1" LANDER_CLONE)
+  [ -n "$clone" ] || return 1
+  git --git-dir="$REPO" fetch -q --no-tags "$(rpath "$1" "$clone")" "$2" 2>/dev/null && return 0
   # A server that refuses an arbitrary sha still advertises the staging branch the gate just moved.
-  git --git-dir="$REPO" fetch -q --no-tags "$1:dev/maocode" refs/heads/_lander:refs/landq/lander 2>/dev/null \
+  git --git-dir="$REPO" fetch -q --no-tags "$(rpath "$1" "$clone")" refs/heads/_lander:refs/landq/lander 2>/dev/null \
     && [ "$(git --git-dir="$REPO" rev-parse refs/landq/lander 2>/dev/null)" = "$2" ]
 }
 
@@ -199,39 +250,45 @@ push_verified() { # push_verified <sha> → 0 pushed; 1 with the reason when mai
 
 # The mirror: test map and read traces from the primary lander (main-check writes them there), known reds, flakes and
 # gate records from whichever host just gated. Pushed to a failover host before its batch.
-sync_state_from() { # sync_state_from <runner>
+sync_state_from() {
   local runner=$1 src=$1 h
   mkdir -p "$STATE/test-map" "$STATE/gate-logs"
   for h in $LANDERS; do
-    ssh -n -o ConnectTimeout=5 -o BatchMode=yes "$h" true >/dev/null 2>&1 && { src=$h; break; }
+    [ -f "$PROBE_DIR/$h.env" ] || continue
+    rssh "$h" true >/dev/null 2>&1 && { src=$h; break; }
   done
-  rsync -a --timeout=30 "$src:fleet/test-map/" "$STATE/test-map/" 2>/dev/null || true
-  rsync -a --timeout=30 "$runner:fleet/gate-logs/" "$STATE/gate-logs/" 2>/dev/null || true
-  scp -q -o ConnectTimeout=8 "$runner:fleet/known-reds.txt" "$runner:fleet/flakes.txt" "$runner:fleet/gates.jsonl" "$STATE/" 2>/dev/null \
-    || scp -q -o ConnectTimeout=8 "$runner:fleet/known-reds.txt" "$runner:fleet/flakes.txt" "$STATE/" 2>/dev/null || true
+  [ -f "$PROBE_DIR/$src.env" ] && rsync -a --timeout=30 "$(rpath "$src" "$(henv "$src" LANDER_TEST_MAP)")/" "$STATE/test-map/" 2>/dev/null
+  [ -f "$PROBE_DIR/$runner.env" ] || return 0
+  rsync -a --timeout=30 "$(rpath "$runner" "$(henv "$runner" LANDER_GATE_LOGS)")/" "$STATE/gate-logs/" 2>/dev/null
+  scp -q -o ConnectTimeout=8 "$(rpath "$runner" "$(henv "$runner" LANDER_KNOWN_REDS)")" "$STATE/known-reds.txt" 2>/dev/null
+  scp -q -o ConnectTimeout=8 "$(rpath "$runner" "$(henv "$runner" LANDER_FLAKES)")" "$STATE/flakes.txt" 2>/dev/null
+  scp -q -o ConnectTimeout=8 "$(rpath "$runner" "$(henv "$runner" LANDER_GATES_FILE)")" "$STATE/gates.jsonl" 2>/dev/null
   return 0
 }
 
 sync_state_to() { # sync_state_to <host>: a failover host starts from the mirror, never from a stale map of its own
-  local h=$1
+  local h=$1 tm
   [ "$h" = "${LANDERS%% *}" ] && return 0
   [ -d "$STATE/test-map" ] || sync_state_from "$h"
-  ssh -n -o ConnectTimeout=8 "$h" 'mkdir -p ~/fleet/test-map ~/fleet/gate-logs' 2>/dev/null || true
-  rsync -a --timeout=30 "$STATE/test-map/" "$h:fleet/test-map/" 2>/dev/null || true
-  for f in known-reds.txt flakes.txt gates.jsonl; do
-    [ -f "$STATE/$f" ] && scp -q -o ConnectTimeout=8 "$STATE/$f" "$h:fleet/$f" 2>/dev/null
-  done
+  tm=$(henv "$h" LANDER_TEST_MAP); [ -n "$tm" ] || return 0
+  rssh "$h" "mkdir -p '$tm' '$(henv "$h" LANDER_GATE_LOGS)'" >/dev/null 2>&1 || true
+  rsync -a --timeout=30 "$STATE/test-map/" "$(rpath "$h" "$tm")/" 2>/dev/null || true
+  [ -f "$STATE/known-reds.txt" ] && scp -q -o ConnectTimeout=8 "$STATE/known-reds.txt" "$(rpath "$h" "$(henv "$h" LANDER_KNOWN_REDS)")" 2>/dev/null
+  [ -f "$STATE/flakes.txt" ] && scp -q -o ConnectTimeout=8 "$STATE/flakes.txt" "$(rpath "$h" "$(henv "$h" LANDER_FLAKES)")" 2>/dev/null
+  [ -f "$STATE/gates.jsonl" ] && scp -q -o ConnectTimeout=8 "$STATE/gates.jsonl" "$(rpath "$h" "$(henv "$h" LANDER_GATES_FILE)")" 2>/dev/null
   return 0
 }
 
 # The gate record is computed on the lander but appended here, after the push: a gate that never lands records nothing
 # under a pushed verdict (a refused gate still records its honest verdict).
 append_gate_records() { # append_gate_records <lander> <output-file> [pushed]
-  local h=$1 out=$2 json
+  local h=$1 out=$2 json file
   json=$(sed -n 's/^GATE_RECORD //p' "$out")
-  [ -n "$json" ] || return 0
+  file=$(henv "$h" LANDER_GATES_FILE)
+  [ -n "$json" ] && [ -n "$file" ] || return 0
   [ "${3:-}" = pushed ] && json=$(printf '%s\n' "$json" | sed 's/"verdict":"READY"/"verdict":"PUSHED"/')
-  printf '%s\n' "$json" | ssh -o ConnectTimeout=8 -o BatchMode=yes "$h" 'cat >> ~/fleet/gates.jsonl' 2>/dev/null || true
+  if local_host "$h"; then printf '%s\n' "$json" >>"$file"
+  else printf '%s\n' "$json" | ssh -o ConnectTimeout=8 -o BatchMode=yes "$(ssh_of "$h")" "cat >> '$file'" 2>/dev/null || true; fi
   return 0
 }
 
@@ -294,17 +351,19 @@ record_verdicts() { # record_verdicts <seq:branch>... < lander output
       *) event "$s" "$b" refused "$kind $detail" ;;
     esac
   done
-  if printf '%s\n' "$out" | grep -q ' PUSHED '; then (cd "$FLEET" && nohup bash main-check.sh >>main-check.log 2>&1 &); fi
-  scp -q -o ConnectTimeout=8 "$LANDER:fleet/known-reds.txt" "$LANDER:fleet/flakes.txt" "$FLEET/" 2>/dev/null || true
+  if [ -n "$MAIN_CHECK" ] && printf '%s\n' "$out" | grep -q ' PUSHED '; then (cd "$FLEET" && nohup bash "$MAIN_CHECK" >>main-check.log 2>&1 &); fi
+  scp -q -o ConnectTimeout=8 "$(rpath "$LANDER" "$(henv "$LANDER" LANDER_KNOWN_REDS)")" "$FLEET/known-reds.txt" 2>/dev/null || true
+  scp -q -o ConnectTimeout=8 "$(rpath "$LANDER" "$(henv "$LANDER" LANDER_FLAKES)")" "$FLEET/flakes.txt" 2>/dev/null || true
   # The lander's gate records (one JSON line per gate, tooling/land-queue/gates.ts), mirrored beside the ledger.
-  scp -q -o ConnectTimeout=8 "$LANDER:fleet/gates.jsonl" "$Q/gates.jsonl" 2>/dev/null || true
+  scp -q -o ConnectTimeout=8 "$(rpath "$LANDER" "$(henv "$LANDER" LANDER_GATES_FILE)")" "$Q/gates.jsonl" 2>/dev/null || true
   sync_state_from "$LANDER"
 }
 
 full_lane() { # full_lane <branch>...: the ones whose own diff against main trips FULL_RE, asked of any lander's clone
   local h out
   for h in ${LANDER:-} $LANDERS; do
-    out=$(ssh -n -o ConnectTimeout=8 "$h" "cd ~/dev/maocode && git fetch -q origin && for b in $*; do git diff --name-only origin/main...origin/\$b 2>/dev/null | grep -qE '$FULL_RE' && echo \$b; done" 2>/dev/null) && { printf '%s\n' "$out"; return 0; }
+    [ -f "$PROBE_DIR/$h.env" ] || continue
+    out=$(rssh "$h" "cd '$(henv "$h" LANDER_CLONE)' && git fetch -q origin && for b in $*; do git diff --name-only origin/main...origin/\$b 2>/dev/null | grep -qE '$FULL_RE' && echo \$b; done" 2>/dev/null) && { printf '%s\n' "$out"; return 0; }
   done
   return 0
 }
@@ -357,14 +416,17 @@ land_batch() {
   start=$(date +%s); budget=$(budget_of "mode=$mode"); OVER=""; PUSH_WHY=""; VERIFY_FAIL=0
   branches=$(for sb in "$@"; do printf '%s ' "${sb#*:}"; done)
   push_lock_begin "${1%%:*}" "$branches" "$budget"
-  ssh -o ServerAliveInterval=30 "$LANDER" "LANDQ_TOKEN=$PUSH_TOKEN $LAND_CMD $branches" >"$out" 2>&1 &
+  # Every run names the lander's own config: land-git reads every path from it, never from a home directory.
+  local run="LANDQ_TOKEN=$PUSH_TOKEN LANDER_CONFIG=$(config_of "$LANDER") $(cmd_of "$LANDER") $branches"
+  if local_host "$LANDER"; then bash -c "$run" >"$out" 2>&1 &
+  else ssh -o ServerAliveInterval=30 "$(ssh_of "$LANDER")" "$run" >"$out" 2>&1 & fi
   sp=$!
   while kill -0 "$sp" 2>/dev/null; do
     sleep "$POLL"
-    if [ "$mode" = selected ] && ssh -n -o ConnectTimeout=8 "$LANDER" "grep -q FULL $LANDER_GATES/select.note" >/dev/null 2>&1; then mode=full; budget=$MAX_FULL; fi
+    if [ "$mode" = selected ] && rssh "$LANDER" "grep -q FULL '$(henv "$LANDER" LANDER_GATES)/select.note'" >/dev/null 2>&1; then mode=full; budget=$MAX_FULL; fi
     if [ $(($(date +%s) - start)) -gt "$budget" ] && kill -0 "$sp" 2>/dev/null; then
       OVER="gate over its ${budget} s budget ($mode)"
-      ssh -n -o ConnectTimeout=8 "$LANDER" 'p=$(cat /tmp/land-git.lock/pid 2>/dev/null) && [ -n "$p" ] && kill -- -$(ps -o pgid= -p "$p" | tr -d " ") 2>/dev/null; true' >/dev/null 2>&1
+      rssh "$LANDER" 'p=$(cat /tmp/land-git.lock/pid 2>/dev/null) && [ -n "$p" ] && kill -- -$(ps -o pgid= -p "$p" | tr -d " ") 2>/dev/null; true' >/dev/null 2>&1
       kill "$sp" 2>/dev/null
       break
     fi
@@ -463,14 +525,11 @@ landers() {
   done
 }
 
-# stats: what `tooling/land-queue/gates-main.ts stats` makes of the lander's gates.jsonl, run on the lander's main-check
-# worktree (main's tip with its dependencies installed), so this queue needs no checkout of its own.
+# stats: what `tooling/land-queue/gates-main.ts stats` makes of the gate records, through landq.conf's `stats_cmd` (run on
+# this host with the arguments appended; e.g. an ssh to a host with a checkout that has its dependencies installed).
 stats() {
-  local h
-  for h in $LANDERS; do ssh -n -o ConnectTimeout=5 -o BatchMode=yes "$h" true >/dev/null 2>&1 && { LANDER=$h; break; }; done
-  [ -z "${LANDER:-}" ] && { echo "landq: no lander reachable ($LANDERS); the mirror is $Q/gates.jsonl"; return 1; }
-  ssh -n -o ConnectTimeout=8 "$LANDER" "cd ~/fleet/wt/_main-check && node tooling/land-queue/gates-main.ts stats --file ~/fleet/gates.jsonl $*" \
-    || echo "landq: $LANDER has no main-check worktree; the mirror is $Q/gates.jsonl"
+  [ -n "$STATS_CMD" ] || { echo "landq: no stats_cmd in $CONF (setup-lander.sh --queue --stats-cmd <command>); the mirror is $Q/gates.jsonl"; return 1; }
+  bash -c "$STATS_CMD $*" || echo "landq: stats_cmd failed ($STATS_CMD); the mirror is $Q/gates.jsonl"
 }
 
 wait_for() {

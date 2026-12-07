@@ -53,30 +53,49 @@ verdict or sat in its own wait.
    `$LANDQ_DIR/state/`: it pulls them after every batch and pushes the mirror to a failover host before its first batch,
    so a new lander starts from the last good test map. A host missing that state is healed from the mirror instead of
    blocking; one missing the clone or node+pnpm is skipped with the repair command named, and
-   `setup-lander.sh <host> [clone-url]` makes the layout, installs `land-git.sh` and clones `~/dev/maocode`. A host
-   without `~/.config/maocode/cache.env` gates uncached (correct, slower); the file is never copied.
+   `setup-lander.sh` writes the config that names its layout (see Configuration). A lander.conf without `LANDER_CACHE_ENV`
+   gates uncached (correct, slower); the cache file is never copied.
 7. **Probes are cached.** Each candidate's probe result (can land, or why not) is kept in `$LANDQ_DIR/probe/` for
    `LANDQ_PROBE_TTL` seconds (600), so a batch does not re-ssh every host. A batch that fails on its lander forgets that
    host at once, and an expired entry is reprobed; `landq.sh landers` prints the current answers.
 8. **macOS-only frames.** Only a Mac refreshes or checks the `caffeinate` TUI frames (`apps/tui/test/__screens__`). A
    Linux lander leaves them alone and its verdict carries `frames=mac-only`, so a Mac session knows the refresh is owed.
 
-| Variable              | Meaning                                                                      |
-| --------------------- | ---------------------------------------------------------------------------- |
-| `MAOCODE_FLEET_DIR`   | the fleet folder (`land-queue.log`, `main-check.sh`, `land-remote.txt`)      |
-| `LANDQ_DIR`           | the queue's state; default `$MAOCODE_FLEET_DIR/landq`                        |
-| `LANDQ_BATCH`         | lines per batch, default 4; 1 lands one line at a time                       |
-| `LANDQ_LANDERS`       | ordered lander candidates, default `m1-perso cachyos-x8664-alex`             |
-| `LANDQ_LANDERS_NEVER` | hosts that never land main, default `emi emi-wsl`                            |
-| `LANDQ_LANDER`        | one fixed lander (overrides the list; tests use a fake)                      |
-| `LANDQ_LAND_CMD`      | the lander command, default `bash ~/fleet/bin/land-git.sh`                   |
-| `LANDQ_NO_START`      | `1`: `enqueue` does not start a consumer (tests)                             |
-| `LANDQ_LANDER_GATES`  | the lander's gate folder, default `~/fleet/land-git-gates`                   |
-| `LANDQ_STATE`         | the state mirror, default `$LANDQ_DIR/state`                                 |
-| `LANDQ_REPO`          | the bare repo the consumer fetches and pushes from, default `$LANDQ_DIR/git` |
-| `LANDQ_ORIGIN_URL`    | origin for that repo, default from the shared checkout                       |
-| `LANDQ_PROBE_TTL`     | seconds a cached probe result is trusted, default 600                        |
-| `LANDQ_REQUIRE_PUSH`  | `1`: also prove `git push --dry-run` on a candidate (not needed under C)     |
+## Configuration
+
+Nothing is derived from a home directory: every location comes from two files `setup-lander.sh` writes from explicit
+flags, or from an explicit variable. A missing file or key is an error that names `setup-lander.sh`.
+
+1. **`lander.conf`, one per lander host** (`setup-lander.sh --config <path> --clone … --wt … --main-wt … --gates …
+   --gate-logs … --test-map … --known-reds … --flakes … --gates-file … --shard-hosts …`, optional `--vitest-cache`,
+   `--cache-env`, `--path`, `--shard-remote-root`, `--shard-remote-path`, `--shard-remote-tmp`). `land-git.sh`,
+   `shard-unit.sh` and `rerun-alone.sh` read it through `LANDER_CONFIG`, which the queue passes on every run. Values
+   are written shell-quoted, so a remote PATH like `$HOME/.nix-profile/bin` expands on the shard host. Without it,
+   `land-git.sh` answers `HOST_FAILED missing-config: …` per line and the queue requeues the batch elsewhere.
+2. **`landq.conf`, on the queue host** (`setup-lander.sh --queue --config <path> --fleet … --state … --repo …`, optional
+   `--delete-landed`, `--main-check`, `--stats-cmd`, `--never`, `--origin`, and one `--host
+   <name>[,ssh=<alias>][,config=<lander.conf there>][,cmd=<land-git command>]` per candidate, in failover order).
+   `landq.sh` reads `LANDQ_CONFIG`, else `landq.conf` beside itself. The probe reports `missing-config` (no `config=`,
+   no file there, or a key missing) and `missing-scripts` (the `cmd=` script, or a gate helper on main) and skips that
+   host.
+
+| Variable              | Meaning                                                                  |
+| --------------------- | ------------------------------------------------------------------------ |
+| `LANDQ_CONFIG`        | the queue config, default `landq.conf` beside `landq.sh`                 |
+| `MAOCODE_FLEET_DIR`   | overrides `fleet` (`land-queue.log`, `land-remote.txt`)                  |
+| `LANDQ_DIR`           | the queue's state; default `<fleet>/landq`                               |
+| `LANDQ_BATCH`         | lines per batch, default 4; 1 lands one line at a time                   |
+| `LANDQ_LANDERS`       | overrides the host lines (tests); its hosts use the two variables below  |
+| `LANDQ_LANDER_CONFIG` | the lander.conf path for hosts named by `LANDQ_LANDERS` / `LANDQ_LANDER` |
+| `LANDQ_LAND_CMD`      | the land command for those hosts                                         |
+| `LANDQ_LANDERS_NEVER` | overrides `never`; unset everywhere it is `emi emi-wsl`                  |
+| `LANDQ_LANDER`        | one fixed lander (overrides the list; tests use a fake)                  |
+| `LANDQ_NO_START`      | `1`: `enqueue` does not start a consumer (tests)                         |
+| `LANDQ_STATE`         | overrides `state`, default `$LANDQ_DIR/state`                            |
+| `LANDQ_REPO`          | overrides `repo`, the bare repo the consumer fetches and pushes from     |
+| `LANDQ_ORIGIN_URL`    | overrides `origin`, used once to create that repo                        |
+| `LANDQ_PROBE_TTL`     | seconds a cached probe result is trusted, default 600                    |
+| `LANDQ_REQUIRE_PUSH`  | `1`: also prove `git push --dry-run` on a candidate (not needed under C) |
 
 `test/landq-stub.sh` runs it against a fake fleet: states, requeue caps, cancel, stale and unreachable owners, the
 heartbeat, budgets, lanes, lander failover (dead host, a host that cannot push, `emi` never picked) and the queue-host
@@ -85,15 +104,17 @@ push of a verified commit (token, stale holder refused, main moved). `test/land-
 
 ## Swap the lander
 
-The lander is any host that can be deployed to; it needs the clone (`~/dev/maocode` with its own ssh alias to GitHub),
-Node 24 and pnpm. Copy the scripts with a backup, then let the queue probe:
+The lander is any host with a clone (its own ssh alias to GitHub), Node 24 and pnpm. Configs first, then scripts:
 
 ```sh
-scp tooling/land-queue/land-git.sh m1-perso:fleet/bin/land-git.sh.new && ssh m1-perso 'cp ~/fleet/bin/land-git.sh ~/fleet/bin/land-git.sh.bak-$(date +%Y%m%d) && mv ~/fleet/bin/land-git.sh.new ~/fleet/bin/land-git.sh'
-scp tooling/land-queue/land-git.sh cachyos-x8664-alex:fleet/bin/land-git.sh.new && ssh cachyos-x8664-alex 'mkdir -p ~/fleet/bin && cp ~/fleet/bin/land-git.sh ~/fleet/bin/land-git.sh.bak-$(date +%Y%m%d) 2>/dev/null; mv ~/fleet/bin/land-git.sh.new ~/fleet/bin/land-git.sh'
-LANDQ_LANDERS="m1-perso cachyos" ./landq.sh status   # names the lander it would use
+ssh <host> 'bash -s -- --config <conf> --clone <dir> …' <tooling/land-queue/setup-lander.sh   # its lander.conf
+tooling/land-queue/setup-lander.sh --queue --config <dir of landq.sh>/landq.conf … --host <host>,config=<conf>,cmd='bash <bin>/land-git.sh'
+landq.sh landers                                                                               # can-land <host>
+scp tooling/land-queue/land-git.sh <host>:<bin>/land-git.sh.new && ssh <host> 'cp <bin>/land-git.sh <bin>/land-git.sh.bak-<tag>; mv <bin>/land-git.sh.new <bin>/land-git.sh'
 ```
 
+`land-git.sh` runs `shard-unit.sh`, `rerun-alone.sh` and `set-budgets.sh` from beside itself when they are there, else
+from the gated tree.
 Deploy between batches only: `landq.sh status` must show nothing `running`. Do not copy `~/.config/maocode/cache.env`:
 a host without it gates uncached. A Linux lander cannot refresh the macOS-only TUI frames; its verdict says so.
 

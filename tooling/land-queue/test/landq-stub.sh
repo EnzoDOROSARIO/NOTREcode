@@ -6,6 +6,9 @@ set -u
 LQ=$(cd "$(dirname "$0")/.." && pwd)/landq.sh
 export T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export MAOCODE_FLEET_DIR=$T LANDQ_DIR=$T/q LANDQ_NO_START=1 LANDQ_LANDER=fake LANDQ_POLL=1 PATH=$T/bin:$PATH
+# The hosts listed by variable share one lander config and command; landq.conf host lines name their own (see the end).
+export LANDQ_CONFIG=$T/none.conf LANDQ_LANDER_CONFIG=/srv/lander.conf LANDQ_LAND_CMD="bash /srv/bin/land-git.sh"
+printf 'fleet=%s\n' "$T" >"$T/none.conf"
 mkdir -p "$T/bin" "$T/slow" "$T/verdicts"; : >"$T/main-check.sh"
 # The fake lander answers per branch from $T/verdicts/<branch> (a verdict kind), and logs each batch it got.
 cat >"$T/bin/ssh" <<EOF
@@ -17,24 +20,29 @@ case "\$cmd" in
   true) dead && exit 255; exit 0 ;;
   *"timeout "*) exit 127 ;;
   *"push --dry-run"*) dead && exit 255; [ -f "$T/cannot-push-\$host" ] && exit 1; exit 0 ;;
-  *"git show origin/main:"*) echo "\$host" >>"$T/probe-count"; dead && exit 255; [ -f "$T/no-scripts-\$host" ] && { echo "missing-scripts: tooling/land-shard/shard-unit.sh"; exit 1; }; [ -f "$T/cannot-fetch-\$host" ] && exit 1; exit 0 ;;
+  *"git show origin/main:"*) echo "\$host" >>"$T/probe-count"; dead && exit 255
+    [ -f "$T/no-config-\$host" ] && { echo missing-config; exit 1; }
+    [ -f "$T/no-scripts-\$host" ] && { echo "missing-scripts: tooling/land-shard/shard-unit.sh"; exit 1; }; [ -f "$T/cannot-fetch-\$host" ] && exit 1
+    echo "\$cmd" | grep -o "c=[^;]*" | head -1 >>"$T/probe-configs-\$host"
+    for k in CLONE WT GATES GATE_LOGS TEST_MAP KNOWN_REDS FLAKES GATES_FILE SHARD_HOSTS; do echo "@env LANDER_\$k=/srv/\$host/\$k"; done; exit 0 ;;
   *"fetch --dry-run"*) dead && exit 255; [ -f "$T/cannot-fetch-\$host" ] && exit 1; exit 0 ;;
   "kill -0 "*) [ "\$host" = gonehost ] && exit 255; exit 0 ;;
   *select.note*) [ -e "$T/note_full" ] ;;
   *land-git.lock/pid*) echo kill >>"$T/kills"; exit 0 ;;
   *"mkdir -p"*) exit 0 ;;
-  *"cat >> ~/fleet/gates.jsonl"*) cat >>"$T/gates-appended"; exit 0 ;;
+  *"cat >> "*GATES_FILE*) echo "\$host \$cmd" >>"$T/gates-target"; cat >>"$T/gates-appended"; exit 0 ;;
   *"git diff"*) for b in \$(cat "$T/full" 2>/dev/null); do case "\$cmd" in *" \$b "*|*" \$b;"*) echo "\$b" ;; esac; done; exit 0 ;;
   *land-git.sh*)
     [ -f "$T/silent-\$host" ] && exit 255
     tok=\$(echo "\$cmd" | sed -n 's/^LANDQ_TOKEN=\([^ ]*\) .*/\1/p')
-    line=\$(echo "\$cmd" | sed "s|^LANDQ_TOKEN=[^ ]* bash ~/fleet/bin/land-git.sh ||; s| *\\\$||")
+    echo "\$host \$(echo "\$cmd" | sed -n 's/^LANDQ_TOKEN=[^ ]* \(LANDER_CONFIG=[^ ]*\) .*/\1/p')" >>"$T/run-configs"
+    line=\$(echo "\$cmd" | sed "s|^LANDQ_TOKEN=[^ ]* LANDER_CONFIG=[^ ]* [^ ]* [^ ]*land-git.sh ||; s| *\\\$||")
     echo "\$line" >>"$T/batches"; echo "\$host \$line" >>"$T/batch-hosts"
     for b in \$line; do
       if [ -f "$T/slow/\$b" ]; then n=\$(cat "$T/slow/\$b"); rm -f "$T/slow/\$b"; sleep "\$n"; fi
       if [ -f "$T/ready-\$b" ] || [ -f "$T/wrong-token-\$b" ]; then
         t=\$tok; [ -f "$T/wrong-token-\$b" ] && t=stale-token
-        echo "LANDED \$t deadbeefcafe"
+        echo "LANDED \$t deadbeefcafe"; echo 'GATE_RECORD {"verdict":"READY"}'
         k=\$(cat "$T/verdicts/\$b" 2>/dev/null || echo PUSHED)
         if [ "\$k" = PUSHED ]; then echo "VERDICT agent-imp-\$b READY (git batch of 1) deadbeefcafe gate 1m00s (install 0 tests 1s)"
         else echo "VERDICT agent-imp-\$b \$k detail-\$b"; fi
@@ -110,7 +118,7 @@ ok "the running entry names its mode" 'grep -q "	w2	running	batch of 1 on fake m
 # Failover: the first candidate is dead, the second lands; the skip is named in the ledger and in `status`.
 echo m1-perso >"$T/deadhosts"; : >"$T/batch-hosts"
 LANDQ_LANDERS="m1-perso cachyos" bash "$LQ" enqueue p1 >/dev/null; LANDQ_LANDERS="m1-perso cachyos" bash "$LQ" run >/dev/null 2>&1
-ok "`landers` prints the probe verdict per candidate" 'LANDQ_LANDERS="fake emi" bash "$LQ" landers | grep -qx "can-land fake" && LANDQ_LANDERS="fake emi" bash "$LQ" landers | grep -qx "never-lands emi"'
+ok "landers prints the probe verdict per candidate" 'LANDQ_LANDERS="fake emi" bash "$LQ" landers | grep -qx "can-land fake" && LANDQ_LANDERS="fake emi" bash "$LQ" landers | grep -qx "never-lands emi"'
 ok "the probe needs no coreutils timeout (macOS hosts have none)" '! grep -qE "timeout [0-9]+ git (push|fetch)" "$LQ"'
 ok "a dead lander is skipped and the next one lands the batch" '[ "$(st p1)" = pushed ] && grep -q "^cachyos p1" "$T/batch-hosts"'
 ok "the skip is written down in the ledger" 'grep -q "	p1	queued	lander m1-perso skipped: unreachable" "$LANDQ_DIR/ledger.tsv"'
@@ -140,7 +148,7 @@ ok "an expired probe is re-probed" '[ "$(grep -c cachehost "$T/probe-count")" = 
 mkdir -p "$LANDQ_DIR/state"; echo '{"v":1}' >"$LANDQ_DIR/state/gates.jsonl"
 : >"$T/scp-log"; echo dead2 >"$T/deadhosts"
 LANDQ_LANDERS="dead2 healhost" bash "$LQ" enqueue h1 >/dev/null; LANDQ_LANDERS="dead2 healhost" bash "$LQ" run >/dev/null 2>&1
-ok "a failover host gets the mirror's gate records" 'grep -q "gates.jsonl healhost:fleet/gates.jsonl" "$T/scp-log" && [ "$(st h1)" = pushed ]'
+ok "a failover host gets the mirror's gate records at the path its config names" 'grep -q "gates.jsonl healhost:/srv/healhost/GATES_FILE" "$T/scp-log" && [ "$(st h1)" = pushed ]'
 : >"$T/deadhosts"
 
 # A host that dies mid-batch (answers nothing): the batch is requeued on the next candidate, never refused for it.
@@ -168,4 +176,26 @@ ok "a stale token is refused at push time and re-gates" 'grep -q "	r2	queued	ver
 touch "$T/ready-r3" "$T/main-moved"
 LANDQ_LANDERS="fake" bash "$LQ" enqueue r3 >/dev/null; LANDQ_LANDERS="fake" bash "$LQ" run >/dev/null 2>&1
 ok "main moved under the gate: no push, the batch re-gates" 'grep -q "	r3	queued	verified commit not pushed: main-moved; re-gating" "$LANDQ_DIR/ledger.tsv" && [ "$(st r3)" = refused ]'
+
+# landq.conf drives it: host lines in failover order, each with its own ssh alias, lander.conf and command. A host line
+# without a config, and a host whose config file is missing there, are skipped as missing-config; the configured host
+# lands a full batch of four, and every run names its LANDER_CONFIG.
+rm -f "$T/main-moved"; : >"$T/batches"; : >"$T/batch-hosts"; : >"$T/run-configs"; : >"$T/gates-appended"; : >"$T/gates-target"
+touch "$T/no-config-gone-conf"
+cat >"$T/landq.conf" <<CONF
+fleet=$T
+never='emi emi-wsl'
+host noconf,cmd=bash /custom/bin/land-git.sh
+host gone-conf,config=/custom/missing.conf,cmd=bash /custom/bin/land-git.sh
+host cfghost,ssh=cfg-alias,config=/custom/lander.conf,cmd=bash /custom/bin/land-git.sh
+CONF
+for b in k1 k2 k3 k4; do touch "$T/ready-$b"; done
+( unset LANDQ_LANDER LANDQ_LANDERS LANDQ_LANDER_CONFIG LANDQ_LAND_CMD; export LANDQ_CONFIG=$T/landq.conf
+  bash "$LQ" enqueue k1 k2 k3 k4 >/dev/null; bash "$LQ" run >/dev/null 2>&1 )
+ok "a host line without a config is skipped as missing-config" 'grep -q "	k1	queued	lander noconf skipped: missing-config" "$LANDQ_DIR/ledger.tsv"'
+ok "a host whose lander.conf is missing there is skipped as missing-config" 'grep -q "	k1	queued	lander gone-conf skipped: missing-config" "$LANDQ_DIR/ledger.tsv"'
+ok "the configured host lands a full batch through its own ssh alias" '[ "$(cat "$T/batch-hosts")" = "cfg-alias k1 k2 k3 k4" ] && [ "$(st k1)$(st k4)" = pushedpushed ]'
+ok "the probe and the run both name that host's lander.conf" 'grep -qx "c=/custom/lander.conf" "$T/probe-configs-cfg-alias" && grep -qx "cfg-alias LANDER_CONFIG=/custom/lander.conf" "$T/run-configs"'
+ok "the gate record goes to the gates file its config names" 'grep -q "^cfg-alias cat >> .*/srv/cfg-alias/GATES_FILE" "$T/gates-target" && grep -q PUSHED "$T/gates-appended"'
+ok "landq refuses to start without a fleet folder, naming setup-lander.sh" '( unset MAOCODE_FLEET_DIR; LANDQ_CONFIG=$T/absent.conf bash "$LQ" status 2>&1 | grep -q setup-lander.sh )'
 echo "pass=$pass fail=$fail"; [ $fail = 0 ]

@@ -11,30 +11,50 @@
 # that off) and merges the traces into <out-dir>/reads.json, which the selector reads beside the record.
 # SHARD_FILES=<file>: only the unit files it lists, one per line (the lander's large selections), never the whole project.
 #
-# Hosts come from $SHARD_HOSTS_FILE (default ~/fleet/shard-hosts.tsv), one per line:
+# Hosts come from $SHARD_HOSTS_FILE (no default: the lander.conf names it), one per line:
 #   <name> <ssh-target|local> <port> <cores> <max-workers> <speed>
 # A host is probed first (load, free memory): workers = min(max, cores - load1, free GB / 1.5); under 2 it is skipped,
 # and an unreachable host is skipped. Files go to hosts longest first, each to the host that would finish it earliest
 # (duration from $SHARD_DURATIONS, Vitest's results.json of the last full run; an unknown file counts as 3 s), so one
 # slow host or a 9-minute file does not hold the others. A shard that dies without vitest's summary (OOM, ssh drop,
 # install failure) reruns once on another host. Remote hosts get the tree by rsync (no node_modules, no .git) into
-# ~/fleet/ci/shard-<tag> and install from the lockfile against their own pnpm store.
+# $SHARD_REMOTE_ROOT/shard-<tag> and install from the lockfile against their own pnpm store.
 set -uo pipefail
 TREE=${1:?usage: shard-unit.sh <tree> <out-dir> [--tag <name>] [--record]}; OUT=${2:?out-dir}; shift 2
 TAG=lander; RECORD=0
 while [ $# -gt 0 ]; do case $1 in --tag) TAG=${2:?}; shift 2 ;; --record) RECORD=1; shift ;; *) echo "shard-unit: unknown $1" >&2; exit 64 ;; esac; done
 TRACE=0; [ "$RECORD" = 1 ] && TRACE=${SHARD_TRACE:-1}
 READS=node_modules/.vitest/reads
-HOSTS_FILE=${SHARD_HOSTS_FILE:-$HOME/fleet/shard-hosts.tsv}
-DUR=${SHARD_DURATIONS:-$HOME/fleet/test-map/results.json}
+# Locations come from the environment or the host's lander.conf (LANDER_CONFIG, written by setup-lander.sh); nothing is
+# derived from a home directory. SHARD_HOSTS_FILE (LANDER_SHARD_HOSTS) and SHARD_DURATIONS (LANDER_TEST_MAP/results.json)
+# are required; SHARD_REMOTE_ROOT (LANDER_SHARD_REMOTE_ROOT, the folder on a remote host that takes the tree, relative to
+# its login directory or absolute) is required once a host is remote. SHARD_REMOTE_PATH is prepended to PATH there (else
+# node and pnpm come from that host's own PATH) and SHARD_REMOTE_TMP is its TMPDIR (else its default).
+CONFIG_WHY=""
+if [ -n "${LANDER_CONFIG:-}" ]; then
+  if [ -f "$LANDER_CONFIG" ]; then . "$LANDER_CONFIG"; else CONFIG_WHY="LANDER_CONFIG=$LANDER_CONFIG does not exist"; fi
+fi
+HOSTS_FILE=${SHARD_HOSTS_FILE:-${LANDER_SHARD_HOSTS:-}}
+DUR=${SHARD_DURATIONS:-${LANDER_TEST_MAP:+$LANDER_TEST_MAP/results.json}}
+REMOTE_ROOT=${SHARD_REMOTE_ROOT:-${LANDER_SHARD_REMOTE_ROOT:-}}
+REMOTE_PATH=${SHARD_REMOTE_PATH:-${LANDER_SHARD_REMOTE_PATH:-}}
+REMOTE_TMP=${SHARD_REMOTE_TMP:-${LANDER_SHARD_REMOTE_TMP:-}}
+[ -n "$CONFIG_WHY" ] || [ -n "$HOSTS_FILE" ] || CONFIG_WHY="no SHARD_HOSTS_FILE (LANDER_SHARD_HOSTS)"
+[ -n "$CONFIG_WHY" ] || [ -f "$HOSTS_FILE" ] || CONFIG_WHY="the shard hosts file $HOSTS_FILE does not exist"
+[ -n "$CONFIG_WHY" ] || [ -n "$DUR" ] || CONFIG_WHY="no SHARD_DURATIONS (LANDER_TEST_MAP)"
+[ -n "$CONFIG_WHY" ] || [ -n "$REMOTE_ROOT" ] || ! awk '$1 !~ /^#/ && NF && $2 != "local" {f=1} END{exit !f}' "$HOSTS_FILE" \
+  || CONFIG_WHY="$HOSTS_FILE lists a remote host but there is no SHARD_REMOTE_ROOT (LANDER_SHARD_REMOTE_ROOT)"
+[ -z "$CONFIG_WHY" ] || CONFIG_WHY="missing config: $CONFIG_WHY; write this host's lander.conf with tooling/land-queue/setup-lander.sh and pass LANDER_CONFIG=<path>"
 TIMEOUT=${SHARD_TIMEOUT:-1500}
 MIN_CAP=${SHARD_MIN_CAPACITY:-8}
 # SHARD_ONLY=<regex>: only the unit files matching it (a probe or a test of this script, never a gate).
 # SHARD_EXCLUDE=<regex>: host names to leave out (main-check leaves the lander to the landings).
-RPATH='export PATH=$HOME/.nix-profile/bin:$HOME/.local/share/pnpm/bin:$HOME/.local/share/fnm/node-versions/v24.11.1/installation/bin:$PATH TMPDIR=$HOME/fleet/tmp-ci; mkdir -p $TMPDIR'
+# Expanded on the remote host: its PATH and TMPDIR come from the config, or stay that host's own.
+RPATH="${REMOTE_PATH:+export PATH=\"$REMOTE_PATH\":\$PATH; }${REMOTE_TMP:+mkdir -p \"$REMOTE_TMP\" && export TMPDIR=\$(cd \"$REMOTE_TMP\" && pwd); }true"
 CACHEDIR=node_modules/.vitest/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709
 command -v timeout >/dev/null || timeout() { shift; "$@"; }  # macOS hosts ship no coreutils timeout
 rm -rf "$OUT"; mkdir -p "$OUT"
+if [ -n "$CONFIG_WHY" ]; then echo "shard-unit: $CONFIG_WHY" >&2; echo "$CONFIG_WHY" >"$OUT/shards.note"; echo 75 >"$OUT/rc"; exit 75; fi
 TREE=$(cd "$TREE" && pwd -P) || exit 64
 rssh() { local t=$1 p=$2; shift 2; ssh -n -o ConnectTimeout=6 -o BatchMode=yes -o ServerAliveInterval=30 -p "$p" "$t" "$@"; }
 secs() { printf '%dm%02ds' $(($1 / 60)) $(($1 % 60)); }
@@ -101,7 +121,7 @@ ACTIVE=($(awk '$2 > 0 {print $1}' "$OUT/plan.txt"))
 REC=""; [ "$RECORD" = 1 ] && REC="--experimental.recordDependencies"
 # run_shard <host> <files-file> <log> <workers>: writes <log>, <log>.rc and <log>.secs (`install run`)
 run_shard() {
-  local h=$1 files=$2 log=$3 w=$4 t0 t1 rc dir="fleet/ci/shard-$TAG"
+  local h=$1 files=$2 log=$3 w=$4 t0 t1 rc dir="$REMOTE_ROOT/shard-$TAG"
   t0=$(date +%s); t1=$t0
   if [ "${TARGET[$h]}" = local ]; then
     (cd "$TREE" && rm -rf "$READS" && MAOCODE_TRACE_READS=$TRACE timeout "$TIMEOUT" pnpm exec vitest run --project unit --maxWorkers="$w" $REC $(cat "$files")) >"$log" 2>&1; rc=$?
@@ -114,7 +134,7 @@ run_shard() {
     local shipped=$?; [ "$shipped" = 24 ] && shipped=0
     touch "$log.shipped"
     if [ "$shipped" = 0 ] \
-      && rsync -a -e "$ssh_e" "$files" "${TARGET[$h]}:fleet/ci/shard-$TAG.files" >>"$log" 2>&1 \
+      && rsync -a -e "$ssh_e" "$files" "${TARGET[$h]}:$REMOTE_ROOT/shard-$TAG.files" >>"$log" 2>&1 \
       && rssh "${TARGET[$h]}" "${PORT[$h]}" "$RPATH; cd $dir && git init -q 2>/dev/null; timeout 900 pnpm install --frozen-lockfile --prefer-offline >../shard-$TAG.install.log 2>&1" >>"$log" 2>&1; then
       t1=$(date +%s)
       rssh "${TARGET[$h]}" "${PORT[$h]}" "$RPATH; cd $dir && rm -rf $READS && MAOCODE_TRACE_READS=$TRACE timeout $TIMEOUT pnpm exec vitest run --project unit --maxWorkers=$w $REC \$(cat ../shard-$TAG.files)" >"$log" 2>&1; rc=$?

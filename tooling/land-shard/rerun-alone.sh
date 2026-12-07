@@ -7,10 +7,10 @@
 # <out-log> only when it failed on every try. A host that answers without vitest's summary (unreachable, install
 # failure, OOM) does not count as a try.
 #
-# Hosts: $SHARD_HOSTS_FILE (default ~/fleet/shard-hosts.tsv), shard-unit.sh's table:
+# Hosts: $SHARD_HOSTS_FILE (no default: the lander.conf names it), shard-unit.sh's table:
 #   <name> <ssh-target|local> <port> <cores> <max-workers> <speed>
 # ranked by load1 / cores, skipping unreachable hosts and those under 2 GB free. Remote hosts get <tree> by rsync
-# (no node_modules, .git or build output) into ~/fleet/ci/rerun-alone and install from its lockfile.
+# (no node_modules, .git or build output) into $SHARD_REMOTE_ROOT/rerun-alone and install from its lockfile.
 #
 # Prints one line, `RERAN <host>[,<host>]` (`RERAN none (<why>)` when no host completed a run). Exit 0: every file
 # passed on some try; 1: a test failed on every try; 75: no host completed a run (<out-log> then names no test, so the
@@ -18,11 +18,30 @@
 set -uo pipefail
 TREE=${1:?usage: rerun-alone.sh <tree> <out-log> <file>...}; OUT=${2:?out-log}; shift 2
 [ $# -gt 0 ] || { echo "RERAN none (no file to rerun)"; : >"$OUT"; exit 0; }
-HOSTS_FILE=${SHARD_HOSTS_FILE:-$HOME/fleet/shard-hosts.tsv}
+# Locations come from the environment or the host's lander.conf (LANDER_CONFIG), the same keys as shard-unit.sh:
+# SHARD_HOSTS_FILE (required), SHARD_REMOTE_ROOT (required once a host is remote; the tree goes to <root>/rerun-alone
+# unless RERUN_DIR names another folder), SHARD_REMOTE_PATH and SHARD_REMOTE_TMP (optional). Nothing comes from a home.
+CONFIG_WHY=""
+if [ -n "${LANDER_CONFIG:-}" ]; then
+  if [ -f "$LANDER_CONFIG" ]; then . "$LANDER_CONFIG"; else CONFIG_WHY="LANDER_CONFIG=$LANDER_CONFIG does not exist"; fi
+fi
+HOSTS_FILE=${SHARD_HOSTS_FILE:-${LANDER_SHARD_HOSTS:-}}
+REMOTE_ROOT=${SHARD_REMOTE_ROOT:-${LANDER_SHARD_REMOTE_ROOT:-}}
+REMOTE_PATH=${SHARD_REMOTE_PATH:-${LANDER_SHARD_REMOTE_PATH:-}}
+REMOTE_TMP=${SHARD_REMOTE_TMP:-${LANDER_SHARD_REMOTE_TMP:-}}
+DIR=${RERUN_DIR:-${REMOTE_ROOT:+$REMOTE_ROOT/rerun-alone}}
+[ -n "$CONFIG_WHY" ] || [ -n "$HOSTS_FILE" ] || CONFIG_WHY="no SHARD_HOSTS_FILE (LANDER_SHARD_HOSTS)"
+[ -n "$CONFIG_WHY" ] || [ -f "$HOSTS_FILE" ] || CONFIG_WHY="the shard hosts file $HOSTS_FILE does not exist"
+[ -n "$CONFIG_WHY" ] || [ -n "$DIR" ] || ! awk '$1 !~ /^#/ && NF && $2 != "local" {f=1} END{exit !f}' "$HOSTS_FILE" \
+  || CONFIG_WHY="$HOSTS_FILE lists a remote host but there is no SHARD_REMOTE_ROOT (LANDER_SHARD_REMOTE_ROOT)"
+if [ -n "$CONFIG_WHY" ]; then
+  why="missing config: $CONFIG_WHY; write this host's lander.conf with tooling/land-queue/setup-lander.sh and pass LANDER_CONFIG=<path>"
+  echo "rerun-alone: $why" >"$OUT"; echo "RERAN none ($why)"; exit 75
+fi
 TRIES=${RERUN_TRIES:-2}
 TIMEOUT=${RERUN_TIMEOUT:-900}
-DIR=${RERUN_DIR:-fleet/ci/rerun-alone}
-RPATH='export PATH=$HOME/.nix-profile/bin:$HOME/.local/share/pnpm/bin:$HOME/.local/share/fnm/node-versions/v24.11.1/installation/bin:$PATH TMPDIR=$HOME/fleet/tmp-ci; mkdir -p $TMPDIR'
+# Expanded on the remote host: its PATH and TMPDIR come from the config, or stay that host's own.
+RPATH="${REMOTE_PATH:+export PATH=\"$REMOTE_PATH\":\$PATH; }${REMOTE_TMP:+mkdir -p \"$REMOTE_TMP\" && export TMPDIR=\$(cd \"$REMOTE_TMP\" && pwd); }true"
 command -v timeout >/dev/null || timeout() { shift; "$@"; }  # macOS hosts ship no coreutils timeout
 TREE=$(cd "$TREE" && pwd -P) || exit 64
 rssh() { local t=$1 p=$2; shift 2; ssh -n -o ConnectTimeout=6 -o BatchMode=yes -o ServerAliveInterval=30 -p "$p" "$t" "$@"; }

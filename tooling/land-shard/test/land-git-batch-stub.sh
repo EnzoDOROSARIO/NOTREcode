@@ -32,8 +32,12 @@ for b in a b; do
   sed -i.bak "s/entryGzipBytes: 100_000/entryGzipBytes: $n/" apps/web/src/bundle-size.ts && rm -f apps/web/src/bundle-size.ts.bak
   git commit -qam "build: size budgets for $b"; git push -q origin "$b"
 done
-mkdir -p "$S/dev" && git clone -q "$S/origin.git" "$S/dev/maocode"
-cd "$S/dev/maocode" || exit 1
+mkdir -p "$S/elsewhere" && git clone -q "$S/origin.git" "$S/elsewhere/clone"
+bash "$(dirname "$LG")/setup-lander.sh" --config "$S/lander.conf" --clone "$S/elsewhere/clone" --wt "$S/wt" --main-wt "$S/elsewhere/main" \
+  --gates "$S/elsewhere/gates" --gate-logs "$S/elsewhere/logs" --test-map "$S/elsewhere/map" --known-reds "$S/elsewhere/kr.txt" \
+  --flakes "$S/elsewhere/flakes.txt" --gates-file "$S/elsewhere/gates.jsonl" --shard-hosts "$S/elsewhere/hosts.tsv" >/dev/null
+export LANDER_CONFIG=$S/lander.conf
+cd "$S/elsewhere/clone" || exit 1
 out=$(LAND_SOURCE_ONLY=1 LAND_W="$S/wt" bash -c ". '$LG'; stage a b; echo MEMBERS=\${MEMBERS[*]} BUDGETS=\$BUDGETS REGEN=\$REGEN; git -C '$S/wt' show HEAD:apps/web/src/bundle-size.ts" 2>&1)
 check "both lines stay in the batch" 'echo "$out" | grep -q "MEMBERS=a b"'
 check "no CONFLICTS verdict for the second line" '! echo "$out" | grep -q CONFLICTS'

@@ -13,7 +13,7 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
 
 ## How it splits
 
-1. **Hosts** come from `$SHARD_HOSTS_FILE` (default `~/fleet/shard-hosts.tsv`), one per line:
+1. **Hosts** come from `$SHARD_HOSTS_FILE` (or `LANDER_SHARD_HOSTS` of the `LANDER_CONFIG` file `setup-lander.sh` writes; no default), one per line:
    `<name> <ssh-target|local> <port> <cores> <max-workers> <speed>`. Each is probed first (load, free memory):
    `workers = min(max, cores − load1, free GB / 1.5)`; under two it is skipped, and an unreachable host is skipped. The
    lander itself (`local`) always keeps two workers, because the other gates run beside its shard. When the hosts left
@@ -23,7 +23,7 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    counts as 3 s). Files go out longest first, each to the host whose least busy worker would finish it earliest
    (`duration / speed`), so a slow host or a nine-minute file does not hold the rest.
 3. **Trees.** The lander runs its shard in `<tree>`. A remote host gets the tree by `rsync` (no `node_modules`, no
-   `.git`) into `~/fleet/ci/shard-<tag>`, installs from the lockfile against its own pnpm store
+   `.git`) into `<SHARD_REMOTE_ROOT>/shard-<tag>`, installs from the lockfile against its own pnpm store
    (`--frozen-lockfile --prefer-offline`, 4–30 s warm), then runs `vitest run --project unit --maxWorkers=<w> <files>`.
 4. **Retry.** A shard is complete when its last `Test Files … (N)` line counts every file it was given (tests that spawn
    Vitest print summaries of their own mid-log). An incomplete shard (OOM, ssh drop, failed install) reruns once on a
@@ -94,7 +94,7 @@ A unit failure that is not red on main used to rerun alone on the lander, which 
 `triage` now hands the tests gate's new reds to `rerun-alone.sh <tree> <out-log> <file>…` (the lander keeps a copy in
 `~/fleet/bin`; previous `land-git.sh` beside it as `land-git.sh.bak-rerunhost`). It ranks the hosts of
 `shard-hosts.tsv` by load1 / cores, skips unreachable ones and those under 2 GB free, and runs the files with one worker
-on the least-loaded host (rsync into `~/fleet/ci/rerun-alone`, install from the lockfile), up to two completed runs: the
+on the least-loaded host (rsync into `<SHARD_REMOTE_ROOT>/rerun-alone`, install from the lockfile), up to two completed runs: the
 second, on the next host, runs only what the first left red. A test is new red only when it failed on every try; a
 host that gives no vitest summary does not count as a try, and when none completes every failure stands (exit 75). The
 VERDICT says where: `tests: FLAKY n passed alone on cachyos (…)` or `… first new: <id>; reran alone on cachyos,emi`.
