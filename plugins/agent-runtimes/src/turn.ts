@@ -737,6 +737,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               // A worker's `mao mcp serve` would reach another installation: the remote runner never passes it on.
               mcpGateway: deps.mcpGateway === undefined ? undefined : McpGatewayServers.forTurn(deps.mcpGateway, { threadId: input.threadId, runId }),
               model: runModel,
+              effort: input.reasoningEffort ?? null,
               exportDir,
               register: (started: StartedCli) => deps.register({ runId, thread: input.threadId, started }),
               unregister: () => deps.unregister(runId),

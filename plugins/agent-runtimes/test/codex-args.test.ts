@@ -188,6 +188,26 @@ describe.concurrent('a codex turn on the CLI', () => {
   )
 
   live(
+    'runs the reasoning effort agent.run asked for, as the native loop does',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const text = yield* session(
+          { ...dirs, mode: 'protocols', providers: [codexProvider(dirs.fakeCli)] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('ping')
+            const run = yield* kernel.invoke(agentRun, { threadId, agent: 'codex', wait: true, reasoningEffort: 'high' })
+            assert.strictEqual(run.state, 'completed')
+            return textOf(yield* messagesOf(threadId))
+          }),
+        )
+        assert.include(text, '--sandbox read-only -c model_reasoning_effort="high" ping]')
+      }),
+    spawns(1),
+  )
+
+  live(
     'adds no CODEX_HOME of its own: with no account profile the CLI keeps the environment it was started in',
     () =>
       Effect.gen(function* () {

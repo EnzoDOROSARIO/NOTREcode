@@ -5,7 +5,14 @@ import { shellEnvironment } from '@maocode/tools-core/contracts'
 import { Secrets } from '@maocode/runtime-contracts/secrets'
 import { Host } from '@maocode/host'
 import { Effect, type FileSystem, Option, type Path, PlatformError, Redacted, Ref, Stream } from 'effect'
-import { ExternalAgentFailure, type ExternalEvent, type ExternalImage, type ExternalProtocol, type McpGatewayServer } from '@maocode/agent-runtime-contracts'
+import {
+  ExternalAgentFailure,
+  type ExternalEvent,
+  type ExternalImage,
+  type ExternalProtocol,
+  type ExternalReasoningEffort,
+  type McpGatewayServer,
+} from '@maocode/agent-runtime-contracts'
 import { KeeperClient } from './keeper/client.ts'
 import { KeeperTurns } from './keeper/turns.ts'
 import type { KeeperRecord } from './keeper/wire.ts'
@@ -56,6 +63,8 @@ export interface ProcessRequest<E> {
   readonly mcpGateway?: McpGatewayServer | undefined
   /** The pictures a protocol with `images` receives; only a turn on this machine has them written to its workspace. */
   readonly images?: ReadonlyArray<ExternalImage> | undefined
+  /** The reasoning effort the turn asks for (`ExternalProtocolArgs.effort`); the CLI's own default when null or absent. */
+  readonly effort?: ExternalReasoningEffort | null
   /** Registers the way to stop the CLI and its process id (null when it runs on another machine), before it can produce output. */
   readonly register: (started: StartedCli) => void
   /** Drops the registration when the process scope closes, however it ended. */
@@ -134,6 +143,7 @@ export const runExternalProcess = <E>(
         exportDir: request.exportDir,
         mcpGateway: request.mcpGateway ?? null,
         images,
+        effort: request.effort ?? null,
       })
       // The account's profile variables select its CLI session; the base is the calling thread's terminal environment, so
       // a shared server runs this CLI with the terminal that started the turn, not with its own allowlist alone. The lease

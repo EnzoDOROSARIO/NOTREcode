@@ -26,6 +26,7 @@ import {
   agentExternalModels,
   externalTurnKindOf,
   type ExternalModelCatalog,
+  ExternalReasoningEffort,
   ExternalTurnInput,
   ExternalTurnOutput,
   harnessProcesses,
@@ -297,6 +298,11 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               // turn's boundary: this turn runs what the thread asked for, not what the next one sets.
               const selected = yield* resolveSetting({ key: 'agent-loop.defaultModel', threadId: thread.id, schema: Schema.String, threadOnly: true })
               const selectedModel = Option.getOrUndefined(selected)
+              // The effort a native turn on this thread would ask for: the caller's, else the thread's setting (and the
+              // project's and installation's under it), frozen with the turn like its model.
+              const effort =
+                input.reasoningEffort ??
+                Option.getOrUndefined(yield* resolveSetting({ key: 'agent-loop.reasoningEffort', threadId: thread.id, schema: ExternalReasoningEffort }))
               const stored = definition.resume === false || input.freshSession === true ? null : ExternalThreadHistory.session(messages, definition.id)
               // A CLI that takes a model only when it opens a session (Vibe) keeps running the one that session started
               // with: a different requested model starts a fresh session instead of running the previous model unasked.
@@ -314,6 +320,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 through,
                 session,
                 selectedModel,
+                effort,
               }
             }),
           )
@@ -335,7 +342,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           // carries it, so its messages, its usage and the next marker name that alias and not the runtime's default.
           const session = claimed.session?.model
           const based = session === null || session === undefined ? opened : { ...opened, sessionModel: session }
-          const plainTurn: typeof ExternalTurnInput.Type = { ...based, ...choice }
+          const chosen: typeof ExternalTurnInput.Type = { ...based, ...choice }
+          const plainTurn: typeof ExternalTurnInput.Type = claimed.effort === undefined ? chosen : { ...chosen, reasoningEffort: claimed.effort }
           // The thread's project rides along so the usage it records is grouped under it.
           const basedTurn: typeof ExternalTurnInput.Type = thread.project === null ? plainTurn : { ...plainTurn, project: thread.project }
           const turn: typeof ExternalTurnInput.Type = strictQuota ? { ...basedTurn, strictQuota: true } : basedTurn

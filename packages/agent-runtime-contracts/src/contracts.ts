@@ -162,6 +162,10 @@ const ExternalExecutionBinding = Schema.Struct({
   model: Schema.optionalKey(Schema.NonEmptyString),
 })
 
+/** The reasoning efforts maocode names (`agent-loop.reasoningEffort`), which every effort-taking CLI accepts as they are. */
+export const ExternalReasoningEffort = Schema.Literals(['low', 'medium', 'high'])
+export type ExternalReasoningEffort = typeof ExternalReasoningEffort.Type
+
 /** The turn run's input. The body re-reads the thread between `after` and `through`, so no prompt text is journaled. */
 export const ExternalTurnInput = Schema.Struct({
   threadId: Schema.String,
@@ -194,6 +198,11 @@ export const ExternalTurnInput = Schema.Struct({
    * not the next turn's: it stands in when the caller selected none.
    */
   selectedModel: Schema.optionalKey(Schema.String),
+  /**
+   * The reasoning effort this turn asks the CLI for, frozen when it was claimed: `agent.run { reasoningEffort }`, else
+   * the thread's `agent-loop.reasoningEffort`, as for a native turn. Absent leaves the CLI's own default.
+   */
+  reasoningEffort: Schema.optionalKey(ExternalReasoningEffort),
   /**
    * Strict quota for this turn, frozen when it was claimed: the account lease may only be one whose own fresh, known
    * reading shows plan headroom, and a turn that cannot get one is refused instead of running the CLI's ambient login.
@@ -276,6 +285,8 @@ export interface ExternalProtocolArgs {
   readonly mcpGateway?: McpGatewayServer | null
   /** The pictures the pending messages carry, for a protocol that sets `images`; absent or empty otherwise. */
   readonly images?: ReadonlyArray<ExternalImage>
+  /** The reasoning effort the turn asks for; absent or null leaves the CLI's own default. */
+  readonly effort?: ExternalReasoningEffort | null
 }
 
 /**

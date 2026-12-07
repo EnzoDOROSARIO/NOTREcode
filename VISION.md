@@ -114,7 +114,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 30. ○ A planner → executor → lander pipeline is a product feature: plan work, dispatch isolated execution and land verified results. missing: the integrated product workflow.
 
-31. ◐ A thread that runs through Claude Code, Codex or OpenCode is a daily driver like t3code's and DSH's: the agent calls maocode's own tools in its own thread, each risky call asks on maocode's approval card, its rows, plan, subagents and checkpoints look like a native turn's, and I pick its model and effort. Claude Code, Codex and OpenCode get maocode's tools in their thread. missing: per-call approvals, native row kinds, effort, plan and todo, subagent rows, steer now and checkpoints for CLI turns.
+31. ◐ A thread that runs through Claude Code, Codex or OpenCode is a daily driver like t3code's and DSH's: the agent calls maocode's own tools in its own thread, each risky call asks on maocode's approval card, its rows, plan, subagents and checkpoints look like a native turn's, and I pick its model and effort. Claude Code, Codex and OpenCode get maocode's tools in their thread, and Claude Code and Codex run the thread's reasoning effort. missing: per-call approvals, native row kinds, effort beyond Claude Code and Codex exec, plan and todo, subagent rows, steer now and checkpoints for CLI turns.
 
 ## 4. Tools and code intelligence
 

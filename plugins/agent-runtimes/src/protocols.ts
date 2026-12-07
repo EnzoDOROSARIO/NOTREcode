@@ -334,6 +334,7 @@ const claudeArgs = (input: ExternalProtocolArgs) => [
   '--permission-mode',
   claudePermissionMode(input.fullAccess),
   ...claudeGatewayArgs(input.mcpGateway),
+  ...(input.effort == null ? [] : ['--effort', input.effort]),
   ...(input.model == null ? [] : ['--model', input.model]),
   ...(input.sessionId === null ? [] : ['--resume', input.sessionId]),
 ]
@@ -397,6 +398,7 @@ const codexArgs = (input: ExternalProtocolArgs) => [
   '--sandbox',
   codexSandbox(input.fullAccess),
   ...codexGatewayArgs(input.mcpGateway),
+  ...(input.effort == null ? [] : ['-c', `model_reasoning_effort=${JSON.stringify(input.effort)}`]),
   // `codex exec` takes its model before the `resume` subcommand and the prompt, which are the turn's positionals.
   ...(input.model == null ? [] : ['--model', input.model]),
   ...(input.sessionId === null ? [] : ['resume', input.sessionId]),

@@ -161,6 +161,15 @@ describe('codex exec --json', () => {
     assert.deepInclude(failed[1] ?? {}, { _tag: 'ToolResult', isError: true })
   })
 
+  it('passes the reasoning effort as a model_reasoning_effort override before `resume`, and nothing when none was asked', () => {
+    const args = codexProtocol.args({ prompt: 'hi', sessionId: 's1', fullAccess: false, effort: 'low' })
+    const at = args.indexOf('model_reasoning_effort="low"')
+    assert.isAbove(at, 0)
+    assert.strictEqual(args[at - 1], '-c')
+    assert.isBelow(at, args.indexOf('resume'))
+    assert.notInclude(codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }).join(' '), 'model_reasoning_effort')
+  })
+
   it('does not post agent messages from item.started twice', () => {
     assert.isTrue(Option.isNone(codexProtocol.parseLine(JSON.stringify({ type: 'item.started', item: { id: 'x', type: 'agent_message', text: 'partial' } }))))
   })
@@ -234,6 +243,13 @@ describe('claude code arguments', () => {
       's1',
     ])
     assert.notInclude(claudeCodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), '--model')
+  })
+
+  it('passes the reasoning effort the turn asked for as `--effort`, and nothing when it asked for none', () => {
+    const args = claudeCodeProtocol.args({ prompt: 'hi', sessionId: 's1', fullAccess: false, model: 'claude-opus-4-1', effort: 'high' })
+    assert.deepStrictEqual(args.slice(args.indexOf('--effort'), args.indexOf('--effort') + 2), ['--effort', 'high'])
+    assert.deepStrictEqual(args.slice(-2), ['--resume', 's1'])
+    assert.notInclude(claudeCodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, effort: null }), '--effort')
   })
 
   it('uses stream-json on both sides and resumes when given a session', () => {

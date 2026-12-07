@@ -169,6 +169,7 @@ export const runRemoteExternalProcess = <E>(
           sessionId: request.sessionId,
           fullAccess: request.fullAccess,
           model: request.model,
+          effort: request.effort ?? null,
           exportDir: reportDirectory,
           // The run directory on the worker is a folder no trust list here knows, so a CLI that reads project
           // instructions only in trusted folders reads this project's AGENTS.md anyway.
