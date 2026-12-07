@@ -2,6 +2,9 @@ import { Cause, Deferred, Effect, FileSystem, Option, Path, Queue, Schedule, Sch
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { inject } from 'vitest'
 import { stopSupervisorOnClose } from './scratch-supervisor.ts'
+// The `servedBundleRun` key `inject` reads: a package that imports this file without the web project (the CLI's serve
+// proofs) typechecks it too.
+import type {} from './served-bundle-global.ts'
 
 /**
  * A real `mao serve` from a built CLI bundle, for the browser proofs that need the owner's own view: the owner signs in
