@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { FileStamps } from '@maocode/host'
+import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { makeProjectTrust, TrustError, TrustLevel } from '../src/index.ts'
 import { environment } from './harness.ts'
@@ -124,6 +125,80 @@ describe('project trust fingerprint', () => {
       assert.strictEqual(reads, names.length * 2, 'a caller after the shared one finished reads the files again')
     }).pipe(Effect.provide(environment({}))),
   )
+
+  describe('file hash memo', () => {
+    /** A project of four files, a trust store that counts each read of them, and the files' fixed mtime. */
+    const counted = (options: { readonly racyWindowMillis: number; readonly stamps?: Layer.Layer<never> }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const names = ['config.json', 'a.txt', 'b.txt', 'plugins/x.plugin.ts']
+        const fixedMtime = new Date('2020-01-01T00:00:00Z')
+        yield* Effect.forEach(
+          names,
+          name => Effect.andThen(fs.writeFileString(path.join(dirs.maocode, name), '{}'), fs.utimes(path.join(dirs.maocode, name), fixedMtime, fixedMtime)),
+          { discard: true },
+        )
+        const reads = { count: 0 }
+        const counting = FileSystem.FileSystem.of({
+          ...fs,
+          readFile: file => {
+            if (file.startsWith(dirs.maocode)) reads.count += 1
+            return fs.readFile(file)
+          },
+        })
+        const trust = yield* makeProjectTrust({
+          home: dirs.home,
+          policy: { default: 'ask', reaskOnChange: true },
+          racyWindowMillis: options.racyWindowMillis,
+        }).pipe(Effect.provide(Layer.mergeAll(Digest.layerWebCrypto, options.stamps ?? Layer.empty)), Effect.provideService(FileSystem.FileSystem, counting))
+        return { trust, dirs, names, reads, fixedMtime, file: path.join(dirs.maocode, 'a.txt') }
+      })
+
+    it.live('a second fingerprint of an unchanged project hashes no file', () =>
+      Effect.gen(function* () {
+        const { trust, dirs, names, reads } = yield* counted({ racyWindowMillis: 0 })
+        const first = yield* trust.status(dirs.project)
+        assert.strictEqual(reads.count, names.length)
+        const second = yield* trust.status(dirs.project)
+        assert.strictEqual(reads.count, names.length, 'the second call hashes 0 files')
+        assert.strictEqual(second.fingerprint, first.fingerprint)
+      }).pipe(Effect.provide(environment({}))),
+    )
+
+    it.live('an edit that sets the mtime back (touch -r) still changes the fingerprint', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const { trust, dirs, names, reads, fixedMtime, file } = yield* counted({ racyWindowMillis: 0 })
+        const first = yield* trust.status(dirs.project)
+        // Same size, same inode, same mtime to the nanosecond: only the ctime the write moved tells it apart.
+        yield* fs.writeFileString(file, '[]')
+        yield* fs.utimes(file, fixedMtime, fixedMtime)
+        const second = yield* trust.status(dirs.project)
+        assert.notStrictEqual(second.fingerprint, first.fingerprint)
+        assert.strictEqual(reads.count, names.length + 1, 'only the edited file is hashed again')
+      }).pipe(Effect.provide(environment({}))),
+    )
+
+    it.live('a file changed within the racy window of its hash is hashed again', () =>
+      Effect.gen(function* () {
+        const { trust, dirs, names, reads } = yield* counted({ racyWindowMillis: 60_000 })
+        yield* trust.status(dirs.project)
+        yield* trust.status(dirs.project)
+        assert.strictEqual(reads.count, names.length * 2, 'files written a moment ago are never served from the memo')
+      }).pipe(Effect.provide(environment({}))),
+    )
+
+    it.live('a host without file stamps hashes every file every time', () =>
+      Effect.gen(function* () {
+        const { trust, dirs, names, reads } = yield* counted({ racyWindowMillis: 0, stamps: FileStamps.layerNone })
+        yield* trust.status(dirs.project)
+        yield* trust.status(dirs.project)
+        assert.strictEqual(reads.count, names.length * 2)
+      }).pipe(Effect.provide(environment({}))),
+    )
+  })
 
   it.effect(
     'refuses a .maocode/ holding more files than the walk accepts, with a count and a recovery hint',

@@ -1,3 +1,4 @@
+import { type FileChangeStamp, FileStamp, sameFileStamp } from '@maocode/host'
 import { CurrentInvocation, defineOperation } from '@maocode/kernel'
 import { Cause, Clock, Config, Context, Deferred, Effect, FileSystem, Option, Path, type PlatformError, Ref, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
@@ -217,6 +218,18 @@ const maxHashedFileBytes = 4 * 1024 * 1024
 const fingerprintEdgeBytes = 64 * 1024
 const fingerprintConcurrency = 4
 
+interface HashedFile {
+  readonly stamp: FileChangeStamp
+  readonly hash: string
+  readonly racy: boolean
+}
+
+/** The hashes one fingerprint may reuse, and the ones it leaves for the next. */
+interface Hashed {
+  readonly previous: ReadonlyMap<string, HashedFile>
+  readonly next: Map<string, HashedFile>
+}
+
 /** One thing the fingerprint covers: a regular file, a file over the cap, or a symbolic link's target path. */
 type FingerprintEntry =
   | { readonly _tag: 'File'; readonly key: string; readonly absolute: string }
@@ -257,7 +270,12 @@ const writeStore = (options: {
  * The trust store of one installation. Keyed by canonical project path; each grant pins a fingerprint of the project
  * config, the `.maocode/` files (hooks and plugins included) and the plugin files of the directories the config declares.
  */
-export const makeProjectTrust = Effect.fn('project trust store')(function* (options: { readonly home: string; readonly policy: TrustPolicy }) {
+export const makeProjectTrust = Effect.fn('project trust store')(function* (options: {
+  readonly home: string
+  readonly policy: TrustPolicy
+  /** A file changed this close to the moment it was hashed is hashed again next time (git's racy-index rule). Default 2 s. */
+  readonly racyWindowMillis?: number
+}) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const digest = yield* Digest.Digest
@@ -270,6 +288,32 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
   const decoder = new TextDecoder()
   const hash = (text: string) => digest.digestHex(Digest.sha256, new TextEncoder().encode(text))
   const hashBytes = (bytes: Uint8Array) => digest.digestHex(Digest.sha256, bytes)
+  const stamps = yield* FileStamp
+  const racyWindowNanos = BigInt(options.racyWindowMillis ?? 2_000) * 1_000_000n
+  /** Each project's file hashes from its last fingerprint, by path, each with the stamp read before the file was. */
+  const hashes = new Map<string, ReadonlyMap<string, HashedFile>>()
+
+  /**
+   * A file's hash, reused while its change stamp holds (bench/recompute/trust-status.ts: every `config.get` hashed all of
+   * `.maocode/`). A stamp within the racy window of the moment it was hashed is never reused: a second write in the same
+   * timestamp tick would leave it unchanged. A host without stamps hashes every time.
+   */
+  const hashFile = (absolute: string, hashed: Hashed) =>
+    Effect.gen(function* () {
+      const stamp = yield* stamps.stamp(absolute)
+      const known = hashed.previous.get(absolute)
+      if (Option.isSome(stamp) && known !== undefined && !known.racy && sameFileStamp(known.stamp, stamp.value)) {
+        hashed.next.set(absolute, known)
+        return known.hash
+      }
+      const digested = yield* hashBytes(yield* fs.readFile(absolute))
+      if (Option.isSome(stamp)) {
+        const now = yield* Clock.currentTimeNanos
+        const changed = stamp.value.mtimeNs > stamp.value.ctimeNs ? stamp.value.mtimeNs : stamp.value.ctimeNs
+        hashed.next.set(absolute, { stamp: stamp.value, hash: digested, racy: now - changed < racyWindowNanos })
+      }
+      return digested
+    })
 
   /** One entry, by lstat: a symbolic link is never followed, so its target path is the only thing fingerprinted. */
   const classify = (options: { readonly directory: string; readonly name: string; readonly key: string }) =>
@@ -328,10 +372,10 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       return buffer.subarray(0, read)
     })
 
-  const fingerprintOf = (entry: FingerprintEntry) =>
+  const fingerprintOf = (entry: FingerprintEntry, hashed: Hashed) =>
     Effect.gen(function* () {
       if (entry._tag === 'Link') return `link:${entry.key}:${entry.target}`
-      if (entry._tag === 'File') return `file:${entry.key}:${yield* hashBytes(yield* fs.readFile(entry.absolute))}`
+      if (entry._tag === 'File') return `file:${entry.key}:${yield* hashFile(entry.absolute, hashed)}`
       // Above the cap the file is never read whole: any realistic edit changes the size, the mtime or one of the edges.
       const edges = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -432,8 +476,10 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
           reason: `${maocode} and the plugin directories its config declares hold ${totalFiles} files, above the ${maxFingerprintFiles}-file limit the trust fingerprint reads`,
           hint: `Remove generated files and caches from the project's .maocode/ and from those plugin directories, or move them outside the project, then trust it again.`,
         })
-      const externalParts = yield* Effect.forEach(externalEntries, fingerprintOf, { concurrency: fingerprintConcurrency })
-      const walkedParts = yield* Effect.forEach(walked, fingerprintOf, { concurrency: fingerprintConcurrency })
+      const hashed: Hashed = { previous: hashes.get(project) ?? new Map(), next: new Map() }
+      const externalParts = yield* Effect.forEach(externalEntries, entry => fingerprintOf(entry, hashed), { concurrency: fingerprintConcurrency })
+      const walkedParts = yield* Effect.forEach(walked, entry => fingerprintOf(entry, hashed), { concurrency: fingerprintConcurrency })
+      hashes.set(project, hashed.next)
 
       const hookTexts = yield* Effect.forEach(
         hookFiles,

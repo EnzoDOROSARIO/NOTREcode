@@ -15,3 +15,7 @@ node bench/recompute/markdown-parse.ts [messages=80] [renders=50]
 | Change                                         | Bench                                  | Machine                                  | Before                 | After              |
 | ---------------------------------------------- | -------------------------------------- | ---------------------------------------- | ---------------------- | ------------------ |
 | trust fingerprint shared by concurrent callers | `trust-status.ts . 20 12`, burst of 12 | Apple M4, macOS, Node 24, load 19-27, ×3 | 451-1 096 ms per burst | 40-59 ms per burst |
+| unchanged files' hashes reused by stamp        | `trust-status.ts . 20 12`, sequential  | Apple M4, macOS, Node 24, load 16-19, ×3 | 44-64 ms per call      | 21-34 ms per call  |
+
+After the memo a call still walks `.maocode/` and stats each file twice (the walk's `lstat` and the change stamp); the
+hashing is gone.

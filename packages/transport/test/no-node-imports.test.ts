@@ -12,6 +12,8 @@ const adapters = [
   "packages/conformance/test/plugin-checks.test.ts: import('child_process",
   // `enableCompileCache`: the runtime's own V8 compile cache is a Node built-in, and no Effect service compiles a module.
   "packages/host/src/compile-cache.ts: from 'node:module",
+  // `FileStamp`: Effect's `FileSystem.Info` has no ctime and keeps mtime in milliseconds; a content memo needs both in nanoseconds.
+  "packages/host/src/file-stamp.ts: from 'node:fs/promises",
   // `Host.networkAddresses` and `Host.totalMemory`: no Effect service lists the machine's interfaces or its physical memory; a wildcard bind is reachable at each of them.
   "packages/host/src/node.ts: from 'node:os",
   // `titleProcess`: Linux keeps a process's `comm` in `/proc/self/comm`, the only name a system monitor reads, and no Effect service writes a kernel file.
@@ -198,6 +200,8 @@ const processReaders = [
 const hostAdapters = [
   // `enableCompileCache`: the runtime's own V8 compile cache.
   'packages/host/src/compile-cache.ts',
+  // `FileStamp`: a file's change stamp (ctime and mtime in nanoseconds), which Effect's file info lacks.
+  'packages/host/src/file-stamp.ts',
   // `Host.networkAddresses` and `Host.totalMemory`: the machine's interfaces and its physical memory.
   'packages/host/src/node.ts',
   // `titleProcess`: a process's own name, written to `/proc/self/comm` on Linux.
