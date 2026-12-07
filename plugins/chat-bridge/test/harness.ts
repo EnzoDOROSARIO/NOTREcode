@@ -94,7 +94,7 @@ const recordingAdapter = (owners: ReadonlyArray<string>) =>
           listenedGuilds = listenedGuilds.includes(guild) ? listenedGuilds : [...listenedGuilds, guild]
         }),
       owners: Effect.succeed(owners),
-    relay: Effect.succeed(null),
+      relay: Effect.succeed(null),
       takeover: Effect.sync(() => {
         takeovers++
         return { previous: 'other-host (/scratch/other)' }
