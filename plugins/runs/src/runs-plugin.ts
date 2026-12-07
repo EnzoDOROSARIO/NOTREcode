@@ -55,6 +55,7 @@ import {
   runsChildren,
   runsCompensate,
   runsDriving,
+  runsHandover,
   runsSkip,
   runsTimeline,
   runsDiffRecords,
@@ -271,12 +272,14 @@ const driverLocks = new WeakMap<SqlClient.SqlClient, ProcessDrivers>()
 interface ProcessDrivers {
   readonly locks: Map<string, Semaphore.Semaphore>
   readonly owner: string
+  /** Set by `runs.handover`: every drive in this process stops at its next step boundary, leaving the run to another. */
+  handingOver: boolean
 }
 
 const driversOf = (sql: SqlClient.SqlClient) => {
   const existing = driverLocks.get(sql)
   if (existing !== undefined) return existing
-  const created: ProcessDrivers = { locks: new Map(), owner: crypto.randomUUID() }
+  const created: ProcessDrivers = { locks: new Map(), owner: crypto.randomUUID(), handingOver: false }
   driverLocks.set(sql, created)
   return created
 }
@@ -454,7 +457,8 @@ const makeEngine = (options: {
       let progressFailed = false
       const boundary = Effect.andThen(
         drain,
-        Effect.suspend(() => (view().state === 'running' ? Effect.void : Effect.fail(new RunSuspended()))),
+        // A handed-over process stops here too: the run stays `running`, the lease goes with this drive, the next server resumes it.
+        Effect.suspend(() => (view().state === 'running' && !options.drivers.handingOver ? Effect.void : Effect.fail(new RunSuspended()))),
       )
       const activityEvent = (name: string, idempotencyKey: string, status: 'started' | 'failed', error: string | null, attempt: number) =>
         journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status, error, attempt })
@@ -1348,6 +1352,15 @@ const makeEngine = (options: {
   const driving = () =>
     Effect.flatMap(Clock.currentTimeMillis, at => Effect.map(journal.drivenBy({ owner, at }), rows => ({ runIds: rows.map(row => row.run_id) })))
 
+  /** `runs.handover`: the runs driven now, each to stop at its next step boundary (see `boundary`). */
+  const handover = () =>
+    Effect.andThen(
+      Effect.sync(() => {
+        options.drivers.handingOver = true
+      }),
+      driving(),
+    )
+
   const start = (input: typeof runsStart.input.Type) => startSeeded(input, Effect.void)
 
   /** `runs.start`, with `seed` written right after the run row (a fork copies the steps it keeps there). */
@@ -1669,6 +1682,7 @@ const makeEngine = (options: {
     recover,
     reconcile,
     driving,
+    handover,
     start,
     get,
     load,
@@ -1757,6 +1771,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsRecover,
       runsReconcile,
       runsDriving,
+      runsHandover,
       runsSignal,
       runsCompensate,
       runsSkip,
@@ -2023,6 +2038,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         // Private: the queue that owns a stranded landing reconciles exactly that run (queues own their recovery).
         contribute(runsReconcile).impl({ name: 'journal', run: engine.reconcile }),
         contribute(runsDriving).impl({ name: 'journal', run: engine.driving }),
+        contribute(runsHandover).impl({ name: 'journal', run: engine.handover }),
         contribute(runsSignal).impl({ name: 'journal', run: engine.signal }),
         contribute(runsCompensate).impl({
           name: 'journal',

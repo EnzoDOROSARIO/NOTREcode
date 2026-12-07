@@ -1,0 +1,73 @@
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, definePlugin } from '@maocode/kernel'
+import { Deferred, Effect, Fiber } from 'effect'
+import { runsDriving, runsHandover, runsRecover, runsStart } from '../src/index.ts'
+import { fileLines, fixtureAppend, platform, restart, scratch } from './fixtures.ts'
+
+/** The appended lines without the idempotency key each one carries. */
+const written = (file: string) => Effect.map(fileLines(file), all => all.map(line => line.split('\t').at(-1) ?? ''))
+
+const lines = (file: string, ...values: ReadonlyArray<string>) => ({ kind: 'fixture.lines', input: { path: file, lines: values }, runId: 'run-1' })
+
+/** Holds the append of `line` open until released: the step a server is in when it hands its port over. */
+const gate = (line: string) =>
+  Effect.gen(function* () {
+    const reached = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    const plugin = definePlugin({
+      id: 'gate',
+      version: '1.0.0',
+      setup: Effect.succeed([
+        contribute(fixtureAppend).around({
+          name: 'gate',
+          band: 'outermost',
+          wrap: next => input =>
+            input.line === line ? Effect.andThen(Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(release)), next(input)) : next(input),
+        }),
+      ]),
+    })
+    return { plugin, reached: Deferred.await(reached), release: Deferred.succeed(release, undefined) }
+  })
+
+/**
+ * plans/03-harness.md, progressive takeover: a server handing its port over lets each run it drives finish the step it is
+ * in, then stop at the next boundary with its lease released and its state still `running`, so the next server's
+ * `runs.recover` continues it from the journal at once instead of the old server finishing the whole run.
+ */
+describe('runs.handover: a draining server hands its runs over at the next step', () => {
+  it.live('finishes the step in flight, stops before the next, and the next process completes the run with no step twice', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const held = yield* gate('B')
+      yield* restart({
+        db,
+        plugins: [held.plugin],
+        use: session =>
+          Effect.gen(function* () {
+            const started = yield* Effect.forkChild(session.kernel.invoke(runsStart, lines(file, 'A', 'B', 'C')))
+            yield* held.reached
+            assert.deepStrictEqual(yield* session.kernel.invoke(runsHandover, {}), { runIds: ['run-1'] })
+            yield* held.release
+            const stopped = yield* Fiber.join(started)
+            assert.strictEqual(stopped.state, 'running', 'the run stays running for the next server: nothing settled it')
+            assert.deepStrictEqual(yield* written(file), ['A', 'B'], 'the step in flight finished, the next one did not start here')
+            assert.deepStrictEqual(yield* session.kernel.invoke(runsDriving, {}), { runIds: [] }, 'its lease is released at once')
+          }),
+      })
+      // The same plugins, so the run's pinned plan still matches; B already committed, so its gate is never reached again.
+      yield* restart({
+        db,
+        plugins: [held.plugin],
+        use: session =>
+          Effect.gen(function* () {
+            const report = yield* session.kernel.invoke(runsRecover, {})
+            assert.deepStrictEqual(
+              report.resumed.map(run => [run.runId, run.state]),
+              [['run-1', 'completed']],
+            )
+            assert.deepStrictEqual(yield* written(file), ['A', 'B', 'C'], 'the next process ran only the step that never ran')
+          }),
+      })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+})

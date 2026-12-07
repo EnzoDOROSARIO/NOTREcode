@@ -479,6 +479,16 @@ export const runsDriving = defineOperation({
   error: RunError,
 })
 
+export const runsHandover = defineOperation({
+  id: 'runs.handover',
+  kind: 'mutation',
+  description:
+    "Internal: every run this runtime drives finishes the step it is in, then stops at its next step with its lease released and its state unchanged, so the next server's runs.recover continues it at once. Answers the runs it drove. The draining `mao serve` calls it after handing its port over; never call it otherwise.",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ runIds: Schema.Array(Schema.String) }),
+  error: RunError,
+})
+
 /**
  * What one stranded run's reconciliation did: `resumed` drove it (to whatever it settled as), `settled` found it already
  * final, `leased` left it to the live driver holding its lease, and `capped` failed it because redrives ran out.

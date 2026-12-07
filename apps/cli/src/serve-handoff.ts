@@ -13,9 +13,10 @@ import { served } from './served.ts'
  * The successor (`mao serve --takeover`) boots its whole kernel, renames the home's `serve.lock` over with its pid, then
  * binds: the port is still the old server's, so it sends that pid SIGUSR2 and retries the bind until the old listener is
  * gone (`ServerHandoff` in `@maocode/runtime`). The old server closes its listener (open WebSockets get 1001, and a page
- * reconnects to the same address with its stream cursors), finishes the runs it drives — native and external CLI turns
- * alike, so no child process is cut — and exits; past its drain cap it interrupts the rest, which releases their leases,
- * and the successor resumes them from the journal once the old pid is gone. nginx's binary upgrade, pm2 `reload` and
+ * reconnects to the same address with its stream cursors), hands its external CLI turns to their keepers
+ * (`agent.external.handover`), lets every other run finish the step it is in (`runs.handover`) and exits; past its drain
+ * cap it interrupts the rest, which releases their leases, and the successor resumes them all from the journal once the
+ * old pid is gone. nginx's binary upgrade, pm2 `reload` and
  * Caddy's config swap keep the same shape (new first, old drains); SO_REUSEPORT is not used: Node answers ENOTSUP on
  * macOS, and on Linux it lets two homes share one port without a word.
  */
@@ -85,10 +86,13 @@ const whenHandedOff = (options: { readonly kernel: KernelShape; readonly runtime
     titleProcess(`mao serve :${portOf(options.url)} draining for ${next}`)
     const cap = yield* drainCap
     const handed = yield* handOver(options.kernel)
+    // Every other run finishes the step it is in and stops at the next one, its lease released for the successor
+    // (`runs.handover`); the drain then waits for steps, not whole turns.
+    yield* options.kernel.invokeEncoded('runs.handover', {}).pipe(Effect.ignore)
     const own = driving(options.kernel).pipe(Effect.map(ids => ids.filter(id => !handed.has(id))))
     const runs = yield* own
     yield* options.out.status(
-      `handed ${options.url} to ${next}${handed.size === 0 ? '' : ` with ${String(handed.size)} CLI turn(s) it re-attaches to`}; finishing ${String(runs.length)} run(s) before exiting (at most ${Duration.format(cap)})`,
+      `handed ${options.url} to ${next}${handed.size === 0 ? '' : ` with ${String(handed.size)} CLI turn(s) it re-attaches to`}; finishing the current step of ${String(runs.length)} run(s) before exiting (at most ${Duration.format(cap)})`,
     )
     if (runs.length === 0) return
     const left = yield* own.pipe(Effect.repeat({ schedule: drainPoll, until: ids => ids.length === 0 }), Effect.timeoutOption(cap))
