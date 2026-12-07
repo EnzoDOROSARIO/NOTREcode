@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, type Scope } from 'effect'
+import { writeDshHome } from '../../../plugins/sessions/test/dsh-fixtures.ts'
 import { writeFixtureHome } from '../../../plugins/sessions/test/fixtures.ts'
 import { recordOutput, runCliIn, scratch } from './harness.ts'
 
@@ -56,6 +57,37 @@ describe('mao sessions', () => {
           text: imported.output,
           replace: [...replace, [threadId, '<thread>']],
         })
+      }),
+    20_000,
+  )
+
+  live(
+    'dsh-list and dsh-get read DSH’s own sessions once sessions.dshLive is on, and name the setting while it is off',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* writeDshHome(dirs.home)
+        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const replace = [
+          [dirs.home, '<home>'],
+          [dirs.project, '<project>'],
+        ] as const
+        assert.isTrue((yield* mao(['plugins', 'enable', 'sessions'])).success)
+        const off = yield* mao(['sessions', 'dsh-list'])
+        assert.isFalse(off.success)
+        assert.include(off.failure?.hint ?? '', 'mao config set sessions.dshLive true')
+
+        assert.isTrue((yield* mao(['config', 'set', 'sessions.dshLive', 'true'])).success)
+        const listed = yield* mao(['sessions', 'dsh-list'])
+        assert.isTrue(listed.success, listed.output)
+        assert.match(listed.stdout, /^dsh:session-fixture-1\t.*\tworking · List the files$/m)
+        assert.isBelow(listed.stdout.indexOf('dsh:session-fixture-1'), listed.stdout.indexOf('dsh:session-fixture-2'))
+        assert.notInclude(listed.stdout, 'a subagent', 'subagent sessions stay under their parent')
+        const one = yield* mao(['sessions', 'dsh-get', 'dsh:session-fixture-1'])
+        assert.include(one.stdout, 'http://127.0.0.1:3080/?thread=session-fixture-1')
+
+        yield* recordOutput({ name: 'sessions-dsh-list', command: 'mao sessions dsh-list', text: listed.output, replace })
+        yield* recordOutput({ name: 'sessions-dsh-get', command: 'mao sessions dsh-get dsh:session-fixture-1', text: one.output, replace })
       }),
     20_000,
   )

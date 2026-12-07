@@ -1839,6 +1839,26 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'Tool',
+    operation: 'sessions.dshList',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'sessions',
+          lines: ['{thread}\t{updatedAt|time}\t{working|yes:working · }{title}', '\t{cwd|default:(no folder)}'],
+          empty: 'no DSH sessions on this machine.',
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'sessions.dshGet',
+    render: { _tag: 'Text', lines: ['{title}', '{thread} · {cwd|default:(no folder)}{working|yes: · working}', '{link}'] },
+  },
+  { _tag: 'Internal', operation: 'sessions.dshWatch', reason: 'subscription: the thread list’s DSH group follows it; tools call sessions.dshList' },
+  {
+    _tag: 'Tool',
     operation: 'sessions.settings.preview',
     render: {
       _tag: 'Text',

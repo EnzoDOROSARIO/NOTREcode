@@ -34,7 +34,7 @@ optional onboarding step (`session-sources`) that enables a source.
 | `codex`    | `~/.codex/sessions/**/rollout-*.jsonl`, `~/.codex/archived_sessions`, `<CODEX_HOME>/…`                            | `response_item` messages (`input_text`/`output_text`), `function_call_output`; the replayed `<environment_context>` is skipped                                                                                                                               |
 | `opencode` | `$XDG_DATA_HOME/opencode/storage` (`session/<project>/<id>.json`, `message/<id>/*.json`, `part/<message>/*.json`) | `text` parts by message role, a `tool` part's `state.output`                                                                                                                                                                                                 |
 | `pi`       | `~/.pi/agent/sessions/<cwd>/<time>_<id>.jsonl`                                                                    | `message` lines: `user`, `assistant`, `toolResult`                                                                                                                                                                                                           |
-| `dsh`      | `~/.dsh/storages/session_projcache/sessions/session-<id>.json` (DSH's session projection cache)                   | `turnOutline` turns: each prompt as user, each answer as assistant; title, folder and times from its rows. Search only: not importable                                                                                                                       |
+| `dsh`      | `~/.dsh/storages/session_projcache/sessions/session-<id>.json` (DSH's session projection cache)                   | `turnOutline` turns: each prompt as user, each answer as assistant; title, folder and times from its rows. Search only: not importable; read it whole and live with `dshLive` (below)                                                                        |
 | `maocode`  | `threads.list` + `messages.list` (never the threads tables)                                                       | human text as user, other text as assistant, tool results as tool output                                                                                                                                                                                     |
 
 `sources.<id>.roots` adds directories; `home` replaces `HOME` (and then the environment's `XDG_DATA_HOME` is ignored).
@@ -85,6 +85,8 @@ The FTS5 table `sessions_fts` is created at setup when the SQLite build has FTS5
 | `sources.<id>.roots`   | Extra directories to read for that source (a Claude Code or Codex profile outside the defaults).                                                                                        |
 | `home`                 | The user home the default directories are under; default `HOME` (and then `XDG_DATA_HOME` counts). An explicit home ignores `XDG_DATA_HOME`.                                            |
 | `batchSize`            | Sessions written per bulk batch, 1–1000; default 20. A waiting search runs between batches.                                                                                             |
+| `dshLive`              | List DSH sessions in the thread list and open them read-only, following DSH live. **Off by default**: it reads DSH's files.                                                             |
+| `dshGuiUrl`            | The DSH web GUI address “Open in DSH” links to. Default `http://127.0.0.1:3080`.                                                                                                        |
 | `indexMinutes`         | Bring the archive up to date every N minutes (5–1440), `sessions.index` over the enabled sources, only changed files read. **Off by default**: it reads local session files on a timer. |
 
 ## Scheduled index
@@ -128,6 +130,39 @@ unchanged: its `lastIndexedAt` is when the schedule last brought that source up 
 5. A session file over 64 MiB is reported in `failed` instead of being read whole.
 6. Appending only what a session gained since its import is not done: `again: true` makes a full copy and a re-import
    without it returns the thread the first import made.
+
+## DSH sessions, live and read only
+
+`sessions.dshLive` (off by default) shows DSH's sessions inside maocode while DSH keeps running them. A second plugin in
+this package, `sessions-dsh`, contributes everything; with the setting off it contributes nothing but the three
+operations, which answer `DshLiveDisabled` with the command that turns it on.
+
+| Piece          | How                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Thread list    | `sidebar.sections` item `sessions.dsh` (`ui/dsh-sessions.ts`): a DSH group under the list, DSH's threads (`session-*`; subagent sessions stay under their parent, as DSH lists them) newest first, each with its working glyph, title, age and folder. It follows `sessions.dshWatch`.                                                                                                                                                                                                                                                                                                                     |
+| Opening one    | The thread id is `dsh:<session id>`. `threads.get`, `messages.list` and `messages.watch` are wrapped (`around`, band `transport`) and answer such ids from DSH's files; every other id goes on untouched.                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Timeline       | Each DSH step becomes an agent message stamped `agent.step { runId: dsh-turn-<n>, step }`, so the timeline folds a DSH turn as its own ("Worked for …"); reasoning is `agent.reasoning`, calls and results are typed parts with their call ids, a compaction is `agent.compaction`. A person's prompt is the reader's own message (as an import does); a relayed agent message is `agent:dsh-relay`. Injected context (time, instructions, skill catalog, job notices) is left out. Every part is redacted and tool output clipped at 32 000 characters (`redact-part.ts`, shared with `sessions.import`). |
+| Read only      | `thread.composer` item `sessions.dsh-read-only` replaces the composer card on `dsh:` threads (`when: [{ param: threadId, prefix: dsh: }]`): "Read-only DSH session · Open in DSH", linking to `<sessions.dshGuiUrl>/?thread=<id>` (default `http://127.0.0.1:3080`). `thread.composer.meter` item `sessions.dsh-meter` shows DSH's own turns and steps in place of maocode's meter. While DSH works on the thread the line starts with "DSH is working" (`sessions.dshWatch` with `thread`); the context card `sessions-dsh.dsh-session` names the harness and the folder.                                 |
+| CLI and agents | `mao sessions dsh-list`, `mao sessions dsh-get dsh:<id>` (@admin, like `sessions.show`); `sessions.dshWatch` is the list subscription.                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+
+Storage read (format version 4, studied read-only on 2026-12-07):
+
+1. `~/.dsh/storages/session_projcache/sessions/<id>.json`: DSH's projection cache, one per session (`identity.createdAt`,
+   `identity.cwd`, `rows.title.val`, `rows.workingDirectory.val`, `rows.turnBoundary.val.openTurnStartSeq` — a number
+   while a turn is open — and `rows.sessionStats.val.turns/steps`). Rewritten on every DSH event, so the list reads it
+   at most once per 600 ms window after the first read.
+2. `~/.dsh/sessions/<folder slug>/<id>/session.v4.jsonl.zstd`: the session's event log, one JSON event per line
+   (`user/message` with `source.kind`, `assistant/message`, `tool/result`, `compaction/summary` among ~35 types), appended
+   as one zstd frame per write (a 25.7 MB log holds 23 936 frames). The folder slug is the working directory with every
+   `/` a `-`, wrapped as `-…--`; a session found nowhere else is looked up across the folders.
+
+Reading is tail-first: `dsh/frames.ts` walks frame and block headers without decompressing (7 ms for 25.7 MB), and
+`dsh/log.ts` decodes (`fzstd`, pure JS, MIT) only the newest frames until the page asked for is full (225 ms for the newest
+116 messages of that log on an Apple M4; decoding the whole log takes 5.3 s, which no open does). Earlier pages decode
+further back on demand; the two most recently opened logs stay decoded in memory. A watch reads only the bytes DSH appended;
+a frame still being written waits for the next file event, and a log that shrank is read again from the start. Session
+ids are checked against `[A-Za-z0-9-]` before any path is built. Tests: `test/dsh-live.test.ts` (fixture homes from
+`test/dsh-fixtures.ts`: one real zstd-compressed log and raw-block frames appended while a watch follows).
 
 ## Settings import
 

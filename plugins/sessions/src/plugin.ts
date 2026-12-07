@@ -1,5 +1,4 @@
 import { contribute, CurrentInvocation, definePlugin, Kernel, KernelHandle, type KernelShape, withInvocation } from '@maocode/kernel'
-import { redactText } from '@maocode/memory/redaction'
 import { migrate } from '@maocode/storage'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { pastSessionsSettingsSection } from './ui-metadata.ts'
@@ -35,6 +34,7 @@ import {
 } from './contracts.ts'
 import type { ParsedSession } from './formats.ts'
 import { makeLanes } from './lanes.ts'
+import { redact, redactPart } from './redact-part.ts'
 import { rankSessions, snippetOf } from './rank.ts'
 import { type Candidate, defaultRoots, type FileSource, makeDiscovery, profileRoots } from './sources.ts'
 import { type IndexedSession, makeStore, migrations, queryWords } from './store.ts'
@@ -51,39 +51,6 @@ const enabledByDefault = (source: SessionSource) => source === 'maocode'
 
 const Account = Schema.Struct({ kind: Schema.String, host: Schema.String, profileDir: Schema.NullOr(Schema.String) })
 const decodeAccounts = Schema.decodeUnknownEffect(Schema.Array(Account))
-
-const redact = (text: string) => redactText(text).text
-
-/** Longest tool output text an imported thread keeps per result: the rest is a note, because a thread is read whole. */
-const maxImportedToolChars = 32_000
-
-const clip = (text: string): string =>
-  text.length <= maxImportedToolChars ? text : `${text.slice(0, maxImportedToolChars)}\n…[${text.length - maxImportedToolChars} characters clipped]`
-
-const decodeText = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
-const decodeJsonRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
-
-/** A string as JSON, then redacted, then read back when it still is JSON (a tool input keeps its shape). */
-const redactedJson = (value: Schema.Json): Schema.Json => {
-  const redacted = redact(JSON.stringify(value))
-  return Option.getOrElse(decodeText(redacted), () => redacted)
-}
-
-/** Tool output as text: a string as is, anything else as JSON. */
-const outputText = (output: Schema.Json): string => (typeof output === 'string' ? output : JSON.stringify(output))
-
-/** Redacts every part of an imported message before it is stored, and clips tool output: a thread must never carry a secret. */
-const redactPart = (part: MessagePart): MessagePart => {
-  if (part._tag === 'Text') return { _tag: 'Text', text: redact(part.text) }
-  if (part._tag === 'ToolResult') return { _tag: 'ToolResult', callId: part.callId, output: clip(redact(outputText(part.output))), isError: part.isError }
-  if (part._tag === 'ToolCall') return { _tag: 'ToolCall', callId: part.callId, tool: part.tool, input: redactedJson(part.input) }
-  if (part._tag === 'Extension') {
-    const data = Option.getOrUndefined(decodeJsonRecord(part.data))
-    const said = data?.text
-    return data !== undefined && typeof said === 'string' ? { _tag: 'Extension', kind: part.kind, data: { ...data, text: redact(said) } } : part
-  }
-  return part
-}
 
 const isFileSource = (source: SessionSource): source is FileSource => source !== 'maocode'
 
@@ -378,7 +345,10 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           // DSH's projection cache holds an outline of each turn, not the conversation: importing it would make a thread
           // that looks complete and is not.
           if (summary.source === 'dsh')
-            return yield* new SessionImportUnsupported({ id: input.id, hint: 'DSH keeps the full conversation itself: open the session in DSH.' })
+            return yield* new SessionImportUnsupported({
+              id: input.id,
+              hint: 'DSH keeps the full conversation itself: read it here live with `mao config set sessions.dshLive true`, or open it in DSH.',
+            })
           // The same session imports once: a second call returns the thread the first one made, unless `again`. A thread
           // the user deleted falls through, as `threads.get` reports it missing.
           const previous = input.again === true ? undefined : yield* store.importOf(summary.id)

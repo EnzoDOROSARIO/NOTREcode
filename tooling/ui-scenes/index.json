@@ -15732,6 +15732,153 @@
     ]
   },
   {
+    "plugin": "sessions",
+    "file": "plugins/sessions/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "sessions-dsh-empty",
+        "label": "The DSH group with no DSH session on this machine",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "sessions.dshWatch",
+            "reply": {
+              "ok": true,
+              "output": {
+                "sessions": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "sessions-dsh-loading",
+        "label": "DSH’s sessions are still being read: the group head only",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "sessions-dsh-error",
+        "label": "DSH’s sessions could not be read: the group says why",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "sessions.dshWatch",
+            "reply": {
+              "ok": false,
+              "error": "DshLiveDisabled: Turn it on with `mao config set sessions.dshLive true`."
+            }
+          }
+        ]
+      },
+      {
+        "id": "sessions-dsh-populated",
+        "label": "DSH’s threads newest first, one of them working",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "sessions.dshWatch",
+            "reply": {
+              "ok": true,
+              "output": {
+                "sessions": [
+                  {
+                    "thread": "dsh:session-1",
+                    "title": "Fix the flaky login redirect test",
+                    "cwd": "/Users/alex/dev/maocode",
+                    "createdAt": 1796482800000,
+                    "updatedAt": 1796489940000,
+                    "working": true,
+                    "turns": 2,
+                    "steps": 6,
+                    "link": "http://127.0.0.1:3080/?thread=session-1"
+                  },
+                  {
+                    "thread": "dsh:session-2",
+                    "title": "Port the Usage page to Effect UI",
+                    "cwd": "/Users/alex/dev/maocode",
+                    "createdAt": 1796482800000,
+                    "updatedAt": 1796489160000,
+                    "working": false,
+                    "turns": 2,
+                    "steps": 6,
+                    "link": "http://127.0.0.1:3080/?thread=session-2"
+                  },
+                  {
+                    "thread": "dsh:session-3",
+                    "title": "Theme tokens audit",
+                    "cwd": "/Users/alex/dev/dshfiles",
+                    "createdAt": 1796482800000,
+                    "updatedAt": 1796479200000,
+                    "working": false,
+                    "turns": 2,
+                    "steps": 6,
+                    "link": "http://127.0.0.1:3080/?thread=session-3"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "sessions-dsh-phone",
+        "label": "The DSH group on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "sessions.dshWatch",
+            "reply": {
+              "ok": true,
+              "output": {
+                "sessions": [
+                  {
+                    "thread": "dsh:session-1",
+                    "title": "Fix the flaky login redirect test",
+                    "cwd": "/Users/alex/dev/maocode",
+                    "createdAt": 1796482800000,
+                    "updatedAt": 1796489940000,
+                    "working": true,
+                    "turns": 2,
+                    "steps": 6,
+                    "link": "http://127.0.0.1:3080/?thread=session-1"
+                  },
+                  {
+                    "thread": "dsh:session-2",
+                    "title": "Port the Usage page to Effect UI",
+                    "cwd": "/Users/alex/dev/maocode",
+                    "createdAt": 1796482800000,
+                    "updatedAt": 1796489160000,
+                    "working": false,
+                    "turns": 2,
+                    "steps": 6,
+                    "link": "http://127.0.0.1:3080/?thread=session-2"
+                  },
+                  {
+                    "thread": "dsh:session-3",
+                    "title": "Theme tokens audit",
+                    "cwd": "/Users/alex/dev/dshfiles",
+                    "createdAt": 1796482800000,
+                    "updatedAt": 1796479200000,
+                    "working": false,
+                    "turns": 2,
+                    "steps": 6,
+                    "link": "http://127.0.0.1:3080/?thread=session-3"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "side-chat",
     "file": "plugins/side-chat/ui/scenes.ts",
     "scenes": [

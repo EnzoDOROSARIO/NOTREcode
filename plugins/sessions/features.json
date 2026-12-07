@@ -44,9 +44,18 @@
           "file": "plugins/sessions/test/past-sessions-ui.effect.test.ts",
           "test": "scene: opening a session shows its messages, and only that session"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/sessions-sources.txt" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/sessions-search.txt" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/sessions-show.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/sessions-sources.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/sessions-search.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/sessions-show.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/past-sessions-02-hits-desktop.png",
@@ -81,7 +90,10 @@
           "file": "plugins/sessions/test/past-sessions-ui.effect.test.ts",
           "test": "scene: importing one session asks first, then names the thread it made"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/sessions-import.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/sessions-import.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/past-sessions-05-imported-desktop.png",
@@ -117,6 +129,66 @@
           "test": "reports an undecodable file by path, never by content"
         }
       ]
+    },
+    {
+      "id": "dsh-live",
+      "title": "Follow DSH sessions live as read-only threads",
+      "summary": "With `sessions.dshLive` on, the thread list gains a DSH group (DSH's threads newest first, working state, folder, age) and opening one draws its prompts, answers and tool calls through the normal timeline from DSH's own event log, with new steps appearing as DSH writes them (file events, coalesced, never polled). The composer's place says it is a read-only DSH session and links to it in DSH (`sessions.dshGuiUrl`); the meter shows DSH's own turns and steps. Nothing under ~/.dsh is written. Run `mao sessions dsh-list` or `mao sessions dsh-get dsh:<id>`.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["sessions.dshList", "sessions.dshGet"],
+      "settings": ["sessions.dshLive", "sessions.dshGuiUrl"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/sessions/test/dsh-live.test.ts",
+          "test": "draws prompts, steps (reasoning, text, calls), results, relays and compactions; leaves injected context and bookkeeping out"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/sessions/test/dsh-live.test.ts",
+          "test": "lists DSH’s threads newest first, not its subagents, each with its folder, state and DSH link"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/sessions/test/dsh-live.test.ts",
+          "test": "follows the log as DSH appends: the newest page, then each new message once, a half-written frame only when whole"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/r68-dsh/after-1280.png",
+          "phone": "apps/web/artifacts/r68-dsh/after-390.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/r68-dsh/after-list-1280.png",
+          "phone": "apps/web/artifacts/r68-dsh/after-list-390.png"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/sessions-dsh-list.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/sessions-dsh-get.txt"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["sessions-dsh-populated", "sessions-dsh-phone"],
+          "screenshots": [
+            "apps/web/artifacts/r68-dsh/after-1280.png",
+            "apps/web/artifacts/r68-dsh/after-390.png",
+            "apps/web/artifacts/r68-dsh/after-list-1280.png",
+            "apps/web/artifacts/r68-dsh/after-list-390.png"
+          ],
+          "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/sessions-dsh-list.txt", "apps/cli/artifacts/sessions-dsh-get.txt"]
+        }
+      }
     }
   ]
 }

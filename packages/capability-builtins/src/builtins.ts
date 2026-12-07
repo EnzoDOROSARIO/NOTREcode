@@ -502,10 +502,11 @@ const sessionsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
       ],
     },
     load: async config => {
-      const { sessionsPlugin, settingsImportPlugin } = await import('@maocode/sessions')
+      const { dshLivePlugin, sessionsPlugin, settingsImportPlugin } = await import('@maocode/sessions')
       return [
         withSetupServices<SqlClient.SqlClient, PlatformServices>(sessionsPlugin(config), options.platform),
         withSetupServices<never, PlatformServices>(settingsImportPlugin({}), options.platform),
+        withSetupServices<never, PlatformServices>(dshLivePlugin(config), options.platform),
       ]
     },
   })

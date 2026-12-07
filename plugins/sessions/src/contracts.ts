@@ -42,6 +42,13 @@ export const SessionsSettings = Schema.Struct({
     description:
       'Bring the archive up to date every N minutes (sessions.index over the enabled sources, only changed files are read). Off by default: it reads local session files on a timer.',
   }),
+  dshLive: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'List DSH sessions in the thread list (a DSH group) and open each as a read-only thread that follows DSH as it writes. Off by default: it reads DSH’s session files.',
+  }),
+  dshGuiUrl: Schema.optionalKey(Schema.String).annotate({
+    description: 'The DSH web GUI address “Open in DSH” links to. Default http://127.0.0.1:3080.',
+  }),
 })
 export type SessionsSettings = typeof SessionsSettings.Type
 
@@ -213,3 +220,64 @@ export const sessionsImportRecent = defineOperation({
 })
 
 export const operations = [sessionsSources, sessionsEnable, sessionsIndex, sessionsSearch, sessionsShow, sessionsImport, sessionsImportRecent] as const
+
+/** The DSH live view is off: nothing of DSH's is read until the setting turns it on. */
+export class DshLiveDisabled extends Schema.TaggedError<DshLiveDisabled>()('DshLiveDisabled', { hint: Schema.String }) {}
+
+export const DshSession = Schema.Struct({
+  /** The thread id it opens under: `dsh:<DSH session id>`; what threads.get and messages.watch take. */
+  thread: Schema.String,
+  title: Schema.String,
+  /** The folder the session works in. */
+  cwd: Schema.NullOr(Schema.String),
+  createdAt: Millis,
+  updatedAt: Millis,
+  /** A turn is open: DSH is working on it now. */
+  working: Schema.Boolean,
+  /** Turns and model steps so far, as DSH counts them. */
+  turns: Count,
+  steps: Count,
+  /** The session in the DSH web GUI (`dshGuiUrl`). */
+  link: Schema.String,
+})
+export type DshSession = typeof DshSession.Type
+
+const DshListInput = Schema.Struct({
+  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))).annotate({
+    description: 'How many sessions, newest first. Default 30.',
+  }),
+})
+
+export const sessionsDshList = defineOperation({
+  id: 'sessions.dshList',
+  kind: 'query',
+  description:
+    'The DSH sessions on this machine, newest first: title, folder, whether DSH is working on one now, and its thread id (`dsh:<id>`, opened read-only with threads.get and messages.watch) and DSH link. Reads DSH’s files, never writes them. Needs `sessions.dshLive`.',
+  input: DshListInput,
+  output: Schema.Struct({ sessions: Schema.Array(DshSession) }),
+  error: Schema.Union([DshLiveDisabled, SessionsStorageFailure]),
+})
+
+export const sessionsDshGet = defineOperation({
+  id: 'sessions.dshGet',
+  kind: 'query',
+  description: 'One DSH session by its thread id (`dsh:<id>`): title, folder, whether DSH is working on it, its DSH link. Needs `sessions.dshLive`.',
+  input: Schema.Struct({ thread: Schema.String }),
+  output: DshSession,
+  error: Schema.Union([DshLiveDisabled, SessionNotFound, SessionsStorageFailure]),
+})
+
+export const sessionsDshWatch = defineOperation({
+  id: 'sessions.dshWatch',
+  kind: 'subscription',
+  description:
+    'The DSH session list, then the list again each time DSH writes a session (file events, coalesced; nothing is polled); with `thread`, that one session only. Needs `sessions.dshLive`.',
+  input: Schema.Struct({
+    ...DshListInput.fields,
+    thread: Schema.optionalKey(Schema.String).annotate({ description: 'Follow this one session (`dsh:<id>`) instead of the list.' }),
+  }),
+  output: Schema.Struct({ sessions: Schema.Array(DshSession) }),
+  error: Schema.Union([DshLiveDisabled, SessionsStorageFailure]),
+})
+
+export const dshOperations = [sessionsDshList, sessionsDshGet, sessionsDshWatch] as const

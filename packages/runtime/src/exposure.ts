@@ -596,6 +596,10 @@ export const adminOperations: ReadonlyArray<string> = [
   'sessions.search',
   'sessions.show',
   'sessions.import',
+  // The DSH live view reads DSH's own sessions (titles, folders, transcripts through `dsh:` threads): the same @admin read.
+  'sessions.dshList',
+  'sessions.dshGet',
+  'sessions.dshWatch',
   'threads.import',
   // An archived row's Purge deletes the thread, its messages, search entries and lineage links with no undo: a write
   // nothing restores, so @admin like the other removals, never the @default archive/unarchive pair.
