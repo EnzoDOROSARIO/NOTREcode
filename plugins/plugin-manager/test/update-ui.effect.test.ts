@@ -8,7 +8,7 @@ import { IslandEvents } from '@maocode/web-plugin'
 import { Effect, Schema } from 'effect'
 import { InstallationVersion, UpdateStatus, type IncomingRevision } from '../src/contracts.ts'
 import { AskApply, CheckSummary, LoadBehind, LoadSummary, UpdateChipMessage, UpdateChipNoDeps } from '../src/ui/update-chip.ts'
-import { ApplyUpdate, AskUpdate, FetchUpdates, LoadStatus, LoadVersion, UpdateMaocodeNoDeps, UpdateMessage } from '../src/ui/update.ts'
+import { ApplyUpdate, AskUpdate, FetchUpdates, LoadStatus, LoadVersion, RestartServer, UpdateMaocodeNoDeps, UpdateMessage } from '../src/ui/update.ts'
 import { scratch, session } from './harness.ts'
 import scenes from '../ui/scenes.ts'
 
@@ -164,6 +164,19 @@ describe('Update maocode', () => {
         .toExist()
         .expect(Locator.attr('id', 'update-headline'))
         .toHaveText('maocode is up to date with origin/main')
+        // The restart the update needs is one press: serve.restart hands the port to the new build.
+        .click(HtmlLocator.role('button', { name: 'Restart server' }))
+        .expectExact(RestartServer.make())
+        .expect(HtmlLocator.role('button', { name: 'Restarting…' }))
+        .toHaveAttribute('disabled')
+        .resolve(
+          RestartServer,
+          UpdateMessage.Restarted({ restarted: { previousPid: 4100, nextPid: 4200, url: 'http://127.0.0.1:7340', log: '/srv/home/logs/serve.log' } }),
+        )
+        .expect(Locator.attr('id', 'update-restarted'))
+        .toHaveText('The new server took over; turns in progress finish on the old one, and this page reconnects on its own.')
+        .expect(Locator.attr('data-update-action', 'restart'))
+        .toBeAbsent()
     }),
   )
 

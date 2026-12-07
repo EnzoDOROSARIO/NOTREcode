@@ -13,12 +13,14 @@ import { Clock, Effect, Layer, Schema } from 'effect'
 import { InstallationVersion, installationVersion, UpdateApplied, UpdateStatus } from '../contracts.ts'
 import { UpdateCalls } from './update-calls.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
+import { serveRestart, ServeRestarted } from '@maocode/runtime-contracts/serve-restart'
 
 /**
  * Update maocode (owner round 9, ported from dshfiles' Settings › Update DSH): the revisions the checkout maocode runs
  * from is behind its remote branch (`installation.updates`), Check for updates (`installation.fetchUpdates`, a person's
  * press), and Update… (`installation.update`, after the page dialog's confirmation). Nothing restarts or is pushed by
- * itself: once updated, the panel names the install and restart that finish the update.
+ * itself: once updated, the panel names the install and restart that finish the update, and Restart server
+ * (`serve.restart`, VS Code's "Restart to Update") hands the port to the new build without cutting a turn.
  *
  * Laid out after VS Code's and Raycast's update panes (docs/research/panels-n8-2026-12-06.md): what this installation
  * runs leads (`installation.version`: the version, the commit linked, its age), then whether it is up to date. A checkout
@@ -38,6 +40,8 @@ export const UpdateMessage = UiSchema.TaggedEnum({
   ConfirmedUpdate: {},
   CancelledUpdate: {},
   Applied: { applied: UpdateApplied, now: Schema.Int },
+  ClickedRestart: {},
+  Restarted: { restarted: ServeRestarted },
 })
 
 type Message = typeof UpdateMessage.Type
@@ -134,6 +138,23 @@ export class ApplyUpdate extends Command.Service<ApplyUpdate>()('update-island/A
   )
 }
 
+/** `serve.restart`: the new server takes the port over; this page reconnects to it on its own. */
+export class RestartServer extends Command.Service<RestartServer>()('update-island/RestartServer', {
+  args: {},
+  success: UpdateMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        client.invoke(serveRestart, {}).pipe(
+          Effect.map(restarted => UpdateMessage.Restarted({ restarted })),
+          Effect.catch(error => Effect.succeed(UpdateMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
 const styles = {
   // The dock draws a panel edge to edge: the panel keeps its own margin.
   card: css.class({
@@ -215,9 +236,10 @@ const UpdateModel = Schema.Struct({
   status: Schema.NullOr(UpdateStatus),
   now: Schema.Int,
   /** What the panel is waiting on: `''` at rest. */
-  busy: Schema.Literals(['', 'read', 'fetch', 'apply']),
+  busy: Schema.Literals(['', 'read', 'fetch', 'apply', 'restart']),
   error: Schema.String,
   applied: Schema.NullOr(UpdateApplied),
+  restarted: Schema.NullOr(ServeRestarted),
 })
 
 type UpdateModel = typeof UpdateModel.Type
@@ -355,23 +377,38 @@ const checkView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateStatu
   )
 })
 
-/** What the update did, and the install and restart that finish it. */
-const appliedView = UpdateDef.fragment((h, _model: UpdateModel, applied: UpdateApplied) =>
+/** What the update did, the install and restart that finish it, and Restart server once the build is in place. */
+const appliedView = UpdateDef.fragment((h, model: UpdateModel, applied: UpdateApplied) =>
   h.section
     .class(styles.card)
     .attr('id', 'update-applied')
     .attr('aria-label', 'Last update')
     .children(
-      h.p
-        .class(styles.done)
-        .attr('role', 'status')
-        .children(`Updated ${applied.from} → ${applied.to}: ${TextKit.plural({ count: applied.count, one: 'revision' })}`),
+      h.div.class(styles.head).children(
+        h.p
+          .class(styles.done)
+          .attr('role', 'status')
+          .children(`Updated ${applied.from} → ${applied.to}: ${TextKit.plural({ count: applied.count, one: 'revision' })}`),
+        model.restarted === null
+          ? Button(h, { props: { type: 'button', disabled: model.busy !== '' }, onPress: UpdateMessage.ClickedRestart() })
+              .attr('data-update-action', 'restart')
+              .class(buttonClasses.primarySm)
+              .children(model.busy === 'restart' ? 'Restarting…' : 'Restart server')
+          : [],
+      ),
+      model.restarted === null
+        ? []
+        : h.p
+            .class(panelClasses.note)
+            .attr('id', 'update-restarted')
+            .attr('role', 'status')
+            .children('The new server took over; turns in progress finish on the old one, and this page reconnects on its own.'),
       h.pre.class(styles.commands).children(applied.next.join('\n')),
     ),
 )
 
 export const UpdateMaocodeNoDeps = UpdateDef.make({
-  init: $ => $.set({ version: null, status: null, now: 0, busy: 'read', error: '', applied: null }).run(LoadVersion.make(), LoadStatus.make()),
+  init: $ => $.set({ version: null, status: null, now: 0, busy: 'read', error: '', applied: null, restarted: null }).run(LoadVersion.make(), LoadStatus.make()),
   update: {
     LoadedVersion: ($, { version }) => $.evolve({ version }),
     Loaded: ($, { status, now }) => $.evolve({ status, now, busy: '', error: '' }),
@@ -388,6 +425,8 @@ export const UpdateMaocodeNoDeps = UpdateDef.make({
     ConfirmedUpdate: $ => $.run(ApplyUpdate.make()),
     CancelledUpdate: $ => $.evolve({ busy: '' }),
     Applied: ($, { applied, now }) => $.evolve({ applied, status: applied.status, now, busy: '', error: '' }),
+    ClickedRestart: $ => $.evolve({ busy: 'restart', error: '' }).run(RestartServer.make()),
+    Restarted: ($, { restarted }) => $.evolve({ restarted, busy: '', error: '' }),
   },
   view: (h, model) =>
     h.div.children(
@@ -410,7 +449,14 @@ export const UpdateMaocodeNoDeps = UpdateDef.make({
 
 /** Update maocode on Effect UI: its reads and writes go through the page's connection, its question through the page dialog. */
 export const UpdateMaocode = UpdateMaocodeNoDeps.pipe(
-  Component.provide([LoadVersion.layer, LoadStatus.layer, FetchUpdates.layer, ApplyUpdate.layer, AskUpdate.layer.pipe(Layer.provide(PageDialog.layer))]),
+  Component.provide([
+    LoadVersion.layer,
+    LoadStatus.layer,
+    FetchUpdates.layer,
+    ApplyUpdate.layer,
+    RestartServer.layer,
+    AskUpdate.layer.pipe(Layer.provide(PageDialog.layer)),
+  ]),
 )
 
 export default { component: UpdateMaocode, events: IslandEvents } satisfies IslandModule
