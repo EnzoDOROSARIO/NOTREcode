@@ -293,7 +293,9 @@ describe.concurrent('runs list, kinds and control', () => {
         )
         assert.include((yield* run(['runs', 'kinds'])).stdout, 'agent.turn')
       }),
-    30_000,
+    // This case spawns a real CLI process per assertion (chat, then six runs queries), so it takes 20-24 s alone on an
+    // idle Mac and a loaded shard can double the wall time; its own ceiling keeps it from tripping the 30 s default.
+    90_000,
   )
 
   live(
