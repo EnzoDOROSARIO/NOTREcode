@@ -1111,6 +1111,12 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               lines: ['{removed|yes:stopped mirroring}{removed|no:would stop mirroring (pass --confirm)} {binding.thread} → {binding.url}'],
             },
           },
+          // `mao serve` holds the connection; nobody is offered it as a tool.
+          {
+            _tag: 'Internal',
+            operation: chatBridgeServe.id,
+            reason: 'the server profile holds the chat platform connection; a one-shot call never opens a second',
+          },
         ],
       })
 

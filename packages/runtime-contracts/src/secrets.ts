@@ -248,7 +248,7 @@ export const secretsUsed = defineOperation({
   id: 'secrets.used',
   kind: 'mutation',
   description:
-    'Records that the server resolved a secret:ALIAS for a caller, so secrets.list shows when it was last used. Takes the alias only, never a value. Called by the runtime resolver, not by people or agents.',
+    'Records that the server resolved a secret:ALIAS for a caller, so secrets.list shows when it was last used. Takes the alias only, never a value. Called by the runtime resolver, not by people or agents. Runs only when the resolver reads a secret for a caller.',
   input: Schema.Struct({ alias: Schema.NonEmptyString.annotate({ description: 'The alias resolved, without the `secret:` prefix.' }) }),
   output: Schema.Struct({}),
 })

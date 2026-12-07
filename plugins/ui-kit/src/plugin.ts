@@ -1,4 +1,5 @@
-import { contribute, contributeEach, definePlugin } from '@maocode/kernel'
+import { contribute, contributeEach, definePlugin, whenLoaded } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
 import { Effect } from 'effect'
 import { KitCatalogs } from './catalog.ts'
 import { kitCatalog, kitOperations } from './contracts.ts'
@@ -15,6 +16,28 @@ export const uiKitPlugin = () =>
     version: '0.1.0',
     operations: [...kitOperations],
     setup: Effect.succeed([
+      // The one query joins the tool list once the entry is on, as its built-in entry says: `mao kit catalog`.
+      whenLoaded(
+        exposeTools({
+          name: 'ui-kit',
+          entries: [
+            {
+              _tag: 'Tool',
+              operation: kitCatalog.id,
+              title: 'UI kit catalog',
+              readOnly: true,
+              cli: { path: ['kit', 'catalog'] },
+              render: {
+                _tag: 'Text',
+                lines: [
+                  '{components|count} components · {tokens|count} token groups · {themes|count} themes',
+                  { each: 'failures', lines: ['{source}: {message}'] },
+                ],
+              },
+            },
+          ],
+        }),
+      ),
       contribute(kitCatalog).impl({ name: 'kit-sources', strength: 'default', run: KitCatalogs.read }),
       // Selected by id, not through `@maocode/docklayout/contracts`, so a kernel without the layout plugin keeps this entry.
       contributeEach({

@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
     "@maocode/models": "workspace:*",
     "@maocode/threads": "workspace:*",
     "effect": "catalog:"

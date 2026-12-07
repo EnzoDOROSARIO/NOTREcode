@@ -452,7 +452,7 @@ export const chatBridgeLinksVerdict = defineOperation({
   id: 'chatBridge.links.verdict',
   kind: 'mutation',
   description:
-    'Record the outcome of researching one tracked link: its status (idea, planned, adopted, rejected), a one-line reason and a short summary; rewrites its entry file in the repository, nothing is committed. Only an entry tracked for that thread. Called by the agent a links-mode chat post started, or when the user asked.',
+    'Record the outcome of researching one tracked link: its status (idea, planned, adopted, rejected), a one-line reason and a short summary; rewrites its entry file in the repository, nothing is committed. Only an entry tracked for that thread. Called by the agent a links-mode chat post started, or when the user asked. Runs only when the user asked.',
   input: Schema.Struct({
     thread: Schema.NonEmptyString.annotate({ description: 'The maocode thread the link was posted in.' }),
     entry: Schema.NonEmptyString.annotate({ description: 'The entry name the bridge listed, such as `2026-12-05-github-com-owner-repo`.' }),
@@ -496,7 +496,7 @@ export const chatBridgeTakeover = defineOperation({
   id: 'chatBridge.takeover',
   kind: 'mutation',
   description:
-    'Make this maocode server the one that listens to the chat bot. Only one server per bot listens: the others wait in standby (`chatBridge.status` names the holder). This rewrites the bot’s lock so the holder stops listening at its next renewal and this one starts. Without `confirm: true` it only previews. Only a person runs it.',
+    'Make this maocode server the one that listens to the chat bot. Only one server per bot listens: the others wait in standby (`chatBridge.status` names the holder). This rewrites the bot’s lock so the holder stops listening at its next renewal and this one starts. Without `confirm: true` it only previews. Only a person runs it. Runs only when the user asked.',
   input: Schema.Struct({
     confirm: Schema.optionalKey(Schema.Boolean.annotate({ description: 'True takes the bot over; absent or false previews who holds it.' })),
   }),

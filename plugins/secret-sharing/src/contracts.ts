@@ -129,7 +129,12 @@ export const secretsGrantsRevoke = defineOperation({
   kind: 'mutation',
   description:
     'Revoke a secret grant: the machine can no longer resolve the secret, and the leases its running processes hold end, so those processes stop at their next lease check. Without `confirm: true` it answers what it would revoke and changes nothing. Human-only. Runs only when the user asked.',
-  input: Schema.Struct({ id: Id, confirm: Schema.optionalKey(Schema.Boolean) }),
+  input: Schema.Struct({
+    id: Id,
+    confirm: Schema.optionalKey(
+      Schema.Literal(true).annotate({ description: 'True revokes the grant; absent answers what it would stop and changes nothing.' }),
+    ),
+  }),
   output: Schema.Struct({ grant: Grant, leases: Schema.Int, applied: Schema.Boolean }),
   error: SharingFailure,
 })
@@ -158,7 +163,7 @@ export const secretsShareResolve = defineOperation({
   id: 'secrets.share.resolve',
   kind: 'mutation',
   description:
-    'Peer-facing: another machine resolves secrets for one of its runs. Checks an active grant for each secret, the calling machine (from its signed request) and the run kind, and that the run is rooted at this installation’s owner; answers each value sealed to the run key in `key` and one lease, and records an audit row per secret. Internal: only the peer channel calls it.',
+    'Peer-facing: another machine resolves secrets for one of its runs. Checks an active grant for each secret, the calling machine (from its signed request) and the run kind, and that the run is rooted at this installation’s owner; answers each value sealed to the run key in `key` and one lease, and records an audit row per secret. Internal: only the peer channel calls it. Runs only when a granted machine asks for one of its runs.',
   input: Schema.Struct({
     secrets: Schema.Array(Alias).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
     scope: Scope,

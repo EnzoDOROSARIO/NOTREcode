@@ -1,4 +1,5 @@
-import { contribute, definePlugin, Kernel, type KernelShape } from '@maocode/kernel'
+import { contribute, definePlugin, Kernel, type KernelShape, whenLoaded } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
 import { modelsInvoke, modelsRecommend } from '@maocode/models/contracts'
 import { type Message, messagesList, messagesSend, threadsGet, threadsRename, ThreadTitles } from '@maocode/threads/contracts'
 import { Cause, Effect, Stream } from 'effect'
@@ -121,6 +122,20 @@ export const threadTitlesPlugin = (config: ThreadTitlesConfig = {}) =>
     version: '0.1.0',
     operations,
     setup: Effect.succeed([
+      // Both verbs spend a model call on the plugin's own cadence; neither belongs in an agent's tool list.
+      whenLoaded(
+        exposeTools({
+          name: 'thread-titles',
+          entries: [
+            {
+              _tag: 'Internal',
+              operation: threadsSuggestTitle.id,
+              reason: 'the title hook and the thread header ask for it; a model spend a person starts, never an agent tool',
+            },
+            { _tag: 'Internal', operation: threadsRetitle.id, reason: 'the messages.send observer renames a thread after its first answer' },
+          ],
+        }),
+      ),
       contribute(threadsSuggestTitle).impl({ name: 'model', strength: 'default', run: suggestionOf(config) }),
       contribute(threadsRetitle).impl({ name: 'first-answer', strength: 'default', run: retitle }),
       contribute(messagesSend).observe({
