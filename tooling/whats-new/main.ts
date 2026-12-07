@@ -21,7 +21,7 @@ const capture = (args: ReadonlyArray<string>) =>
   Effect.scoped(
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const handle = yield* spawner.spawn(ChildProcess.make('jj', [...args]))
+      const handle = yield* spawner.spawn(ChildProcess.make('jj', ['--no-pager', '--color=never', ...args]))
       const [code, stdout, stderr] = yield* Effect.all(
         [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
         { concurrency: 'unbounded' },

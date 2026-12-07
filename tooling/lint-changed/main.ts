@@ -98,11 +98,13 @@ const program = Effect.gen(function* () {
       Effect.withSpan(input.span),
     )
 
-  const rootRun = yield* capture({ command: 'jj', args: ['root'] }).pipe(Effect.withSpan('jj root read'))
+  const rootRun = yield* capture({ command: 'jj', args: ['--no-pager', '--color=never', 'root'] }).pipe(Effect.withSpan('jj root read'))
   if (rootRun.code !== 0) return yield* insideWorkspace(rootRun)
   const root = rootRun.stdout.trim()
 
-  const diffRun = yield* capture({ command: 'jj', args: ['diff', '--name-only'], cwd: root }).pipe(Effect.withSpan('jj changed list'))
+  const diffRun = yield* capture({ command: 'jj', args: ['--no-pager', '--color=never', 'diff', '--name-only'], cwd: root }).pipe(
+    Effect.withSpan('jj changed list'),
+  )
   if (diffRun.code !== 0) return yield* insideWorkspace(diffRun)
   const changed = diffRun.stdout
     .split('\n')
@@ -121,16 +123,18 @@ const program = Effect.gen(function* () {
   const report = yield* lint({ dir: root, entries: present, span: 'oxlint changed run' })
 
   // What those same paths held at `@-`: the only baseline that separates a finding the change added from one it inherited.
-  const parentRun = yield* capture({ command: 'jj', args: ['log', '-r', '@-', '--no-graph', '-T', 'commit_id'], cwd: root }).pipe(
-    Effect.withSpan('jj parent read'),
-  )
+  const parentRun = yield* capture({
+    command: 'jj',
+    args: ['--no-pager', '--color=never', '--ignore-working-copy', 'log', '-r', '@-', '--no-graph', '-T', 'commit_id'],
+    cwd: root,
+  }).pipe(Effect.withSpan('jj parent read'))
   const parent = parentRun.code === 0 ? parentRun.stdout.split('\n')[0]?.trim() : undefined
   if (parent === undefined || parent === '') return yield* insideWorkspace(parentRun)
 
   const inherited = yield* Effect.forEach(
     present,
     entry =>
-      capture({ command: 'jj', args: ['file', 'show', '-r', parent, '--', entry], cwd: root }).pipe(
+      capture({ command: 'jj', args: ['--no-pager', '--color=never', '--ignore-working-copy', 'file', 'show', '-r', parent, '--', entry], cwd: root }).pipe(
         Effect.map(run => ({ entry, contents: run.code === 0 ? run.stdout : undefined })),
       ),
     // One `jj` per changed path: bounded, so a large change does not land hundreds of processes on one repository lock.

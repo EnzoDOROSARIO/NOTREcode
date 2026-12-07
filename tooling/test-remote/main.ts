@@ -24,7 +24,10 @@ const usage = 'Usage: pnpm run test:remote -- <system|acceptance> [file filters]
 const sshHint = 'Check BatchMode SSH and reverse forwarding, then check the worker setup in verification/README.md.'
 
 const gitIgnoredInventory = Effect.fn('remote tests inventory')(function* (root: string) {
-  const listing = yield* ChildProcess.make('jj', ['file', 'list', '-T', 'if(file_type == "file", path ++ "\\0")'], { cwd: root, stderr: 'inherit' })
+  const listing = yield* ChildProcess.make('jj', ['--no-pager', '--color=never', 'file', 'list', '-T', 'if(file_type == "file", path ++ "\\0")'], {
+    cwd: root,
+    stderr: 'inherit',
+  })
   const text = yield* Stream.mkString(Stream.decodeText(listing.stdout))
   const code = yield* listing.exitCode
   const files = text.split('\0').filter(Boolean)

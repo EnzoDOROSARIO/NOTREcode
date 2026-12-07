@@ -9,9 +9,9 @@ MT=$HERE/merge-tool.ts
 if [ ! -e "$HERE/../../node_modules/effect" ]; then
   mkdir -p .tmp && cp "$MT" .tmp/land-line-merge-tool.ts && MT=$PWD/.tmp/land-line-merge-tool.ts
 fi
-jj resolve --config 'merge-tools.land-line.program="node"' \
+jj --no-pager --color=never resolve --config 'merge-tools.land-line.program="node"' \
   --config "merge-tools.land-line.merge-args=[\"$MT\", \"\$base\", \"\$left\", \"\$right\", \"\$output\", \"\$path\"]" \
   --tool land-line "root-file:\"$f\"" >/dev/null 2>&1 || exit 1
-[ -z "$(jj resolve --list "root-file:\"$f\"" 2>/dev/null)" ] || exit 1
+[ -z "$(jj --no-pager --color=never --ignore-working-copy resolve --list "root-file:\"$f\"" 2>/dev/null)" ] || exit 1
 case $f in *.md) pnpm exec oxfmt "$f" >/dev/null 2>&1 ;; esac
 exit 0

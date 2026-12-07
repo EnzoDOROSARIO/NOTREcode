@@ -146,7 +146,7 @@ const program = Effect.gen(function* () {
   const json = (yield* (yield* Stdio.Stdio).args).includes('--json')
   const checkout = path.resolve(import.meta.dirname, '..', '..')
 
-  const rooted = yield* capture({ command: 'jj', args: ['root'] })
+  const rooted = yield* capture({ command: 'jj', args: ['--no-pager', '--color=never', 'root'] })
   if (rooted.code !== 0) return yield* fail(outsideWorkspace(rooted))
   const root = rooted.stdout.trim()
 
@@ -168,7 +168,7 @@ const program = Effect.gen(function* () {
   const changed =
     scripts['test:select'] !== undefined
       ? []
-      : (yield* capture({ command: 'jj', args: ['diff', '--name-only'], cwd: root })).stdout
+      : (yield* capture({ command: 'jj', args: ['--no-pager', '--color=never', 'diff', '--name-only'], cwd: root })).stdout
           .split('\n')
           .map(line => line.trim())
           .filter(line => line !== '')

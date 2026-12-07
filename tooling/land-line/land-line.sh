@@ -4,6 +4,10 @@
 # every size budget from the build measured on the integrated tree, refuse stale captures, then push the line as
 # <bookmark> and hand it to the fleet lander. See README.md for the environment it reads.
 set -u
+# Every jj call is scripted: never a pager, never color. Reads whose answer an unrecorded edit cannot change add
+# --ignore-working-copy through `jjr`, so the lander's own working copy is not snapshotted by each of them.
+jj() { command jj --no-pager --color=never "$@"; }
+jjr() { command jj --no-pager --color=never --ignore-working-copy "$@"; }
 usage() { echo "usage: land-line.sh <tip-commit-id> <bookmark> [--forget-workspace <name>]" >&2; exit 64; }
 [ $# -ge 2 ] || usage
 T0=$1; B=$2; shift 2
@@ -16,8 +20,8 @@ cd "$REPO" || exit 1
 jj git fetch >/dev/null 2>&1
 
 # Land from commit ids: a bookmark moves under you (editor extensions, other workspaces, a fixer's push).
-if [ -n "$(jj bookmark list "$T0" 2>/dev/null)" ]; then echo "$B: '$T0' is a bookmark; name the tip by its commit id"; exit 1; fi
-[ -z "$(jj log -r "$T0" --no-graph -T 'commit_id.short(12)' 2>/dev/null)" ] && { echo "$B: no revision $T0"; exit 1; }
+if [ -n "$(jjr bookmark list "$T0" 2>/dev/null)" ]; then echo "$B: '$T0' is a bookmark; name the tip by its commit id"; exit 1; fi
+[ -z "$(jjr log -r "$T0" --no-graph -T 'commit_id.short(12)' 2>/dev/null)" ] && { echo "$B: no revision $T0"; exit 1; }
 # The tip is followed by a private bookmark, which only this script's own rewrites move. Never by change id: a fixer's
 # git rebase keeps jj's change-id header, so its copy of the line shares the line's change ids, and on import jj took
 # that copy for the line's newest version (2026-12-06, l-r38-share landed from a fixer's old copy).
@@ -31,16 +35,16 @@ if [ -n "$FORGET" ]; then
   dir=$(dirname "$REPO")/$FORGET
   if [ ! -d "$dir" ]; then echo "$B: no workspace folder $dir"
   elif lsof -a -d cwd -Fn 2>/dev/null | grep -qE "^n$dir(/|$)"; then echo "$B: workspace $FORGET kept: a process runs in it"
-  elif [ "$(jj diff -r "$FORGET@" --stat 2>/dev/null | tail -1)" != "0 files changed, 0 insertions(+), 0 deletions(-)" ]; then echo "$B: workspace $FORGET kept: its @ is not empty"
+  elif [ "$(jj log -r "$FORGET@" --no-graph -T empty 2>/dev/null)" != "true" ]; then echo "$B: workspace $FORGET kept: its @ is not empty"
   else
     E=$(jj log -r "$FORGET@" --no-graph -T 'commit_id.short(12)')
     jj workspace forget "$FORGET" && rm -rf "${dir:?}" && jj abandon "$E" >/dev/null 2>&1 && echo "$B: forgot workspace $FORGET"
   fi
 fi
 
-tip() { jj log -r "$TB" --no-graph -T 'commit_id.short(12)' 2>/dev/null; }
-first_conflict() { jj log -r "main@origin::$(tip) & conflicts()" --reversed --no-graph -T 'commit_id.short(12)++"\n"' | head -1; }
-for r in $(jj log -r "roots(main@origin..$(tip))" --no-graph -T 'commit_id.short(12)++" "'); do jj rebase -s "$r" -d main@origin >/dev/null 2>&1; done
+tip() { jjr log -r "$TB" --no-graph -T 'commit_id.short(12)' 2>/dev/null; }
+first_conflict() { jjr log -r "main@origin::$(tip) & conflicts()" --reversed --no-graph -T 'commit_id.short(12)++"\n"' | head -1; }
+for r in $(jjr log -r "roots(main@origin..$(tip))" --no-graph -T 'commit_id.short(12)++" "'); do jj rebase -s "$r" -d main@origin >/dev/null 2>&1; done
 
 # The budget files and pictures take main's side (budgets are set from the measured build below, and a stale picture is
 # caught by captures:check); generated files take main's copy and are regenerated. A plan or doc both sides only added
@@ -50,7 +54,7 @@ for r in $(jj log -r "roots(main@origin..$(tip))" --no-graph -T 'commit_id.short
 budgets='apps/web/src/bundle-size.ts apps/cli/test/thin-import-graph.test.ts packages/docklayout/test/bundle-size.ts packages/sdk/test/browser-bundle-size.test.ts'
 for _ in $(seq 1 12); do
   r=$(first_conflict); [ -z "$r" ] && break
-  files=$(jj resolve --list -r "$r" 2>/dev/null | awk '{print $1}'); [ -z "$files" ] && continue
+  files=$(jjr resolve --list -r "$r" 2>/dev/null | awk '{print $1}'); [ -z "$files" ] && continue
   jj new "$r" >/dev/null 2>&1
   regen=0
   for f in $files; do
@@ -65,9 +69,9 @@ for _ in $(seq 1 12); do
     esac
   done
   [ $regen = 1 ] && { pnpm install --offline >/dev/null 2>&1; timeout 900 node --run regen >/dev/null 2>&1; }
-  jj squash --into "$r" -m "$(jj log -r "$r" --no-graph -T description)" >/dev/null 2>&1
+  jj squash --into "$r" -m "$(jjr log -r "$r" --no-graph -T description)" >/dev/null 2>&1
 done
-C=$(jj log -r "main@origin::$(tip) & conflicts()" --no-graph -T 'change_id.short()')
+C=$(jjr log -r "main@origin::$(tip) & conflicts()" --no-graph -T 'change_id.short()')
 [ -n "$C" ] && { echo "$B: CONFLICTS left [$C]"; exit 2; }
 T=$(tip)
 

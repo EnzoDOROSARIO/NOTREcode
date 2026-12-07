@@ -211,6 +211,13 @@ const runJj = Effect.fn('jj read')(function* (argv: ReadonlyArray<string>, cwd: 
   )
 })
 
+/**
+ * A read whose answer an unrecorded edit cannot change: a bookmark, a fixed revision, or `@`'s ancestry. It skips the
+ * snapshot, so reviewing a packet writes nothing to the repository. The reads that must see an agent's edits
+ * (`workingCopyOf`, the diffs, `conflicts() & ::@`) keep jj's snapshot.
+ */
+const runJjRead = (argv: ReadonlyArray<string>, cwd: string) => runJj(['--ignore-working-copy', ...argv], cwd)
+
 const encoder = new TextEncoder()
 
 /** The bytes `plans.previewOrders` digests: the packet's fields, in the contracts' order, digest left out. */
@@ -294,7 +301,7 @@ const workspaceRoot = Effect.fn('workspace root')(function* (workspace: string) 
 
 /** The commit a local bookmark points at, or the empty string when the workspace carries no such bookmark. */
 const bookmarkTip = Effect.fn('bookmark tip')(function* (workspace: string, bookmark: string) {
-  const answer = yield* runJj(['log', '--no-graph', '-r', `bookmarks(exact:${JSON.stringify(bookmark)})`, '-T', 'commit_id'], workspace)
+  const answer = yield* runJjRead(['log', '--no-graph', '-r', `bookmarks(exact:${JSON.stringify(bookmark)})`, '-T', 'commit_id'], workspace)
   if (answer.exitCode !== 0)
     return yield* Effect.fail(
       refused(
@@ -317,7 +324,7 @@ const workingCopyOf = Effect.fn('working copy read')(function* (workspace: strin
 })
 
 const parentIdsOf = Effect.fn('working copy parents')(function* (workspace: string) {
-  const answer = yield* runJj(['log', '--no-graph', '-r', 'parents(@)', '-T', 'commit_id ++ "\\n"'], workspace)
+  const answer = yield* runJjRead(['log', '--no-graph', '-r', 'parents(@)', '-T', 'commit_id ++ "\\n"'], workspace)
   return (yield* answerOf(
     answer,
     `Cannot read the parents of ${workspace}`,
@@ -470,7 +477,7 @@ const review = Effect.fn('order review')(function* (input: { readonly packet: Ha
       'Review a linear attempt: an inventory of a merge cannot say which parent a changed path came from.',
     )
   // A base this repository does not have is refused as "not on the packet base", never as a resolved ancestry.
-  const ancestry = yield* runJj(['log', '--no-graph', '-r', `${input.packet.base} & ::@`, '-T', 'commit_id ++ "\\n"'], root)
+  const ancestry = yield* runJjRead(['log', '--no-graph', '-r', `${input.packet.base} & ::@`, '-T', 'commit_id ++ "\\n"'], root)
   const buildsOnBase = ancestry.exitCode === 0 && ancestry.stdout.split('\n').includes(input.packet.base)
   if (!buildsOnBase)
     return yield* refused(
@@ -496,7 +503,7 @@ const review = Effect.fn('order review')(function* (input: { readonly packet: Ha
 
 /** The commits in `base..tip`, each with how many parents it has: an attempt must be nonempty and every commit linear. */
 const attemptRangeOf = Effect.fn('attempt range')(function* (root: string, base: string, tip: string) {
-  const answer = yield* runJj(['log', '--no-graph', '-r', `${base}..${tip}`, '-T', 'commit_id ++ " " ++ parents.len() ++ "\\n"'], root)
+  const answer = yield* runJjRead(['log', '--no-graph', '-r', `${base}..${tip}`, '-T', 'commit_id ++ " " ++ parents.len() ++ "\\n"'], root)
   const lines = (yield* answerOf(
     answer,
     `Cannot read the commits from ${base} to ${tip} in ${root}`,

@@ -78,6 +78,13 @@ const run = (input: Command) =>
 const jj = (context: Context, args: ReadonlyArray<string>, cwd?: string) =>
   run({ context, command: 'jj', args: ['--no-pager', '--color', 'never', ...args], cwd })
 
+/**
+ * A read of a revision, a bookmark or the workspace list: none of it changes with an edit jj has not recorded, so it takes
+ * `--ignore-working-copy` and writes no operation. The held-work read below keeps its snapshot, because a workspace's
+ * unrecorded edits are exactly what it must see before someone forgets that workspace.
+ */
+const jjRead = (context: Context, args: ReadonlyArray<string>, cwd?: string) => jj(context, ['--ignore-working-copy', ...args], cwd)
+
 const validateName = (name: string) =>
   namePattern.test(name)
     ? Effect.succeed(name)
@@ -115,7 +122,7 @@ const fallbackBase = 'trunk()'
 
 /** A missing remote bookmark makes `jj log -r main@origin` fail; finding out whether it exists is a probe, not an error. */
 const revsetExists = (context: Context, revset: string) =>
-  Effect.map(Effect.exit(jj(context, ['log', '--no-graph', '-r', revset, '-T', 'commit_id'])), Exit.isSuccess)
+  Effect.map(Effect.exit(jjRead(context, ['log', '--no-graph', '-r', revset, '-T', 'commit_id'])), Exit.isSuccess)
 
 /**
  * The base every new workspace is created on: `main@origin` when that bookmark exists, else jj's `trunk()`, else the
@@ -124,7 +131,7 @@ const revsetExists = (context: Context, revset: string) =>
 const resolveBase = (input: { readonly context: Context; readonly base?: string | undefined }) =>
   Effect.gen(function* () {
     const revision = input.base ?? ((yield* revsetExists(input.context, trunkBookmark)) ? trunkBookmark : fallbackBase)
-    const lines = parseLines(yield* jj(input.context, ['log', '--no-graph', '-r', revision, '-T', heldTemplate]))
+    const lines = parseLines(yield* jjRead(input.context, ['log', '--no-graph', '-r', revision, '-T', heldTemplate]))
     if (lines.length !== 1) {
       return yield* new AgentWorkspaceError({
         message: `The base revset \`${revision}\` matched ${lines.length} commits; it must match exactly one.`,
@@ -161,7 +168,7 @@ const describeHeld = (held: ReadonlyArray<HeldChange>) =>
 
 const list = (context: Context) =>
   Effect.gen(function* () {
-    const workspaces = parseLines(yield* jj(context, ['workspace', 'list', '-T', listTemplate])).filter(([name = '']) => name.startsWith(workspacePrefix))
+    const workspaces = parseLines(yield* jjRead(context, ['workspace', 'list', '-T', listTemplate])).filter(([name = '']) => name.startsWith(workspacePrefix))
     return yield* Effect.forEach(workspaces, ([name = '', root = '', changeId = '']) =>
       Effect.map(heldChanges(context, { name, root, changeId }), (held): AgentWorkspace => ({ name, root, changeId, held })),
     )
