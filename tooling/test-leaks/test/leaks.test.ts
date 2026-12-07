@@ -52,6 +52,20 @@ describe('test-leak scan', () => {
     assert.deepStrictEqual(TestLeaks.tempPrefixesNamed("makeTempDirectory({ prefix: 'verify-periodic-' })"), ['verify-periodic-'])
   })
 
+  it('takes no `prefix:` that is no temp prefix, so a directory from another program is never a test home', () => {
+    // A palette scope's key, not a directory name: `m` once made every `/tmp/m…` directory this run's leftover.
+    assert.deepStrictEqual(TestLeaks.tempPrefixesNamed("const messages: PaletteScope = { prefix: 'm', rank: 20 }"), [])
+    assert.deepStrictEqual(TestLeaks.tempPrefixesNamed("const stamp = { when: [{ param: 'threadId', prefix: '' }] }"), [])
+    assert.deepStrictEqual(TestLeaks.tempPrefixesNamed("makeTempDirectory({ prefix: 'worker' })"), [])
+    assert.isFalse(
+      TestLeaks.isTestTemporaryHome({
+        home: '/tmp/mistralai-vibe-login-shell-2nu6gB',
+        roots,
+        prefixes: TestLeaks.tempPrefixesNamed("const messages: PaletteScope = { prefix: 'm', rank: 20 }"),
+      }),
+    )
+  })
+
   it('recognizes a test home by the mkdtemp directory or the home leaf, never by a prefix inside the path', () => {
     const prefixes = ['maocode-cli-', 'maocode-verify-']
     assert.isTrue(TestLeaks.isTestTemporaryHome({ home: '/var/folders/x/T/maocode-cli-JehgtG/home', roots, prefixes }))

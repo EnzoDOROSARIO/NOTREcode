@@ -22,8 +22,11 @@ of leak is named instead of accumulating.
    `kill <pid>` for the pids you started, and `rm -rf <path>` for each named directory. It never signals or deletes
    anything itself (executor rule 10), and it fails closed when `ps`, a temp root or a harness source cannot be read.
 
-The prefixes come from the harness sources at teardown time (`prefix: '…'` in `*/test/**/*.ts` and
-`verification/src/**/*.ts`), so a new test harness is covered without maintaining a list. A pid present before the run
+The prefixes come from the harness sources at teardown time (`prefix: '…-'` in `*/test/**/*.ts` and
+`verification/src/**/*.ts`), so a new test harness is covered without maintaining a list. Only a prefix ending with `-`
+counts: `mkdtemp` appends its six random characters with no separator, so a prefix without that boundary would claim
+unrelated directories (`prefix: 'm'` on a palette scope made every `/tmp/m…` directory this run's leftover), and the
+other `prefix:` keys in a test are other settings. A pid present before the run
 belongs to another session on the same machine: the check reports what this run leaked, not other runs' leftovers, and
 names those as a warning instead.
 

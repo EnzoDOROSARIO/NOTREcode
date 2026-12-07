@@ -189,7 +189,7 @@ const temporaryRoots = Effect.gen(function* () {
   return [root, real, '/tmp', '/private/tmp', '/var/tmp', '/private/var/tmp']
 })
 
-/** The test temporary-home prefixes: every `prefix: '…'` of a test, a test harness, or the verification checks. */
+/** The test temporary-home prefixes: every `prefix: '…-'` of a test, a test harness, or the verification checks. */
 const prefixesOf = (repoRoot: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
@@ -235,13 +235,17 @@ export class TestLeaks {
     })
 
   /**
-   * The literal start of each `prefix: '…'` a source file passes to `makeTempDirectory*`. A template keeps its literal
-   * part (`mao-share-${name}-` → `mao-share-`), which is the part a `mkdtemp` directory name keeps.
+   * The literal start of each `prefix: '…'` a source file names for a temporary directory. A template keeps its literal
+   * part (`mao-share-${name}-` → `mao-share-`), which is the part a `mkdtemp` directory name keeps. Only a prefix ending
+   * with `-` names a temporary directory: `mkdtemp` appends its six random characters with no separator, so a prefix
+   * without that boundary cannot be told apart from an ordinary name that merely begins alike. Every other `prefix:` in
+   * a test is some other setting — a palette scope's `prefix: 'm'` claimed `/tmp/mistralai-vibe-login-shell-…` for a
+   * temporary home and failed a system run on another program's directory.
    */
   static readonly tempPrefixesNamed = (source: string): ReadonlyArray<string> =>
     [...source.matchAll(prefixLiteral)].flatMap(match => {
       const prefix = match[1]
-      return prefix === undefined || prefix === '' ? [] : [prefix]
+      return prefix === undefined || !prefix.endsWith('-') ? [] : [prefix]
     })
 
   /**
