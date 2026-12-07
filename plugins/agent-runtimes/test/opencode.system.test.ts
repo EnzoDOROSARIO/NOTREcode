@@ -6,7 +6,21 @@ import { runsWatch } from '@maocode/runs'
 import { messagesSend, messagesWatch, type Message } from '@maocode/threads/contracts'
 import { approvalsPlugin } from '@maocode/tools-core'
 import { Deferred, Effect, Fiber, FileSystem, Stream } from 'effect'
-import { accountIn, detailOf, findPart, live, messagesOf, partsOf, scratch, session, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
+import {
+  accountIn,
+  detailOf,
+  findPart,
+  live,
+  messagesOf,
+  partsOf,
+  scratch,
+  session,
+  sessionMarkers,
+  spawns,
+  textOf,
+  threadWith,
+  withSession,
+} from './harness.ts'
 
 describe.concurrent('opencode run --format json', () => {
   live(

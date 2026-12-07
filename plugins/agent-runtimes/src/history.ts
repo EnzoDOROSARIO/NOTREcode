@@ -20,18 +20,35 @@ const decodeSession = Schema.decodeUnknownOption(SessionData)
 
 const sizeLabel = (size: number) => (size < 1024 ? `${size} B` : size < 1024 * 1024 ? `${Math.round(size / 1024)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`)
 
+type Attachment = Extract<Message['parts'][number], { readonly _tag: 'AttachmentRef' }>
+
+const isImage = (part: Attachment) => part.mediaType.startsWith('image/')
+
+/** A picture the artifact store holds: the only kind a turn can read back and hand to a CLI. */
+const isStoredImage = (part: Attachment) => isImage(part) && part.uri.startsWith('artifact:')
+
 /**
- * A message as the CLI reads it. Its text, and one line per attachment: the CLI receives text only, so a file is named
- * with what to do instead of vanishing, and a message of screenshots alone is still input the CLI answers.
+ * What the CLI is told about one attachment. A picture this turn hands the CLI is only named; one it cannot take is
+ * named with `vision_look` (the `vision.look` operation as a tool), which describes it for a text-only reader; any other
+ * file says it was not passed.
  */
-const promptLine = (message: Message) =>
+const attachmentLine = (part: Attachment, images: boolean) => {
+  const label = `${part.name ?? part.uri} (${part.mediaType}${part.size === undefined ? '' : `, ${sizeLabel(part.size)}`})`
+  if (isStoredImage(part) && images) return `[image ${label}: attached to this message]`
+  const instead = isImage(part)
+    ? `if your tools include maocode's vision_look, call it with image "${part.uri}" and your question to have a model with vision describe it; otherwise ask the person to describe it`
+    : 'ask the person to describe it or to switch the thread to a maocode model that reads files'
+  return `[attachment ${label}, ${part.uri}: this runtime reads text only, so the file is not passed to this runtime; ${instead}]`
+}
+
+/**
+ * A message as the CLI reads it. Its text, and one line per attachment, so a file is named with what to do instead of
+ * vanishing, and a message of screenshots alone is still input the CLI answers. `images` is whether this turn hands the
+ * CLI the pictures themselves.
+ */
+const promptLine = (message: Message, images = false) =>
   message.parts.flatMap(part => {
-    if (part._tag === 'AttachmentRef') {
-      const size = part.size === undefined ? '' : `, ${sizeLabel(part.size)}`
-      return [
-        `[attachment ${part.name ?? part.uri} (${part.mediaType}${size}), ${part.uri}: this runtime reads text only, so the file is not passed to this runtime; ask the person to describe it or to switch the thread to a maocode model that reads files]`,
-      ]
-    }
+    if (part._tag === 'AttachmentRef') return [attachmentLine(part, images)]
     if (part._tag !== 'Text') return []
     if (message.author.kind === 'agent') return [`[${message.author.id}] ${part.text}`]
     return [part.text]
@@ -107,12 +124,21 @@ export class ExternalThreadHistory {
   }
 
   /** The user input this turn sends: messages after `after` and up to `through`, never the agent's own writing. */
-  static readonly prompt = (input: { readonly threadId: string; readonly after: number; readonly through: number; readonly agent: string }) =>
-    Effect.map(ExternalThreadHistory.messages(input.threadId), messages => ExternalThreadHistory.promptOf(messages, input))
+  static readonly pending = (messages: ReadonlyArray<Message>, input: { readonly after: number; readonly through: number; readonly agent: string }) =>
+    messages.filter(message => message.seq > input.after && message.seq <= input.through && message.author.id !== participantIdOf(input.agent))
 
-  static readonly promptOf = (messages: ReadonlyArray<Message>, input: { readonly after: number; readonly through: number; readonly agent: string }) =>
-    messages
-      .filter(message => message.seq > input.after && message.seq <= input.through && message.author.id !== participantIdOf(input.agent))
-      .flatMap(promptLine)
+  /** The prompt text; `images` is whether the CLI receives the pending pictures themselves (`imagesOf`). */
+  static readonly promptOf = (
+    messages: ReadonlyArray<Message>,
+    input: { readonly after: number; readonly through: number; readonly agent: string; readonly images?: boolean },
+  ) =>
+    ExternalThreadHistory.pending(messages, input)
+      .flatMap(message => promptLine(message, input.images))
       .join('\n\n')
+
+  /** The pictures the pending messages carry, in order: what a CLI that takes images receives beside the prompt. */
+  static readonly imagesOf = (messages: ReadonlyArray<Message>, input: { readonly after: number; readonly through: number; readonly agent: string }) =>
+    ExternalThreadHistory.pending(messages, input).flatMap(message =>
+      message.parts.filter((part): part is Attachment => part._tag === 'AttachmentRef' && isStoredImage(part)),
+    )
 }

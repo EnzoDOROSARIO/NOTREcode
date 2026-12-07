@@ -101,15 +101,17 @@ const opencodeArgs = (input: ExternalProtocolArgs) => [
   '--standalone',
   ...(input.fullAccess ? ['--auto'] : []),
   ...(input.sessionId === null ? [] : ['--session', input.sessionId]),
+  ...(input.images ?? []).flatMap(image => ['--file', image.path]),
 ]
 
-/** `opencode run --format json [--model <provider/model>] --standalone [--session <id>]`, prompt on stdin. */
+/** `opencode run --format json [--model <provider/model>] --standalone [--session <id>] [--file <image>…]`, prompt on stdin. */
 export const opencodeProtocol: ExternalProtocol = {
   id: opencodeProtocolId,
   binary: 'opencode',
   defaultModel: 'opencode',
   args: opencodeArgs,
   stdin: prompt => prompt,
+  images: true,
   parseLine: opencodeEvents,
   // OpenCode reads its global AGENTS.md from its config directory (and `~/.claude/CLAUDE.md` when that is missing); its
   // login lives in the data directory, so an empty config directory keeps the account and drops the instructions.

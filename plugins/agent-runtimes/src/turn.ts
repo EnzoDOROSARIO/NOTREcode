@@ -8,7 +8,8 @@ import { activity, RunScope, runsRecord } from '@maocode/runs'
 import { type MessagePart, type ModelChange, modelChangePartKind, type ModelRef, messagesSend, threadsModel } from '@maocode/threads/contracts'
 import { approvalsGetMode, isFullAccess, workspaceRoot } from '@maocode/tools-core/contracts'
 import type { ChildProcessSpawner } from 'effect/process'
-import { Clock, Duration, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
+import { Clock, Duration, Effect, FileSystem, Option, Path, Ref, Result, Schema } from 'effect'
+import { Base64 } from 'effect/encoding'
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
@@ -17,6 +18,7 @@ import {
   ExternalAccountUnavailable,
   ExternalAgentFailure,
   type ExternalEvent,
+  type ExternalImage,
   type ExternalProtocol,
   type ExternalProtocolReport,
   ExternalProcessResult,
@@ -92,6 +94,14 @@ const refusalOf = (text: string): 'quota' | 'auth' | null => {
 }
 
 const noAccount: ExternalAccountLease = { account: null, environment: {} }
+
+const artifactScheme = 'artifact:'
+
+/** What `artifacts.get` answers with `include: "base64"`, read by id: the artifacts plugin is another plugin's. */
+const decodeArtifactBytes = Schema.decodeUnknownOption(Schema.Struct({ base64: Schema.NullOr(Schema.String) }))
+
+/** A picture's file name inside the turn's directory: its own name's safe characters, numbered so two never clash. */
+const imageFileName = (index: number, name: string | undefined) => `${index + 1}-${(name ?? 'image').replace(/[^\w.-]+/g, '_').slice(-80)}`
 
 /**
  * What one strict quota admission committed: the account and host a check proved, the reset a spent plan holds the turn
@@ -192,7 +202,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * the session's alias keeps the turn's messages, its usage and its next marker on the model that really answered.
      */
     const runModel = (asked === undefined ? (input.sessionModel ?? deps.model) : Option.getOrUndefined(cli)) ?? null
-    const prompt = yield* ExternalThreadHistory.prompt({ threadId: input.threadId, after: input.after, through: input.through, agent: input.agent })
+    const history = yield* ExternalThreadHistory.messages(input.threadId)
+    const range = { after: input.after, through: input.through, agent: input.agent }
+    const prompt = ExternalThreadHistory.promptOf(history, range)
+    /** The pictures this CLI receives itself; a text-only CLI is told about each one in the prompt instead. */
+    const pictures = deps.protocol.images === true ? ExternalThreadHistory.imagesOf(history, range) : []
     if (prompt.trim() === '')
       return yield* new ExternalAgentFailure({
         message: `no pending messages for ${input.agent} on thread ${input.threadId}`,
@@ -546,6 +560,43 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             dir => Effect.ignore(deps.fileSystem.remove(dir, { recursive: true })),
           )
 
+    /**
+     * The pending pictures, read from the artifact store and written into the thread workspace's `.tmp` for one local
+     * attempt, removed however it ends. A worker cannot read this machine's files, and a picture that cannot be read
+     * leaves the whole turn on the text prompt, which names every picture and the `vision.look` tool.
+     */
+    const withImages = <A, E, R>(local: boolean, use: (images: ReadonlyArray<ExternalImage>) => Effect.Effect<A, E, R>): Effect.Effect<A, E, R | Kernel> => {
+      if (!local || pictures.length === 0) return use([])
+      const directory = deps.path.join(root.root, '.tmp', 'maocode-images', runId)
+      const written = Effect.gen(function* () {
+        yield* deps.fileSystem.makeDirectory(directory, { recursive: true })
+        return yield* Effect.forEach(pictures, (picture, index) =>
+          Effect.gen(function* () {
+            const answer = yield* kernel
+              .invokeEncoded('artifacts.get', { id: picture.uri.slice(artifactScheme.length), include: 'base64' })
+              .pipe(withInvocation(as))
+            const base64 = Option.flatMapNullishOr(decodeArtifactBytes(answer), stored => stored.base64)
+            if (Option.isNone(base64)) return yield* Effect.fail(`${picture.uri} has no stored bytes`)
+            const bytes = Base64.decode(base64.value)
+            if (Result.isFailure(bytes)) return yield* Effect.fail(`${picture.uri} is not valid base64`)
+            const path = deps.path.join(directory, imageFileName(index, picture.name))
+            yield* deps.fileSystem.writeFile(path, bytes.success)
+            return { path, mediaType: picture.mediaType, base64: base64.value }
+          }),
+        )
+      }).pipe(
+        Effect.tapError(error =>
+          Effect.logWarning('the pictures could not be handed to the external agent; its prompt names them instead', { error: String(error) }),
+        ),
+        Effect.option,
+      )
+      return Effect.acquireUseRelease(
+        written,
+        images => use(Option.getOrElse(images, () => [])),
+        () => Effect.ignore(deps.fileSystem.remove(directory, { recursive: true })),
+      )
+    }
+
     /** One CLI process per account, until one is not refused or the attempts run out. */
     const attempts = Effect.gen(function* () {
       const failed: Array<string> = []
@@ -591,7 +642,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         // A lease naming a worker means the profile (and its quota) lives there: the CLI runs in that worker's snapshot.
         const host = leased.host
         const local = host === undefined || host === 'local'
-        const attempt = (exportDir: string | null, instructions: Readonly<Record<string, string>>) =>
+        const attempt = (exportDir: string | null, instructions: Readonly<Record<string, string>>, images: ReadonlyArray<ExternalImage>) =>
           Effect.gen(function* () {
             const leasedEnvironment =
               deps.protocol.id === vibeProtocolId && deps.auth === 'oidc' ? { ...leased.environment, ...vibeSubscriptionEnvironment } : leased.environment
@@ -601,7 +652,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               cwd: root.root,
               environment: { ...leasedEnvironment, ...instructions },
               protocol: deps.protocol,
-              prompt,
+              prompt: images.length === 0 ? prompt : ExternalThreadHistory.promptOf(history, { ...range, images: true }),
+              images,
               sessionId: resumable,
               fullAccess,
               // A worker's `mao mcp serve` would reach another installation: the remote runner never passes it on.
@@ -657,7 +709,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             if (report !== undefined && exportDir !== null) yield* readReport(exportDir, report, outcome.signal !== null)
             return outcome
           })
-        const ran = yield* withReportDir(exportDir => withInstructionScope(local, instructions => attempt(exportDir, instructions))).pipe(
+        const ran = yield* withReportDir(exportDir =>
+          withInstructionScope(local, instructions => withImages(local, images => attempt(exportDir, instructions, images))),
+        ).pipe(
           Effect.map((result): AttemptOutcome => ({ _tag: 'Ran', result })),
           // Only the one positively classified refusal may re-lease: nothing ran, so nothing repeats.
           Effect.catchTag('RemoteTurnNotDispatched', refusal => Effect.succeed<AttemptOutcome>({ _tag: 'Absent', refusal })),

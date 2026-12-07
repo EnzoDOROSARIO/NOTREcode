@@ -7,6 +7,7 @@ import {
   copilotAgentId,
   type ExternalEvent,
   type ExternalProtocol,
+  type ExternalImage,
   type ExternalProtocolArgs,
   type ExternalRateLimitWindow,
   type McpGatewayServer,
@@ -336,7 +337,18 @@ const claudeArgs = (input: ExternalProtocolArgs) => [
   ...(input.sessionId === null ? [] : ['--resume', input.sessionId]),
 ]
 
-const claudeStdin = (prompt: string) => `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: prompt }] } })}\n`
+/** The stream-json user message: the prompt, then each picture as an image block (base64), as the Messages API takes it. */
+const claudeStdin = (prompt: string, images: ReadonlyArray<ExternalImage> = []) =>
+  `${JSON.stringify({
+    type: 'user',
+    message: {
+      role: 'user',
+      content: [
+        { type: 'text', text: prompt },
+        ...images.map(image => ({ type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.base64 } })),
+      ],
+    },
+  })}\n`
 
 /** `claude -p --output-format stream-json --input-format stream-json --verbose [--model <id>] [--resume <s>]`, prompt on stdin. */
 export const claudeCodeProtocol: ExternalProtocol = {
@@ -345,6 +357,7 @@ export const claudeCodeProtocol: ExternalProtocol = {
   defaultModel: 'claude-code',
   args: claudeArgs,
   stdin: claudeStdin,
+  images: true,
   parseLine: claudeEvents,
   // `--setting-sources project,local` still reads `~/.claude/CLAUDE.md` (claude 2.1.314, measured): this switch drops every
   // CLAUDE.md, the project's included, and keeps the OAuth login that `--bare` would refuse.
@@ -386,12 +399,14 @@ const codexArgs = (input: ExternalProtocolArgs) => [
   // `codex exec` takes its model before the `resume` subcommand and the prompt, which are the turn's positionals.
   ...(input.model == null ? [] : ['--model', input.model]),
   ...(input.sessionId === null ? [] : ['resume', input.sessionId]),
+  // `-i` takes several values and would swallow the prompt: one `--image=<file>` each, after `resume`, which has its own.
+  ...(input.images ?? []).map(image => `--image=${image.path}`),
   input.prompt,
 ]
 
 /**
- * `codex exec --json --skip-git-repo-check --sandbox read-only|workspace-write [--model <id>] [resume <s>] <prompt>`, no
- * stdin.
+ * `codex exec --json --skip-git-repo-check --sandbox read-only|workspace-write [--model <id>] [resume <s>] [--image=<file>…]
+ * <prompt>`, no stdin.
  */
 export const codexProtocol: ExternalProtocol = {
   id: codexProtocolId,
@@ -399,6 +414,7 @@ export const codexProtocol: ExternalProtocol = {
   defaultModel: 'codex',
   args: codexArgs,
   stdin: () => null,
+  images: true,
   parseLine: codexEvents,
 }
 

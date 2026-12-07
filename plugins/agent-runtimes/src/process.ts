@@ -4,7 +4,7 @@ import { makeOscScanner, type TerminalNotification } from '@maocode/inbox/osc'
 import { shellEnvironment } from '@maocode/tools-core/contracts'
 import { Secrets } from '@maocode/runtime-contracts/secrets'
 import { Effect, Option, PlatformError, Redacted, Ref, Stream } from 'effect'
-import { ExternalAgentFailure, type ExternalEvent, type ExternalProtocol, type McpGatewayServer } from '@maocode/agent-runtime-contracts'
+import { ExternalAgentFailure, type ExternalEvent, type ExternalImage, type ExternalProtocol, type McpGatewayServer } from '@maocode/agent-runtime-contracts'
 import { terminalEvents } from './protocol-commandcode.ts'
 
 /** stderr kept for the run's reason line: enough for the CLI's own error, never the whole transcript. */
@@ -36,6 +36,8 @@ export interface ProcessRequest<E> {
   readonly fullAccess: boolean
   /** maocode's MCP server for this CLI (`ExternalProtocolArgs.mcpGateway`); only a turn on this machine is handed one. */
   readonly mcpGateway?: McpGatewayServer | undefined
+  /** The pictures a protocol with `images` receives; only a turn on this machine has them written to its workspace. */
+  readonly images?: ReadonlyArray<ExternalImage> | undefined
   /** Registers the way to stop the CLI and its process id (null when it runs on another machine), before it can produce output. */
   readonly register: (started: StartedCli) => void
   /** Drops the registration when the process scope closes, however it ended. */
@@ -96,7 +98,8 @@ export const runExternalProcess = <E>(
 > =>
   Effect.scoped(
     Effect.gen(function* () {
-      const stdin = request.protocol.stdin(request.prompt)
+      const images = request.images ?? []
+      const stdin = request.protocol.stdin(request.prompt, images)
       const args = request.protocol.args({
         prompt: request.prompt,
         sessionId: request.sessionId,
@@ -104,6 +107,7 @@ export const runExternalProcess = <E>(
         model: request.model,
         exportDir: request.exportDir,
         mcpGateway: request.mcpGateway ?? null,
+        images,
       })
       // The account's profile variables select its CLI session; the base is the calling thread's terminal environment, so
       // a shared server runs this CLI with the terminal that started the turn, not with its own allowlist alone. The lease

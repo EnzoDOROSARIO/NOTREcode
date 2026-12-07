@@ -241,6 +241,16 @@ export const McpGatewayServer = Schema.Struct({
 })
 export type McpGatewayServer = typeof McpGatewayServer.Type
 
+/**
+ * A picture the person attached, written into the thread workspace for one attempt: `path` for a CLI that takes an image
+ * file, `base64` for one that takes the bytes on its input.
+ */
+export interface ExternalImage {
+  readonly path: string
+  readonly mediaType: string
+  readonly base64: string
+}
+
 /** What one turn tells a protocol when it builds the CLI's arguments. */
 export interface ExternalProtocolArgs {
   readonly prompt: string
@@ -264,6 +274,8 @@ export interface ExternalProtocolArgs {
    * `mao mcp serve` would reach another installation. A protocol whose CLI takes no MCP config ignores it.
    */
   readonly mcpGateway?: McpGatewayServer | null
+  /** The pictures the pending messages carry, for a protocol that sets `images`; absent or empty otherwise. */
+  readonly images?: ReadonlyArray<ExternalImage>
 }
 
 /**
@@ -290,7 +302,12 @@ export interface ExternalProtocol {
   /** The complete argument list for one turn, including the prompt when the CLI takes it as an argument. */
   readonly args: (input: ExternalProtocolArgs) => ReadonlyArray<string>
   /** The line to write to stdin and then close, or null when the prompt goes in the arguments. */
-  readonly stdin: (prompt: string) => string | null
+  readonly stdin: (prompt: string, images?: ReadonlyArray<ExternalImage>) => string | null
+  /**
+   * The CLI receives the person's pictures (`ExternalProtocolArgs.images`, or the `images` its `stdin` gets). Absent means
+   * it reads text only: the prompt names each picture and the `vision.look` tool instead.
+   */
+  readonly images?: true
   /**
    * The CLI is a long-lived server that takes each turn as a request on its input (Codex's app-server), so the prompt is
    * in neither `args` nor `stdin` and the runtime drives the turn through that protocol's own session runner.

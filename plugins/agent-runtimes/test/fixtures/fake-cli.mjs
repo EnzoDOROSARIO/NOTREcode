@@ -123,14 +123,19 @@ if (mode === 'hang') {
     input += chunk
   })
   process.stdin.on('end', () => {
-    const prompt = input
+    const blocks = input
       .split('\n')
       .filter(line => line.trim() !== '')
       .map(line => JSON.parse(line))
       .flatMap(line => (Array.isArray(line.message?.content) ? line.message.content : []))
+    const text = blocks
       .filter(block => block.type === 'text')
       .map(block => block.text)
       .join('\n')
-    claude(prompt)
+    // The pictures a turn hands the CLI as stream-json image blocks: their media types and decoded sizes.
+    const images = blocks
+      .filter(block => block.type === 'image' && block.source?.type === 'base64')
+      .map(block => `${block.source.media_type}/${Buffer.from(block.source.data, 'base64').length}`)
+    claude(images.length === 0 ? text : `${text} images:${images.join(',')}`)
   })
 }
