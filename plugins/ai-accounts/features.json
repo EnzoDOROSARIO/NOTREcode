@@ -38,6 +38,11 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/g2-onboarding-touch/desktop-light-01-before.png",
           "phone": "apps/web/artifacts/g2-onboarding-touch/phone-light-01-before.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/scene-ai-accounts-populated-accounts-1280-dark.png",
+          "phone": "apps/web/artifacts/scene-ai-accounts-phone-accounts-390-dark.png"
         }
       ]
     },
