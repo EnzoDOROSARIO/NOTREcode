@@ -45,7 +45,7 @@ Tooltip row), its diff was correct, but main had fixed the same row in a review 
 | - | --- | -------- | ---------- | ---- | ----- |
 | G1 | `mao chat` printed only `[tool …]` lines for an external runtime: no answer, no line end | DF-a `chat.log` | agent-runtimes publishes `TextDelta` (stamped with the posted step) and `TurnFinished`; the CLI waits for it for every runtime | S | fixed `ksswrkprmyrr` |
 | G2 | Delegating took three calls (`threads new`, `approvals set-mode`, `chat`): only `-p` had `--permission-mode`, and `-p --detach` reaches the shared terminal server, never a `mao serve --port 0` | `--detach needs a running shared server` | `mao chat --permission-mode` | S | fixed `typwxyuunxot` |
-| G3 | A thread workspace has no `node_modules`: the helper spent 21.5 s on `pnpm install` because the brief told it to | DF-a seq 13 | a repo `.maocode/workspace.json` with `setup: ["pnpm install --frozen-lockfile --prefer-offline"]` (workspace-jj recipe; runs only after `mao trust grant`) | S | open: costs ~20 s per thread on every machine, owner decision |
+| G3 | A thread workspace has no `node_modules`: the helper spent 21.5 s on `pnpm install` because the brief told it to | DF-a seq 13 | a repo `.maocode/workspace.json` with `setup: ["pnpm install --frozen-lockfile --prefer-offline"]` (workspace-jj recipe; runs only after `mao trust grant`) | S | fixed: `.maocode/workspace.json` (DF5) |
 | G4 | `agent-runtimes` is off on a fresh home; `accounts adopt` does not say so, and `agents list` shows no `opencode` until it is on | `plugins list`: `○ agent-runtimes disabled` | adopt's result (and `mao setup`) names `mao plugins enable agent-runtimes` | S | open |
 | G5 | `accounts status` on OpenCode answers `unknown`: `opencode auth list --standalone` took 6.6 s cold against the 5 s `probeTimeoutMs` | status detail "did not answer within 5s" | ai-accounts `probeTimeoutMs` default 15 s, or a cold-start allowance | S | open |
 | G6 | `mao usage thread` says `0 turn(s) · cache hit 775%` for an external turn | DF-a | observability `usage.thread`: count external runs as turns, cap the hit rate at reads ÷ input | S | open |
@@ -64,6 +64,7 @@ Tooltip row), its diff was correct, but main had fixed the same row in a review 
 | DF2 | Each friction becomes a row here with the failing command, then a slice in the plan that owns the feature. | `DECIDED` (lead for the owner, 2026-12-06) |
 | DF3 | A DSH ↔ maocode result bridge (G10) through `dsh-compat` or MCP rather than a new channel. | `CANDIDATE` |
 | DF4 | Helpers run on cachyos with the OpenCode free models while the Claude and Codex plans are spent; Opus/Sol through the same recipe once a plan has room (`mao accounts quota <id>`). | `PREFERRED` |
+| DF5 | The repository declares `pnpm install --frozen-lockfile --prefer-offline` as its thread workspace setup step (`.maocode/workspace.json`); it runs only in a trusted project. | `DECIDED` (owner, 2026-12-07) |
 
 ## 5. Recipe for the lead (cachyos, one helper)
 
@@ -92,7 +93,7 @@ cd ../proj-threads/thread-$T && jj diff -r 'main@origin..@' --git > ../../$T.pat
 ```
 
 Back on the Mac: `scp` the patch, `jj new -B @ -m "<title>"`, `git apply`, then land as any helper's revision. End:
-`kill $(cat $S/serve.pid)`, `rm -rf $S`. The brief should say "node_modules may be missing" until G3 lands.
+`kill $(cat $S/serve.pid)`, `rm -rf $S`. A trusted project installs `node_modules` in each new thread workspace (G3).
 
 ## 6. Slices
 

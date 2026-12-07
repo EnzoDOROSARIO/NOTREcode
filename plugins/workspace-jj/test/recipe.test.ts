@@ -108,6 +108,16 @@ describe('recipe file', () => {
     }),
   )
 
+  it.live("this repository's own recipe installs dependencies offline, so a thread workspace starts with node_modules", () =>
+    Effect.gen(function* () {
+      const { fs, path } = yield* withPath
+      const repository = path.resolve(import.meta.dirname, '..', '..', '..')
+      const loaded = yield* load({ fs, path, project: repository })
+      assert.strictEqual(loaded.source, path.join(repository, '.maocode', 'workspace.json'))
+      assert.deepStrictEqual(loaded.definition.setup, ['pnpm install --frozen-lockfile --prefer-offline'])
+    }),
+  )
+
   it.live('withholds secrets unless the recipe opts in, and reads that opt-in from the file', () =>
     Effect.gen(function* () {
       const { fs, path, root, write } = yield* withPath
