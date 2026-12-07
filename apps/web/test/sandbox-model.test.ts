@@ -141,11 +141,11 @@ describe('the viewer lists every declared scene', () => {
     it.effect('filters by id, label or plugin, and a query nothing matches empties the list so the page can offer the way back', () =>
       Effect.gen(function* () {
         const listed = listedOf(yield* sandboxIndex())
-        // A phone scene is a viewport of a desktop scene, so 'phone' finds one per plugin that draws one.
-        assert.deepStrictEqual(
-          Scenes.search(listed, 'phone').flatMap(plugin => plugin.scenes.map(scene => scene.id)),
-          listed.flatMap(plugin => plugin.scenes.filter(scene => scene.viewport === 'phone').map(scene => scene.id)),
-        )
+        // A phone scene is a viewport of a desktop scene, so 'phone' finds one per plugin that draws one. It is a
+        // superset: a desktop scene may name a phone in its label (a paired phone's page), which the search matches too.
+        const phoneViewports = listed.flatMap(plugin => plugin.scenes.filter(scene => scene.viewport === 'phone').map(scene => scene.id))
+        const found = Scenes.search(listed, 'phone').flatMap(plugin => plugin.scenes.map(scene => scene.id))
+        for (const id of phoneViewports) assert.include(found, id)
         assert.deepStrictEqual(
           Scenes.search(listed, 'health').flatMap(plugin => plugin.scenes),
           listed.filter(plugin => plugin.plugin === 'health').flatMap(plugin => plugin.scenes),

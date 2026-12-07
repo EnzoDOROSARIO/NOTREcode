@@ -524,6 +524,20 @@ const drawn = {
         })
       }),
   },
+  relay: {
+    draw: ({ element, client, state }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/relay/ui/devices'))
+        yield* mountIsland({
+          component: module.default.component,
+          events: module.default.events,
+          props: {},
+          element: panelBox(element, state === 'phone' ? '100dvh' : '560px'),
+          layer: kernelLayer(client),
+          onEvent: () => {},
+        })
+      }),
+  },
   runs: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {

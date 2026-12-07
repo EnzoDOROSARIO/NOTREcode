@@ -3,6 +3,7 @@ import { callerRootedAtOwner, contribute, contributeEach, CurrentInvocation, def
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage'
 import { PairingFailure, pairingOffer } from '@maocode/pairing/contracts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { Clock, Duration, Effect, Option, PubSub, Queue, Ref, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
@@ -34,6 +35,7 @@ import { type PeerApp, PeerUrls } from './peer.ts'
 import { defaultPortalPacing } from './pace.ts'
 import { terminalQr } from './qr.ts'
 import { deviceRefusal, makeDeviceStore, migrations } from './store.ts'
+import { devicesSettingsSection } from './ui-metadata.ts'
 
 export interface RelayPluginOptions extends RelayOptions {
   /** Expands exposure entries (`@default`, `@admin`) into operation ids; the runtime passes its `exposureOf`. */
@@ -613,6 +615,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
           check: options.pairingCheck ?? Duration.seconds(1),
         }).map(whenLoaded),
         whenLoaded(exposures),
+        contributeUi({ plugin: 'relay', entries: [devicesSettingsSection] }),
       ]
     }),
   })

@@ -6991,9 +6991,18 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7))(effect@4.1.7)
       '@maocode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
       '@maocode/federation':
         specifier: workspace:*
         version: link:../federation
@@ -7021,6 +7030,9 @@ importers:
       '@maocode/transport':
         specifier: workspace:*
         version: link:../../packages/transport
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -7043,6 +7055,9 @@ importers:
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
       jsqr:
         specifier: 1.4.0
         version: 1.4.0

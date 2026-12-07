@@ -16,11 +16,15 @@
     "./peer": "./src/peer.ts",
     "./pair-options": "./src/pair-options.ts",
     "./cli/relay": "./src/cli/relay.ts",
-    "./tui/devices": "./src/tui/devices.ts"
+    "./tui/devices": "./src/tui/devices.ts",
+    "./ui/devices": "./src/ui/devices.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
+    "@maocode/design": "workspace:*",
     "@maocode/federation": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
@@ -30,6 +34,7 @@
     "@maocode/storage": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/transport": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "uqr": "0.1.3"
   },
@@ -39,6 +44,7 @@
     "@maocode/reviews": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/threads": "workspace:*",
+    "happy-dom": "catalog:",
     "jsqr": "1.4.0"
   },
   "maocode": {

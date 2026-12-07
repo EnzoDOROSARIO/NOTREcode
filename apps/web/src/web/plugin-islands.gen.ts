@@ -89,6 +89,7 @@ export const pluginIslands = {
   '@maocode/project-checks/ui/results-card': () => import('@maocode/project-checks/ui/results-card'),
   '@maocode/project-scripts/ui/scripts-menu': () => import('@maocode/project-scripts/ui/scripts-menu'),
   '@maocode/prompt-stash/ui/prompts': () => import('@maocode/prompt-stash/ui/prompts'),
+  '@maocode/relay/ui/devices': () => import('@maocode/relay/ui/devices'),
   '@maocode/reviews/ui/diff-stat': () => import('@maocode/reviews/ui/diff-stat'),
   '@maocode/reviews/ui/pending': () => import('@maocode/reviews/ui/pending'),
   '@maocode/reviews/ui/review': () => import('@maocode/reviews/ui/review'),
