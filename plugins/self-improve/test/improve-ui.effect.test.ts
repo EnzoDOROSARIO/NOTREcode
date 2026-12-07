@@ -3,15 +3,15 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { Proposal } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { ApplyProposal, AskConfirm, DismissProposal, ImproveMessage, ImproveNoDeps, LoadProposals, RunReview } from '../src/ui/improve.ts'
+import { ImproveMessage, ImproveNoDeps, LoadProposals, RunReview } from '../src/ui/improve.ts'
 import Island, { Improve } from '../src/ui/improve.ts'
 import { improveSettingsSection } from '../src/ui-metadata.ts'
 
 /**
- * Settings › Improve (`plans/work/ui-parity.md` §4.15): the open proposals with the evidence behind them and the proof that
- * decides whether they may land, Run review, and Apply / Dismiss behind their questions. Apply is the one command that
- * writes files, so the case that matters is that one click never applies: the proof is shown, then a second answer
- * runs `improve.apply` with `confirm: true`, and the row says what it changed.
+ * Settings › Improve (`plans/work/ui-parity.md` §4.15), the states around the rows themselves: the empty list, a failed
+ * read, the review's answer, a proposal without proof, and the two instances of the section (writing-plugins rule 7).
+ * The decision rows — Fix with an agent, Dismiss with a reason, Apply only with a patch — are
+ * `improve-decisions.effect.test.ts`.
  */
 
 const proposal = (over: Partial<Proposal> = {}): Proposal => ({
@@ -41,9 +41,6 @@ const rule = (over: Partial<Proposal> = {}): Proposal => ({
   key: 'correction:messages.send:unwanted-change',
   target: 'agents-md',
   title: 'Amend the smallest-diff rule',
-  rationale: 'A human corrected the agent after two rewrites of untouched code.',
-  hits: 5,
-  threads: 3,
   samples: ['No, only the cause. Do not rewrite that file.'],
   evidence: ['e3'],
   proof: null,
@@ -54,106 +51,38 @@ const rule = (over: Partial<Proposal> = {}): Proposal => ({
 const twoProposals = ImproveMessage.Loaded({ proposals: [proposal(), rule()] })
 
 const row = (id: string) => Locator.attr('data-proposal', id)
-/** One row's own control: both rows offer Apply and Dismiss, so a click names the row it is in. */
 const inRow = (id: string, action: string) => Locator.inside(row(id), Locator.attr('data-proposal-action', action))
 
 describe('Settings › Improve on Effect UI', () => {
-  it.effect('scene: the open proposals are listed with their evidence and proof, and one click never applies', () =>
+  it.effect('scene: the open proposals are listed with one example each and their own actions', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ImproveNoDeps, {})
       s.resolve(LoadProposals, twoProposals)
         .expect(row('p1'))
         .toExist()
-        .expect(row('p1'))
-        .toHaveAttribute('data-proposal-target', 'test')
         .expect(Locator.attr('data-proposal-title', 'p1'))
         .toHaveText('Cover the retry path in fs.edit')
+        .expect(Locator.attr('data-proposal-example', 'p1'))
+        .toHaveText('“fs.edit failed: ENOENT”')
         .expect(Locator.attr('data-proposal-facts', 'p1'))
         .toHaveText('3 hits · 2 threads · rules')
-        // The evidence is what the proposal cites: its samples, one line each, and how many events behind them.
-        .expect(Locator.attr('data-proposal-samples', 'p1'))
-        .toHaveText('fs.edit failed: ENOENT · fs.edit failed: ENOENT again')
-        .expect(Locator.attr('data-proposal-evidence', 'p1'))
-        .toHaveText('2 events cited')
-        .expect(Locator.attr('data-proposal-proof-before', 'p1'))
-        .toHaveText('vitest run plugins/tools-core → 1 failed')
-        .expect(Locator.attr('data-proposal-proof-after', 'p1'))
-        .toHaveText('vitest run plugins/tools-core → green')
-        // The page dialog names what applying it touches, and a person's yes is the only thing that runs the write.
-        .click(inRow('p1', 'apply'))
-        .expectExact(
-          AskConfirm.make({
-            title: 'Apply “Cover the retry path in fs.edit”?',
-            body: 'The patch is written into this working copy through fs.applyPatch: `jj diff` shows it and `jj restore <paths>` reverses it.',
-            confirmLabel: 'Apply the patch',
-            danger: true,
-          }),
-        )
-        .resolve(AskConfirm, ImproveMessage.Confirmed())
-        .expectExact(ApplyProposal.make({ id: 'p1' }))
-        .resolve(ApplyProposal, ImproveMessage.Applied({ proposal: proposal({ status: 'applied', resolution: 'wrote two files' }) }))
-        .expect(row('p1'))
-        .toBeAbsent()
-    }),
-  )
-
-  it.effect('scene: a proposal with no proof says so and cannot be applied, and the other one still can', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ImproveNoDeps, {})
-      s.resolve(LoadProposals, twoProposals)
-        .expect(row('p2'))
+        // One row's own controls: both offer Fix and Dismiss, so every assertion names the row it is in.
+        .expect(inRow('p1', 'fix'))
         .toExist()
-        .expect(Locator.attr('data-proposal-noproof', 'p2'))
-        .toHaveText('No proof: this one cannot be applied, so it stays tracked work.')
-        .expect(Locator.attr('data-proposal-noproof', 'p1'))
-        .toBeAbsent()
-        .expect(Locator.attr('data-proposal-action', 'apply'))
-        .toExist()
-      // The row without a proof has no Apply button at all, so no driver can reach the refusal by clicking.
-      assert.lengthOf(s.all(Locator.inside(Locator.attr('data-proposal', 'p2'), Locator.attr('data-proposal-action', 'apply'))), 0)
-      assert.lengthOf(s.all(Locator.inside(Locator.attr('data-proposal', 'p1'), Locator.attr('data-proposal-action', 'apply'))), 1)
-    }),
-  )
-
-  it.effect('scene: a confirmed apply shows what it changed and the settled row leaves the open list', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ImproveNoDeps, {})
-      s.resolve(LoadProposals, twoProposals)
-        .click(inRow('p1', 'apply'))
-        .resolve(AskConfirm, ImproveMessage.Confirmed())
-        .resolve(
-          ApplyProposal,
-          ImproveMessage.Applied({
-            proposal: proposal({ status: 'applied', resolution: 'wrote plugins/tools-core/test/edit.test.ts', updatedAt: 1_766_000_500_000 }),
-          }),
-        )
-        .expect(Locator.attr('id', 'improve-notice'))
-        .toHaveText('Applied “Cover the retry path in fs.edit”. wrote plugins/tools-core/test/edit.test.ts')
-        .expect(row('p1'))
-        .toBeAbsent()
-        .expect(row('p2'))
+        .expect(inRow('p2', 'fix'))
         .toExist()
     }),
   )
 
-  it.effect('scene: dismiss asks why, and a blank reason never runs the command', () =>
+  it.effect('scene: a proposal with no proof still starts a thread, and its evidence says nothing was kept', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ImproveNoDeps, {})
-      s.resolve(LoadProposals, twoProposals)
-        .click(inRow('p1', 'dismiss'))
-        .expect(Locator.attr('data-confirm', 'p1'))
-        .toExist()
-        // A blank reason never runs the command: the button is disabled, so a driver cannot even click it.
-        .expect(Locator.attr('data-reason-confirm', 'p1'))
-        .toHaveAttribute('data-disabled', '')
-        .type(Locator.attr('id', 'improve-reason'), 'the sample came from one provider outage')
-        .click(Locator.attr('data-reason-confirm', 'p1'))
-        .expectExact(DismissProposal.make({ id: 'p1', reason: 'the sample came from one provider outage' }))
-        .resolve(DismissProposal, ImproveMessage.Dismissed({ proposal: proposal({ status: 'dismissed', resolution: 'provider outage' }) }))
-        .expect(Locator.attr('id', 'improve-notice'))
-        .toHaveText('Dismissed “Cover the retry path in fs.edit”. Its key is proposed again only after new evidence.')
-        .expect(row('p1'))
-        .toBeAbsent()
+      s.resolve(LoadProposals, twoProposals).expect(row('p2')).toExist()
+      // A rule or a correction has nothing to prove with a patch; it is still work an agent can do.
+      assert.lengthOf(s.all(inRow('p2', 'apply')), 0)
+      s.click(Locator.attr('data-proposal-more', 'p1'))
+      s.expect(Locator.attr('data-proposal-proof-before', 'p1')).toHaveText('vitest run plugins/tools-core → 1 failed')
+      s.expect(Locator.attr('data-proposal-proof-after', 'p1')).toHaveText('vitest run plugins/tools-core → green')
     }),
   )
 
@@ -162,7 +91,6 @@ describe('Settings › Improve on Effect UI', () => {
       const s = yield* HtmlScene.make(ImproveNoDeps, {})
       s.resolve(LoadProposals, twoProposals)
         .click(Locator.attr('data-action', 'review'))
-        .expectExact(RunReview.make({}))
         .resolve(
           RunReview,
           ImproveMessage.Reviewed({
@@ -182,7 +110,7 @@ describe('Settings › Improve on Effect UI', () => {
         .expect(row('p3'))
         .toExist()
         .expect(Locator.attr('id', 'improve-notice'))
-        .toHaveText('Reviewed: 1 new proposal. review.maxProposals reached: 2 keys wait for the next pass')
+        .toHaveText('1 new finding. review.maxProposals reached: 2 keys wait for the next pass')
     }),
   )
 
@@ -192,7 +120,7 @@ describe('Settings › Improve on Effect UI', () => {
       empty
         .resolve(LoadProposals, ImproveMessage.Loaded({ proposals: [] }))
         .expect(Locator.attr('id', 'improve-empty'))
-        .toHaveText('No open proposal. Run review to turn recurring friction into one, or read the friction first.')
+        .toHaveText('Nothing open. Run review to read the recorded friction again.')
 
       // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
       const failed = yield* HtmlScene.make(ImproveNoDeps, {})

@@ -3,42 +3,96 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { improveApply, improveDismiss, improveProposals, improveReview, Proposal } from '../contracts.ts'
 import { Effect, Layer, Schema } from 'effect'
-import { askPerson } from '@maocode/web-plugin/ask-person'
-import { PageDialog } from '@maocode/web-plugin/dialog'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { describeError } from '@maocode/web-plugin/errors'
+import { iconMasks } from '@maocode/web-plugin/icons'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
- * Settings › Improve (`plans/work/ui-parity.md` §4.15): the open proposals the self-improve plugin raised, each with the
- * evidence it cites and the before/after proof that decides whether it may land, Run review (`improve.review`), and
- * Apply / Dismiss behind their questions. The CLI and the palette could reach these operations and printed text; a
- * proposal's evidence and proof had nowhere to be read before it was applied, so the section is a view, not a form.
+ * Settings › Improve (`plans/work/ui-parity.md` §4.15, r85 forms round): the open findings the self-improve plugin raised,
+ * one decision each. The owner read the old section and said he had no idea what to do with the results and that the Apply
+ * dialog was weird, so every row carries the same three things in the same order:
  *
- * Apply is the one command here that writes files: it is human-only (the button asks first and shows what it will
- * touch), it sends `confirm: true` and nothing else, and the settled row says what it changed. A proposal without a
- * proof is drawn without an Apply button because `improve.apply` refuses it: tracked work, never a blind write.
+ * 1. one primary, Fix with an agent: the page starts a thread whose first message is `threadTask`, the finding written as
+ *    a task with its evidence and its proof, and opens it. No page dialog, no `confirm` flag: acting is starting work.
+ * 2. one secondary, Dismiss: its four reasons open in the row (Dependabot's and Sentry's ring around it), a click stores
+ *    `improve.dismiss` with the reason, and the notice keeps an Undo for as long as it shows.
+ * 3. Apply this patch, only on a finding that carries one: it folds the patch out in the row and the second click writes
+ *    it through `improve.apply` (human-only, `confirm: true`); the diff is the question, so no dialog asks one.
+ *
+ * What the row shows first is what the finding is about: its title, its hits, one example of the repeated text, and the
+ * one line on what changes if it lands. The other quotes, the cited events and the before/after commands wait behind
+ * `See the evidence`, because four copies of one error and two shell commands told a person nothing.
+ *
+ * The section is a view, not a form: Run review (`improve.review`) re-reads the recorded friction with deterministic rules,
+ * and the edge of the list offers the other way to go: a question for an agent, answered on the page, that starts a thread
+ * too (the settings page is its own dialog, so a page dialog here would be a dialog on a dialog).
  */
 
 export const ImproveMessage = UiSchema.TaggedEnum({
   Loaded: { proposals: Schema.Array(Proposal) },
   /** What `improve.review` raised, with the review's warnings: the proposals join the list, nothing re-reads. */
   Reviewed: { proposals: Schema.Array(Proposal), warnings: Schema.Array(Schema.String) },
-  /** The proposal the command returned, with its resolution: the row leaves the open list and the notice says why. */
+  /** The proposal the write returned, with its resolution: the row leaves the open list and the notice says why. */
   Applied: { proposal: Proposal },
   Dismissed: { proposal: Proposal },
-  TypedReason: { value: Schema.String },
+  /** The thread a Fix with an agent or a question started, so the row names it and can open it. */
+  ThreadStarted: { id: Schema.String, thread: Schema.String, title: Schema.String },
+  /** The start failed (`threads.create` or `messages.send`): the row says why and keeps its button. */
+  ThreadFailed: { id: Schema.String, message: Schema.String },
   ClickedReview: {},
+  ClickedFix: { id: Schema.String },
+  /** Apply folds the patch out; `apply-confirm` writes it. One command, two clicks, and the diff is the question. */
   ClickedApply: { id: Schema.String },
-  ClickedDismiss: { id: Schema.String },
-  Cancelled: {},
-  Confirmed: {},
+  /** Which row shows its full evidence, its patch, or its dismissal reasons; one at a time. */
+  Toggled: { id: Schema.String, fold: Schema.Literals(['evidence', 'patch', 'dismiss']) },
+  DismissedWith: { id: Schema.String, reason: Schema.String },
+  Undone: {},
+  TypedQuestion: { value: Schema.String },
+  /** A started thread opens in the page (`thread.open`, as the palette runs it): the row's Open, or the question's answer. */
+  ClickedThread: { thread: Schema.String, title: Schema.String },
+  ClickedAsk: { take: Schema.Boolean },
   Failed: { message: Schema.String },
 })
+
+/** Each finding starts as work: the title of the thread, the finding as its task. */
+export const threadTitle = (proposal: Proposal): string => proposal.title.slice(0, 120)
+
+const bullets = (lines: ReadonlyArray<string>): string => lines.map(line => `- ${line}`).join('\n')
+
+/**
+ * The finding written as a task for the thread it starts: what was seen, one example, the proof that shows it is done,
+ * and what to do. A person who reads the thread first sees the same thing the row showed.
+ */
+export const threadTask = (proposal: Proposal): string => {
+  const example = proposal.samples[0]
+  const proof = proposal.proof ?? null
+  return [
+    `A recorded finding from the harness's own friction log (improve ${proposal.id}, target ${proposal.target}).`,
+    '',
+    bullets([
+      `**What to change**: ${proposal.title}`,
+      `**Why**: ${proposal.rationale}`,
+      `**Seen**: ${TextKit.plural({ count: proposal.hits, one: 'hit' })} across ${TextKit.plural({ count: proposal.threads, one: 'thread' })}`,
+      ...(example === undefined ? [] : [`**One example**: “${example}”`]),
+      ...(proof === null ? [] : [`**Reproduce**: \`${proof.before}\``, `**Done when**: \`${proof.after}\``]),
+    ]),
+    '',
+    'Read the evidence before changing anything; if it does not reproduce, say so and stop instead of guessing.',
+  ].join('\n')
+}
+
+/** The reasons a Dismiss offers: Dependabot's and Sentry's set, in the words a person uses here. */
+const dismissReasons = [
+  { id: 'not-real', label: 'Not a real problem', stored: 'Not a real problem' },
+  { id: 'fixed', label: 'Fixed elsewhere', stored: 'Fixed elsewhere' },
+  { id: 'wont-fix', label: "Won't fix", stored: "Won't fix" },
+  { id: 'duplicate', label: 'Duplicate', stored: 'Duplicate' },
+] as const
 
 /** `improve.proposals`: the open ones, newest first. Settled proposals (applied, accepted, dismissed) are the CLI's and `improve.verdict`'s. */
 export class LoadProposals extends Command.Service<LoadProposals>()('improve-island/LoadProposals', {
@@ -80,40 +134,7 @@ export class RunReview extends Command.Service<RunReview>()('improve-island/RunR
   )
 }
 
-/** `improve.apply`: the one write. `confirm: true` is not a default anywhere: the section only sends it after its question. */
-/** Apply asks first: a person answers it in the page dialog, and their answer is `Confirmed` or `Cancelled`. */
-export class AskConfirm extends Command.Service<AskConfirm>()('improve-island/AskConfirm', {
-  args: { title: Schema.String, body: Schema.String, confirmLabel: Schema.String, danger: Schema.Boolean },
-  success: ImproveMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const dialogs = yield* PageDialog
-      return ({
-        title,
-        body,
-        confirmLabel,
-        danger,
-      }: {
-        readonly title: string
-        readonly body: string
-        readonly confirmLabel: string
-        readonly danger: boolean
-      }) =>
-        askPerson<typeof ImproveMessage.Type>(dialogs, {
-          plugin: 'self-improve',
-          title,
-          body,
-          confirmLabel,
-          tone: danger ? 'danger' : 'primary',
-          yes: ImproveMessage.Confirmed(),
-          no: ImproveMessage.Cancelled(),
-          busy: message => ImproveMessage.Failed({ message }),
-        })
-    }),
-  )
-}
-
+/** `improve.apply`: the one write. `confirm: true` follows a person clicking a folded-out diff, never a default. */
 export class ApplyProposal extends Command.Service<ApplyProposal>()('improve-island/ApplyProposal', {
   args: { id: Schema.String },
   success: ImproveMessage,
@@ -132,7 +153,7 @@ export class ApplyProposal extends Command.Service<ApplyProposal>()('improve-isl
   )
 }
 
-/** `improve.dismiss`: the reason is required, so the question asks for one and the button waits for it. */
+/** `improve.dismiss`: the reason is required and comes from a chip (the optional note the CLI takes stays a CLI thing). */
 export class DismissProposal extends Command.Service<DismissProposal>()('improve-island/DismissProposal', {
   args: { id: Schema.String, reason: Schema.String },
   success: ImproveMessage,
@@ -151,24 +172,93 @@ export class DismissProposal extends Command.Service<DismissProposal>()('improve
   )
 }
 
-const pillBase = { paddingBlock: 0, $raw: { paddingInline: '7px' }, borderRadius: 'xs', fontSize: '2xs', fontWeight: 'medium' } as const
+/**
+ * `threads.create` then `messages.send`: this page's commands for a thread (`thread.create`, `thread.focus`), which is also
+ * what an agent's WebMCP call runs. The row reports `ThreadStarted` with the id, or `ThreadFailed` with the recovery.
+ */
+export class StartThread extends Command.Service<StartThread>()('improve-island/StartThread', {
+  args: { id: Schema.String, title: Schema.String, prompt: Schema.String },
+  success: ImproveMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ id, title, prompt }: { readonly id: string; readonly title: string; readonly prompt: string }) =>
+        client.invokeById('threads.create', { title }).pipe(
+          Effect.flatMap(output =>
+            Effect.gen(function* () {
+              const thread = typeof output === 'string' ? output : threadIdOf(output)
+              if (thread === '') return ImproveMessage.ThreadFailed({ id, message: 'threads.create answered without a thread id; check the threads plugin.' })
+              return yield* client.invokeById('messages.send', { thread, parts: [{ _tag: 'Text', text: prompt }] }).pipe(
+                Effect.match({
+                  onSuccess: () => ImproveMessage.ThreadStarted({ id, thread, title }),
+                  onFailure: error =>
+                    ImproveMessage.ThreadFailed({
+                      id,
+                      message: `The thread ${thread} started, but its task did not post: ${describeError(error)}`,
+                    }),
+                }),
+              )
+            }),
+          ),
+          Effect.catch(error => Effect.succeed(ImproveMessage.ThreadFailed({ id, message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/** `threads.create`'s answer: the thread id, which every output of it carries from `id` or `thread.id`. */
+const threadIdOf = (output: unknown): string => {
+  if (typeof output !== 'object' || output === null) return ''
+  const record = output as Record<string, unknown>
+  if (typeof record['id'] === 'string') return record['id']
+  const thread = record['thread']
+  return typeof thread === 'object' && thread !== null && typeof (thread as Record<string, unknown>)['id'] === 'string'
+    ? ((thread as Record<string, string>)['id'] ?? '')
+    : ''
+}
 
 const styles = {
   list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'flex',
     flexDirection: 'column',
-    gap: 0.75,
+    gap: 0.5,
     paddingBlock: 1.25,
-    paddingInline: 1.75,
+    paddingInline: 1.5,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
-  head: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }),
-  target: css.class(pillBase, { backgroundColor: 'accent-subtle', color: 'accent-ink', textTransform: 'uppercase', letterSpacing: 'open' }),
-  title: css.class({ flex: '1 1 auto', minWidth: '0px', margin: 0, fontSize: 'md', fontWeight: 'semibold', overflowWrap: 'anywhere' }),
-  facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
-  text: css.class({ margin: 0, fontSize: 'sm', color: 'fg-muted', overflowWrap: 'anywhere' }),
-  samples: css.class({ margin: 0, paddingInline: 2, fontSize: 'sm', fontFamily: 'mono', color: 'fg-muted', overflowWrap: 'anywhere' }),
+  /** Title, then the one line under it: the finding, never the finding's type as a badge in front of it. */
+  titleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }),
+  title: css.class({ flex: '1 1 auto', minWidth: '0px', margin: 0, fontSize: 'md', fontWeight: 'medium', overflowWrap: 'anywhere' }),
+  target: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs' }),
+  facts: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
+  example: css.class({ margin: 0, fontSize: 'sm', color: 'fg-muted', fontFamily: 'mono', overflowWrap: 'anywhere' }),
+  actions: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 1,
+    marginTop: 0.5,
+    phone: { display: 'grid', gridTemplateColumns: '1fr 1fr' },
+  }),
+  primaryAction: css.class({ phone: { gridColumn: '1 / -1', minHeight: '44px' } }),
+  toolbar: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5, marginBottom: 1.25 }),
+  /** One fold: the evidence, the diff, or the reasons. Hairline box, quiet, never a dialog. */
+  fold: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.75,
+    marginTop: 0.5,
+    paddingBlock: 1,
+    paddingInline: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-muted',
+  }),
+  samples: css.class({ margin: 0, paddingInline: 1.5, fontSize: 'sm', fontFamily: 'mono', color: 'fg-muted', overflowWrap: 'anywhere' }),
   proof: css.class({
     margin: 0,
     padding: 0,
@@ -181,22 +271,47 @@ const styles = {
     overflowWrap: 'anywhere',
   }),
   proofStep: css.class({ color: 'fg-muted', fontSize: 'xs', textTransform: 'uppercase', letterSpacing: 'open', marginRight: 1 }),
-  actions: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
-  toolbar: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5, marginBottom: 1.5 }),
-  confirm: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1.5,
-    marginTop: 0.75,
-    paddingBlock: 1.25,
-    paddingInline: 1.5,
+  diff: css.class({
+    margin: 0,
+    padding: 1,
+    maxHeight: '16rem',
+    overflow: 'auto',
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: 'danger',
-    borderRadius: 'md',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    backgroundColor: 'bg-raised',
+    fontSize: 'xs',
+    fontFamily: 'mono',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
   }),
-  field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'sm', color: 'fg-muted' }),
-  reasonField: css.class({
+  reasons: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.75 }),
+  /** The thread a row started: a quiet line with the way into it. */
+  threadLine: css.class({ display: 'flex', alignItems: 'center', gap: 1, margin: 0, fontSize: 'sm', color: 'fg-muted' }),
+  /** Undo rides the toast slot's corner (`rail-undo-toast.ts`'s pattern) so the last dismissal is one click back. */
+  undo: css.class({
+    alignSelf: 'flex-start',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    paddingBlock: 0.25,
+    paddingInline: 0.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    phone: { minHeight: '44px' },
+  }),
+  ask: css.class({ display: 'flex', flexDirection: 'column', gap: 1, marginTop: 1.5 }),
+  field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
+  fieldLabel: css.class({ fontSize: 'sm', color: 'fg-muted' }),
+  question: css.class({
     boxSizing: 'border-box',
     width: '100%',
     minHeight: '32px',
@@ -211,19 +326,25 @@ const styles = {
     font: 'inherit',
     fontSize: 'md',
     _focusVisible: { borderColor: 'accent' },
-    phone: { minHeight: '44px' },
+    phone: { minHeight: '44px', fontSize: 'lg' },
   }),
+  questionBox: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
 }
 
 const ImproveModel = Schema.Struct({
   proposals: Schema.Array(Proposal),
-  /** The row whose question is open and which question it is; `null` when none is. */
-  pending: Schema.NullOr(Schema.Struct({ id: Schema.String, kind: Schema.Literals(['apply', 'dismiss']) })),
-  /** The dismissal's reason, kept while the question is open and cleared when it closes. */
-  reason: Schema.String,
+  /** The row whose fold is open, and which fold; `null` when none is. */
+  open: Schema.NullOr(Schema.Struct({ id: Schema.String, fold: Schema.Literals(['evidence', 'patch', 'dismiss']) })),
+  /** The thread each finding started, by proposal id: the row names it and opens it instead of starting a second. */
+  threads: Schema.Record(Schema.String, Schema.Struct({ thread: Schema.String, title: Schema.String })),
+  /** Why a row's start failed, by proposal id: the row keeps its button and shows the reason. */
+  failed: Schema.Record(Schema.String, Schema.String),
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
+  /** The question for an agent, and whether its box is open. */
+  question: Schema.String,
+  asking: Schema.Boolean,
 })
 
 type ImproveModel = typeof ImproveModel.Type
@@ -235,117 +356,168 @@ const ImproveDef = Html.component({ name: 'Improve', model: ImproveModel, messag
 const factsOf = (proposal: ProposalRow): string =>
   `${TextKit.plural({ count: proposal.hits, one: 'hit' })} · ${TextKit.plural({ count: proposal.threads, one: 'thread' })} · ${proposal.source}`
 
-/** The events the proposal cites; `maxEvents` pruning deleted the events themselves, so the ids are what is left. */
-const evidenceOf = (proposal: ProposalRow): string => {
-  const cited = proposal.evidence?.length ?? 0
-  return cited === 0 ? 'No event cited' : `${TextKit.plural({ count: cited, one: 'event' })} cited`
-}
+/** The review's answer: how many findings it raised, and what it could not do in this pass. */
+const reviewedNotice = (created: number, warnings: ReadonlyArray<string>): string =>
+  created === 0
+    ? `No new finding.${warnings.length === 0 ? '' : ` ${warnings.join(' ')}`}`
+    : `${TextKit.plural({ count: created, one: 'new finding' })}.${warnings.length === 0 ? '' : ` ${warnings.join(' ')}`}`
 
-/** The question Apply asks: what the write touches, and how to undo it. */
-const applyNote = (proposal: ProposalRow, patch: boolean): string =>
-  patch
-    ? `Apply “${proposal.title}”? The patch is written into this working copy through fs.applyPatch: \`jj diff\` shows it and \`jj restore <paths>\` reverses it.`
-    : `Apply “${proposal.title}”? It carries no patch: the proposal is marked accepted as tracked work, and no file changes.`
+const without = <Value>(record: Readonly<Record<string, Value>>, key: string): Record<string, Value> =>
+  Object.fromEntries(Object.entries(record).filter(([other]) => other !== key))
 
-/** One row: what the proposal says, the evidence behind it, its proof, and the two questions it can ask. */
+/** One row: what the finding is, its one action, and the fold it opens. */
 const proposalRow = ImproveDef.fragment((h, model: ImproveModel, proposal: ProposalRow) => {
+  const open = model.open !== null && model.open.id === proposal.id ? model.open.fold : null
+  const started = model.threads[proposal.id]
+  const failed = model.failed[proposal.id]
+  const primary = started === undefined
   return h.li
     .key(proposal.id)
     .attr('data-proposal', proposal.id)
-    .attr('data-proposal-target', proposal.target)
     .attr('data-proposal-status', proposal.status)
     .class(styles.row)
     .children(
-      h.div
-        .class(styles.head)
+      h.div.class(styles.titleRow).children(
+        h.h3.attr('data-proposal-title', proposal.id).class(styles.title).children(proposal.title),
+        // The target is the same word in every row that shares it: quiet, after the title, never a badge in front of it.
+        h.span.attr('data-proposal-target', proposal.id).class(styles.target).children(targetWords[proposal.target]),
+      ),
+      proposal.samples[0] === undefined
+        ? []
+        : h.p
+            .attr('data-proposal-example', proposal.id)
+            .class(styles.example)
+            // Untrusted text copied from an error: rendered as text, never as a link or markup.
+            .children(`“${proposal.samples[0]}”`),
+      proposal.samples.length > 1
+        ? Button(h, { props: { type: 'button' }, onPress: ImproveMessage.Toggled({ id: proposal.id, fold: 'evidence' }) })
+            .attr('data-proposal-more', proposal.id)
+            .class(buttonClasses.ghostXs)
+            .children(open === 'evidence' ? 'Hide' : 'Show all')
+        : [],
+      h.p.attr('data-proposal-facts', proposal.id).class(styles.facts).children(factsOf(proposal)),
+      open === 'evidence' ? evidenceView(h, proposal) : [],
+      failed === undefined ? [] : h.p.attr('data-proposal-state', proposal.id).attr('role', 'alert').class(inlineError).children(failed),
+      // The thread the finding already started: its row names it and offers the way in, never a second one.
+      started === undefined
+        ? []
+        : h.p
+            .attr('data-proposal-state', proposal.id)
+            .class(styles.threadLine)
+            .children(
+              'Thread started',
+              Button(h, { props: { type: 'button' }, onPress: ImproveMessage.ClickedThread({ thread: started.thread, title: started.title }) })
+                .attr('data-proposal-thread', 'open')
+                .class(buttonClasses.ghostXs)
+                .children('Open'),
+            ),
+      h.div.class(styles.actions).children(
+        started === undefined
+          ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ImproveMessage.ClickedFix({ id: proposal.id }) })
+              .attr('data-proposal-action', 'fix')
+              .class(classes(buttonClasses.primarySm, styles.primaryAction))
+              .children('Fix with an agent')
+          : [],
+        // Apply exists only where a patch does: the second click writes what the fold showed.
+        proposal.patch !== null && started === undefined
+          ? open === 'patch'
+            ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ImproveMessage.ClickedApply({ id: proposal.id }) })
+                .attr('data-proposal-action', 'apply-confirm')
+                .class(buttonClasses.primarySm)
+                .children('Write these files')
+            : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ImproveMessage.Toggled({ id: proposal.id, fold: 'patch' }) })
+                .attr('data-proposal-action', 'apply')
+                .class(buttonClasses.secondarySm)
+                .children('Apply this patch…')
+          : [],
+        open === 'patch' ? patchView(h, proposal) : [],
+        started === undefined
+          ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ImproveMessage.Toggled({ id: proposal.id, fold: 'dismiss' }) })
+              .attr('data-proposal-action', 'dismiss')
+              .class(buttonClasses.secondarySm)
+              .children('Dismiss')
+          : [],
+      ),
+      open === 'dismiss' ? dismissView(h, proposal) : [],
+    )
+})
+
+/** The words each target reads as beside the title (the stored ids stay in `data-proposal-target`). */
+const targetWords = {
+  'agents-md': 'Instructions',
+  skill: 'Skill',
+  config: 'Setting',
+  test: 'Test',
+  'plugin-fix': 'Plugin fix',
+  docs: 'Docs',
+} as const satisfies Record<ProposalRow['target'], string>
+
+/** Everything the row folded away: the other quotes, how many events stood behind them, and the two commands that prove it. */
+const evidenceView = ImproveDef.fragment((h, proposal: ProposalRow) => {
+  const proof = proposal.proof ?? null
+  return h.div
+    .attr('data-proposal-evidence', proposal.id)
+    .class(styles.fold)
+    .children(
+      h.p.class(styles.facts).children(proposal.rationale),
+      h.ul.class(styles.samples).children(...proposal.samples.map((sample, index) => h.li.key(`${proposal.id}-${index}`).children(`“${sample}”`))),
+      // The events `maxEvents` pruning deleted stay counted: the ids are what is left of them.
+      h.p
+        .class(styles.facts)
         .children(
-          h.span.class(styles.target).children(proposal.target),
-          h.h3.attr('data-proposal-title', proposal.id).class(styles.title).children(proposal.title),
-          h.span.attr('data-proposal-facts', proposal.id).class(styles.facts).children(factsOf(proposal)),
+          proposal.evidence === undefined || proposal.evidence.length === 0
+            ? 'No event kept'
+            : `${TextKit.plural({ count: proposal.evidence.length, one: 'event' })} counted`,
         ),
-      h.p.attr('data-proposal-rationale', proposal.id).class(styles.text).children(proposal.rationale),
-      // Samples are untrusted text copied from an error or a message: rendered as text, never as a link or markup.
-      proposal.samples.length === 0 ? [] : h.p.attr('data-proposal-samples', proposal.id).class(styles.samples).children(proposal.samples.join(' · ')),
-      h.p.attr('data-proposal-evidence', proposal.id).class(styles.text).children(evidenceOf(proposal)),
-      proposal.proof == null
-        ? h.p.attr('data-proposal-noproof', proposal.id).class(settingsNote).children('No proof: this one cannot be applied, so it stays tracked work.')
+      proof === null
+        ? []
         : h.ul
             .attr('data-proposal-proof', proposal.id)
             .class(styles.proof)
             .children(
-              h.li.children(
-                h.span.class(styles.proofStep).children('before'),
-                h.span.attr('data-proposal-proof-before', proposal.id).children(proposal.proof.before),
-              ),
-              h.li.children(
-                h.span.class(styles.proofStep).children('after'),
-                h.span.attr('data-proposal-proof-after', proposal.id).children(proposal.proof.after),
-              ),
+              h.li.children(h.span.class(styles.proofStep).children('now'), h.span.attr('data-proposal-proof-before', proposal.id).children(proof.before)),
+              h.li.children(h.span.class(styles.proofStep).children('done'), h.span.attr('data-proposal-proof-after', proposal.id).children(proof.after)),
             ),
-      h.div.class(styles.actions).children(
-        proposal.proof == null
-          ? []
-          : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ImproveMessage.ClickedApply({ id: proposal.id }) })
-              .attr('data-proposal-action', 'apply')
-              .class(buttonClasses.primarySm)
-              .children('Apply'),
-        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ImproveMessage.ClickedDismiss({ id: proposal.id }) })
-          .attr('data-proposal-action', 'dismiss')
-          .class(buttonClasses.secondarySm)
-          .children('Dismiss'),
-      ),
-      model.pending !== null && model.pending.id === proposal.id && model.pending.kind === 'dismiss' ? dismissView(h, model, proposal) : [],
     )
 })
 
-/**
- * Dismiss asks for the reason it stores, so it is a form in the row; Apply is a yes or no, asked in the page dialog
- * (`AskConfirm`) with the write it makes and the way back.
- */
-const dismissView = ImproveDef.fragment((h, model: ImproveModel, proposal: ProposalRow) =>
+/** The patch the second click writes, as the file writes show it. */
+const patchView = ImproveDef.fragment((h, proposal: ProposalRow) =>
   h.div
-    .attr('data-confirm', proposal.id)
-    .attr('role', 'group')
-    .attr('aria-label', `Dismiss ${proposal.title}`)
-    .class(styles.confirm)
+    .attr('data-proposal-diff', proposal.id)
+    .class(styles.fold)
     .children(
-      h.p
-        .attr('data-confirm-note', proposal.id)
-        .class(settingsNote)
-        .children(`Dismiss “${proposal.title}”? Its key is proposed again only after new evidence arrives, and the reason is kept beside it.`),
-      h.label
-        .class(styles.field)
-        .attr('for', 'improve-reason')
-        .children(
-          'Reason',
-          h.input
-            .attr('id', 'improve-reason')
-            .attr('type', 'text')
-            .attr('aria-label', 'Why this proposal is dismissed')
-            .attr('placeholder', 'one provider outage, already fixed by hand…')
-            .class(styles.reasonField)
-            .value(model.reason)
-            .on('input', ({ value }) => ImproveMessage.TypedReason({ value })),
+      h.p.class(styles.facts).children('Written into this working copy. `jj diff` shows it and `jj restore <paths>` reverses it.'),
+      h.pre
+        .attr('data-proposal-patch', proposal.id)
+        .class(styles.diff)
+        .children(proposal.patch ?? ''),
+    ),
+)
+
+/** The four reasons, each its own button: one click dismisses, the notice keeps the Undo. */
+const dismissView = ImproveDef.fragment((h, proposal: ProposalRow) =>
+  h.div
+    .attr('data-dismiss-menu', proposal.id)
+    .attr('role', 'group')
+    .attr('aria-label', `Why dismiss ${proposal.title}`)
+    .class(styles.fold)
+    .children(
+      h.p.class(styles.facts).children('It comes back only if the same friction turns up again.'),
+      h.div.class(styles.reasons).children(
+        ...dismissReasons.map(reason =>
+          Button(h, { props: { type: 'button' }, onPress: ImproveMessage.DismissedWith({ id: proposal.id, reason: reason.stored }) })
+            .attr('data-dismiss-reason', reason.id)
+            .class(buttonClasses.secondarySm)
+            .children(reason.label),
         ),
-      h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button', disabled: model.busy || model.reason.trim() === '' }, onPress: ImproveMessage.Confirmed() })
-          .attr('data-reason-confirm', proposal.id)
-          .class(buttonClasses.danger)
-          .children('Dismiss'),
-        Button(h, { props: { type: 'button' }, onPress: ImproveMessage.Cancelled() })
-          .attr('data-action', 'cancel')
-          .class(buttonClasses.ghostXs)
-          .children('Cancel'),
       ),
     ),
 )
 
-/** The review's answer: how many proposals it raised, and what it could not do in this pass. */
-const reviewedNotice = (created: number, warnings: ReadonlyArray<string>): string =>
-  `Reviewed: ${TextKit.plural({ count: created, one: 'new proposal' })}.${warnings.length === 0 ? '' : ` ${warnings.join(' ')}`}`
-
 export const ImproveNoDeps = ImproveDef.make({
-  init: $ => $.set({ proposals: [], pending: null, reason: '', notice: '', error: '', busy: true }).run(LoadProposals.make({})),
+  init: $ =>
+    $.set({ proposals: [], open: null, threads: {}, failed: {}, notice: '', error: '', busy: true, question: '', asking: false }).run(LoadProposals.make({})),
   update: {
     Loaded: ($, { proposals }) => $.evolve({ proposals, busy: false, error: '' }),
     // The proposals the review raised are open and newest: they lead the list, and a row already shown is not doubled.
@@ -360,45 +532,53 @@ export const ImproveNoDeps = ImproveDef.make({
       $.evolve({
         proposals: $.model.proposals.filter(row => row.id !== proposal.id),
         busy: false,
-        pending: null,
-        notice: `Applied “${proposal.title}”. ${proposal.resolution ?? 'No patch: the proposal is tracked work now.'}`,
+        open: null,
+        notice: `Applied “${proposal.title}”. ${proposal.resolution ?? 'The patch is written.'}`,
         error: '',
       }),
     Dismissed: ($, { proposal }) =>
       $.evolve({
         proposals: $.model.proposals.filter(row => row.id !== proposal.id),
         busy: false,
-        pending: null,
-        reason: '',
-        notice: `Dismissed “${proposal.title}”. Its key is proposed again only after new evidence.`,
+        open: null,
+        notice: `Dismissed “${proposal.title}”: ${proposal.resolution ?? 'no reason kept'}.`,
         error: '',
       }),
-    TypedReason: ($, { value }) => $.evolve({ reason: value }),
+    // The row names the thread it started; the page opens what the person asked for (`ClickedThread`).
+    ThreadStarted: ($, { id, thread, title }) =>
+      id === 'ask'
+        ? $.evolve({ busy: false, question: '', asking: false }).emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: thread, title } }))
+        : $.evolve({
+            busy: false,
+            threads: { ...$.model.threads, [id]: { thread, title } },
+            failed: without($.model.failed, id),
+            notice: '',
+          }),
+    ThreadFailed: ($, { id, message }) =>
+      $.evolve({ busy: false, failed: { ...$.model.failed, [id]: message }, notice: '', error: id.startsWith('ask') ? message : '' }),
     ClickedReview: $ => $.evolve({ busy: true, notice: '', error: '' }).run(RunReview.make({})),
-    // One question at a time: choosing the other question on the same row asks that one instead, and the reason starts empty.
-    ClickedApply: ($, { id }) => {
+    ClickedFix: ($, { id }) => {
       const proposal = $.model.proposals.find(row => row.id === id)
       if (proposal === undefined) return $.evolve({})
-      const [title = '', ...rest] = applyNote(proposal, proposal.patch !== null).split('? ')
-      return $.evolve({ pending: { id, kind: 'apply' }, reason: '', notice: '', error: '' }).run(
-        AskConfirm.make({
-          title: `${title}?`,
-          body: rest.join('? '),
-          confirmLabel: proposal.patch === null ? 'Accept' : 'Apply the patch',
-          danger: proposal.patch !== null,
-        }),
+      return $.evolve({ busy: true, error: '', failed: without($.model.failed, id), notice: '' }).run(
+        StartThread.make({ id, title: threadTitle(proposal), prompt: threadTask(proposal) }),
       )
     },
-    ClickedDismiss: ($, { id }) => $.evolve({ pending: { id, kind: 'dismiss' }, reason: '', notice: '', error: '' }),
-    Cancelled: $ => $.evolve({ pending: null, reason: '' }),
-    Confirmed: $ => {
-      const pending = $.model.pending
-      if (pending === null) return $.evolve({})
-      return pending.kind === 'apply'
-        ? $.evolve({ busy: true, pending: null, notice: '', error: '' }).run(ApplyProposal.make({ id: pending.id }))
-        : $.evolve({ busy: true, pending: null, notice: '', error: '' }).run(DismissProposal.make({ id: pending.id, reason: $.model.reason.trim() }))
+    // The open fold decides which of the two clicks this is: the fold is the question, `apply-confirm` is the answer.
+    ClickedApply: ($, { id }) => $.evolve({ busy: true, open: null, error: '' }).run(ApplyProposal.make({ id })),
+    Toggled: ($, { id, fold }) => $.evolve({ open: $.model.open !== null && $.model.open.id === id && $.model.open.fold === fold ? null : { id, fold } }),
+    DismissedWith: ($, { id, reason }) => $.evolve({ busy: true, open: null, error: '' }).run(DismissProposal.make({ id, reason })),
+    // Undo reads the list again: the dismissed row is stored as dismissed, and the read brings back what is still open.
+    Undone: $ => $.evolve({ busy: true, notice: '' }).run(LoadProposals.make({})),
+    TypedQuestion: ($, { value }) => $.evolve({ question: value }),
+    ClickedAsk: ($, { take }) => {
+      if (!take) return $.evolve({ asking: true })
+      const question = $.model.question.trim()
+      if (question === '') return $.evolve({})
+      return $.evolve({ busy: true, error: '', notice: '' }).run(StartThread.make({ id: 'ask', title: question.slice(0, 120), prompt: question }))
     },
-    Failed: ($, { message }) => $.evolve({ busy: false, pending: null, reason: '', error: message }),
+    ClickedThread: ($, { thread, title }) => $.emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: thread, title } })),
+    Failed: ($, { message }) => $.evolve({ busy: false, open: null, error: message }),
   },
   view: (h, model) =>
     h.section
@@ -406,36 +586,91 @@ export const ImproveNoDeps = ImproveDef.make({
       .attr('aria-busy', String(model.busy))
       .class(classes(settingsPanel, phoneTargets))
       .children(
-        model.error === '' ? h.p.attr('id', 'improve-error') : h.p.attr('id', 'improve-error').attr('role', 'alert').class(inlineError).children(model.error),
-        model.notice === '' ? [] : h.p.attr('id', 'improve-notice').attr('role', 'status').class(settingsNote).children(model.notice),
+        h.p
+          .attr('id', 'improve-error')
+          .attr('role', model.error === '' ? 'status' : 'alert')
+          .class(model.error === '' ? settingsNote : inlineError)
+          .children(model.error),
+        model.notice === ''
+          ? []
+          : h.p
+              .attr('id', 'improve-notice')
+              .attr('role', 'status')
+              .class(settingsNote)
+              .children(
+                model.notice,
+                ...(model.proposals.length < 50 && model.notice.startsWith('Dismissed')
+                  ? [
+                      Button(h, { props: { type: 'button' }, onPress: ImproveMessage.Undone() })
+                        .attr('data-undo', 'last')
+                        .class(styles.undo)
+                        .children('Undo'),
+                    ]
+                  : []),
+              ),
         h.div.class(styles.toolbar).children(
           Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ImproveMessage.ClickedReview() })
             .attr('data-action', 'review')
             .class(buttonClasses.secondarySm)
             .children('Run review'),
-          h.span.class(styles.text).children('Reads recorded friction only; the model review stays off until it is turned on in settings.'),
         ),
         model.proposals.length === 0
           ? // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
             model.error !== ''
             ? []
-            : h.p
-                .attr('id', 'improve-empty')
-                .class(settingsNote)
-                .children('No open proposal. Run review to turn recurring friction into one, or read the friction first.')
+            : h.p.attr('id', 'improve-empty').class(settingsNote).children('Nothing open. Run review to read the recorded friction again.')
           : h.ul
               .attr('id', 'improve-list')
               .class(styles.list)
               .children(...model.proposals.map(proposal => proposalRow(h, model, proposal))),
+        askView(h, model),
       ),
 })
+
+/** The question for an agent: a thread whose task is the question, asked from the page, no second dialog. */
+const askView = ImproveDef.fragment((h, model: ImproveModel) =>
+  model.asking
+    ? h.div
+        .attr('id', 'improve-ask')
+        .class(styles.ask)
+        .children(
+          h.label
+            .class(styles.field)
+            .attr('for', 'improve-ask-input')
+            .children(
+              h.span.class(styles.fieldLabel).children('Ask an agent about the findings'),
+              h.input
+                .attr('id', 'improve-ask-input')
+                .attr('type', 'text')
+                .attr('placeholder', 'Which one matters most, and why?')
+                .attr('autocomplete', 'off')
+                .class(styles.question)
+                .value(model.question)
+                .on('input', ({ value }) => ImproveMessage.TypedQuestion({ value })),
+            ),
+          h.div.class(styles.questionBox).children(
+            Button(h, { props: { type: 'button', disabled: model.busy || model.question.trim() === '' }, onPress: ImproveMessage.ClickedAsk({ take: true }) })
+              .attr('data-action', 'ask-send')
+              .class(buttonClasses.primarySm)
+              .children('Open a thread'),
+            Button(h, { props: { type: 'button' }, onPress: ImproveMessage.ClickedAsk({ take: false }) })
+              .attr('data-action', 'ask-cancel')
+              .class(buttonClasses.ghostXs)
+              .children('Cancel'),
+          ),
+        )
+    : Button(h, { props: { type: 'button' }, onPress: ImproveMessage.ClickedAsk({ take: false }) })
+        .attr('data-action', 'ask')
+        .class(buttonClasses.ghostSm)
+        .children('Ask an agent…'),
+)
 
 /** What the section tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
 export const ImproveEvents = IslandEvents
 
 /** Improve on Effect UI: its Commands read, review and settle through the page's connection. */
 export const Improve = ImproveNoDeps.pipe(
-  Component.provide([LoadProposals.layer, RunReview.layer, ApplyProposal.layer, DismissProposal.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer))]),
+  Component.provide([LoadProposals.layer, RunReview.layer, ApplyProposal.layer, DismissProposal.layer, StartThread.layer]),
 )
 
 export default { component: Improve, events: ImproveEvents } satisfies IslandModule
