@@ -57,6 +57,7 @@ const onFirstUse = (build: Effect.Effect<ChatAdapter>) =>
       channels: Effect.flatMap(current, adapter => adapter.channels),
       admitGuild: guild => Effect.flatMap(current, adapter => adapter.admitGuild(guild)),
       owners: Effect.flatMap(current, adapter => adapter.owners),
+      relay: Effect.flatMap(current, adapter => adapter.relay),
       takeover: Effect.flatMap(current, adapter => adapter.takeover),
     } satisfies ChatAdapter
   })

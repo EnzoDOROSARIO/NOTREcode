@@ -323,6 +323,10 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
     channels: rest.channels.pipe(Effect.mapError(failed)),
     admitGuild: guild => admit(guild).pipe(Effect.andThen(toRelay({ _tag: 'Rewatch' }))),
     owners,
+    relay:
+      options.relay === undefined
+        ? Effect.succeed(null)
+        : RelayClient.status({ url: options.relay.url, token: options.relay.token }).pipe(Effect.provideService(HttpClient.HttpClient, http)),
     takeover: guard.takeover.pipe(
       Effect.tap(() => Queue.offer(wake, undefined)),
       Effect.map(taken => ({ previous: taken.previous })),

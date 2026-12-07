@@ -35,6 +35,21 @@ export const ChatConnection = Schema.Struct({
 })
 export type ChatConnection = typeof ChatConnection.Type
 
+/**
+ * The Cloudflare relay as its object reports it, when the bridge hears the platform through one: how many maocode
+ * servers hold its socket (the one listening, wherever it runs), the places it reads and the events not acked yet.
+ */
+export const ChatRelayStatus = Schema.Struct({
+  url: Schema.String,
+  servers: Schema.Int,
+  places: Schema.Int,
+  pending: Schema.Int,
+  /** What went wrong reading it and the one repair; null when it answered. */
+  problem: Schema.NullOr(Schema.String),
+  hint: Schema.NullOr(Schema.String),
+})
+export type ChatRelayStatus = typeof ChatRelayStatus.Type
+
 /** A channel the bot can view and post in, as the platform names it: what the channel picker offers. */
 export const ChatChannelOption = Schema.Struct({
   channel: Schema.String,
@@ -111,6 +126,8 @@ export interface ChatAdapter {
   /** Runs until the scope closes, handing each person's message and slash command to `handlers`; reconnects on its own. */
   readonly listen: (handlers: ChatHandlers) => Effect.Effect<void, never, Scope.Scope>
   readonly connection: Effect.Effect<ChatConnection>
+  /** The relay this adapter hears the platform through, read from the relay each time; null with no relay. */
+  readonly relay: Effect.Effect<ChatRelayStatus | null>
   /** Every channel the bot can view and post in, across its servers, read from the platform each time. */
   readonly channels: Effect.Effect<ReadonlyArray<ChatChannelOption>, ChatAdapterFailed>
   /** Listen in one more server from now on (a channel was added there); a polling listener also reads `places` again. */
@@ -134,6 +151,7 @@ export const unconfiguredAdapter = (input: { readonly problem: string; readonly 
     channels: refused,
     admitGuild: () => Effect.void,
     owners: Effect.succeed([]),
+    relay: Effect.succeed(null),
     takeover: refused,
     connection: Effect.succeed({ platform: 'none', state: 'unconfigured', bot: null, guild: null, channel: null, problem: input.problem, hint }),
   }
@@ -258,12 +276,13 @@ export const chatBridgeStatus = defineOperation({
   id: 'chatBridge.status',
   kind: 'query',
   description:
-    'Whether the chat bridge is connected (bot name, configured server and channel), how many threads it mirrors, what is paused and until when, whose messages start a turn, and the repair when it is not connected or nobody can start one. Read-only.',
+    'Whether the chat bridge is connected (bot name, configured server and channel), how many threads it mirrors, what is paused and until when, whose messages start a turn, the Cloudflare relay (how many servers hold it, the places it reads, the events waiting) when it listens through one, and the repair when it is not connected or nobody can start one. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({
     connection: ChatConnection,
     bindings: Schema.Int,
     pauses: Schema.Array(ChatPause),
+    relay: Schema.NullOr(ChatRelayStatus),
     prompting: Schema.Struct({
       who: Schema.String.annotate({ description: 'Whose chat messages start a turn (chat-bridge.prompters), in words.' }),
       hint: Schema.NullOr(Schema.String).annotate({ description: 'The repair when nobody’s message can start a turn; null otherwise.' }),

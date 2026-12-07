@@ -1,4 +1,4 @@
-import type { ChatHandlers } from '@maocode/chat-bridge/contracts'
+import type { ChatHandlers, ChatRelayStatus } from '@maocode/chat-bridge/contracts'
 import { Clock, Duration, Effect, Queue, Redacted, Schedule, Schema } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -197,8 +197,47 @@ const runRelay = (options: RelayListenerOptions) =>
 const relaySocket = (url: string) =>
   Socket.makeWebSocket(`${url.replace(/^http/u, 'ws').replace(/\/$/u, '')}/relay/socket`).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
 
-/** The owner's server side of the Cloudflare relay: the resident listener and the socket it dials. */
+const decodeRelayStatus = Schema.decodeUnknownEffect(
+  Schema.Struct({ servers: Schema.Int, pending: Schema.Int, places: Schema.Array(Schema.Struct({ place: Schema.String })) }),
+)
+
+/** `GET /relay/status`, as the object answers it to the relay token: never fails, a problem carries its repair. */
+const relayStatus = Effect.fn('chat-bridge relay status read')(function* (options: { readonly url: string; readonly token: Redacted.Redacted<string> }) {
+  const url = options.url.replace(/\/$/u, '')
+  const unread = (problem: string, hint: string): ChatRelayStatus => ({ url, servers: 0, places: 0, pending: 0, problem, hint })
+  const response = yield* (yield* HttpClient.HttpClient)
+    .execute(HttpClientRequest.get(`${url}/relay/status`).pipe(HttpClientRequest.bearerToken(options.token)))
+    .pipe(Effect.option)
+  if (response._tag === 'None')
+    return unread(
+      'the relay could not be reached',
+      `Check \`chat-bridge.relayUrl\` (${url}) and this server's network, then run \`mao chat-bridge status\` again.`,
+    )
+  if (response.value.status === 401) return unread(refusedToken.message, refusedToken.hint)
+  if (response.value.status < 200 || response.value.status >= 300)
+    return unread(
+      `the relay answered ${response.value.status}`,
+      'Redeploy the chat-bridge Worker (packages/chat-bridge-worker/README.md), then run `mao chat-bridge status` again.',
+    )
+  const read = yield* response.value.json.pipe(Effect.flatMap(decodeRelayStatus), Effect.option)
+  if (read._tag === 'None')
+    return unread(
+      'the relay sent a status this server cannot read',
+      'Redeploy the chat-bridge Worker from this checkout, then run `mao chat-bridge status` again.',
+    )
+  return {
+    url,
+    servers: read.value.servers,
+    places: read.value.places.length,
+    pending: read.value.pending,
+    problem: null,
+    hint: null,
+  } satisfies ChatRelayStatus
+})
+
+/** The owner's server side of the Cloudflare relay: the resident listener, the socket it dials, and what the object reports. */
 export class RelayClient {
   static readonly run = runRelay
   static readonly socket = relaySocket
+  static readonly status = relayStatus
 }

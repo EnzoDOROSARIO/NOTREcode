@@ -693,7 +693,13 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         name: 'chat-bridge',
         run: () =>
           Effect.gen(function* () {
-            return { connection: yield* adapter.connection, bindings: (yield* store.all).length, pauses: yield* pausesNow, prompting: yield* prompting }
+            return {
+              connection: yield* adapter.connection,
+              bindings: (yield* store.all).length,
+              pauses: yield* pausesNow,
+              relay: yield* adapter.relay,
+              prompting: yield* prompting,
+            }
           }),
       })
 
@@ -976,6 +982,8 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               lines: [
                 '{connection.platform}: {connection.state}[[ as {connection.bot}]]',
                 'mirrored threads: {bindings}',
+                '[[relay: {relay.servers} server(s) listening · {relay.places} places read · {relay.pending} events waiting]]',
+                '[[{relay.problem}: {relay.hint}]]',
                 'turns start from: {prompting.who}',
                 '[[{prompting.hint}]]',
                 { each: 'pauses', empty: 'answering everywhere', lines: ['paused: {scope} {target|default:everything} by {pausedBy}[[ until {until|time}]]'] },

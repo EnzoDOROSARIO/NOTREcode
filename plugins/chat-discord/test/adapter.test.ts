@@ -5,6 +5,7 @@ import { FetchHttpClient } from 'effect/http'
 import { discordAdapter } from '../src/adapter.ts'
 import { fakeChannel, fakeDiscord, testInstance } from './fake-rest.ts'
 import { fakeGateway, messageCreate } from './fake-gateway.ts'
+import { fakeRelay } from './fake-relay.ts'
 
 const adapterOn = Effect.gen(function* () {
   const gateway = yield* fakeGateway
@@ -29,6 +30,31 @@ const adapterOn = Effect.gen(function* () {
 })
 
 describe('discord chat adapter', () => {
+  it.live('reads the relay’s status: servers holding its socket, places read, events waiting; a refused token names the repair', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const relay = yield* fakeDiscord([
+          { status: 200, body: { servers: 1, pending: 2, places: [{ place: 'channel-1' }, { place: 'thread-1' }], schedule: {} } },
+          { status: 401, body: { message: 'unauthorized' } },
+        ])
+        const discord = yield* fakeDiscord([])
+        const adapter = yield* discordAdapter({
+          token: Redacted.make('test-bot-token'),
+          guildId: 'guild-1',
+          channelId: 'channel-1',
+          instance: testInstance(),
+          baseUrl: discord.baseUrl,
+          relay: { url: `${relay.baseUrl}/`, token: Redacted.make('relay-token'), socket: (yield* fakeRelay).socket },
+        }).pipe(Effect.provide(FetchHttpClient.layer))
+        assert.deepStrictEqual(yield* adapter.relay, { url: relay.baseUrl, servers: 1, places: 2, pending: 2, problem: null, hint: null })
+        assert.deepInclude(relay.calls[0], { method: 'GET', path: '/relay/status', authorization: 'Bearer relay-token' })
+        const refused = yield* adapter.relay
+        assert.strictEqual(refused?.servers, 0)
+        assert.include(refused?.hint ?? '', 'mao secrets set CHAT_BRIDGE_RELAY_TOKEN')
+      }),
+    ),
+  )
+
   it.live('a failed read of the bot owner is tried again, so one bad moment never leaves the bridge without its owner', () =>
     Effect.scoped(
       Effect.gen(function* () {
