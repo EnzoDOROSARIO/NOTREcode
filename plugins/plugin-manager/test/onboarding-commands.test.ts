@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@maocode/kernel'
-import { Effect } from 'effect'
-import { onboardingStatus } from '../src/contracts.ts'
+import { Effect, Tracer } from 'effect'
+import { onboardingStatus, pluginsList } from '../src/contracts.ts'
 import { scratch, session } from './harness.ts'
 
 /**
@@ -72,6 +72,44 @@ describe('onboarding commands', () => {
           }),
         })
       }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'one onboarding.status reads the skipped steps once and collects the installation once, and plugins.list keeps its order',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const names: Array<string> = []
+            const tracer = Tracer.make({
+              span: options => {
+                names.push(options.name)
+                return new Tracer.NativeSpan(options)
+              },
+            })
+            const traced = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.provideService(effect, Tracer.Tracer, tracer)
+            yield* kernel.invoke(onboardingStatus, {})
+            const before = names.length
+            yield* traced(kernel.invoke(onboardingStatus, {}))
+            const reads = names.slice(before).filter(name => name === 'config file read').length
+            const lists = names.slice(before).filter(name => name === 'plugins collect').length
+            assert.strictEqual(reads, 1, 'onboarding.json once for every plugin of the call')
+            assert.strictEqual(lists, 1, "the recommended-plugins check reuses the call's collect")
+
+            const first = yield* kernel.invoke(pluginsList, {})
+            const again = yield* kernel.invoke(pluginsList, {})
+            assert.deepStrictEqual(
+              again.map(plugin => plugin.id),
+              first.map(plugin => plugin.id),
+            )
+          }),
+        })
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     boots,
   )
 })

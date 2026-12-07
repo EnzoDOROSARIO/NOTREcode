@@ -13,7 +13,7 @@ import {
   satisfiesRange,
 } from '@maocode/runtime'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { Clock, Config, Effect, FileSystem, Option, Path, Ref, Schema, SchemaIssue } from 'effect'
+import { Clock, Config, Context, Effect, FileSystem, Option, Path, Ref, Schema, SchemaIssue } from 'effect'
 import { Base64 } from 'effect/encoding'
 import {
   type ConfigIssue,
@@ -212,9 +212,16 @@ export const makeManager = (options: ManagerOptions) =>
         }))
       const registered = new Set((yield* kernel.operations).map(operation => operation.id))
       return { kernel, config, active, generation, lock, loadedIds, registered, known: [...builtins, ...installed, ...hot] }
-    })
+    }).pipe(Effect.withSpan('plugins collect'))
 
     type Collected = Effect.Success<typeof collect>
+
+    /**
+     * The collect of the call in progress, for the reads its onboarding checks make: `plugins.recommended` lists every
+     * plugin again inside `onboarding.status`, and would otherwise collect the installation a second time.
+     */
+    const CollectedNow = Context.Reference<Collected | undefined>('plugin-manager/CollectedNow', { defaultValue: () => undefined })
+    const collectShared = Effect.flatMap(CollectedNow, shared => (shared === undefined ? collect : Effect.succeed(shared)))
 
     const find = (collected: Collected, id: string) =>
       Option.match(Option.fromNullishOr(collected.known.find(each => each.id === id)), {
@@ -426,13 +433,17 @@ export const makeManager = (options: ManagerOptions) =>
         onSome: state => ({ skipped: new Set(state.skipped), decided: new Set(state.decided ?? []), place: state.place ?? null }),
       }),
     )
-    const skippedSteps = Effect.map(onboardingState, state => state.skipped)
+    /** The onboarding state of the call in progress, so its checks (the recommended plugins) do not read the file again. */
+    const OnboardingNow = Context.Reference<OnboardingStateValue | undefined>('plugin-manager/OnboardingNow', { defaultValue: () => undefined })
+    const onboardingShared = Effect.flatMap(OnboardingNow, shared => (shared === undefined ? onboardingState : Effect.succeed(shared)))
     const writeOnboardingState = (state: OnboardingStateValue) =>
       Store.writeJson(onboardingFile, { skipped: [...state.skipped].toSorted(), decided: [...state.decided].toSorted(), place: state.place })
 
-    const evaluate = (collected: Collected, plugin: string, steps: ReadonlyArray<OnboardingStep>) =>
-      Effect.flatMap(skippedSteps, skipped =>
-        Effect.forEach(steps, step => Onboarding.evaluateStep(plugin, step, collected.registered, skipped), { concurrency: 'unbounded' }),
+    /** One plugin's steps, with the collect and the onboarding state its caller read once for the whole call. */
+    const evaluate = (collected: Collected, plugin: string, steps: ReadonlyArray<OnboardingStep>, state: OnboardingStateValue) =>
+      Effect.forEach(steps, step => Onboarding.evaluateStep(plugin, step, collected.registered, state.skipped), { concurrency: 'unbounded' }).pipe(
+        Effect.provideService(CollectedNow, collected),
+        Effect.provideService(OnboardingNow, state),
       )
 
     const configSchemaOf = (known: Known) =>
@@ -466,7 +477,7 @@ export const makeManager = (options: ManagerOptions) =>
     const effectiveConfig = (collected: Collected, known: Known): Schema.Json | null =>
       (known.kind === 'builtin' ? collected.config.plugins.builtin[known.id]?.config : collected.config.plugins.installed[known.id]?.config) ?? null
 
-    const summarize = (collected: Collected, known: Known, byPlugin: ReadonlyMap<string, ReadonlyArray<string>>) =>
+    const summarize = (collected: Collected, known: Known, byPlugin: ReadonlyMap<string, ReadonlyArray<string>>, state: OnboardingStateValue) =>
       Effect.gen(function* () {
         const status = statusOf(collected, known)
         const served = known.members.flatMap(member => byPlugin.get(member) ?? [])
@@ -499,7 +510,7 @@ export const makeManager = (options: ManagerOptions) =>
             ? loadingDiagnostics
             : [...loadingDiagnostics, `declares placement ${placement}; this maocode runs it local (no ${placement} loader yet: plans/14 K6)`]
         const diagnostics = revertedNote === undefined ? placed : [revertedNote, ...placed]
-        const steps = status === 'enabled' && !(yield* CheckingOnboarding) ? yield* evaluate(collected, known.id, stepsOf(known)) : []
+        const steps = status === 'enabled' && !(yield* CheckingOnboarding) ? yield* evaluate(collected, known.id, stepsOf(known), state) : []
         const missing = known.configured ? yield* unmet(collected, known, enabledSet(collected)) : []
         const summary: PluginSummary = {
           id: known.id,
@@ -532,14 +543,16 @@ export const makeManager = (options: ManagerOptions) =>
 
     const list = (input: { readonly query?: string | undefined }) =>
       Effect.gen(function* () {
-        const collected = yield* collect
+        const collected = yield* collectShared
         const byPlugin = yield* exposedBy(collected.kernel)
+        const state = yield* onboardingShared
         const query = input.query?.trim().toLowerCase() ?? ''
         const known =
           query === ''
             ? collected.known
             : collected.known.filter(each => `${each.id} ${each.manifest.name ?? ''} ${each.description}`.toLowerCase().includes(query))
-        return yield* Effect.forEach(known, each => Effect.map(summarize(collected, each, byPlugin), result => result.summary))
+        // Each plugin's onboarding checks are kernel reads: four plugins at a time, the answer in `known` order.
+        return yield* Effect.forEach(known, each => Effect.map(summarize(collected, each, byPlugin, state), result => result.summary), { concurrency: 4 })
       })
 
     /** The UI every loaded plugin adds, as `ui.contributions` lists it; none when no plugin serves that operation. */
@@ -567,10 +580,10 @@ export const makeManager = (options: ManagerOptions) =>
 
     const anatomy = (input: { readonly id: string }) =>
       Effect.gen(function* () {
-        const collected = yield* collect
+        const collected = yield* collectShared
         const known = yield* find(collected, input.id)
         const registry = yield* registryOf(collected.kernel)
-        const { summary } = yield* summarize(collected, known, registry.byPlugin)
+        const { summary } = yield* summarize(collected, known, registry.byPlugin, yield* onboardingShared)
         const reach = reachOf(collected, known, registry.byPlugin)
         const ui = (yield* uiOf(collected.kernel)).filter(each => known.members.includes(each.plugin) || each.plugin === known.id)
         const schema = yield* configSchemaOf(known)
@@ -604,7 +617,7 @@ export const makeManager = (options: ManagerOptions) =>
 
     const impact = (input: { readonly id: string }) =>
       Effect.gen(function* () {
-        const collected = yield* collect
+        const collected = yield* collectShared
         const known = yield* find(collected, input.id)
         const registry = yield* registryOf(collected.kernel)
         const reach = reachOf(collected, known, registry.byPlugin)
@@ -658,7 +671,7 @@ export const makeManager = (options: ManagerOptions) =>
 
     const asset = (input: { readonly id: string; readonly file: string }) =>
       Effect.gen(function* () {
-        const collected = yield* collect
+        const collected = yield* collectShared
         const known = yield* find(collected, input.id)
         const real = yield* assetPath(known, input.file)
         const extension = real.slice(real.lastIndexOf('.') + 1).toLowerCase()
@@ -676,10 +689,10 @@ export const makeManager = (options: ManagerOptions) =>
 
     const info = (input: { readonly id: string }) =>
       Effect.gen(function* () {
-        const collected = yield* collect
+        const collected = yield* collectShared
         const known = yield* find(collected, input.id)
         const byPlugin = yield* exposedBy(collected.kernel)
-        const { summary, steps } = yield* summarize(collected, known, byPlugin)
+        const { summary, steps } = yield* summarize(collected, known, byPlugin, yield* onboardingShared)
         const schema = yield* configSchemaOf(known)
         const section = known.kind === 'builtin' ? 'builtin' : 'installed'
         const scopeSettings = (file: Option.Option<JsonObject>) => {
@@ -1143,7 +1156,7 @@ export const makeManager = (options: ManagerOptions) =>
         const extra = yield* place([{ id, entry }])
         const result = yield* transact({ edits: installEdits([{ id }], enable), extra })
         const after = yield* collect
-        const onboarding = enable ? yield* evaluate(after, id, staged.manifest.onboarding ?? []) : []
+        const onboarding = enable ? yield* evaluate(after, id, staged.manifest.onboarding ?? [], yield* onboardingState) : []
         // A reinstall whose grant moved says so: the receipt otherwise reads the same as a first install.
         const regrant =
           previous !== undefined && !sameTokens(previous.grant, granted)
@@ -1285,7 +1298,7 @@ export const makeManager = (options: ManagerOptions) =>
 
     const onboarding = (input: { readonly plugin?: string | undefined }) =>
       Effect.gen(function* () {
-        const collected = yield* collect
+        const collected = yield* collectShared
         const groups: Array<{ readonly plugin: string; readonly steps: ReadonlyArray<OnboardingStep> }> = [
           { plugin: 'harness', steps: harnessSteps.lead },
           ...collected.known.filter(each => statusOf(collected, each) === 'enabled').map(each => ({ plugin: each.id, steps: stepsOf(each) })),
@@ -1297,10 +1310,11 @@ export const makeManager = (options: ManagerOptions) =>
           input.plugin === undefined
             ? groups.map(group => ({ ...group, steps: group.steps.filter(step => step.firstRun !== false) }))
             : groups.filter(group => group.plugin === input.plugin)
+        const state = yield* onboardingShared
         const steps: ReadonlyArray<OnboardingStepStatus> = Onboarding.essentialFirst(
-          (yield* Effect.forEach(selected, group => evaluate(collected, group.plugin, group.steps))).flat(),
+          (yield* Effect.forEach(selected, group => evaluate(collected, group.plugin, group.steps, state), { concurrency: 4 })).flat(),
         )
-        const place = input.plugin === undefined ? (yield* onboardingState).place : null
+        const place = input.plugin === undefined ? state.place : null
         const report = { complete: steps.every(step => step.optional || step.status !== 'todo'), steps }
         return place === null ? report : { ...report, resume: place }
       })
@@ -1331,14 +1345,14 @@ export const makeManager = (options: ManagerOptions) =>
       })
 
     /** Whether the person answered a setup question (`<plugin>/<step>`), whatever they picked. */
-    const decided = (key: string) => Effect.map(onboardingState, state => state.decided.has(key))
+    const decided = (key: string) => Effect.map(onboardingShared, state => state.decided.has(key))
 
     /** Records that the person answered a setup question, so its step is done even when they picked nothing. */
     const decide = (key: string) => Effect.flatMap(onboardingState, state => writeOnboardingState({ ...state, decided: new Set([...state.decided, key]) }))
 
     /** Is the network-deny wrapper there, and which isolated plugins without `net` does its absence refuse? */
     const isolation = Effect.gen(function* () {
-      const collected = yield* collect
+      const collected = yield* collectShared
       const network = collected.config.plugins.isolationNetwork
       const host = yield* Host
       const resolved = network.denyWrapper === null ? yield* resolveNetworkWrapper(host.platform) : { _tag: 'Wrapped' as const, prefix: network.denyWrapper }
@@ -1400,7 +1414,7 @@ export const makeManager = (options: ManagerOptions) =>
     /** Each plugin's trust tier and its requested, granted and missing permissions. */
     const permissions = (input: { readonly id?: string | undefined }) =>
       Effect.gen(function* () {
-        const collected = yield* collect
+        const collected = yield* collectShared
         const selected = input.id === undefined ? collected.known : [yield* find(collected, input.id)]
         return selected.map((known): PluginPermissions => {
           const requested = Grants.requestedOf(known.manifest)

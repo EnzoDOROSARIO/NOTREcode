@@ -19,14 +19,15 @@ node bench/recompute/catalog-sort.ts [plugins=120] [releases=200] [calls=200]
 
 ## Results
 
-| Change                                                  | Bench                                                           | Machine                                  | Before                                           | After                        |
-| ------------------------------------------------------- | --------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------ | ---------------------------- |
-| trust fingerprint shared by concurrent callers          | `trust-status.ts . 20 12`, burst of 12                          | Apple M4, macOS, Node 24, load 19-27, ×3 | 451-1 096 ms per burst                           | 40-59 ms per burst           |
-| unchanged files' hashes reused by stamp                 | `trust-status.ts . 20 12`, sequential                           | Apple M4, macOS, Node 24, load 16-19, ×3 | 44-64 ms per call                                | 21-34 ms per call            |
-| Changes card read once per operation head               | `workspace-changes.ts 20`, unchanged workspace                  | Apple M4, macOS, Node 24, load 18-24, ×3 | 297-510 ms, 5 processes per ask                  | 68-110 ms, 1 process per ask |
-| editors re-detected only when a searched folder changes | `editors-detect.ts 20`, this Mac's PATH and apps                | Apple M4, macOS, Node 24, load 25-28, ×3 | 21-67 ms per detection (1.66 s cold, live trace) | 1.0-2.5 ms per key check     |
-| status read beside a quota read that failed last time   | `accounts-refresh.ts 10`, fake codex CLI whose quota read exits | Apple M4, macOS, Node 24, load 18-23, ×3 | 172-309 ms per refresh                           | 111-164 ms per refresh       |
-| marketplace sorted with one collator                    | `catalog-sort.ts`, 120 plugins + 200 index releases             | Apple M4, macOS, Node 24, load 22-26, ×3 | 5.8-12.7 ms per catalog                          | 0.21-0.50 ms per catalog     |
+| Change                                                            | Bench                                                           | Machine                                  | Before                                                | After                        |
+| ----------------------------------------------------------------- | --------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------- | ---------------------------- |
+| trust fingerprint shared by concurrent callers                    | `trust-status.ts . 20 12`, burst of 12                          | Apple M4, macOS, Node 24, load 19-27, ×3 | 451-1 096 ms per burst                                | 40-59 ms per burst           |
+| unchanged files' hashes reused by stamp                           | `trust-status.ts . 20 12`, sequential                           | Apple M4, macOS, Node 24, load 16-19, ×3 | 44-64 ms per call                                     | 21-34 ms per call            |
+| Changes card read once per operation head                         | `workspace-changes.ts 20`, unchanged workspace                  | Apple M4, macOS, Node 24, load 18-24, ×3 | 297-510 ms, 5 processes per ask                       | 68-110 ms, 1 process per ask |
+| editors re-detected only when a searched folder changes           | `editors-detect.ts 20`, this Mac's PATH and apps                | Apple M4, macOS, Node 24, load 25-28, ×3 | 21-67 ms per detection (1.66 s cold, live trace)      | 1.0-2.5 ms per key check     |
+| status read beside a quota read that failed last time             | `accounts-refresh.ts 10`, fake codex CLI whose quota read exits | Apple M4, macOS, Node 24, load 18-23, ×3 | 172-309 ms per refresh                                | 111-164 ms per refresh       |
+| marketplace sorted with one collator                              | `catalog-sort.ts`, 120 plugins + 200 index releases             | Apple M4, macOS, Node 24, load 22-26, ×3 | 5.8-12.7 ms per catalog                               | 0.21-0.50 ms per catalog     |
+| one collect and one onboarding read per call, plugins 4 at a time | `plugins-list.ts . 10`, this repository as the project          | Apple M4, macOS, Node 24, load 15-20, ×3 | plugins.list 105-839 ms, onboarding.status 116-345 ms | 85-123 ms, 71-111 ms         |
 
 After the memo a call still walks `.maocode/` and stats each file twice (the walk's `lstat` and the change stamp); the
 hashing is gone.
