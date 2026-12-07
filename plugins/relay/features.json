@@ -112,7 +112,7 @@
       "title": "See and revoke devices",
       "summary": "devices.list shows every paired device with its exposure, last use, expiry and approval grant, newest first; devices.revoke cuts one off with an explicit confirmation, closing its open session at once and refusing the reconnect; a device can read and revoke itself with devices.self.",
       "surfaces": ["cli", "agent"],
-      "operations": ["devices.list", "devices.revoke", "devices.self"],
+      "operations": ["devices.list", "devices.revoke", "devices.self", "devices.trust"],
       "proof": [
         {
           "kind": "system",

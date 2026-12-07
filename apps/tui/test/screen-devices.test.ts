@@ -28,6 +28,9 @@ const device = (change: Pick<Device, 'id' | 'name'> & Partial<Device>): Device =
   expose: ['@default'],
   expiresAt: null,
   approve: false,
+  owner: false,
+  ownerGrantedAt: null,
+  ownerGrantedBy: null,
   confirmedAt: at,
   sas: null,
   createdAt: at,
@@ -54,6 +57,7 @@ const status: RelayStatus = {
   sessions: 1,
   devices: 2,
   pendingPairings: 1,
+  callerOwner: true,
 }
 
 /** The real contracts, with an implementation that answers the samples above and records what the TUI really sent. */

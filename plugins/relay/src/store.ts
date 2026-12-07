@@ -78,9 +78,23 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '005-request-token-at-rest',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql.unsafe('UPDATE relay_requests SET token = NULL').pipe(Effect.asVoid)),
   },
+  {
+    // Appended: the owner may name a paired device as their own (r81), so its calls run with the owner's standing. An
+    // existing installation keeps its devices as ordinary paired devices until the owner names one.
+    id: '006-owner-device',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.forEach(
+        [
+          'ALTER TABLE relay_devices ADD COLUMN owner INTEGER NOT NULL DEFAULT 0',
+          'ALTER TABLE relay_devices ADD COLUMN owner_granted_at INTEGER',
+          'ALTER TABLE relay_devices ADD COLUMN owner_granted_by TEXT',
+        ],
+        statement => sql.unsafe(statement),
+        { discard: true, concurrency: 1 },
+      ),
+    ),
+  },
 ]
-
-/** A pairing whose secret failed this many handshakes is burned: a relay guessing secrets gets nowhere. */
 const maxPairingAttempts = 5
 
 /** A door the owner refused this many times is burned: a code that keeps being declined stops being a way in. */
@@ -111,6 +125,9 @@ const DeviceRow = Schema.Struct({
   expose: Schema.fromJsonString(Schema.Array(Schema.String)),
   expires_at: Schema.NullOr(Schema.Number),
   approve: Schema.Number,
+  owner: Schema.Number,
+  owner_granted_at: Schema.NullOr(Schema.Number),
+  owner_granted_by: Schema.NullOr(Schema.String),
   confirmed_at: Schema.NullOr(Schema.Number),
   sas: Schema.NullOr(Schema.String),
   created_at: Schema.Number,
@@ -171,6 +188,9 @@ const deviceOf = (row: typeof DeviceRow.Type): Device => ({
   expose: row.expose,
   expiresAt: row.expires_at,
   approve: row.approve === 1,
+  owner: row.owner === 1,
+  ownerGrantedAt: row.owner_granted_at,
+  ownerGrantedBy: row.owner_granted_by,
   confirmedAt: row.confirmed_at,
   sas: row.sas,
   createdAt: row.created_at,
@@ -209,6 +229,9 @@ const mintToken = Effect.gen(function* () {
 /** Devices and pending pairings on the installation's own sqlite file, shared by `mao pair` and the serving process. */
 export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
   const run = <A, E extends { readonly message: string }, R>(effect: Effect.Effect<A, E, R>) => Effect.mapError(effect, storageFailure)
+
+  /** The device columns every read selects, in one place: each one builds the same `Device`. */
+  const deviceColumns = sql`id, did, name, expose, expires_at, approve, owner, owner_granted_at, owner_granted_by, confirmed_at, sas, created_at, last_seen_at, revoked_at`
 
   /** A parked request with the door it waits at: its expiry decides whether a pending one still counts as waiting. */
   const requestSelect = sql`SELECT r.id, r.door, r.did, r.name, r.code, r.status, r.device_id, r.created_at, p.expires_at AS door_expires_at FROM relay_requests r JOIN relay_pairings p ON p.id = r.door`
@@ -280,6 +303,9 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
         expose: options.grant.expose,
         expiresAt,
         approve: options.grant.approve,
+        owner: false,
+        ownerGrantedAt: null,
+        ownerGrantedBy: null,
         confirmedAt: options.confirmedAt,
         sas: options.sas,
         createdAt: options.now,
@@ -505,11 +531,9 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
 
   /** The device one pairing link produced, for a client that follows an offer to its device. */
   const deviceByPairing = (pairing: string) =>
-    run(
-      sql`SELECT id, did, name, expose, expires_at, approve, confirmed_at, sas, created_at, last_seen_at, revoked_at FROM relay_devices WHERE pairing = ${pairing}`.pipe(
-        Effect.flatMap(decodeDevices),
-      ),
-    ).pipe(Effect.map(rows => (rows[0] === undefined ? undefined : deviceOf(rows[0]))))
+    run(sql`SELECT ${deviceColumns} FROM relay_devices WHERE pairing = ${pairing}`.pipe(Effect.flatMap(decodeDevices))).pipe(
+      Effect.map(rows => (rows[0] === undefined ? undefined : deviceOf(rows[0]))),
+    )
 
   /** A live `link` pairing by its id, so a client can tell a waiting offer from one that expired. */
   const pairing = Effect.fn('relay pairing read')(function* (id: string) {
@@ -532,11 +556,9 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     })
 
   const select = (where: 'did' | 'id' | 'token_hash', value: string) =>
-    run(
-      sql`SELECT id, did, name, expose, expires_at, approve, confirmed_at, sas, created_at, last_seen_at, revoked_at FROM relay_devices WHERE ${sql(where)} = ${value}`.pipe(
-        Effect.flatMap(decodeDevices),
-      ),
-    ).pipe(Effect.map(rows => (rows[0] === undefined ? undefined : deviceOf(rows[0]))))
+    run(sql`SELECT ${deviceColumns} FROM relay_devices WHERE ${sql(where)} = ${value}`.pipe(Effect.flatMap(decodeDevices))).pipe(
+      Effect.map(rows => (rows[0] === undefined ? undefined : deviceOf(rows[0]))),
+    )
 
   return {
     createPairing,
@@ -561,12 +583,24 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     list: (includeRevoked: boolean) =>
       run(
         (includeRevoked
-          ? sql`SELECT id, did, name, expose, expires_at, approve, confirmed_at, sas, created_at, last_seen_at, revoked_at FROM relay_devices ORDER BY created_at DESC`
-          : sql`SELECT id, did, name, expose, expires_at, approve, confirmed_at, sas, created_at, last_seen_at, revoked_at FROM relay_devices WHERE revoked_at IS NULL ORDER BY created_at DESC`
+          ? sql`SELECT ${deviceColumns} FROM relay_devices ORDER BY created_at DESC`
+          : sql`SELECT ${deviceColumns} FROM relay_devices WHERE revoked_at IS NULL ORDER BY created_at DESC`
         ).pipe(Effect.flatMap(decodeDevices)),
       ).pipe(Effect.map(rows => rows.map(deviceOf))),
     revoke: (id: string) =>
       Effect.flatMap(Clock.currentTimeMillis, now => run(sql`UPDATE relay_devices SET revoked_at = COALESCE(revoked_at, ${now}) WHERE id = ${id}`)),
+    /**
+     * Names a device the owner's own, or withdraws that standing: `by` is the owner credential's participant, kept with
+     * the instant while the flag is on so `devices.list` can say who granted it and when.
+     */
+    setOwner: (options: { readonly id: string; readonly owner: boolean; readonly by: string }) =>
+      Effect.flatMap(Clock.currentTimeMillis, now =>
+        run(
+          options.owner
+            ? sql`UPDATE relay_devices SET owner = 1, owner_granted_at = ${now}, owner_granted_by = ${options.by} WHERE id = ${options.id}`
+            : sql`UPDATE relay_devices SET owner = 0, owner_granted_at = NULL, owner_granted_by = NULL WHERE id = ${options.id}`,
+        ),
+      ),
     /** Records the owner's confirmation of the match code and drops the code; the device's next handshake is admitted. */
     confirm: (id: string) =>
       Effect.flatMap(Clock.currentTimeMillis, now =>

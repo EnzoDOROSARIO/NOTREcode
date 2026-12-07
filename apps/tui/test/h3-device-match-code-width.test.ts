@@ -28,6 +28,9 @@ const pending = (change: Pick<Device, 'id'> & Partial<Device>): Device => ({
   expose: ['@default', '@project:acme/very-long-scope-name'],
   expiresAt: null,
   approve: false,
+  owner: false,
+  ownerGrantedAt: null,
+  ownerGrantedBy: null,
   confirmedAt: null,
   sas: 'ABCD-EFGH',
   createdAt: at,
@@ -78,6 +81,7 @@ const status: RelayStatus = {
   devicePaths: [],
   sessions: 1,
   devices: 2,
+  callerOwner: true,
   pendingPairings: 1,
 }
 

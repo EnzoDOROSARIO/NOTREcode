@@ -1,5 +1,5 @@
 import { FederationEvents, KeyIdentities, loadInstallationIdentity, LocalInstallation, makeFederationApp } from '@maocode/federation'
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, raiseNotice, Verdict, whenLoaded } from '@maocode/kernel'
+import { callerRootedAtOwner, contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, raiseNotice, Verdict, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage'
 import { PairingFailure, pairingOffer } from '@maocode/pairing/contracts'
@@ -17,6 +17,7 @@ import {
   devicesPair,
   devicesRevoke,
   devicesSelf,
+  devicesTrust,
   operations,
   type RelayEvent,
   RelayFailure,
@@ -77,6 +78,7 @@ const exposures = exposeTools({
     { _tag: 'Tool', operation: devicesPair.id },
     { _tag: 'Tool', operation: devicesConfirm.id },
     { _tag: 'Tool', operation: devicesSelf.id },
+    { _tag: 'Tool', operation: devicesTrust.id, destructive: true },
     { _tag: 'Tool', operation: relayPair.id },
     { _tag: 'Tool', operation: devicesRevoke.id, destructive: true },
   ],
@@ -243,6 +245,9 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 return Verdict.deny(
                   `this device is waiting for its owner to confirm match code ${device.sas ?? '(not shown)'}: on the installation run \`mao devices confirm ${device.id} --code ${device.sas ?? 'XXXX-XXXX'}\``,
                 )
+              // The owner's own device acts with the owner's standing: it may approve, widen a grant and pair another device,
+              // because the owner at the installation could do the same. Its owner-only calls are still the transport's to admit.
+              if (device.owner) return Verdict.allow
               if (operation.id === devicesPair.id || operation.id === pairingOffer.id) {
                 const refusal = widening(device, input, now)
                 if (refusal !== undefined) return refusal
@@ -506,6 +511,45 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               return after ?? before
             }),
         }),
+        contribute(devicesTrust).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const before = yield* store.byId(input.id)
+              if (before === undefined)
+                return yield* new RelayFailure({
+                  message: `no device ${input.id}`,
+                  hint: 'List paired devices with mao devices list and pass one of their ids.',
+                })
+              if (before.revokedAt !== null)
+                return yield* new RelayFailure({
+                  message: `device ${input.id} was revoked`,
+                  hint: 'Pair it again with mao pair, confirm its match code, then name it as yours.',
+                })
+              // A device's calls run as its did: the device making this call can never name itself, whichever standing it has.
+              const caller = (yield* CurrentInvocation).participant.id
+              if (before.did === caller)
+                return yield* new RelayFailure({
+                  message: 'a device cannot name itself the owner’s own',
+                  hint: 'On the installation, run `mao devices trust <id> --as-owner` (or use Settings › Devices) after confirming it is your device.',
+                })
+              // Naming a device the owner's own is the consent that admits it: the match-code check is the anti-splice step,
+              // so a device still waiting for it is refused instead of trusted unseen.
+              if (input.owner && before.confirmedAt === null)
+                return yield* new RelayFailure({
+                  message: `${before.name} (${before.id}) is still waiting for its match code`,
+                  hint: `Compare the code on the phone with the one mao devices list prints, confirm it with \`mao devices confirm ${before.id} --code ${before.sas ?? 'XXXX-XXXX'}\`, then name it as yours.`,
+                })
+              yield* store.setOwner({ id: before.id, owner: input.owner, by: caller })
+              const after = yield* store.byId(before.id)
+              yield* Effect.logInfo(input.owner ? 'relay device named as the owner’s own' : 'relay device owner standing withdrawn', {
+                device: before.id,
+                by: caller,
+              })
+              return after ?? before
+            }),
+        }),
         contribute(devicesSelf).impl({
           name: 'sqlite',
           strength: 'default',
@@ -544,6 +588,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 sessions: yield* Ref.get(sessions),
                 devices: counts.devices,
                 pendingPairings: counts.pairings,
+                callerOwner: yield* callerRootedAtOwner,
               }
               return status
             }),

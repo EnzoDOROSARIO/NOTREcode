@@ -1,7 +1,7 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
 import { describeCarrierPath } from '../carrier.ts'
-import { Device, devicesList, devicesRevoke, relayStatus, RelayStatus } from '../contracts.ts'
+import { Device, devicesList, devicesRevoke, devicesTrust, relayStatus, RelayStatus } from '../contracts.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
@@ -60,6 +60,7 @@ const deviceRow = (device: Device): ScreenRow => ({
   detail: [
     ...(device.revokedAt === null && device.confirmedAt === null ? [device.sas === null ? 'match code unavailable' : `match code ${device.sas}`] : []),
     device.id,
+    ...(device.owner ? ['owner device: acts as you'] : []),
     device.expose.join(',') || 'nothing exposed',
     `seen ${device.lastSeenAt === null ? 'never' : at(device.lastSeenAt)}`,
     ...(device.expiresAt === null ? [] : [`expires ${at(device.expiresAt)}`]),
@@ -91,6 +92,12 @@ const revokedText = (output: Schema.Json): string => {
   return `${device.name} is revoked · it must pair again to reach this installation`
 }
 
+/** What naming a device the owner's own answered: the standing it now has, in one line. */
+const ownedText = (output: Schema.Json): string => {
+  const device = ScreenSpecs.decode(Device, output)
+  return `${device.name} acts as you now · secrets, approval modes and profiles answer it; take that back with mao devices trust ${device.id} --revoke-owner`
+}
+
 /** The relay this installation reaches, the devices paired through it, and `x` revoking one after a second press. */
 const devicesScreen: ScreenSpec = {
   id: 'devices',
@@ -100,6 +107,15 @@ const devicesScreen: ScreenSpec = {
   also: { operation: relayStatus.id, input: () => ({}) },
   rows,
   actions: [
+    {
+      key: 'o',
+      label: 'Name as my device',
+      operation: devicesTrust.id,
+      input: row => ({ id: idOf(row), owner: true }),
+      confirm: true,
+      after: 'result',
+      format: ownedText,
+    },
     {
       key: 'x',
       label: 'Revoke',

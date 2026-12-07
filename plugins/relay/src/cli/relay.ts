@@ -14,7 +14,7 @@ import { presentation } from '@maocode/cli-plugin/presentation'
 import { type PairingGrant, pairingOffer } from '@maocode/pairing/contracts'
 import { Clock, Effect, Schema } from 'effect'
 import { describeCarrierPath } from '../carrier.ts'
-import { type Device, devicesConfirm, devicesList, devicesRevoke, devicesSelf, relayStatus } from '../contracts.ts'
+import { type Device, devicesConfirm, devicesList, devicesRevoke, devicesSelf, devicesTrust, relayStatus } from '../contracts.ts'
 import { PairOptions } from '../pair-options.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
@@ -82,6 +82,12 @@ const deviceLines = (device: Device, now: number): ReadonlyArray<string> => {
       [
         { key: 'name', value: device.name },
         { key: 'grants', value: device.expose.join(', ') },
+        {
+          key: 'standing',
+          value: device.owner
+            ? `owner device, named ${device.ownerGrantedAt === null ? 'by you' : TextKit.age({ now, at: device.ownerGrantedAt, style: 'detail' })}`
+            : 'paired device',
+        },
         { key: 'last seen', value: TextKit.age({ now, at: device.lastSeenAt, style: 'detail' }) },
         { key: 'expires', value: expires },
         { key: 'approvals', value: device.approve ? 'it may approve runs' : 'you answer them' },
@@ -190,6 +196,25 @@ const confirmDevice = (options: { readonly id: string; readonly code: string }) 
     Effect.gen(function* () {
       const out = yield* Output
       const device = yield* caller.invoke(devicesConfirm, { id: options.id, code: options.code })
+      const now = yield* Clock.currentTimeMillis
+      yield* render(
+        device,
+        Effect.forEach(deviceLines(device, now), line => out.line(line), { discard: true }),
+      )
+    }),
+  )
+
+/** `mao devices trust`: the owner names a paired device their own, or takes that standing back. */
+const trust = (options: { readonly id: string; readonly asOwner: boolean; readonly revokeOwner: boolean }) =>
+  withRelay(caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      if (options.asOwner === options.revokeOwner)
+        return yield* failure(
+          'name the change: --as-owner or --revoke-owner',
+          'Pass one of them: --as-owner names this device the owner’s own, --revoke-owner takes that standing back.',
+        )
+      const device = yield* caller.invoke(devicesTrust, { id: options.id, owner: options.asOwner })
       const now = yield* Clock.currentTimeMillis
       yield* render(
         device,
@@ -307,6 +332,15 @@ export const listDevices = defineCliCommand({
   args: noFields,
   flags: Schema.Struct({ all: toggle('Include revoked devices.') }),
   run: ({ flags }) => list({ all: flags.all === true }),
+})
+
+export const trustDevice = defineCliCommand({
+  args: Schema.Struct({ id: deviceId }),
+  flags: Schema.Struct({
+    asOwner: toggle('Name this device the owner’s own: it then acts with your standing (reveals secrets, sets approval modes, saves profiles).'),
+    revokeOwner: toggle('Take that standing back; the device stays paired with its grants.'),
+  }),
+  run: ({ args, flags }) => trust({ id: args.id, asOwner: flags.asOwner === true, revokeOwner: flags.revokeOwner === true }),
 })
 
 export const revokeDevice = defineCliCommand({

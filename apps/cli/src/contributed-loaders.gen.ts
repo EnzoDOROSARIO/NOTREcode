@@ -91,6 +91,7 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['pair', () => import('@maocode/relay/cli/relay').then(module => module.pair)],
   ['devices list', () => import('@maocode/relay/cli/relay').then(module => module.listDevices)],
   ['devices confirm', () => import('@maocode/relay/cli/relay').then(module => module.confirmDeviceCommand)],
+  ['devices trust', () => import('@maocode/relay/cli/relay').then(module => module.trustDevice)],
   ['devices revoke', () => import('@maocode/relay/cli/relay').then(module => module.revokeDevice)],
   ['devices self', () => import('@maocode/relay/cli/relay').then(module => module.selfDevice)],
   ['relay status', () => import('@maocode/relay/cli/relay').then(module => module.relayStatusCommand)],

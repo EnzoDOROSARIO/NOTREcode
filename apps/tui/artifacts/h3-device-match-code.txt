@@ -10,7 +10,7 @@ $ mao tui, scratch home, scripted model; /devices at 100x24, two pending devices
 │    │   ? Pixel 9     match code ABCD-EFGH · dev_pppppppppppppppppppppppppppppppppppppppppp… │    │
 │    │   ? Samsung A54 match code unavailable · dev_qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq… │    │
 │    │                                                                                        │    │
-│    │ [x] Revoke twice  [esc] close                                                          │    │
+│    │ [o] Name as my device twice  [x] Revoke twice  [esc] close                             │    │
 │    └────────────────────────────────────────────────────────────────────────────────────────┘    │
 │                      ││                                                                          │
 │                      ││                                                                          │
@@ -22,4 +22,4 @@ $ mao tui, scratch home, scripted model; /devices at 100x24, two pending devices
 │                      │┌─ new thread · enter sends ───────────────────────────────────────────────┐
 │                      ││                                                                          │
 └──────────────────────┘└──────────────────────────────────────────────────────────────────────────┘
- local  ● idle  default  pair <lease>           esc close · ↑↓ move · tab section · x Revoke twice
+ local  ● idle  default  pair <lease>                            esc close · ↑↓ move · tab section

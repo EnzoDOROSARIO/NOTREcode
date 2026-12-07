@@ -32,6 +32,16 @@ export const Device = Schema.Struct({
    */
   approve: Schema.Boolean,
   /**
+   * The owner named this device as their own (`devices.trust { owner: true }`): its calls run with the owner's standing,
+   * like the credential `mao serve` minted — every operation the server serves, secrets revealed, approval modes set,
+   * profiles saved. Only an owner credential grants or withdraws it; a device can never name itself.
+   */
+  owner: Schema.Boolean,
+  /** When the owner named it their own (`devices.trust { owner: true }`); `null` while it is not an owner device. */
+  ownerGrantedAt: Schema.NullOr(Timestamp),
+  /** The participant id whose owner credential granted that standing; `null` while it is not an owner device. */
+  ownerGrantedBy: Schema.NullOr(Schema.String),
+  /**
    * When the owner confirmed the match code both screens showed (`devices.pair { confirm: true }`); `null` until then. A
    * device paired for confirmation reaches nothing before that: the installation refuses its handshake.
    */
@@ -114,6 +124,17 @@ export const devicesRevoke = defineOperation({
   error: RelayFailure,
 })
 
+export const devicesTrust = defineOperation({
+  id: 'devices.trust',
+  kind: 'mutation',
+  ownerOnly: true,
+  description:
+    'Name a paired device as this installation owner’s own (`owner: true`), or take that standing back (`owner: false`): an owner device acts as the owner — it reaches every operation the server serves, reveals secrets, sets approval modes and saves profiles — and is listed as such by devices.list. Runs only when the user asked, from the owner’s own credential: a device can never name itself, and the transport refuses every non-owner credential. Both directions take effect on the device’s next call, which asks it to reconnect. `owner: true` needs a confirmed device (compare its match code first).',
+  input: Schema.Struct({ id: Schema.String, owner: Schema.Boolean }),
+  output: Device,
+  error: RelayFailure,
+})
+
 export const devicesConfirm = defineOperation({
   id: 'devices.confirm',
   kind: 'mutation',
@@ -142,6 +163,11 @@ export const RelayStatus = Schema.Struct({
   sessions: Schema.Int,
   devices: Schema.Int,
   pendingPairings: Schema.Int,
+  /**
+   * Whether this caller is the installation owner: Settings › Devices offers naming a device as the owner’s own only
+   * then, and a paired device reads false whatever its grants.
+   */
+  callerOwner: Schema.Boolean,
 })
 export type RelayStatus = typeof RelayStatus.Type
 
@@ -210,4 +236,4 @@ export const relayServe = defineOperation({
   error: RelayFailure,
 })
 
-export const operations = [devicesPair, devicesList, devicesConfirm, devicesRevoke, devicesSelf, relayStatus, relayServe, relayPair] as const
+export const operations = [devicesPair, devicesList, devicesConfirm, devicesRevoke, devicesTrust, devicesSelf, relayStatus, relayServe, relayPair] as const

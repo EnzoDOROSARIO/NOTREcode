@@ -506,11 +506,20 @@ const serveDevice = (
           )
       })
     // Every call re-reads the row, whatever operation it names: a revocation or expiry written by any process (or a
-    // lifetime that ran out) refuses the next call, not only the next handshake or the session's periodic check.
+    // lifetime that ran out) refuses the next call, not only the next handshake or the session's periodic check. The
+    // owner flag is read again too: a device named (or no longer named) the owner's own reconnects to carry that standing,
+    // so a withdrawn standing stops answering owner-only operations on the very next call.
     const recheck = options.store.byId(device.id).pipe(
       Effect.mapError(error => new Unauthenticated({ reason: `${error.message}; ask the owner to check mao devices list` })),
       Effect.flatMap(current =>
-        current === undefined ? Effect.fail(new Unauthenticated({ reason: 'this device was revoked; pair it again with mao pair' })) : admits(current),
+        current === undefined
+          ? Effect.fail(new Unauthenticated({ reason: 'this device was revoked; pair it again with mao pair' }))
+          : Effect.andThen(
+              admits(current),
+              current.owner === device.owner
+                ? Effect.void
+                : Effect.fail(new Unauthenticated({ reason: "this device's owner standing changed since it connected; reconnect to pick it up" })),
+            ),
       ),
     )
     const authenticate = Authenticate.of({
@@ -523,16 +532,21 @@ const serveDevice = (
           if (found === undefined || found.id !== device.id)
             return yield* Effect.fail(new Unauthenticated({ reason: 'this token does not belong to the paired device; pair again with mao pair' }))
           yield* admits(found)
-          return { participant: { id: found.did, kind: 'human' as const }, scope: {}, granted: options.exposureOf(found), recheck }
+          const credential = { participant: { id: found.did, kind: 'human' as const }, scope: {}, owner: found.owner, recheck }
+          // An owner device acts as the owner, not as a granted caller: no `CallerGrant`, like the runtime's owner credential.
+          return found.owner ? credential : { ...credential, granted: options.exposureOf(found) }
         }),
     })
     const exposure = options.exposureOf(device)
+    // The owner's own device reaches every operation this server serves, exactly like the runtime's owner credential;
+    // every other device stays within its pairing's exposure.
+    const owned = device.owner
     // A relay channel is always remote, and the peer it speaks for is the paired device, not the socket's address.
     const connections = Option.getOrUndefined(yield* Effect.serviceOption(ServerConnections))
     const transport = serveSocket({
       socket,
       connectionId: `relay:${device.id}:${options.client}`,
-      expose: operation => exposure.has(operation.id),
+      expose: operation => owned || exposure.has(operation.id),
       helloTimeout: options.helloTimeout,
       connections,
       transport: 'relay',

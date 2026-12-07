@@ -69,7 +69,7 @@
           "devices.list"
         ],
         "capabilities": [],
-        "json": "{devices: Device[] {id, did, name, expose, expiresAt, approve, confirmedAt, sas, createdAt, lastSeenAt, revokedAt}}",
+        "json": "{devices: Device[] {id, did, name, expose, expiresAt, approve, owner, ownerGrantedAt, ownerGrantedBy, confirmedAt, sas, createdAt, lastSeenAt, revokedAt}}",
         "replaces": [
           "devices.list"
         ]
@@ -89,6 +89,23 @@
         "json": "Device",
         "replaces": [
           "devices.confirm"
+        ]
+      },
+      {
+        "path": [
+          "devices",
+          "trust"
+        ],
+        "summary": "Name a paired device as your own, so it acts with your standing (secrets, approval modes, profiles), or take that back; the owner's own credential only.",
+        "module": "./cli/relay",
+        "export": "trustDevice",
+        "operations": [
+          "devices.trust"
+        ],
+        "capabilities": [],
+        "json": "Device",
+        "replaces": [
+          "devices.trust"
         ]
       },
       {
@@ -152,6 +169,7 @@
         "operations": [
           "devices.list",
           "relay.status",
+          "devices.trust",
           "devices.revoke"
         ]
       }
