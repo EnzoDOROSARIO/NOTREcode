@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { AgentEvent } from '@maocode/agent-loop/contracts'
 import type { RunEvent } from '@maocode/runs/contracts'
-import { answeredStepOf, turnStepOf } from '../src/web/shell/turn-steps.ts'
+import { lifecycleStepOf, turnStepOf } from '../src/web/shell/turn-steps.ts'
 
 /**
  * The turns a plugin's thread list follows (`@maocode/web-plugin/page-sources`): the shell reduces `agent.events` to what a
@@ -42,16 +42,30 @@ describe('a turn step as the thread list reads it', () => {
           : { _tag: 'Lifecycle', state, reason: null, pendingApproval: null, answered },
     })
     const threadOf = (runId: string) => (runId === 'run-1' ? 'thread-1' : undefined)
-    assert.deepStrictEqual(answeredStepOf(lifecycle('running', { kind: 'approve', by: 'bea' }), threadOf), {
+    assert.deepStrictEqual(lifecycleStepOf(lifecycle('running', { kind: 'approve', by: 'bea' }), threadOf), {
       threadId: 'thread-1',
       state: 'running',
       refresh: false,
     })
-    assert.deepStrictEqual(answeredStepOf(lifecycle('running', { kind: 'reject', by: 'bea' }), threadOf)?.state, 'running')
-    assert.isUndefined(answeredStepOf(lifecycle('running'), threadOf), 'a lifecycle change nobody answered is the turn’s own')
+    assert.deepStrictEqual(lifecycleStepOf(lifecycle('running', { kind: 'reject', by: 'bea' }), threadOf)?.state, 'running')
+    assert.isUndefined(lifecycleStepOf(lifecycle('running'), threadOf), 'a lifecycle change nobody answered is the turn’s own')
     assert.isUndefined(
-      answeredStepOf({ ...lifecycle('running', { kind: 'approve', by: 'bea' }), runId: 'run-2' }, threadOf),
+      lifecycleStepOf({ ...lifecycle('running', { kind: 'approve', by: 'bea' }), runId: 'run-2' }, threadOf),
       'a run no turn on this page named',
     )
+  })
+
+  // Daily-drive: a stopped turn kept reading "Thinking", and an external turn (which published no TurnFinished) "running",
+  // until a reload. A run that ends says so in its lifecycle whatever its runtime published.
+  it('a run that ends without a TurnFinished (stopped, failed, an external CLI) leaves its row idle and reads the facts again', () => {
+    const ended = (state: 'cancelled' | 'failed' | 'completed'): RunEvent => ({
+      cursor: 9,
+      runId: 'run-1',
+      at: 0,
+      event: { _tag: 'Lifecycle', state, reason: state === 'cancelled' ? 'stopped' : null, pendingApproval: null },
+    })
+    const threadOf = (runId: string) => (runId === 'run-1' ? 'thread-1' : undefined)
+    for (const state of ['cancelled', 'failed', 'completed'] as const)
+      assert.deepStrictEqual(lifecycleStepOf(ended(state), threadOf), { threadId: 'thread-1', state: null, refresh: true }, state)
   })
 })

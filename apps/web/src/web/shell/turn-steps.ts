@@ -17,21 +17,23 @@ const refreshes = (event: AgentEvent): boolean => event._tag === 'TurnFinished' 
 export const turnStepOf = (event: AgentEvent): TurnStep => ({ threadId: event.threadId, state: stateOf(event), refresh: refreshes(event) })
 
 /**
- * The step an answered approval is (multiplayer M6): the run's lifecycle says it the moment anyone decides, while the
- * turn's own next step may be a long tool call away, so a row never reads "Waiting for you" after the decision.
- * `undefined` for a lifecycle change nobody answered, or for a run no turn on this page named.
+ * The step a run's lifecycle is for a turn this page named. A run that ended leaves its row idle and reads the facts
+ * again: a stopped or failed turn publishes no `TurnFinished`, and a row kept reading "Thinking" until a reload. An
+ * answered approval (multiplayer M6) moves the row the moment anyone decides, while the turn's own next step may be a
+ * long tool call away. `undefined` for any other lifecycle change, or for a run no turn on this page named.
  */
-export const answeredStepOf = (entry: RunEvent, threadOf: (runId: string) => string | undefined): TurnStep | undefined => {
+export const lifecycleStepOf = (entry: RunEvent, threadOf: (runId: string) => string | undefined): TurnStep | undefined => {
   const threadId = threadOf(entry.runId)
   const event = entry.event
-  if (threadId === undefined || event._tag !== 'Lifecycle' || event.answered === undefined) return undefined
-  const state = event.state
-  return { threadId, state: RunStates.isTerminal(state) ? null : state === 'waitingApproval' ? 'waiting' : 'running', refresh: false }
+  if (threadId === undefined || event._tag !== 'Lifecycle') return undefined
+  if (RunStates.isTerminal(event.state)) return { threadId, state: null, refresh: true }
+  if (event.answered === undefined) return undefined
+  return { threadId, state: event.state === 'waitingApproval' ? 'waiting' : 'running', refresh: false }
 }
 
 /**
  * The page's turn steps (`@maocode/web-plugin/page-sources`), read from `agent.events` once a view follows them, and the
- * approvals answered on the runs those turns named.
+ * lifecycle of the runs those turns named: an answered approval, and the end of the run.
  */
 export const turnSteps = Stream.unwrap(
   KernelClient.use(client =>
@@ -45,7 +47,7 @@ export const turnSteps = Stream.unwrap(
         }),
       )
       const answers = client.stream(runsWatch, { fromNow: true }).pipe(
-        Stream.map(entry => answeredStepOf(entry, runId => threads.get(runId))),
+        Stream.map(entry => lifecycleStepOf(entry, runId => threads.get(runId))),
         Stream.filter((step): step is TurnStep => step !== undefined),
       )
       return Stream.merge(turns, answers)
