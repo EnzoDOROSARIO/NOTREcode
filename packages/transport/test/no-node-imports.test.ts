@@ -67,6 +67,10 @@ const adapters = [
   "poc/forge-snapshot/build.ts: require('node:v8",
   // The snapshot's entry: `v8.startupSnapshot` is the API under test, and it exists only as a Node built-in.
   "poc/forge-snapshot/entry.ts: from 'node:v8",
+  // The read tracer of main-check's recording run wraps the Node fs module itself, which no Effect service can observe,
+  // and republishes the wrapped functions to ESM importers through `syncBuiltinESMExports`.
+  "tooling/vitest/trace-reads.ts: from 'node:fs",
+  "tooling/vitest/trace-reads.ts: from 'node:module",
 ]
 
 /**
