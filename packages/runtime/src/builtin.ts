@@ -11,6 +11,7 @@ type BuiltinOptions<A> = {
   readonly config: Schema.Codec<A, unknown>
   readonly manifest?: BuiltinManifest
   readonly threadSettings?: ReadonlyArray<string>
+  readonly machineSettings?: ReadonlyArray<string>
 } & (
   | { readonly plugins: (config: A) => ReadonlyArray<Plugin<RuntimeServices>> }
   /** Imported only when the entry is enabled, so a boot that leaves it off never evaluates its module. */
@@ -39,6 +40,7 @@ export const builtin = <A>(options: BuiltinOptions<A>): BuiltinPlugin => ({
   ...(options.manifest === undefined ? {} : { manifest: options.manifest }),
   ...(options.enabledWhen === undefined ? {} : { enabledWhen: options.enabledWhen }),
   ...(options.threadSettings === undefined ? {} : { threadSettings: options.threadSettings }),
+  ...(options.machineSettings === undefined ? {} : { machineSettings: options.machineSettings }),
   resolve: config =>
     Effect.flatMap(Schema.decodeUnknownEffect(options.config)(config, { onExcessProperty: 'error', errors: 'all' }), decoded =>
       'load' in options

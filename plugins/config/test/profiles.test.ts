@@ -811,7 +811,7 @@ describe('profiles.export scrub', () => {
         installation: { profile: { default: 'alex' } },
         homeProfiles: [profile('alex', { description: 'Mine.', config: { plugins: { builtin: { backlog: { enabled: true } } } } })],
       })
-      const masked = yield* fixture.config.set({ key: 'backlog.enabled', value: false })
+      const masked = yield* fixture.config.set({ key: 'backlog.enabled', value: false, scope: 'installation' })
       assert.strictEqual(masked.scope, 'installation')
       assert.deepInclude(masked.effective, { source: 'profile', value: true })
       assert.include(masked.note, 'the alex profile sets it to true')
@@ -836,6 +836,33 @@ describe('profiles.export scrub', () => {
       const none = yield* setup()
       const nothing = yield* Effect.flip(none.config.set({ key: 'backlog.enabled', value: true, scope: 'profile' }))
       assert.include(nothing.message, 'no profile is active')
+    }),
+  )
+
+  live('an unscoped write lands where it wins: the layer that sets it, else the active profile for portable keys and the installation for machine ones', () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({
+        installation: { profile: { default: 'alex' }, plugins: { builtin: { reviews: { enabled: false } } } },
+        homeProfiles: [profile('alex')],
+      })
+      const scopeOf = (key: string) => Effect.map(fixture.config.schema({ key }), answer => answer.plugins[0]?.settings[0]?.saves)
+      assert.strictEqual(yield* scopeOf('backlog.enabled'), 'profile')
+      assert.strictEqual(yield* scopeOf('approvals.mode'), 'profile')
+      assert.strictEqual(yield* scopeOf('plugins.load'), 'installation')
+      assert.strictEqual(yield* scopeOf('server.port'), 'installation')
+      assert.strictEqual(yield* scopeOf('web.theme'), 'installation', 'a built-in declares its machine fields')
+      assert.strictEqual(yield* scopeOf('web-app.servers'), 'installation')
+      assert.strictEqual(yield* scopeOf('web.toolCalls'), 'profile')
+
+      assert.strictEqual((yield* fixture.config.set({ key: 'backlog.enabled', value: true })).scope, 'profile')
+      assert.strictEqual((yield* fixture.config.set({ key: 'plugins.load', value: 'once' })).scope, 'installation')
+      const already = yield* fixture.config.set({ key: 'reviews.enabled', value: true })
+      assert.strictEqual(already.scope, 'installation', 'the installation already sets it')
+      assert.isNull(already.note)
+      assert.strictEqual((yield* fixture.config.set({ key: 'backlog.enabled', value: false, scope: 'installation' })).scope, 'installation')
+
+      const builtin = yield* setup({ installation: { profile: { default: 'minimal' } } })
+      assert.strictEqual((yield* builtin.config.set({ key: 'backlog.enabled', value: true })).scope, 'installation', 'a built-in profile is never written')
     }),
   )
 })

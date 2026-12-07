@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { recordOutput, runCliIn, scratch } from './harness.ts'
 
 it.live(
-  'mao config set names the profile that masks a write, and --scope profile writes that profile',
+  'mao config set names the profile that masks an installation write, and without a scope writes the profile that sets the key',
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -18,11 +18,11 @@ it.live(
       yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ profile: { default: 'alex' } }))
       const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
-      const masked = yield* mao(['config', 'set', 'backlog.enabled', 'false'])
+      const masked = yield* mao(['config', 'set', 'backlog.enabled', 'false', '--scope', 'installation'])
       assert.isTrue(masked.success, masked.output)
       assert.include(masked.stderr, 'the alex profile sets it to true, which wins')
       assert.notInclude(masked.stderr, 'effective value is')
-      const there = yield* mao(['config', 'set', 'backlog.enabled', 'false', '--scope', 'profile'])
+      const there = yield* mao(['config', 'set', 'backlog.enabled', 'false'])
       assert.isTrue(there.success, there.output)
       assert.include(there.stdout, `[profile: ${path.join(dirs.home, 'profiles', 'alex.json')}]`)
       const effective = yield* mao(['config', 'get', 'backlog.enabled'])
@@ -30,7 +30,7 @@ it.live(
 
       yield* recordOutput({
         name: 'config-scope-profile',
-        command: 'mao config set backlog.enabled false && mao config set backlog.enabled false --scope profile',
+        command: 'mao config set backlog.enabled false --scope installation && mao config set backlog.enabled false',
         text: `${masked.output}${there.output}`,
         replace: [[dirs.root, '<tmp>']],
       })

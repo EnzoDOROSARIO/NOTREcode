@@ -114,5 +114,6 @@ export const webBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     manifest: { tags: ['ui'], area: 'general', hosts: ['web'] },
     config: WebConfig,
+    machineSettings: ['theme', 'regions', 'statusChips'],
     plugins: () => [],
   })

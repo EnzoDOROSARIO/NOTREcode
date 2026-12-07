@@ -55,6 +55,12 @@ export const SettingInfo = Schema.Struct({
   /** The key path inside the scope's file. */
   path: Schema.Array(Schema.String),
   scopes: Schema.Array(ConfigScope),
+  /**
+   * Where a write that names no scope lands when no layer sets it yet: `profile` for what travels with a person (models,
+   * approvals, plugin switches, a plugin's settings), `installation` for what belongs to this machine (paths, ports,
+   * accounts, loading).
+   */
+  saves: Schema.Literals(['profile', 'installation']),
   apply: ApplyMode,
   /** The value holds credentials as `secret:ALIAS` references only. */
   secret: Schema.Boolean,
@@ -195,7 +201,8 @@ const ScopeInput = {
 
 const WriteInput = {
   scope: Schema.optionalKey(WriteScope).annotate({
-    description: 'installation (default), profile (the active user profile), project, or thread (with `thread`).',
+    description:
+      'installation, profile (the active user profile), project, or thread (with `thread`). Default: the layer that already sets the key, else the setting’s `saves` (your own active profile, or the installation).',
   }),
   ...Where,
 }
@@ -204,7 +211,7 @@ export const configSet = defineOperation({
   id: 'config.set',
   kind: 'mutation',
   description:
-    'Write one setting at a scope (installation by default; `profile` writes the active user profile), validated against its Schema before anything is written; a value a stronger layer masks comes back with a note naming that layer. Run only when the user asked to change configuration. A running runtime applies it at once (a new generation) unless the setting is restart-only; the result says which.',
+    'Write one setting at a scope (default: where it wins, the layer that already sets it, else the active user profile for what travels with a person and the installation for machine settings), validated against its Schema before anything is written; a value a stronger layer masks comes back with a note naming that layer. Run only when the user asked to change configuration. A running runtime applies it at once (a new generation) unless the setting is restart-only; the result says which.',
   input: Schema.Struct({ key: Schema.String, value: Schema.Json, ...WriteInput }),
   output: SetResult,
   error: WriteErrors,

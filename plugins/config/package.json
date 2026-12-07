@@ -65,7 +65,7 @@
           "set"
         ],
         "alias": "s",
-        "summary": "Write one setting at a scope (installation by default), validated first; says whether it applies live or at the next start.",
+        "summary": "Write one setting where it wins (the layer that sets it, else your profile or the installation; --scope picks), validated first; names a layer that overrides it.",
         "module": "./cli/config",
         "export": "set",
         "operations": [

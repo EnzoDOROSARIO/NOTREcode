@@ -125,6 +125,11 @@ export interface BuiltinPlugin {
    * `config.resolve { key: '<id>.<field>', threadId }`. Every other field applies to the whole installation or project.
    */
   readonly threadSettings?: ReadonlyArray<string>
+  /**
+   * Top-level config fields that describe this machine rather than the person (a theme, paired servers, a device's
+   * regions): a write that names no scope keeps them in the installation instead of the person's profile.
+   */
+  readonly machineSettings?: ReadonlyArray<string>
 }
 
 export { builtin } from './builtin.ts'

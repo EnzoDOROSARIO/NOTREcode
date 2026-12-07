@@ -185,6 +185,7 @@ export const outsideRows = (detail: PluginDetail) => {
       description: typeof field['description'] === 'string' ? field['description'] : '',
       path: [name],
       scopes: ['installation'],
+      saves: 'installation',
       apply: 'live',
       secret: false,
       hasDefault: fallback !== undefined,

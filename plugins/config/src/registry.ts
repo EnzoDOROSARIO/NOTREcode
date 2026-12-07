@@ -59,6 +59,8 @@ interface CoreSetting {
   readonly description: string
   readonly default?: Schema.Json
   readonly scopes?: ReadonlyArray<ConfigScope>
+  /** A project may set it, but it describes this machine (loading, paths, which profile): a write without a scope stays in the installation. */
+  readonly machine?: boolean
   readonly merge?: MergeRule
   readonly secret?: boolean
   readonly env?: { readonly name: string; readonly read: (raw: string) => Schema.Json | undefined }
@@ -68,12 +70,19 @@ interface CoreSetting {
 
 /** The runtime's own settings (`packages/runtime/README.md`, Configuration). How each applies comes from `runtimeSettings`. */
 const coreSettings: ReadonlyArray<CoreSetting> = [
-  { path: ['plugins', 'load'], description: 'Hot plugin loading: watch the plugin directories, load them once, or never.', default: 'watch', scopes: both },
+  {
+    path: ['plugins', 'load'],
+    description: 'Hot plugin loading: watch the plugin directories, load them once, or never.',
+    default: 'watch',
+    scopes: both,
+    machine: true,
+  },
   {
     path: ['plugins', 'directories'],
     description: "Extra plugin directories, relative to the file's base. The installation's and the project's add up.",
     default: [],
     scopes: both,
+    machine: true,
     merge: 'concat',
   },
   {
@@ -82,6 +91,7 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
       'What one plugin version is made of: its own file (`file`, the default) or the file together with everything it imports (`closure`), which reloads a plugin when a helper file it imports changes. `closure` loads plugin files through Vite, so it needs a maocode checkout.',
     default: 'file',
     scopes: both,
+    machine: true,
     jsonSchema: { type: 'string', enum: ['file', 'closure'] },
   },
   {
@@ -103,6 +113,7 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
     description:
       'The user profile laid over the installation (`mao profiles list`): minimal, full or a named one. `--profile` and MAOCODE_PROFILE win for one invocation; a repository may only suggest one.',
     scopes: both,
+    machine: true,
     merge: 'installation-first',
     env: { name: 'MAOCODE_PROFILE', read: raw => (raw === '' ? undefined : raw) },
   },
@@ -223,6 +234,7 @@ const coreDefinition =
         description: setting.description,
         path: setting.path,
         scopes: runtime?.thread === true ? [...scopes, 'thread'] : scopes,
+        saves: setting.machine === true || !scopes.includes('project') ? 'installation' : 'profile',
         apply: runtime?.apply ?? 'restart',
         secret: setting.secret ?? false,
         hasDefault: setting.default !== undefined,
@@ -321,6 +333,7 @@ const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefiniti
       description: `Load the ${entry.id} plugin. ${entry.description}`,
       path: ['plugins', 'builtin', entry.id, 'enabled'],
       scopes: both,
+      saves: 'profile',
       apply: 'live',
       secret: false,
       hasDefault: true,
@@ -345,6 +358,7 @@ const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefiniti
           description: `The ${entry.id} plugin's configuration.`,
           path: ['plugins', 'builtin', entry.id, 'config'],
           scopes: both,
+          saves: 'profile',
           apply: 'live',
           secret: false,
           hasDefault: false,
@@ -369,6 +383,7 @@ const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefiniti
           description: describedBy(fieldSchema) ?? note?.description ?? `${entry.id} ${field}.`,
           path: ['plugins', 'builtin', entry.id, 'config', field],
           scopes: (entry.threadSettings ?? []).includes(field) ? [...both, 'thread'] : both,
+          saves: (entry.machineSettings ?? []).includes(field) ? 'installation' : 'profile',
           // The runtime rebuilds the built-in with its new config in the next generation.
           apply: 'live',
           secret: secretFields.has(key),

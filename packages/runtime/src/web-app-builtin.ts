@@ -23,6 +23,7 @@ export const webAppBuiltin = (): BuiltinPlugin =>
     description: 'The web UI this installation serves at / and the servers it signs into.',
     enabledByDefault: true,
     config: WebAppOptions,
+    machineSettings: ['servers'],
     manifest: {
       tags: ['ui', 'remote'],
       area: 'general',

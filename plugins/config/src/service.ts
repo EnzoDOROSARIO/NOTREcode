@@ -416,6 +416,21 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
           })
         : writeValidated(target, document)
 
+    /**
+     * Where a write that names no scope lands (R14): the layer that already sets the key wins, else the key's own
+     * `saves`. A profile is a target only when it is the person's own (a built-in one is never written); a project only
+     * when named.
+     */
+    const landing = Effect.fn('config write landing')(function* (definition: SettingDefinition, where: Where) {
+      if (definition.info.saves === 'installation' && !definition.info.scopes.includes('project')) return 'installation' as const
+      const profile = yield* readProfile(where)
+      const source = profile.resolved?.active.source
+      if (profile.layer === null || (source !== 'home' && source !== 'project')) return 'installation' as const
+      if (ConfigDocument.getAt(profile.layer.document, definition.info.path) !== undefined) return 'profile' as const
+      if (ConfigDocument.getAt(yield* readTarget({ scope: 'installation' }), definition.info.path) !== undefined) return 'installation' as const
+      return definition.info.saves
+    })
+
     const change = Effect.fn('config change')(function* (
       input: Where & {
         readonly key: string
@@ -425,7 +440,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
     ) {
       const definition = yield* definitionOf(input.key)
       // `--thread <id>` alone means the thread scope: writing the installation while naming a thread would surprise.
-      const scope = input.scope ?? (input.thread === undefined ? 'installation' : 'thread')
+      const scope = input.scope ?? (input.thread === undefined ? yield* landing(definition, input) : 'thread')
       if (scope === 'profile' && !definition.info.scopes.includes('project'))
         return yield* new ConfigScopeRefused({
           key: definition.info.key,

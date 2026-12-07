@@ -35,6 +35,7 @@ const info = (fields: Omit<Partial<SettingInfo>, 'key' | 'jsonSchema'> & { reado
   description: '',
   path: [fields.key],
   scopes: ['installation'],
+  saves: 'installation',
   apply: 'live',
   secret: false,
   hasDefault: true,
