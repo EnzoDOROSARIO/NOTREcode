@@ -78,3 +78,33 @@ OUGABOUGA
 4. **D:** Use a compact icon strip for 3–4 primary panel launchers plus `...` overflow; active states, tooltips, phone collapses to one “Panels” button/bottom sheet. Copy **VS Code editor title actions with overflow**.
 
 5. **Idea:** “Intent diff”: map every hunk to the agent tool-call/plan step that produced it, group files by agent action, and let review/replay jump from hunk to command. Review by intent, not just path.
+
+## Decisions (council round 1, the owner asleep)
+
+| Need                | Replicated from                                                                         | Decision                                                                                                                                                                                                                                                                                                               |
+| ------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Review panel        | GitHub Files changed (all seats), Graphite, Gerrit keys, VS Code tints                  | Stacked files with sticky heads, compacted name-only tree with status letters, five-square diffstat on heads and the toolbar, quiet line tints with word highlights, expanders over unchanged lines (read on demand), Viewed folds and moves on, `j`/`k` files, `n`/`p` hunks, `v`, `/` filter. Split stays wide-only. |
+| Context cards       | Linear issue properties, GitHub PR sidebar (all seats)                                  | Sections with hairlines, label/value rows in the page's text, a readable folder name (`<project> workspace`) with the path in the tooltip and copy, counts open their view, actions as a bordered footer. No raw workspace id.                                                                                         |
+| Where a panel opens | VS Code Open to the Side, JetBrains Move to (all seats: one rule for every launcher)    | Press opens where the view declares (or focuses it); the chevron offers Main area, Split right, Left, Right, Bottom; `page.panel.open { to }` carries it on every channel. Remembering the last place per kind is deferred.                                                                                            |
+| Header right edge   | VS Code editor title actions (Opus, Flash; Sol preferred one action plus a Panels menu) | One quiet icon per view declaring `threadLauncher`, pressed while open for the thread; phone folds them.                                                                                                                                                                                                               |
+| Status meters       | Stats text mode                                                                         | Off by default, `host-monitor.statusMeters` turns them on.                                                                                                                                                                                                                                                             |
+
+## Visual council (blind X/Y pairs, sides shuffled each round)
+
+Captures: `apps/web/artifacts/r54-review/` (main | after | reference GitHub sheets at 1280 and 390). Our side's score per seat:
+
+| Pair                         | Round 1 (Opus / Sol / Flash) | Round 2         | Round 3         | Median r3 |
+| ---------------------------- | ---------------------------- | --------------- | --------------- | --------- |
+| Review 1280 vs GitHub        | 7.5 / failed / 7             | 7.5 / 7.5 / 7   | 7.5 / 7.8 / 7.5 | 7.5       |
+| Review 390 vs GitHub         | 7.5 / failed / 6             | 7 / 8 / 6.5     | 7.5 / 8.7 / 8.5 | 8.5       |
+| Context sidebar vs GitHub PR | 7 / failed / 6               | 6.5 / 8.5 / 8.5 | 7 / 8.4 / 8.5   | 8.4       |
+
+Sol's round 1 failed (the CLI took the prompt as an image argument); rerun in rounds 2 and 3.
+
+Fixed between rounds: folder chevrons and guide lines, file icons and one status glyph per tree row, a stronger hunk band, 13 px code on a phone, wrapped lines hang two columns in, the directory gives way before the file name, actions moved out of the property rows into a bordered footer with split-button place menus, 8 px plan dots.
+
+Gaps left, with reasons:
+
+1. Review 1280 median 7.5 < 8. Every seat's top ask is syntax colour in the diff (the shared `@maocode/web-plugin/highlight` exists; tokenising per hunk and merging with word ranges is the next change). The 1280 capture also carries the scene viewer's left rail, which the seats penalised in rounds 1–2.
+2. GitHub's boxed status icons and avatar-style right-edge status in the sidebar: not copied (maocode's status letters and left dots are the shared pattern elsewhere).
+3. Remembering where each view was last placed (Sol's default): deferred.
