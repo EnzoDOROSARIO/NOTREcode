@@ -181,6 +181,11 @@ export const maocodePreset = define.preset(
       paneTight: '@container (inline-size < 22rem)',
       /** A pointer that cannot hover: hover-revealed controls stay visible. */
       touch: '@media (hover: none)',
+      /**
+       * A pointer that can hover, for the rules `_hover` cannot reach: it composes `&::before` into `::before:is(:hover)`,
+       * which never matches, so a pseudo-element's own hover writes `&:hover::before` under this condition instead.
+       */
+      hoverable: '@media (hover: hover)',
     },
     tokenVariables,
     properties: {

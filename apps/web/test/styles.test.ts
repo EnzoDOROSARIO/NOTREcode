@@ -151,6 +151,9 @@ describe('web styles', () => {
           // Hover tints only where a pointer hovers (plans/17 WB6): a tap fires `:hover` on a phone and the tint stuck.
           assert.include(sheet, '@media (hover: hover)')
           assert.deepStrictEqual(outsideHoverMedia(sheet).match(/[^{}]*:hover[^{}]*\{/gu) ?? [], [], 'a :hover rule outside @media (hover: hover)')
+          // A pseudo-element cannot be hovered: `_hover: { '&::after': … }` composes to `::after:is(:hover, [data-hover])`,
+          // which never matches. A pseudo-element's own hover writes `&:hover::after` under the `hoverable` condition.
+          assert.deepStrictEqual(sheet.match(/::(?:before|after)[^{}]*:is\(:hover/gu) ?? [], [], 'a hover written on a pseudo-element, which can never match')
           // Every call was replaced by its class string at build time: the css() runtime and the preset never ship.
           const script = files
             .filter(file => file.kind === 'chunk')

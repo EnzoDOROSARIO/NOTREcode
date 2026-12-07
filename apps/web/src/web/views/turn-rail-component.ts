@@ -157,10 +157,10 @@ const styles = {
     '&::after': { content: '""', width: '12px', height: '3px', borderRadius: 'full', backgroundColor: 'border-strong' },
     '&[data-changed]::after': { backgroundColor: 'fg-subtle' },
     '&[data-current]::after': { width: '18px', backgroundColor: 'fg' },
-    _hover: {
-      '&::after': { width: '18px', backgroundColor: 'fg-muted' },
-      '& > [data-part="turn-card"]': { visibility: 'visible', opacity: 1, transform: 'translate(0, -50%)' },
-    },
+    // A pointer thickens the drawn tick and tints it; a finger must not, so it rides `hoverable`: `_hover` would compose
+    // `&::after` into `::after:is(:hover, [data-hover])`, a pseudo-element that can never be hovered.
+    hoverable: { '&:hover::after': { width: '18px', backgroundColor: 'fg-muted' } },
+    _hover: { '& > [data-part="turn-card"]': { visibility: 'visible', opacity: 1, transform: 'translate(0, -50%)' } },
     '&:focus-visible > [data-part="turn-card"]': { visibility: 'visible', opacity: 1, transform: 'translate(0, -50%)' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
   }),

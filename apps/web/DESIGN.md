@@ -275,7 +275,9 @@ rule, truncating each status word to a dot and letting the row menu overlap the 
    its own line instead of breaking mid-JSON, and form fields take their own line on a phone.
 5. Hover only where a pointer hovers: `_hover`, `_groupHover` and `_peerHover` are `@media (hover: hover)` in the
    preset, so a tapped row never keeps a tint (plans/17 WB6); write `_hover`, never a raw `:hover` selector
-   (`test/styles.test.ts` fails on one). Press feedback is `:active` and works on touch; controls revealed on hover
+   (`test/styles.test.ts` fails on one). `_hover` composes `&::before` into `::before:is(:hover)`, which never
+   matches, so a pseudo-element's own hover writes `&:hover::before` under the `hoverable` condition (the same
+   `@media (hover: hover)`). Press feedback is `:active` and works on touch; controls revealed on hover
    (a tab's close button) are always shown under `touch` or `phone`.
 6. Installed (PWA): theme color per scheme (`#f4f2f0` / `#1e1b19`, the sidebar surfaces), keycap icon, standalone display.
 7. A panel header wraps on a phone: the drawer button and the title on the first row, the panel's controls on the
