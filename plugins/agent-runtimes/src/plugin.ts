@@ -321,6 +321,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 session,
                 selectedModel,
                 effort,
+                spent: session === null ? null : ExternalThreadHistory.spent(messages, definition.id, session.sessionId),
               }
             }),
           )
@@ -341,7 +342,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           // A CLI that refuses `--model` on a resume keeps running the alias the session was opened with: the turn
           // carries it, so its messages, its usage and the next marker name that alias and not the runtime's default.
           const session = claimed.session?.model
-          const based = session === null || session === undefined ? opened : { ...opened, sessionModel: session }
+          const modelled = session === null || session === undefined ? opened : { ...opened, sessionModel: session }
+          const based = claimed.spent === null ? modelled : { ...modelled, sessionSpent: claimed.spent }
           const chosen: typeof ExternalTurnInput.Type = { ...based, ...choice }
           const plainTurn: typeof ExternalTurnInput.Type = claimed.effort === undefined ? chosen : { ...chosen, reasoningEffort: claimed.effort }
           // The thread's project rides along so the usage it records is grouped under it.

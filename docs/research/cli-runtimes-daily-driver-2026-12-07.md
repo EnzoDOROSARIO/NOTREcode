@@ -29,9 +29,11 @@ provider signed in: the free `opencode/deepseek-v4.1-flash-free` model). Eight s
 
 A recorded Claude Code turn with a background subagent printed two `result` lines carrying the same process-wide ledger
 (`modelUsage`, `total_cost_usd` 0.0147): maocode recorded both, so the turn's cost and tokens counted twice. Fixed here:
-the turn records the ledger once. OpenCode's `step-finish` is per step (summing is right); whether Codex's `turn.usage`
-(app-server) and `turn.completed.usage` (exec) are per turn or thread-wide is ⚠ unverified (t3code reads the app-server's
-`total` as thread-wide and counts its growth).
+the turn records the ledger once. OpenCode's `step-finish` is per step (summing is right). Recorded on codex-cli 0.174 and
+fixed here too: the app-server's `turn/completed` carries no usage at all (spend arrives per model response on
+`thread/tokenUsage/updated`, `total` thread-wide and `last` per response), and `codex exec`'s `turn.completed.usage` is
+the whole session's across `exec resume` (32 522 then 65 209 input tokens over two turns), so every resumed turn
+re-recorded the session; the thread now keeps the session's running total and a turn records its growth.
 
 What worked: `mao chat --agent claude-code|codex|opencode` printed the answer (daily-drive P12 is gone), resume on the
 same thread, live tool rows, usage and the CLI's global instructions (`OUGABOUGA`).

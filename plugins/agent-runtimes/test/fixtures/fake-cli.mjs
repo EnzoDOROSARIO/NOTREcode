@@ -136,7 +136,13 @@ const codex = () => {
     item: { id: 'item-1', type: 'command_execution', command: 'ls', aggregated_output: 'README.md', exit_code: 0, status: 'completed' },
   })
   write({ type: 'item.completed', item: { id: 'item-2', type: 'agent_message', text: `prompt:${prompt} resume:${flag('resume') ?? 'none'}${echoes()}` } })
-  write({ type: 'turn.completed', usage: { input_tokens: 100, cached_input_tokens: 10, output_tokens: 25, reasoning_output_tokens: 5 } })
+  // `turn.completed.usage` is the whole session's so far (recorded, codex-cli 0.174 `exec resume`): a resumed turn reports
+  // the first turn's spend again plus its own.
+  const turns = flag('resume') === null ? 1 : 2
+  write({
+    type: 'turn.completed',
+    usage: { input_tokens: 100 * turns, cached_input_tokens: 10 * turns, output_tokens: 25 * turns, reasoning_output_tokens: 5 * turns },
+  })
 }
 
 if (mode === 'codex') {

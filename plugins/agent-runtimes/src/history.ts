@@ -1,7 +1,7 @@
 import { Kernel } from '@maocode/kernel'
 import { type Message, messagesList } from '@maocode/threads/contracts'
 import { Effect, Schema } from 'effect'
-import { sessionMarkerKind } from '@maocode/agent-runtime-contracts'
+import { ExternalSpent, sessionMarkerKind, sessionSpentKind } from '@maocode/agent-runtime-contracts'
 
 const Page = 500
 const participantIdOf = (agent: string) => `agent:${agent}`
@@ -17,6 +17,9 @@ const SessionData = Schema.Struct({
   model: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 const decodeSession = Schema.decodeUnknownOption(SessionData)
+
+const SpentData = Schema.Struct({ agent: Schema.String, sessionId: Schema.String, spent: ExternalSpent })
+const decodeSpent = Schema.decodeUnknownOption(SpentData)
 
 const sizeLabel = (size: number) => (size < 1024 ? `${size} B` : size < 1024 * 1024 ? `${Math.round(size / 1024)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`)
 
@@ -59,7 +62,7 @@ const promptLine = (message: Message, images = false) =>
  * answer to the thread, so it neither consumes the prompt before it nor marks where this runtime's own writing began.
  */
 const isSessionMarkerOnly = (message: Message): boolean =>
-  message.parts.length > 0 && message.parts.every(part => part._tag === 'Extension' && part.kind === sessionMarkerKind)
+  message.parts.length > 0 && message.parts.every(part => part._tag === 'Extension' && (part.kind === sessionMarkerKind || part.kind === sessionSpentKind))
 
 /**
  * The thread as the external runtime reads it: the CLI's own session marker, the seq its last turn answered, the
@@ -108,6 +111,20 @@ export class ExternalThreadHistory {
         const decoded = decodeSession(part.data)
         if (decoded._tag === 'Some' && decoded.value.agent === agent)
           return { sessionId: decoded.value.sessionId, account: decoded.value.account ?? null, model: decoded.value.model ?? null }
+      }
+    }
+    return null
+  }
+
+  /** What a CLI session had spent when the agent's latest turn on it ended (`sessionSpentKind`), or null. */
+  static readonly spent = (messages: ReadonlyArray<Message>, agent: string, sessionId: string): ExternalSpent | null => {
+    for (let index = messages.length - 1; index >= 0; index--) {
+      const message = messages[index]
+      if (message === undefined || message.author.kind !== 'agent' || message.author.id !== participantIdOf(agent)) continue
+      for (const part of message.parts) {
+        if (part._tag !== 'Extension' || part.kind !== sessionSpentKind) continue
+        const decoded = decodeSpent(part.data)
+        if (decoded._tag === 'Some' && decoded.value.agent === agent && decoded.value.sessionId === sessionId) return decoded.value.spent
       }
     }
     return null

@@ -281,7 +281,14 @@ describe.concurrent('external agent runtimes', () => {
           )
           yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'again' }] })
           yield* kernel.invoke(agentRun, { threadId, agent: 'codex', wait: true })
-          assert.include(textOf(yield* messagesOf(threadId)), 'prompt:again resume:thr-1')
+          const again = yield* messagesOf(threadId)
+          assert.include(textOf(again), 'prompt:again resume:thr-1')
+          // The resumed turn reported the session's 200 so far: only its own 100 is new.
+          assert.deepInclude(
+            (yield* kernel.invoke(usageReport, { groupBy: 'model' })).groups.find(entry => entry.key === 'codex'),
+            { calls: 2, inputTokens: 200, cachedTokens: 20, outputTokens: 50 },
+          )
+          assert.deepStrictEqual(sessionMarkers(again), ['thr-1'], 'the session total rides beside the marker, not as a new one')
         }),
       ),
     spawns(2),

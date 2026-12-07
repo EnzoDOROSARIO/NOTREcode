@@ -226,7 +226,8 @@ describe('codex exec --json', () => {
 
   it('reports usage and failures', () => {
     assert.deepStrictEqual(eventsOf(codexProtocol, { type: 'turn.completed', usage: { input_tokens: 100, cached_input_tokens: 10, output_tokens: 25 } }), [
-      { _tag: 'Usage', provider: 'codex', model: null, inputTokens: 100, outputTokens: 25, cachedTokens: 10, costMicros: 0 },
+      // The session's total so far (recorded, codex-cli 0.174 `exec resume`): the turn records its growth.
+      { _tag: 'Usage', provider: 'codex', model: null, inputTokens: 100, outputTokens: 25, cachedTokens: 10, costMicros: 0, ledger: 'session' },
     ])
     assert.deepStrictEqual(eventsOf(codexProtocol, { type: 'turn.failed', error: { message: 'quota' } }), [{ _tag: 'Failure', message: 'quota' }])
   })

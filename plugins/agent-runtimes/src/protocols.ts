@@ -208,7 +208,7 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
       outputTokens: ledger.reduce((sum, entry) => sum + Math.trunc(entry.outputTokens), 0),
       cachedTokens: cached,
       costMicros,
-      ledger: true,
+      ledger: 'process',
     })
   } else if (value.usage !== undefined) {
     const cached = Math.trunc(value.usage.cache_read_input_tokens ?? 0)
@@ -292,6 +292,7 @@ const codexEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>> 
   if (value.type === 'thread.started') return Option.some([{ _tag: 'Session', sessionId: value.thread_id }])
   if (value.type === 'turn.failed') return Option.some([{ _tag: 'Failure', message: short(codexFailureMessage(value.error.message), 2_000) }])
   if (value.type === 'error') return Option.some([{ _tag: 'Failure', message: short(codexFailureMessage(value.message), 2_000) }])
+  // The session's spend so far, not this turn's: `codex exec resume` reports the earlier turns again (recorded, 0.174).
   if (value.type === 'turn.completed')
     return Option.some([
       {
@@ -302,6 +303,7 @@ const codexEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>> 
         outputTokens: Math.trunc(value.usage.output_tokens),
         cachedTokens: Math.trunc(value.usage.cached_input_tokens ?? 0),
         costMicros: 0,
+        ledger: 'session',
       },
     ])
   // Only completed items become messages: started/updated would duplicate the call and the result.

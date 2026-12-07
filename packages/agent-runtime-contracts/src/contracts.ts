@@ -116,10 +116,12 @@ export const ExternalEvent = Schema.Union([
   Schema.TaggedStruct('Usage', {
     ...UsageFields,
     /**
-     * The CLI process's running total so far rather than one segment's spend (Claude Code's `modelUsage` and
-     * `total_cost_usd`): the turn records only what it grew by since the last total of the same process.
+     * A running total rather than one segment's spend: the turn records only what it grew by. `process`: the CLI
+     * process's total, from zero each process (Claude Code's `modelUsage` and `total_cost_usd`); `session`: the CLI
+     * session's total across the turns that resumed it (`codex exec`'s `turn.completed`), whose previous value the thread
+     * keeps (`sessionSpentKind`).
      */
-    ledger: Schema.optionalKey(Schema.Literal(true)),
+    ledger: Schema.optionalKey(Schema.Literals(['process', 'session'])),
   }),
   Schema.TaggedStruct('Failure', { message: Schema.String }),
   Schema.TaggedStruct('RateLimits', { windows: Schema.Array(ExternalRateLimitWindow) }),
@@ -173,6 +175,13 @@ const ExternalExecutionBinding = Schema.Struct({
 export const ExternalReasoningEffort = Schema.Literals(['low', 'medium', 'high'])
 export type ExternalReasoningEffort = typeof ExternalReasoningEffort.Type
 
+/** The `Extension` part kind that keeps a CLI session's running spend, so a turn resuming it records only its own. */
+export const sessionSpentKind = 'agent.external.spent'
+
+/** A running spend: what a CLI reported so far, in the units a usage row records. */
+export const ExternalSpent = Schema.Struct({ inputTokens: Count, outputTokens: Count, cachedTokens: Count, costMicros: Count })
+export type ExternalSpent = typeof ExternalSpent.Type
+
 /** The turn run's input. The body re-reads the thread between `after` and `through`, so no prompt text is journaled. */
 export const ExternalTurnInput = Schema.Struct({
   threadId: Schema.String,
@@ -195,6 +204,8 @@ export const ExternalTurnInput = Schema.Struct({
    * the runtime's default.
    */
   sessionModel: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** What the stored session had spent so far (`sessionSpentKind`), so this turn records only its own spend. */
+  sessionSpent: Schema.optionalKey(ExternalSpent),
   /**
    * The model `agent.run { model }` asked this turn to run, frozen when the turn was claimed: the CLI's own flag carries
    * it, and a steering follow-up stays on the same model instead of resolving the thread again.
