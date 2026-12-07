@@ -319,10 +319,21 @@ export interface RuntimeShape {
   readonly server: Option.Option<RunningServer>
   readonly address: Effect.Effect<Option.Option<RunningServer>>
   /**
-   * Closes the server profile's listener (`ServerControl.release`) and stops the trigger supervisor, the chat listener and
-   * the relay connection, which the successor runs; the kernel keeps running to finish its runs. Nothing elsewhere.
+   * Closes the server profile's listener (`ServerControl.release`); the kernel keeps running to finish its runs, and the
+   * trigger supervisor, the chat listener and the relay connection keep running until `stopBackground`. Nothing elsewhere.
    */
   readonly release: Effect.Effect<void>
+  /**
+   * Stops the trigger supervisor, the chat listener and the relay connection: a server whose successor passed its
+   * probation hands them over, so nothing fires or answers twice. Until then they stay here, and a rollback keeps them.
+   */
+  readonly stopBackground: Effect.Effect<void>
+  /**
+   * Starts the trigger supervisor, the chat listener and the relay connection once. A server that took its port over
+   * (`server.handoff`) boots without them and starts them when the server it replaced handed them over; every other
+   * server starts them at boot. Calling it again does nothing.
+   */
+  readonly startBackground: Effect.Effect<void>
   /** Binds the released address again (`ServerControl.rebind`): a takeover whose successor died gives the port back. */
   readonly rebind: Effect.Effect<Option.Option<RunningServer>, unknown>
 }
@@ -885,8 +896,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
                 .pipe(Effect.tapCause(cause => Effect.logWarning('boot recovery of runs failed; call runs.recover again or inspect runs.list', cause))),
             })
           : undefined
-        // The trigger supervisor, the chat listener and the relay connection belong to whoever holds the address: `release`
-        // (a successor took the port over) stops them with the listener, so a draining server fires and answers nothing twice.
+        // The trigger supervisor, the chat listener and the relay connection belong to the server that holds the address
+        // past its probation: a draining server stops them only once its successor proved itself (`stopBackground`), and a
+        // successor starts them only then (`startBackground`), so nothing fires or answers twice and a rollback loses none.
         const background = yield* Scope.fork(yield* Effect.scope)
         if (profile === 'server') {
           const module = yield* serverModule
@@ -901,6 +913,10 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             handoff: options.server?.handoff,
           })
           yield* Ref.set(serverRef, Option.some(control))
+        }
+        const backgroundStarted = yield* Ref.make(false)
+        const startBackground = Effect.gen(function* () {
+          if (profile !== 'server' || (yield* Ref.getAndSet(backgroundStarted, true))) return
           // A served installation keeps its triggers firing for as long as it serves (`plugins.builtin.triggers.config.supervise`).
           if (TriggersRuntime.supervise(config) && operations.some(operation => operation.id === 'triggers.run'))
             yield* Effect.forkIn(
@@ -910,27 +926,28 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               ),
               background,
             )
-        }
-        // A served installation with the chat bridge on keeps its chat connection (the Discord Gateway) while it serves.
-        if (profile === 'server' && operations.some(operation => operation.id === 'chatBridge.serve'))
-          yield* Effect.forkIn(
-            shape.streamEncoded('chatBridge.serve', {}).pipe(
-              Stream.runDrain,
-              Effect.catchCause(cause => Effect.logWarning('the chat bridge stopped listening; run mao chat-bridge status, then restart mao serve', cause)),
-            ),
-            background,
-          )
-        // A served installation with the relay built-in on keeps its outbound relay connection while it serves.
-        if (profile === 'server' && operations.some(operation => operation.id === 'relay.serve'))
-          yield* Effect.forkIn(
-            shape.streamEncoded('relay.serve', {}).pipe(
-              Stream.runDrain,
-              Effect.catchCause(cause =>
-                Effect.logWarning('the relay connection stopped; check plugins.builtin.relay.config.url, then restart mao serve', cause),
+          // A served installation with the chat bridge on keeps its chat connection (the Discord Gateway) while it serves.
+          if (operations.some(operation => operation.id === 'chatBridge.serve'))
+            yield* Effect.forkIn(
+              shape.streamEncoded('chatBridge.serve', {}).pipe(
+                Stream.runDrain,
+                Effect.catchCause(cause => Effect.logWarning('the chat bridge stopped listening; run mao chat-bridge status, then restart mao serve', cause)),
               ),
-            ),
-            background,
-          )
+              background,
+            )
+          // A served installation with the relay built-in on keeps its outbound relay connection while it serves.
+          if (operations.some(operation => operation.id === 'relay.serve'))
+            yield* Effect.forkIn(
+              shape.streamEncoded('relay.serve', {}).pipe(
+                Stream.runDrain,
+                Effect.catchCause(cause =>
+                  Effect.logWarning('the relay connection stopped; check plugins.builtin.relay.config.url, then restart mao serve', cause),
+                ),
+              ),
+              background,
+            )
+        })
+        if (options.server?.handoff === undefined) yield* startBackground
         const watchConfig = options.watchConfig ?? (profile === 'server' || load === 'watch')
         if (watchConfig && profile !== 'worker')
           yield* Effect.gen(function* () {
@@ -1019,7 +1036,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           recovery: recovery === undefined ? Effect.succeedNone : Effect.map(recovery.first, Option.some),
           server: bootAddress,
           address,
-          release: Option.isSome(serving) ? Effect.andThen(serving.value.release, Scope.close(background, Exit.void)) : Effect.void,
+          release: Option.isSome(serving) ? serving.value.release : Effect.void,
+          stopBackground: Scope.close(background, Exit.void),
+          startBackground,
           rebind: Option.isSome(serving) ? Effect.map(serving.value.rebind, Option.some) : Effect.succeedNone,
         }
         return runtime

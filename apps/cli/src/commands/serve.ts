@@ -336,6 +336,7 @@ export const runServe = (options: ServeOptions) =>
             if (Option.isSome(previous)) {
               yield* out.status(`took ${running.url} over from pid ${String(previous.value)}, which finishes its runs and exits`)
               yield* Effect.forkChild(serveHandoff.recoverWhenGone({ kernel, previous: previous.value }))
+              yield* Effect.forkChild(serveHandoff.startBackgroundWhenTrusted({ runtime, previous: previous.value }))
             }
             yield* announceEndpoints({ out, url: running.url, wsUrl: running.wsUrl })
             // The address is known now: `mao serve :7340` is what a system monitor should show, not `mao serve`.

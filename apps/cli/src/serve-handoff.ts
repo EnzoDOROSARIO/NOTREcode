@@ -212,9 +212,11 @@ const whenHandedOff = (options: {
         continue
       }
       const cap = yield* drainCap
-      // The successor proved itself: CLI turns move to it through their keepers, and every other run finishes the step it
-      // is in and stops at the next one, its lease released for the successor (`runs.handover`); the drain then waits for
+      // The successor proved itself: it starts the trigger supervisor, the chat listener and the relay connection now, so
+      // this server stops its own. CLI turns move to it through their keepers, and every other run finishes the step it is
+      // in and stops at the next one, its lease released for the successor (`runs.handover`); the drain then waits for
       // steps, not whole turns.
+      yield* options.runtime.stopBackground
       const handed = yield* handOver(options.kernel)
       yield* options.kernel.invokeEncoded('runs.handover', {}).pipe(Effect.ignore)
       const own = driving(options.kernel).pipe(Effect.map(ids => ids.filter(id => !handed.has(id))))
@@ -228,6 +230,19 @@ const whenHandedOff = (options: {
       return
     }
   }).pipe(Effect.withSpan('serve handoff drain'))
+
+/**
+ * The successor's side of probation: the trigger supervisor, the chat listener and the relay connection start once the
+ * server it replaced trusts it (the same window that server watches) or is gone, so they never run in both and a rollback
+ * leaves them where they were.
+ */
+const startBackgroundWhenTrusted = (options: { readonly runtime: RuntimeShape; readonly previous: number }) =>
+  Effect.gen(function* () {
+    const host = yield* Host
+    const probation = yield* probationOf(options.runtime.config)
+    yield* Effect.raceFirst(Effect.sleep(probation), host.isAlive(options.previous).pipe(Effect.repeat({ schedule: drainPoll, while: alive => alive })))
+    yield* options.runtime.startBackground
+  }).pipe(Effect.withSpan('serve takeover background'))
 
 /**
  * The successor's side once it serves: when the replaced pid is gone, recover the runs it interrupted at its cap. A run
@@ -337,4 +352,4 @@ const restartWith = (options: { readonly home: string; readonly address: Ref.Ref
     }).pipe(Effect.provideContext(services)),
   )
 
-export const serveHandoff = { handoffTo, whenHandedOff, recoverWhenGone, restartWith, drainGate } as const
+export const serveHandoff = { handoffTo, whenHandedOff, recoverWhenGone, startBackgroundWhenTrusted, restartWith, drainGate } as const

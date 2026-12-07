@@ -1,58 +1,92 @@
 import { assert, describe, it } from '@effect/vitest'
 import { chatBridgeServe } from '@maocode/chat-bridge/contracts'
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
+import { triggersRun } from '@maocode/triggers/contracts'
 import { Deferred, Duration, Effect, Layer, Option, Stream } from 'effect'
 import { operationsList, Runtime, server } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /**
- * A `mao serve` that handed its port to a successor keeps its kernel to finish its runs, but the successor already runs
- * the trigger supervisor, the chat listener and the relay connection: a draining server that kept its own would fire
- * schedules twice and answer chat messages twice (plans/03-harness.md, zero-downtime restart, open row).
+ * A `mao serve` that handed its port to a successor keeps its kernel to finish its runs, and keeps the trigger supervisor,
+ * the chat listener and the relay connection until the successor passed its probation (`stopBackground`): a draining
+ * server that kept them past that would fire schedules and answer chat messages twice, and one that dropped them at the
+ * handoff would serve on without them after a rollback (plans/03-harness.md, zero-downtime restart).
  */
-const listenerPlugin = (options: { readonly started: Deferred.Deferred<void>; readonly stopped: Deferred.Deferred<void> }) =>
+type Signals = { readonly started: Deferred.Deferred<void>; readonly stopped: Deferred.Deferred<void> }
+
+const watched = (signals: Signals) =>
+  Stream.unwrap(Effect.as(Deferred.succeed(signals.started, undefined), Stream.never)).pipe(Stream.ensuring(Deferred.succeed(signals.stopped, undefined)))
+
+const backgroundPlugin = (options: { readonly chat: Signals; readonly triggers: Signals }) =>
   definePlugin({
-    id: 'fixture-chat-listener',
+    id: 'fixture-background',
     version: '1.0.0',
-    operations: [chatBridgeServe],
+    operations: [chatBridgeServe, triggersRun],
     setup: Effect.succeed([
-      contribute(chatBridgeServe).impl({
-        name: 'fixture-chat-listener',
-        run: () =>
-          Stream.unwrap(Effect.as(Deferred.succeed(options.started, undefined), Stream.never)).pipe(
-            Stream.ensuring(Deferred.succeed(options.stopped, undefined)),
-          ),
-      }),
+      contribute(chatBridgeServe).impl({ name: 'fixture-chat-listener', run: () => watched(options.chat) }),
+      contribute(triggersRun).impl({ name: 'fixture-trigger-supervisor', overrides: ['triggers/supervisor'], run: () => watched(options.triggers) }),
     ]),
   })
 
+const signals = Effect.all({ started: Deferred.make<void>(), stopped: Deferred.make<void>() })
+
+const stoppedWithin = (signal: Signals) => Deferred.await(signal.stopped).pipe(Effect.timeoutOption(Duration.seconds(5)))
+
+const served = <A, E>(body: (input: { readonly chat: Signals; readonly triggers: Signals }) => Effect.Effect<A, E, Runtime | Kernel>) =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    yield* dirs.writeJson(dirs.installationFile, {
+      server: { port: 0, tokens: [{ token: 'secret:OWNER', participant: { id: 'owner', kind: 'human' } }] },
+    })
+    const chat = yield* signals
+    const triggers = yield* signals
+    return yield* body({ chat, triggers }).pipe(
+      Effect.provide(
+        server({ project: dirs.project, pluginLoad: 'off', plugins: [backgroundPlugin({ chat, triggers })] }).pipe(
+          Layer.provide(environment({ MAOCODE_HOME: dirs.home, MAOCODE_SECRET_OWNER: 'owner-token-7d2a' })),
+        ),
+      ),
+    )
+  }).pipe(Effect.scoped, Effect.provide(platform))
+
 describe('a served runtime handing its port over', () => {
   it.live(
-    'stops its chat listener with the listener and keeps answering operations',
+    'keeps its triggers and chat listener through the release, and stops them only once the successor is trusted',
     () =>
-      Effect.gen(function* () {
-        const dirs = yield* scratch
-        yield* dirs.writeJson(dirs.installationFile, {
-          server: { port: 0, tokens: [{ token: 'secret:OWNER', participant: { id: 'owner', kind: 'human' } }] },
-        })
-        const started = yield* Deferred.make<void>()
-        const stopped = yield* Deferred.make<void>()
-        yield* Effect.gen(function* () {
+      served(({ chat, triggers }) =>
+        Effect.gen(function* () {
           const runtime = yield* Runtime
-          yield* Deferred.await(started)
+          yield* Deferred.await(chat.started)
+          yield* Deferred.await(triggers.started)
           yield* runtime.release
-          const stoppedInTime = yield* Deferred.await(stopped).pipe(Effect.timeoutOption(Duration.seconds(5)))
-          assert.isTrue(Option.isSome(stoppedInTime), 'the chat listener still runs after release: the successor runs its own')
+          assert.isFalse(yield* Deferred.isDone(triggers.stopped), 'the trigger supervisor stopped at the release: a rollback would serve on without it')
+          yield* runtime.stopBackground
+          assert.isTrue(Option.isSome(yield* stoppedWithin(chat)), 'the chat listener still runs once the successor is trusted')
+          assert.isTrue(Option.isSome(yield* stoppedWithin(triggers)), 'the trigger supervisor still runs once the successor is trusted')
           const listed = yield* (yield* Kernel).invoke(operationsList, {})
           assert.isAbove(listed.operations.length, 0, 'the kernel keeps serving the runs it finishes')
-        }).pipe(
-          Effect.provide(
-            server({ project: dirs.project, pluginLoad: 'off', plugins: [listenerPlugin({ started, stopped })] }).pipe(
-              Layer.provide(environment({ MAOCODE_HOME: dirs.home, MAOCODE_SECRET_OWNER: 'owner-token-7d2a' })),
-            ),
-          ),
-        )
-      }).pipe(Effect.scoped, Effect.provide(platform)),
+        }),
+      ),
+    // It boots the server profile once.
+    30_000,
+  )
+
+  it.live(
+    'a successor that dies during probation leaves the old server serving with its triggers still running',
+    () =>
+      served(({ triggers }) =>
+        Effect.gen(function* () {
+          const runtime = yield* Runtime
+          yield* Deferred.await(triggers.started)
+          yield* runtime.release
+          // The successor died within probation: the old server binds the address again and serves on.
+          const rebound = yield* runtime.rebind
+          assert.isTrue(Option.isSome(rebound), 'the released address binds again')
+          assert.isFalse(yield* Deferred.isDone(triggers.stopped), 'the rolled-back server lost its trigger supervisor')
+          yield* runtime.startBackground
+          assert.isFalse(yield* Deferred.isDone(triggers.stopped), 'starting the background again replaced the running supervisor')
+        }),
+      ),
     // It boots the server profile once.
     30_000,
   )
