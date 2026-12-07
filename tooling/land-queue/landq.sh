@@ -59,6 +59,9 @@ STATE=${LANDQ_STATE:-$Q/state}
 # forgets its host at once, and an expired entry is reprobed.
 PROBE_DIR=$Q/probe
 PROBE_TTL=${LANDQ_PROBE_TTL:-600}
+# A host that answered nothing during this consumer is skipped until the next consumer starts, so one dead host cannot
+# burn every batch of a run.
+DOWN_DIR=$Q/down
 # The bare repo this host fetches a verified commit into and pushes main from (never another agent's checkout).
 REPO=${LANDQ_REPO:-$Q/git}
 DELETE_LANDED=${LANDQ_DELETE_LANDED:-$FLEET/delete-landed.sh}
@@ -143,7 +146,7 @@ choose_lander() {
   for h in $LANDERS; do
     case " $LANDERS_NEVER " in
       *" $h "*) why="never-lands" ;;
-      *) why=$(probe_lander "$h") && { LANDER=$h; break; } ;;
+      *) if [ -f "$DOWN_DIR/$h" ]; then why="down after a failed batch"; else why=$(probe_lander "$h") && { LANDER=$h; break; }; fi ;;
     esac
     skip="$skip$h ($why), "
     [ -n "$s" ] && event "$s" "$b" queued "lander $h skipped: $why"
@@ -349,7 +352,7 @@ verify_landing() {
 # started (by the pid the lander's lock names, never by a pattern) and the batch is host-failed.
 land_batch() {
   local mode=$1; shift
-  local out=$Q/.out.$$ start budget sp branches why vr
+  local out=$Q/.out.$$ start budget sp branches why vr sshrc
   start=$(date +%s); budget=$(budget_of "mode=$mode"); OVER=""; PUSH_WHY=""; VERIFY_FAIL=0
   branches=$(for sb in "$@"; do printf '%s ' "${sb#*:}"; done)
   push_lock_begin "${1%%:*}" "$branches" "$budget"
@@ -365,7 +368,18 @@ land_batch() {
       break
     fi
   done
-  wait "$sp" 2>/dev/null
+  wait "$sp" 2>/dev/null; sshrc=$?
+  # A lander that answered nothing (ssh died, the host slept, the connection dropped) failed as a host, not as the line:
+  # forget its probe and requeue the batch so the next candidate runs it. A partial answer without a verdict is the same.
+  if ! grep -q '^VERDICT ' "$out" && { [ "$sshrc" != 0 ] || [ ! -s "$out" ]; }; then
+    why=${OVER:-"lander $LANDER answered nothing (ssh $sshrc)"}
+    # Our own budget kill is not a dead host: only an answer that never came forgets the probe and skips the host.
+    if [ -z "$OVER" ]; then
+      probe_forget "$LANDER"; mkdir -p "$DOWN_DIR" && printf '%s\n' "$(date +%s) ssh $sshrc" >"$DOWN_DIR/$LANDER"
+    fi
+    for sb in "$@"; do host_failed "${sb%%:*}" "${sb#*:}" "$why"; done
+    push_lock_end; rm -f "$out"; OVER=""; return 0
+  fi
   why=$(verify_landing "$out"); vr=$?
   [ -n "${OVER:-}" ] && probe_forget "$LANDER"
   case $vr in
@@ -387,6 +401,7 @@ land_batch() {
 
 run() {
   take_lock || { echo "landq: consumer already running ($(cat "$LOCK/owner" 2>/dev/null))"; return 0; }
+  rm -rf "$DOWN_DIR"
   local verify_fails=0
   while :; do
     import_legacy
@@ -442,7 +457,7 @@ landers() {
   for h in $LANDERS; do
     case " $LANDERS_NEVER " in
       *" $h "*) echo "never-lands $h" ;;
-      *) why=$(probe_lander "$h") && echo "can-land $h" || echo "skipped $h: $why" ;;
+      *) why=$(probe_lander "$h" 1) && echo "can-land $h" || echo "skipped $h: $why" ;;
     esac
   done
 }

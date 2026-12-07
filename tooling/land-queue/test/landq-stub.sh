@@ -25,6 +25,7 @@ case "\$cmd" in
   *"cat >> ~/fleet/gates.jsonl"*) cat >>"$T/gates-appended"; exit 0 ;;
   *"git diff"*) for b in \$(cat "$T/full" 2>/dev/null); do case "\$cmd" in *" \$b "*|*" \$b;"*) echo "\$b" ;; esac; done; exit 0 ;;
   *land-git.sh*)
+    [ -f "$T/silent-\$host" ] && exit 255
     tok=\$(echo "\$cmd" | sed -n 's/^LANDQ_TOKEN=\([^ ]*\) .*/\1/p')
     line=\$(echo "\$cmd" | sed "s|^LANDQ_TOKEN=[^ ]* bash ~/fleet/bin/land-git.sh ||; s| *\\\$||")
     echo "\$line" >>"$T/batches"; echo "\$host \$line" >>"$T/batch-hosts"
@@ -140,6 +141,13 @@ mkdir -p "$LANDQ_DIR/state"; echo '{"v":1}' >"$LANDQ_DIR/state/gates.jsonl"
 LANDQ_LANDERS="dead2 healhost" bash "$LQ" enqueue h1 >/dev/null; LANDQ_LANDERS="dead2 healhost" bash "$LQ" run >/dev/null 2>&1
 ok "a failover host gets the mirror's gate records" 'grep -q "gates.jsonl healhost:fleet/gates.jsonl" "$T/scp-log" && [ "$(st h1)" = pushed ]'
 : >"$T/deadhosts"
+
+# A host that dies mid-batch (answers nothing): the batch is requeued on the next candidate, never refused for it.
+mkdir -p "$T"; : >"$T/silent-flaky"
+LANDQ_LANDERS="flaky cachyos" bash "$LQ" enqueue f1 >/dev/null; LANDQ_LANDERS="flaky cachyos" bash "$LQ" run >/dev/null 2>&1
+ok "a silent lander is a host failure and the next candidate lands" '[ "$(st f1)" = pushed ] && grep -q "	f1	host-failed	lander flaky answered nothing" "$LANDQ_DIR/ledger.tsv"'
+ok "the silent host is skipped for the rest of the run" 'grep -q "	f1	queued	lander flaky skipped: down after a failed batch" "$LANDQ_DIR/ledger.tsv"'
+rm -f "$T/silent-flaky"
 
 # The queue host pushes the verified commit: the lander prints LANDED, the queue fetches that sha and pushes main.
 touch "$T/ready-r1"
