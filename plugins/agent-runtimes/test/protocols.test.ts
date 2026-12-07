@@ -112,6 +112,56 @@ describe('claude code stream-json', () => {
     assert.deepInclude(written[0] ?? {}, { _tag: 'Usage', inputTokens: 11_956, cachedTokens: 11_854 })
   })
 
+  // Recorded from claude 2.1.314 (2026-12-07): an `Agent` subagent runs in the background; its own lines carry
+  // `parent_tool_use_id`, the call answers at once with metadata the CLI says never to quote, and the outcome comes later.
+  describe('a background subagent', () => {
+    const parent = 'toolu_016MpnVwbwdC95f1fzrjTniB'
+    it('posts the subagent’s tool calls but not its narration or thinking as the agent’s answer', () => {
+      const line = (content: ReadonlyArray<Schema.Json>) => ({ type: 'assistant', session_id: 's', parent_tool_use_id: parent, message: { content } })
+      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, line([{ type: 'text', text: 'I could not list the files.' }])), [])
+      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, line([{ type: 'thinking', thinking: 'hmm' }])), [])
+      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, line([{ type: 'tool_use', id: 'toolu_b', name: 'Bash', input: { command: 'find .' } }])), [
+        { _tag: 'ToolCall', callId: 'toolu_b', tool: 'Bash', input: { command: 'find .' } },
+      ])
+      // The main agent's own lines say `parent_tool_use_id: null` and stay its answer.
+      assert.deepStrictEqual(
+        eventsOf(claudeCodeProtocol, { type: 'assistant', session_id: 's', parent_tool_use_id: null, message: { content: [{ type: 'text', text: 'done' }] } }),
+        [{ _tag: 'Text', text: 'done' }],
+      )
+    })
+
+    it('answers the Agent call with the subagent’s outcome instead of the launch metadata', () => {
+      const launched = {
+        type: 'user',
+        session_id: 's',
+        parent_tool_use_id: null,
+        message: {
+          content: [
+            {
+              tool_use_id: parent,
+              type: 'tool_result',
+              content: [{ type: 'text', text: 'Async agent launched successfully. (This tool result is internal metadata — never quote it.)\nagentId: a1' }],
+            },
+          ],
+        },
+      }
+      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, launched), [])
+      const notification = {
+        type: 'system',
+        subtype: 'task_notification',
+        task_id: 'a1',
+        tool_use_id: parent,
+        status: 'completed',
+        summary: 'I could not list the files.',
+        session_id: 's',
+      }
+      assert.deepStrictEqual(eventsOf(claudeCodeProtocol, notification), [
+        { _tag: 'ToolResult', callId: parent, output: { status: 'completed', summary: 'I could not list the files.' }, isError: false },
+      ])
+      assert.deepInclude(eventsOf(claudeCodeProtocol, { ...notification, status: 'failed' })[0] ?? {}, { isError: true })
+    })
+  })
+
   it('does not fail the turn on an API retry system message', () => {
     const events = eventsOf(claudeCodeProtocol, { type: 'system', subtype: 'api_retry', session_id: 's1', attempt: 1 })
     assert.deepStrictEqual(events, [{ _tag: 'Session', sessionId: 's1' }])

@@ -46,8 +46,19 @@ const ClaudeRateLimitInfo = Schema.Struct({
   unifiedWindows: Schema.optionalKey(Schema.Record(Schema.String, ClaudeUnifiedWindow)),
 })
 
+/** Set on the lines a subagent (Claude Code's `Agent` tool) writes: the id of the `Agent` call that started it. */
+const parentToolUseId = Schema.optionalKey(Schema.NullOr(Schema.String))
+
 const ClaudeLine = Schema.Union([
   Schema.Struct({ type: Schema.Literal('rate_limit_event'), rate_limit_info: ClaudeRateLimitInfo }),
+  // A background subagent finished: its outcome is the answer of the `Agent` call that started it.
+  Schema.Struct({
+    type: Schema.Literal('system'),
+    subtype: Schema.Literal('task_notification'),
+    tool_use_id: Schema.String,
+    status: Schema.String,
+    summary: Schema.optionalKey(Schema.String),
+  }),
   Schema.Struct({
     type: Schema.Literal('system'),
     subtype: Schema.String,
@@ -57,11 +68,13 @@ const ClaudeLine = Schema.Union([
   Schema.Struct({
     type: Schema.Literal('assistant'),
     session_id: Schema.String,
+    parent_tool_use_id: parentToolUseId,
     message: Schema.Struct({ content: Schema.Array(ClaudeBlock) }),
   }),
   Schema.Struct({
     type: Schema.Literal('user'),
     session_id: Schema.String,
+    parent_tool_use_id: parentToolUseId,
     message: Schema.Struct({ content: Schema.Union([Schema.String, Schema.Array(ClaudeBlock)]) }),
   }),
   Schema.Struct({
@@ -109,6 +122,15 @@ const claudeRateLimitWindows = (info: typeof ClaudeRateLimitInfo.Type) => {
   return windows
 }
 
+/**
+ * The `Agent` call's immediate answer when its subagent runs in the background: metadata the CLI asks never to quote.
+ * The call's real answer is the `task_notification` that follows.
+ */
+const launchedInBackground = (content: string | ReadonlyArray<Schema.Json> | undefined) => {
+  const first = typeof content === 'string' ? content : JSON.stringify(content?.[0] ?? null)
+  return first.includes('Async agent launched successfully.')
+}
+
 const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>> => {
   const parsed = jsonOf(line)
   if (Option.isNone(parsed)) return Option.none()
@@ -119,16 +141,27 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
     const windows = claudeRateLimitWindows(value.rate_limit_info)
     return Option.some(windows.length === 0 ? [] : [{ _tag: 'RateLimits', windows }])
   }
+  if (value.type === 'system' && 'tool_use_id' in value)
+    return Option.some([
+      {
+        _tag: 'ToolResult',
+        callId: value.tool_use_id,
+        output: { status: value.status, summary: value.summary ?? null },
+        isError: value.status !== 'completed',
+      },
+    ])
   if (value.type === 'system') {
     const events: Array<ExternalEvent> = [{ _tag: 'Session', sessionId: value.session_id }]
     if (value.model !== undefined) events.push({ _tag: 'Model', model: value.model })
     return Option.some(events)
   }
   if (value.type === 'assistant') {
+    // A subagent's narration and thinking are not the agent's answer: what it found comes back on its `Agent` call.
+    const subagent = value.parent_tool_use_id != null
     const events: Array<ExternalEvent> = []
     for (const block of value.message.content) {
-      if (block.type === 'text') events.push({ _tag: 'Text', text: block.text })
-      if (block.type === 'thinking') events.push({ _tag: 'Reasoning', text: block.thinking })
+      if (block.type === 'text' && !subagent) events.push({ _tag: 'Text', text: block.text })
+      if (block.type === 'thinking' && !subagent) events.push({ _tag: 'Reasoning', text: block.thinking })
       if (block.type === 'tool_use') events.push({ _tag: 'ToolCall', callId: block.id, tool: block.name, input: block.input })
     }
     return Option.some(events)
@@ -137,7 +170,7 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
     if (typeof value.message.content === 'string') return Option.some([])
     const events: Array<ExternalEvent> = []
     for (const block of value.message.content)
-      if (block.type === 'tool_result')
+      if (block.type === 'tool_result' && !launchedInBackground(block.content))
         events.push({
           _tag: 'ToolResult',
           callId: block.tool_use_id,

@@ -103,6 +103,9 @@ choose browser sign-in.
      CLI reported (else the profile's `model`, else the protocol's default), so a long thread names its model on each of
      its messages and not only on the one that changed it; `threads.model` still records the change itself once, as
      `agent.model`;
+   - a Claude Code subagent (its `Agent` tool, run in the background): the subagent's tool calls become rows, its
+     narration and thinking are not posted as the agent's answer, and the `Agent` call's answer is the subagent's
+     outcome (`task_notification`: status and summary), never the launch metadata the CLI says not to quote;
    - tool use → a `ToolCall` part; tool result / command output / file change → a `ToolResult` part. These are
      informational: **the external CLI executes its own tools**; maocode does not re-run them and does not apply
      approvals to them.
