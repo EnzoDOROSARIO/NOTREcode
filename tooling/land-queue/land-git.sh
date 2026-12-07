@@ -446,12 +446,15 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
   gm system pnpm exec vitest run --project system --maxWorkers=2 $SYSTEM_ALWAYS $(for t in $TESTS; do case $t in *.system.test.ts) echo "$t" ;; esac; done)
   fast_wait
   set +m
-  # A red only a generator can explain is repaired, not refused (see derived_fix above).
-  DERIVEDNOTE=""
-  derived_owned && derived_fix
+  # Triage first: a flake the rerun excuses rewrites that step's rc to 0, and only then can the derived repair tell a
+  # line whose other steps are green from one that is red anyway (2026-12-08: a system 10 s timeout blocked tonight's
+  # fmt repair and refused the line at fmt).
   SELECTNOTE=$(cat "$G/select.note" 2>/dev/null)
   [ "$(cat "$G/tests.rc")" != 0 ] && triage tests
   [ "$(cat "$G/system.rc")" != 0 ] && triage system
+  # A red only a generator can explain is repaired, not refused (see derived_fix above).
+  DERIVEDNOTE=""
+  derived_owned && derived_fix
   HITS=$(cat "$G"/*.cache.json 2>/dev/null | grep -c '"hit":"')
   GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE$STOPNOTE)"
   for n in typecheck lint fmt regen map features tests system; do

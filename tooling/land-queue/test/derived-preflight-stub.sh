@@ -39,12 +39,14 @@ esac
 EOF
 printf '#!/usr/bin/env bash\nexit 0\n' >"$T/bin/pnpm"
 chmod +x "$T/bin/"*
+cp "$T/bin/node" "$T/bin/node.good"  # the full toolchain fake, restored after a test replaces it
 # gates() calls unit_tests by name: a stub stands in for the selector and the shards.
 run_gate() { # run_gate → GATERV, GATETIME
   PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
     . "$1"
     MEMBERS=(one); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
     unit_tests() { echo "unit ran"; }
+    [ -n "${FLAKE_STUB:-}" ] && triage() { echo 0 >"$G/$1.rc"; }
     gates; echo "RC=$? FAILGATE=${FAILGATE:-} FAILLINE=${FAILLINE:-}" >"$2"; echo "$GATETIME" >"$3"' _ "$LG" "$T/rc" "$T/gatetime" >"$T/out" 2>&1
   GATERV=$(sed -n 's/^RC=\([0-9]*\).*/\1/p' "$T/rc"); GATETIME=$(cat "$T/gatetime" 2>/dev/null)
   [ "${STUB_DEBUG:-0}" = 1 ] && cat "$T/rc"
@@ -76,6 +78,14 @@ before=$(git rev-parse HEAD)
 run_gate
 check "a typecheck red is not repaired and refuses" '[ "$GATERV" != 0 ] && [ "$(sed -n "s/^RC=[0-9]* FAILGATE=\([^ ]*\).*/\1/p" "$T/rc")" = typecheck ]'
 check "no commit lands on a red a generator does not own" '[ "$(git rev-parse HEAD)" = "$before" ]'
+# A system flake the rerun excuses rewrites its rc to 0 first: it must not block the repair (2026-12-08: a 10 s
+# timeout did exactly that at fmt and refused tonight's line).
+cp "$T/bin/node.good" "$T/bin/node"
+printf '#!/usr/bin/env bash\n[ "$1" = install ] && exit 0\nexit 1\n' >"$T/bin/pnpm"; chmod +x "$T/bin/pnpm"
+printf '// stale\n' >"$W/stale.gen.ts" && git add -A && git commit -qm "stale beside a flake" -q
+FLAKE_STUB=1 run_gate
+check "a flake the rerun excuses does not block the repair" '[ "$GATERV" = 0 ] && echo "$GATETIME" | grep -q "; derived 1 file(s) regenerated"'
+printf '#!/usr/bin/env bash\nexit 0\n' >"$T/bin/pnpm"; chmod +x "$T/bin/pnpm"
 # Unit: the ownership test itself.
 owned=$(LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '. "$1"; for n in typecheck lint fmt regen map features tests system; do echo 0 >"$G/$n.rc"; done; echo 1 >"$G/fmt.rc"; derived_owned; echo $?' _ "$LG")
 check "a lone fmt red is derived-owned" '[ "$owned" = "0" ]'
