@@ -37,6 +37,10 @@ const view = (id: string, over: Partial<AccountView['account']> = {}, signedIn =
   quota: null,
 })
 
+/** When the scenes' accounts were read: two days and three hours before a window's reset. */
+const readAt = 1_767_225_700_000
+const hour = 3_600_000
+
 const work = view('work')
 const home = view('home', { displayName: 'Codex home', priority: 1 }, false)
 
@@ -74,6 +78,7 @@ const loaded = (focus = '') =>
   PanelMessage.Loaded({
     accounts: [work, home],
     recovery: [],
+    now: readAt,
     focus,
   })
 
@@ -206,7 +211,7 @@ describe('AI accounts panel', () => {
         auth: { account: 'vibe-dsh', state: 'unknown', method: noLocalProfile, detail: 'No Vibe profile for this account on this machine.', checkedAt: 1 },
       }
       const s = yield* fresh()
-      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [absent], recovery: [], focus: '' }))
+      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [absent], recovery: [], now: readAt, focus: '' }))
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-dsh') }))
         .expect(Locator.inside(Locator.attr('data-detail-head', 'vibe-dsh'), Locator.attr('data-status', 'No local profile')))
         .toExist()
@@ -215,7 +220,7 @@ describe('AI accounts panel', () => {
         .expect(Locator.attr('data-adopt-login', 'vibe-dsh'))
         .toBeDisabled()
         .resolve(WriteAccount, PanelMessage.Changed({ notice: 'Adopted this machine’s login as vibe.' }))
-        .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [absent], recovery: [], focus: '' }))
+        .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [absent], recovery: [], now: readAt, focus: '' }))
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-dsh') }))
         .expect(Locator.attr('data-panel-notice', ''))
         .toHaveText(/Adopted this machine’s login/)
@@ -237,7 +242,7 @@ describe('AI accounts panel', () => {
         },
       }
       const s = yield* fresh()
-      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [before], recovery: [], focus: '' }))
+      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [before], recovery: [], now: readAt, focus: '' }))
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-1') }))
         .expect(Locator.attr('data-detail-head', 'vibe-1'))
         .toHaveText(/Not checked yet.*Not checked/)
@@ -254,7 +259,7 @@ describe('AI accounts panel', () => {
         .resolve(WriteAccount, PanelMessage.Changed({ notice: '' }))
         .expect(Locator.attr('data-panel-notice', ''))
         .toBeAbsent()
-        .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [after], recovery: [], focus: '' }))
+        .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [after], recovery: [], now: readAt, focus: '' }))
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-1') }))
         // A check that could not confirm the sign-in is Unconfirmed, with its reason on hover, never Not checked.
         .expect(Locator.inside(Locator.attr('data-detail-head', 'vibe-1'), Locator.attr('data-status', 'Unconfirmed')))
@@ -263,6 +268,44 @@ describe('AI accounts panel', () => {
         .toHaveText(/Sign-in unconfirmed/)
         .expect(Locator.attr('data-settings-check', ''))
         .toHaveText('Check again')
+    }),
+  )
+
+  it.effect('scene: a card carries its plan and the window that limits it; an unknown quota draws no bar; Usage reads like the status card', () =>
+    Effect.gen(function* () {
+      const claude: AccountView = {
+        ...view('max', { kind: 'claude', displayName: 'Claude Max' }),
+        quota: {
+          account: 'max',
+          state: 'known',
+          windows: [
+            { id: 'five_hour', label: 'Session', kind: 'session', usedPercent: 72, resetsAt: readAt + 51 * hour, windowMinutes: 300 },
+            { id: 'seven_day', label: 'Weekly', kind: 'weekly', usedPercent: 30, resetsAt: readAt + 120 * hour, windowMinutes: 10_080 },
+          ],
+          extraUsage: null,
+          plan: 'max',
+          exhausted: false,
+          exhaustedUntil: null,
+          remainingPercent: 28,
+          reason: null,
+          checkedAt: readAt,
+        },
+      }
+      const s = yield* fresh()
+      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [claude, work], recovery: [], now: readAt, focus: '' }))
+        .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('max') }))
+        .expect(Locator.attr('data-account-card', 'max'))
+        .toHaveText(/Max · chatgpt/)
+        .expect(Locator.inside(Locator.attr('data-account-card', 'max'), Locator.attr('data-part', 'account-quota')))
+        .toHaveText(/Session.*28% left.*2d 3h.*Weekly.*70% left.*5d/)
+        .expect(Locator.inside(Locator.attr('data-account-card', 'work'), Locator.attr('data-part', 'account-quota')))
+        .toBeAbsent()
+        .click(Locator.attr('data-tab', 'usage'))
+        .resolve(LoadRules, PanelMessage.LoadedRules({ rules: [] }))
+        .expect(Locator.attr('data-part', 'usage-windows'))
+        .toHaveText(/Session.*28% left.*Resets in 2d 3h.*Weekly.*70% left.*Resets in 5d/)
+        .expect(Locator.attr('data-part', 'usage-updated'))
+        .toHaveText(/^Updated just now · /)
     }),
   )
 
@@ -278,7 +321,7 @@ describe('AI accounts panel', () => {
   it.effect('scene: no account yet: the empty list and the header both open the add-account dialog', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [], recovery: [], focus: '' }))
+      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [], recovery: [], now: readAt, focus: '' }))
         .expect(Locator.attr('data-accounts-empty', ''))
         .toHaveText(/No accounts yet/)
         .expect(Locator.attr('data-add-account', 'empty'))

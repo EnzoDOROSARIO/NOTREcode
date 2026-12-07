@@ -2,10 +2,11 @@ import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { SelectField } from '@maocode/web-plugin/select-field'
-import { type AccountView, noLocalProfile, type QuotaWindow } from '../contracts.ts'
+import { type AccountView, type ExtraUsage, noLocalProfile } from '../contracts.ts'
 import { panelGlyphs, panelStyles as styles } from './panel-styles.ts'
 import { PanelDef, PanelMessage, type PanelModel } from './panel-state.ts'
 import { AccountParts } from './parts.ts'
+import { QuotaWindowView } from './quota-window.ts'
 
 /**
  * The detail pane of the AI accounts panel, DSH's `account-detail.tsx` and `detail-header.tsx`: the header (mark, name,
@@ -247,23 +248,6 @@ const settingsTab = PanelDef.fragment((h, model: PanelModel, view: AccountView) 
   )
 })
 
-const windowBar = (h: H, window: QuotaWindow) =>
-  h.div
-    .key(window.id)
-    .class(styles.window)
-    .attr('data-quota-window', window.id)
-    .children(
-      h.span.children(
-        `${window.label} · ${Math.round(window.usedPercent)}% used${window.resetsAt === null ? '' : ` · resets ${AccountParts.momentText(window.resetsAt)}`}`,
-      ),
-      h.div.class(styles.meter).children(
-        h.div
-          .class(styles.fill)
-          .attr('data-state', window.usedPercent >= 100 ? 'exhausted' : window.usedPercent >= 80 ? 'alert' : 'ok')
-          .style({ width: `${Math.min(100, Math.max(0, window.usedPercent))}%` }),
-      ),
-    )
-
 /** The budget rules that hold this account, one sentence each; nothing when none does (or budgets is off). */
 const rulesSection = (h: H, model: PanelModel, account: string) => {
   const rules = model.rules.filter(rule => rule.account === account)
@@ -295,6 +279,12 @@ const rulesSection = (h: H, model: PanelModel, account: string) => {
   )
 }
 
+/** Extra usage's amount as the status bar's card writes it: `$12.34 of $50.00`, else on or off. */
+const extraWords = (extra: ExtraUsage) =>
+  extra.used === null || extra.monthlyLimit === null
+    ? `${extra.enabled ? 'On' : 'Off'}`
+    : `${extra.used.toFixed(2)} of ${extra.monthlyLimit.toFixed(2)}${extra.currency === null ? '' : ` ${extra.currency}`}`
+
 const usageTab = (h: H, model: PanelModel, view: AccountView) => {
   const quota = view.quota
   const extra = quota?.extraUsage ?? null
@@ -307,7 +297,22 @@ const usageTab = (h: H, model: PanelModel, view: AccountView) => {
         ? h.p.class(styles.note).children('Not read yet: Check again reads it.')
         : quota.windows.length === 0
           ? h.p.class(styles.note).children(quota.reason ?? 'Not reported by provider')
-          : h.div.class(styles.section).children(...quota.windows.map(window => windowBar(h, window))),
+          : h.div
+              .class(styles.windows)
+              .attr('data-part', 'usage-windows')
+              .children(
+                ...quota.windows.map(window => QuotaWindowView.row(h, { window, now: model.now, pane: true })),
+                ...(extra === null || !extra.enabled
+                  ? []
+                  : [QuotaWindowView.amountRow(h, { label: 'Extra usage', amount: extraWords(extra), used: extra.usedPercent, part: 'usage-extra' })]),
+                h.div.class(styles.windowsFoot).children(
+                  h.span
+                    .class(styles.note)
+                    .attr('data-part', 'usage-updated')
+                    .children(QuotaWindowView.updated({ checkedAt: quota.checkedAt, now: model.now })),
+                  checkButton(h, model, view.account.id, 'data-usage-check'),
+                ),
+              ),
       quota?.exhausted === true
         ? h.p
             .class(styles.note)
@@ -316,15 +321,8 @@ const usageTab = (h: H, model: PanelModel, view: AccountView) => {
               `Quota spent, so routing skips this account${quota.exhaustedUntil === null ? '' : ` until ${AccountParts.momentText(quota.exhaustedUntil)}`}.`,
             )
         : null,
-      extra === null
-        ? null
-        : h.p
-            .class(styles.note)
-            .attr('data-extra-usage', String(extra.enabled))
-            .children(
-              `Extra usage ${extra.enabled ? 'on' : 'off'}${extra.used === null || extra.monthlyLimit === null ? '' : ` · ${extra.used.toFixed(2)} / ${extra.monthlyLimit.toFixed(2)} ${extra.currency ?? ''}`}`,
-            ),
-      h.div.children(checkButton(h, model, view.account.id, 'data-usage-check')),
+      extra === null || extra.enabled ? null : h.p.class(styles.note).attr('data-extra-usage', 'false').children('Extra usage off'),
+      quota === null || quota.windows.length === 0 ? h.div.children(checkButton(h, model, view.account.id, 'data-usage-check')) : null,
     ),
     rulesSection(h, model, view.account.id),
   )

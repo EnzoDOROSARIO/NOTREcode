@@ -32,10 +32,19 @@ export const panelStyles = {
     fontVariantNumeric: 'tabular-nums',
   }),
   // One line: a notice in its place never grows the header.
-  subtitle: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  subtitle: css.class({
+    margin: 0,
+    color: 'fg-muted',
+    fontSize: 'sm',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    // A phone's pane cuts the line mid-word: it wraps there instead.
+    paneCompact: { whiteSpace: 'normal' },
+  }),
   body: css.class({
     display: 'grid',
-    gridTemplateColumns: '300px minmax(0, 1fr)',
+    gridTemplateColumns: '320px minmax(0, 1fr)',
     flex: '1 1 auto',
     minHeight: 0,
     paneCompact: { gridTemplateColumns: 'minmax(0, 1fr)' },
@@ -141,13 +150,31 @@ export const panelStyles = {
     fontSize: 'md',
     fontWeight: 'semibold',
   }),
-  window: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'xs', color: 'fg-muted' }),
-  meter: css.class({ height: '6px', borderRadius: 'full', backgroundColor: 'bg-muted', overflow: 'hidden' }),
-  fill: css.class({
-    height: '100%',
-    backgroundColor: 'accent',
-    '&[data-state="alert"]': { backgroundColor: 'warning' },
-    '&[data-state="exhausted"]': { backgroundColor: 'danger' },
+  // dshfiles' quota card body: the windows one under the other at a card's width, not stretched across the pane.
+  windows: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+    gap: 1.5,
+    columnGap: 3,
+    padding: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg',
+  }),
+  // dshfiles' card foot: when it was read and the one way to read it again, under a rule.
+  windowsFoot: css.class({
+    gridColumn: '1 / -1',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 1,
+    flexWrap: 'wrap',
+    paddingTop: 1,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
   }),
   empty: css.class({
     display: 'flex',

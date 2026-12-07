@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { Clock, Effect } from 'effect'
 import type { Page } from '@playwright/test'
 import { fill, maoCli, openSession, platform, press, seeText, type Viewport } from './dev-session.ts'
 
@@ -37,7 +37,9 @@ describe('web: the account chips in the status bar', () => {
           const { open, home, paths, pageErrors } = yield* openSession(
             JSON.stringify([{ text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'note' } }] }]),
           )
-          const inTwoHours = Date.UTC(2100, 0, 1)
+          // Two days and three hours out, so the cards read a reset a person would see (a year-2100 reset read "26687d").
+          const now = yield* Clock.currentTimeMillis
+          const inTwoDays = now + 51 * 3_600_000
           yield* maoCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-alex', kind: 'claude', displayName: 'Claude Alex' })])
           // A share of the weekly window from now on, and the whole session window for the next two windows; set before
           // the first reading so the card still reads "Updated just now".
@@ -69,8 +71,8 @@ describe('web: the account chips in the status bar', () => {
             JSON.stringify({
               account: 'claude-alex',
               windows: [
-                { id: 'five_hour', usedPercent: 72, resetsAt: inTwoHours, status: 'allowed' },
-                { id: 'seven_day', usedPercent: 30, resetsAt: inTwoHours, status: 'allowed' },
+                { id: 'five_hour', usedPercent: 72, resetsAt: inTwoDays, status: 'allowed' },
+                { id: 'seven_day', usedPercent: 30, resetsAt: inTwoDays, status: 'allowed' },
               ],
             }),
           ])
@@ -80,7 +82,7 @@ describe('web: the account chips in the status bar', () => {
             'ops',
             'run',
             'accounts.observeRateLimits',
-            JSON.stringify({ account: 'codex-team', windows: [{ id: 'weekly', usedPercent: 100, resetsAt: inTwoHours, status: 'rejected' }] }),
+            JSON.stringify({ account: 'codex-team', windows: [{ id: 'weekly', usedPercent: 100, resetsAt: inTwoDays, status: 'rejected' }] }),
           ])
           // A dated reserve on Claude Alex: the card reads the rule as one sentence beside its Budgets link.
           yield* maoCli(home, [
@@ -100,7 +102,7 @@ describe('web: the account chips in the status bar', () => {
             '--limit',
             '90',
             '--until',
-            '2100-01-04T09:00Z',
+            new Date(now + 4 * 24 * 3_600_000).toISOString(),
           ])
           const page = yield* open(desktop)
           yield* fill(page, '#message-draft', 'Write a note')

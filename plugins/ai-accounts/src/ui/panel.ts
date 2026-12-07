@@ -25,6 +25,7 @@ import {
 } from './panel-state.ts'
 import { panelGlyphs, panelStyles as styles } from './panel-styles.ts'
 import { AccountParts } from './parts.ts'
+import { QuotaWindowView } from './quota-window.ts'
 
 /**
  * DSH's AI accounts page as a panel (owner round 7, r7-img3 / r7-img8), ported from `@dshfiles/ai-accounts` 0.1.0 (MIT,
@@ -42,6 +43,7 @@ export const AddAccountChild = Component.lazy('AddAccountDialog', () => import('
 const initial: PanelModel = {
   accounts: [],
   recovery: [],
+  now: 0,
   loaded: false,
   selected: '',
   showDetail: false,
@@ -128,8 +130,8 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
       accountsUrl.load(values => PanelMessage.ReadUrl(values)),
     ),
   update: {
-    Loaded: ($, { accounts, recovery, focus }) => {
-      const next = $.evolve({ accounts, recovery, loaded: true, busy: false, checking: '' })
+    Loaded: ($, { accounts, recovery, now, focus }) => {
+      const next = $.evolve({ accounts, recovery, now, loaded: true, busy: false, checking: '' })
       const current = $.model.selected
       if (current !== '' && accounts.some(view => `account:${view.account.id}` === current)) return next.run(LoadSettings.make({ account: accountOf(current) }))
       const focused = current === '' ? accounts.find(view => view.account.id === focus) : undefined
@@ -277,15 +279,17 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
                 model.accounts.length === 0 && model.loaded ? addButton('empty') : null,
               )
           : h.ul.class(styles.cards).children(
-              ...shownAccounts.map(view =>
-                AccountParts.accountCard(h, {
+              ...shownAccounts.map(view => {
+                const quota = QuotaWindowView.compact(h, { windows: view.quota?.windows ?? [], now: model.now })
+                return AccountParts.accountCard(h, {
                   view,
                   selected: model.selected === `account:${view.account.id}`,
                   onSelect: PanelMessage.Selected({ target: `account:${view.account.id}` }),
                   actions: [cardMenu(view.account.id)],
                   detail: 'plan',
-                }),
-              ),
+                  quota: quota === null ? [] : [quota],
+                })
+              }),
             ),
       )
     const detailBody = () => {

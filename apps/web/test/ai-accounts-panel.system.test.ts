@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect, FileSystem } from 'effect'
+import { Clock, Effect, FileSystem } from 'effect'
 import { fill, maoCli, openSession, platform, press, pressKey, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
@@ -41,13 +41,20 @@ const openFromPalette = (page: Page) =>
 
 const addAccounts = (home: string) =>
   Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
     yield* maoCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-alex', kind: 'codex', displayName: 'Codex Alex' })])
     yield* maoCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-work', kind: 'claude', displayName: 'Claude Work' })])
     yield* maoCli(home, [
       'ops',
       'run',
       'accounts.observeRateLimits',
-      JSON.stringify({ account: 'claude-work', windows: [{ id: 'five_hour', usedPercent: 40, resetsAt: Date.UTC(2100, 0, 1), status: 'allowed' }] }),
+      JSON.stringify({
+        account: 'claude-work',
+        windows: [
+          { id: 'five_hour', usedPercent: 40, resetsAt: now + 3 * 3_600_000, status: 'allowed' },
+          { id: 'seven_day', usedPercent: 88, resetsAt: now + 75 * 3_600_000, status: 'allowed' },
+        ],
+      }),
     ])
   })
 

@@ -148,8 +148,10 @@ const statusDot = <M>(h: Html.Tags<M>, status: AccountStatus, options: { readonl
 const cardStyles = {
   card: css.class({
     display: 'flex',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 1,
+    columnGap: 1,
+    rowGap: 0,
     minWidth: 0,
     paddingBlock: 1.5,
     paddingInline: 1.5,
@@ -185,6 +187,9 @@ const cardStyles = {
   text: css.class({ display: 'flex', flex: '1 1 auto', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
   name: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'sm', fontWeight: 'medium' }),
   meta: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '2xs', color: 'fg-muted' }),
+  // Under the name (the 32 px tile and its 12 px gap, in token steps), the card's full width: a window label never shrinks to one letter beside the status.
+  // Its own padding, not the card's row gap, spaces it from the name: no point of the card is dead to a press.
+  below: css.class({ display: 'flex', flexBasis: '100%', minWidth: 0, paddingTop: 1, paddingLeft: 5, marginLeft: 0.5, cursor: 'pointer' }),
 }
 
 /**
@@ -204,11 +209,15 @@ const accountCard = <M>(
     readonly meta?: string
     /** Set when the card's press opens what lies under it (Settings' details) rather than selecting it. */
     readonly expanded?: boolean
+    /** A line across the card under its name: the panel's window that limits the account (`QuotaWindowView.compact`). */
+    readonly quota?: View.Children<M, never>
   },
 ) => {
   const account = input.view.account
   const status = accountStatus(input.view)
-  const meta = input.meta ?? (input.detail === 'provider' ? `${kindLabels[account.kind]} · ${status.identity}` : status.identity)
+  const plan = input.view.quota?.plan ?? input.view.auth?.plan
+  const identity = plan === undefined ? status.identity : `${planLabel(plan)} · ${status.identity}`
+  const meta = input.meta ?? (input.detail === 'provider' ? `${kindLabels[account.kind]} · ${status.identity}` : identity)
   return h.li
     .key(account.id)
     .class(cardStyles.card)
@@ -230,8 +239,20 @@ const accountCard = <M>(
         ),
       statusDot(h, status, { words: 'unhealthy' }),
       ...(input.actions ?? []),
+      // A press on the quota lines selects the card like the rest of it; the select button stays the keyboard's target.
+      ...(input.quota === undefined || input.quota.length === 0
+        ? []
+        : [
+            h.div
+              .class(cardStyles.below)
+              .on('click', input.onSelect)
+              .children(...input.quota),
+          ]),
     )
 }
+
+/** `max` → `Max`: a plan as its badge reads. */
+const planLabel = (plan: string) => `${plan.slice(0, 1).toUpperCase()}${plan.slice(1)}`
 
 /** `272k`, `1M`: a token count the way DSH's context column writes it. */
 const formatTokens = (tokens: number): string => (tokens >= 1_000_000 ? `${Number((tokens / 1_000_000).toFixed(1))}M` : `${Math.round(tokens / 1000)}k`)
@@ -303,5 +324,6 @@ export class AccountParts {
   static readonly switchControl = switchControl
   static readonly formatTokens = formatTokens
   static readonly effortLabel = effortLabel
+  static readonly planLabel = planLabel
   static readonly modelRow = modelRow
 }

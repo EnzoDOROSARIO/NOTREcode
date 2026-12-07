@@ -6,7 +6,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { describeError } from '@maocode/web-plugin/errors'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
-import { Effect, Schema } from 'effect'
+import { Clock, Effect, Schema } from 'effect'
 import { accountsAdopt, accountsDisable, accountsEnable, accountsList, accountsQuota, accountsRemove, accountsStatus, AccountView } from '../contracts.ts'
 import {
   AccountModelSettings,
@@ -42,6 +42,8 @@ const OpenMenu = Schema.Struct({ target: Schema.String, x: Schema.Number, y: Sch
 export const PanelModel = Schema.Struct({
   accounts: Schema.Array(AccountView),
   recovery: Schema.Array(RecoveryEntry),
+  /** When the accounts were read: the clock their windows' resets count down from. */
+  now: Schema.Number,
   loaded: Schema.Boolean,
   /** `account:<id>`, or empty before the first read. */
   selected: Schema.String,
@@ -74,7 +76,7 @@ export type PanelModel = typeof PanelModel.Type
 const CliKind = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe'])
 
 export const PanelMessage = UiSchema.TaggedEnum({
-  Loaded: { accounts: Schema.Array(AccountView), recovery: Schema.Array(RecoveryEntry), focus: Schema.String },
+  Loaded: { accounts: Schema.Array(AccountView), recovery: Schema.Array(RecoveryEntry), now: Schema.Number, focus: Schema.String },
   LoadedSettings: { settings: AccountModelSettings },
   LoadedRules: { rules: Schema.Array(AccountRule) },
   /** Usage's Budgets: Settings › Budgets, where the account's rules are configured. */
@@ -136,6 +138,7 @@ export class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-p
         Effect.all({
           accounts: client.invoke(accountsList, {}),
           recovery: client.invoke(accountsRecovery, {}).pipe(Effect.orElseSucceed(() => [])),
+          now: Clock.currentTimeMillis,
         }).pipe(
           Effect.map(read => PanelMessage.Loaded({ ...read, focus })),
           Effect.catch(failed),

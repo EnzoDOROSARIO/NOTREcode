@@ -22,6 +22,7 @@ import {
 import { QuotaSummary } from '../quota-summary.ts'
 import { panelGlyphs } from './panel-styles.ts'
 import { AccountParts } from './parts.ts'
+import { QuotaWindowView } from './quota-window.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import { AccountRule, RuleWords } from './rule-words.ts'
 
@@ -362,11 +363,7 @@ const byRemaining = (chips: ReadonlyArray<Chip>, now: number) => {
 
 const kindNames = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode', copilot: 'GitHub Copilot', vibe: 'Mistral Vibe', api: 'API key' } as const
 
-const toneText = {
-  ok: css.class({ color: 'fg-muted' }),
-  low: css.class({ color: 'warning-ink', fontWeight: 'medium' }),
-  critical: css.class({ color: 'danger-ink', fontWeight: 'medium' }),
-}
+const toneText = QuotaWindowView.toneText
 const toneFill = {
   ok: css.class({ backgroundColor: 'fg-muted' }),
   low: css.class({ backgroundColor: 'warning-ink' }),
@@ -614,7 +611,8 @@ const styles = {
     borderRadius: 'lg',
     backgroundColor: 'bg',
     // One that is off steps back, its switch still at full strength.
-    '&[data-limit]': { borderColor: 'danger', backgroundColor: 'danger-subtle' },
+    // A spent account says so with its border, badge and red window: a tinted card on top read as an alarm.
+    '&[data-limit]': { borderColor: 'danger' },
     '&[data-disabled] > [data-part="account-card-body"]': { opacity: 0.5 },
   }),
   cardBody: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 0 }),
@@ -627,6 +625,7 @@ const styles = {
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
     fontSize: 'xs',
+    phone: { fontSize: 'sm' },
     fontWeight: 'semibold',
     color: 'fg',
   }),
@@ -661,40 +660,7 @@ const styles = {
     whiteSpace: 'nowrap',
   }),
   off: css.class({ flex: 'none', fontSize: '3xs', fontWeight: 'medium', letterSpacing: 'open', color: 'fg-muted' }),
-  window: css.class({
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) auto',
-    alignItems: 'baseline',
-    columnGap: 1,
-    rowGap: 0.5,
-    fontVariantNumeric: 'tabular-nums',
-  }),
-  windowLabel: css.class({
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    fontSize: '3xs',
-    color: 'fg-muted',
-    '[data-spent] > &': { color: 'danger-ink', fontWeight: 'medium' },
-  }),
-  windowLeft: css.class({ fontSize: 'xs', fontWeight: 'semibold', color: 'fg', '[data-over] > &': { color: 'fg-muted', fontWeight: 'normal' } }),
-  windowReset: css.class({
-    gridColumn: '1 / -1',
-    fontSize: '3xs',
-    color: 'fg-muted',
-    '[data-spent] > &': { color: 'danger-ink', fontWeight: 'semibold' },
-  }),
-  wideBar: css.class({ gridColumn: '1 / -1', position: 'relative', height: '4px', borderRadius: 'full', backgroundColor: 'bg-active', overflow: 'hidden' }),
-  wideFill: css.class({
-    position: 'absolute',
-    insetBlock: 0,
-    left: 0,
-    borderRadius: 'full',
-    backgroundColor: 'fg-muted',
-    '&[data-tone="low"]': { backgroundColor: 'warning-ink' },
-    '&[data-tone="critical"]': { backgroundColor: 'danger-ink' },
-  }),
-  note: css.class({ margin: 0, fontSize: '3xs', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  note: css.class({ margin: 0, fontSize: '3xs', color: 'fg-muted', fontVariantNumeric: 'tabular-nums', phone: { fontSize: '2xs' } }),
   unread: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, fontSize: 'xs', color: 'fg-muted', '& > p': { margin: 0 } }),
   unreadTitle: css.class({ fontWeight: 'semibold' }),
   rulesBlock: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.25 }),
@@ -763,29 +729,7 @@ export const AddAccountChild = Component.lazy('AddAccountDialog', () => import('
 const chipMark = <M>(h: Html.Tags<M>, each: Chip) =>
   BrandMarks.mark(h, { brand: BrandMarks.of({ kind: each.kind, provider: each.provider }) ?? 'key', size: 'sm', label: kindNames[each.kind] })
 
-/** The bar is what is left, as DSH draws it: a full bar is a fresh window, an empty one a spent window. */
-const wideMeter = <M>(h: Html.Tags<M>, left: number, tone: QuotaTone) =>
-  h.span.class(styles.wideBar).children(
-    h.span
-      .class(styles.wideFill)
-      .attr('data-tone', tone)
-      .style({ width: `${left}%` }),
-  )
-
-type QuotaTone = 'ok' | 'low' | 'critical'
-
-/** A window's tone, as DSH's QUOTA_TONE: amber at 15% left or less, red once spent; a window that is over is neutral. */
-const windowTone = (window: QuotaWindow, now: number): QuotaTone => {
-  if (QuotaSummary.isSpent(window, now)) return 'critical'
-  if (QuotaSummary.isOver(window, now)) return 'ok'
-  return QuotaSummary.percentLeft(window) <= 15 ? 'low' : 'ok'
-}
-
-/** `team` → `Team`: a plan as its badge reads. */
-const planLabel = (plan: string) => `${plan.slice(0, 1).toUpperCase()}${plan.slice(1)}`
-
-/** DSH's reading time: "06/12/2026 02:08:04", the short date and the clock to the second. */
-const readingTime = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'medium' })
+const planLabel = AccountParts.planLabel
 
 /**
  * One account as dshfiles' quota card draws it (`usage-overview.tsx` `AccountUsageCard`, owner round 35 r35-img5): the
@@ -837,48 +781,10 @@ const quotaCard = <M>(
                   .attr('data-part', 'account-unread')
                   .children(h.p.class(styles.unreadTitle).children(each.signedOut ? 'Sign in again' : 'Quota unavailable'), h.p.children(unreadWords(each))),
               ]
-            : each.windows.map(window => {
-                const over = QuotaSummary.isOver(window, input.now)
-                const spent = QuotaSummary.isSpent(window, input.now)
-                const reset = QuotaSummary.formatResetShort(window.resetsAt, input.now)
-                const tone = windowTone(window, input.now)
-                const resetWords =
-                  window.resetsAt === null || reset === null
-                    ? 'Reset time unavailable'
-                    : over
-                      ? `Reset ${QuotaSummary.resetClock(window.resetsAt)}`
-                      : `Resets in ${reset}`
-                // A window whose reset passed reads nothing until the next reading: its old numbers are a period that is over.
-                return h.div
-                  .key(window.id)
-                  .class(styles.window)
-                  .attr('data-account-window', window.id)
-                  .attr('data-over', over ? '' : undefined)
-                  .attr('data-spent', spent ? '' : undefined)
-                  .children(
-                    h.span.class(styles.windowLabel).children(window.label),
-                    h.span
-                      .class(styles.windowLeft, tone === 'ok' ? '' : toneText[tone])
-                      .children(over ? 'Reset' : spent ? '0% left · limit reached' : `${Math.round(QuotaSummary.percentLeft(window))}% left`),
-                    wideMeter(h, over ? 0 : QuotaSummary.percentLeft(window), tone),
-                    h.span
-                      .class(styles.windowReset)
-                      .attr('data-tip', window.resetsAt === null ? undefined : TextKit.timestamp({ at: window.resetsAt }))
-                      .children(resetWords),
-                  )
-              })),
+            : each.windows.map(window => QuotaWindowView.row(h, { window, now: input.now }))),
           ...(each.extra === null || !each.extra.enabled
             ? []
-            : [
-                h.div
-                  .class(styles.window)
-                  .attr('data-part', 'account-extra')
-                  .children(
-                    h.span.class(styles.windowLabel).children('Extra usage'),
-                    h.span.class(styles.windowLeft).children(extraAmount(each.extra)),
-                    ...((used: number | null) => (used === null ? [] : [wideMeter(h, used, used >= 100 ? 'critical' : 'ok')]))(extraUsed(each.extra)),
-                  ),
-              ]),
+            : [QuotaWindowView.amountRow(h, { label: 'Extra usage', amount: extraAmount(each.extra), used: extraUsed(each.extra), part: 'account-extra' })]),
           ...(each.rules.length === 0
             ? []
             : [
@@ -898,16 +804,16 @@ const quotaCard = <M>(
                   h.button.attr('type', 'button').attr('data-part', 'account-budgets').class(styles.footLink).on('click', input.onBudgets).children('Budgets'),
                 ),
               ]),
-          ...(each.inUse ? [h.p.class(styles.note).children('In use by this thread')] : []),
-          ...(each.working === 0 ? [] : [h.p.class(styles.note).children(workingWords(each.working))]),
+          // What uses it now, on one muted line: two loose lines read as two facts of equal weight.
+          ...((uses: ReadonlyArray<string>) =>
+            uses.length === 0 ? [] : [h.p.class(styles.note).attr('data-part', 'account-uses').children(uses.join(' · '))])([
+            ...(each.inUse ? ['In use by this thread'] : []),
+            ...(each.working === 0 ? [] : [workingWords(each.working)]),
+          ]),
           h.p
             .class(styles.note)
             .attr('data-part', 'account-updated')
-            .children(
-              each.checkedAt === null
-                ? 'Not read yet'
-                : `Updated ${TextKit.age({ now: input.now, at: each.checkedAt, style: 'detail' })} · ${readingTime(each.checkedAt)}`,
-            ),
+            .children(QuotaWindowView.updated({ checkedAt: each.checkedAt, now: input.now })),
         ),
       h.div.class(styles.enableRow).children(
         AccountParts.switchControl(h, {
