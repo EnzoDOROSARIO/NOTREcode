@@ -4,7 +4,7 @@ import { type Invocation, type InvokeError, Kernel, withInvocation } from '@maoc
 import type { TerminalNotification } from '@maocode/inbox/osc'
 import { usageRecord } from '@maocode/runtime-contracts/usage'
 import { reportHealth } from '@maocode/observability/health'
-import { activity, RunScope, runsRecord } from '@maocode/runs'
+import { activity, approvalDigest, awaitApproval, RunScope, runsRecord } from '@maocode/runs'
 import { type MessagePart, type ModelChange, modelChangePartKind, type ModelRef, messagesSend, threadsModel } from '@maocode/threads/contracts'
 import { approvalsGetMode, isFullAccess, workspaceRoot } from '@maocode/tools-core/contracts'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -32,7 +32,7 @@ import { ExternalThreadHistory } from './history.ts'
 import { McpGatewayServers } from './mcp-gateway.ts'
 import { publishAgentOsc } from './notification.ts'
 import { KeeperClient } from './keeper/client.ts'
-import { type KeeperOptions, runExternalProcess, type StartedCli } from './process.ts'
+import { type KeeperOptions, type PermissionRequest, runExternalProcess, type StartedCli } from './process.ts'
 import { cliModel } from './protocols.ts'
 import { runCodexAppServerTurn } from './protocol-codex-app-server.ts'
 import { vibeSubscriptionEnvironment } from './protocol-vibe.ts'
@@ -235,6 +235,26 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * It is a `Progress` entry rather than a warning because a person never reads the server log (quality-web-real finding 3).
      */
     if (!fullAccess) yield* scope.progress({ key: approvalPolicyProgressKey, label: approvalPolicyLabel, phase: 'started' })
+    /**
+     * A CLI that can ask mid-turn (the Codex app-server) asks the person on this run's own approval card, live: its process
+     * waits for the answer, which is journaled under the call and its digest, so a replay of the same call never asks
+     * twice. A cancel while it waits answers no.
+     */
+    const askPermission =
+      fullAccess || !approvalsLoaded
+        ? undefined
+        : (request: PermissionRequest) => {
+            const asked = { tool: request.tool, input: request.input, cwd: root.root, agent: input.agent }
+            return awaitApproval(`${input.agent} wants to run ${request.tool}`, {
+              key: `cli:${request.callId}:${approvalDigest(asked).slice(0, 12)}`,
+              request: asked,
+              live: true,
+            }).pipe(
+              Effect.provideService(RunScope, scope),
+              Effect.map(decision => decision._tag === 'Approved'),
+              Effect.catch(() => Effect.succeed(false)),
+            )
+          }
     const sessionId = yield* Ref.make<string | null>(input.sessionId)
     /**
      * What the session marker stores: the account the session was opened under, and the model it was opened with, which a
@@ -755,6 +775,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               mcpGateway: deps.mcpGateway === undefined ? undefined : McpGatewayServers.forTurn(deps.mcpGateway, { threadId: input.threadId, runId }),
               model: runModel,
               effort: input.reasoningEffort ?? null,
+              askPermission,
+              editsAllowed: mode === 'auto-edit',
               exportDir,
               register: (started: StartedCli) => deps.register({ runId, thread: input.threadId, started }),
               unregister: () => deps.unregister(runId),

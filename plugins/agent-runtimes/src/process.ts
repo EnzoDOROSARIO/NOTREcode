@@ -4,7 +4,7 @@ import { makeOscScanner, type TerminalNotification } from '@maocode/inbox/osc'
 import { shellEnvironment } from '@maocode/tools-core/contracts'
 import { Secrets } from '@maocode/runtime-contracts/secrets'
 import { Host } from '@maocode/host'
-import { Effect, type FileSystem, Option, type Path, PlatformError, Redacted, Ref, Stream } from 'effect'
+import { Effect, type FileSystem, Option, type Path, PlatformError, Redacted, Ref, type Schema, Stream } from 'effect'
 import {
   ExternalAgentFailure,
   type ExternalEvent,
@@ -63,6 +63,13 @@ export interface ProcessRequest<E> {
   readonly mcpGateway?: McpGatewayServer | undefined
   /** The pictures a protocol with `images` receives; only a turn on this machine has them written to its workspace. */
   readonly images?: ReadonlyArray<ExternalImage> | undefined
+  /**
+   * Asks the person about one call the CLI wants to make, on the run's approval card, and answers whether it may run.
+   * Absent on a full-access thread, and for a CLI with no way to ask mid-turn.
+   */
+  readonly askPermission?: ((request: PermissionRequest) => Effect.Effect<boolean>) | undefined
+  /** With `askPermission`: the thread's mode lets file edits run unasked (`auto-edit`), so only commands ask. */
+  readonly editsAllowed?: boolean
   /** The reasoning effort the turn asks for (`ExternalProtocolArgs.effort`); the CLI's own default when null or absent. */
   readonly effort?: ExternalReasoningEffort | null
   /** Registers the way to stop the CLI and its process id (null when it runs on another machine), before it can produce output. */
@@ -118,6 +125,13 @@ const resolveProfile = (environment: Readonly<Record<string, string | null>>) =>
 /** This process's environment without the unset entries a snapshot may hold. */
 const inherited = (env: Readonly<Record<string, string | undefined>>) =>
   Object.fromEntries(Object.entries(env).flatMap(([key, value]) => (value === undefined ? [] : [[key, value] as const])))
+
+/** One call a CLI asks permission for mid-turn: the row's call id, tool name and what the call would do. */
+export interface PermissionRequest {
+  readonly callId: string
+  readonly tool: string
+  readonly input: Schema.Json
+}
 
 /**
  * Spawns one CLI turn in the workspace and reads its newline-delimited JSON stdout. The process is spawned detached

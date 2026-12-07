@@ -3,9 +3,18 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@maocode/agent-loop'
 import type { ExternalEvent } from '@maocode/agent-runtime-contracts'
 import { Kernel } from '@maocode/kernel'
+import { runsApprove, runsGet, runsWatch } from '@maocode/runs'
+import { approvalsPlugin } from '@maocode/tools-core'
 import { Effect, FileSystem, Option, Path, Schema, type Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { builtinProtocols, codexAppServerProtocol, codexAppServerThread, type CodexAppServerSession } from '../src/protocols.ts'
+import {
+  builtinProtocols,
+  codexAppServerProtocol,
+  codexAppServerThread,
+  type CodexAppServerOptions,
+  type CodexAppServerSession,
+  type PermissionRequest,
+} from '../src/protocols.ts'
 import { messagesOf, scratch, session, sessionMarkers, textOf, threadWith } from './harness.ts'
 
 /**
@@ -19,7 +28,14 @@ const fixtureOf = (path: Path.Path) => path.fromFileUrl(new URL('./fixtures/code
  * One app-server on a scratch workspace: the fixture as the CLI, one process for the whole session, still alive when
  * the test's scope closes so a second turn reuses it.
  */
-const serverOf = (options: { readonly mode?: ReadonlyArray<string>; readonly threadId?: string | null; readonly fullAccess?: boolean } = {}) =>
+const serverOf = (
+  options: {
+    readonly mode?: ReadonlyArray<string>
+    readonly threadId?: string | null
+    readonly fullAccess?: boolean
+    readonly permissions?: CodexAppServerOptions['permissions']
+  } = {},
+) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -32,6 +48,7 @@ const serverOf = (options: { readonly mode?: ReadonlyArray<string>; readonly thr
       cwd,
       threadId: options.threadId ?? null,
       fullAccess: options.fullAccess ?? false,
+      permissions: options.permissions,
     })
   })
 
@@ -132,6 +149,33 @@ describe('codex app-server: one process per thread', () => {
       // The server only finishes the turn once it has the client's decision, and the decision is a decline.
       assert.deepStrictEqual(tagsOf(events), ['Session', 'Text', 'ToolCall', 'ToolResult', 'Usage'])
       assert.match(textsOf(events).join('\n'), /decision:decline/)
+    }),
+  )
+
+  live('asks maocode for each call the server asks about, under the policy that asks, and answers with the decision', () =>
+    Effect.gen(function* () {
+      const asked: Array<PermissionRequest> = []
+      const session = yield* serverOf({
+        mode: ['--fake-approval'],
+        permissions: { edits: false, ask: request => Effect.sync(() => asked.push(request)).pipe(Effect.as(true)) },
+      })
+      const text = textsOf(yield* eventsOfTurn(session, 'listed')).join('\n')
+      // `ask`: Codex asks before any command it does not trust, in a sandbox that writes nothing unasked (t3code's
+      // approval-required mode).
+      assert.match(text, /approval:untrusted sandbox:read-only/)
+      assert.match(text, /decision:accept/)
+      assert.deepStrictEqual(asked, [
+        { callId: 'item_1_2', tool: 'shell', input: { command: 'ls', cwd: '/work', reason: 'fake codex app-server: run ls in the workspace' } },
+      ])
+    }),
+  )
+
+  live('lets file edits run unasked in auto-edit, and declines what the person refused', () =>
+    Effect.gen(function* () {
+      const session = yield* serverOf({ mode: ['--fake-approval'], permissions: { edits: true, ask: () => Effect.succeed(false) } })
+      const text = textsOf(yield* eventsOfTurn(session, 'listed')).join('\n')
+      assert.match(text, /approval:on-request sandbox:workspace-write/)
+      assert.match(text, /decision:decline/)
     }),
   )
 
@@ -279,6 +323,57 @@ describe('codex app-server: a runtime that names the protocol', () => {
             // The fake answers with what it received: the prompt on a `turn/start`, on the thread `thread/start` opened.
             assert.match(textOf(messages), /prompt:[^]*hello app-server[^]*thread:thr_1 threads:1 resumes:0 turn:1/)
             assert.deepStrictEqual(sessionMarkers(messages), ['thr_1'])
+          }),
+        )
+      }),
+    ),
+  )
+
+  live('a call the server asks about waits on the run’s approval card, and the approval reaches the same process', () =>
+    Effect.flatMap(scratch, dirs =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const fixture = yield* fixtureOf(path)
+        return yield* session(
+          {
+            ...dirs,
+            mode: 'protocols',
+            plugins: [approvalsPlugin({ defaultMode: 'ask' })],
+            providers: [
+              {
+                definition: {
+                  id: 'codex-app',
+                  description: 'Codex through its app-server.',
+                  protocol: 'codex-app-server',
+                  binary: process.execPath,
+                  args: [fixture, '--fake-approval'],
+                },
+                protocols: [],
+              },
+            ],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('list the files')
+            const started = yield* kernel.invoke(agentRun, { threadId, agent: 'codex-app' })
+            // The run's journal says when it asks: no sleep, no poll of our own.
+            yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(
+              Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval'),
+              Stream.take(1),
+              Stream.runDrain,
+            )
+            const parked = yield* kernel.invoke(runsGet, { runId: started.runId })
+            assert.strictEqual(parked.pendingApproval?.request?.tool, 'shell')
+            assert.strictEqual(parked.pendingApproval?.request?.agent, 'codex-app')
+            yield* kernel.invoke(runsApprove, { runId: started.runId })
+            const settled = yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(
+              Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'completed'),
+              Stream.take(1),
+              Stream.runCollect,
+            )
+            assert.lengthOf(settled, 1)
+            // The fake server finishes the turn with the decision it was handed, on the process that asked.
+            assert.match(textOf(yield* messagesOf(threadId)), /approval:untrusted sandbox:read-only[^]*decision:accept/)
           }),
         )
       }),

@@ -1,7 +1,7 @@
 import { codexProtocolId, ExternalAgentFailure, type ExternalEvent, type ExternalProtocol } from '@maocode/agent-runtime-contracts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Cause, Effect, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
-import type { ProcessRequest, StartedCli } from './process.ts'
+import type { PermissionRequest, ProcessRequest, StartedCli } from './process.ts'
 import { codexFailureMessage } from './codex-failure.ts'
 import { jsonOf, short } from './protocol-lines.ts'
 
@@ -21,10 +21,10 @@ import { jsonOf, short } from './protocol-lines.ts'
  * decodes its notifications. Golden rule 7 holds either way: the server is the CLI the user signed into, and this module
  * never reads or passes a Codex token.
  *
- * Approvals: nothing here can ask a person, so the thread is opened with the policy that never asks, in a read-only
- * sandbox unless the thread's mode is `full-access`, and a request the server sends anyway is declined rather than left
- * waiting. A writable sandbox would run a guarded change the app never parked (quality-web-real finding 3); the guarded
- * action belongs to the native agent, whose approval card decides it.
+ * Approvals: a turn that hands `permissions` asks the person about each call the server asks about, on the run's own
+ * approval card while the server waits (`ask` mode: `untrusted` and read-only; `auto-edit`: `on-request` and writable).
+ * Without it the thread is opened with the policy that never asks, in a read-only sandbox unless the thread's mode is
+ * `full-access`, and a request the server sends anyway is declined rather than left waiting.
  */
 const codexAppServerProtocolId = 'codex-app-server'
 
@@ -34,9 +34,9 @@ const clientInfo = { name: 'maocode', title: 'maocode', version: '0.1.0' } as co
 const stderrLines = 20
 
 /**
- * The policy a thread of this transport opens with: Codex's own default (`on-request`) asks before a command runs, and
- * nothing on this transport can answer a person's question, so the first command would hang the turn. `never` runs the
- * thread's commands inside its sandbox without asking, which is what `codex exec` does for a turn.
+ * The policy a thread opens with when nobody can answer: Codex's own default (`on-request`) asks before a command runs,
+ * and an ask nobody answers would hang the turn. `never` runs the thread's commands inside its sandbox without asking,
+ * which is what `codex exec` does for a turn.
  */
 const approvalPolicy = 'never'
 
@@ -230,6 +230,24 @@ const endsTurn = (message: ServerMessage) => message.method === 'turn/completed'
  */
 const isApprovalRequest = (message: ServerMessage) => message.id !== undefined && message.method !== undefined && message.method.endsWith('/requestApproval')
 
+const ApprovalParams = Schema.Record(Schema.String, Schema.Json)
+const noParams: typeof ApprovalParams.Type = {}
+
+/**
+ * The call an approval ask is about, named like its row (`shell`, `file_change`): the request's own fields but the ids,
+ * which the row already carries.
+ */
+const permissionOf = (message: ServerMessage): PermissionRequest => {
+  const fields: typeof ApprovalParams.Type = Option.getOrElse(Schema.decodeUnknownOption(ApprovalParams)(message.params), () => noParams)
+  const input = Object.fromEntries(Object.entries(fields).filter(([name]) => name !== 'threadId' && name !== 'turnId' && name !== 'itemId'))
+  const itemId = fields['itemId']
+  return {
+    callId: typeof itemId === 'string' ? itemId : String(message.id),
+    tool: message.method?.startsWith('item/fileChange') === true ? 'file_change' : 'shell',
+    input,
+  }
+}
+
 /**
  * The protocol descriptor: the id a profile names, the CLI it launches and the decoding of its notifications. Its
  * `args` are the server's own command line; a turn is a `turn/start` on the running process, which is what
@@ -266,6 +284,12 @@ export interface CodexAppServerOptions {
    * read-only, because this transport cannot park a write for a person.
    */
   readonly fullAccess?: boolean
+  /**
+   * The person answers each call the server asks about, on the run's approval card: the thread opens under a policy that
+   * asks (`untrusted` and read-only, or `on-request` and writable when `edits` run unasked, t3code's mapping) instead of
+   * one that never does. Absent keeps the never-asking, read-only thread.
+   */
+  readonly permissions?: { readonly ask: (request: PermissionRequest) => Effect.Effect<boolean>; readonly edits: boolean } | undefined
   /** Registers the way to stop the server (an interrupt); the release below drops it. */
   readonly register?: (started: StartedCli) => void
   readonly unregister?: () => void
@@ -346,8 +370,11 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
               // A line this protocol cannot decode is a diagnostic, not a failure: a newer server may add methods.
               if (Option.isNone(decoded)) return
               const message = decoded.value
-              // Answered before it is queued: a request left unanswered waits for a person this transport has none of.
-              if (isApprovalRequest(message)) yield* write({ id: message.id, result: { decision: declineDecision } })
+              // Answered before it is queued: the server's turn waits on the decision.
+              if (isApprovalRequest(message)) {
+                const allowed = options.permissions === undefined ? false : yield* options.permissions.ask(permissionOf(message))
+                yield* write({ id: message.id, result: { decision: allowed ? 'accept' : declineDecision } })
+              }
               yield* Queue.offer(messages, message)
             }),
           ),
@@ -417,15 +444,17 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
       yield* write({ method: 'initialized' })
       const stored = options.threadId ?? null
       // Both open a thread under the same policy and sandbox: a resumed thread must not fall back to Codex's asking default.
-      const threadSandbox = sandbox(options.fullAccess === true)
+      const asking = options.permissions !== undefined && options.fullAccess !== true
+      const threadSandbox = asking && options.permissions?.edits === true ? 'workspace-write' : sandbox(options.fullAccess === true)
+      const threadPolicy = asking ? (options.permissions?.edits === true ? 'on-request' : 'untrusted') : approvalPolicy
       const threadReply = yield* stored === null
         ? ask(2, 'thread/start', {
             cwd: options.cwd,
-            approvalPolicy,
+            approvalPolicy: threadPolicy,
             sandbox: threadSandbox,
             ...(options.model == null ? {} : { model: options.model }),
           })
-        : ask(2, 'thread/resume', { threadId: stored, approvalPolicy, sandbox: threadSandbox })
+        : ask(2, 'thread/resume', { threadId: stored, approvalPolicy: threadPolicy, sandbox: threadSandbox })
       const started = decodeThreadReply(threadReply)
       // The server's own id when it said one; the resumed id it was asked for otherwise.
       const threadId = Option.isSome(started) ? started.value.thread.id : stored
@@ -498,6 +527,7 @@ export const runCodexAppServerTurn = <E>(
           model: request.model,
           threadId: request.sessionId,
           fullAccess: request.fullAccess,
+          permissions: request.askPermission === undefined ? undefined : { ask: request.askPermission, edits: request.editsAllowed === true },
           register: started => request.register({ kill: Effect.andThen(Ref.set(killed, true), started.kill), pid: started.pid }),
           unregister: request.unregister,
         })

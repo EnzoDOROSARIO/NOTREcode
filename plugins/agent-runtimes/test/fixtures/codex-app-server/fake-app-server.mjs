@@ -76,7 +76,7 @@ const runTurn = (id, params) => {
     write({
       id: approvalRequestId,
       method: 'item/commandExecution/requestApproval',
-      params: { threadId, turnId, itemId: `item_${seen.turns}_2`, reason: 'fake codex app-server: run ls in the workspace' },
+      params: { threadId, turnId, itemId: `item_${seen.turns}_2`, command: 'ls', cwd: '/work', reason: 'fake codex app-server: run ls in the workspace' },
     })
     return
   }
