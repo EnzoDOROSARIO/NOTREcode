@@ -3,10 +3,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentEvents } from '@maocode/agent-loop/contracts'
 import { Host } from '@maocode/host'
 import { connect } from '@maocode/transport/client'
-import { type Cause, Deferred, Effect, FileSystem, Option, Path, Queue, Ref, Result, Schedule, Schema, type Scope, Stream } from 'effect'
-import { ChildProcess, CommandLine } from 'effect/process'
+import { Deferred, Effect, FileSystem, Option, Path, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
 import { Socket } from 'effect/socket'
-import { servedBundle } from '../../web/test/served-app.ts'
+import { Lock, runMao as mao, servedBundle, startOwnedServe } from '../../web/test/served-app.ts'
 import { publishDist } from '../dist-swap.ts'
 
 /**
@@ -98,23 +97,6 @@ const invoke = (options: { readonly url: string; readonly token: string; readonl
     return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(body)
   })
 
-/** `mao <args>` from the bundle against the scratch home; its exit code and both outputs. */
-const mao = (options: { readonly bundle: string; readonly home: string; readonly cwd: string; readonly args: ReadonlyArray<string> }) =>
-  Effect.gen(function* () {
-    const host = yield* Host
-    const child = yield* ChildProcess.make(host.execPath, [options.bundle, ...options.args], {
-      cwd: options.cwd,
-      env: { HOME: options.home, MAOCODE_HOME: options.home, MAOCODE_OPEN: '0', MAOCODE_SHARED_SERVER: 'off' },
-      extendEnv: true,
-      stdin: 'ignore',
-    })
-    const [stdout, stderr, code] = yield* Effect.all(
-      [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
-      { concurrency: 'unbounded' },
-    )
-    return { code: Number(code), stdout, stderr }
-  })
-
 /** Waits on a fact another process makes true, reading it every 50 ms, for at most `within`. */
 const eventually = <E, R>(fact: Effect.Effect<boolean, E, R>, within: `${number} seconds`, what: string) =>
   fact.pipe(
@@ -124,47 +106,6 @@ const eventually = <E, R>(fact: Effect.Effect<boolean, E, R>, within: `${number}
   )
 
 type Delivery = { readonly cursor: number; readonly tag: string }
-
-const Lock = Schema.fromJsonString(Schema.Struct({ pid: Schema.Int }))
-
-/**
- * `mao serve --port 0` from the bundle behind the test owner pipe, with `cat` holding the pipe's other end: Node closes a
- * child's stdin when that child exits, so a pipe written straight to the old server would end with it and take the
- * successor (which inherits it) down too. Here the pipe lives until the test closes the queue `cat` reads, the way a
- * launcher that owns a server and its successor would. Its stderr is kept for a failure message.
- */
-const startOwnedServe = (options: { readonly bundle: string; readonly home: string; readonly cwd: string; readonly env: Readonly<Record<string, string>> }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const host = yield* Host
-    const owner = yield* Queue.unbounded<Uint8Array, Cause.Done>()
-    const command = Result.getOrThrow(CommandLine.join([host.execPath, options.bundle, 'serve', '--port', '0'], { format: 'posix' }))
-    const child = yield* ChildProcess.make(`cat | ${command}`, {
-      shell: '/bin/sh',
-      cwd: options.cwd,
-      env: { ...options.env, HOME: options.home, MAOCODE_HOME: options.home, MAOCODE_OPEN: '0', MAOCODE_TEST_OWNER_PIPE: '1' },
-      extendEnv: true,
-      stdin: { stream: Stream.fromQueue(owner), endOnDone: true },
-    })
-    const stderr = yield* Ref.make('')
-    yield* child.stderr.pipe(
-      Stream.decodeText,
-      Stream.runForEach(text => Ref.update(stderr, all => all + text)),
-      Effect.forkScoped,
-    )
-    const url = yield* Deferred.make<string>()
-    yield* child.stdout.pipe(
-      Stream.decodeText,
-      Stream.splitLines,
-      Stream.runForEach(line => (line.startsWith('http://') ? Deferred.succeed(url, line).pipe(Effect.asVoid) : Effect.void)),
-      Effect.forkScoped,
-    )
-    const bound = yield* Deferred.await(url).pipe(Effect.timeoutOption('120 seconds'))
-    if (Option.isNone(bound)) return yield* Effect.die(new Error(`mao serve printed no address:\n${yield* Ref.get(stderr)}`))
-    const lock = Schema.decodeUnknownSync(Lock)(yield* fs.readFileString(path.join(options.home, 'servers', 'serve.lock')))
-    return { url: bound.value, pid: lock.pid, stderr: Ref.get(stderr), closeOwnerPipe: Queue.end(owner) }
-  })
 
 /**
  * Serves `bundle`, starts the gated turn, restarts the server while the turn waits, opens the gate, and checks what the

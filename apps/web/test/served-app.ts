@@ -1,5 +1,5 @@
-import { Cause, Deferred, Effect, FileSystem, Option, Path, Queue, Schedule, Schema, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Cause, Deferred, Effect, FileSystem, Option, Path, Queue, Ref, Result, Schedule, Schema, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
 import { inject } from 'vitest'
 import { stopSupervisorOnClose } from './scratch-supervisor.ts'
 // The `servedBundleRun` key `inject` reads: a package that imports this file without the web project (the CLI's serve
@@ -271,4 +271,67 @@ export const mintOwnerLink = (options: { readonly url: string; readonly home: st
     if (typeof decoded !== 'object' || decoded === null || !('link' in decoded) || typeof decoded.link !== 'string')
       return yield* Effect.die(new Error(`web.login answered no link: ${body}`))
     return decoded.link
+  })
+
+/** `<home>/servers/serve.lock`: the pid of the one `mao serve` a home runs. */
+export const Lock = Schema.fromJsonString(Schema.Struct({ pid: Schema.Int }))
+
+/** `mao <args>` from the bundle against the scratch home; its exit code and both outputs. */
+export const runMao = (options: { readonly bundle: string; readonly home: string; readonly cwd: string; readonly args: ReadonlyArray<string> }) =>
+  Effect.gen(function* () {
+    const child = yield* ChildProcess.make(globalThis.process.execPath, [options.bundle, ...options.args], {
+      cwd: options.cwd,
+      env: { HOME: options.home, MAOCODE_HOME: options.home, MAOCODE_OPEN: '0', MAOCODE_SHARED_SERVER: 'off' },
+      extendEnv: true,
+      stdin: 'ignore',
+    })
+    const [stdout, stderr, code] = yield* Effect.all(
+      [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
+      { concurrency: 'unbounded' },
+    )
+    return { code: Number(code), stdout, stderr }
+  })
+
+/**
+ * `mao serve --port 0` from the bundle behind the test owner pipe, with `cat` holding the pipe's other end: Node closes a
+ * child's stdin when that child exits, so a pipe written straight to the old server would end with it and take the
+ * successor (which inherits it) down too. Here the pipe lives until the test closes the queue `cat` reads, the way a
+ * launcher that owns a server and its successor would. Its stderr is kept for a failure message. For the proofs that
+ * restart a server under a client (`mao serve restart`).
+ */
+export const startOwnedServe = (options: {
+  readonly bundle: string
+  readonly home: string
+  readonly cwd: string
+  readonly env: Readonly<Record<string, string>>
+}) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const owner = yield* Queue.unbounded<Uint8Array, Cause.Done>()
+    const command = Result.getOrThrow(CommandLine.join([globalThis.process.execPath, options.bundle, 'serve', '--port', '0'], { format: 'posix' }))
+    const child = yield* ChildProcess.make(`cat | ${command}`, {
+      shell: '/bin/sh',
+      cwd: options.cwd,
+      env: { ...options.env, HOME: options.home, MAOCODE_HOME: options.home, MAOCODE_OPEN: '0', MAOCODE_TEST_OWNER_PIPE: '1' },
+      extendEnv: true,
+      stdin: { stream: Stream.fromQueue(owner), endOnDone: true },
+    })
+    const stderr = yield* Ref.make('')
+    yield* child.stderr.pipe(
+      Stream.decodeText,
+      Stream.runForEach(text => Ref.update(stderr, all => all + text)),
+      Effect.forkScoped,
+    )
+    const url = yield* Deferred.make<string>()
+    yield* child.stdout.pipe(
+      Stream.decodeText,
+      Stream.splitLines,
+      Stream.runForEach(line => (line.startsWith('http://') ? Deferred.succeed(url, line).pipe(Effect.asVoid) : Effect.void)),
+      Effect.forkScoped,
+    )
+    const bound = yield* Deferred.await(url).pipe(Effect.timeoutOption('120 seconds'))
+    if (Option.isNone(bound)) return yield* Effect.die(new Error(`mao serve printed no address:\n${yield* Ref.get(stderr)}`))
+    const lock = Schema.decodeUnknownSync(Lock)(yield* fs.readFileString(path.join(options.home, 'servers', 'serve.lock')))
+    return { url: bound.value, pid: lock.pid, stderr: Ref.get(stderr), closeOwnerPipe: Queue.end(owner) }
   })
