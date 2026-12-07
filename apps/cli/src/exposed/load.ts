@@ -43,10 +43,17 @@ const commandWords = (args: ReadonlyArray<string>) => {
   return { words: end === -1 ? rest : rest.slice(0, end), flagged: end !== -1 }
 }
 
-/** A path the hand-written tree does not know may be a generated command; a prompt (it has spaces) never is. */
+/** Hand-written commands whose positionals are arguments: nothing generated is ever placed below them. */
+const verblessRoots = new Set(commandTable.flatMap(entry => (entry.verbless === true ? [entry.path] : [])))
+
+/**
+ * A path the hand-written tree does not know may be a generated command; a prompt (it has spaces) never is, and neither is
+ * the argument of a verbless command (`completions zsh`).
+ */
 const unknownPath = ([first, second]: ReadonlyArray<string>) => {
   if (first === undefined || /\s/u.test(first)) return false
   if (!handWrittenRoots.has(first)) return true
+  if (verblessRoots.has(first)) return false
   return second !== undefined && !handWrittenPaths.has(`${first} ${second}`)
 }
 

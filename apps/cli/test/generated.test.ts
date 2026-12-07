@@ -317,6 +317,9 @@ describe('planning commands from exposure', () => {
     assert.isTrue(needsCurrent(['--json', 'triggers', 'create']))
     assert.isFalse(needsCurrent(['threads', 'show', '--json']))
     assert.isFalse(needsCurrent(['status']))
+    // A leaf command's positional is its argument, never a generated verb: `mao completions zsh` waited 12 min on a
+    // starting server inside mao-update, booting a runtime to refresh a table it never reads.
+    assert.isFalse(needsCurrent(['completions', 'zsh']))
     assert.isFalse(needsCurrent(['-p', 'hello']))
     assert.isFalse(needsCurrent(['fix the failing test']))
     assert.isFalse(needsCurrent([]))
@@ -978,4 +981,15 @@ describe('a generated table reads as a table, not as raw JSON', () => {
     // Each command boots the runtime with the plugin host importing the plugin from disk.
     120_000,
   )
+})
+
+/** Golden rule 3: renaming an account was a web-only write; the same operation is `mao accounts update`. */
+describe('accounts.update reaches every channel', () => {
+  it('offers accounts.update as `mao accounts update <account>`', () => {
+    const update = builtinOperations.find(candidate => candidate.operation === 'accounts.update')
+    assert.isDefined(update, 'accounts.update is exposed on no channel: add its Tool entry beside the operation')
+    assert.isFalse(update?.readOnly)
+    const planned = exposedPlan.commands({ operations: builtinOperations }).find(command => command.exposed.operation === 'accounts.update')
+    assert.deepStrictEqual(planned?.path, ['accounts', 'update'])
+  })
 })

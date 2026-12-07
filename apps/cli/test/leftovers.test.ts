@@ -112,6 +112,14 @@ describe('mao leftovers: preview and removal', () => {
         assert.isTrue(workspace.success, workspace.output)
         const path = workspace.stdout.trim().split('\n')[0] ?? ''
         assert.match(path, /thread-/u, `workspaces create printed its path: ${workspace.output}`)
+        // A script reads `--json` whole, stderr folded in or not: the human undo line belongs to the human rendering only.
+        const scripted = yield* transcript.run(['threads', 'new', 'scripted workspace owner'])
+        const scriptedThread = scripted.stdout.trim().split('\n')[0] ?? ''
+        const json = yield* transcript.run(['workspaces', 'create', scriptedThread, '--json'])
+        assert.isTrue(json.success, json.output)
+        assert.strictEqual(JSON.parse(json.stdout).thread, scriptedThread)
+        assert.strictEqual(json.output.trim(), json.stdout.trim(), `--json prints the workspace and nothing else: ${json.output}`)
+        assert.isTrue((yield* transcript.run(['workspaces', 'remove', scriptedThread, '--yes'])).success)
         const archived = yield* transcript.run(['threads', 'archive', thread])
         assert.isTrue(archived.success, archived.output)
 

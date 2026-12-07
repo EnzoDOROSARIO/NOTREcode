@@ -83,9 +83,18 @@ const create = (options: { readonly thread: string; readonly base: string | unde
       ...chosen,
       ...(options.base === undefined ? {} : { base: options.base }),
     })
-    yield* render(workspace, out.line(workspace.path))
     const scope = workspace.repos.length === 0 ? '' : ` (${workspace.repos.length} repositories: ${workspace.repos.map(repo => repo.name).join(', ')})`
-    yield* out.status(`workspace ${workspace.name} from ${workspace.base}${scope}; \`mao workspaces remove ${options.thread} --yes\` undoes it.`)
+    // The undo line is part of the human rendering: `--json` and `--quiet` print the workspace alone.
+    yield* render(
+      workspace,
+      out
+        .line(workspace.path)
+        .pipe(
+          Effect.andThen(
+            out.status(`workspace ${workspace.name} from ${workspace.base}${scope}; \`mao workspaces remove ${options.thread} --yes\` undoes it.`),
+          ),
+        ),
+    )
   })
 
 /**

@@ -1128,6 +1128,13 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'accounts.refresh' },
   { _tag: 'Tool', operation: 'accounts.detect' },
   { _tag: 'Tool', operation: 'accounts.adopt' },
+  // Renaming an account and its extra-usage switch: the AI accounts panel's write, on every channel (golden rule 3).
+  {
+    _tag: 'Tool',
+    operation: 'accounts.update',
+    cli: { positional: ['account'] },
+    render: { _tag: 'Text', lines: ['updated {id}\t{displayName}\textra usage {allowExtraUsage|yes:on}{allowExtraUsage|no:off}'] },
+  },
   // A profile's declared accounts reconciled into the store: the same decision as adopting a login, always on the user's call.
   { _tag: 'Tool', operation: 'accounts.declare' },
 

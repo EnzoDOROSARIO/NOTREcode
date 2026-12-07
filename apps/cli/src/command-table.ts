@@ -45,6 +45,11 @@ export interface CommandEntry {
    * skipped for it, because nothing it opens with depends on which plugins this installation has on.
    */
   readonly interactive?: true
+  /**
+   * Its positionals are arguments and no generated verb is ever placed below it (`completions zsh`): the CLI never boots
+   * a runtime to refresh the command table for it, which a starting server would hold up.
+   */
+  readonly verbless?: true
   readonly plugin?: string
   /**
    * How this command reaches another installation, or why it cannot leave this process. A command that calls operations
@@ -437,6 +442,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     json: 'not applicable (script text)',
     complete: 'shell',
     repl: false,
+    verbless: true,
   },
   {
     path: 'lkg status',
