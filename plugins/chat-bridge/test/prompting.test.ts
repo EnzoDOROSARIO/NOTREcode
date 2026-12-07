@@ -224,4 +224,19 @@ describe('prompting from chat', () => {
       }),
     timeout,
   )
+
+  it.live(
+    'a turn started from chat that fails says so in the mirror, with the command that shows why',
+    () =>
+      session({ ...options, script: () => ({ fail: 'auth' }) }, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          yield* bound(kernel, chat)
+          yield* chat.say(message({ id: 'fails', author: owner, text: 'answer me' }))
+          const note = yield* chat.nextPost
+          assert.strictEqual(note.place, 'place-1')
+          assert.match(note.text, /^The turn failed\. `mao runs show [0-9a-f]{8}` says why; reply here to try again\.$/u)
+        }),
+      ),
+    timeout,
+  )
 })

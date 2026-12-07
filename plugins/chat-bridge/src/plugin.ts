@@ -67,6 +67,7 @@ type Tracking = { readonly _tag: 'None' } | { readonly _tag: 'NoProject' } | { r
 /** The `agent.run` input an owner's chat message starts: only the route parts the thread set, the rest its default. */
 interface OwnerTurn {
   threadId: string
+  wait?: boolean
   model?: string
   agent: string
   reasoningEffort?: (typeof efforts)[number]
@@ -80,6 +81,14 @@ const maxChoices = 25
 
 /** Who wrote what the bridge adds from chat: one bot participant, so nothing a chat user writes passes for a person here. */
 const bridgeParticipant = { id: 'chat-bridge', kind: 'bot' } as const
+
+/** What a chat-started turn that did not answer says in the mirror: a failure or a wait on a person, and the next step. */
+const endedNote = (ended: { readonly runId: string; readonly state: string }) => {
+  const run = ended.runId.slice(0, 8)
+  if (ended.state === 'failed') return `The turn failed. \`mao runs show ${run}\` says why; reply here to try again.`
+  if (ended.state === 'waitingApproval') return `The turn waits for an approval in maocode: \`mao runs approve ${run}\`, or approve it in the web app.`
+  return undefined
+}
 
 const platformName = (platform: string) => `${platform.slice(0, 1).toUpperCase()}${platform.slice(1)}`
 
@@ -226,6 +235,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           yield* adapter.post({ place: input.binding.place, text: `**${labelOf(input.message)}**\n${text}` })
         }).pipe(Effect.catchCause(cause => Effect.logWarning(`a message was not mirrored to ${where}: ${Cause.pretty(cause)}`)))
       yield* Queue.take(outbound).pipe(Effect.flatMap(relayOut), Effect.forever, Effect.forkScoped)
+      const pluginScope = yield* Effect.scope
 
       const mirrorOut = whenLoaded(
         contribute(messagesSend).observe({
@@ -418,10 +428,11 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       })
       /** The profile a channel's threads run as when their binding picked none. */
       const profileOf = (channel: string) => Effect.map(channelNamed(channel), listed => listed?.profile ?? defaultProfile)
-      const runTurn = (binding: ChatBinding) =>
+      const runTurn = (binding: ChatBinding, options: { readonly wait?: boolean } = {}) =>
         Effect.gen(function* () {
           const kernel = yield* handle.ready
           const run: OwnerTurn = { threadId: binding.thread, agent: binding.route.agent ?? (yield* profileOf(binding.channel)) }
+          if (options.wait === true) run.wait = true
           if (binding.route.model !== null) run.model = binding.route.model
           if (binding.route.effort !== null) run.reasoningEffort = binding.route.effort
           return yield* kernel.invoke(agentRun, run)
@@ -534,11 +545,18 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             return shouldRun ? target : undefined
           }).pipe(intake.withPermit)
           if (binding === undefined || (yield* isPaused(binding))) return
-          yield* runTurn(binding).pipe(
+          // Followed to its end in the background, so the listener hands over the next message at once: a turn that fails
+          // or parks for an approval later says so in chat, where the person who started it is waiting.
+          yield* runTurn(binding, { wait: true }).pipe(
             withInvocation(invocationFor(binding, inbound.id)),
+            Effect.flatMap(ended => {
+              const note = endedNote(ended)
+              return note === undefined ? Effect.void : adapter.post({ place: binding.place, text: note }).pipe(Effect.ignore)
+            }),
             Effect.catch(error =>
               adapter.post({ place: binding.place, text: `No turn started: ${'hint' in error ? error.hint : error._tag}` }).pipe(Effect.ignore),
             ),
+            Effect.forkIn(pluginScope),
           )
         }).pipe(Effect.catch(error => Effect.logWarning(`a ${where} message was not added to its thread`, { error: error._tag })))
 
