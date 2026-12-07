@@ -46,7 +46,24 @@ Each chunk ships with failing-first tests; numbers before and after go in the ch
 | Chunk | What | Proof | State |
 | ----- | ---- | ----- | ----- |
 | C0 | Terminals in the release binary through Bun's PTY (S8), no new release asset; Bun leaves `@lydell/node-pty` external | `plugins/processes/test/pty-runtime.system.test.ts`: one session under `node` and one under `bun` (size at spawn, keys and a resize after spawn, both stdin and stdout a tty, exit 7, every byte before the exit); failed first under Bun (output after the keys lost). A compiled binary opened `processes start --terminal` and shut it down with no process left (`apps/cli/artifacts/terminal-bun-binary.txt`) | built (`vsqqklou`); Linux and Bun 1.4.5 unverified |
-| C1 | Core boots with no non-core plugin installed: the bootstrap allowlist (S1) and its import guard, and a second list for S15's offline set that the binary carries; a distribution limited to it boots `--help`, `doctor`, `plugins list` on CLI, MCP, web and TUI, and a known command of a missing plugin names `mao plugins sync` | a forged core-only distribution in `tooling/composition/test/`, then the compiled core-only binary on a scratch home (C6) | open |
+| C1 | Core boots with no non-core plugin installed: the bootstrap allowlist (S1) and its import guard, and a second list for S15's offline set that the binary carries; a distribution limited to it boots `--help`, `doctor`, `plugins list` on CLI, MCP, web and TUI, and a known command of a missing plugin names `mao plugins sync` | a forged core-only distribution in `tooling/composition/test/`, then the compiled core-only binary on a scratch home (C6) | CLI built 2026-12-07 (below); MCP, web and TUI unverified |
+
+**C1 as built (2026-12-07).** `distribution.json` names `bootstrap` (S1: config, events-bus, mcp, plugin-manager,
+storage-sqlite, toolchain for `doctor`) and `offline` (S15: threads, runs, models, agent-loop, tools-core, instructions,
+memory, observability, inbox, processes, terminal, leftovers, web-app, web-auth, ui-kit); `packages/*` libraries and every
+plugin's contract and registry subpaths (`contracts`, `settings`, `builtin`…) stay in the core, as S1's command metadata.
+`tooling/composition/core-closure.ts` walks what `apps/cli/src/main.ts` can load and lists each static import of an
+outside plugin's runtime code; `core-split.allow.json` freezes what each core still carries because of one (bootstrap 18
+packages, binary 8: ai-accounts, checkpoints, drop, federation, relay, share-links, skills, triggers), and
+`test/core-split.test.ts` fails on a new edge or a stale entry (1.2 s). A built-in whose package is not installed is left
+out with its dependents (`BuiltinNotInstalled`, `packages/runtime/test/builtin-not-installed.test.ts`); the inbox's
+`comments` and notification-kind imports are optional (`importIfInstalled`); a contributed command of a missing plugin says
+it is not installed. `test/core-boot.system.test.ts` forges the binary set (rolldown, 3.5 s on emi) and boots `--help`,
+`doctor`, `plugins list`, a typo and `budgets status` from a scratch directory with no `node_modules`; before the runtime
+change every boot past `--help` died on `Cannot find package '@maocode/relay'`, then `'@maocode/comments'`. Left in C1: a
+generated command of a missing plugin (`mao goals list`) still hints `mao plugins enable goals`; `plugins list` shows a
+missing entry as "settings only", not "not installed"; `mao plugins sync` does not exist until C5, so the hint names a
+build that ships the plugin; the bootstrap alone (S1 without S15) still needs 18 carried packages.
 | C2 | Profile `plugins.<id>.source/version` (S2) decoded by `UserProfileFile`; `plugins.lock.json` entries for first-party sources; the distribution's default profile rewritten in that form | `packages/runtime/test/` profile decode cases (valid, missing source, bad range) | open |
 | C3 | Pack build: `tooling/composition/pack.ts` builds one built-in into a pack against the plugin-API registry; the registry grows a contract-module table generated from the `contracts` subpaths; packs carry `apiVersion` (S13) | two packs that share a real contract (one calls the other's operation) load in a runtime that bundles neither: one `effect` instance, Schema and service identity across them, an incompatible pack refused before activation, and the same locked pair through the Workers forge (S9) | open |
 | C4 | Load plan: the boot reads lock + distribution into a cached plan and imports packs by absolute path; missing pack → typed error with the install command | boot test on a scratch home with and without the pack; startup bench against the composition baseline | open |
@@ -54,7 +71,7 @@ Each chunk ships with failing-first tests; numbers before and after go in the ch
 | C6 | Release: `build.ts --targets` emits a core-only binary and `maocode-standard-<version>.tar.zst`; `release-cli.yml` and `install.sh` ship and fetch it; `apps/cli/package.json` drops the plugin dependencies the core no longer imports | release dry run on cachyos; `forge-graph.ts` before/after | open |
 | C7 | Migrate `distribution.json`: `packages` becomes the standard pack's contents, `core` the binary's, `profile` the default profile in S2 form; `tooling/composition` checks follow | `tooling/composition/test/boundary.test.ts` | open |
 
-Resume here (2026-12-07): C0 built (`vsqqklou`), C0b measured (S11 back to the owner: the pack removes 14 %); next C1 then C2; C3, C5 and C6 wait on the owner's S11 ruling. Startup gate: [composability §3](composability.md#3-performance-gates-todays-numbers-are-the-floor).
+Resume here (2026-12-07): C0 built (`vsqqklou`), C0b measured (S11 back to the owner: the pack removes 14 %), C1 built for the CLI (MCP, web, TUI and the "not installed" wording left, see C1 as built); next C2; C3, C5 and C6 wait on the owner's S11 ruling. Startup gate: [composability §3](composability.md#3-performance-gates-todays-numbers-are-the-floor).
 
 ## Council
 

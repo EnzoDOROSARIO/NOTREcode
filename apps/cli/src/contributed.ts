@@ -1,5 +1,6 @@
 import { Effect, Option, Schema } from 'effect'
 import { Command } from 'effect/cli'
+import { missingPackageOf } from '@maocode/runtime/not-installed'
 import { contributedRoots } from './contributed-index.ts'
 import { contributedIndex } from './contributed.gen.ts'
 import type { parserFor } from './contributed-parser.ts'
@@ -37,10 +38,20 @@ const invoke = (options: {
     const command = yield* Effect.tryPromise({
       try: load,
       catch: error =>
-        cliErrors.failure(
-          `could not load the ${options.entry.plugin} command ${usage}: ${error instanceof Error ? error.message : String(error)}`,
-          'Reinstall this build of `mao`, then try again.',
-        ),
+        Option.match(missingPackageOf(error), {
+          // A build that does not ship the plugin (a core-only binary, plans/work/cli-core-split.md C1) names it.
+          onSome: packageName =>
+            cliErrors.failure(
+              `the ${options.entry.plugin} plugin is not installed in this build of mao (${packageName} is missing), so ${usage} cannot run`,
+              'Install a build that ships it (the release binary with its standard pack, or `node apps/cli/build.ts` in a checkout); `mao plugins list` shows what this one serves.',
+              'not_found',
+            ),
+          onNone: () =>
+            cliErrors.failure(
+              `could not load the ${options.entry.plugin} command ${usage}: ${error instanceof Error ? error.message : String(error)}`,
+              'Reinstall this build of `mao`, then try again.',
+            ),
+        }),
     })
     const { runContribution } = yield* Effect.promise(() => import('./contributed-runtime.ts'))
     return yield* runContribution({

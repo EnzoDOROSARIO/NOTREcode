@@ -139,6 +139,24 @@
     "@maocode/tui",
     "@maocode/web-auth"
   ],
+  "bootstrap": ["@maocode/config", "@maocode/events-bus", "@maocode/mcp", "@maocode/plugin-manager", "@maocode/storage-sqlite", "@maocode/toolchain"],
+  "offline": [
+    "@maocode/agent-loop",
+    "@maocode/inbox",
+    "@maocode/instructions",
+    "@maocode/leftovers",
+    "@maocode/memory",
+    "@maocode/models",
+    "@maocode/observability",
+    "@maocode/processes",
+    "@maocode/runs",
+    "@maocode/terminal",
+    "@maocode/threads",
+    "@maocode/tools-core",
+    "@maocode/ui-kit",
+    "@maocode/web-app",
+    "@maocode/web-auth"
+  ],
   "profile": {
     "format": "maocode.profile",
     "version": 1,

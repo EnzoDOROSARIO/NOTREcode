@@ -115,7 +115,7 @@ export interface BuiltinPlugin {
   readonly enabledByDefault: boolean
   /** When `enabled` is unset, the entry also loads if its config asks for it (budgets: once a budget is defined). */
   readonly enabledWhen?: (config: Schema.Json) => boolean
-  readonly resolve: (config: Schema.Json) => Effect.Effect<ReadonlyArray<Plugin<RuntimeServices>>, Schema.SchemaError>
+  readonly resolve: (config: Schema.Json) => Effect.Effect<ReadonlyArray<Plugin<RuntimeServices>>, Schema.SchemaError | BuiltinNotInstalled>
   /** The config Schema `resolve` decodes, as data: the settings registry (`@maocode/config`) reads its fields, defaults and descriptions. */
   readonly configSchema?: Schema.Codec<unknown, unknown>
   /** Requirements, capabilities and onboarding steps, read by the plugin manager (`plugins.info`, `onboarding.status`). */
@@ -128,9 +128,10 @@ export interface BuiltinPlugin {
 }
 
 export { builtin } from './builtin.ts'
-import { builtin } from './builtin.ts'
+import { builtin, type BuiltinNotInstalled } from './builtin.ts'
 import { settingSourceKey, settingUnitKey } from './settings.ts'
 import { pluginBuiltinEntries } from './builtin-entries.gen.ts'
+import { importIfInstalled } from './not-installed.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const NoConfig = Schema.Struct({})
@@ -450,34 +451,41 @@ const notificationRefusal = (outcome: Exclude<RouteOutcome, { _tag: 'Routed' } |
  * registers them and the router lists them in Settings, so both read this one list; loaded only when either plugin loads.
  */
 const producedNotificationKinds = async () => {
-  const web = await import('@maocode/web-auth/notification')
-  const budgets = await import('@maocode/budgets/notification')
-  const harness = await import('@maocode/ai-accounts/notification')
-  const queueNotifications = await import('@maocode/integration-queue/notification')
-  const shellNotifications = await import('@maocode/tools-core/notification')
-  const agentNotifications = await import('@maocode/agent-runtimes/notification')
-  const healthNotifications = await import('@maocode/observability/notification')
-  const reviewNotifications = await import('@maocode/reviews/notification')
-  const goalNotifications = await import('@maocode/goals/notification')
-  const clientNotifications = await import('@maocode/server-clients/notification')
-  const questionNotifications = await import('@maocode/agent-loop/notification')
-  const mailNotifications = await import('@maocode/agent-mail/notification')
-  const workspaceNotifications = await import('@maocode/workspace-jj/notification')
+  // A producer this build does not ship declares no kind: nothing will ever produce it here.
+  const [web, budgets, harness, queue, shell, agents, health, reviews, goals, clients, questions, mail, workspace] = await Promise.all([
+    importIfInstalled(() => import('@maocode/web-auth/notification')),
+    importIfInstalled(() => import('@maocode/budgets/notification')),
+    importIfInstalled(() => import('@maocode/ai-accounts/notification')),
+    importIfInstalled(() => import('@maocode/integration-queue/notification')),
+    importIfInstalled(() => import('@maocode/tools-core/notification')),
+    importIfInstalled(() => import('@maocode/agent-runtimes/notification')),
+    importIfInstalled(() => import('@maocode/observability/notification')),
+    importIfInstalled(() => import('@maocode/reviews/notification')),
+    importIfInstalled(() => import('@maocode/goals/notification')),
+    importIfInstalled(() => import('@maocode/server-clients/notification')),
+    importIfInstalled(() => import('@maocode/agent-loop/notification')),
+    importIfInstalled(() => import('@maocode/agent-mail/notification')),
+    importIfInstalled(() => import('@maocode/workspace-jj/notification')),
+  ])
   return [
-    { kind: web.webAccessRequestKind, owner: { ...web.webAccessProducer, installation: null } },
-    { kind: budgets.budgetsThresholdKind, owner: { ...budgets.budgetsProducer, installation: null } },
-    { kind: budgets.budgetsExceededKind, owner: { ...budgets.budgetsProducer, installation: null } },
-    { kind: harness.harnessUpdateAvailableKind, owner: { ...harness.harnessUpdateProducer, installation: null } },
-    ...queueNotifications.queueNotificationKinds,
-    ...shellNotifications.shellNotificationKinds,
-    ...agentNotifications.agentRuntimeNotificationKinds,
-    ...healthNotifications.healthNotificationKinds,
-    ...reviewNotifications.reviewNotificationKinds,
-    ...goalNotifications.goalNotificationKinds,
-    ...clientNotifications.serverClientNotificationKinds,
-    ...questionNotifications.questionNotificationKinds,
-    ...mailNotifications.mailNotificationKinds,
-    ...workspaceNotifications.workspaceNotificationKinds,
+    ...(web === undefined ? [] : [{ kind: web.webAccessRequestKind, owner: { ...web.webAccessProducer, installation: null } }]),
+    ...(budgets === undefined
+      ? []
+      : [
+          { kind: budgets.budgetsThresholdKind, owner: { ...budgets.budgetsProducer, installation: null } },
+          { kind: budgets.budgetsExceededKind, owner: { ...budgets.budgetsProducer, installation: null } },
+        ]),
+    ...(harness === undefined ? [] : [{ kind: harness.harnessUpdateAvailableKind, owner: { ...harness.harnessUpdateProducer, installation: null } }]),
+    ...(queue?.queueNotificationKinds ?? []),
+    ...(shell?.shellNotificationKinds ?? []),
+    ...(agents?.agentRuntimeNotificationKinds ?? []),
+    ...(health?.healthNotificationKinds ?? []),
+    ...(reviews?.reviewNotificationKinds ?? []),
+    ...(goals?.goalNotificationKinds ?? []),
+    ...(clients?.serverClientNotificationKinds ?? []),
+    ...(questions?.questionNotificationKinds ?? []),
+    ...(mail?.mailNotificationKinds ?? []),
+    ...(workspace?.workspaceNotificationKinds ?? []),
   ]
 }
 
@@ -585,7 +593,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     },
     load: async config => {
       const inbox = await loadPlugin('@maocode/inbox')
-      const commentMentions = await import('@maocode/comments/mentions')
+      const commentMentions = await importIfInstalled(() => import('@maocode/comments/mentions'))
       const desktop = config.desktopNotifications
       const webPush = config.webPush
       const options = {
@@ -597,7 +605,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
         // The kinds the center accepts, each from its one in-process producer.
         notificationKinds: await producedNotificationKinds(),
         // Texts other plugins write whose @mentions reach the inbox, each observing its own write.
-        mentionObservers: [commentMentions.commentMentions],
+        mentionObservers: commentMentions === undefined ? [] : [commentMentions.commentMentions],
       }
       const center = inbox.makeInboxPlugin({ ...options, deliveryPolicy: notificationDeliveryPolicy })
       const ownedCenter = definePlugin({
@@ -1018,9 +1026,12 @@ export const resolveBuiltins = (options: {
     const only = options.only
     const kept = only === undefined ? enabledIds : withoutOrphans(withRequirements([...enabledIds].filter(id => only.includes(id))))
     const enabled = options.builtins.filter(entry => kept.has(entry.id))
-    const resolved = yield* Effect.forEach(enabled, entry =>
+    const attempted = yield* Effect.forEach(enabled, entry =>
       entry.resolve(builtinConfig(entry, options.config)).pipe(
-        Effect.map(plugins => ({ id: entry.id, plugins })),
+        Effect.map(plugins => ({ id: entry.id, plugins, installed: true })),
+        // A build that does not ship the entry's package boots without it (golden rule 1); `plugins.list` shows it as
+        // enabled but not serving.
+        Effect.catchTag('BuiltinNotInstalled', () => Effect.succeed({ id: entry.id, plugins: [], installed: false })),
         Effect.mapError(error =>
           invalidConfig({
             file: null,
@@ -1030,6 +1041,9 @@ export const resolveBuiltins = (options: {
         ),
       ),
     )
+    // An entry that requires one left out is left out too, transitively, like a requirement switched off.
+    const serving = withoutOrphans(new Set(attempted.filter(entry => entry.installed).map(entry => entry.id)))
+    const resolved = attempted.filter(entry => serving.has(entry.id))
     return {
       ids: resolved.map(entry => entry.id),
       plugins: resolved.flatMap(entry => entry.plugins),

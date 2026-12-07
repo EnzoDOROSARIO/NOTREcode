@@ -227,6 +227,8 @@ const describe = (crossing: RuntimeCrossing): string =>
 /** Reading the CLI's imports, and judging which of them reach into a plugin's runtime code. Pure: the caller reads. */
 export class CompositionImports {
   static readonly of = importsIn
+  static readonly contractSubpaths: ReadonlySet<string> = new Set([...contractSubpaths, ...registrySubpaths])
+  static readonly bindsTypesOnly = bindsTypesOnly
   /** Every package one file imports, `@maocode` or not: what a manifest's `dependencies` are classified from. */
   static readonly declarations = declarationsIn
   static readonly classified = classified

@@ -18,6 +18,10 @@ const DistributionFile = Schema.Struct({
   format: Schema.Literal('maocode.distribution'),
   version: Schema.Literal(1),
   packages: Schema.Array(Schema.String),
+  /** S1 of plans/work/cli-core-split.md: the plugin packages that boot, explain themselves and install the rest. */
+  bootstrap: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** S15: what the release binary carries beyond the bootstrap, so a first turn works offline with no pack. */
+  offline: Schema.optionalKey(Schema.Array(Schema.String)),
   profile: Schema.Json,
 })
 
@@ -29,6 +33,10 @@ export interface Distribution {
   readonly packages: ReadonlySet<string>
   /** The default profile every boot starts from, kept as the document a person writes. */
   readonly profile: Schema.Json
+  /** The bootstrap plugin packages (S1); empty for a distribution that names none. */
+  readonly bootstrap: ReadonlyArray<string>
+  /** The offline set the binary carries beyond the bootstrap (S15). */
+  readonly offline: ReadonlyArray<string>
 }
 
 /**
@@ -59,5 +67,5 @@ export const readDistribution = (options: {
           }),
       ),
     )
-    return { packages: new Set(document.packages), profile: document.profile }
+    return { packages: new Set(document.packages), profile: document.profile, bootstrap: document.bootstrap ?? [], offline: document.offline ?? [] }
   })

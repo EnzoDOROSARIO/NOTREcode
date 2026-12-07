@@ -12,6 +12,7 @@
     "./config-resolve": "./src/config-resolve.ts",
     "./doctor-contracts": "./src/doctor-contracts.ts",
     "./hosted": "./src/hosted.ts",
+    "./not-installed": "./src/not-installed.ts",
     "./plugin-api": "./src/plugin-api.ts",
     "./plugin-api-registry": "./src/plugin-api-registry.ts",
     "./plugin-api-modules": "./src/plugin-api-modules.ts",

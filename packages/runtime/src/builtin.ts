@@ -1,6 +1,7 @@
 import type { Plugin } from '@maocode/kernel'
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import type { BuiltinManifest, BuiltinPlugin, RuntimeServices } from './builtins.ts'
+import { missingPackageOf } from './not-installed.ts'
 
 type BuiltinOptions<A> = {
   readonly id: string
@@ -16,6 +17,20 @@ type BuiltinOptions<A> = {
   | { readonly load: (config: A) => Promise<ReadonlyArray<Plugin<RuntimeServices>>> }
 )
 
+/**
+ * The plugin package a built-in loads is not installed beside this build (plans/work/cli-core-split.md C1): the boot leaves
+ * the entry out, with every entry that requires it, instead of failing on "Cannot find package".
+ */
+export class BuiltinNotInstalled extends Schema.TaggedError<BuiltinNotInstalled>()('BuiltinNotInstalled', {
+  id: Schema.String,
+  packageName: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed('Install the full maocode build (`mao upgrade` names the command), or turn this plugin off with `mao plugins disable <id>`.'),
+    ),
+  ),
+}) {}
+
 export const builtin = <A>(options: BuiltinOptions<A>): BuiltinPlugin => ({
   id: options.id,
   description: options.description,
@@ -26,6 +41,25 @@ export const builtin = <A>(options: BuiltinOptions<A>): BuiltinPlugin => ({
   ...(options.threadSettings === undefined ? {} : { threadSettings: options.threadSettings }),
   resolve: config =>
     Effect.flatMap(Schema.decodeUnknownEffect(options.config)(config, { onExcessProperty: 'error', errors: 'all' }), decoded =>
-      'load' in options ? Effect.promise(() => options.load(decoded)) : Effect.succeed(options.plugins(decoded)),
+      'load' in options
+        ? // A rejection stays a defect, as before, unless it names a package this build does not ship.
+          Effect.promise(() =>
+            options.load(decoded).then(
+              plugins => ({ plugins, missing: Option.none<string>() }),
+              (error: unknown) => {
+                const missing = missingPackageOf(error)
+                if (Option.isNone(missing)) throw error
+                return { plugins: [], missing }
+              },
+            ),
+          ).pipe(
+            Effect.flatMap(loaded =>
+              Option.match(loaded.missing, {
+                onNone: () => Effect.succeed(loaded.plugins),
+                onSome: packageName => Effect.fail(new BuiltinNotInstalled({ id: options.id, packageName })),
+              }),
+            ),
+          )
+        : Effect.succeed(options.plugins(decoded)),
     ),
 })

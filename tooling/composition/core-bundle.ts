@@ -3,6 +3,7 @@ import { build, type OutputChunk, type Plugin } from 'rolldown'
 import { cliMinify } from '../../apps/cli/build-options.ts'
 import { bundleExternals } from '../build-externals.ts'
 import { CompositionForge } from './forge.ts'
+import { CompositionImports } from './imports.ts'
 import { CompositionWorkspace } from './workspace.ts'
 
 /**
@@ -27,21 +28,34 @@ interface CoreBundle {
 
 const packageNameOf = (specifier: string) => specifier.split('/').slice(0, 2).join('/')
 
-/** `@maocode/a|@maocode/b` and every subpath of either. Names are `@maocode/[a-z0-9-]+`: nothing in them needs escaping. */
-const packagesPattern = (names: ReadonlyArray<string>) => new RegExp(`^(?:${names.join('|')})(?:/|$)`, 'u')
+/**
+ * `@maocode/a|@maocode/b` and every subpath of either, or with `contracts` only their runtime code: the root entry and every
+ * subpath that is not a contract or registry one (`CompositionImports.contractSubpaths`). Names are `@maocode/[a-z0-9-]+`:
+ * nothing in them needs escaping.
+ */
+const packagesPattern = (options: { readonly names: ReadonlyArray<string>; readonly contracts: boolean }) => {
+  const kept = options.contracts ? `(?!(?:${[...CompositionImports.contractSubpaths].join('|')})$)` : ''
+  return new RegExp(`^(?:${options.names.join('|')})(?:/${kept}.*)?$`, 'u')
+}
 
 export const buildCoreBundle = Effect.fn('composition core-bundle build')(function* (options: {
   readonly root: string
   readonly outDir: string
   /** Plugin packages that stay in; `undefined` keeps every one (today's full set). */
   readonly keep: ReadonlySet<string> | undefined
+  /**
+   * Keep the outside packages' contract and registry subpaths (their Schemas, settings and built-in rows): the core
+   * carries the command metadata of what it does not ship (S1), so only their runtime code is left out. Default false:
+   * everything outside is left out, the floor C0b measures.
+   */
+  readonly contracts?: boolean
   /** The web UI and plugin `ui/` maps, when the caller embeds them. */
   readonly plugins?: ReadonlyArray<Plugin>
 }) {
   const keep = options.keep
   const plugins = yield* CompositionWorkspace.packages(options.root).pipe(Effect.mapError(() => new CoreBundleFailed({ message: 'cannot read plugins/' })))
   const outside = keep === undefined ? [] : plugins.map(plugin => plugin.name).filter(name => !keep.has(name))
-  const pattern = outside.length === 0 ? undefined : packagesPattern(outside)
+  const pattern = outside.length === 0 ? undefined : packagesPattern({ names: outside, contracts: options.contracts === true })
   const output = yield* Effect.tryPromise({
     try: () =>
       build({
