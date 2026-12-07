@@ -630,6 +630,32 @@ const styles = {
   workingClock: css.class({ flex: 'none', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
   workingThought: css.class({ minWidth: 0, color: 'fg-subtle', fontStyle: 'italic' }),
   /** The fold and thought rows: one quiet line, a chevron that turns when open. */
+  /** An open turn's work: the box its sticky header is held in, so the header lets go once the turn scrolls past. */
+  foldGroup: css.class({ display: 'flex', flexDirection: 'column', gap: 'inherit', minWidth: 0 }),
+  /** An open fold's header stays at the top of the timeline while its turn's rows scroll under it. */
+  foldSticky: css.class({ position: 'sticky', top: 0, zIndex: 1, backgroundColor: 'bg' }),
+  /** The row after an open turn's work: folds it back in one press, where the reading ended. */
+  foldCollapse: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    alignSelf: 'flex-start',
+    minHeight: '28px',
+    marginLeft: '-1',
+    paddingBlock: 0.25,
+    paddingInline: 1,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+    '& > [data-part="fold-chevron"]': { transform: 'rotate(-90deg)' },
+    phone: { minHeight: '44px' },
+  }),
   foldHead: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -840,6 +866,41 @@ const domId = (text: string) => text.replaceAll(/[^\w-]/gu, '-')
 
 /** Every registration on the page's registry: plugin UI loads after the first frame, and the rows redraw with it. */
 const registryChanges = registryVersions.pipe(Stream.map(version => TimelineMessage.RegistryChanged({ version })))
+
+/** A row as the timeline draws it: on its own, or an open turn's fold with the rows of work it holds. */
+type FoldEntry =
+  | { readonly _tag: 'Row'; readonly item: Item }
+  | { readonly _tag: 'Group'; readonly fold: Extract<Item, { readonly _tag: 'Fold' }>; readonly rows: ReadonlyArray<Item> }
+
+/** The rows a fold holds: a turn's work, its tools, thoughts and in-between text (`timeline.ts` places them after it). */
+const workTags: ReadonlySet<Item['_tag']> = new Set(['Tool', 'Calls', 'Thought', 'Prose'])
+
+/**
+ * The timeline's rows with each open fold and the work after it in one group: the work runs until the first row that is
+ * not work, and a text that closes the run is its answer, which stays outside, in view below the fold (`timeline.ts`).
+ */
+const grouped = (items: ReadonlyArray<Item>): ReadonlyArray<FoldEntry> => {
+  const entries: Array<FoldEntry> = []
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index]
+    if (item === undefined) continue
+    if (item._tag !== 'Fold' || !item.open) {
+      entries.push({ _tag: 'Row', item })
+      continue
+    }
+    let end = index + 1
+    while (end < items.length && workTags.has(items[end]?._tag ?? 'Divider')) end += 1
+    const answerless = items[end - 1]?._tag === 'Prose' && end - 1 > index ? end - 1 : end
+    entries.push({ _tag: 'Group', fold: item, rows: items.slice(index + 1, answerless) })
+    index = answerless - 1
+  }
+  return entries
+}
+
+/** How the timeline draws an open turn: its fold and its work in one group with a sticky header and a Collapse row. */
+class TimelineFolds {
+  static readonly grouped = grouped
+}
 
 const TimelineDef = Html.component({
   name: 'Timeline',
@@ -1583,7 +1644,7 @@ export const Timeline = TimelineDef.make({
             h.button
               .key(item.key)
               .attr('type', 'button')
-              .class(classes(styles.foldHead, styles.process))
+              .class(item.open ? classes(styles.foldHead, styles.process, styles.foldSticky) : classes(styles.foldHead, styles.process))
               .attr('data-part', 'fold')
               .attr('data-run', item.runId)
               .attr('aria-expanded', item.open ? 'true' : 'false')
@@ -1673,7 +1734,29 @@ export const Timeline = TimelineDef.make({
                     .onMount(reachTop),
                 ]
               : []),
-            ...facts.items.flatMap(item => itemView(item, triggerOf)),
+            ...TimelineFolds.grouped(facts.items).flatMap(entry =>
+              entry._tag === 'Row'
+                ? itemView(entry.item, triggerOf)
+                : [
+                    // An open turn's work in one box: its header sticks to the top while its rows scroll under it, and a
+                    // Collapse row after them folds the turn back without scrolling up to it (VS Code's sticky scroll).
+                    h.div
+                      .key(`group:${entry.fold.key}`)
+                      .class(styles.foldGroup)
+                      .attr('data-part', 'fold-group')
+                      .attr('data-run', entry.fold.runId)
+                      .children(
+                        ...itemView(entry.fold, triggerOf),
+                        ...entry.rows.flatMap(row => itemView(row, triggerOf)),
+                        h.button
+                          .attr('type', 'button')
+                          .class(styles.foldCollapse)
+                          .attr('data-part', 'fold-collapse')
+                          .on('click', TimelineMessage.ToggledTool({ callId: entry.fold.key }))
+                          .children(h.span.class(iconMasks.chevron).attr('data-part', 'fold-chevron').attr('aria-hidden', 'true'), 'Collapse'),
+                      ),
+                  ],
+            ),
             card.portal(h.div)?.children(
               card.positioner(h.div.class(styles.previewPositioner)).children(
                 card

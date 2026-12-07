@@ -252,6 +252,31 @@ describe('the message chrome DSH draws around the rows', () => {
   )
 })
 
+describe('an expanded turn', () => {
+  it.effect('holds its work in one group under a sticky header, and Collapse after the work folds it back in one press', () =>
+    Effect.gen(function* () {
+      const at = new Date(2026, 11, 2, 21, 40).getTime()
+      const s = yield* opened('t-fold-open', {
+        items: [
+          { _tag: 'User', key: 'm1', messageId: 'm1', author: undefined, authorName: undefined, text: 'Ship it', steer: undefined, files: [], quotes: [], at },
+          { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 0, failed: 0, ms: 72_000, open: true },
+          { _tag: 'Thought', key: 'thought:m2', text: 'Reading the tests', open: false },
+          { _tag: 'Prose', key: 'm2:0', messageId: 'm2', author: undefined, authorName: undefined, text: 'Looking around.', live: false, at },
+          { _tag: 'Thought', key: 'thought:m3', text: 'Checking the diff', open: false },
+          { _tag: 'Prose', key: 'm3:0', messageId: 'm3', author: undefined, authorName: undefined, text: 'Shipped.', live: false, at },
+        ],
+      })
+      s.expect(Locator.attr('data-part', 'fold-group')).toHaveCount(1)
+      // The work, with the text between its steps, is inside; the closing answer stays below the group, in view.
+      s.expect(Locator.inside(Locator.attr('data-part', 'fold-group'), Locator.attr('data-part', 'thought'))).toHaveCount(2)
+      s.expect(Locator.inside(Locator.attr('data-part', 'fold-group'), Locator.text('Looking around.'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-part', 'fold-group'), Locator.text('Shipped.'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-part', 'fold-group'), Locator.attr('data-part', 'fold'))).toHaveAttribute('aria-expanded', 'true')
+      s.click(Locator.attr('data-part', 'fold-collapse')).emitted(TimelineEvents.ToggledTool({ callId: 'fold:r1' }))
+    }),
+  )
+})
+
 describe('a tool row drawn by the plugin that owns the tool', () => {
   it.effect('reads the label, the summary and the result line its ToolView declares; an undescribed tool keeps the generic row', () =>
     Effect.gen(function* () {
