@@ -157,6 +157,9 @@ const processReaders = [
   // The test-select replay reads its `--from`/`--to` flags from `argv` and sets the exit code when a planted bug slips
   // through; the selector it replays runs through Effect services.
   'bench/test-select/replay.ts',
+  // The one-shot bench takes its bundle and run count from `argv` and records its own pid as the starting server's in
+  // `served.json`: this process is the "server" whose write lock the commands it times must not wait on.
+  'bench/one-shot-behind-writer/main.ts',
   // The agent-browser spike's two hand-run entry scripts print a table and set the exit code for a failing run before any
   // Effect runtime exists in the process; everything they measure runs through Effect services.
   'poc/agent-browser/bench.ts',
