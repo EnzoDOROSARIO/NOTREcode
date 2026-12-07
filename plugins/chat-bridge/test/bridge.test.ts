@@ -50,6 +50,25 @@ describe('chat bridge mirror', () => {
   )
 
   it.live(
+    'says who starts the agent once per channel: the next mirror there opens with the short line',
+    () =>
+      session(({ kernel, chat }) =>
+        Effect.gen(function* () {
+          const first = yield* kernel.invoke(threadsCreate, { title: 'Fix the parser' })
+          yield* kernel.invoke(chatBridgeBind, { thread: first.id })
+          assert.strictEqual(
+            (yield* chat.nextPost).text,
+            'Mirroring the maocode thread “Fix the parser”. Replies here are added to it; only the people this installation lets prompt start the agent.',
+          )
+          const second = yield* kernel.invoke(threadsCreate, { title: 'Ship it' })
+          yield* kernel.invoke(chatBridgeBind, { thread: second.id })
+          assert.strictEqual((yield* chat.nextPost).text, 'Mirroring the maocode thread “Ship it”.')
+        }),
+      ),
+    timeout,
+  )
+
+  it.live(
     'posts the person’s message and the agent’s answer into the chat thread, in order, text only',
     () =>
       session(({ kernel, chat }) =>

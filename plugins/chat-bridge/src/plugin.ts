@@ -297,9 +297,13 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             route: { model: null, effort: null, agent: null },
           }
           yield* store.insert(binding)
+          // Who may start the agent is said once per channel: on every mirror it is noise in a busy channel.
+          const first = yield* store.claim(`intro:${adapter.platform}:${binding.channel}`, binding.createdAt)
           yield* adapter.post({
             place: binding.place,
-            text: `Mirroring the maocode thread “${input.title}”. Replies here are added to it; only the people this installation lets prompt start the agent.`,
+            text: first
+              ? `Mirroring the maocode thread “${input.title}”. Replies here are added to it; only the people this installation lets prompt start the agent.`
+              : `Mirroring the maocode thread “${input.title}”.`,
           })
           return binding
         })

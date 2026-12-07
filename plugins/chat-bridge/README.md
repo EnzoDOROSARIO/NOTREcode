@@ -56,7 +56,11 @@ Mirror one maocode thread into one Discord thread, both ways. Off by default.
     message is rewritten for everyone as `✅ Approved by @alex` (or `❌ Denied by`) with its buttons gone, the way
     GitHub's and CircleCI's Slack deploy approvals settle in place. Anyone else is told privately and nothing changes;
     a press on a wait already answered says so. Each button names its run and wait, so it never answers a later one.
-    Each relayed message is claimed once in `chat_relays`, so a Gateway replay or a second observer relays it once.
+
+12. Who may start the agent is said once per channel, in its first mirror; later mirrors there open with
+    `Mirroring the maocode thread “<title>”.` only.
+
+Each relayed message is claimed once in `chat_relays`, so a Gateway replay or a second observer relays it once.
 
 The platform sits behind `ChatAdapter` (`src/contracts.ts`); [`@maocode/chat-discord`](../chat-discord) is the Discord one
 (Gateway over `effect/socket`, REST over `effect/http`, intents: guilds, guild messages, message content). The pure
