@@ -297,6 +297,26 @@ export const workspaceContributions = ({
       ? git.revisions({ cwd: repo.path, base: repo.base })
       : jj.log(`(${repo.base})..@`, { cwd: repo.path, ignoreWorkingCopy: options.ignoreWorkingCopy === true })
 
+  /**
+   * A jj repository's operation heads, read from `.jj/repo/op_heads/heads/` without starting a process: every command that
+   * changed the repository moves them, the snapshot of an edit included. A secondary workspace's `.jj/repo` is a file naming
+   * the repository. None for a git repository or one this cannot read, which is then always read in full.
+   */
+  const operationHead = (repo: WorkspaceRepo) =>
+    Effect.gen(function* () {
+      if (isGit(repo)) return Option.none<string>()
+      const link = path.join(repo.path, '.jj', 'repo')
+      const repository = (yield* fs.stat(link)).type === 'Directory' ? link : path.resolve(path.join(repo.path, '.jj'), (yield* fs.readFileString(link)).trim())
+      return Option.some((yield* fs.readDirectory(path.join(repository, 'op_heads', 'heads'))).toSorted().join(','))
+    }).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+
+  /**
+   * The Changes card's files and branch per thread, with the operation heads they were read at: the context column asks
+   * every 30 s and after every tool call, and most asks find the repository where the last one left it (five `jj`
+   * processes per ask, 442 ms median on the owner's server).
+   */
+  const lastChanges = new Map<string, { readonly key: string; readonly files: number; readonly branch: string | null }>()
+
   /** What a repository changed against its base, working copy and untracked files included, as VS Code's Changes list reads it. */
   const changedFiles = (
     repo: WorkspaceRepo,
@@ -931,26 +951,34 @@ export const workspaceContributions = ({
           const workspace = yield* load(input.thread)
           yield* requireDirectory(workspace)
           const repos = workspaceRepos(workspace)
-          // The first read of each repository records its working copy; the second reads that record.
-          const perRepo = yield* Effect.forEach(
-            repos,
-            repo =>
-              Effect.gen(function* () {
-                const revisions = yield* revisionsOf(repo)
-                return { revisions, files: yield* changedFiles(repo, { ignoreWorkingCopy: true }) }
-              }),
-            { concurrency: 1 },
-          )
-          const revisions = perRepo.flatMap(entry => entry.revisions)
-          const files = perRepo.flatMap(entry => entry.files)
-          // A bookmark is a forge's notion: a multi-repo workspace or one with several has none to name.
-          const forge = yield* inspectForge(input.thread).pipe(Effect.option)
+          // The revisions are each repository's first read, so they record its working copy; every read after it reads that record.
+          const revisions = (yield* Effect.forEach(repos, repo => revisionsOf(repo), { concurrency: 1 })).flat()
+          const heads = Option.all(yield* Effect.forEach(repos, operationHead))
+          const key = Option.map(heads, each => JSON.stringify([workspace.base, repos.map(repo => [repo.path, repo.base]), each]))
+          const cached = lastChanges.get(input.thread)
+          const rest =
+            cached !== undefined && Option.contains(key, cached.key)
+              ? cached
+              : yield* Effect.all(
+                  {
+                    files: Effect.map(
+                      Effect.forEach(repos, repo => changedFiles(repo, { ignoreWorkingCopy: true }), { concurrency: 'unbounded' }),
+                      each => each.flat().length,
+                    ),
+                    // A bookmark is a forge's notion: a multi-repo workspace or one with several has none to name.
+                    branch: Effect.map(inspectForge(input.thread).pipe(Effect.option), forge =>
+                      Option.getOrNull(Option.flatMapNullishOr(forge, inspection => inspection.branch)),
+                    ),
+                  },
+                  { concurrency: 'unbounded' },
+                )
+          if (Option.isSome(key)) lastChanges.set(input.thread, { key: key.value, files: rest.files, branch: rest.branch })
           return {
             workspace: workspace.name,
             base: workspace.base,
-            branch: Option.getOrNull(Option.flatMapNullishOr(forge, inspection => inspection.branch)),
+            branch: rest.branch,
             ahead: revisions.filter(revision => !revision.empty).length,
-            files: files.length,
+            files: rest.files,
             conflicted: revisions.some(revision => revision.conflicted),
           }
         }).pipe(Effect.withSpan('workspace changes')),

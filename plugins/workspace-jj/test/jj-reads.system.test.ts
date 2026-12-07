@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Layer, Path } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import { vcsDiff, vcsLog, vcsShow } from '../src/vcs-contracts.ts'
-import { workspacesCreate, workspacesStartOptions, workspacesStatus } from '../src/contracts.ts'
+import { workspacesChanges, workspacesCreate, workspacesStartOptions, workspacesStatus } from '../src/contracts.ts'
 import type { Jj } from '../src/jj.ts'
 import { initRepo, services, workspaceKernel } from './harness.ts'
 
@@ -32,7 +33,46 @@ const operationsWritten = <A, E>(jj: Jj, cwd: string, effect: Effect.Effect<A, E
     return { written: after - before, value }
   })
 
+/** The real spawner, counting the processes it starts: what a read costs in `jj` and `git` commands. */
+const countingSpawner = (counter: { count: number }) =>
+  Layer.effect(
+    ChildProcessSpawner.ChildProcessSpawner,
+    Effect.map(ChildProcessSpawner.ChildProcessSpawner, spawner =>
+      ChildProcessSpawner.make(command => {
+        counter.count += 1
+        return spawner.spawn(command)
+      }),
+    ),
+  )
+
 describe('jj reads', () => {
+  it.live(
+    'the Changes card of an unchanged workspace reads its revisions and nothing else, and an edit reads it all again',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root } = yield* initRepo
+        const spawned = { count: 0 }
+        const kernel = yield* workspaceKernel().pipe(Effect.provide(countingSpawner(spawned)))
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'r1', project: root })
+        yield* fs.writeFileString(path.join(workspace.path, 'a.txt'), 'a\n')
+
+        const first = yield* kernel.invoke(workspacesChanges, { thread: 'r1' })
+        assert.strictEqual(first.files, 1)
+
+        spawned.count = 0
+        const second = yield* kernel.invoke(workspacesChanges, { thread: 'r1' })
+        assert.strictEqual(spawned.count, 1, 'one snapshotting read; the files and the forge come from the last card')
+        assert.deepStrictEqual(second, first)
+
+        yield* fs.writeFileString(path.join(workspace.path, 'b.txt'), 'b\n')
+        const third = yield* kernel.invoke(workspacesChanges, { thread: 'r1' })
+        assert.strictEqual(third.files, 2, 'the edit moved the operation head, so the files are read again')
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
   it.live(
     'a frozen revision, a bookmark or another workspace is read without a snapshot; the working-copy row still takes one',
     () =>
