@@ -264,6 +264,8 @@ const ChecksError = Schema.Union([
  * `tree-guards`: the files that check the tree by reading it (`tree-guards.ts`), selected for every change.
  * `path-readers`: the files whose source names an image, a plan or research note, or a manifest the change edited.
  * `folder-loaders`: the files that loaded a module in an added module's folder.
+ * `capture-readers`: the capture-freshness check, for a changed picture or capture stamp.
+ * `lockfile-consumers`: the unit files of the importers a lockfile edit reaches, and the files that loaded their modules.
  * `Full` names why the answer is the whole `unit` project, and the paths that decided it.
  */
 export const Selection = Schema.Union([
@@ -271,7 +273,9 @@ export const Selection = Schema.Union([
     files: Schema.Array(Schema.String),
     recorded: Schema.Number,
     unrecorded: Schema.Array(Schema.String),
-    added: Schema.optionalKey(Schema.Array(Schema.Literals(['table-readers', 'tree-guards', 'path-readers', 'folder-loaders']))),
+    added: Schema.optionalKey(
+      Schema.Array(Schema.Literals(['table-readers', 'tree-guards', 'path-readers', 'folder-loaders', 'capture-readers', 'lockfile-consumers'])),
+    ),
   }),
   Schema.TaggedStruct('Full', {
     reason: Schema.Literals(['toolchain', 'added', 'deleted', 'no-record', 'unrecorded-input']),

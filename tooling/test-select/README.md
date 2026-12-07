@@ -41,13 +41,13 @@ answers the same files.
 
 ## What forces the whole project
 
-| Rule               | Why nothing may be carried                                                                                                                                                                                                                                                                                                                                          |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `toolchain`        | The file decides which files run or what they load: `vitest.config.ts`, any `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig*.json`, `.node-version`, `tooling/vitest/**`, or a module the record lists as the unit project's config or global-setup input (`vitest.config.ts`'s imports, `tooling/test-leaks/global.ts` and the ones it imports) |
-| `added`            | A new file other than a unit test file, and a rename: the target is new to the tree, so it is in no record and no record can name the test file that loads it. A new unit test file runs as unrecorded instead                                                                                                                                                      |
-| `deleted`          | Every record that read it is stale, and a deleted file's imports no longer exist                                                                                                                                                                                                                                                                                    |
-| `no-record`        | This checkout has no map, so nothing can answer for it                                                                                                                                                                                                                                                                                                              |
-| `unrecorded-input` | A modified file the record does not name as a module or as a unit test file: the record lists imports, never reads, so a data file a test file opens at run time is an input no import edge can stand in for — not even when another test imports it                                                                                                                |
+| Rule               | Why nothing may be carried                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `toolchain`        | The file decides which files run or what they load: `vitest.config.ts`, any `package.json`, a `pnpm-lock.yaml` edit that reaches Vitest, Vite, TypeScript, pnpm or the lockfile's settings (any other edit selects the importers it reaches, see below), `pnpm-workspace.yaml`, `tsconfig*.json`, `.node-version`, `tooling/vitest/**`, or a module the record lists as the unit project's config or global-setup input (`vitest.config.ts`'s imports, `tooling/test-leaks/global.ts` and the ones it imports) |
+| `added`            | A new file other than a unit test file, and a rename: the target is new to the tree, so it is in no record and no record can name the test file that loads it. A new unit test file runs as unrecorded instead                                                                                                                                                                                                                                                                                                 |
+| `deleted`          | Every record that read it is stale, and a deleted file's imports no longer exist                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `no-record`        | This checkout has no map, so nothing can answer for it                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `unrecorded-input` | A modified file the record does not name as a module or as a unit test file: the record lists imports, never reads, so a data file a test file opens at run time is an input no import edge can stand in for — not even when another test imports it                                                                                                                                                                                                                                                           |
 
 The first matching rule wins, in that order. A path that is both added and a toolchain file therefore reports
 `toolchain`: the rule that names the file's role is the one a reader needs.
@@ -55,6 +55,22 @@ The first matching rule wins, in that order. A path that is both added and a too
 `unrecorded-input` is the conservative end of the same rule Vitest applies: it knows what a file imported, and nothing
 about what it read. It costs precision on a change to a file no unit test touches at all, and it is the reason a data
 file's edit can no longer answer with an empty selection.
+
+## A lockfile edit, a picture, a note
+
+The owner's rules of 2026-12-07, in `plugins/project-checks/src/lockfile-impact.ts` and `test-select.ts`:
+
+1. **`pnpm-lock.yaml` modified** is read, not refused. The packages whose `packages` or `snapshots` entry moved, and
+   every package that depends on one (the snapshot graph walked backwards), reach the importers that resolve to one of
+   them or whose own entry moved; the selection is those importers' unit files plus every unit file that loaded one of
+   their modules (`added: lockfile-consumers`). A bump of one dependency selects that dependency's consumers. The whole
+   project runs only when the edit reaches the toolchain: Vitest, Vite, TypeScript, pnpm itself, or the lockfile's
+   settings, overrides and patches. An added or deleted lockfile is still the toolchain.
+2. **A picture or a capture stamp** selects only the capture-freshness check (`added: capture-readers`).
+3. **Markdown** other than plans, research notes and `VISION.md` (which keep their narrower marks) selects the unit files
+   that spell `.md` and find the tree (63 files on 2026-12-07).
+4. **A feature list, a caps file, the scene index or a `*.gen.ts`** no unit file loads selects the files that spell its
+   name and find the tree.
 
 ## What the shape of the change adds: the table readers
 

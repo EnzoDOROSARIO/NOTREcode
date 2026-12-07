@@ -1,11 +1,12 @@
 {
   "day": "2026-12-06",
   "landings": 101,
-  "underBudget": 15,
+  "underBudget": 13,
   "refused": {
-    "toolchain": 25,
-    "unrecorded-input": 35,
-    "added": 13
+    "toolchain": 18,
+    "unrecorded-input": 18,
+    "added": 8,
+    "deleted": 4
   },
   "falseSafe": 0,
   "bugs": [
@@ -25,14 +26,14 @@
     },
     {
       "key": "spaces",
-      "answer": "98 files",
+      "answer": "95 files",
       "truth": 2,
       "truthToday": 2,
       "verdict": "caught"
     },
     {
       "key": "fleet",
-      "answer": "104 files",
+      "answer": "115 files",
       "truth": 0,
       "truthToday": 0,
       "verdict": "no ground truth"
@@ -74,7 +75,7 @@
     },
     {
       "key": "pluginhost",
-      "answer": "Full unrecorded-input",
+      "answer": "646 files",
       "truth": 1,
       "truthToday": 1,
       "verdict": "caught"
@@ -85,9 +86,12 @@
       "tip": "c914069ff07f",
       "commits": 1,
       "changes": 2,
-      "paths": ["M plans/09-decisions.md", "M plans/work/README.md"],
+      "paths": [
+        "M plans/09-decisions.md",
+        "M plans/work/README.md"
+      ],
       "answer": "76 files tree-guards+path-readers",
-      "gate": 173
+      "gate": 206
     },
     {
       "tip": "60cef316fefb",
@@ -124,8 +128,8 @@
         "M plugins/config/src/ui-metadata.ts",
         "M plugins/observability/src/ui-metadata.ts"
       ],
-      "answer": "1119 files tree-guards+path-readers",
-      "gate": 884
+      "answer": "1114 files tree-guards+path-readers+capture-readers",
+      "gate": 1082
     },
     {
       "tip": "34f55a543c47",
@@ -309,7 +313,7 @@
         "M plugins/chat-discord/test/single-listener.test.ts",
         "M pnpm-lock.yaml"
       ],
-      "answer": "Full toolchain packages/chat-bridge-worker/package.json,packages/chat-bridge-worker/test/package.json",
+      "answer": "Full toolchain packages/chat-bridge-worker/package.json",
       "gate": null
     },
     {
@@ -336,8 +340,8 @@
         "M plugins/workspace-jj/src/ui-metadata.ts",
         "M plugins/workspace-jj/test/workspace-chip.effect.test.ts"
       ],
-      "answer": "Full unrecorded-input apps/web/src/web/plugin-islands.gen.ts",
-      "gate": null
+      "answer": "335 files table-readers+tree-guards+path-readers+folder-loaders+capture-readers",
+      "gate": 739
     },
     {
       "tip": "3bf669d0723f",
@@ -445,7 +449,7 @@
         "A tooling/whats-new/main.ts",
         "A tooling/whats-new/test/draft.test.ts"
       ],
-      "answer": "Full unrecorded-input .agents/skills/verify-maocode/references/feature-map.md,docs/catalog/changes/README.md",
+      "answer": "Full unrecorded-input knip.jsonc,plugins/server-clients/ui/clients-chip.js",
       "gate": null
     },
     {
@@ -490,8 +494,8 @@
         "M plugins/portals/ui/scenes.ts",
         "M tooling/lint-ratchet/caps.json"
       ],
-      "answer": "Full unrecorded-input plugins/portals/features.json,tooling/lint-ratchet/caps.json",
-      "gate": null
+      "answer": "362 files table-readers+tree-guards+path-readers+folder-loaders+capture-readers",
+      "gate": 836
     },
     {
       "tip": "d2bd50da2ccb",
@@ -522,8 +526,8 @@
         "M plugins/agent-browser/ui/scenes.ts",
         "M plugins/plugin-manager/src/marketplace.gen.json"
       ],
-      "answer": "Full unrecorded-input .agents/skills/verify-maocode/references/feature-map.md,plugins/agent-browser/README.md",
-      "gate": null
+      "answer": "681 files table-readers+tree-guards+path-readers",
+      "gate": 1090
     },
     {
       "tip": "1c4f93c78747",
@@ -610,8 +614,8 @@
         "M plugins/plugin-manager/src/ui/plugin.ts",
         "M plugins/plugin-manager/test/plugin-panel-ui.effect.test.ts"
       ],
-      "answer": "135 files tree-guards+path-readers",
-      "gate": 212
+      "answer": "125 files tree-guards+capture-readers",
+      "gate": 140
     },
     {
       "tip": "acb92c974d36",
@@ -624,7 +628,7 @@
         "M plugins/reviews/src/ui/review.ts"
       ],
       "answer": "51 files tree-guards",
-      "gate": 122
+      "gate": 133
     },
     {
       "tip": "a2d2bffb152a",
@@ -640,7 +644,7 @@
         "M pnpm-lock.yaml",
         "M tsconfig.json"
       ],
-      "answer": "Full toolchain packages/chat-bridge-worker/package.json,pnpm-lock.yaml",
+      "answer": "Full toolchain tsconfig.json",
       "gate": null
     },
     {
@@ -653,7 +657,7 @@
         "M apps/web/test/served-workspace-landing-palette.system.test.ts"
       ],
       "answer": "80 files tree-guards",
-      "gate": 125
+      "gate": 138
     },
     {
       "tip": "25dc9768b8ee",
@@ -729,7 +733,7 @@
         "M plugins/terminal/test/terminal-ui.effect.test.ts",
         "M plugins/webmcp/test/webmcp.test.ts"
       ],
-      "answer": "Full unrecorded-input .agents/skills/verify-maocode/references/feature-map.md,packages/docklayout/README.md",
+      "answer": "Full unrecorded-input packages/docklayout/src/preset-calls.ts",
       "gate": null
     },
     {
@@ -778,7 +782,7 @@
         "M verification/README.md",
         "M verification/src/proofs/main.ts"
       ],
-      "answer": "Full unrecorded-input apps/cli/README.md,apps/tui/README.md",
+      "answer": "Full unrecorded-input verification/src/proofs/main.ts",
       "gate": null
     },
     {
@@ -821,8 +825,8 @@
         "M plugins/runs/src/runs-plugin.ts",
         "A plugins/runs/test/answered-by.test.ts"
       ],
-      "answer": "1056 files tree-guards+path-readers+folder-loaders",
-      "gate": 877
+      "answer": "1053 files tree-guards+path-readers+folder-loaders+capture-readers",
+      "gate": 1077
     },
     {
       "tip": "f2914c1b9238",
@@ -1090,7 +1094,7 @@
         "M verification/features/generated.json",
         "M verification/src/proofs/main.ts"
       ],
-      "answer": "Full added apps/web/artifacts/capture-stamps.json,apps/web/artifacts/setup-page/README.md",
+      "answer": "Full unrecorded-input apps/web/src/web/entry.ts,plugins/inspect/src/ui/inspect-panel.ts",
       "gate": null
     },
     {
@@ -1107,7 +1111,7 @@
         "M plugins/secret-vaults/test/vaults.test.ts"
       ],
       "answer": "588 files tree-guards",
-      "gate": 671
+      "gate": 901
     },
     {
       "tip": "00bc4889f973",
@@ -1139,8 +1143,8 @@
         "M plugins/portals/src/ui/portals.ts",
         "M plugins/portals/test/attach.test.ts"
       ],
-      "answer": "1588 files tree-guards+path-readers+folder-loaders",
-      "gate": 918
+      "answer": "1586 files tree-guards+path-readers+folder-loaders+capture-readers",
+      "gate": 1114
     },
     {
       "tip": "63677e1cd181",
@@ -1200,8 +1204,8 @@
         "A plugins/threads/test/tool-content-redaction.test.ts",
         "M tooling/lint-ratchet/caps.json"
       ],
-      "answer": "Full unrecorded-input tooling/lint-ratchet/caps.json",
-      "gate": null
+      "answer": "1124 files tree-guards+path-readers+folder-loaders",
+      "gate": 1091
     },
     {
       "tip": "32653b93fe73",
@@ -1495,7 +1499,7 @@
         "M plugins/web-auth/test/pair-phone-ui.effect.test.ts",
         "M pnpm-lock.yaml"
       ],
-      "answer": "Full toolchain apps/web/package.json,packages/runtime-contracts/package.json",
+      "answer": "Full deleted plugins/ai-accounts/src/which.ts",
       "gate": null
     },
     {
@@ -1542,8 +1546,8 @@
         "M plugins/plugin-manager/src/ui/plugin.ts",
         "M plugins/plugin-manager/test/plugin-panel-ui.effect.test.ts"
       ],
-      "answer": "Full unrecorded-input apps/web/src/web/plugin-islands.gen.ts",
-      "gate": null
+      "answer": "1187 files table-readers+tree-guards+path-readers+folder-loaders",
+      "gate": 1068
     },
     {
       "tip": "cbab7c745770",
@@ -1573,8 +1577,8 @@
         "M apps/web/artifacts/generated/settings-sessions-desktop.png",
         "M apps/web/artifacts/generated/settings-sessions-phone.png"
       ],
-      "answer": "Full unrecorded-input apps/web/artifacts/capture-stamps.json",
-      "gate": null
+      "answer": "47 files tree-guards+capture-readers",
+      "gate": 132
     },
     {
       "tip": "0c1744a15ff5",
@@ -1756,15 +1760,17 @@
         "M packages/runtime/test/server.system.test.ts"
       ],
       "answer": "578 files tree-guards",
-      "gate": 671
+      "gate": 900
     },
     {
       "tip": "6a9291eea2e4",
       "commits": 1,
       "changes": 1,
-      "paths": ["M packages/runtime/test/server.system.test.ts"],
+      "paths": [
+        "M packages/runtime/test/server.system.test.ts"
+      ],
       "answer": "47 files tree-guards",
-      "gate": 121
+      "gate": 132
     },
     {
       "tip": "bd822d6cf6ce",
@@ -1791,8 +1797,8 @@
         "M tooling/ui-scenes/index.json",
         "M tooling/url-state-check/main.ts"
       ],
-      "answer": "Full unrecorded-input tooling/ui-scenes/index.json",
-      "gate": null
+      "answer": "99 files tree-guards+path-readers",
+      "gate": 164
     },
     {
       "tip": "fc6f533d22a2",
@@ -1887,16 +1893,18 @@
         "M verification/README.md",
         "M verification/src/proofs/main.ts"
       ],
-      "answer": "Full unrecorded-input apps/web/artifacts/capture-stamps.json,apps/web/test/scene-captures.ts",
+      "answer": "Full unrecorded-input apps/web/test/scene-captures.ts,verification/src/proofs/main.ts",
       "gate": null
     },
     {
       "tip": "d81065deb4e1",
       "commits": 1,
       "changes": 1,
-      "paths": ["M tooling/url-state-check/main.ts"],
+      "paths": [
+        "M tooling/url-state-check/main.ts"
+      ],
       "answer": "47 files tree-guards",
-      "gate": 121
+      "gate": 132
     },
     {
       "tip": "b135a92ee2c6",
@@ -1934,8 +1942,8 @@
         "M plugins/threads/src/ui/thread-list.ts",
         "M plugins/threads/test/thread-list.effect.test.ts"
       ],
-      "answer": "Full unrecorded-input docs/guide/plugin-author.md",
-      "gate": null
+      "answer": "1399 files tree-guards+path-readers+folder-loaders+capture-readers",
+      "gate": 1204
     },
     {
       "tip": "e0fab7c38b08",
@@ -2028,7 +2036,7 @@
         "M pnpm-lock.yaml",
         "M tooling/ui-scenes/index.json"
       ],
-      "answer": "Full toolchain apps/web/package.json,packages/runtime/package.json",
+      "answer": "Full toolchain plugins/project-scripts/package.json,plugins/project-scripts/test/package.json",
       "gate": null
     },
     {
@@ -2057,8 +2065,8 @@
         "M plans/work/composition.md",
         "M plans/work/queue-2026-12-05.md"
       ],
-      "answer": "Full added apps/cli/bench/forge-graph.md",
-      "gate": null
+      "answer": "590 files tree-guards+path-readers+folder-loaders",
+      "gate": 1082
     },
     {
       "tip": "01c17152aa7e",
@@ -2104,7 +2112,7 @@
         "A plugins/threads/test/titles.test.ts",
         "M pnpm-lock.yaml"
       ],
-      "answer": "Full toolchain packages/runtime/package.json,plugins/thread-titles/package.json",
+      "answer": "Full toolchain plugins/thread-titles/package.json,plugins/thread-titles/test/package.json",
       "gate": null
     },
     {
@@ -2206,7 +2214,7 @@
         "M tooling/ui-scenes/index.json",
         "M verification/features/surfaces-cap.json"
       ],
-      "answer": "Full toolchain apps/tui/package.json,apps/web/package.json",
+      "answer": "Full toolchain plugins/notification-routing/package.json",
       "gate": null
     },
     {
@@ -2335,7 +2343,7 @@
         "M verification/src/scratch/usage.ts",
         "A verification/test/scratch-project.test.ts"
       ],
-      "answer": "Full toolchain apps/cli/package.json,apps/web/package.json",
+      "answer": "Full toolchain plugins/comments/package.json,plugins/comments/test/package.json",
       "gate": null
     },
     {
@@ -2369,8 +2377,8 @@
         "M plugins/members/src/requests.ts",
         "A plugins/members/test/commenter.test.ts"
       ],
-      "answer": "Full unrecorded-input apps/web/src/web/plugin-islands.gen.ts,plugins/members/README.md",
-      "gate": null
+      "answer": "1171 files table-readers+tree-guards+path-readers+folder-loaders",
+      "gate": 1197
     },
     {
       "tip": "1e5382457365",
@@ -2427,7 +2435,7 @@
         "M pnpm-lock.yaml",
         "M tooling/ui-scenes/index.json"
       ],
-      "answer": "Full toolchain plugins/invites/package.json,pnpm-lock.yaml",
+      "answer": "Full unrecorded-input apps/web/sandbox/mount.ts,apps/web/src/web/shell/layout-store.ts",
       "gate": null
     },
     {
@@ -2463,8 +2471,8 @@
         "M plugins/tools-core/test/fs-browse.test.ts",
         "M pnpm-lock.yaml"
       ],
-      "answer": "Full toolchain packages/web-plugin/package.json,pnpm-lock.yaml",
-      "gate": null
+      "answer": "1280 files tree-guards+path-readers+folder-loaders+lockfile-consumers",
+      "gate": 1190
     },
     {
       "tip": "0200de047add",
@@ -2514,8 +2522,8 @@
         "M plugins/plugin-manager/src/marketplace.gen.json",
         "M tooling/ui-scenes/index.json"
       ],
-      "answer": "Full unrecorded-input apps/web/artifacts/capture-stamps.json,plugins/drop/README.md",
-      "gate": null
+      "answer": "643 files table-readers+tree-guards+path-readers+folder-loaders+capture-readers",
+      "gate": 1089
     },
     {
       "tip": "a38cb2e8a53c",
@@ -2530,8 +2538,8 @@
         "M tooling/capture-freshness/test/freshness.test.ts",
         "M verification/README.md"
       ],
-      "answer": "Full unrecorded-input verification/README.md",
-      "gate": null
+      "answer": "588 files tree-guards+path-readers",
+      "gate": 1083
     },
     {
       "tip": "1dcd1cc77fac",
@@ -2647,7 +2655,7 @@
         "M tooling/cli-exposed-snapshot/main.ts",
         "M tooling/ui-scenes/index.json"
       ],
-      "answer": "Full toolchain apps/web/package.json,packages/host/src/process-name.ts",
+      "answer": "Full toolchain packages/host/src/process-name.ts,packages/web-plugin/package.json",
       "gate": null
     },
     {
@@ -2739,8 +2747,8 @@
         "A plugins/members/test/queue.test.ts",
         "M plugins/plugin-manager/src/marketplace.gen.json"
       ],
-      "answer": "Full unrecorded-input .agents/skills/verify-maocode/references/feature-map.md,plugins/drafts/features.json",
-      "gate": null
+      "answer": "778 files table-readers+tree-guards+path-readers",
+      "gate": 1109
     },
     {
       "tip": "6ddc19db81ff",
@@ -2774,7 +2782,7 @@
         "M plans/work/queue-2026-12-05.md",
         "M tooling/knip/caps.json"
       ],
-      "answer": "Full unrecorded-input apps/web/src/web/shell/webmcp-strip.ts,tooling/knip/caps.json",
+      "answer": "Full unrecorded-input apps/web/src/web/shell/webmcp-strip.ts",
       "gate": null
     },
     {
@@ -2869,16 +2877,21 @@
         "M plugins/timestamps/src/ui/stamp.ts",
         "M plugins/timestamps/test/timestamps.test.ts"
       ],
-      "answer": "Full added bench/web-frame/README.md",
+      "answer": "Full deleted plugins/timestamps/src/clock.ts",
       "gate": null
     },
     {
       "tip": "021ef8f74964",
       "commits": 1,
       "changes": 4,
-      "paths": ["M plans/17-verification-debt.md", "M plans/work/README.md", "M plugins/webmcp/README.md", "M plugins/webmcp/src/devtools.ts"],
-      "answer": "Full unrecorded-input plugins/webmcp/README.md",
-      "gate": null
+      "paths": [
+        "M plans/17-verification-debt.md",
+        "M plans/work/README.md",
+        "M plugins/webmcp/README.md",
+        "M plugins/webmcp/src/devtools.ts"
+      ],
+      "answer": "587 files tree-guards+path-readers",
+      "gate": 1082
     },
     {
       "tip": "aab54bce86b2",
@@ -2896,8 +2909,8 @@
         "M plugins/webmcp/README.md",
         "M plugins/webmcp/src/devtools.ts"
       ],
-      "answer": "Full unrecorded-input plugins/webmcp/README.md",
-      "gate": null
+      "answer": "778 files tree-guards+path-readers+folder-loaders",
+      "gate": 1112
     },
     {
       "tip": "60235034d0ac",
@@ -2995,7 +3008,7 @@
         "M plugins/ai-accounts/test/harness-update-kinds.test.ts"
       ],
       "answer": "617 files tree-guards+path-readers+folder-loaders",
-      "gate": 724
+      "gate": 980
     },
     {
       "tip": "be0e3087fa97",
@@ -3072,7 +3085,7 @@
         "M plugins/observability/ui/scenes.ts",
         "M plugins/presence/ui/watching.js"
       ],
-      "answer": "Full unrecorded-input apps/web/artifacts/capture-stamps.json,apps/web/sandbox/styles.ts",
+      "answer": "Full unrecorded-input apps/web/sandbox/styles.ts,apps/web/test/scene-captures.ts",
       "gate": null
     },
     {
@@ -3086,8 +3099,8 @@
         "M plugins/drafts/src/plugin.ts",
         "M plugins/drafts/test/cursors.test.ts"
       ],
-      "answer": "Full unrecorded-input plugins/drafts/README.md",
-      "gate": null
+      "answer": "665 files table-readers+tree-guards+path-readers",
+      "gate": 1087
     },
     {
       "tip": "6ca33ee465cb",
@@ -3140,7 +3153,7 @@
         "M tooling/toolchain-pin/main.ts",
         "M tooling/toolchain-pin/test/toolchain-pin.test.ts"
       ],
-      "answer": "Full toolchain packages/runtime/package.json,plugins/toolchain/package.json",
+      "answer": "Full toolchain plugins/toolchain/package.json,plugins/toolchain/test/package.json",
       "gate": null
     },
     {
@@ -3179,7 +3192,7 @@
         "M plugins/presence/test/watching-ui.test.ts",
         "M plugins/presence/ui/watching.js"
       ],
-      "answer": "Full unrecorded-input docs/guide/plugin-author.md,plugins/presence/README.md",
+      "answer": "Full unrecorded-input plugins/presence/ui/watching.js",
       "gate": null
     },
     {
@@ -3204,7 +3217,7 @@
         "M pnpm-workspace.yaml",
         "M tooling/build-externals.ts"
       ],
-      "answer": "Full toolchain apps/cli/package.json,plugins/processes/package.json",
+      "answer": "Full toolchain pnpm-workspace.yaml",
       "gate": null
     },
     {
@@ -3404,7 +3417,7 @@
         "M plugins/workspace-jj/src/ui/clone-dialog.ts",
         "M plugins/workspace-jj/test/clone-dialog.effect.test.ts"
       ],
-      "answer": "Full added docs/guide/animated-themes.md",
+      "answer": "Full deleted plugins/themes/src/theme/motion-gate.ts,plugins/themes/src/theme/pond-motion.ts",
       "gate": null
     },
     {
@@ -3510,8 +3523,8 @@
         "A plugins/mcp/test/server-problem.test.ts",
         "M plugins/mcp/test/servers-ui.effect.test.ts"
       ],
-      "answer": "Full unrecorded-input apps/web/DESIGN.md,apps/web/README.md",
-      "gate": null
+      "answer": "1327 files tree-guards+path-readers+folder-loaders+capture-readers",
+      "gate": 1207
     },
     {
       "tip": "4841263ae8bc",
@@ -3543,23 +3556,31 @@
         "A plans/work/themes-v2.md"
       ],
       "answer": "76 files tree-guards+path-readers",
-      "gate": 173
+      "gate": 206
     },
     {
       "tip": "285e79376222",
       "commits": 2,
       "changes": 3,
-      "paths": ["M VISION.md", "M plans/31-deferred.md", "M plans/work/README.md"],
+      "paths": [
+        "M VISION.md",
+        "M plans/31-deferred.md",
+        "M plans/work/README.md"
+      ],
       "answer": "77 files tree-guards+path-readers",
-      "gate": 173
+      "gate": 206
     },
     {
       "tip": "e867ac196300",
       "commits": 1,
       "changes": 3,
-      "paths": ["M plans/work/cli-core-split.md", "M plans/work/composability.md", "M plans/work/solo-and-team.md"],
+      "paths": [
+        "M plans/work/cli-core-split.md",
+        "M plans/work/composability.md",
+        "M plans/work/solo-and-team.md"
+      ],
       "answer": "76 files tree-guards+path-readers",
-      "gate": 173
+      "gate": 206
     },
     {
       "tip": "f5e736a82bb9",
@@ -3720,16 +3741,18 @@
         "M plugins/threads/src/model-changes.ts",
         "M pnpm-lock.yaml"
       ],
-      "answer": "Full toolchain plugins/agent-loop/package.json,plugins/agent-runtimes/package.json",
-      "gate": null
+      "answer": "1259 files table-readers+tree-guards+path-readers+folder-loaders+capture-readers+lockfile-consumers",
+      "gate": 1206
     },
     {
       "tip": "989ef5d0f132",
       "commits": 1,
       "changes": 1,
-      "paths": ["M apps/web/src/bundle-size.ts"],
+      "paths": [
+        "M apps/web/src/bundle-size.ts"
+      ],
       "answer": "47 files tree-guards",
-      "gate": 121
+      "gate": 132
     },
     {
       "tip": "478e932af70b",
@@ -3754,8 +3777,8 @@
         "M plans/work/themes-v2.md",
         "A plans/work/web-ui-quality.md"
       ],
-      "answer": "Full added .agents/skills/blind-council/SKILL.md",
-      "gate": null
+      "answer": "586 files tree-guards+path-readers",
+      "gate": 1082
     },
     {
       "tip": "2337cb7769e6",
@@ -3769,7 +3792,7 @@
         "M plugins/mcp/src/ui/servers.ts"
       ],
       "answer": "84 files tree-guards",
-      "gate": 125
+      "gate": 138
     },
     {
       "tip": "e0d83c1d1bd5",
@@ -3933,16 +3956,21 @@
         "M plugins/web-auth/test/pair-phone-ui.effect.test.ts",
         "M pnpm-lock.yaml"
       ],
-      "answer": "Full toolchain packages/web-plugin/package.json,plugins/invites/package.json",
+      "answer": "Full added apps/web/src/web/fonts/OFL-Geist-Mono.txt,apps/web/src/web/fonts/OFL-Geist.txt",
       "gate": null
     },
     {
       "tip": "c8e4a9d65886",
       "commits": 1,
       "changes": 4,
-      "paths": ["M docs/research/README.md", "A docs/research/ui-kit-viewer-2026-12-06.md", "M plans/30-effect-ui.md", "M plans/31-deferred.md"],
+      "paths": [
+        "M docs/research/README.md",
+        "A docs/research/ui-kit-viewer-2026-12-06.md",
+        "M plans/30-effect-ui.md",
+        "M plans/31-deferred.md"
+      ],
       "answer": "77 files tree-guards+path-readers",
-      "gate": 173
+      "gate": 206
     },
     {
       "tip": "84e5bd61d219",
@@ -4014,7 +4042,7 @@
         "M tooling/regen/test/regen.test.ts",
         "M tooling/ui-scenes/index.json"
       ],
-      "answer": "Full toolchain apps/cli/package.json,apps/web/package.json",
+      "answer": "Full toolchain plugins/ui-kit/package.json",
       "gate": null
     },
     {
@@ -4109,8 +4137,8 @@
         "M plugins/workspace-jj/src/workspaces.ts",
         "A plugins/workspace-jj/test/changes.system.test.ts"
       ],
-      "answer": "Full unrecorded-input .agents/skills/verify-maocode/references/feature-map.md,apps/web/artifacts/capture-stamps.json",
-      "gate": null
+      "answer": "1545 files table-readers+tree-guards+path-readers+folder-loaders+capture-readers",
+      "gate": 1237
     },
     {
       "tip": "9082b1a4a2a6",
@@ -4149,8 +4177,8 @@
         "M plugins/tools-core/test/fs-browse.test.ts",
         "M plugins/tools-core/ui/scenes.ts"
       ],
-      "answer": "Full unrecorded-input apps/web/artifacts/capture-stamps.json,plugins/tools-core/features.json",
-      "gate": null
+      "answer": "763 files table-readers+tree-guards+path-readers+folder-loaders+capture-readers",
+      "gate": 1104
     },
     {
       "tip": "455b6d503080",
@@ -4229,7 +4257,7 @@
         "A plugins/themes/test/scene-stage.test.ts",
         "M tooling/lint-ratchet/caps.json"
       ],
-      "answer": "Full added bench/theme-frames/README.md",
+      "answer": "Full deleted plugins/themes/src/vendor/theme-examples/koi-mosaic.ts",
       "gate": null
     },
     {
@@ -4292,8 +4320,8 @@
         "M plugins/plugin-manager/src/marketplace.gen.json",
         "M pnpm-lock.yaml"
       ],
-      "answer": "Full toolchain apps/web/package.json,plugins/participants/package.json",
-      "gate": null
+      "answer": "858 files table-readers+tree-guards+path-readers+folder-loaders+capture-readers+lockfile-consumers",
+      "gate": 1124
     },
     {
       "tip": "72401703be69",
@@ -4306,16 +4334,18 @@
         "M plans/31-deferred.md",
         "M tooling/ui-scenes/index.json"
       ],
-      "answer": "Full unrecorded-input tooling/ui-scenes/index.json",
-      "gate": null
+      "answer": "79 files tree-guards+path-readers",
+      "gate": 207
     },
     {
       "tip": "ed324dff31e3",
       "commits": 1,
       "changes": 1,
-      "paths": ["M plugins/config/test/config.test.ts"],
+      "paths": [
+        "M plugins/config/test/config.test.ts"
+      ],
       "answer": "48 files tree-guards",
-      "gate": 121
+      "gate": 133
     },
     {
       "tip": "3550f350de1f",
@@ -4350,8 +4380,8 @@
         "M plans/work/themes-v2.md",
         "M plans/work/web-ui-quality.md"
       ],
-      "answer": "Full unrecorded-input .agents/skills/migrate-dsh-plugin/SKILL.md,.agents/skills/plan-and-delegate/SKILL.md",
-      "gate": null
+      "answer": "586 files tree-guards+path-readers",
+      "gate": 1082
     },
     {
       "tip": "55ddbc9b4ff8",
@@ -4368,16 +4398,19 @@
         "M plans/work/themes-v2.md",
         "M plans/work/web-ui-quality.md"
       ],
-      "answer": "234 files tree-guards+path-readers",
-      "gate": 504
+      "answer": "232 files tree-guards+path-readers",
+      "gate": 689
     },
     {
       "tip": "1cba99f6f7db",
       "commits": 2,
       "changes": 2,
-      "paths": ["M apps/web/src/web/shell-actions.ts", "M plugins/agent-plan/src/ui-metadata.ts"],
-      "answer": "554 files tree-guards",
-      "gate": 664
+      "paths": [
+        "M apps/web/src/web/shell-actions.ts",
+        "M plugins/agent-plan/src/ui-metadata.ts"
+      ],
+      "answer": "557 files tree-guards",
+      "gate": 899
     },
     {
       "tip": "e3b190b85c77",
@@ -4619,14 +4652,17 @@
         "M tooling/ui-scenes/index.json",
         "M verification/features/generated.json"
       ],
-      "answer": "Full toolchain plugins/invites/package.json,plugins/members/package.json",
+      "answer": "Full toolchain plugins/invites/package.json",
       "gate": null
     },
     {
       "tip": "2c983bbda160",
       "commits": 1,
       "changes": 2,
-      "paths": ["M apps/cli/artifacts/render-parity/b1-ops-explain-guarded.txt", "M packages/sdk/test/browser-bundle-size.test.ts"],
+      "paths": [
+        "M apps/cli/artifacts/render-parity/b1-ops-explain-guarded.txt",
+        "M packages/sdk/test/browser-bundle-size.test.ts"
+      ],
       "answer": "Full unrecorded-input apps/cli/artifacts/render-parity/b1-ops-explain-guarded.txt",
       "gate": null
     },
@@ -4684,16 +4720,18 @@
         "M tooling/ui-scenes/index.json",
         "M verification/features/generated.json"
       ],
-      "answer": "Full unrecorded-input .agents/skills/verify-maocode/references/feature-map.md,apps/web/artifacts/capture-stamps.json",
+      "answer": "Full unrecorded-input apps/web/src/web/views/call-reveal.ts,verification/features/generated.json",
       "gate": null
     },
     {
       "tip": "88c520081b2b",
       "commits": 1,
       "changes": 1,
-      "paths": ["M docs/test/catalog-projection.test.ts"],
+      "paths": [
+        "M docs/test/catalog-projection.test.ts"
+      ],
       "answer": "48 files tree-guards",
-      "gate": 186
+      "gate": 230
     },
     {
       "tip": "bb20b5ff7988",
@@ -4705,7 +4743,7 @@
         "M apps/web/test/url-state-views.test.ts"
       ],
       "answer": "92 files tree-guards",
-      "gate": 126
+      "gate": 139
     },
     {
       "tip": "e835bff5e5d1",
@@ -4785,32 +4823,39 @@
         "M verification/src/proofs/plan.ts",
         "M verification/test/proofs-plan.test.ts"
       ],
-      "answer": "Full toolchain plugins/config/package.json,pnpm-lock.yaml",
+      "answer": "Full unrecorded-input apps/cli/artifacts/profiles-session.txt,apps/web/src/web/shell/layout-store.ts",
       "gate": null
     },
     {
       "tip": "2e2bea39930d",
       "commits": 1,
       "changes": 1,
-      "paths": ["M apps/web/src/bundle-size.ts"],
+      "paths": [
+        "M apps/web/src/bundle-size.ts"
+      ],
       "answer": "47 files tree-guards",
-      "gate": 121
+      "gate": 132
     },
     {
       "tip": "140c988e17ad",
       "commits": 1,
       "changes": 2,
-      "paths": ["M packages/runtime/src/local-sign-in.ts", "M packages/runtime/test/web-sign-in.test.ts"],
+      "paths": [
+        "M packages/runtime/src/local-sign-in.ts",
+        "M packages/runtime/test/web-sign-in.test.ts"
+      ],
       "answer": "572 files tree-guards",
-      "gate": 670
+      "gate": 900
     },
     {
       "tip": "0f6300268306",
       "commits": 1,
       "changes": 1,
-      "paths": ["M packages/runtime/src/chat-bridge-builtin.ts"],
+      "paths": [
+        "M packages/runtime/src/chat-bridge-builtin.ts"
+      ],
       "answer": "575 files tree-guards",
-      "gate": 670
+      "gate": 900
     },
     {
       "tip": "b1eb21e34237",
@@ -4883,7 +4928,7 @@
         "M apps/web/test/thread-panel-part.effect.test.ts"
       ],
       "answer": "96 files tree-guards",
-      "gate": 126
+      "gate": 139
     },
     {
       "tip": "0fb71463e64d",
@@ -4912,8 +4957,8 @@
         "M plugins/agent-loop/src/contracts.ts",
         "A plugins/agent-loop/test/events-lag.system.test.ts"
       ],
-      "answer": "1622 files tree-guards+path-readers",
-      "gate": 919
+      "answer": "1618 files tree-guards+capture-readers",
+      "gate": 1113
     },
     {
       "tip": "0dc8b92da66e",
@@ -4946,7 +4991,7 @@
         "M plugins/presence/test/watching-ui.test.ts",
         "M plugins/presence/ui/watching.js"
       ],
-      "answer": "Full unrecorded-input plugins/presence/features.json,plugins/presence/ui/watching.js",
+      "answer": "Full unrecorded-input plugins/presence/ui/watching.js",
       "gate": null
     }
   ]

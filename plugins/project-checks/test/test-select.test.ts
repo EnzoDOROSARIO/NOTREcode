@@ -95,6 +95,30 @@ const setupHelperFile = `export const label = 'fixture'\n`
 /** Two modules with one test file each, so a selection is one file or neither. The value the module returns changes
  * between cases while the test stays green: only what a file loaded decides the selection, never what it returns. */
 const moduleFile = (name: string, value: number) => `export const ${name} = (): number => ${value}\n`
+
+/** A one-importer lockfile v9 resolving one package at `version`. */
+const lockfile = (version: string) =>
+  [
+    "lockfileVersion: '9.0'",
+    '',
+    'importers:',
+    '',
+    '  .:',
+    '    dependencies:',
+    '      left-pad:',
+    `        specifier: ${version}`,
+    `        version: ${version}`,
+    '',
+    'packages:',
+    '',
+    `  left-pad@${version}:`,
+    `    resolution: {integrity: sha512-${version}}`,
+    '',
+    'snapshots:',
+    '',
+    `  left-pad@${version}: {}`,
+    '',
+  ].join('\n')
 const testFile = (name: string) =>
   `import { expect, it } from 'vitest'\nimport { ${name} } from './${name}.ts'\n\nit('${name}', () => {\n  expect(${name}()).toBeGreaterThan(0)\n})\n`
 
@@ -305,7 +329,7 @@ describe('test selection', () => {
   )
 
   it.live(
-    'answers a manifest edit outside what resolves modules with the files that name the manifest, unless the lockfile moves',
+    'answers a manifest edit outside what resolves modules with the files that name the manifest, and reads a lockfile edit instead of refusing it',
     () =>
       Effect.gen(function* () {
         yield* fixture.next
@@ -321,18 +345,25 @@ describe('test selection', () => {
           unrecorded: [],
           added: ['path-readers'],
         })
-        yield* fixture.write('pnpm-lock.yaml', 'lockfileVersion: 9.0\n')
-        expect(yield* selection(), 'with the lockfile in the change').toStrictEqual({
+        yield* fixture.write('pnpm-lock.yaml', lockfile('1.0.0'))
+        expect(yield* selection(), 'an added lockfile').toStrictEqual({ _tag: 'Full', reason: 'toolchain', paths: ['pnpm-lock.yaml'] })
+        yield* fixture.next
+        yield* fixture.write('pnpm-lock.yaml', lockfile('1.1.0'))
+        const bumped = yield* selection()
+        expect(bumped._tag === 'Selected' ? bumped.added : bumped, 'a version bump the root importer resolves').toContain('lockfile-consumers')
+        expect(bumped._tag === 'Selected' ? bumped.files : []).toContain('manifest-reader.test.ts')
+        yield* fixture.write('pnpm-lock.yaml', lockfile('1.0.0').replaceAll('left-pad', 'vitest'))
+        expect(yield* selection(), 'a bump of the test runner').toStrictEqual({
           _tag: 'Full',
           reason: 'toolchain',
-          paths: ['package.json', 'pnpm-lock.yaml'],
+          paths: ['pnpm-lock.yaml (vitest or a package it depends on)'],
         })
       }).pipe(Effect.provide(NodeServices.layer)),
     60_000,
   )
 
   it.live(
-    'answers an added, modified or deleted image or plan note with the files that name it, not the whole project',
+    'answers a plan note with the files that name it, and a picture with the capture check only, never the whole project',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -346,8 +377,8 @@ describe('test selection', () => {
         yield* fixture.next
         yield* fixture.write('shots/home.png', 'png')
         yield* fixture.write('plans/notes.md', '# Notes, edited\n')
-        const picked = { _tag: 'Selected', recorded: 2, unrecorded: [], added: ['path-readers'] }
-        expect(yield* selection()).toStrictEqual({ ...picked, files: ['notes.test.ts', 'shots.test.ts'] })
+        const picked = { _tag: 'Selected', recorded: 1, unrecorded: [], added: ['path-readers'] }
+        expect(yield* selection()).toStrictEqual({ ...picked, files: ['notes.test.ts'] })
         yield* fixture.next
         yield* fs.remove(path.join(fixture.root, 'plans/notes.md'))
         expect(yield* selection(), 'a deleted note').toStrictEqual({ ...picked, recorded: 1, files: ['notes.test.ts'] })

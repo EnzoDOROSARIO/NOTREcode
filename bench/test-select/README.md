@@ -350,3 +350,31 @@ workers at load ~27) summed over the lander's 4 workers, plus 10 s of Vitest sta
 lander's signed per-file cache hits are not counted, so it overestimates. Every change is answered against one record
 and this checkout's sources, not each commit's parent. What still refuses most: other markdown (READMEs, skill files,
 `feature-map.md`), `capture-stamps.json`, `features.json`, lint caps, and web modules only browser tests load.
+
+## Lockfile edits, pictures and notes, replayed again (2026-12-07)
+
+The owner's rules of 2026-12-07 (a landing takes at most 6 minutes; a lockfile edit must not mean the whole suite): the
+selector now reads a `pnpm-lock.yaml` edit (the importers it reaches run, the toolchain alone runs all), sends pictures and
+capture stamps to the capture-freshness check, other markdown to the files that read markdown, and feature lists, caps,
+the scene index and unloaded `*.gen.ts` tables to the files that name them
+([tooling/test-select](../../tooling/test-select/README.md#a-lockfile-edit-a-picture-a-note)). Same replay, same record:
+
+| Rules            | Landings | Selected | Whole project: toolchain / unrecorded input / added / deleted |
+| ---------------- | -------- | -------- | ------------------------------------------------------------- |
+| 2026-12-06 rules | 101      | 28       | 73: 25 / 35 / 13 / 0                                          |
+| 2026-12-07 rules | 101      | 53       | 48: 18 / 18 / 8 / 4                                           |
+
+Planted bugs: still **8 caught of 8, 0 false-safe** (pluginhost now a 646-file selection instead of a refusal). The two
+landings of 2026-12-07 on main at replay time both stay whole-project (a non-inert manifest field, an unloaded web
+module): [replay-2026-12-07.json](replay-2026-12-07.json).
+
+Gate time per line, modelled for the selected ones and measured for the whole project:
+
+1. A selection runs on the lander (M1 Pro, 4 workers), which the first sharded run measured 4.8 times as fast per worker
+   as main-check's loaded cachyos log the model reads; scaled by that, selected lines take p50 198 s, p90 258 s.
+2. The whole project now runs sharded across the fleet ([tooling/land-shard](../../tooling/land-shard/README.md)):
+   l-r50-plan2 at 01:41, 1 994 files, **4 m 30 s** (m1 1 301 files in 4 m 05 s, emi 693 in 3 m 55 s plus 35 s install,
+   cachyos skipped at load 12); its whole gate took 4 m 50 s. The landing before it, unsharded on cachyos, took 11 m 02 s
+   of tests and an 11 m 47 s gate.
+
+So the p90 line is about 5 minutes either way, inside the 6-minute rule, before the signed cache's per-file hits.

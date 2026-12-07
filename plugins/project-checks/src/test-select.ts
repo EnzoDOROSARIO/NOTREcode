@@ -1,6 +1,7 @@
 import { Duration, Effect, FileSystem, Option, Path, type PlatformError, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type Selection, TestSelectFailed, type TestSelection } from './contracts.ts'
+import { LockfileImpact } from './lockfile-impact.ts'
 import { segmentPattern, treeGuardsIn } from './tree-guards.ts'
 
 export { type Selection, TestSelectFailed, type TestSelection }
@@ -313,13 +314,28 @@ const readerMarks = (path: string, fields: ReadonlyArray<string> = []): Readonly
   const base = path.slice(path.lastIndexOf('/') + 1)
   // A name every folder has (`README.md`) is spelled by readers of other folders' copies: only the folder marks it.
   const named: ReadonlyArray<Mark> = genericNames.has(base) ? [] : [[literal(base), readsCheckout]]
-  if (/\.(png|jpe?g|webp|gif|avif)$/iu.test(path)) return [[/\.(png|jpe?g|webp|gif|avif)\b/iu, readsCheckout]]
   if (/^plans\/.+\.md$/u.test(path)) return [[/['"`]plans[/'"`]/u, readsCheckout], ...named]
   if (/^docs\/research\/.+\.md$/u.test(path)) return [[/docs\/research|['"`]research['"`]/u, readsCheckout], ...named]
   if (path === 'VISION.md') return named
+  // Any other note is read only by a check that spells Markdown and finds the tree (docs, agents-md, skills, plan
+  // checks): 63 unit files on 2026-12-07, against the whole project an unrecorded README forced before.
+  if (path.endsWith('.md')) return [[/\.md\b/u, readsCheckout]]
+  // Tables a check reads by name, never imports: a plugin's feature list, a ratchet's caps, the scene index, a generated
+  // table no unit test loads. 2026-12-06 sent 14 landings to the whole project for these alone.
+  if (base === 'features.json' || base === 'caps.json' || path === 'tooling/ui-scenes/index.json' || base.endsWith('.gen.ts'))
+    return [[literal(base === 'index.json' ? 'ui-scenes' : base), readsCheckout]]
   if (manifest(path) && fields.length > 0) return [[/package\.json/u, new RegExp(`\\b(${fields.join('|')})\\b`, 'u'), readsCheckout]]
   return []
 }
+
+/**
+ * A picture or a capture stamp: what the capture-freshness check compares, and nothing a unit test imports. The owner's
+ * rule (2026-12-07): a PNG or a stamp selects only that check.
+ */
+const captureInput = (path: string) =>
+  /\.(png|jpe?g|webp|gif|avif)$/iu.test(path) || path === 'apps/web/artifacts/capture-stamps.json' || path.startsWith('apps/web/artifacts/capture-stamps/')
+
+const captureReaderPatterns = ['tooling/capture-freshness/test/*.test.ts'].map(segmentPattern)
 
 /** A module a test file can load: the code an added file can be, as opposed to data a test reads at run time. */
 const moduleFile = (path: string) => /\.(ts|tsx|mts|cts|js|mjs|cjs)$/.test(path) && !path.endsWith('.d.ts')
@@ -607,8 +623,18 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   // A path the record lists as the unit project's config or global setup decides which files run, which no path shape
   // (`toolchain`) can tell: those modules live wherever the project puts them.
   const inputs: ReadonlySet<string> = Option.isSome(records) ? records.value.inputs : new Set<string>()
-  const lockfile = changes.some(change => change.path === 'pnpm-lock.yaml')
-  const edited = lockfile ? [] : changes.filter(change => change.status === 'M' && manifest(change.path)).map(change => change.path)
+  // A lockfile edit is read, not refused: the packages it moved reach some importers, and only the toolchain reaches all.
+  const lockfileEdit = changes.some(change => change.path === 'pnpm-lock.yaml' && change.status === 'M')
+  const lockSides = lockfileEdit ? yield* Effect.all([input.before('pnpm-lock.yaml'), input.after('pnpm-lock.yaml')]) : undefined
+  const impact =
+    lockSides !== undefined && Option.isSome(lockSides[0]) && Option.isSome(lockSides[1])
+      ? LockfileImpact.of({ before: lockSides[0].value, after: lockSides[1].value })
+      : undefined
+  const lockImporters = impact?._tag === 'Importers' ? LockfileImpact.importers(Option.getOrElse(lockSides?.[1] ?? Option.none(), () => '')) : []
+  if (impact?._tag === 'Toolchain') return selectionFull('toolchain', [`pnpm-lock.yaml (${impact.why})`])
+  // A manifest's dependency fields are inert either way: without the lockfile, `--frozen-lockfile` refuses the edit;
+  // with it, the lockfile's importers carry it.
+  const edited = changes.filter(change => change.status === 'M' && manifest(change.path)).map(change => change.path)
   const inert = new Map<string, ReadonlyArray<string>>()
   yield* Effect.forEach(
     edited,
@@ -618,9 +644,11 @@ const answer = Effect.fn('test-select answer')(function* (input: {
       ),
     { discard: true },
   )
-  const marked = (path: string) => (manifest(path) ? inert.has(path) : readerMarks(path).length > 0)
+  const marked = (path: string) =>
+    manifest(path) ? inert.has(path) : readerMarks(path).length > 0 || captureInput(path) || (path === 'pnpm-lock.yaml' && impact?._tag === 'Importers')
   const toolchainPaths = changes
     .map(change => change.path)
+    .filter(path => !(path === 'pnpm-lock.yaml' && impact?._tag === 'Importers'))
     .filter(path => toolchain(path) || (manifest(path) && !inert.has(path)) || inputs.has(absolute(root, path)))
   if (toolchainPaths.length > 0) return selectionFull('toolchain', toolchainPaths)
   // A new test file is selected by the unrecorded rule below: it is on disk, so `vitest list` names it. A new module is
@@ -650,12 +678,21 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   const readers = yield* pathReaders({ root, records: records.value.files, marks, text: input.text })
   const newModules = changes.filter(change => change.status === 'A' && moduleFile(change.path) && !testFile(change.path)).map(change => change.path)
   const loaders = folderLoaders({ root, records: records.value.files, added: newModules })
+  const captures = changes.some(change => captureInput(change.path)) ? universe.filter(file => captureReaderPatterns.some(pattern => pattern.test(file))) : []
+  // The importers the lockfile edit reaches: their own unit files, and every unit file that loaded one of their modules.
+  const reachedImporters = new Set(impact?._tag === 'Importers' ? impact.importers : [])
+  const owned = (file: string) => reachedImporters.has(LockfileImpact.owner(lockImporters, file))
+  const relative = (module: string) => (module.startsWith(`${root}/`) ? module.slice(root.length + 1) : module)
+  const consumers =
+    reachedImporters.size === 0
+      ? []
+      : universe.filter(file => owned(file) || [...(records.value.files.get(file) ?? [])].some(module => owned(relative(module))))
   const { files, unrecorded } = selectedBy({
     records: records.value.files,
     changed: changes,
     universe,
     cwd: root,
-    readers: [...new Set([...tables, ...guards, ...readers, ...loaders])],
+    readers: [...new Set([...tables, ...guards, ...readers, ...loaders, ...captures, ...consumers])],
   })
   const selected = { _tag: 'Selected' as const, files, recorded: files.length - unrecorded.length, unrecorded }
   // The receipt: what the answer carries that no recorded import edge can, so a reader can tell a file the shape of
@@ -665,6 +702,8 @@ const answer = Effect.fn('test-select answer')(function* (input: {
     ...(guards.length > 0 ? (['tree-guards'] as const) : []),
     ...(marks.length > 0 ? (['path-readers'] as const) : []),
     ...(newModules.length > 0 ? (['folder-loaders'] as const) : []),
+    ...(captures.length > 0 ? (['capture-readers'] as const) : []),
+    ...(impact?._tag === 'Importers' ? (['lockfile-consumers'] as const) : []),
   ]
   return receipt.length === 0 ? selected : { ...selected, added: receipt }
 })
