@@ -50,6 +50,12 @@ describe('affected scope', () => {
     }
   })
 
+  it('ignores a changed file no program reads: a markdown note or a picture outside every package does not widen the run', () => {
+    const planned = scope(['plugins/a/src/x.ts', '.agents/skills/verify-maocode/references/feature-map.md', 'apps/web/artifacts/shot.png', 'VISION.md'])
+    assert.strictEqual(planned.mode, 'affected')
+    assert.deepStrictEqual(planned.packages, ['@maocode/plugin-a', '@maocode/plugin-a-test', '@maocode/plugin-b', '@maocode/plugin-b-test'])
+  })
+
   it('covers the whole repository when nothing changed, rather than running a program with no file in it', () => {
     assert.deepStrictEqual(scope([]), { mode: 'all', reason: 'no file changed since the base', packages: [], include: [] })
   })

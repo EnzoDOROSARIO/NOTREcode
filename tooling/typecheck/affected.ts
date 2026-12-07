@@ -43,6 +43,9 @@ const defaultCoverageLimit = 0.6
 
 const all = (reason: string): TypecheckPlan => ({ mode: 'all', reason, packages: [], include: [] })
 
+/** Files no TypeScript program imports or resolves: prose, pictures, plain text and recorded output. */
+const unread = /\.(md|mdx|png|jpe?g|gif|webp|avif|svg|txt|log)$/iu
+
 const isInside = (file: string, directory: string): boolean => file === directory || file.startsWith(`${directory}/`)
 
 /** The package a file belongs to: the deepest package directory above it, so a test package owns its own files. */
@@ -84,8 +87,12 @@ export const plan = (options: {
   readonly coverageLimit?: number
 }): TypecheckPlan => {
   if (options.changed.length === 0) return all('no file changed since the base')
+  // A note or a picture is in no program: it cannot break a type, so it cannot widen the run (2026-12-07: a skill's
+  // feature-map.md made a one-plugin line typecheck the whole repository).
+  const read = options.changed.filter(file => !unread.test(file))
+  if (read.length === 0) return all('only files no program reads changed')
   const roots: Array<PackageScope> = []
-  for (const file of options.changed) {
+  for (const file of read) {
     const owner = ownerOf(file, options.packages)
     if (owner === undefined) return all(`${file} is outside every workspace package`)
     if (!roots.some(candidate => candidate.name === owner.name)) roots.push(owner)
