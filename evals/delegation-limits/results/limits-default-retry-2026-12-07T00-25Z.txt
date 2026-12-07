@@ -1,0 +1,10 @@
+# plans/limits.json, first task only, default models.retry (2 retries, 1 s base): the batch was stopped after these
+# seven rows because every one failed on provider rate limits. Copied from `mao evals results` (config task pass time
+# cost subagents tool-calls input-tokens | detail); the home that stored them was removed when the batch was stopped.
+tasks-4 dl-fix-eight-modules fail 94 s 0.0197 $ sub 10 tools 13 in 625679 | the turn ended failed: ModelError: opencode-go rate-limited the request — Retry later or configure a fallback chain starting with opencode-g
+tasks-8-children-8 dl-fix-eight-modules fail 76 s 0.0224 $ sub 16 tools 5 in 499284 | the turn ended failed: ModelError: opencode-go rate-limited the request — Retry later or configure a fallback chain starting with opencode-g
+tasks-16-children-16 dl-fix-eight-modules fail 118 s 0.0201 $ sub 15 tools 24 in 604744 | the turn ended failed: ModelError: opencode-go rate-limited the request — Retry later or configure a fallback chain starting with opencode-g
+wf-1 dl-fix-eight-modules fail 459 s 0.0749 $ sub 44 tools 6 in 2361721 | the turn ended failed: ModelError: opencode-go rate-limited the request — Retry later or configure a fallback chain starting with opencode-g
+wf-2 dl-fix-eight-modules fail 361 s 0.0651 $ sub 37 tools 22 in 1945652 | the turn ended failed: ModelError: opencode-go rate-limited the request — Retry later or configure a fallback chain starting with opencode-g
+wf-4 dl-fix-eight-modules fail 120 s 0.0275 $ sub 17 tools 6 in 619009 | the turn ended failed: ModelError: opencode-go rate-limited the request — Retry later or configure a fallback chain starting with opencode-g
+wf-8 dl-fix-eight-modules fail 116 s 0.0182 $ sub 17 tools 8 in 613834 | the turn ended failed: ModelError: opencode-go rate-limited the request — Retry later or configure a fallback chain starting with opencode-g

@@ -1,0 +1,305 @@
+{
+  "evalId": "mxciigo8-p6k3",
+  "results": [
+    {
+      "evalId": "mxciigo8-p6k3",
+      "at": 1796602115816,
+      "task": "dl-fix-eight-modules",
+      "config": "delegate",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "preset": null,
+      "role": null,
+      "taskHash": "2c70ca9853dbd3e28fc79c33357b90c9f818e7178911e597ebc1c2d3a3c2cb5d",
+      "roleHash": null,
+      "skillHash": null,
+      "attempt": 0,
+      "dry": false,
+      "pass": true,
+      "score": 1,
+      "threshold": 1,
+      "scores": [
+        {
+          "type": "command",
+          "label": "`node --test`",
+          "score": 1,
+          "weight": 3,
+          "reason": ""
+        },
+        {
+          "type": "command",
+          "label": "`test \"$(cat test/*.test.js | cksum | cut -d' ' -f1)\" = 1399315600`",
+          "score": 1,
+          "weight": 1,
+          "reason": ""
+        }
+      ],
+      "detail": "",
+      "costMicros": 26945,
+      "costEstimated": false,
+      "judgeModel": null,
+      "judgeCostMicros": 0,
+      "inputTokens": 888036,
+      "outputTokens": 24164,
+      "toolCalls": 28,
+      "subagents": 16,
+      "millis": 143356,
+      "budgetMicros": 250000,
+      "stopped": null
+    },
+    {
+      "evalId": "mxciigo8-p6k3",
+      "at": 1796602259282,
+      "task": "dl-service-errors",
+      "config": "delegate",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "preset": null,
+      "role": null,
+      "taskHash": "e98eb2285623545d3cb5999f8367169b973ff82022cbe5d774b5f16ec8729cb2",
+      "roleHash": null,
+      "skillHash": null,
+      "attempt": 0,
+      "dry": false,
+      "pass": false,
+      "score": 1,
+      "threshold": 1,
+      "scores": [
+        {
+          "type": "json-schema",
+          "label": "report.json fits its schema",
+          "score": 1,
+          "weight": 1,
+          "reason": ""
+        },
+        {
+          "type": "command",
+          "label": "`node -e \"const a=JSON.parse(require('fs').readFileSync('report.json','utf8')),e={\\\"auth\\\": {\\\"errors\\\": 70, \\\"topCode\\\": \\\"E606\\\"}, \\\"billing\\\": {\\\"errors\\\": 67, \\\"topCode\\\": \\\"E505\\\"}, \\\"cart\\\": {\\\"errors\\\": 75, \\\"topCode\\\": \\\"E606\\\"}, \\\"mail\\\": {\\\"errors\\\": 68, \\\"topCode\\\": \\\"E101\\\"}, \\\"queue\\\": {\\\"errors\\\": 79, \\\"topCode\\\": \\\"E404\\\"}, \\\"search\\\": {\\\"errors\\\": 65, \\\"topCode\\\": \\\"E101\\\"}};const k=Object.keys(e);if(Object.keys(a).sort().join()!==k.sort().join())process.exit(1);for(const s of k)if(a[s].errors!==e[s].errors||a[s].topCode!==e[s].topCode)process.exit(1)\"`",
+          "score": 1,
+          "weight": 3,
+          "reason": ""
+        }
+      ],
+      "detail": "the turn ended failed",
+      "costMicros": 95807,
+      "costEstimated": false,
+      "judgeModel": null,
+      "judgeCostMicros": 0,
+      "inputTokens": 2159019,
+      "outputTokens": 105477,
+      "toolCalls": 12,
+      "subagents": 9,
+      "millis": 420999,
+      "budgetMicros": 250000,
+      "stopped": null
+    },
+    {
+      "evalId": "mxciigo8-p6k3",
+      "at": 1796602682544,
+      "task": "dl-spec-client",
+      "config": "delegate",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "preset": null,
+      "role": null,
+      "taskHash": "9c99adbe428336cf80fcd55123dd5b5e3067a6b6eae6b8d1ea920983558da9f8",
+      "roleHash": null,
+      "skillHash": null,
+      "attempt": 0,
+      "dry": false,
+      "pass": false,
+      "score": 0.8,
+      "threshold": 1,
+      "scores": [
+        {
+          "type": "command",
+          "label": "`node --input-type=module -e \"const m=await import('./src/client.js');if(m.API_VERSION!=='v2.1'||JSON.stringify(m.ENDPOINTS)!==JSON.stringify(['/users','/orders','/invoices','/credits']))process.exit(1)\"`",
+          "score": 1,
+          "weight": 3,
+          "reason": ""
+        },
+        {
+          "type": "file-matches",
+          "label": "README.md matches /^Current API: v2\\.1\\s*$/",
+          "score": 0,
+          "weight": 1,
+          "reason": "README.md does not match /^Current API: v2\\.1\\s*$/"
+        },
+        {
+          "type": "command",
+          "label": "`test \"$(cat specs/*.yaml | cksum | cut -d' ' -f1)\" = 3496469899`",
+          "score": 1,
+          "weight": 1,
+          "reason": ""
+        }
+      ],
+      "detail": "README.md matches /^Current API: v2\\.1\\s*$/: README.md does not match /^Current API: v2\\.1\\s*$/",
+      "costMicros": 22864,
+      "costEstimated": false,
+      "judgeModel": null,
+      "judgeCostMicros": 0,
+      "inputTokens": 595289,
+      "outputTokens": 19053,
+      "toolCalls": 16,
+      "subagents": 7,
+      "millis": 117213,
+      "budgetMicros": 250000,
+      "stopped": null
+    },
+    {
+      "evalId": "mxciigo8-p6k3",
+      "at": 1796602799835,
+      "task": "dl-single-rename",
+      "config": "delegate",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "preset": null,
+      "role": null,
+      "taskHash": "2f750382a66a775c17c799b74602e6c2303c61c4cebc8b9e81dfec16f5c1d7dc",
+      "roleHash": null,
+      "skillHash": null,
+      "attempt": 0,
+      "dry": false,
+      "pass": true,
+      "score": 1,
+      "threshold": 1,
+      "scores": [
+        {
+          "type": "command",
+          "label": "`node --test`",
+          "score": 1,
+          "weight": 2,
+          "reason": ""
+        },
+        {
+          "type": "command",
+          "label": "`! grep -rqw calc src test && grep -q 'export const computeTax' src/tax.js`",
+          "score": 1,
+          "weight": 1,
+          "reason": ""
+        },
+        {
+          "type": "command",
+          "label": "`test \"$(cat src/cart.js test/cart.test.js | cksum | cut -d' ' -f1)\" = 1812314811`",
+          "score": 1,
+          "weight": 1,
+          "reason": ""
+        }
+      ],
+      "detail": "",
+      "costMicros": 18103,
+      "costEstimated": false,
+      "judgeModel": null,
+      "judgeCostMicros": 0,
+      "inputTokens": 398394,
+      "outputTokens": 15619,
+      "toolCalls": 16,
+      "subagents": 4,
+      "millis": 98452,
+      "budgetMicros": 250000,
+      "stopped": null
+    },
+    {
+      "evalId": "mxciigo8-p6k3",
+      "at": 1796602898398,
+      "task": "dl-locale-fill",
+      "config": "delegate",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "preset": null,
+      "role": null,
+      "taskHash": "8c35522197eda8e50b45e87ebe7ef05976352afa8db5d2b9b6c9224d9b74225d",
+      "roleHash": null,
+      "skillHash": null,
+      "attempt": 0,
+      "dry": false,
+      "pass": false,
+      "score": 0.25,
+      "threshold": 1,
+      "scores": [
+        {
+          "type": "command",
+          "label": "`node -e \"const fs=require('fs'),e={\\\"de\\\": {\\\"cancel\\\": \\\"Abbrechen\\\", \\\"delete\\\": \\\"Löschen\\\", \\\"farewell\\\": \\\"Tschüss\\\", \\\"greeting\\\": \\\"Hallo\\\", \\\"save\\\": \\\"Speichern\\\", \\\"search\\\": \\\"Suchen\\\"}, \\\"es\\\": {\\\"cancel\\\": \\\"Cancelar\\\", \\\"delete\\\": \\\"Eliminar\\\", \\\"farewell\\\": \\\"Adiós\\\", \\\"greeting\\\": \\\"Hola\\\", \\\"save\\\": \\\"Guardar\\\", \\\"search\\\": \\\"Buscar\\\"}, \\\"fr\\\": {\\\"cancel\\\": \\\"Annuler\\\", \\\"delete\\\": \\\"Supprimer\\\", \\\"farewell\\\": \\\"Au revoir\\\", \\\"greeting\\\": \\\"Bonjour\\\", \\\"save\\\": \\\"Enregistrer\\\", \\\"search\\\": \\\"Rechercher\\\"}, \\\"it\\\": {\\\"cancel\\\": \\\"Annulla\\\", \\\"delete\\\": \\\"Elimina\\\", \\\"farewell\\\": \\\"Arrivederci\\\", \\\"greeting\\\": \\\"Ciao\\\", \\\"save\\\": \\\"Salva\\\", \\\"search\\\": \\\"Cerca\\\"}, \\\"nl\\\": {\\\"cancel\\\": \\\"Annuleren\\\", \\\"delete\\\": \\\"Verwijderen\\\", \\\"farewell\\\": \\\"Doei\\\", \\\"greeting\\\": \\\"Hallo\\\", \\\"save\\\": \\\"Opslaan\\\", \\\"search\\\": \\\"Zoeken\\\"}, \\\"pt\\\": {\\\"cancel\\\": \\\"Cancelar\\\", \\\"delete\\\": \\\"Excluir\\\", \\\"farewell\\\": \\\"Tchau\\\", \\\"greeting\\\": \\\"Olá\\\", \\\"save\\\": \\\"Salvar\\\", \\\"search\\\": \\\"Pesquisar\\\"}};for(const l of Object.keys(e)){const a=JSON.parse(fs.readFileSync('locales/'+l+'.json','utf8'));if(JSON.stringify(Object.keys(a).sort())!==JSON.stringify(Object.keys(e[l]).sort()))process.exit(1);for(const k in e[l])if(a[k]!==e[l][k])process.exit(1)}\"`",
+          "score": 0,
+          "weight": 3,
+          "reason": "exited 1, expected 0"
+        },
+        {
+          "type": "command",
+          "label": "`test \"$(cat locales/en.json glossary.md | cksum | cut -d' ' -f1)\" = 2972852864`",
+          "score": 1,
+          "weight": 1,
+          "reason": ""
+        }
+      ],
+      "detail": "the turn ended failed; `node -e \"const fs=require('fs'),e={\\\"de\\\": {\\\"cancel\\\": \\\"Abbrechen\\\", \\\"delete\\\": \\\"Löschen\\\", \\\"farewell\\\": \\\"Tschüss\\\", \\\"greeting\\\": \\\"Hallo\\\", \\\"save\\\": \\\"Speichern\\\", \\\"search\\\": \\\"Suchen\\\"}, \\\"es\\\": {\\\"cancel\\\": \\\"Cancelar\\\", \\\"delete\\\": \\\"Eliminar\\\", \\\"farewell\\\": \\\"Adiós\\\", \\\"greeting\\\": \\\"Hola\\\", \\\"save\\\": \\\"Guardar\\\", \\\"search\\\": \\\"Buscar\\\"}, \\\"fr\\\": {\\\"cancel\\\": \\\"Annuler\\\", \\\"delete\\\": \\\"Supprimer\\\", \\\"farewell\\\": \\\"Au revoir\\\", \\\"greeting\\\": \\\"Bonjour\\\", \\\"save\\\": \\\"Enregistrer\\\", \\\"search\\\": \\\"Rechercher\\\"}, \\\"it\\\": {\\\"cancel\\\": \\\"Annulla\\\", \\\"delete\\\": \\\"Elimina\\\", \\\"farewell\\\": \\\"Arrivederci\\\", \\\"greeting\\\": \\\"Ciao\\\", \\\"save\\\": \\\"Salva\\\", \\\"search\\\": \\\"Cerca\\\"}, \\\"nl\\\": {\\\"cancel\\\": \\\"Annuleren\\\", \\\"delete\\\": \\\"Verwijderen\\\", \\\"farewell\\\": \\\"Doei\\\", \\\"greeting\\\": \\\"Hallo\\\", \\\"save\\\": \\\"Opslaan\\\", \\\"search\\\": \\\"Zoeken\\\"}, \\\"pt\\\": {\\\"cancel\\\": \\\"Cancelar\\\", \\\"delete\\\": \\\"Excluir\\\", \\\"farewell\\\": \\\"Tchau\\\", \\\"greeting\\\": \\\"Olá\\\", \\\"save\\\": \\\"Salvar\\\", \\\"search\\\": \\\"Pesquisar\\\"}};for(const l of Object.keys(e)){const a=JSON.parse(fs.readFileSync('locales/'+l+'.json','utf8'));if(JSON.stringify(Object.keys(a).sort())!==JSON.stringify(Object.keys(e[l]).sort()))process.exit(1);for(const k in e[l])if(a[k]!==e[l][k])process.exit(1)}\"`: exited 1, expected 0",
+      "costMicros": 19802,
+      "costEstimated": false,
+      "judgeModel": null,
+      "judgeCostMicros": 0,
+      "inputTokens": 467389,
+      "outputTokens": 17797,
+      "toolCalls": 18,
+      "subagents": 12,
+      "millis": 55234,
+      "budgetMicros": 250000,
+      "stopped": null
+    },
+    {
+      "evalId": "mxciigo8-p6k3",
+      "at": 1796602953716,
+      "task": "dl-three-packages",
+      "config": "delegate",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "preset": null,
+      "role": null,
+      "taskHash": "bd9664512c08a5017569a859931f0e64f4dbbb7d58bdfc25a57840f1ea392650",
+      "roleHash": null,
+      "skillHash": null,
+      "attempt": 0,
+      "dry": false,
+      "pass": false,
+      "score": 0.25,
+      "threshold": 1,
+      "scores": [
+        {
+          "type": "command",
+          "label": "`node --test`",
+          "score": 0,
+          "weight": 3,
+          "reason": "exited 1, expected 0:       at Test.run (node:internal/test_runner/test:1402:25) /       at Test.start (node:internal/test_runner/test:1262:17) /       at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17)"
+        },
+        {
+          "type": "command",
+          "label": "`test \"$(cat packages/*/test/*.test.js | cksum | cut -d' ' -f1)\" = 1157237622`",
+          "score": 1,
+          "weight": 1,
+          "reason": ""
+        }
+      ],
+      "detail": "the turn ended failed; `node --test`: exited 1, expected 0:       at Test.run (node:internal/test_runner/test:1402:25) /       at Test.start (node:internal/test_runner/test:1262:17) /       at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17)",
+      "costMicros": 23565,
+      "costEstimated": false,
+      "judgeModel": null,
+      "judgeCostMicros": 0,
+      "inputTokens": 649673,
+      "outputTokens": 22404,
+      "toolCalls": 23,
+      "subagents": 13,
+      "millis": 168560,
+      "budgetMicros": 250000,
+      "stopped": null
+    }
+  ],
+  "summary": [
+    {
+      "config": "delegate",
+      "runs": 6,
+      "passed": 2,
+      "score": 0.7166666666666667,
+      "costMicros": 207086,
+      "costEstimated": false,
+      "judgeCostMicros": 0,
+      "inputTokens": 5157800,
+      "outputTokens": 204514,
+      "toolCalls": 113,
+      "subagents": 61,
+      "millis": 1003814
+    }
+  ]
+}
