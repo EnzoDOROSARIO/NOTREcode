@@ -24,6 +24,7 @@ import { ThemeCard, ThemeCards } from './theme-cards.ts'
 import { ThemePicker } from './theme-picker.ts'
 import { FrameRate } from '../theme.ts'
 import { SelectField } from '@maocode/web-plugin/select-field'
+import { PanelParts } from '@maocode/web-plugin/panel'
 
 const { applyAt, invalidText, isWide, omitIn, parseText, problemOf, at: shapeAt, of: shapeOf } = SettingShape
 
@@ -43,6 +44,19 @@ const ThemeChoice = {
 }
 const decodeFrameRate = Schema.decodeUnknownOption(Schema.NumberFromString.pipe(Schema.decodeTo(FrameRate)))
 
+/**
+ * Where the form's writes go (portability R15, VS Code's User / Workspace target): `auto` lets `config.set` pick where
+ * the value wins (the layer that sets it, else the person's profile for what travels with them, else this machine).
+ */
+const SaveTarget = Schema.Literals(['auto', 'profile', 'installation'])
+type SaveTarget = typeof SaveTarget.Type
+const decodeSaveTarget = Schema.decodeUnknownOption(SaveTarget)
+
+/** The profile that applies here, and whether it is the person's own (a built-in one is never written). */
+const ProfileTarget = Schema.Struct({ name: Schema.String, own: Schema.Boolean })
+type ProfileTarget = typeof ProfileTarget.Type
+const ProfilesAnswer = Schema.Struct({ active: Schema.NullOr(Schema.Struct({ name: Schema.String, source: Schema.String })) })
+
 export const ConfigMessage = UiSchema.TaggedEnum({
   Loaded: {
     plugins: Schema.Array(PluginSettings),
@@ -50,7 +64,11 @@ export const ConfigMessage = UiSchema.TaggedEnum({
     themes: Schema.Array(ThemeCard),
     /** Which maocode this is (`installation.version`), for General's About; absent when nothing answered. */
     version: Schema.optionalKey(InstallationVersion),
+    /** The profile that applies here (`profiles.list`); absent when nothing answered. */
+    profile: Schema.optionalKey(Schema.NullOr(ProfileTarget)),
   },
+  /** The Saving to picker: where the next writes go. */
+  ChoseTarget: { target: SaveTarget },
   Failed: { message: Schema.String },
   /** A group's head was pressed: its rows are shown, or hidden again. */
   ToggledGroup: { plugin: Schema.String },
@@ -116,11 +134,21 @@ export class LoadConfig extends Command.Service<LoadConfig>()('config-island/Loa
             client.invoke(uiContributions, {}).pipe(Effect.orElseSucceed(() => [])),
             // Which maocode this is, for General's About: the same answer the CLI and agents get.
             client.invoke(installationVersion, {}).pipe(Effect.option),
+            // The profile Saving to names; without the config plugin's profiles the picker offers this machine only.
+            client.invokeById('profiles.list', {}).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(ProfilesAnswer)),
+              Effect.map(answer =>
+                answer.active === null || answer.active.source === 'missing'
+                  ? null
+                  : { name: answer.active.name, own: answer.active.source === 'home' || answer.active.source === 'project' },
+              ),
+              Effect.orElseSucceed(() => null),
+            ),
           ],
           { concurrency: 'unbounded' },
         ).pipe(
-          Effect.map(([schema, values, entries, version]) => {
-            const loaded = { plugins: schema.plugins, settings: values.settings, themes: ThemeCards.of(entries) }
+          Effect.map(([schema, values, entries, version, profile]) => {
+            const loaded = { plugins: schema.plugins, settings: values.settings, themes: ThemeCards.of(entries), profile }
             return Option.match(version, {
               onNone: () => ConfigMessage.Loaded(loaded),
               onSome: answer => ConfigMessage.Loaded({ ...loaded, version: answer }),
@@ -132,15 +160,19 @@ export class LoadConfig extends Command.Service<LoadConfig>()('config-island/Loa
   )
 }
 
+/** A write's file: `null` lets `config.set` choose where it wins. */
+const WriteTarget = Schema.NullOr(Schema.Literals(['profile', 'installation']))
+type WriteTarget = typeof WriteTarget.Type
+
 export class SetConfigValue extends Command.Service<SetConfigValue>()('config-island/SetConfigValue', {
-  args: { key: Schema.String, value: Schema.Json },
+  args: { key: Schema.String, value: Schema.Json, scope: WriteTarget },
   success: ConfigMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ key, value }: { readonly key: string; readonly value: Schema.Json }) =>
-        client.invoke(configSet, { key, value }).pipe(
+      return ({ key, value, scope }: { readonly key: string; readonly value: Schema.Json; readonly scope: WriteTarget }) =>
+        client.invoke(configSet, scope === null ? { key, value } : { key, value, scope }).pipe(
           Effect.map(result => ConfigMessage.Saved({ key, notice: savedNotice(result) })),
           Effect.catch(error => Effect.succeed(ConfigMessage.Refused({ key, message: describeError(error) }))),
         )
@@ -149,14 +181,14 @@ export class SetConfigValue extends Command.Service<SetConfigValue>()('config-is
 }
 
 export class UnsetConfigValue extends Command.Service<UnsetConfigValue>()('config-island/UnsetConfigValue', {
-  args: { key: Schema.String },
+  args: { key: Schema.String, scope: WriteTarget },
   success: ConfigMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ key }: { readonly key: string }) =>
-        client.invoke(configUnset, { key }).pipe(
+      return ({ key, scope }: { readonly key: string; readonly scope: WriteTarget }) =>
+        client.invoke(configUnset, scope === null ? { key } : { key, scope }).pipe(
           Effect.map(result => ConfigMessage.Saved({ key, notice: `Reset ${key}.${result.restartRequired ? ' Applies after a restart.' : ''}` })),
           Effect.catch(error => Effect.succeed(ConfigMessage.Refused({ key, message: describeError(error) }))),
         )
@@ -296,6 +328,10 @@ const ConfigModel = Schema.Struct({
   error: Schema.String,
   /** The page registry's version the form last drew with. */
   registry: Schema.Number,
+  /** Where the next writes go (the Saving to picker). */
+  saveTo: SaveTarget,
+  /** The profile that applies here, `null` when none does. */
+  profile: Schema.NullOr(ProfileTarget),
 })
 type ConfigModel = typeof ConfigModel.Type
 
@@ -384,7 +420,9 @@ const outsideConfig = (model: ConfigModel, plugin: string, key: string, value: S
 const writeOf = (model: ConfigModel, key: string, value: Schema.Json | undefined) => {
   const plugin = infoOf(model, key)?.plugin ?? ''
   if (model.outside.includes(plugin)) return ConfigureOutside.make({ id: plugin, key, config: outsideConfig(model, plugin, key, value) })
-  return value === undefined ? UnsetConfigValue.make({ key }) : SetConfigValue.make({ key, value })
+  // A target the profile can no longer take (another profile applies now) falls back to where the value wins.
+  const scope: WriteTarget = model.saveTo === 'auto' || (model.saveTo === 'profile' && model.profile?.own !== true) ? null : model.saveTo
+  return value === undefined ? UnsetConfigValue.make({ key, scope }) : SetConfigValue.make({ key, value, scope })
 }
 
 /** What a write to `key` replaces: the value a file layer sets, or nothing when the setting is at its default. */
@@ -461,6 +499,8 @@ const commitAt = (model: ConfigModel, key: string, path: ReadonlyArray<string>, 
 
 const styles = {
   notice: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
+  target: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
+  targetLabel: css.class({ color: 'fg-muted', fontSize: 'sm' }),
   group: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0 }),
   groupHead: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0 }),
   // The title and its count on one line; the description and the id below, as before.
@@ -852,13 +892,14 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
         setting.modified || info.apply === 'restart'
           ? h.span
               .class(styles.source)
+              .attr('data-setting-source', info.key)
               .children(
                 [setting.modified ? sourceText(setting) : '', info.apply === 'restart' ? 'applies after a restart' : '']
                   .filter(part => part !== '')
                   .join(' · '),
               )
           : [],
-        setting.note === null ? [] : h.span.class(styles.source).children(setting.note),
+        setting.note === null ? [] : h.span.class(styles.source).attr('data-setting-note', info.key).children(setting.note),
         model.errors[info.key] === undefined
           ? []
           : h.span
@@ -906,6 +947,41 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
             .children('The conversation reads at this size, in the thread and in the composer.'),
     )
 })
+
+/**
+ * What Saving to offers: the person's own profile (where a value wins: machine settings stay on this machine), or this
+ * machine for everything. Without an own profile this machine is the only target.
+ */
+const targetOptions = (profile: ProfileTarget | null) =>
+  profile?.own === true
+    ? [
+        { value: 'auto', label: `${profile.name} profile` },
+        { value: 'installation', label: 'This machine' },
+      ]
+    : [{ value: 'auto', label: 'This machine' }]
+
+/**
+ * Saving to: the file the next change writes, named before it is made (portability R15; VS Code's Settings target,
+ * Chrome's profile). Each row's "Set in" line names the layer its value comes from.
+ */
+const targetView = ConfigDef.fragment((h, model: ConfigModel) =>
+  h.div
+    .attr('id', 'config-target')
+    .class(styles.target)
+    .children(
+      h.span.class(styles.targetLabel).attr('id', 'config-save-to-label').children('Saving to'),
+      // Two short choices on show at once, as VS Code's User / Workspace row (council round 3), in the page's segmented control.
+      h.div.attr('id', 'config-save-to').children(
+        PanelParts.segmented(h, {
+          label: 'Saving to',
+          value: model.saveTo,
+          options: targetOptions(model.profile),
+          onPick: value => ConfigMessage.ChoseTarget({ target: Option.getOrElse(decodeSaveTarget(value), (): SaveTarget => 'auto') }),
+          marker: 'data-save-to',
+        }),
+      ),
+    ),
+)
 
 /** The last save's one line, with Undo while it can still write back what it replaced (Linear's and Notion's undo toast). */
 // An empty notice takes no slot in the column's gap: General's topics sit at the column's own rhythm.
@@ -1186,9 +1262,12 @@ export const ConfigNoDeps = ConfigDef.make({
       undo: null,
       error: '',
       registry: 0,
+      saveTo: 'auto',
+      profile: null,
     }).run(LoadConfig.make()),
   update: {
-    Loaded: ($, { plugins, settings, themes, version }) => {
+    ChoseTarget: ($, { target }) => $.evolve({ saveTo: target }),
+    Loaded: ($, { plugins, settings, themes, version, profile }) => {
       // A plugin the registry does not list keeps the rows `plugins.info` gave it; one asked for is read once.
       const listed = new Set(plugins.map(plugin => plugin.id))
       const outside = $.model.outside.filter(id => !listed.has(id))
@@ -1200,6 +1279,7 @@ export const ConfigNoDeps = ConfigDef.make({
         outside,
         sources: { ...$.model.sources, ...Object.fromEntries([...unasked.keys()].map(key => [key, null])) },
         version: version ?? $.model.version,
+        profile: profile === undefined ? $.model.profile : profile,
         settings: [...settings, ...$.model.settings.filter(setting => outside.includes(setting.plugin))],
         themes,
         error: '',
@@ -1298,6 +1378,7 @@ export const ConfigNoDeps = ConfigDef.make({
         .attr('data-config-plugin', props.plugin)
         .class(settingsPanel)
         .children(
+          targetView(h, model),
           noticeView(h, model),
           groups.map(rows),
           model.error === '' ? [] : h.p.attr('id', 'config-error').class(inlineError).attr('role', 'alert').children(model.error),
@@ -1317,7 +1398,8 @@ export const ConfigNoDeps = ConfigDef.make({
           // General names no count once read (DSH's General); the search results say how many matched.
           .attr('hidden', model.settings.length > 0 && !searching ? '' : undefined)
           .children(model.settings.length === 0 ? 'Reading settings…' : searching ? `${visible.length} of ${model.settings.length} settings` : ''),
-        searching || model.version === null ? [] : aboutView(h, model.version),
+        // The target first, as VS Code's User / Workspace row sits under its search (council rounds 1 and 2).
+        targetView(h, model),
         searching ? [] : generalView(h, model, byKey),
         searching || grouped.length === 0 ? [] : h.h3.class(styles.topicTitle).attr('id', 'config-every').children('Plugins and runtime'),
         noticeView(h, model),
@@ -1386,6 +1468,8 @@ export const ConfigNoDeps = ConfigDef.make({
               .class(settingsNote)
               .children(props.modifiedOnly && props.query.trim() === '' ? 'Nothing differs from the defaults.' : 'No setting matches.')
           : [],
+        // Which maocode this is reads last, out of the settings' way (council round 2).
+        searching || model.version === null ? [] : aboutView(h, model.version),
         model.error === '' ? h.p.attr('id', 'config-error') : h.p.attr('id', 'config-error').class(inlineError).attr('role', 'alert').children(model.error),
       )
   },

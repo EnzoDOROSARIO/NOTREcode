@@ -103,7 +103,7 @@ describe('Settings › Config on Effect UI', () => {
         .expect(row('runs.pollIntervalMillis'))
         .toHaveAttribute('data-modified', 'false')
         .change(Locator.attr('id', 'setting-runs-pollIntervalMillis'), '250')
-        .expectExact(SetConfigValue.make({ key: 'runs.pollIntervalMillis', value: 250 }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'runs.pollIntervalMillis', value: 250 }))
         .resolve(SetConfigValue, ConfigMessage.Saved({ key: 'runs.pollIntervalMillis', notice: 'Saved runs.pollIntervalMillis.' }))
         .expect(Locator.attr('id', 'config-notice'))
         .toHaveText('Saved runs.pollIntervalMillis.')
@@ -160,7 +160,7 @@ describe('Settings › Config on Effect UI', () => {
         .expect(row('trust.reaskOnChange'))
         .toHaveAttribute('data-modified', 'true')
         .click(Locator.attr('id', `reset-${fieldId('trust.reaskOnChange')}`))
-        .expectExact(UnsetConfigValue.make({ key: 'trust.reaskOnChange' }))
+        .expectExact(UnsetConfigValue.make({ scope: null, key: 'trust.reaskOnChange' }))
         .resolve(UnsetConfigValue, ConfigMessage.Saved({ key: 'trust.reaskOnChange', notice: 'Reset trust.reaskOnChange.' }))
         // Read again: back at its default, it leaves the Modified list.
         .resolve(LoadConfig, loaded({ infos: [poll, other], values: [pollValue, setting({ key: 'trust.reaskOnChange', value: false })] }))
@@ -417,10 +417,10 @@ describe('Settings › Config on Effect UI', () => {
         .expect(Locator.attr('data-pick-flag', 'codex/pinned'))
         .toHaveAttribute('aria-pressed', 'true')
         .click(Locator.attr('data-pick-flag', 'claude/hidden'))
-        .expectExact(SetConfigValue.make({ key: 'web.statusChips', value: { ...value, hidden: ['claude'] } }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'web.statusChips', value: { ...value, hidden: ['claude'] } }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'web.statusChips', message: 'scene' }))
         .click(Locator.attr('data-pick-up', 'claude'))
-        .expectExact(SetConfigValue.make({ key: 'web.statusChips', value: { ...value, hidden: ['claude'], order: ['claude', 'codex'] } }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'web.statusChips', value: { ...value, hidden: ['claude'], order: ['claude', 'codex'] } }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'web.statusChips', message: 'scene' }))
     }),
   )
@@ -449,7 +449,7 @@ describe('Settings › Config on Effect UI', () => {
       const options = selectProps(s.get(row('budgets.operations')), fieldId('budgets.operations', ['$add']))?.options.map(option => option.value)
       assert.deepStrictEqual(options, ['models.invoke', 'code.run'])
       s.click(HtmlLocator.role('button', { name: 'Remove agent.run' }))
-        .expectExact(SetConfigValue.make({ key: 'budgets.operations', value: [] }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'budgets.operations', value: [] }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'budgets.operations', message: 'scene' }))
       const unreadable = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'budgets' })
       unreadable
@@ -534,6 +534,7 @@ describe('Settings › Config on Effect UI', () => {
         .click(Locator.inside(row('x.columns'), HtmlLocator.role('button', { name: 'Add' })))
         .expectExact(
           SetConfigValue.make({
+            scope: null,
             key: 'x.columns',
             value: [
               { id: 'todo', name: 'Todo' },
@@ -557,7 +558,7 @@ describe('Settings › Config on Effect UI', () => {
         .expect(Locator.attr('data-plugin-off', 'x'))
         .toHaveText('Off')
         .click(Locator.attr('id', 'config-enable-x'))
-        .expectExact(SetConfigValue.make({ key: 'x.enabled', value: true }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'x.enabled', value: true }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.enabled', message: 'scene' }))
         // Its settings stay one press away.
         .click(Locator.attr('id', 'config-group-x'))
@@ -609,10 +610,10 @@ describe('Settings › Config on Effect UI', () => {
         .expect(add)
         .toBeDisabled(false)
         .keydown(newValue, 'Enter')
-        .expectExact(SetConfigValue.make({ key: 'x.shortcuts', value: { s: 'inbox', n: 'threads new' } }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'x.shortcuts', value: { s: 'inbox', n: 'threads new' } }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.shortcuts', message: 'scene' }))
         .click(HtmlLocator.role('button', { name: 'Remove s' }))
-        .expectExact(SetConfigValue.make({ key: 'x.shortcuts', value: { n: 'threads new' } }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'x.shortcuts', value: { n: 'threads new' } }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.shortcuts', message: 'scene' }))
     }),
   )
@@ -638,7 +639,7 @@ describe('Settings › Config on Effect UI', () => {
         .expect(Locator.inside(row('x.tokens'), Locator.tag('fieldset')))
         .toHaveCount(1)
         .click(HtmlLocator.role('button', { name: 'Remove SERVER_OWNER' }))
-        .expectExact(SetConfigValue.make({ key: 'x.tokens', value: [] }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'x.tokens', value: [] }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.tokens', message: 'scene' }))
     }),
   )
@@ -670,11 +671,11 @@ describe('Settings › Config on Effect UI', () => {
         ['Codex', 'Vibe'],
       )
       s.childEmit(SelectField, fieldId('x.cli', ['$add']), SelectFieldEvents.Changed({ value: 'codex' }))
-        .expectExact(SetConfigValue.make({ key: 'x.cli', value: { ...value, codex: { binary: '' } } }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'x.cli', value: { ...value, codex: { binary: '' } } }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.cli', message: 'scene' }))
         // A refused save keeps the last edit on show, so Reset takes Claude out of that.
         .click(HtmlLocator.role('button', { name: 'Reset the Claude override' }))
-        .expectExact(SetConfigValue.make({ key: 'x.cli', value: { codex: { binary: '' } } }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'x.cli', value: { codex: { binary: '' } } }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.cli', message: 'scene' }))
     }),
   )
@@ -707,7 +708,7 @@ describe('Settings › Config on Effect UI', () => {
         .expect(Locator.attr('data-setting-override-layer', 'x.cli/claude'))
         .toHaveText('Project')
         .click(HtmlLocator.role('button', { name: 'Reset the Claude override' }))
-        .expectExact(SetConfigValue.make({ key: 'x.cli', value: {} }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'x.cli', value: {} }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.cli', message: 'scene' }))
     }),
   )
@@ -738,7 +739,7 @@ describe('Settings › Config on Effect UI', () => {
       s.resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
         .click(Locator.attr('id', 'config-group-x'))
         .change(Locator.attr('id', 'setting-runs-pollIntervalMillis'), '250')
-        .expectExact(SetConfigValue.make({ key: 'runs.pollIntervalMillis', value: 250 }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'runs.pollIntervalMillis', value: 250 }))
         .resolve(SetConfigValue, ConfigMessage.Saved({ key: 'runs.pollIntervalMillis', notice: 'Saved runs.pollIntervalMillis.' }))
         .resolve(
           LoadConfig,
@@ -750,7 +751,7 @@ describe('Settings › Config on Effect UI', () => {
         .toHaveAccessibleName('Undo the change to runs.pollIntervalMillis')
         // It was the default before: Undo takes the value back out.
         .click(Locator.attr('id', 'config-undo'))
-        .expectExact(UnsetConfigValue.make({ key: 'runs.pollIntervalMillis' }))
+        .expectExact(UnsetConfigValue.make({ scope: null, key: 'runs.pollIntervalMillis' }))
         .resolve(UnsetConfigValue, ConfigMessage.Saved({ key: 'runs.pollIntervalMillis', notice: 'Reset runs.pollIntervalMillis.' }))
         .expect(Locator.attr('id', 'config-undo'))
         .toBeAbsent()
@@ -776,7 +777,7 @@ describe('Settings › Config on Effect UI', () => {
         .toBeAbsent()
         // The page's select (no native one): a pick reaches the form as the SelectField's Changed.
         .childEmit(SelectField, fieldId('x.provider', ['$kind']), SelectFieldEvents.Changed({ value: 'searxng' }))
-        .expectExact(SetConfigValue.make({ key: 'x.provider', value: { id: 'searxng', url: '' } }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'x.provider', value: { id: 'searxng', url: '' } }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.provider', message: 'scene' }))
     }),
   )
@@ -790,7 +791,7 @@ describe('Settings › Config on Effect UI', () => {
         .click(Locator.attr('id', 'config-group-x'))
         .childEmit(SelectField, fieldId('x.prefs', ['mode']), SelectFieldEvents.Changed({ value: '' }))
         // An emptied optional field is a value taken out of the setting, so the save carries the whole value.
-        .expectExact(SetConfigValue.make({ key: 'x.prefs', value: {} }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'x.prefs', value: {} }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.prefs', message: 'scene' }))
     }),
   )
@@ -807,7 +808,7 @@ describe('Settings › Config on Effect UI', () => {
         .expect(segment('Flat'))
         .toHaveAttribute('aria-pressed', 'false')
         .click(segment('Flat'))
-        .expectExact(SetConfigValue.make({ key: 'x.surface', value: { mode: 'flat' } }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'x.surface', value: { mode: 'flat' } }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.surface', message: 'scene' }))
     }),
   )
@@ -980,7 +981,7 @@ describe('Settings › Config on Effect UI', () => {
         .expect(notice)
         .toHaveText(/dracula needs the Themes plugin, which is off: the default theme paints instead\./u)
         .click(Locator.attr('id', 'config-enable-theme-plugin'))
-        .expectExact(SetConfigValue.make({ key: 'themes.enabled', value: true }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'themes.enabled', value: true }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'themes.enabled', message: 'scene' }))
       const gone = yield* HtmlScene.make(ConfigNoDeps, every)
       gone
@@ -1037,10 +1038,10 @@ describe('Settings › Config on Effect UI', () => {
       )
       // A whole setting's Default is its Reset.
       s.childEmit(SelectField, fieldId('x.level'), SelectFieldEvents.Changed({ value: 'two' }))
-        .expectExact(SetConfigValue.make({ key: 'x.level', value: 'two' }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'x.level', value: 'two' }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.level', message: 'scene' }))
         .childEmit(SelectField, fieldId('x.level'), SelectFieldEvents.Changed({ value: '' }))
-        .expectExact(UnsetConfigValue.make({ key: 'x.level' }))
+        .expectExact(UnsetConfigValue.make({ scope: null, key: 'x.level' }))
         .resolve(UnsetConfigValue, ConfigMessage.Refused({ key: 'x.level', message: 'scene' }))
     }),
   )
@@ -1136,10 +1137,10 @@ describe('Settings › Config on Effect UI', () => {
         .toBeAbsent()
         .type(entry, ' maocode ')
         .change(entry, ' maocode ')
-        .expectExact(SetConfigValue.make({ key: 'x.clients', value: ['claude-code', 'maocode'] }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'x.clients', value: ['claude-code', 'maocode'] }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.clients', message: 'scene' }))
         .click(HtmlLocator.role('button', { name: 'Remove claude-code' }))
-        .expectExact(SetConfigValue.make({ key: 'x.clients', value: ['maocode'] }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'x.clients', value: ['maocode'] }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.clients', message: 'scene' }))
     }),
   )
@@ -1183,4 +1184,58 @@ describe('Settings › Config on Effect UI', () => {
       }),
     )
   })
+
+  it.effect('scene: Saving to names where a change goes before it is made, the pick reaches config.set, and a masked row names the winning layer', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
+      const masked = setting({
+        key: 'runs.pollIntervalMillis',
+        value: 500,
+        modified: true,
+        source: 'profile',
+        note: 'Saved to the installation, but the alex profile sets it to 500, which wins: write it there instead.',
+      })
+      s.resolve(
+        LoadConfig,
+        ConfigMessage.Loaded({
+          plugins: [{ id: 'x', description: '', settings: [poll] }],
+          settings: [masked],
+          themes: [],
+          profile: { name: 'alex', own: true },
+        }),
+      )
+      s.expect(Locator.attr('data-save-to', 'auto'))
+        .toHaveText('alex profile')
+        .expect(Locator.attr('data-save-to', 'auto'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-save-to', 'installation'))
+        .toHaveText('This machine')
+      s.expect(Locator.attr('id', 'config-save-to-label'))
+        .toHaveText('Saving to')
+        .click(Locator.attr('id', 'config-group-x'))
+        .expect(Locator.attr('data-setting-source', 'runs.pollIntervalMillis'))
+        .toHaveText('Set in profile · default null')
+        .expect(Locator.attr('data-setting-note', 'runs.pollIntervalMillis'))
+        .toHaveText(masked.note ?? '')
+      const story = yield* Story.make(ConfigNoDeps, every)
+      story
+        .resolve(
+          LoadConfig,
+          ConfigMessage.Loaded({
+            plugins: [{ id: 'x', description: '', settings: [poll] }],
+            settings: [masked],
+            themes: [],
+            profile: { name: 'alex', own: true },
+          }),
+        )
+        .send(ConfigMessage.ChoseTarget({ target: 'installation' }))
+        .send(ConfigMessage.SetAt({ key: 'runs.pollIntervalMillis', path: [], value: 250 }))
+        .expectExact(SetConfigValue.make({ key: 'runs.pollIntervalMillis', value: 250, scope: 'installation' }))
+        .resolve(SetConfigValue, ConfigMessage.Saved({ key: 'runs.pollIntervalMillis', notice: 'Saved runs.pollIntervalMillis.' }))
+        .resolve(LoadConfig, loaded({ infos: [poll], values: [masked] }))
+      const builtin = yield* HtmlScene.make(ConfigNoDeps, every)
+      builtin.resolve(LoadConfig, ConfigMessage.Loaded({ plugins: [], settings: [], themes: [], profile: { name: 'minimal', own: false } }))
+      builtin.expect(Locator.attr('data-save-to', 'auto')).toHaveText('This machine').expect(Locator.attr('data-save-to', 'installation')).toBeAbsent()
+    }),
+  )
 })
