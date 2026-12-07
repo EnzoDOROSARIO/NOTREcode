@@ -247,7 +247,7 @@ export const runsStart = defineOperation({
   id: 'runs.start',
   kind: 'mutation',
   description:
-    'Starts a durable run of a registered kind (see runs.kinds) and drives it until it completes, fails or parks; fork the call and use runs.watch to follow it. Idempotent on `runId`. `timeoutMillis` cancels the run when it runs out; its saga follows the kind’s compensateOn. Runs only when the user asked.',
+    'Starts a durable run of a registered kind (see runs.kinds) and drives it until it completes, fails or parks; fork the call and use runs.watch to follow it. Idempotent on `runId`. With `exclusiveKey`, at most one run per key is live: a start while one is live answers that run instead. `timeoutMillis` cancels the run when it runs out; its saga follows the kind’s compensateOn. Runs only when the user asked.',
   input: Schema.Struct({
     kind: Schema.String,
     input: Schema.Json,
@@ -261,6 +261,11 @@ export const runsStart = defineOperation({
     parentRunId: Schema.optionalKey(Schema.String).annotate({
       description: 'Journals this run as a child of the named run: `runs.children` lists it and cancelling the parent cancels it.',
     }),
+    exclusiveKey: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({
+        description: 'At most one live run per key (one sync pass per binding): a start while one is live answers that run; a settled one frees the key.',
+      }),
+    ),
     timeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 * 24 * 3_600_000 }))).annotate({
       description: 'Cancels the run once this long passed since it started (default: its kind’s timeout).',
     }),
@@ -275,6 +280,26 @@ export const runsStart = defineOperation({
     }),
   }),
   output: RunSummary,
+  error: RunError,
+})
+
+export const RunLease = Schema.Struct({
+  runId: Schema.String,
+  state: RunState,
+  /** Bumped by every claim; a consumer fences its own writes on the epoch its drive read, so a superseded drive writes nothing. */
+  epoch: Schema.Int,
+  /** The process driving the run and until when; null when no process holds it. */
+  owner: Schema.NullOr(Schema.String),
+  leaseUntil: Schema.NullOr(Schema.Number),
+})
+
+export const runsLease = defineOperation({
+  id: 'runs.lease',
+  kind: 'query',
+  description:
+    'Who drives a run and under which epoch: the claim epoch, the owning process and its lease end. A plugin that keeps its own state for a run checks the epoch before writing, so a drive another process took over writes nothing. Read-only.',
+  input: Schema.Struct({ runId: Schema.String }),
+  output: RunLease,
   error: RunError,
 })
 

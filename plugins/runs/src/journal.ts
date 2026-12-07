@@ -120,6 +120,15 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '008-redrive-cap',
     run: statements('ALTER TABLE runs ADD COLUMN redrives INTEGER NOT NULL DEFAULT 0'),
   },
+  {
+    // At most one live run per exclusive key (one sync pass per binding): the partial index admits a second run only
+    // once the first settled, atomically, so two processes starting a pass at once cannot both win.
+    id: '009-exclusive-key',
+    run: statements(
+      'ALTER TABLE runs ADD COLUMN exclusive_key TEXT',
+      `CREATE UNIQUE INDEX runs_exclusive_live ON runs (exclusive_key) WHERE exclusive_key IS NOT NULL AND state NOT IN ('completed', 'failed', 'cancelled')`,
+    ),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -229,6 +238,8 @@ export interface NewRun {
   readonly project?: string | null | undefined
   /** Defaults to the run kind's timeout; `runs.start { timeoutMillis }` wins over it. */
   readonly timeoutMillis?: number | undefined
+  /** At most one live run per key; the insert is ignored while another holds it. */
+  readonly exclusiveKey?: string | undefined
 }
 
 export interface Snapshot {
@@ -303,11 +314,20 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
             const timeoutMillis = run.timeoutMillis ?? null
             const deadlineAt = run.timeoutMillis === undefined ? null : at + run.timeoutMillis
             const rows =
-              yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at, parent_run_id, timeout_millis, deadline_at, project)
-              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${JSON.stringify(run.pin.plugins)}, ${at}, ${at}, ${run.parentRunId ?? null}, ${timeoutMillis}, ${deadlineAt}, ${run.project ?? null})
+              yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at, parent_run_id, timeout_millis, deadline_at, project, exclusive_key)
+              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${JSON.stringify(run.pin.plugins)}, ${at}, ${at}, ${run.parentRunId ?? null}, ${timeoutMillis}, ${deadlineAt}, ${run.project ?? null}, ${run.exclusiveKey ?? null})
               RETURNING run_id`
             return rows.length > 0
           }),
+        ),
+
+      /** The live run holding an exclusive key, if any. */
+      liveExclusive: (key: string) =>
+        query('liveExclusive')(
+          Effect.map(
+            Effect.flatMap(sql`SELECT run_id FROM runs WHERE exclusive_key = ${key} AND state NOT IN ('completed', 'failed', 'cancelled')`, decodeRunIds),
+            rows => Option.fromUndefinedOr(rows[0]?.run_id),
+          ),
         ),
 
       loadRun: (runId: string) =>

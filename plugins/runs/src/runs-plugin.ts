@@ -41,6 +41,7 @@ import {
   runsCancel,
   runsDrive,
   runsGet,
+  runsLease,
   runsKinds,
   runsList,
   runsPause,
@@ -1561,6 +1562,7 @@ const makeEngine = (options: {
             pin: { identity: pin.identity, plugins: pin.plugins },
             timeoutMillis,
             project,
+            exclusiveKey: input.exclusiveKey,
           }
           if (input.parentRunId !== undefined) spec.parentRunId = input.parentRunId
           const created = yield* journal.createRun(spec)
@@ -1578,12 +1580,25 @@ const makeEngine = (options: {
           return Option.some(yield* advance(runId, { rePin: false, steal: true }))
         }).pipe(Effect.onError(() => releasePin(runId))),
       )
-      const settled = Option.isSome(started) ? started.value : yield* Effect.andThen(pin.release, kick(runId))
+      if (Option.isSome(started)) {
+        yield* notifyParent(started.value)
+        return started.value
+      }
+      yield* pin.release
+      // Not created: this id already exists (idempotent start), or another run holds the exclusive key and answers.
+      const holder =
+        input.exclusiveKey === undefined || Option.isSome(yield* journal.loadRun(runId))
+          ? Option.none<string>()
+          : yield* journal.liveExclusive(input.exclusiveKey)
       // A run started as a child (`parentRunId`) can settle on this very drive, and its parent parks on a `child` wait:
       // this is the one settle path outside `exclusiveAdvance`, so it notifies the parent here, after the child's lock.
+      const settled = yield* kick(Option.getOrElse(holder, () => runId))
       yield* notifyParent(settled)
       return settled
     }).pipe(Effect.withSpan('run start', { attributes: { kind: input.kind } }))
+
+  const lease = (runId: string) =>
+    Effect.map(load(runId), row => ({ runId: row.run_id, state: row.state, epoch: row.epoch, owner: row.owner, leaseUntil: row.lease_until }))
 
   const get = (runId: string) =>
     Effect.gen(function* () {
@@ -1882,6 +1897,7 @@ const makeEngine = (options: {
     handover,
     start,
     get,
+    lease,
     load,
     caller,
     stopper,
@@ -1962,6 +1978,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsApprove,
       runsReject,
       runsGet,
+      runsLease,
       runsList,
       runsWatch,
       runsKinds,
@@ -2237,6 +2254,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           run: input => withRunId(input.runId, runId => engine.answer({ ...input, runId, kind: 'reject' })),
         }),
         contribute(runsGet).impl({ name: 'journal', run: input => withRunId(input.runId, engine.get) }),
+        contribute(runsLease).impl({ name: 'journal', run: input => withRunId(input.runId, engine.lease) }),
         replayApprovals,
         contribute(runsList).impl({
           name: 'journal',
