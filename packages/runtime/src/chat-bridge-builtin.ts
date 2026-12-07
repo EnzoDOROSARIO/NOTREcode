@@ -1,7 +1,8 @@
 import { ChatBridgeConfig, unconfiguredHint } from '@maocode/chat-bridge/config'
+import type { ChatAdapter } from '@maocode/chat-bridge/contracts'
 import { Host } from '@maocode/host'
 import { definePlugin } from '@maocode/kernel'
-import { Effect } from 'effect'
+import { Effect, Option, Ref, Stream } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { PluginControl } from './plugin-control.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
@@ -33,6 +34,32 @@ const relayOf = Effect.fn('chat-bridge relay resolve')(function* (config: ChatBr
     } as const
   return { _tag: 'Relay', transport: { url: config.relayUrl, token: token.value } } as const
 })
+
+/**
+ * An adapter that builds the real one the first time it is used and keeps it once it is configured; an unconfigured
+ * answer (a token not stored yet) is built again on the next use, so storing the token needs no restart.
+ */
+const onFirstUse = (build: Effect.Effect<ChatAdapter>) =>
+  Effect.map(Ref.make<Option.Option<ChatAdapter>>(Option.none()), built => {
+    const current = Effect.flatMap(Ref.get(built), kept =>
+      Option.match(kept, {
+        onSome: Effect.succeed,
+        onNone: () => Effect.tap(build, adapter => (adapter.platform === 'none' ? Effect.void : Ref.set(built, Option.some(adapter)))),
+      }),
+    )
+    return {
+      platform: 'discord',
+      openThread: input => Effect.flatMap(current, adapter => adapter.openThread(input)),
+      history: input => Stream.unwrap(Effect.map(current, adapter => adapter.history(input))),
+      post: input => Effect.flatMap(current, adapter => adapter.post(input)),
+      listen: handlers => Effect.flatMap(current, adapter => adapter.listen(handlers)),
+      connection: Effect.flatMap(current, adapter => adapter.connection),
+      channels: Effect.flatMap(current, adapter => adapter.channels),
+      admitGuild: guild => Effect.flatMap(current, adapter => adapter.admitGuild(guild)),
+      owners: Effect.flatMap(current, adapter => adapter.owners),
+      takeover: Effect.flatMap(current, adapter => adapter.takeover),
+    } satisfies ChatAdapter
+  })
 
 export const chatBridgeBuiltin = (): BuiltinPlugin =>
   builtin({
@@ -72,32 +99,35 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
             const channel = config.discordChannel
             if (guild === undefined || channel === undefined) return yield* declared.setup
             const secrets = yield* Secrets
-            const token = yield* secrets.resolve(config.discordToken ?? 'secret:DISCORD_BOT_TOKEN').pipe(Effect.option)
-            if (token._tag === 'None')
-              return yield* chatBridgePlugin({
-                adapter: unconfiguredAdapter({
-                  problem: `${config.discordToken ?? 'secret:DISCORD_BOT_TOKEN'} is not set`,
-                  hint: 'Store the Discord bot token with `mao secrets set DISCORD_BOT_TOKEN`, then restart `mao serve`.',
-                }),
-              }).setup
-            const relay = yield* relayOf(config)
-            if (relay._tag === 'Unconfigured') return yield* chatBridgePlugin({ adapter: unconfiguredAdapter(relay) }).setup
             const host = yield* Host
             // One server per installation home: host and home name it in the bot's single-listener lock.
             const instance = { host: (yield* host.hostname) ?? 'unknown host', home: (yield* PluginControl).home, id: String(host.pid) }
-            const adapter = yield* discord
-              .discordAdapter({
-                token: token.value,
-                guildId: guild,
-                channelId: channel,
-                lockChannelId: config.lockChannel,
-                instance,
-                baseUrl: config.discordApi,
-                relay: relay._tag === 'Relay' ? relay.transport : undefined,
-              })
-              .pipe(Effect.provide(fetchClient.layer))
+            // Built on first use, not here: a token kept in a secret store is read through the kernel, which does not
+            // answer while this generation is still being set up, so a cold `mao serve` found it "not set".
+            const build: Effect.Effect<ChatAdapter> = Effect.gen(function* () {
+              const reference = config.discordToken ?? 'secret:DISCORD_BOT_TOKEN'
+              const token = yield* secrets.resolve(reference).pipe(Effect.option)
+              if (token._tag === 'None')
+                return unconfiguredAdapter({
+                  problem: `${reference} is not set`,
+                  hint: 'Store the Discord bot token with `mao secrets set DISCORD_BOT_TOKEN`, then restart `mao serve`.',
+                })
+              const relay = yield* relayOf(config).pipe(Effect.provideService(Secrets, secrets))
+              if (relay._tag === 'Unconfigured') return unconfiguredAdapter(relay)
+              return yield* discord
+                .discordAdapter({
+                  token: token.value,
+                  guildId: guild,
+                  channelId: channel,
+                  lockChannelId: config.lockChannel,
+                  instance,
+                  baseUrl: config.discordApi,
+                  relay: relay._tag === 'Relay' ? relay.transport : undefined,
+                })
+                .pipe(Effect.provide(fetchClient.layer))
+            })
             return yield* chatBridgePlugin({
-              adapter,
+              adapter: yield* onFirstUse(build),
               prompters: config.prompters ?? 'owner',
               promptChannels: config.promptChannels ?? 'all',
               catchUp: config.catchUp ?? 'offer',
