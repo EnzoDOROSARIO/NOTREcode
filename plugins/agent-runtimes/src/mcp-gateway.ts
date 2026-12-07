@@ -17,3 +17,12 @@ export const mcpGatewayFor = (options: { readonly home: string }): McpGatewaySer
   args: ['mcp', 'serve', '--expose', 'mcp.*', '--exclude', 'mcp.servers.*', '--exclude', 'mcp.approvals.*'],
   env: { MAOCODE_HOME: options.home },
 })
+
+/**
+ * The gateway one turn hands its CLI: its calls run in the turn's thread (`mao mcp serve` reads `MAO_THREAD_ID`), under
+ * that thread's approval mode and settings, and name the run, as a native turn's shell commands do.
+ */
+export const mcpGatewayForTurn = (gateway: McpGatewayServer, turn: { readonly threadId: string; readonly runId: string }): McpGatewayServer => ({
+  ...gateway,
+  env: { ...gateway.env, MAO_THREAD_ID: turn.threadId, MAO_RUN_ID: turn.runId },
+})

@@ -3,7 +3,7 @@ import { presentation } from '@maocode/cli-plugin/presentation'
 import { titleProcess } from '@maocode/host'
 import type { KernelShape } from '@maocode/kernel'
 import { makeNodeHttpServer } from '@maocode/transport'
-import { Deferred, Effect, Layer, Option, Schema } from 'effect'
+import { Config, Deferred, Effect, Layer, Option, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ToolCatalog } from '../catalog.ts'
 import { mcpServersAdd, mcpServersLogin, mcpServersLoginComplete, type ServerConfig, toolsIds } from '../contracts.ts'
@@ -45,10 +45,14 @@ export const serve = defineCliCommand({
         const expose = flags.expose ?? []
         if (expose.length > 0) yield* warnUnmatchedExposes(services.kernel, expose)
         const mcp = yield* Effect.promise(() => import('../index.ts'))
+        // An agent CLI's turn (agent-runtimes) spawns this server with its thread in MAO_THREAD_ID, like every shell
+        // command of a turn: its calls then run in that thread, under the thread's own approval mode and settings.
+        const thread = yield* Config.option(Config.String('MAO_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
         return yield* Layer.launch(
           mcp.layerStdio({
             kernel: services.kernel,
             onBehalfOf: services.participant,
+            scope: Option.match(thread, { onNone: () => ({ project: services.project }), onSome: id => ({ project: services.project, thread: id }) }),
             ...(expose.length === 0 ? {} : { include: expose }),
             ...(flags.exclude === undefined || flags.exclude.length === 0 ? {} : { exclude: flags.exclude }),
           }),

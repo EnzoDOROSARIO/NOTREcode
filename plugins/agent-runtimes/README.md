@@ -317,8 +317,10 @@ the worker cannot report changes it never got to make — so those edits stay on
    contradict its own permission model. maocode shows calls/results for the transcript and moves on.
 6. **Usage is measured, cost is a caveat.** Claude reports conversation-level `total_cost_usd`; it is recorded as
    reported. Codex reports tokens only.
-7. **The CLI owns its loop and approvals.** The runtime offers it no maocode tools, no `approvalMode` and a nominal
-   `maxSteps` (the CLI decides when to stop). Its own permission flags are what `args` is for.
+7. **The CLI owns its loop and approvals.** The runtime offers it no `approvalMode` and a nominal `maxSteps` (the CLI
+   decides when to stop). Its own permission flags are what `args` is for. maocode's tools reach it through the MCP
+   gateway (`agent-runtimes.mcpGateway`, Claude Code and Codex): `mao mcp serve` with the turn's `MAO_THREAD_ID` and
+   `MAO_RUN_ID`, so each call runs in that thread, under the thread's own approval mode.
 
 ## Tests
 

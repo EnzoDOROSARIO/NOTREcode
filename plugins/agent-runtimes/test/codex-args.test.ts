@@ -163,13 +163,26 @@ describe.concurrent('a codex turn on the CLI', () => {
   )
 
   live(
-    'hands a turn on this machine the MCP gateway the runtime was set up with',
+    'hands a turn on this machine the MCP gateway the runtime was set up with, scoped to the turn’s thread and run',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const text = yield* codexTurn(dirs).pipe(Effect.provideService(McpGateway, mcpGatewayFor({ home: dirs.home })))
-        assert.include(text, '--sandbox read-only -c mcp_servers.maocode.command="mao" -c mcp_servers.maocode.args=')
-        assert.include(text, `mcp_servers.maocode.env={ MAOCODE_HOME = "${dirs.home}" } ping]`)
+        const seen = yield* session(
+          { ...dirs, mode: 'protocols', providers: [codexProvider(dirs.fakeCli)] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('ping')
+            const run = yield* kernel.invoke(agentRun, { threadId, agent: 'codex', wait: true })
+            assert.strictEqual(run.state, 'completed')
+            return { threadId, runId: run.runId, text: textOf(yield* messagesOf(threadId)) }
+          }),
+        ).pipe(Effect.provideService(McpGateway, mcpGatewayFor({ home: dirs.home })))
+        assert.include(seen.text, '--sandbox read-only -c mcp_servers.maocode.command="mao" -c mcp_servers.maocode.args=')
+        // The calls the agent makes through maocode's server run in its own thread, as its shell commands' `mao` calls do.
+        assert.include(
+          seen.text,
+          `mcp_servers.maocode.env={ MAOCODE_HOME = "${dirs.home}", MAO_THREAD_ID = "${seen.threadId}", MAO_RUN_ID = "${seen.runId}" } ping]`,
+        )
       }),
     spawns(1),
   )

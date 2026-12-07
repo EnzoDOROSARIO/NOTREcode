@@ -52,4 +52,52 @@ describe('mao mcp serve', () => {
     // Spawns the real CLI, which boots every capability before it answers `initialize`.
     30_000,
   )
+
+  it.live(
+    'a CLI agent turn hands it MAO_THREAD_ID: its calls run in that thread, so the thread’s own approval mode applies',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const fs = yield* FileSystem.FileSystem
+        const main = path.join(import.meta.dirname, '..', 'src', 'main.ts')
+        const thread = 'thread-scoped-by-env'
+        // `mao config set approvals.mode full-access --scope thread --thread <id>` writes this file.
+        yield* fs.makeDirectory(path.join(dirs.home, 'data', 'config', 'threads'), { recursive: true })
+        yield* fs.writeFileString(path.join(dirs.home, 'data', 'config', 'threads', `${thread}.json`), JSON.stringify({ approvals: { mode: 'full-access' } }))
+        const kernel = yield* makeKernel([mcpPlugin({ connectTimeout: '20 seconds' })])
+        const env = { MAOCODE_HOME: dirs.home, MAOCODE_PROJECT: dirs.project }
+        const connect = (name: string, extra: Record<string, string>) =>
+          kernel.invoke(mcpServersAdd, {
+            server: {
+              name,
+              transport: { _tag: 'Stdio', command: 'node', args: [main, 'mcp', 'serve', '--expose', 'approvals.getMode'], env: { ...env, ...extra } },
+            },
+          })
+        const modeOf = (name: string) =>
+          kernel.invokeEncoded(`mcp.${name}.approvals.getMode`, {}).pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(ToolOutput)),
+            Effect.map(output => output.text),
+          )
+        const scoped = yield* connect('turn', { MAO_THREAD_ID: thread })
+        assert.strictEqual(scoped.state, 'connected', scoped.error ?? '')
+        const inThread = yield* modeOf('turn')
+        assert.include(inThread, 'full-access')
+        assert.include(inThread, '"thread"')
+        const unscoped = yield* connect('plain', {})
+        assert.strictEqual(unscoped.state, 'connected', unscoped.error ?? '')
+        assert.include(yield* modeOf('plain'), '"default"', 'without the variable the server answers for no thread')
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            SqlitePlatform.node({ filename: ':memory:' }),
+            NodeServices.layer,
+            layerEnvSecrets().pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
+          ),
+        ),
+      ),
+    // Spawns the real CLI twice; each boots every capability before it answers `initialize`.
+    60_000,
+  )
 })

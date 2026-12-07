@@ -29,6 +29,7 @@ import {
 } from '@maocode/agent-runtime-contracts'
 import { externalStep, ExternalReceipt, ExternalTurnReceipt, type ExternalTurnIntent, intentStep } from './external-receipt.ts'
 import { ExternalThreadHistory } from './history.ts'
+import { mcpGatewayForTurn } from './mcp-gateway.ts'
 import { publishAgentOsc } from './notification.ts'
 import { KeeperClient } from './keeper/client.ts'
 import { type KeeperOptions, runExternalProcess, type StartedCli } from './process.ts'
@@ -734,7 +735,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               sessionId: resumable,
               fullAccess,
               // A worker's `mao mcp serve` would reach another installation: the remote runner never passes it on.
-              mcpGateway: deps.mcpGateway,
+              mcpGateway: deps.mcpGateway === undefined ? undefined : mcpGatewayForTurn(deps.mcpGateway, { threadId: input.threadId, runId }),
               model: runModel,
               exportDir,
               register: (started: StartedCli) => deps.register({ runId, thread: input.threadId, started }),
