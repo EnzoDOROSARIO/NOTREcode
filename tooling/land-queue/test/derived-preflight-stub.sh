@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# derived-preflight-stub.sh: a gate whose only reds are the checks a generator owns (regen, fmt, map) is repaired and
+# committed on the staged tree instead of refused (2026-12-07); a red no generator owns, or a TODO cell a person must
+# fill, still refuses. Runs the real gates() against a fake checkout, with node/pnpm answering the gate's own commands.
+set -u
+LG=$(cd "$(dirname "$0")/.." && pwd)/land-git.sh
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+pass=0 fail=0
+check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
+export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+export W=$T/work G=$T/gates
+git init -q --bare "$T/origin.git"
+git init -q -b main "$W" && cd "$W" || exit 1
+echo base >a.txt && git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
+mkdir -p tooling/land-queue tooling/land-shard tooling/land-line
+for f in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.sh tooling/land-shard/rerun-alone.sh tooling/land-line/set-budgets.sh tooling/land-queue/gates.ts; do echo '#' >"$f"; done
+git add -A && git commit -qm gates && git push -q origin main
+bash "$(dirname "$LG")/setup-lander.sh" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
+  --gates "$G" --gate-logs "$T/x/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
+  --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
+export LANDER_CONFIG=$T/conf/lander.conf
+mkdir -p "$G" "$T/x" && : >"$T/x/known-reds.txt"
+# The fake toolchain: node answers the gate's commands, pnpm installs and runs the system project for free. A stale
+# generated file is unformatted and stale; `regen` rewrites it from source; a `map --check` fails while $T/map-todo exists.
+mkdir -p "$T/bin"
+cat >"$T/bin/node" <<EOF
+#!/usr/bin/env bash
+case "\$*" in
+  "tooling/cache/main.ts run "*) exit 1 ;;
+  --run\ regen\ --\ --check) ! grep -rqs stale "$W"/*.gen.ts 2>/dev/null ;;
+  --run\ regen*\ --\ --check*) ! grep -rqs stale "$W"/*.gen.ts 2>/dev/null ;;
+  --run\ regen*) for f in "$W"/*.gen.ts; do [ -e "\$f" ] && printf '// fresh\n' >"\$f"; done; echo "regenerated 1 file" ;;
+  --run\ fmt*) ! grep -rqs stale "$W"/*.gen.ts 2>/dev/null ;;
+  --run\ typecheck*|--run\ lint*|--run\ features:check*) exit 0 ;;
+  "verification/src/scratch/main.ts map --fix") echo "map --fix: 0 operations cell(s) from the registry"; exit 0 ;;
+  "verification/src/scratch/main.ts map --check") [ ! -e "$T/map-todo" ] ;;
+  *) exit 0 ;;
+esac
+EOF
+printf '#!/usr/bin/env bash\nexit 0\n' >"$T/bin/pnpm"
+chmod +x "$T/bin/"*
+# gates() calls unit_tests by name: a stub stands in for the selector and the shards.
+run_gate() { # run_gate → GATERV, GATETIME
+  PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
+    . "$1"
+    MEMBERS=(one); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
+    unit_tests() { echo "unit ran"; }
+    gates; echo "RC=$? FAILGATE=${FAILGATE:-} FAILLINE=${FAILLINE:-}" >"$2"; echo "$GATETIME" >"$3"' _ "$LG" "$T/rc" "$T/gatetime" >"$T/out" 2>&1
+  GATERV=$(sed -n 's/^RC=\([0-9]*\).*/\1/p' "$T/rc"); GATETIME=$(cat "$T/gatetime" 2>/dev/null)
+  [ "${STUB_DEBUG:-0}" = 1 ] && cat "$T/rc"
+}
+printf '// stale\n' >"$W/stale.gen.ts" && git add -A && git commit -qm "a line that forgot to regenerate" -q
+run_gate
+check "only derived checks red: the gate repairs and passes" '[ "$GATERV" = 0 ] && ! echo "$GATETIME" | grep -q "not waited"'
+check "the repair is one commit on the staged tree" '[ "$(git log --format=%s -1)" = "chore(derived): regenerate what the line left stale" ]'
+check "the verdict says what was regenerated" 'echo "$GATETIME" | grep -q "; derived 1 file(s) regenerated and committed in "'
+check "the repaired tree is clean" '[ -z "$(git status --porcelain)" ]'
+# A map row a person must fill: --fix stages it, the check still refuses.
+: >"$T/map-todo"; printf '// stale\n' >"$W/stale.gen.ts" && git add -A && git commit -qm "stale again"
+run_gate
+check "a TODO cell a person must fill still refuses" '[ "$GATERV" != 0 ] && [ "$(sed -n "s/^RC=[0-9]* FAILGATE=\([^ ]*\).*/\1/p" "$T/rc")" = map ]'
+check "the refusal names the map, not the regenerated file" 'echo "$GATETIME" | grep -q "derived .* regenerated"'
+rm -f "$T/map-todo"
+# A red no generator owns is never repaired: the stage keeps the line as it was.
+printf 'base\n' >"$W/a.txt" && git commit -qam "make typecheck red" --allow-empty
+cat >"$T/bin/node" <<EOF2
+#!/usr/bin/env bash
+case "\$*" in
+  "tooling/cache/main.ts run "*) exit 1 ;;
+  --run\ typecheck*) exit 1 ;;
+  *) exit 0 ;;
+esac
+EOF2
+chmod +x "$T/bin/node"
+before=$(git rev-parse HEAD)
+run_gate
+check "a typecheck red is not repaired and refuses" '[ "$GATERV" != 0 ] && [ "$(sed -n "s/^RC=[0-9]* FAILGATE=\([^ ]*\).*/\1/p" "$T/rc")" = typecheck ]'
+check "no commit lands on a red a generator does not own" '[ "$(git rev-parse HEAD)" = "$before" ]'
+# Unit: the ownership test itself.
+owned=$(LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '. "$1"; for n in typecheck lint fmt regen map features tests system; do echo 0 >"$G/$n.rc"; done; echo 1 >"$G/fmt.rc"; derived_owned; echo $?' _ "$LG")
+check "a lone fmt red is derived-owned" '[ "$owned" = "0" ]'
+owned=$(LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '. "$1"; for n in typecheck lint fmt regen map features tests system; do echo 0 >"$G/$n.rc"; done; echo 1 >"$G/fmt.rc"; echo 1 >"$G/lint.rc"; derived_owned; echo $?' _ "$LG")
+check "a lint red beside it is not" '[ "$owned" = "1" ]'
+[ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; cat "$T/out"; echo "--- rc"; cat "$T/rc"; echo "--- gate"; cat "$T/gatetime"; for n in typecheck lint fmt regen map features tests system; do echo "$n rc=$(cat "$G/$n.rc" 2>/dev/null)"; done; }
+echo "pass=$pass fail=$fail"
+[ "$fail" = 0 ]

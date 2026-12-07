@@ -331,6 +331,38 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
   done
 }
 
+# Derived files never refuse a line (2026-12-07): a generated file comes from source, so a line that carries a stale
+# copy of one (regen), an unformatted one (fmt) or a feature map whose registry columns moved (map) is repaired and
+# committed here instead of being refused. The three checks then run once more; a TODO cell that needs a person, and
+# every red a generator does not own, still refuses. Costs a green gate nothing: it runs only after a failure.
+derived_owned() { # the only red steps are the ones derived_fix owns → 0
+  local n reds=0
+  for n in typecheck lint fmt regen map features tests system; do
+    [ "$(cat "$G/$n.rc" 2>/dev/null)" = 0 ] && continue
+    case $n in fmt | regen | map) reds=$((reds + 1)) ;; *) return 1 ;; esac
+  done
+  [ $reds -gt 0 ]
+}
+derived_fix() { # regenerate, format, write the map's registry columns, commit what changed, re-check the three
+  local t; t=$(date +%s)
+  ( timeout 900 node --run regen >"$G/derived-regen.log" 2>&1
+    timeout 600 node verification/src/scratch/main.ts map --fix >"$G/derived-map.log" 2>&1
+    timeout 600 node --run fmt >"$G/derived-fmt.log" 2>&1 ) || true
+  if [ -n "$(git status --porcelain)" ]; then
+    git add -A
+    git commit -q -m "chore(derived): regenerate what the line left stale" \
+      -m "Derived files come from source. The landing batch regenerates them on the staged tree and commits the result, so a stale copy never refuses a line; the gate checks the committed tree again." \
+      -m "Files: $(git diff-tree --no-commit-id --name-only -r HEAD | tr '\n' ' ' | cut -c1-300)"
+    DERIVEDNOTE="; derived $(git diff-tree --no-commit-id --name-only -r HEAD | wc -l | tr -d ' ') file(s) regenerated and committed in $(($(date +%s) - t))s"
+  else
+    DERIVEDNOTE="; derived checks re-ran in $(($(date +%s) - t))s, no file changed"
+  fi
+  g fmt cached fmt-check node --run fmt:check
+  g regen cached regen-check node --run regen -- --check
+  g map node verification/src/scratch/main.ts map --check
+  wait
+}
+
 gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
   rm -rf "$G"; mkdir -p "$G"; GATESTART=$(date +%s); load_cap
   # The gate runs its helpers from the gated tree, never from hand-copied host files (2026-12-07: cachyos had a land-git
@@ -368,11 +400,14 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
   g tests unit_tests
   g system pnpm exec vitest run --project system --maxWorkers=2 $SYSTEM_ALWAYS $(for t in $TESTS; do case $t in *.system.test.ts) echo "$t" ;; esac; done)
   wait
+  # A red only a generator can explain is repaired, not refused (see derived_fix above).
+  DERIVEDNOTE=""
+  derived_owned && derived_fix
   SELECTNOTE=$(cat "$G/select.note" 2>/dev/null)
   [ "$(cat "$G/tests.rc")" != 0 ] && triage tests
   [ "$(cat "$G/system.rc")" != 0 ] && triage system
   HITS=$(cat "$G"/*.cache.json 2>/dev/null | grep -c '"hit":"')
-  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE)"
+  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE)"
   for n in typecheck lint fmt regen map features tests system; do
     if [ "$(cat "$G/$n.rc" 2>/dev/null)" != 0 ]; then
       FAILGATE=$n
