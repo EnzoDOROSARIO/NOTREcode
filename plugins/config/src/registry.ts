@@ -1,5 +1,5 @@
 import { type BuiltinPlugin, InstallationConfigFile, runtimeSettings } from '@maocode/runtime'
-import { settingSourceKey, settingUnitKey } from '@maocode/runtime/schemas'
+import { settingKindKey, settingSourceKey, settingUnitKey } from '@maocode/runtime/schemas'
 import { Schema } from 'effect'
 import type { ConfigScope, PluginSettings, SettingInfo } from './contracts.ts'
 
@@ -37,7 +37,9 @@ const JsonSchemaRecord = Schema.Record(Schema.String, Schema.Json)
 /** `Schema.toJsonSchemaDocument` output as plain JSON, so it can travel in an operation's output. */
 const jsonSchemaOf = (schema: Schema.Top): JsonSchema =>
   Schema.decodeUnknownSync(JsonSchemaRecord)(
-    Schema.toJsonSchemaDocument(schema, { includeAnnotationKey: key => key === settingUnitKey || key === settingSourceKey }).schema,
+    Schema.toJsonSchemaDocument(schema, {
+      includeAnnotationKey: key => key === settingUnitKey || key === settingSourceKey || key === settingKindKey,
+    }).schema,
   )
 
 const isObject = (value: Schema.Json | undefined): value is JsonSchema => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -236,7 +238,8 @@ const coreDefinition =
         scopes: runtime?.thread === true ? [...scopes, 'thread'] : scopes,
         saves: setting.machine === true || !scopes.includes('project') ? 'installation' : 'profile',
         apply: runtime?.apply ?? 'restart',
-        secret: setting.secret ?? false,
+        // A descriptor may hold credentials (`server.tokens`); the alias mapping is the fallback, never the only rule.
+        secret: setting.secret ?? setting.path.join('.') === 'secrets',
         hasDefault: setting.default !== undefined,
         default: setting.default ?? null,
         env: setting.env?.name ?? null,

@@ -1,10 +1,16 @@
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { Schema } from 'effect'
+
+/** A `provider/model` id (`models.list` names them): a settings form draws the model picker for it. */
+const ModelId = Schema.String.annotate({ [settingKindKey]: 'model' })
+const Model = ModelId.check(Schema.isNonEmpty())
+const Account = Schema.String.annotate({ [settingKindKey]: 'account' })
 
 /** A named slot a template leaves for the owner to fill (`slots.<name>`): a model nobody here can name yet. */
 const SlotName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/))
 
 /** A route as the owner gives it: the model (`provider/model`) and the account that pays, when it is not the default. */
-export const SlotRoute = Schema.Struct({ model: Schema.NonEmptyString, account: Schema.optionalKey(Schema.NonEmptyString) })
+export const SlotRoute = Schema.Struct({ model: Model, account: Schema.optionalKey(Account) })
 export type SlotRoute = typeof SlotRoute.Type
 
 /**
@@ -13,7 +19,7 @@ export type SlotRoute = typeof SlotRoute.Type
  */
 export const ListedRoute = Schema.Struct({
   provider: Schema.NonEmptyString,
-  account: Schema.NonEmptyString,
+  account: Account,
   prefer: Schema.NonEmptyArray(Schema.NonEmptyString),
 })
 export type ListedRoute = typeof ListedRoute.Type

@@ -1,4 +1,5 @@
 import { SshTarget } from '@maocode/compute/contracts'
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { Schema } from 'effect'
 
 const HostPath = Schema.String.check(Schema.isPattern(/^\//)).annotate({ description: 'An absolute path on the host.' })
@@ -123,7 +124,7 @@ export const MicrovmCloudOptions = Schema.Struct({
    * `secret:ALIAS` of the cloud API key, resolved per operation into the CLI child's `MSB_API_KEY` and nowhere else.
    * Default `secret:MSB_API_KEY`.
    */
-  apiKey: Schema.optionalKey(Schema.String),
+  apiKey: Schema.optionalKey(Schema.String.annotate({ [settingKindKey]: 'secret' })),
   /**
    * The URL the worker inside the sandbox dials, as this installation reaches it (`wss://` or `https://`). Required: the
    * enrollment URL is the coordinator's own view (often loopback) and would make the guest dial itself.

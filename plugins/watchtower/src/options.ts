@@ -1,5 +1,9 @@
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { FeatureStatus, type Source, Source as SourceSchema } from './contracts.ts'
+
+/** A `provider/model` id (`models.list` names them): a settings form draws the model picker for it. */
+const ModelId = Schema.String.check(Schema.isNonEmpty()).annotate({ [settingKindKey]: 'model' })
 
 const harnesses = 'Harnesses'
 const orchestrators = 'Orchestrators'
@@ -460,7 +464,7 @@ export const WatchtowerOptions = Schema.Struct({
     Schema.Struct({
       enabled: Schema.Boolean,
       /** A cheap model; default `deepseek/deepseek-chat`. */
-      model: Schema.optionalKey(Schema.String).annotate({ description: 'A cheap model; default `deepseek/deepseek-chat`.' }),
+      model: Schema.optionalKey(ModelId).annotate({ description: 'A cheap model; default `deepseek/deepseek-chat`.' }),
       maxOutputTokens: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
     }).annotate({ description: 'The model summary of what changed: off until it is enabled, because it spends money.' }),
   ),

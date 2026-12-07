@@ -1,14 +1,11 @@
 import { discordReplyProfile } from '@maocode/agent-loop/settings'
+import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { Schema } from 'effect'
 
-/**
- * The chat bridge's configuration (`plugins.builtin.chat-bridge.config`), schema-only so the runtime and the settings
- * registry read it without loading the plugin. The token is a `secret:` reference resolved server-side; the server and
- * channel ids are what Discord shows with Developer Mode on (right-click → Copy ID).
- */
 const SecretRef = Schema.String.check(
   Schema.isPattern(/^secret:[\w.-]+$/u, { message: 'a token is a secret reference such as secret:DISCORD_BOT_TOKEN, never the token itself' }),
-)
+).annotate({ format: secretReferenceFormat, [settingKindKey]: 'secret' })
 const DiscordId = Schema.String.check(Schema.isPattern(/^\d{5,25}$/u, { message: 'a Discord id is its digits, copied with Developer Mode on' }))
 
 export const ChatBridgeConfig = Schema.Struct({

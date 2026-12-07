@@ -154,6 +154,21 @@ export const settingUnitKey = 'x-unit'
  */
 export const settingSourceKey = 'x-source'
 
+/**
+ * The annotation key a text setting carries what it holds, when it holds the id of something the installation lists
+ * (`x-kind: 'model'`) instead of free text: `models.list` names the models, `accounts.list` the accounts, and a
+ * `secret:ALIAS` reference the aliases (`secrets.list`). The form then draws that thing's picker, never a text box; a
+ * name that reads like one of them (a model id, an API key, an account) and carries no annotation fails the tree guard
+ * (`apps/web/test/setting-kinds.test.ts`).
+ */
+export const settingKindKey = 'x-kind'
+
+export const settingKinds = ['model', 'account', 'secret'] as const
+
+/** What a setting's value names beyond itself, when it names an id the picker can list. */
+export const SettingKind = Schema.Literals(settingKinds)
+export type SettingKind = typeof SettingKind.Type
+
 export const SettingSource = Schema.Struct({
   operation: Schema.NonEmptyString,
   input: Schema.optionalKey(Schema.Json),

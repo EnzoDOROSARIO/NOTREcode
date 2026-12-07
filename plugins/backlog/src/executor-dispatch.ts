@@ -1,10 +1,14 @@
 import { CurrentInvocation, Kernel, contribute } from '@maocode/kernel'
 import { fleetWorkers } from '@maocode/fleet/contracts'
 import { type OrdersPreview, plansPreviewOrders, OrdersRequest } from '@maocode/plans/contracts'
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { activity, runKind, RunScope } from '@maocode/runs/authoring'
 import { runsGet, runsResume, runsStart } from '@maocode/runs/contracts'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { backlogDispatchOrder, DispatchFailure, DispatchReport, type DispatchState, backlogGet, backlogReady, backlogStart, type Link } from './contracts.ts'
+
+/** A `provider/model` id (`models.list` names them): a settings form draws the model picker for it. */
+const ModelId = Schema.NonEmptyString.annotate({ [settingKindKey]: 'model' })
 
 /**
  * One reviewed executor packet, dispatched from a named lane: a single bounded tick that starts at most one order, from
@@ -33,7 +37,7 @@ const dispatchRunKind = 'backlog.dispatchOrder'
 const DispatchExecution = Schema.Struct({
   workerId: Schema.NonEmptyString.annotate({ description: 'The fleet worker whose CLI profile holds `account`.' }),
   account: Schema.NonEmptyString.annotate({ description: 'The exact account the attempt runs as, never a profile path.' }),
-  model: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The model the attempt runs on; omitted means its own.' }),
+  model: Schema.optionalKey(ModelId).annotate({ description: 'The model the attempt runs on; omitted means its own.' }),
 })
 type DispatchExecution = typeof DispatchExecution.Type
 

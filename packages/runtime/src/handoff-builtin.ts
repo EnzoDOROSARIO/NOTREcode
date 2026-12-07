@@ -1,6 +1,10 @@
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
+
+/** A `provider/model` id (`models.list` names them): a settings form draws the model picker for it. */
+const ModelId = Schema.String.check(Schema.isNonEmpty()).annotate({ [settingKindKey]: 'model' })
 
 const HandoffConfig = Schema.Struct({
   /** Byte budget of a handoff brief. Default 16000. */
@@ -8,7 +12,7 @@ const HandoffConfig = Schema.Struct({
     description: 'Byte budget of a handoff brief. Default 16000.',
   }),
   /** A model-written summary in every summarize brief (spends tokens per handoff). Off by default; `model` is the summarizer. */
-  modelSummary: Schema.optionalKey(Schema.Struct({ enabled: Schema.Boolean, model: Schema.optionalKey(Schema.NonEmptyString) })).annotate({
+  modelSummary: Schema.optionalKey(Schema.Struct({ enabled: Schema.Boolean, model: Schema.optionalKey(ModelId) })).annotate({
     description: 'A model-written summary in every summarize brief (spends tokens per handoff). Off by default; `model` is the summarizer.',
   }),
 })

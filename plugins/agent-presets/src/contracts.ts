@@ -1,5 +1,6 @@
 import { agentPresetsResolve, PresetResolution, PresetResolveFailed } from '@maocode/agent-loop/seams'
 import { defineOperation } from '@maocode/kernel'
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { Schema } from 'effect'
 
 export { agentPresetsResolve, PresetResolution, PresetResolveFailed }
@@ -71,7 +72,7 @@ export const AgentPreset = Schema.Struct({
   /** The role prompt, appended to the agent's system prompt after a blank line. */
   instructions: Schema.String,
   /** A model route id (`provider/model`); used when neither the caller nor the thread names one. */
-  model: Schema.optionalKey(Schema.NonEmptyString),
+  model: Schema.optionalKey(Schema.NonEmptyString.annotate({ [settingKindKey]: 'model' })),
   tools: Schema.optionalKey(ToolPolicy),
   approvals: Schema.optionalKey(PresetApprovals),
   memory: Schema.optionalKey(PresetMemory),

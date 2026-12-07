@@ -1,4 +1,5 @@
 import { AccountChoice, ModelId, ReasoningEffort } from '@maocode/models/contracts'
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { QuestionsOptions } from './question-contracts.ts'
 import { TurnSummaryOptions } from './turn-summary-contracts.ts'
@@ -6,6 +7,14 @@ import { AgentApprovalMode, AgentMode, AgentRoute, AgentTone } from './contracts
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const PositiveCount = Schema.Int.check(Schema.isGreaterThan(0))
+
+/**
+ * The two ids a settings form draws pickers for (`x-kind`): `ModelId` itself stays the contract's, so a caller passes a
+ * plain `provider/model` string and only the config Schema says a picker fills it.
+ */
+const PickedModel = ModelId.annotate({ [settingKindKey]: 'model' })
+/** `AccountChoice` stays the contract's: one account id, or several in an order; a picker fills the single id. */
+const PickedAccount = AccountChoice.annotate({ [settingKindKey]: 'account' })
 
 /** The plugin's configuration schemas: kept out of `./contracts` so clients that import the operations do not carry them. */
 /**
@@ -94,12 +103,12 @@ const AgentDefinition = Schema.Struct({
    * `codex`, `opencode`… as `agent-runtimes` registers them), which then runs the turn on the CLI's own login and model.
    */
   harness: Schema.optionalKey(Schema.String),
-  model: Schema.optionalKey(ModelId),
+  model: Schema.optionalKey(PickedModel),
   /**
    * Who pays for `model` (`mao accounts list`): an account id, or `{ ids, order: listed|best, rest: stop|any }` for
    * several; default: any usable account, best first.
    */
-  account: Schema.optionalKey(AccountChoice),
+  account: Schema.optionalKey(PickedAccount),
   /** The routes its turns move to, in order, when `model` fails in a retryable way; one with `enabled: false` is kept but skipped. */
   fallbacks: Schema.optionalKey(Schema.Array(AgentRoute)),
   systemPrompt: Schema.optionalKey(Schema.String),
@@ -163,7 +172,7 @@ export const CompactionSettings = Schema.Struct({
   /** List the skills loaded before a summary under it, so the agent does not reload them. Default on: a few tokens. */
   keepLoadedSkills: Schema.optionalKey(Schema.Boolean),
   /** Model that writes summaries; defaults to the turn's model. */
-  model: Schema.optionalKey(ModelId),
+  model: Schema.optionalKey(PickedModel),
 })
 export type CompactionSettings = typeof CompactionSettings.Type
 
@@ -200,7 +209,7 @@ export const AgentLoopSettings = Schema.Struct({
     description: 'The agent `agent.run` uses without `agent`. Defaults to `default`, which exists even when `agents` does not list it.',
   }),
   /** The default agent's own model: the installation's first usable one, picked at setup. */
-  defaultModel: Schema.optionalKey(ModelId).annotate({
+  defaultModel: Schema.optionalKey(PickedModel).annotate({
     description: 'The model the default agent (@default) runs on; every other agent names its own (`mao agents save --agent.model`).',
   }),
   /**

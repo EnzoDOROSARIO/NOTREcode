@@ -6,7 +6,9 @@ const PoolsConfig = Schema.Struct({
   /** Units per model token and per compute slot-second, so a token and a CPU-second sit in one ledger. Default 1 and 1000. */
   rates: Schema.optionalKey(
     Schema.Struct({
+      /** Units one model token is worth: a count of tokens, never a key. */
       token: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000 }))),
+      /** Units one compute slot-second is worth. */
       slotSecond: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000 }))),
     }),
   ).annotate({ description: 'Units per model token and per compute slot-second, so a token and a CPU-second sit in one ledger. Default 1 and 1000.' }),

@@ -1,13 +1,17 @@
 import { DecisionGate, JevConfig } from '@maocode/decide/config'
 import { definePlugin } from '@maocode/kernel'
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { Secrets } from './secrets.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
+/** A `provider/model` id (`models.list` names them): a settings form draws the model picker for it. */
+const ModelId = Schema.String.check(Schema.isNonEmpty()).annotate({ [settingKindKey]: 'model' })
+
 const DecideConfig = Schema.Struct({
   /** The model the default judge uses; the cheapest available model when unset. */
-  model: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The model `decide.ask` judges with when its input names none.' }),
+  model: Schema.optionalKey(ModelId).annotate({ description: 'The model `decide.ask` judges with when its input names none.' }),
   /** Output tokens one verdict may spend. Default 1000: a verdict is a JSON line, not an essay. */
   maxOutputTokens: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32_000 }))).annotate({
     description: 'Output tokens one verdict may spend. Default 1000.',

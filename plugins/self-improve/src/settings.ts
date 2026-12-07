@@ -1,4 +1,8 @@
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { Schema } from 'effect'
+
+/** A `provider/model` id (`models.list` names them): a settings form draws the model picker for it. */
+const ModelSetting = Schema.String.check(Schema.isMinLength(1)).annotate({ [settingKindKey]: 'model' })
 
 const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0))
 
@@ -82,7 +86,7 @@ export const SelfImproveOptions = Schema.Struct({
     Schema.Struct({
       enabled: Schema.Boolean,
       /** A cheap model; default `deepseek/deepseek-chat`. `models.invoke` checks the id. */
-      model: Schema.optionalKey(Schema.NonEmptyString).annotate({
+      model: Schema.optionalKey(ModelSetting).annotate({
         description: 'A cheap model; default `deepseek/deepseek-chat`. `models.invoke` checks the id.',
       }),
       maxOutputTokens: Schema.optionalKey(PositiveInt),

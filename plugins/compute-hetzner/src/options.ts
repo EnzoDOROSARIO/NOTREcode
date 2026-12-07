@@ -1,9 +1,11 @@
+import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { Schema } from 'effect'
 
 /** `secret:ALIAS`, resolved server-side through the runtime's Secrets (`MAOCODE_SECRET_<ALIAS>` by default). */
 const SecretRef = Schema.String.check(
   Schema.isPattern(/^secret:[A-Za-z0-9_]+$/, { message: 'the API token is a secret reference such as secret:HCLOUD_TOKEN, never the token itself' }),
-)
+).annotate({ format: secretReferenceFormat, [settingKindKey]: 'secret' })
 
 export const HetznerComputeOptions = Schema.Struct({
   /** The Hetzner Cloud API token as a reference. Default `secret:HCLOUD_TOKEN`. */

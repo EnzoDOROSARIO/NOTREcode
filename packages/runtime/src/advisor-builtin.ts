@@ -1,7 +1,11 @@
 import type { AdvisorOptions } from '@maocode/advisor'
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
+
+/** A `provider/model` id (`models.list` names them): a settings form draws the model picker for it. */
+const ModelId = Schema.String.check(Schema.isNonEmpty()).annotate({ [settingKindKey]: 'model' })
 
 /**
  * `AutoConsultMode`, as a runtime list for the settings registry: its keys and values are the plugin's own modes, so a
@@ -14,7 +18,7 @@ const autoConsultModes = Object.values({ off: 'off', 'repeated-failure': 'repeat
 
 const AdvisorConfig = Schema.Struct({
   /** The model `advisor.ask` calls when its input names none. */
-  model: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The model `advisor.ask` calls when its input names none.' }),
+  model: Schema.optionalKey(ModelId).annotate({ description: 'The model `advisor.ask` calls when its input names none.' }),
   /** Character budget of the thread excerpt the advisor reads. Default 24000. */
   maxExcerptChars: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 200_000 }))).annotate({
     description: 'Character budget of the thread excerpt the advisor reads. Default 24000.',

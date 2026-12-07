@@ -1,6 +1,10 @@
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { Column, type ColumnCategory, TrackerSource } from './contracts.ts'
 import { DispatchLane } from './executor-dispatch.ts'
+
+/** A `provider/model` id (`models.list` names them): a settings form draws the model picker for it. */
+const ModelId = Schema.NonEmptyString.annotate({ [settingKindKey]: 'model' })
 
 export const defaultColumns: ReadonlyArray<Column> = [
   { id: 'inbox', name: 'Inbox', category: 'backlog' },

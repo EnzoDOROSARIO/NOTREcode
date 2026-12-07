@@ -1,5 +1,9 @@
 import { defineOperation } from '@maocode/kernel'
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { Effect, Schema } from 'effect'
+
+/** A `provider/model` id (`models.list` names them): a settings form draws the model picker for it. */
+const ModelId = Schema.NonEmptyString.annotate({ [settingKindKey]: 'model' })
 
 const userAsked = 'Runs only when the user asked.'
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -573,10 +577,10 @@ export const TrackerSource = Schema.Struct({
   kind: Schema.NonEmptyString,
   /** github: `owner/repo`. */
   repo: Schema.optionalKey(Schema.NonEmptyString),
-  /** linear: team key (`ENG`). */
+  /** linear: the team key (`ENG`). */
   team: Schema.optionalKey(Schema.NonEmptyString),
   /** `secret:ALIAS` of the API token (linear). github uses the `gh` login. */
-  token: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^secret:[A-Za-z0-9_.-]+$/u))),
+  token: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^secret:[A-Za-z0-9_.-]+$/u)).annotate({ [settingKindKey]: 'secret' })),
   /** Executable for CLI trackers (`gh`); an absolute path avoids PATH lookups. */
   command: Schema.optionalKey(Schema.NonEmptyString),
   /** Arguments put before every call of `command` (a wrapper script, a profile flag). */
@@ -596,7 +600,7 @@ export const TrackerSource = Schema.Struct({
       label: Schema.optionalKey(Schema.NonEmptyString),
       mention: Schema.optionalKey(Schema.Struct({ text: Schema.NonEmptyString, authors: Schema.NonEmptyArray(Schema.NonEmptyString) })),
       agent: Schema.optionalKey(Schema.NonEmptyString),
-      model: Schema.optionalKey(Schema.NonEmptyString),
+      model: Schema.optionalKey(ModelId),
       maxActive: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 }))),
       budgetMicros: Schema.optionalKey(Count),
     }),

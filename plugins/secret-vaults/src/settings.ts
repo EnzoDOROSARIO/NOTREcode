@@ -1,7 +1,8 @@
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { Schema } from 'effect'
 
 /** `secret:ALIAS` → the item name this vault's CLI reads. A value is never written back: v1 only reads. */
-const VaultItems = Schema.Record(Schema.String, Schema.String)
+const VaultItems = Schema.Record(Schema.String, Schema.String.annotate({ [settingKindKey]: 'secret' }))
 
 /** What one vault integration reads: the per-alias map, and where it sits in the resolution order. */
 export const VaultSettings = Schema.Struct({

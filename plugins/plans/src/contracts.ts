@@ -1,7 +1,11 @@
 import { defineOperation, PlanDrift } from '@maocode/kernel'
 import { ApprovalChanged, JournalError, RunDetail, RunNotFound, RunEvent, RunStateConflict, StaleEpoch, UnknownRunKind } from '@maocode/runs/contracts'
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { TriggerAction, WhereClause } from '@maocode/triggers/contracts'
 import { Schema } from 'effect'
+
+/** A `provider/model` id (`models.list` names them): a settings form draws the model picker for it. */
+const ModelId = Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({ [settingKindKey]: 'model' })
 
 /**
  * Plans: an ordered list of steps, each an instruction plus a win condition the kernel can check. A goal is the
@@ -41,7 +45,7 @@ export const Condition = Schema.Union([
   }),
   Schema.TaggedStruct('Judge', {
     criteria: Statement(4_000).annotate({ description: 'What a pass requires, each condition concrete and checkable.' }),
-    model: Schema.optionalKey(Schema.String).annotate({
+    model: Schema.optionalKey(ModelId).annotate({
       description: 'The model the judge turn uses; omitted means the installation’s configured or cheapest model.',
     }),
   }),
@@ -252,7 +256,7 @@ export const OrderEntry = Schema.Struct({
     description: 'What the executor is told, in full: the change, its proof and what it must not touch.',
   }),
   agent: Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({ description: 'The executor session that runs this order.' }),
-  model: Schema.optionalKey(Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(200))).annotate({
+  model: Schema.optionalKey(ModelId).annotate({
     description: 'The model the executor runs on; omitted means the executor’s own.',
   }),
   hostHint: Schema.optionalKey(Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(200))).annotate({

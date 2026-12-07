@@ -1,3 +1,4 @@
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { Schema, SchemaGetter } from 'effect'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -81,7 +82,7 @@ export const EvalTask = Schema.Struct({
   threshold: Schema.optionalKey(
     Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 })).annotate({ description: 'The weighted score a run must reach to pass. Default 1.' }),
   ),
-  /** What one run is guessed to spend, for the estimate shown before a run starts. */
+  /** What one run is guessed to spend (a token count, never a credential), for the estimate shown before a run starts. */
   tokenGuess: Schema.Struct({ input: Count, output: Count }),
   script: Schema.optionalKey(Schema.Array(Schema.Json).annotate({ description: 'The scripted transcript a dry run replays instead of a model.' })),
 })
@@ -116,6 +117,8 @@ const AccountId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63
 const CliAccount = Schema.Struct({
   id: AccountId,
   kind: Schema.Literals(['codex', 'opencode', 'claude']),
+  /** A file on this machine (a CLI's own login store), never a value: the run copies it per run. */
+  /** A credential file on this machine (a CLI's own login store), never a value: every run copies it. */
   credentials: Schema.NonEmptyString.check(Schema.isStartingWith('/')).annotate({
     description:
       'Absolute path of the CLI’s credential file: Codex `<CODEX_HOME>/auth.json`, OpenCode `<XDG_DATA_HOME>/opencode/auth.json`, Claude `<CLAUDE_CONFIG_DIR>/.credentials.json`.',
@@ -127,7 +130,10 @@ const ApiAccount = Schema.Struct({
   id: AccountId,
   kind: Schema.Literal('api'),
   provider: Schema.NonEmptyString.annotate({ description: 'The models provider the key pays for (`opencode-go`, `deepseek`).' }),
-  secret: Schema.String.check(Schema.isStartingWith('secret:')).annotate({ description: 'The key as a reference (`secret:ALIAS`), never a value.' }),
+  secret: Schema.String.check(Schema.isStartingWith('secret:')).annotate({
+    description: 'The key as a reference (`secret:ALIAS`), never a value.',
+    [settingKindKey]: 'secret',
+  }),
 })
 
 export const EvalAccount = Schema.Union([CliAccount, ApiAccount])

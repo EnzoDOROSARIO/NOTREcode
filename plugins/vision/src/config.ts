@@ -1,9 +1,13 @@
 import { ReasoningEffort } from '@maocode/models/contracts'
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { Schema } from 'effect'
+
+/** A `provider/model` id (`models.list` names them): a settings form draws the model picker for it. */
+const ModelId = Schema.String.check(Schema.isNonEmpty()).annotate({ [settingKindKey]: 'model' })
 
 /** `plugins.builtin.vision.config`; every field is optional. */
 export const VisionConfig = Schema.Struct({
-  model: Schema.optionalKey(Schema.NonEmptyString).annotate({
+  model: Schema.optionalKey(ModelId).annotate({
     description: 'The model that looks at images for blind models (`provider/model`). Unset: the cheapest available model with vision.',
   }),
   maxOutputTokens: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 64, maximum: 8_000 }))).annotate({

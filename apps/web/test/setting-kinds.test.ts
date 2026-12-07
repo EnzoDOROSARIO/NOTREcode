@@ -1,0 +1,136 @@
+import { builtinPlugins } from '../../../packages/runtime/src/builtins.ts'
+import { declaredKind, inferredKind } from '../../../packages/runtime/src/setting-kinds.ts'
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, Schema } from 'effect'
+
+/**
+ * Every model, secret and account setting declares what it holds (`x-kind`, `@maocode/runtime-contracts/settings`), so a
+ * form can draw that thing's picker instead of a text box: the owner's rule is that settings never ask a person to type
+ * an id a list already knows. This guard reads every built-in config Schema as the settings registry sends it and fails on
+ * a field whose name reads like a model id or a credential and that declares nothing (or something else).
+ *
+ * Five names read like one and are not: they sit in `allowed` below, each with the reason the Schema keeps.
+ */
+
+const isObject = (value: unknown): value is { readonly [key: string]: unknown } => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** `allOf` carries a checked value's annotations: the merged node reads the same as one written whole. */
+const merged = (node: { readonly [key: string]: unknown }): { readonly [key: string]: unknown } =>
+  Array.isArray(node['allOf']) ? Object.assign({}, node, ...node['allOf'].filter(isObject)) : node
+
+/** Whether a node is a group, a list or a map: a name that reads like an id there names a whole value, not the id. */
+const isWide = (node: unknown): boolean => {
+  const whole = isObject(node) ? merged(node) : node
+  if (!isObject(whole)) return false
+  if (whole['properties'] !== undefined || whole['items'] !== undefined) return true
+  // `additionalProperties: true` is Effect's default on every struct: a map is one carrying a schema there.
+  return isObject(whole['additionalProperties'])
+}
+
+interface Field {
+  readonly path: string
+  readonly name: string
+  readonly schema: { readonly [key: string]: unknown }
+}
+
+/**
+ * Every field a config Schema declares, by dotted path (`review.model`, `agents.templates[].routes[].model`, a list's
+ * rows as `[]`), a `$ref` resolved once: the paths a setting can carry.
+ */
+const fieldsOf = (root: unknown): ReadonlyArray<Field> => {
+  const document = isObject(root) ? root : {}
+  const defs = isObject(document['$defs']) ? document['$defs'] : {}
+  const seen = new Set<string>()
+  const fields: Array<Field> = []
+  // `path` is where the value sits, `name` the field it names: a struct's children are named, a list's rows are not.
+  const visit = (raw: unknown, path: string, name: string) => {
+    if (!isObject(raw)) return
+    const reference = raw['$ref']
+    if (typeof reference === 'string') {
+      if (seen.has(reference)) return
+      seen.add(reference)
+      visit(defs[reference.replace('#/$defs/', '')], path, name)
+      return
+    }
+    const node = merged(raw)
+    const here = path === '' ? name : `${path}.${name}`
+    if (name !== '') fields.push({ path: here, name, schema: node })
+    const properties = node['properties']
+    if (isObject(properties)) for (const child of Object.keys(properties)) visit(properties[child], here, child)
+    if (node['items'] !== undefined) visit(node['items'], `${here}[]`, name)
+    const additional = node['additionalProperties']
+    if (isObject(additional)) visit(additional, `${here}.*`, name)
+    // A union's branches are alternatives of one value, so they sit where the value does; a branch that is only `null`
+    // says nothing about it.
+    for (const keyword of ['anyOf', 'oneOf']) {
+      const members: unknown = node[keyword]
+      if (!Array.isArray(members)) continue
+      for (const member of members) {
+        if (!isObject(member) || member['type'] === 'null') continue
+        const literals: unknown = member['enum']
+        if (Array.isArray(literals) && literals.every((literal: unknown) => literal === null)) continue
+        visit(member, path, name)
+      }
+    }
+  }
+  visit(document, '', '')
+  return fields
+}
+
+/** What a config Schema declares, as `config.schema` sends it: the registry keeps the three `x-` keys a form reads. */
+const jsonSchemaOf = (schema: Schema.Top): unknown =>
+  Schema.toJsonSchemaDocument(schema, { includeAnnotationKey: key => key === settingKindKey || key === 'x-unit' || key === 'x-source' }).schema
+
+describe('a setting that holds a model, a secret or an account declares it (x-kind)', () => {
+  it.effect('every built-in config Schema annotates the fields whose names read like one', () =>
+    Effect.sync(() => {
+      const problems: Array<string> = []
+      // A field whose value names no id is named here, with why: a path with a group (a model summary's own `model` is a
+      // child of it), a number (a rate counts tokens) or a credential file (a path to a store, not a reference).
+      const allowed = new Set([
+        'handoff: modelSummary',
+        'evals: accounts[].accounts.credentials',
+        'evals: tasks[].tasks.tokenGuess',
+        'secret-vaults: secret-cli',
+        'pools: rates.token',
+      ])
+      for (const entry of builtinPlugins) {
+        if (entry.configSchema === undefined) continue
+        for (const field of fieldsOf(jsonSchemaOf(entry.configSchema))) {
+          if (field.name === '') continue
+          const named = inferredKind(field.name)
+          const declared = declaredKind(field.schema)
+          // A `participant` id is a local or remote person, not an AI account; nothing to pick.
+          if (field.name === 'participant') continue
+          if (named === undefined) continue
+          // A group or a list (`modelSummary`, `tokenGuess`, `secret-cli`): its name is not its value.
+          if (isWide(field.schema)) continue
+          // The same field reached twice names one finding, and an allowed one names none.
+          const reported = `${entry.id}: ${field.path.replaceAll('[]', '')} reads like a ${named}, declares ${declared ?? 'nothing'}`
+          if (declared === named || allowed.has(`${entry.id}: ${field.path}`) || problems.includes(reported)) continue
+          problems.push(reported)
+        }
+      }
+      assert.deepStrictEqual(problems, [], 'annotate the Schema with `[settingKindKey]: <model|secret|account>` so the form draws the picker')
+    }),
+  )
+
+  it.effect('the inferrer names models and credentials by whole word, and never an account', () =>
+    Effect.sync(() => {
+      for (const name of ['model', 'modelSummary', 'defaultModel', 'models', 'modelId']) assert.strictEqual(inferredKind(name), 'model', name)
+      for (const name of ['apiKey', 'token', 'secret', 'credential', 'discordToken', 'relayToken']) assert.strictEqual(inferredKind(name), 'secret', name)
+      for (const name of ['account', 'maxOutputTokens', 'tokens', 'endpoint', 'agentSecrets', 'credentialFile']) assert.notStrictEqual(inferredKind(name), 'secret', name)
+      assert.strictEqual(inferredKind('modelSummaryText'), 'model', 'a model named after what it says is still a model')
+      assert.isUndefined(inferredKind('account'), 'an account is declared, never inferred')
+    }),
+  )
+
+  it.effect('a declared kind is read through the bodies Effect writes it into', () =>
+    Effect.sync(() => {
+      assert.strictEqual(declaredKind({ type: 'string', allOf: [{ minLength: 1, [settingKindKey]: 'model' }] }), 'model')
+      assert.strictEqual(declaredKind({ anyOf: [{ type: 'null' }, { type: 'string', [settingKindKey]: 'secret' }] }), 'secret')
+      assert.isUndefined(declaredKind({ type: 'string' }))
+    }),
+  )
+})

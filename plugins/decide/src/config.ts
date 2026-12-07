@@ -1,13 +1,9 @@
-import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
+import { SecretReference } from '@maocode/runtime-contracts/secret-reference'
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { Schema } from 'effect'
 
-/**
- * `secret:ALIAS`: a credential by reference, resolved server-side. The value never appears in config, a log or a
- * verdict.
- */
-const SecretRef = Schema.String.check(
-  Schema.isPattern(/^secret:[\w.-]+$/u, { message: 'a Jev credential is a secret reference such as secret:DSH_JEV_MEMORY, never the key itself' }),
-).annotate({ format: secretReferenceFormat })
+/** A `provider/model` id (`models.list` names them): a settings form draws the model picker for it. */
+const ModelId = Schema.String.check(Schema.isNonEmpty()).annotate({ [settingKindKey]: 'model' })
 
 const Endpoint = Schema.String.check(Schema.isPattern(/^https?:\/\//u, { message: 'an endpoint is an http(s) URL' }))
 
@@ -35,11 +31,14 @@ export const JevConfig = Schema.Struct({
   /** Ask Jev before the default judge turn. Default false. */
   enabled: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Ask Jev before the default judge turn. Default false.' }),
   /** The `secret:ALIAS` the bearer key resolves from; `secret:DSH_JEV_MEMORY` reuses the key dshfiles keeps. */
-  credential: Schema.optionalKey(SecretRef).annotate({ description: 'The secret:ALIAS the bearer key resolves from. Default secret:DSH_JEV_MEMORY.' }),
+  credential: Schema.optionalKey(SecretReference).annotate({
+    description: 'The secret:ALIAS the bearer key resolves from. Default secret:DSH_JEV_MEMORY.',
+    [settingKindKey]: 'secret',
+  }),
   /** The classifier endpoint. Default https://api.typesafe.ai/v1/systemone. */
   endpoint: Schema.optionalKey(Endpoint).annotate({ description: 'The classifier endpoint. Default https://api.typesafe.ai/v1/systemone.' }),
   /** The model the endpoint classifies with. Default jev-latest. */
-  model: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The model the endpoint classifies with. Default jev-latest.' }),
+  model: Schema.optionalKey(ModelId).annotate({ description: 'The model the endpoint classifies with. Default jev-latest.' }),
   /** The whole call, in milliseconds; a slower answer abstains. Default 4000. */
   timeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 60_000 }))).annotate({
     description: 'The whole call, in milliseconds; a slower answer abstains. Default 4000.',
@@ -79,6 +78,6 @@ export const DecisionGate = Schema.Struct({
   operation: Schema.NonEmptyString.annotate({ description: 'The operation to guard, as `mao ops list` names it (`messages.send`).' }),
   question: Schema.NonEmptyString.annotate({ description: 'What the judge decides before the call runs, as one yes-or-no question.' }),
   criteria: Schema.NonEmptyString.annotate({ description: 'What a pass requires; the judge reads them against the call’s input.' }),
-  model: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The model this gate judges with; the judge model when unset.' }),
+  model: Schema.optionalKey(ModelId).annotate({ description: 'The model this gate judges with; the judge model when unset.' }),
 })
 export type DecisionGate = typeof DecisionGate.Type

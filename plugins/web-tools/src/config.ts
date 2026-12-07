@@ -1,9 +1,11 @@
+import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { maxBytesCeiling, maxSearchResults } from './contracts.ts'
 
 const SecretRef = Schema.String.check(
   Schema.isPattern(/^secret:[\w.-]+$/u, { message: 'an API key is a secret reference such as secret:BRAVE, never the key itself' }),
-)
+).annotate({ format: secretReferenceFormat, [settingKindKey]: 'secret' })
 const Endpoint = Schema.String.check(Schema.isPattern(/^https?:\/\//u, { message: 'an endpoint is an http(s) URL' }))
 
 export const ProviderConfig = Schema.Union([

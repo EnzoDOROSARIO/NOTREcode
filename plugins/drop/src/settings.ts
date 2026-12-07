@@ -16,6 +16,7 @@ export const DropOptions = Schema.Struct({
   receiveFrom: Schema.optionalKey(Schema.Literals(['known', 'ask', 'off'])).annotate({
     description: 'Inbound peer consent policy: known senders, ask first, or off. Default: known.',
   }),
+  /** Whether agents may open or accept secrets (a switch, never a reference). */
   agentSecrets: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Allow agents to open or accept secrets. Off by default.' }),
 })
 export type DropOptions = typeof DropOptions.Type

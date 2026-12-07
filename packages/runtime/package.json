@@ -17,6 +17,7 @@
     "./plugin-api-registry": "./src/plugin-api-registry.ts",
     "./plugin-api-modules": "./src/plugin-api-modules.ts",
     "./plugin-switch-contracts": "./src/plugin-switch-contracts.ts",
+    "./setting-kinds": "./src/setting-kinds.ts",
     "./schemas": "./src/schemas.ts"
   },
   "dependencies": {
