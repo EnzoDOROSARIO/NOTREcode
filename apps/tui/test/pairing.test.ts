@@ -131,10 +131,11 @@ describe('an agent driving the paired terminal', () => {
           assert.include(read.text, 'local', 'the status line names the connection')
           assert.include(read.text, lease.id.slice(0, 8), 'and the lease a caller has to name')
 
-          // A real change: the screen opens in the running terminal, and the frame the agent gets is the one it drew.
-          const opened = yield* connection.invoke(tuiCallOp, { pairing: lease.id, action: 'tui.screen.open', input: { screen: 'health' } })
-          assert.include(opened.text, 'Health')
-          const drawn = yield* frames.until(seen => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'health')
+          // A real change: the screen opens in the running terminal, and the frame the agent gets is the one it drew. Plugins
+          // is a core screen, so its spec is there before the call answers (a plugin's screen loads its module first).
+          const opened = yield* connection.invoke(tuiCallOp, { pairing: lease.id, action: 'tui.screen.open', input: { screen: 'plugins' } })
+          assert.include(opened.text, 'Plugins')
+          const drawn = yield* frames.until(seen => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'plugins')
           assert.strictEqual(drawn.model.overlay._tag, 'Screen')
 
           // The composer takes text only while no screen covers it: the controller refuses `tui.composer.type` over one.
@@ -148,7 +149,7 @@ describe('an agent driving the paired terminal', () => {
           // The agent that opened the screen closes it with a command: `tui.screen.close` is the Escape key's own Message,
           // so the terminal never traps a caller behind a screen it drew (golden rule 12).
           const closed = yield* connection.invoke(tuiCallOp, { pairing: lease.id, action: 'tui.screen.close', input: {} })
-          assert.notInclude(closed.text, 'Health', 'the frame the call answers is the thread the screen covered')
+          assert.notInclude(closed.text, 'Plugins', 'the frame the call answers is the thread the screen covered')
           yield* frames.until(seen => seen.model.overlay._tag === 'None')
 
           const composed = yield* connection.invoke(tuiCallOp, { pairing: lease.id, action: 'tui.composer.type', input: { text: 'summarize the diff' } })

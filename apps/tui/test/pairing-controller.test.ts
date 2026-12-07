@@ -102,9 +102,9 @@ describe('a paired terminal answering through its controller', () => {
           )
 
           // An applied call: the controller ran it, the loop drew the frame, and the answer is what the person sees.
-          const opened = yield* connection.invoke(tuiCallOp, { pairing: lease.id, action: 'tui.screen.open', input: { screen: 'health' } })
-          assert.include(opened.text, 'Health', 'the answer is the frame the call drew')
-          yield* frames.until(seen => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'health')
+          const opened = yield* connection.invoke(tuiCallOp, { pairing: lease.id, action: 'tui.screen.open', input: { screen: 'plugins' } })
+          assert.include(opened.text, 'Plugins', 'the answer is the frame the call drew')
+          yield* frames.until(seen => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'plugins')
           const log = yield* control.records()
           assert.deepStrictEqual(
             log.map(record => `${record.seq}:${record.id}:${record.outcome}:${JSON.stringify(record.caller)}`),

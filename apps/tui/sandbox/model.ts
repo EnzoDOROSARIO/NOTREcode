@@ -10,9 +10,9 @@ import { Text } from '../src/render/text.ts'
  * test proves the list, the selection and the frame without running the TUI.
  *
  * A scene names its plugin, so a scene opens the screen whose id is that plugin: `plugins/observability/ui/scenes.ts`
- * declares the `health` scenes and `screens/health.ts` is the real screen they preview. A screen nobody declared scenes
- * for is listed as uncovered: the picker never hides a screen it can open. It lists the screens TUI core registers; a
- * plugin's screen loads on first open in the palette, so it joins this picker once its module is in `ScreenRegistry`.
+ * declares the `health` scenes and `plugins/observability/src/tui/health.ts` is the real screen they preview. A screen
+ * nobody declared scenes for is listed as uncovered: the picker never hides a screen it can open. The viewer lists the
+ * plugin screens a scene names (it loads their modules first), then the screens TUI core registers.
  */
 
 /** One declared scene under the TUI screen it opens: the fixture data, and the screen that renders it. */

@@ -148,7 +148,7 @@ Verified on `main@origin` `a10132a0`, 2026-12-07 (file:line or test named per ro
 | S2 portals → portals (manifest rows gain `needsThread`: the screen is offered only while a thread is open) | done in this run; `core-screens.test.ts` |
 | S2 accounts → ai-accounts | done in this run; `core-screens.test.ts`, `plugins/ai-accounts/test/tui-account-quota-words.test.ts` |
 | S2 elsewhere → runs (listed like every plugin screen: always on this installation, on a remote while `runs.elsewhere` is exposed) | done in this run; `apps/tui/test/screen-elsewhere.test.ts` |
-| S2 health | not started: `apps/tui/src/app/screens/health.ts` |
+| S2 health → observability (the scene picker loads the plugin screens a scene names; controller tests that need a drawn screen on the first answer use the core Plugins screen) | done in this run; `apps/tui/test/sandbox.test.ts`, `screen-overlay.test.ts`; S2 complete: only `index.ts`, `plugins.ts`, `spec.ts` stay in core |
 | S3(a) reader `@maocode/cli-plugin/composer-commands` (operation commands only); TUI lists contributed rows after screens, REPL falls through to them before table commands; `/compact` and the TUI's `/plan` alias now come from agent-loop's contribution (`force: true`) | done in this run; `apps/tui/test/slash-contributed.test.ts`, `apps/cli/test/repl-contributed.test.ts` |
 | S3(b) `/handoff`, `/rewind`, `/fork`, `/inbox`, `/usage` | not started: they take arguments or switch the session's thread (`repl-loop.ts` `carryingTo`); `ComposerCommand` needs an argument field and an `opens` field first |
 | S4 backup | not started: `packages/runtime/src/backup*.ts` (7 files) |
@@ -160,4 +160,4 @@ Verified on `main@origin` `a10132a0`, 2026-12-07 (file:line or test named per ro
 | S8 drift fixes | not started: `apps/tui/src/app/goals.ts:7`, `apps/cli/src/mentions.ts:7-17` |
 | S9 web leftovers | not started: `apps/web/src/web/shell/thread/thread-regions.ts:95-123` `core:*` items |
 
-Resume here: S2's health; then S3(b), then S1(a). S3(a) gives unify-duplicates D5 its reader.
+Resume here: S3(b) (argument and `opens` fields on `ComposerCommand` first), then S1(a). S3(a) gives unify-duplicates D5 its reader.

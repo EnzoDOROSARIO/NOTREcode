@@ -14,8 +14,8 @@
 │ │   Interrupt run           ctrl+c                                         │ │
 │ │   Keys                    f1                                             │ │
 │ │   Quit                    ctrl+q                                         │ │
-│ │   Open Health             /health · health.list                          │ │
 │ │   Open Plugins            /plugins · plugins.list                        │ │
+│ │   Open Activity           /activity · activity.list                      │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐

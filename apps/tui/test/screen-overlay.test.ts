@@ -1,8 +1,10 @@
 import { describe, expect, it } from '@effect/vitest'
+import healthScreen from '@maocode/observability/tui/health'
 import { Schema } from 'effect'
 import scenes from '../../../plugins/observability/ui/scenes.ts'
 import type { Model, Msg } from '../src/app/model.ts'
 import { TuiModel } from '../src/app/model.ts'
+import { ScreenRegistry } from '../src/app/screens/index.ts'
 import { Update } from '../src/app/update.ts'
 
 /**
@@ -14,6 +16,9 @@ import { Update } from '../src/app/update.ts'
  * fake kernel answers the `/health` screen with in the viewer and in `screen-health.test.ts`, so a row here is a row the
  * real runtime draws there.
  */
+
+// A plugin screen is in the registry once its module loaded, which is what opening it does.
+ScreenRegistry.remember(healthScreen)
 
 const ready = (change: Partial<Model> = {}): Model => ({
   ...TuiModel.initial({ width: 80, height: 24, channel: 'local' }),

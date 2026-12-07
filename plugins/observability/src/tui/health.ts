@@ -1,5 +1,5 @@
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
 
 const HealthEntry = Schema.Struct({
   key: Schema.String,
@@ -23,7 +23,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
   }))
 
 /** The background failures `health.list` keeps, with `d` to dismiss one once its cause is fixed. */
-export const healthScreen: ScreenSpec = {
+const healthScreen: ScreenSpec = {
   id: 'health',
   title: 'Health',
   slash: 'health',
@@ -40,3 +40,5 @@ export const healthScreen: ScreenSpec = {
     },
   ],
 }
+
+export default healthScreen

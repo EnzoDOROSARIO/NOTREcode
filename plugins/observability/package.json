@@ -21,7 +21,8 @@
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/usage": "./src/ui/usage.ts",
     "./ui/traces": "./src/ui/traces.ts",
-    "./tui/usage": "./src/tui/usage.ts"
+    "./tui/usage": "./src/tui/usage.ts",
+    "./tui/health": "./src/tui/health.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
@@ -77,6 +78,16 @@
       }
     ],
     "tui": [
+      {
+        "screen": "health",
+        "title": "Health",
+        "slash": "health",
+        "module": "./tui/health",
+        "operations": [
+          "health.list",
+          "health.dismiss"
+        ]
+      },
       {
         "screen": "decisions",
         "title": "Decisions",
