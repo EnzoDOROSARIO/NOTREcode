@@ -19,12 +19,14 @@ MAOCODE_FLEET_DIR=~/dev/maocode-threads tooling/land-line/land-line.sh <tip-comm
    conflict at every landing are gone: the research index is generated, capture stamps are one file per group and size
    budgets are set here, never by a helper.
 
-   | Conflicted path                                                                                      | Resolution                                                 |
-   | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-   | the four budget files (web, thin TUI graph, docklayout, SDK client)                                  | main's side; step 6 sets them from the measured build      |
-   | `*.png`, `apps/web/artifacts/capture-stamps/*`                                                       | main's side; step 7 refuses the line if a picture is stale |
-   | `tooling/ui-scenes/index.json`, `docs/research/README.md`, `*.gen.ts`, `*.gen.json`, `*/generated/*` | main's copy, then `node --run regen` once                  |
-   | anything else                                                                                        | stops with `UNHANDLED <file>`: a real conflict is yours    |
+   | Conflicted path                                                                                      | Resolution                                                                                                                                                          |
+   | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | the four budget files (web, thin TUI graph, docklayout, SDK client)                                  | main's side; step 6 sets them from the measured build                                                                                                               |
+   | `*.png`, `apps/web/artifacts/capture-stamps/*`                                                       | main's side; step 7 refuses the line if a picture is stale                                                                                                          |
+   | `tooling/ui-scenes/index.json`, `docs/research/README.md`, `*.gen.ts`, `*.gen.json`, `*/generated/*` | main's copy, then `node --run regen` once                                                                                                                           |
+   | `plans/**/*.md`, `docs/**/*.md`                                                                      | a word-level three-way merge: edits on different lines both apply, two at one spot only when both add lines (main's first), then oxfmt ([`resolve.sh`](resolve.sh)) |
+   | `apps/web/artifacts/capture-stamps.json` (a line built before the split)                             | key by key: a stamp the line changed wins, every other keeps main's                                                                                                 |
+   | anything else, or Markdown where one side changes lines the other touches                            | stops with `UNHANDLED <file>`: a real conflict is yours                                                                                                             |
 
 5. **Regenerates the scene index** (`node tooling/ui-scenes/main.ts --print`) and commits it when it moved.
 6. **Sets the size budgets from the integrated build**: the web entry and initial chunks (`apps/web/src/bundle-size.ts`),
@@ -57,5 +59,7 @@ Exit codes: 0 queued (or landed with `LAND_LINE_WAIT=1`), 1 bad tip, 2 conflicts
 not enqueued, 5 the lander refused (`LAND_LINE_WAIT=1`), 64 usage.
 
 Provenance: ported from the lead's scratch `land1.sh` (2026-12-06). Its two merge resolvers (`union.py` for Markdown
-indexes, `stamps3.py` for the capture stamps) were not ported: the files they merged are generated or split now. Machine
+indexes, `stamps3.py` for the capture stamps) came back on 2026-12-07 as [`merge-tool.ts`](merge-tool.ts), a
+`jj resolve --tool` merge tool: two lines were refused that night on a plan two lines added to and on the stamps file
+of lines built before the split. Machine
 paths moved into the environment and the workspace removal became opt-in and guarded.

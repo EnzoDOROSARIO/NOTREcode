@@ -43,7 +43,8 @@ first_conflict() { jj log -r "main@origin::$(tip) & conflicts()" --reversed --no
 for r in $(jj log -r "roots(main@origin..$(tip))" --no-graph -T 'commit_id.short(12)++" "'); do jj rebase -s "$r" -d main@origin >/dev/null 2>&1; done
 
 # The budget files and pictures take main's side (budgets are set from the measured build below, and a stale picture is
-# caught by captures:check); generated files take main's copy and are regenerated. Anything else is a real conflict.
+# caught by captures:check); generated files take main's copy and are regenerated. A plan or doc both sides only added
+# to keeps both additions, and the flat stamps file merges key by key (resolve.sh). Anything else is a real conflict.
 budgets='apps/web/src/bundle-size.ts apps/cli/test/thin-import-graph.test.ts packages/docklayout/test/bundle-size.ts packages/sdk/test/browser-bundle-size.test.ts'
 for _ in $(seq 1 12); do
   r=$(first_conflict); [ -z "$r" ] && break
@@ -55,6 +56,8 @@ for _ in $(seq 1 12); do
     case $f in
       *.png | apps/web/artifacts/capture-stamps/*) jj restore --from main@origin "$f" >/dev/null 2>&1 ;;
       tooling/ui-scenes/index.json | docs/research/README.md | *.gen.ts | *.gen.json | */generated/*) jj restore --from main@origin "$f" >/dev/null 2>&1; regen=1 ;;
+      plans/*.md | docs/*.md | apps/web/artifacts/capture-stamps.json)
+        bash "$HERE/resolve.sh" "$f" || { echo "$B: UNHANDLED $f in $r (a side changes lines, not only adds)"; jj new main@origin >/dev/null 2>&1; exit 2; } ;;
       *) echo "$B: UNHANDLED $f in $r"; jj new main@origin >/dev/null 2>&1; exit 2 ;;
     esac
   done
