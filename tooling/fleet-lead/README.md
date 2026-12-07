@@ -8,6 +8,11 @@ It is the versioned form of the lead thread's fleet scripts (`land-one.sh`, `lan
 `launch-pending.sh`, `relay-*.sh`): the logic is here and the machine names, paths, caps and ssh targets are in the
 owner's config file. Nothing in this directory names a machine or a personal path, and no secret is read.
 
+`sweep-remote.sh` is the host-side cleanup pass (orphaned worktrees and scratch `mao serve`), deployed as
+`~/fleet/bin/sweep-remote.sh`. A `mao serve` is reaped only when its `MAOCODE_HOME` sits under a scratch root
+(`SWEEP_SCRATCH`) and never on a `SWEEP_KEEP` port; `SWEEP_DRY=1 SWEEP_MIN=0` prints the decision for the live process
+table. 2026-12-07: without that allowlist the pass killed the live mao-live server on :7351 an hour after its restart.
+
 It does **not** land and does **not** start agents. Landing is `node --run land -- <workspace> <tests…>`, which already
 proves each step; starting a session is your own agent command, because a Vibe/Claude/Codex launch line carries flags,
 accounts and trust state this tool cannot guess.
