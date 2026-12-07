@@ -208,6 +208,12 @@ describe("a plugin page command's default key", () => {
       }
     }).pipe(Effect.runSync))
 
+  it('lets a plugin take Cmd+P (Files\u2019 Go to file): the page never prints, so the key is not the browser\u2019s to keep', () => {
+    assert.deepEqual(WebKeys.contributed([command({ keys: ['Mod+P'] })]).bindings, [
+      { keys: 'Mod+P', command: 'page.scratchpad.note', plugin: 'scratchpad', title: 'New note' },
+    ])
+  })
+
   it('drops a key the page keeps and one two plugins claim, naming the rows, so load order never picks', () => {
     const taken = WebKeys.contributed([command({ keys: ['Mod+K'] })])
     assert.deepEqual(taken.bindings, [])

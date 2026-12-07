@@ -32,7 +32,8 @@ const bindings: ReadonlyArray<PlainBinding> = [
 
 /**
  * The keys a plugin's page command may not take (`PageCommand.keys`): the page's own, the composer's, and the browser's
- * everyday chords, which a page that took them would break (copy, find, reload, close the tab).
+ * everyday chords, which a page that took them would break (copy, find, reload, close the tab). ⌘P is not one: the page
+ * has nothing to print, so it is Go to file's (`tools-core`), as in VS Code.
  */
 const reserved: ReadonlySet<string> = new Set([
   ...bindings.map(binding => binding.keys),
@@ -41,7 +42,7 @@ const reserved: ReadonlySet<string> = new Set([
   'Mod+Enter',
   'Alt+Enter',
   'Shift+Enter',
-  ...['A', 'C', 'F', 'L', 'N', 'P', 'Q', 'R', 'T', 'V', 'W', 'X', 'Z'].map(key => `Mod+${key}`),
+  ...['A', 'C', 'F', 'L', 'N', 'Q', 'R', 'T', 'V', 'W', 'X', 'Z'].map(key => `Mod+${key}`),
 ])
 
 /** A plugin's key, as the shell answers it: the binding, the page command it runs, and whose it is. */

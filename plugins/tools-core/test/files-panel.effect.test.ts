@@ -63,7 +63,7 @@ const opened = (thread = 't1', entries: ReadonlyArray<(typeof root)[number] | (t
 describe('the Files panel', () => {
   it('is a per-thread panel kind drawn by the tools-core island', () => {
     assert.deepInclude(filesPanel, { plugin: 'tools-core', id: 'files', multiple: true })
-    assert.deepStrictEqual(filesPanel.params, ['threadId', 'path', 'line'])
+    assert.deepStrictEqual(filesPanel.params, ['threadId', 'path', 'line', 'goto'])
     assert.deepStrictEqual(filesPanel.source, { _tag: 'Island', module: '@maocode/tools-core/ui/files' })
     assert.strictEqual(FilesIsland.component, Files)
   })
@@ -577,6 +577,20 @@ describe('the Files panel', () => {
       assert.lengthOf(new Set(looks), 4)
       assert.lengthOf(new Set(['a.ts', 'a.js', 'a.json', 'a.md', 'a.png', 'a.sh'].map(path => FileIcons.file({ path, ignored: false }).className)), 6)
       assert.lengthOf(new Set((['added', 'modified', 'deleted', 'renamed'] as const).map(FileIcons.status)), 4)
+    }),
+  )
+
+  it.effect('opened by Go to file (⌘P anywhere on the page), the caret is in the Go to file box', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(FilesNoDeps, {})
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: '', line: 0, diff: false, view: 'preview', changesAs: 'list', goto: true }))
+        .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
+        .resolve(LoadChanges, FilesMessage.LoadedChanges({ files: [], note: '' }))
+        // The caret goes to the box and its words are selected, as the panel's own ⌘P does.
+        .resolve(HtmlCommand.Focus, { found: true })
+        .resolve(HtmlCommand.Select, { found: true })
+        .expect(Locator.attr('data-files-query'))
+        .toExist()
     }),
   )
 

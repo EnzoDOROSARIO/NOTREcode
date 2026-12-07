@@ -27,7 +27,8 @@ export const filesPanel = {
   title: 'Files',
   icon: 'folder',
   multiple: true,
-  params: ['threadId', 'path', 'line'],
+  // `goto`: opened by Go to file (⌘P), the panel puts the caret in its Go to file box.
+  params: ['threadId', 'path', 'line', 'goto'],
   instanceKey: 'path',
   description: 'Browse, read and edit the files in the thread’s workspace.',
   paletteLabel: 'Open the file tree',
@@ -82,6 +83,24 @@ export const filesOpenCommand = {
   authority: 'any',
   needsThread: true,
   run: { _tag: 'OpenPanel', kind: 'files', params: { threadId: '{input.thread}', path: '{input.path}', line: '{input.line}' } },
+} satisfies UiContribution
+
+/**
+ * Go to file from anywhere on the page (VS Code's Quick Open, ⌘P / Ctrl+P): the focused thread's Files panel opens, or
+ * comes forward, with the caret in its Go to file box. The browser's print dialog never opens: the page has nothing to
+ * print, and the panel's own ⌘P inside it answers first.
+ */
+export const filesGoToFileCommand = {
+  _tag: 'PageCommand',
+  plugin: 'tools-core',
+  id: 'page.toolscore.files.goto',
+  title: 'Go to file',
+  description: 'Open the focused thread’s Files panel with the caret in its Go to file box, as ⌘P / Ctrl+P does anywhere on the page.',
+  input: PageCommands.input(Schema.Struct({})),
+  authority: 'any',
+  needsThread: true,
+  keys: ['Mod+P'],
+  run: { _tag: 'OpenPanel', kind: 'files', params: { goto: 'file' } },
 } satisfies UiContribution
 
 /**

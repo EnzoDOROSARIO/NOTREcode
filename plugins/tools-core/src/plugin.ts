@@ -1,6 +1,15 @@
 import { Host } from '@maocode/host'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { approvalModePanel, filesMentionSource, filesOpenCommand, filesPaletteScope, filesPanel, filesPathOpener, revealPageCommand } from './ui-metadata.ts'
+import {
+  approvalModePanel,
+  filesGoToFileCommand,
+  filesMentionSource,
+  filesOpenCommand,
+  filesPaletteScope,
+  filesPanel,
+  filesPathOpener,
+  revealPageCommand,
+} from './ui-metadata.ts'
 import { contribute, CurrentInvocation, definePlugin, type Participant } from '@maocode/kernel'
 import { SharedServerEnvironment } from '@maocode/runtime-contracts/shared-server'
 import { Effect, Option } from 'effect'
@@ -104,6 +113,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
             approvalModePanel,
             filesPanel,
             filesOpenCommand,
+            filesGoToFileCommand,
             filesPathOpener,
             filesMentionSource,
             filesPaletteScope,

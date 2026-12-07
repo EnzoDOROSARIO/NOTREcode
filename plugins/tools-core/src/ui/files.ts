@@ -130,7 +130,16 @@ const isFindKey = Schema.is(FindKey)
 
 export const FilesMessage = UiSchema.TaggedEnum({
   /** The panel's thread, file and line as it opened: params first, then its URL state. */
-  Started: { thread: Schema.String, file: Schema.String, line: Schema.Int, diff: Schema.Boolean, view: FileView, changesAs: ChangesAs },
+  /** `goto`: opened by Go to file (⌘P anywhere on the page): the caret goes to the Go to file box. */
+  Started: {
+    thread: Schema.String,
+    file: Schema.String,
+    line: Schema.Int,
+    diff: Schema.Boolean,
+    view: FileView,
+    changesAs: ChangesAs,
+    goto: Schema.optionalKey(Schema.Boolean),
+  },
   /** The panel was opened without a thread: its one line is the hint that names it. */
   Refused: { hint: Schema.String },
   /** Back or Forward moved this panel's URL state. */
@@ -300,6 +309,7 @@ export class StartFiles extends Command.Service<StartFiles>()('files-island/Star
             diff: url.diff === '1',
             view: viewOf({ view: url.view, line }),
             changesAs: url.changesAs === 'tree' ? 'tree' : 'list',
+            goto: params['goto'] === 'file',
           })
         })
     }),
@@ -520,6 +530,13 @@ const listFolder = (model: FilesModel, path: string) => ListFolder.make({ thread
 
 /** Opens `file`: the folders above it open in the tree (VS Code reveals the active file), and each one not listed yet lists. */
 type Step = Component.Step<FilesModel, FilesMessage, IslandEvents, any, any>
+
+/** Go to file: the tree pane, the caret in its box with its words selected (VS Code's Quick Open). */
+const goToFile = ($: Step): Step =>
+  $.evolve({ pane: 'tree', showTree: true }).run(
+    HtmlCommand.focus(queryRef, () => FilesMessage.FocusedQuery()),
+    HtmlCommand.select(queryRef, () => FilesMessage.FocusedQuery()),
+  )
 
 const openFile = ($: Step, file: string, line: number): Step => {
   const model = $.model
@@ -2011,11 +2028,13 @@ export const FilesNoDeps = FilesDef.make({
       peekOpen: false,
     }).run(StartFiles.make()),
   update: {
-    Started: ($, { thread, file, line, diff, view, changesAs }) => {
+    Started: ($, { thread, file, line, diff, view, changesAs, goto }) => {
       const started = $.evolve({ thread, diff, view, changesAs, dirs: { '': loadingDir }, changes: { status: 'loading', files: [], note: '' } }).run(
         ListFolder.make({ thread, path: '' }),
         LoadChanges.make({ thread }),
       )
+      // Go to file (⌘P from anywhere): the tree pane, the caret in its box, as the panel's own ⌘P does.
+      if (goto === true) return goToFile(started)
       return file === '' ? started : openFile(started.evolve({ pane: 'file' }), file, line)
     },
     Refused: ($, { hint }) => $.evolve({ refusal: hint }),
@@ -2102,10 +2121,7 @@ export const FilesNoDeps = FilesDef.make({
             HtmlCommand.focus(findRef, () => FilesMessage.FocusedQuery()),
             HtmlCommand.select(findRef, () => FilesMessage.FocusedQuery()),
           )
-        : $.evolve({ pane: 'tree', showTree: true }).run(
-            HtmlCommand.focus(queryRef, () => FilesMessage.FocusedQuery()),
-            HtmlCommand.select(queryRef, () => FilesMessage.FocusedQuery()),
-          ),
+        : goToFile($),
     TypedFind: ($, { value }) => {
       const typed = $.evolve({ findQuery: value, findIndex: firstMatchFrom($.model, value) })
       return FilesText.findMatches({ text: shownText($.model), query: value }).length === 0 ? typed : typed.run(scrollToMatch)

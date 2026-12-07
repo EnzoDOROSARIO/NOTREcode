@@ -13,12 +13,14 @@ const uiBase = definePlugin({
 })
 
 describe('tools-core’s UI entries', () => {
-  it.effect('reach ui.contributions once each: the palette’s Files tab, the @ files source, Show in Finder and the folder ask', () =>
+  it.effect('reach ui.contributions once each: the palette’s Files tab, the @ files source, Go to file, Show in Finder and the folder ask', () =>
     Effect.gen(function* () {
       const { kernel } = yield* workspace({ plugins: [uiBase] })
       const entries = yield* kernel.invoke(uiContributions, {})
       const ids = entries.filter(entry => entry.plugin === 'tools-core').map(entry => `${entry._tag}:${'id' in entry ? entry.id : ''}`)
-      for (const expected of ['PaletteScope:tools-core.files', 'MentionSource:tools-core.files']) assert.include(ids, expected)
+      for (const expected of ['PaletteScope:tools-core.files', 'MentionSource:tools-core.files', 'PageCommand:page.toolscore.files.goto']) {
+        assert.include(ids, expected)
+      }
       assert.isTrue(
         entries.some(entry => entry.plugin === 'tools-core' && entry._tag === 'PageCommand'),
         'Show in Finder is a page command',
