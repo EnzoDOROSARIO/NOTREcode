@@ -49,14 +49,10 @@ const finishTurn = (threadId, turnId, prompt, decision) => {
     exitCode: 0,
     status: 'completed',
   })
-  notify('turn/completed', {
-    threadId,
-    turn: {
-      id: turnId,
-      status: 'completed',
-      usage: { inputTokens: 120, cachedInputTokens: 20, outputTokens: 30, reasoningOutputTokens: 5 },
-    },
-  })
+  // codex-cli 0.174: spend per model response on `thread/tokenUsage/updated`, nothing on `turn/completed`.
+  const last = { totalTokens: 150, inputTokens: 120, cachedInputTokens: 20, outputTokens: 30, reasoningOutputTokens: 5 }
+  notify('thread/tokenUsage/updated', { threadId, turnId, tokenUsage: { total: { ...last, inputTokens: 120 * seen.turns }, last } })
+  notify('turn/completed', { threadId, turn: { id: turnId, status: 'completed' } })
 }
 
 const runTurn = (id, params) => {

@@ -255,13 +255,34 @@ describe('codex app-server protocol', () => {
 
   it('reads the thread it started, the usage a turn spent and the error it reported', () => {
     assert.deepStrictEqual(eventsOf({ method: 'thread/started', params: { threadId: 'thr_1' } }), [{ _tag: 'Session', sessionId: 'thr_1' }])
-    assert.deepStrictEqual(
-      eventsOf({
-        method: 'turn/completed',
-        params: { threadId: 'thr_1', turn: { id: 't', status: 'completed', usage: { inputTokens: 10, cachedInputTokens: 5, outputTokens: 2 } } },
-      }),
-      [{ _tag: 'Usage', provider: 'codex', model: null, inputTokens: 10, outputTokens: 2, cachedTokens: 5, costMicros: 0 }],
-    )
+    // Recorded from codex-cli 0.174 (2026-12-07), two turns on one thread: `turn/completed` carries no usage; each model
+    // response reports `thread/tokenUsage/updated`, whose `total` is the whole thread's and `last` that response's own.
+    const updated = (total: number, last: number, cached: number, output: number) => ({
+      method: 'thread/tokenUsage/updated',
+      params: {
+        threadId: 'thr_1',
+        turnId: 't',
+        tokenUsage: {
+          total: { totalTokens: total, inputTokens: total, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0 },
+          last: {
+            totalTokens: last + output,
+            inputTokens: last,
+            cachedInputTokens: cached,
+            cacheWriteInputTokens: 0,
+            outputTokens: output,
+            reasoningOutputTokens: 0,
+          },
+        },
+      },
+    })
+    assert.deepStrictEqual(eventsOf(updated(31_035, 31_035, 6_912, 106)), [
+      { _tag: 'Usage', provider: 'codex', model: null, inputTokens: 31_035, outputTokens: 106, cachedTokens: 6_912, costMicros: 0 },
+    ])
+    // The second turn spends its own response, not the thread's 63 268 so far.
+    assert.deepStrictEqual(eventsOf(updated(63_268, 32_233, 30_848, 48)), [
+      { _tag: 'Usage', provider: 'codex', model: null, inputTokens: 32_233, outputTokens: 48, cachedTokens: 30_848, costMicros: 0 },
+    ])
+    assert.deepStrictEqual(eventsOf({ method: 'turn/completed', params: { threadId: 'thr_1', turn: { id: 't', status: 'completed' } } }), [])
     assert.deepStrictEqual(eventsOf({ method: 'error', params: { threadId: 'thr_1', error: { message: 'sandbox refused the command' } } }), [
       { _tag: 'Failure', message: 'sandbox refused the command' },
     ])

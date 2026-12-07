@@ -112,8 +112,11 @@ const CodexUsage = Schema.Struct({
 const ItemCompleted = Schema.Struct({ item: CodexItem })
 const ThreadStarted = Schema.Struct({ threadId: Schema.String })
 const TurnCompleted = Schema.Struct({
-  turn: Schema.Struct({ id: Schema.optionalKey(Schema.String), status: Schema.optionalKey(Schema.String), usage: Schema.optionalKey(CodexUsage) }),
+  turn: Schema.Struct({ id: Schema.optionalKey(Schema.String), status: Schema.optionalKey(Schema.String) }),
 })
+/** `total` is the whole thread's so far (a resumed thread included); `last` is the newest model response's own. */
+const TokenUsageUpdated = Schema.Struct({ tokenUsage: Schema.Struct({ last: CodexUsage }) })
+const decodeTokenUsageUpdated = Schema.decodeUnknownOption(TokenUsageUpdated)
 const TurnError = Schema.Struct({ error: JsonRpcError })
 const ThreadReply = Schema.Struct({ thread: Schema.Struct({ id: Schema.String }) })
 
@@ -195,13 +198,14 @@ const notificationEvents = (message: ServerMessage): ReadonlyArray<ExternalEvent
     const decoded = decodeItemCompleted(message.params)
     return Option.isSome(decoded) ? itemEvents(decoded.value.item) : null
   }
-  if (message.method === 'turn/completed') {
-    const decoded = decodeTurnCompleted(message.params)
+  // codex-cli 0.174 reports spend per model response, never on `turn/completed` (recorded 2026-12-07): each response's own
+  // `last` adds up to the turn, where `total` would count every earlier turn of the thread again.
+  if (message.method === 'thread/tokenUsage/updated') {
+    const decoded = decodeTokenUsageUpdated(message.params)
     if (Option.isNone(decoded)) return null
-    const events: Array<ExternalEvent> = []
-    const usage = decoded.value.turn.usage
-    if (usage !== undefined)
-      events.push({
+    const usage = decoded.value.tokenUsage.last
+    return [
+      {
         _tag: 'Usage',
         provider: codexProtocolId,
         model: null,
@@ -209,9 +213,13 @@ const notificationEvents = (message: ServerMessage): ReadonlyArray<ExternalEvent
         outputTokens: Math.trunc(usage.outputTokens),
         cachedTokens: Math.trunc(usage.cachedInputTokens ?? 0),
         costMicros: 0,
-      })
-    if (decoded.value.turn.status === 'failed') events.push({ _tag: 'Failure', message: 'codex app-server reported the turn failed' })
-    return events
+      },
+    ]
+  }
+  if (message.method === 'turn/completed') {
+    const decoded = decodeTurnCompleted(message.params)
+    if (Option.isNone(decoded)) return null
+    return decoded.value.turn.status === 'failed' ? [{ _tag: 'Failure', message: 'codex app-server reported the turn failed' }] : []
   }
   if (message.method === 'error') {
     const decoded = decodeTurnError(message.params)
