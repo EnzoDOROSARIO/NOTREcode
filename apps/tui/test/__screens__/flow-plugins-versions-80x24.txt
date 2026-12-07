@@ -1,23 +1,23 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ Plugins · enabled · ## ─────────────────────────────────────────────────┐ │
-│ │   ○ Inspect              builtin · no version · 2 ops                    │ │
-│ │   ● Annotations          builtin · 0.1.0 · 7 ops                         │ │
-│ │   ● Comments             builtin · 0.1.0 · 4 ops                         │ │
-│ │   ● keep-awake           builtin · 0.1.0 · 1 op                          │ │
-│ │   ○ starters             builtin · no version · 1 op                     │ │
-│ │   ● side-chat            builtin · 0.1.0 · 3 ops                         │ │
-│ │   ● leftovers            builtin · 0.1.0 · 4 ops                         │ │
-│ │   ● activity             builtin · 0.1.0 · 1 op                          │ │
-│ │   ● Catch-up             builtin · 0.1.0 · 1 op                          │ │
-│ │   ● Themes               builtin · 0.1.0 · 0 ops                         │ │
-│ │   ○ Tailscale            builtin · no version · 1 op                     │ │
-│ │   ● Public URL           builtin · 0.1.0 · 3 ops                         │ │
-│ │   ● Plugin manager       builtin · 0.1.0 · 42 ops                        │ │
-│ │   ● models               builtin · 1.0.0 · 6 ops                         │ │
-│ │   ● agent-loop           builtin · 0.2.0 · 25 ops                        │ │
-│ │   ○ instructions         builtin · no version · 0 ops                    │ │
-│ │   ○ memory               builtin · no version · 0 ops                    │ │
-│ │ › ● hello                hot · 1.1.0+9f61bd9dbc26 · 1 op                 │─┘
+│ │   ○ Inspect                 builtin · no version · 2 ops                 │ │
+│ │   ● Annotations             builtin · 0.1.0 · 7 ops                      │ │
+│ │   ● Comments                builtin · 0.1.0 · 4 ops                      │ │
+│ │   ● keep-awake              builtin · 0.1.0 · 1 op                       │ │
+│ │   ○ starters                builtin · no version · 1 op                  │ │
+│ │   ● side-chat               builtin · 0.1.0 · 3 ops                      │ │
+│ │   ● leftovers               builtin · 0.1.0 · 4 ops                      │ │
+│ │   ● activity                builtin · 0.1.0 · 1 op                       │ │
+│ │   ● Catch-up                builtin · 0.1.0 · 1 op                       │ │
+│ │   ● Themes                  builtin · 0.1.0 · 0 ops                      │ │
+│ │   ○ Tailscale               builtin · no version · 1 op                  │ │
+│ │   ● Public URL              builtin · 0.1.0 · 3 ops                      │ │
+│ │   ● Plugin manager          builtin · 0.1.0 · 42 ops                     │ │
+│ │   ● models                  builtin · 1.0.0 · 6 ops                      │ │
+│ │   ● agent-loop              builtin · 0.2.0 · 25 ops                     │ │
+│ │   ○ instructions            builtin · no version · 0 ops                 │ │
+│ │   ○ memory                  builtin · no version · 0 ops                 │ │
+│ │ › ● hello                   hot · 1.1.0+9f61bd9dbc26 · 1 op              │─┘
 │ │ [i] Info  [e] Enable twice  [x] Disable twice  [c] Config  [esc] close   │─┐
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 └──────────────────────┘└──────────────────────────────────────────────────────┘

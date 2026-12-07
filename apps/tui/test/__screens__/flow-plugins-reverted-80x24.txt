@@ -1,23 +1,23 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ Plugins · enabled · ## ─────────────────────────────────────────────────┐ │
-│ │   ● keep-awake           builtin · 0.1.0 · 1 op                          │ │
-│ │   ○ starters             builtin · no version · 1 op                     │ │
-│ │   ● side-chat            builtin · 0.1.0 · 3 ops                         │ │
-│ │   ● leftovers            builtin · 0.1.0 · 4 ops                         │ │
-│ │   ● activity             builtin · 0.1.0 · 1 op                          │ │
-│ │   ● Catch-up             builtin · 0.1.0 · 1 op                          │ │
-│ │   ● Themes               builtin · 0.1.0 · 0 ops                         │ │
-│ │   ○ Tailscale            builtin · no version · 1 op                     │ │
-│ │   ● Public URL           builtin · 0.1.0 · 3 ops                         │ │
-│ │   ● Plugin manager       builtin · 0.1.0 · 42 ops                        │ │
-│ │   ● models               builtin · 1.0.0 · 6 ops                         │ │
-│ │   ● agent-loop           builtin · 0.2.0 · 25 ops                        │ │
-│ │   ○ instructions         builtin · no version · 0 ops                    │ │
-│ │   ○ memory               builtin · no version · 0 ops                    │ │
-│ │   ● hello                hot · 1.0.0+34fdf8606f96 · 1 op                 │ │
-│ │   ● #3 active            installation/hello.plugin.ts                    │ │
-│ │   ↺ #2 reverted          installation/hello.plugin.ts · reverted to ver… │ │
-│ │ › · #1 good              installation/hello.plugin.ts                    │─┘
+│ │   ● keep-awake              builtin · 0.1.0 · 1 op                       │ │
+│ │   ○ starters                builtin · no version · 1 op                  │ │
+│ │   ● side-chat               builtin · 0.1.0 · 3 ops                      │ │
+│ │   ● leftovers               builtin · 0.1.0 · 4 ops                      │ │
+│ │   ● activity                builtin · 0.1.0 · 1 op                       │ │
+│ │   ● Catch-up                builtin · 0.1.0 · 1 op                       │ │
+│ │   ● Themes                  builtin · 0.1.0 · 0 ops                      │ │
+│ │   ○ Tailscale               builtin · no version · 1 op                  │ │
+│ │   ● Public URL              builtin · 0.1.0 · 3 ops                      │ │
+│ │   ● Plugin manager          builtin · 0.1.0 · 42 ops                     │ │
+│ │   ● models                  builtin · 1.0.0 · 6 ops                      │ │
+│ │   ● agent-loop              builtin · 0.2.0 · 25 ops                     │ │
+│ │   ○ instructions            builtin · no version · 0 ops                 │ │
+│ │   ○ memory                  builtin · no version · 0 ops                 │ │
+│ │   ● hello                   hot · 1.0.0+34fdf8606f96 · 1 op              │ │
+│ │   ● #3 active               installation/hello.plugin.ts                 │ │
+│ │   ↺ #2 reverted             installation/hello.plugin.ts · reverted to … │ │
+│ │ › · #1 good                 installation/hello.plugin.ts                 │─┘
 │ │ [r] Revert twice  [esc] close                                            │─┐
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
