@@ -55,6 +55,10 @@ LAND_CMD=${LANDQ_LAND_CMD:-bash ~/fleet/bin/land-git.sh}
 PUSHLOCK=$Q/push.lock
 # The mirror of the lander's state, kept here so a failover host starts from the last good test map.
 STATE=${LANDQ_STATE:-$Q/state}
+# A probe result is cached for LANDQ_PROBE_TTL seconds (600): a batch does not re-ssh every candidate. A failed batch
+# forgets its host at once, and an expired entry is reprobed.
+PROBE_DIR=$Q/probe
+PROBE_TTL=${LANDQ_PROBE_TTL:-600}
 # The bare repo this host fetches a verified commit into and pushes main from (never another agent's checkout).
 REPO=${LANDQ_REPO:-$Q/git}
 DELETE_LANDED=${LANDQ_DELETE_LANDED:-$FLEET/delete-landed.sh}
@@ -94,15 +98,42 @@ budget_of() { case $1 in *mode=full*) echo "$MAX_FULL" ;; *) echo "$MAX_SELECTED
 # probe_lander <host>: 0 when the host can land — reachable over ssh, has ~/dev/maocode with origin/main, can fetch it, and
 # has the gate's node + pnpm + git. Prints the one-line reason it cannot land (empty on success). Under the queue-host
 # push (C) a lander fetches only; LANDQ_REQUIRE_PUSH=1 also proves `git push --dry-run` through its own ssh alias.
+# rssh <host> <command>: the same command on a fleet host or, for `local`, in this queue host; the last-resort lander.
+local_host() { [ "$1" = local ] || [ "$1" = "$(hostname -s)" ]; }
+rssh() { local h=$1; shift; if local_host "$h"; then bash -c "$*"; else ssh -n -o ConnectTimeout=8 -o BatchMode=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$h" "$*"; fi; }
+
 probe_lander() {
-  local h=$1 why proof fail=cannot-fetch
+  local h=$1 why proof fail=cannot-fetch at cached force=${2:-0}
+  mkdir -p "$PROBE_DIR"
+  if [ "$force" != 1 ] && [ -f "$PROBE_DIR/$h" ]; then
+    IFS='|' read -r at cached <"$PROBE_DIR/$h"
+    if [ $(( $(date +%s) - ${at:-0} )) -lt "$PROBE_TTL" ]; then
+      [ "$cached" = ok ] && return 0
+      echo "$cached"; return 1
+    fi
+  fi
   proof='GIT_SSH_COMMAND="ssh -o ConnectTimeout=10 -o BatchMode=yes" git fetch --dry-run origin main'
   [ "${LANDQ_REQUIRE_PUSH:-0}" = 1 ] && { proof='GIT_SSH_COMMAND="ssh -o ConnectTimeout=10 -o BatchMode=yes" git push --dry-run origin origin/main:main'; fail=cannot-push; }
-  ssh -n -o ConnectTimeout=5 -o BatchMode=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$h" true >/dev/null 2>&1 || { echo "unreachable"; return 1; }
-  why=$(ssh -n -o ConnectTimeout=8 -o BatchMode=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$h" "bash -lc 'cd \$HOME/dev/maocode || { echo no-clone; exit 1; }; command -v node >/dev/null && command -v pnpm >/dev/null && command -v git >/dev/null || { echo no-node-pnpm; exit 1; }; git rev-parse --verify -q origin/main >/dev/null || { echo no-origin-main; exit 1; }; $proof >/dev/null 2>&1 || { echo $fail; exit 1; }'" 2>&1) \
-    || { echo "${why:-$fail}"; return 1; }
+  if local_host "$h"; then :; else
+    ssh -n -o ConnectTimeout=5 -o BatchMode=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$h" true >/dev/null 2>&1 \
+      || { printf '%s|%s\n' "$(date +%s)" unreachable >"$PROBE_DIR/$h" 2>/dev/null; echo "unreachable"; return 1; }
+  fi
+  why=$(rssh "$h" "bash -lc 'cd \$HOME/dev/maocode || { echo no-clone; exit 1; }; command -v node >/dev/null && command -v pnpm >/dev/null && command -v git >/dev/null || { echo no-node-pnpm; exit 1; }; git rev-parse --verify -q origin/main >/dev/null || { echo no-origin-main; exit 1; }; $proof >/dev/null 2>&1 || { echo $fail; exit 1; }'" 2>&1) \
+    || {
+      why=${why:-$fail}
+      case $why in
+        no-clone*) why="no-clone (run tooling/land-queue/setup-lander.sh $h)";;
+        no-node-pnpm*) why="no-node-pnpm (install node+pnpm on $h)";;
+      esac
+      printf '%s|%s\n' "$(date +%s)" "$(printf '%s' "$why" | tr '\n' ' ')" >"$PROBE_DIR/$h.tmp" && mv "$PROBE_DIR/$h.tmp" "$PROBE_DIR/$h"
+      echo "$why"; return 1
+    }
+  printf '%s|%s\n' "$(date +%s)" ok >"$PROBE_DIR/$h.tmp" && mv "$PROBE_DIR/$h.tmp" "$PROBE_DIR/$h"
   return 0
 }
+
+# probe_forget <host>: a host that just failed a batch is probed again before it is trusted with the next one.
+probe_forget() { rm -f "$PROBE_DIR/$1" 2>/dev/null; }
 
 # choose_lander <seq> <branch>: sets LANDER to the first candidate that can land the batch; a skipped candidate leaves a
 # ledger event naming it (the entry stays queued), and $Q/lander + $Q/lander.skipped feed `status`. 1 when none can.
@@ -183,7 +214,7 @@ sync_state_to() { # sync_state_to <host>: a failover host starts from the mirror
   [ -d "$STATE/test-map" ] || sync_state_from "$h"
   ssh -n -o ConnectTimeout=8 "$h" 'mkdir -p ~/fleet/test-map ~/fleet/gate-logs' 2>/dev/null || true
   rsync -a --timeout=30 "$STATE/test-map/" "$h:fleet/test-map/" 2>/dev/null || true
-  for f in known-reds.txt flakes.txt; do
+  for f in known-reds.txt flakes.txt gates.jsonl; do
     [ -f "$STATE/$f" ] && scp -q -o ConnectTimeout=8 "$STATE/$f" "$h:fleet/$f" 2>/dev/null
   done
   return 0
@@ -336,6 +367,7 @@ land_batch() {
   done
   wait "$sp" 2>/dev/null
   why=$(verify_landing "$out"); vr=$?
+  [ -n "${OVER:-}" ] && probe_forget "$LANDER"
   case $vr in
     0)
       append_gate_records "$LANDER" "$out" pushed
@@ -346,6 +378,7 @@ land_batch() {
       record_verdicts "$@" <"$out.pushed" ;;
     2) append_gate_records "$LANDER" "$out"; record_verdicts "$@" <"$out" ;;
     *) append_gate_records "$LANDER" "$out"; PUSH_WHY=$why; VERIFY_FAIL=1
+       case $why in fetch-failed|token-mismatch) probe_forget "$LANDER";; esac
        printf '%s\n' "$out" >>"$FLEET/land-queue.log"
        record_verdicts "$@" <"$out.pushed" ;;
   esac

@@ -4,7 +4,7 @@
 # commit (token, stale holder refused, main moved under the batch).
 set -u
 LQ=$(cd "$(dirname "$0")/.." && pwd)/landq.sh
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+export T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export MAOCODE_FLEET_DIR=$T LANDQ_DIR=$T/q LANDQ_NO_START=1 LANDQ_LANDER=fake LANDQ_POLL=1 PATH=$T/bin:$PATH
 mkdir -p "$T/bin" "$T/slow" "$T/verdicts"; : >"$T/main-check.sh"
 # The fake lander answers per branch from $T/verdicts/<branch> (a verdict kind), and logs each batch it got.
@@ -17,7 +17,7 @@ case "\$cmd" in
   true) dead && exit 255; exit 0 ;;
   *"timeout "*) exit 127 ;;
   *"push --dry-run"*) dead && exit 255; [ -f "$T/cannot-push-\$host" ] && exit 1; exit 0 ;;
-  *"fetch --dry-run"*) dead && exit 255; [ -f "$T/cannot-fetch-\$host" ] && exit 1; exit 0 ;;
+  *"fetch --dry-run"*) echo "\$host" >>"$T/probe-count"; dead && exit 255; [ -f "$T/cannot-fetch-\$host" ] && exit 1; exit 0 ;;
   "kill -0 "*) [ "\$host" = gonehost ] && exit 255; exit 0 ;;
   *select.note*) [ -e "$T/note_full" ] ;;
   *land-git.lock/pid*) echo kill >>"$T/kills"; exit 0 ;;
@@ -42,7 +42,7 @@ case "\$cmd" in
     done ;;
 esac
 EOF
-printf '#!/bin/sh\nexit 0\n' >"$T/bin/scp"
+printf '#!/bin/sh\necho "$*" >>"$T/scp-log"\nexit 0\n' >"$T/bin/scp"
 printf '#!/bin/sh\nexit 0\n' >"$T/bin/rsync"
 # The queue host's own push repo: a stub git answers init/fetch/merge-base/push/rev-parse without a network.
 cat >"$T/bin/git" <<EOF
@@ -126,6 +126,20 @@ ok "LANDQ_REQUIRE_PUSH=1 skips a host whose push dry-run fails" '[ "$(st p2b)" =
 # emi never lands main: it stays a test shard even when it heads the candidate list.
 LANDQ_LANDERS="emi cachyos" bash "$LQ" enqueue p3 >/dev/null; LANDQ_LANDERS="emi cachyos" bash "$LQ" run >/dev/null 2>&1
 ok "emi is never picked, even first in the list" '[ "$(st p3)" = pushed ] && grep -q "	p3	queued	lander emi skipped: never-lands" "$LANDQ_DIR/ledger.tsv" && ! grep -q "^emi " "$T/batch-hosts"'
+
+# Probe results are cached for LANDQ_PROBE_TTL: a second batch on the same host does not probe again.
+: >"$T/probe-count"
+LANDQ_LANDERS="cachehost" bash "$LQ" enqueue c1 >/dev/null; LANDQ_LANDERS="cachehost" bash "$LQ" run >/dev/null 2>&1
+LANDQ_LANDERS="cachehost" bash "$LQ" enqueue c2 >/dev/null; LANDQ_LANDERS="cachehost" bash "$LQ" run >/dev/null 2>&1
+ok "a probe result is cached: the second batch does not probe again" '[ "$(grep -c cachehost "$T/probe-count")" = 1 ]'
+LANDQ_PROBE_TTL=0 LANDQ_LANDERS="cachehost" bash "$LQ" enqueue c3 >/dev/null; LANDQ_PROBE_TTL=0 LANDQ_LANDERS="cachehost" bash "$LQ" run >/dev/null 2>&1
+ok "an expired probe is re-probed" '[ "$(grep -c cachehost "$T/probe-count")" = 2 ]'
+# Self-healing state: the mirror's gate records reach a failover host before its batch.
+mkdir -p "$LANDQ_DIR/state"; echo '{"v":1}' >"$LANDQ_DIR/state/gates.jsonl"
+: >"$T/scp-log"; echo dead2 >"$T/deadhosts"
+LANDQ_LANDERS="dead2 healhost" bash "$LQ" enqueue h1 >/dev/null; LANDQ_LANDERS="dead2 healhost" bash "$LQ" run >/dev/null 2>&1
+ok "a failover host gets the mirror's gate records" 'grep -q "gates.jsonl healhost:fleet/gates.jsonl" "$T/scp-log" && [ "$(st h1)" = pushed ]'
+: >"$T/deadhosts"
 
 # The queue host pushes the verified commit: the lander prints LANDED, the queue fetches that sha and pushes main.
 touch "$T/ready-r1"

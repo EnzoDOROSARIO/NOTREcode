@@ -51,25 +51,32 @@ verdict or sat in its own wait.
    lander.
 6. **State any lander can reach.** The consumer mirrors the lander's `test-map/`, gate records, known reds and flakes in
    `$LANDQ_DIR/state/`: it pulls them after every batch and pushes the mirror to a failover host before its first batch,
-   so a new lander starts from the last good test map. A host without `~/.config/maocode/cache.env` gates uncached
-   (correct, slower); the file is never copied.
-7. **macOS-only frames.** Only a Mac refreshes or checks the `caffeinate` TUI frames (`apps/tui/test/__screens__`). A
+   so a new lander starts from the last good test map. A host missing that state is healed from the mirror instead of
+   blocking; one missing the clone or node+pnpm is skipped with the repair command named, and
+   `setup-lander.sh <host> [clone-url]` makes the layout, installs `land-git.sh` and clones `~/dev/maocode`. A host
+   without `~/.config/maocode/cache.env` gates uncached (correct, slower); the file is never copied.
+7. **Probes are cached.** Each candidate's probe result (can land, or why not) is kept in `$LANDQ_DIR/probe/` for
+   `LANDQ_PROBE_TTL` seconds (600), so a batch does not re-ssh every host. A batch that fails on its lander forgets that
+   host at once, and an expired entry is reprobed; `landq.sh landers` prints the current answers.
+8. **macOS-only frames.** Only a Mac refreshes or checks the `caffeinate` TUI frames (`apps/tui/test/__screens__`). A
    Linux lander leaves them alone and its verdict carries `frames=mac-only`, so a Mac session knows the refresh is owed.
 
-| Variable              | Meaning                                                                   |
-| --------------------- | ------------------------------------------------------------------------- |
-| `MAOCODE_FLEET_DIR`   | the fleet folder (`land-queue.log`, `main-check.sh`, `land-remote.txt`)   |
-| `LANDQ_DIR`           | the queue's state; default `$MAOCODE_FLEET_DIR/landq`                     |
-| `LANDQ_BATCH`         | lines per batch, default 4; 1 lands one line at a time                    |
-| `LANDQ_LANDERS`       | ordered lander candidates, default `m1-perso cachyos-x8664-alex`                     |
-| `LANDQ_LANDERS_NEVER` | hosts that never land main, default `emi emi-wsl`                                 |
-| `LANDQ_LANDER`        | one fixed lander (overrides the list; tests use a fake)                   |
-| `LANDQ_LAND_CMD`      | the lander command, default `bash ~/fleet/bin/land-git.sh`                |
-| `LANDQ_NO_START`      | `1`: `enqueue` does not start a consumer (tests)                          |
-| `LANDQ_LANDER_GATES`  | the lander's gate folder, default `~/fleet/land-git-gates`                |
-| `LANDQ_STATE`         | the state mirror, default `$LANDQ_DIR/state`                              |
+| Variable              | Meaning                                                                      |
+| --------------------- | ---------------------------------------------------------------------------- |
+| `MAOCODE_FLEET_DIR`   | the fleet folder (`land-queue.log`, `main-check.sh`, `land-remote.txt`)      |
+| `LANDQ_DIR`           | the queue's state; default `$MAOCODE_FLEET_DIR/landq`                        |
+| `LANDQ_BATCH`         | lines per batch, default 4; 1 lands one line at a time                       |
+| `LANDQ_LANDERS`       | ordered lander candidates, default `m1-perso cachyos-x8664-alex`             |
+| `LANDQ_LANDERS_NEVER` | hosts that never land main, default `emi emi-wsl`                            |
+| `LANDQ_LANDER`        | one fixed lander (overrides the list; tests use a fake)                      |
+| `LANDQ_LAND_CMD`      | the lander command, default `bash ~/fleet/bin/land-git.sh`                   |
+| `LANDQ_NO_START`      | `1`: `enqueue` does not start a consumer (tests)                             |
+| `LANDQ_LANDER_GATES`  | the lander's gate folder, default `~/fleet/land-git-gates`                   |
+| `LANDQ_STATE`         | the state mirror, default `$LANDQ_DIR/state`                                 |
 | `LANDQ_REPO`          | the bare repo the consumer fetches and pushes from, default `$LANDQ_DIR/git` |
-| `LANDQ_ORIGIN_URL`    | origin for that repo, default from the shared checkout                     |
+| `LANDQ_ORIGIN_URL`    | origin for that repo, default from the shared checkout                       |
+| `LANDQ_PROBE_TTL`     | seconds a cached probe result is trusted, default 600                        |
+| `LANDQ_REQUIRE_PUSH`  | `1`: also prove `git push --dry-run` on a candidate (not needed under C)     |
 
 `test/landq-stub.sh` runs it against a fake fleet: states, requeue caps, cancel, stale and unreachable owners, the
 heartbeat, budgets, lanes, lander failover (dead host, a host that cannot push, `emi` never picked) and the queue-host
