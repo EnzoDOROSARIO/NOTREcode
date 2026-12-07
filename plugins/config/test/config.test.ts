@@ -144,6 +144,22 @@ describe('provenance', () => {
     }),
   )
 
+  live('keys reads several settings in one call, one answer per key in the order asked, and an unknown key fails the call', () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({ installation: { server: { port: 8080 } } })
+      const read = yield* fixture.service.get({ keys: ['trust.default', 'server.port'] })
+      assert.deepStrictEqual(
+        read.settings.map(setting => [setting.key, setting.value]),
+        [
+          ['trust.default', 'ask'],
+          ['server.port', 8080],
+        ],
+      )
+      const unknown = yield* Effect.flip(fixture.service.get({ keys: ['server.port', 'server.prot'] }))
+      assert.strictEqual(unknown._tag, 'ConfigKeyUnknown')
+    }),
+  )
+
   live('merge rules: the stricter approval wins, directories add up, a project config replaces a plugin config whole, threads layer on top', () =>
     Effect.gen(function* () {
       const fixture = yield* setup({

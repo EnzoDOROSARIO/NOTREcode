@@ -24,7 +24,7 @@ const ProfilesAnswer = Schema.Struct({ active: Schema.NullOr(Schema.Struct({ nam
 
 /** `profiles.list`'s active profile; `null` when none applies or the config plugin's profiles are not served. */
 const load = (client: KernelClient['Service']) =>
-  client.invokeById('profiles.list', {}).pipe(
+  client.invokeById('profiles.list', {}, { readOnly: true }).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(ProfilesAnswer)),
     Effect.map((answer): ProfileTarget | null =>
       answer.active === null || answer.active.source === 'missing'

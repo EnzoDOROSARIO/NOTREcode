@@ -171,8 +171,15 @@ export const configGet = defineOperation({
   id: 'config.get',
   kind: 'query',
   description:
-    'Effective values with where each came from (default, installation, project, thread or env) and every layer that sets it. Without key: every setting, or one plugin with `plugin`.',
-  input: Schema.Struct({ key: Schema.optionalKey(Schema.String), plugin: Schema.optionalKey(Schema.String), ...Where }),
+    'Effective values with where each came from (default, installation, project, thread or env) and every layer that sets it. Without key: every setting, or one plugin with `plugin`; `keys` reads several settings at once, one answer per key in that order.',
+  input: Schema.Struct({
+    key: Schema.optionalKey(Schema.String),
+    keys: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({ description: 'Several setting keys read in one call; the answer lists one setting per key, in this order.' }),
+    ),
+    plugin: Schema.optionalKey(Schema.String),
+    ...Where,
+  }),
   output: Schema.Struct({ settings: Schema.Array(EffectiveSetting) }),
   error: ReadErrors,
 })

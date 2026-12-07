@@ -246,7 +246,7 @@ const ConfiguredValue = Schema.Struct({ settings: Schema.Array(Schema.Struct({ v
  * a runtime that refuses it — so the panel never invents a limit the server does not enforce.
  */
 const mediaLimitOf = (client: KernelClient['Service']): Effect.Effect<number> =>
-  client.invokeById('config.get', { key: mediaLimitKey }).pipe(
+  client.invokeById('config.get', { key: mediaLimitKey }, { readOnly: true }).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(ConfiguredValue)),
     Effect.map(({ settings }) => {
       const value = settings[0]?.value

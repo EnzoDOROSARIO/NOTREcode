@@ -69,7 +69,7 @@ export class LoadDecisions extends Command.Service<LoadDecisions>()('decisions/L
           // Models and settings may be off or out of reach: the callers still draw, the picker offers Default only.
           const list = yield* client.invoke(modelsList, {}).pipe(Effect.orElseSucceed((): ReadonlyArray<ModelInfo> => []))
           const recommendation = yield* client.invoke(modelsRecommend, {}).pipe(Effect.option)
-          const read = yield* client.invokeById('config.get', { plugin: 'decide' }).pipe(Effect.option)
+          const read = yield* client.invokeById('config.get', { plugin: 'decide' }, { readOnly: true }).pipe(Effect.option)
           const settings = Option.getOrElse(
             Option.flatMap(read, value => Schema.decodeUnknownOption(DecideSettings)(value)),
             () => ({ settings: [] }),

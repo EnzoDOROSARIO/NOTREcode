@@ -86,7 +86,7 @@ const failed = (error: unknown) => Effect.succeed(ProfilesMessage.Failed({ messa
 /** `profiles.list`, then the active profile's `theme` and `layout` (`profiles.get`). */
 const readProfiles = (client: Kernel) =>
   Effect.gen(function* () {
-    const list = yield* Effect.flatMap(client.invokeById('profiles.list', {}), Schema.decodeUnknownEffect(ProfileList))
+    const list = yield* Effect.flatMap(client.invokeById('profiles.list', {}, { readOnly: true }), Schema.decodeUnknownEffect(ProfileList))
     const active = list.active
     // No profile applies (or the chosen one is gone): there is no document to read, and the defaults' look is `minimal`'s.
     if (active === null || active.source === 'missing') return { list, look: noLook }

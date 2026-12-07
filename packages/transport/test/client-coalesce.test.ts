@@ -117,6 +117,28 @@ describe('the client merges identical calls in flight', () => {
       }),
     )
 
+    it.effect('twenty identical calls by id that the caller marks read-only make one server call; unmarked ones are not merged', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const twenty = yield* Effect.forkScoped(
+          Effect.all(
+            Array.from({ length: 20 }, () => t.client.invokeById('coalesce.read', { key: 'a' }, { readOnly: true })),
+            { concurrency: 'unbounded' },
+          ),
+        )
+        yield* Queue.take(t.readStarted)
+        yield* Deferred.succeed(t.release, undefined)
+        const answers = yield* Fiber.join(twenty)
+        assert.deepStrictEqual(new Set(answers), new Set(['value of a']))
+        assert.strictEqual(yield* Ref.get(t.reads), 1, 'one Invoke reached the server')
+
+        yield* Effect.all([t.client.invokeById('coalesce.read', { key: 'a' }), t.client.invokeById('coalesce.read', { key: 'a' })], {
+          concurrency: 'unbounded',
+        })
+        assert.strictEqual(yield* Ref.get(t.reads), 3, 'a call by id the caller did not mark may write, so it runs on its own')
+      }),
+    )
+
     it.effect('a caller that gives up does not cancel the call another caller still waits on', () =>
       Effect.gen(function* () {
         const t = yield* start

@@ -138,7 +138,7 @@ export class LoadPortals extends Command.Service<LoadPortals>()('portals-island/
       // The panel's params are fixed when its host builds this layer: the panel is refused here, not retried later.
       const params = yield* IslandParams
       /** A run whose config is off reads no maximum: the presets then offer the two fixed lifetimes and no more. */
-      const limit = client.invokeById('config.get', { key: maxTtlKey }).pipe(
+      const limit = client.invokeById('config.get', { key: maxTtlKey }, { readOnly: true }).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(ConfiguredValue)),
         Effect.map(result => {
           const value = result.settings[0]?.value

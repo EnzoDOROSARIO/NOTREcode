@@ -52,6 +52,11 @@ export interface RequestOptions {
    * holds fails with `PlanDrift`, as it does locally.
    */
   readonly pin?: PinRef
+  /**
+   * `invokeById` only: the caller vouches the operation is a read (`kind: 'query'`), as a typed `invoke` knows from its
+   * contract. Identical calls in flight then share one request, and the call does not end other joins as a write does.
+   */
+  readonly readOnly?: boolean
 }
 
 /** The server ended a stream because its consumer fell behind; the client resubscribes after `cursor`. */
@@ -683,11 +688,18 @@ export const connect = Effect.fn('client connect')(function* (
       return yield* Schema.decodeUnknownEffect(Codecs.json(operation.output))(output).pipe(Effect.mapError(invalidValue(operation.id)))
     }).pipe(Effect.catchTag('OperationFailed', failure => operationError(operation, failure, contractsMatch(operation))))
 
-  // Without a contract the kind is unknown: never shared, and treated as a write.
+  // Without a contract the kind is unknown: treated as a write and never shared, unless the caller vouches it is a read.
   const invokeById: TransportClient['invokeById'] = (operation, input, requestOptions) =>
     Effect.suspend(() => {
-      queries.clear()
-      return call({ operation, input, options: requestOptions, check: () => Effect.void })
+      const run = call({ operation, input, options: requestOptions, check: () => Effect.void })
+      if (requestOptions?.readOnly !== true) queries.clear()
+      if (requestOptions?.readOnly !== true || requestOptions.correlationId !== undefined || requestOptions.pin !== undefined) return run
+      // The wire carries JSON and this call has no contract to decode with, so the shared answer is one already (`frame.output` above).
+      // SAFETY: a frame's output is the server's own JSON encoding of the result, so the shared answer is `Schema.Json`;
+      // the assertion only names that fact for a call whose contract cannot.
+      return Stream.runHead(join({ requests: queries, key: sharingKey(operation, input), source: Stream.fromEffect(run), replay: true })).pipe(
+        Effect.map(answer => Option.getOrNull(answer) as Schema.Json),
+      )
     })
 
   /** One `Stream` request, resubscribed across reconnects and lags; elements are the server's encoded output. */

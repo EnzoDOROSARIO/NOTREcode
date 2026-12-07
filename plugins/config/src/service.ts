@@ -375,8 +375,9 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
             }),
           )
 
-    const selected = (filter: { readonly key?: string | undefined; readonly plugin?: string | undefined }) =>
+    const selected = (filter: { readonly key?: string | undefined; readonly keys?: ReadonlyArray<string> | undefined; readonly plugin?: string | undefined }) =>
       Effect.gen(function* () {
+        if (filter.keys !== undefined) return yield* Effect.forEach(filter.keys, definitionOf)
         if (filter.key !== undefined) return [yield* definitionOf(filter.key)]
         if (filter.plugin !== undefined) {
           yield* pluginKnown(filter.plugin)
@@ -385,7 +386,9 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         return registry.settings
       })
 
-    const get = Effect.fn('config get')(function* (input: Where & { readonly key?: string | undefined; readonly plugin?: string | undefined }) {
+    const get = Effect.fn('config get')(function* (
+      input: Where & { readonly key?: string | undefined; readonly keys?: ReadonlyArray<string> | undefined; readonly plugin?: string | undefined },
+    ) {
       const definitions = yield* selected(input)
       const layers = yield* readLayers(input)
       return { settings: definitions.map(definition => resolveSetting(definition, layers)) }

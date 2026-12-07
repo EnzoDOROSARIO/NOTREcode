@@ -6,7 +6,7 @@ import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plug
 import { KernelClient } from '@maocode/web-plugin/client'
 import { BrandMarks } from '@maocode/web-plugin/provider-icon'
 import { FocusedThread } from '@maocode/web-plugin/focused-thread'
-import { Clock, Effect, Layer, Queue, Schema, Stream } from 'effect'
+import { Clock, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import {
   AccountKind,
   accountsDisable,
@@ -155,20 +155,17 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean, e
     // The count and the thread's account are niceties: a server that cannot say leaves them out, not the quota.
     client.invoke(accountsWorking, {}).pipe(Effect.orElseSucceed(() => [])),
     thread === '' ? Effect.succeed({ accounts: [] }) : client.invoke(accountsThread, { thread }).pipe(Effect.orElseSucceed(() => ({ accounts: [] }))),
-    client.invokeById('config.get', { key: prefsKey }).pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(Configured)),
-      Effect.flatMap(found => Schema.decodeUnknownEffect(Prefs)(found.settings[0]?.value)),
-      Effect.orElseSucceed(() => defaultPrefs),
-    ),
-    client.invokeById('config.get', { key: barKey }).pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(Configured)),
-      Effect.flatMap(found => Schema.decodeUnknownEffect(BarMode)(found.settings[0]?.value)),
-      Effect.orElseSucceed(() => defaultBar),
-    ),
+    // Both settings in one read: `keys` answers one setting per key, in this order.
+    client
+      .invokeById('config.get', { keys: [prefsKey, barKey] }, { readOnly: true })
+      .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Configured)), Effect.option),
     Clock.currentTimeMillis,
   ]).pipe(
-    Effect.map(([views, working, routed, prefs, bar, now]) =>
-      Message.Loaded({
+    Effect.map(([views, working, routed, settings, now]) => {
+      const valueOf = (index: number) => Option.flatMap(settings, found => Option.fromNullishOr(found.settings[index]?.value))
+      const prefs = Option.getOrElse(Option.flatMap(valueOf(0), Schema.decodeUnknownOption(Prefs)), () => defaultPrefs)
+      const bar = Option.getOrElse(Option.flatMap(valueOf(1), Schema.decodeUnknownOption(BarMode)), () => defaultBar)
+      return Message.Loaded({
         now,
         thread,
         prefs,
@@ -192,8 +189,8 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean, e
           plan: view.quota?.plan ?? view.auth?.plan ?? null,
           rules: [],
         })),
-      }),
-    ),
+      })
+    }),
     // A status bar reports no errors: a read this page may not make is chips that are not there.
     Effect.orElseSucceed(() => Message.Failed()),
   )
