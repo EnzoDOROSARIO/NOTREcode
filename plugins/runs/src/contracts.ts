@@ -284,7 +284,7 @@ export const runsStart = defineOperation({
   error: RunError,
 })
 
-export const RunLease = Schema.Struct({
+const RunLease = Schema.Struct({
   runId: Schema.String,
   state: RunState,
   /** Bumped by every claim; a consumer fences its own writes on the epoch its drive read, so a superseded drive writes nothing. */
