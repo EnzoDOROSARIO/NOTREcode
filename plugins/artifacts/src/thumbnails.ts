@@ -58,7 +58,7 @@ export const makeThumbnails = () => {
             original(
               input.artifact,
               input.bytes,
-              `this server cannot resize images (${error.detail}): these are the stored bytes; run maocode where the sharp image library installs (macOS, Linux) for small thumbnails.`,
+              `this server could not resize the image (${error.detail}): these are the stored bytes; ${error.hint} for small thumbnails.`,
             ),
           ),
         ),

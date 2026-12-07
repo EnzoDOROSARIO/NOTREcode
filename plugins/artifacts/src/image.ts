@@ -3,9 +3,14 @@ import { Effect, Schema } from 'effect'
 /** sharp could not be imported (a platform without its prebuilt libvips, a Worker) or could not read the bytes. */
 class ImageLibraryUnavailable extends Schema.TaggedError<ImageLibraryUnavailable>()('ImageLibraryUnavailable', {
   detail: Schema.String,
+  hint: Schema.String,
 }) {}
 
-const unavailable = (cause: unknown) => new ImageLibraryUnavailable({ detail: String(cause) })
+const unavailable = (cause: unknown) =>
+  new ImageLibraryUnavailable({
+    detail: String(cause),
+    hint: 'run maocode where the sharp image library installs (macOS, Linux), or send a PNG, JPEG, GIF or WebP it can decode',
+  })
 
 /**
  * The one image library of the server: sharp (libvips), imported on the first image a call resizes or renders, so a
