@@ -191,8 +191,12 @@ export const makeWatchStore = (sql: SqlClient.SqlClient): WatchStore => ({
       Effect.asVoid,
       Effect.mapError(failure('record the sent notice')),
     ),
+  // Read first: a DELETE takes the write lock even when it removes nothing, which stalls a boot behind another writer.
   pruneNotices: before =>
-    sql`DELETE FROM thread_turn_notices WHERE claimed_at < ${before}`.pipe(Effect.asVoid, Effect.mapError(failure('prune notice claims'))),
+    sql`SELECT 1 FROM thread_turn_notices WHERE claimed_at < ${before} LIMIT 1`.pipe(
+      Effect.flatMap(stale => (stale.length === 0 ? Effect.void : Effect.asVoid(sql`DELETE FROM thread_turn_notices WHERE claimed_at < ${before}`))),
+      Effect.mapError(failure('prune notice claims')),
+    ),
   cursor: sql<{ readonly cursor: number }>`SELECT cursor FROM thread_notify_state WHERE id = 1`.pipe(
     Effect.map(rows => rows[0]?.cursor),
     Effect.mapError(failure('read the notice cursor')),
