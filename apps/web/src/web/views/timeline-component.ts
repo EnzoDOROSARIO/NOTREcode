@@ -1213,10 +1213,7 @@ export const Timeline = TimelineDef.make({
                 ? []
                 : [
                     h.span.class(styles.processSep).attr('aria-hidden', 'true'),
-                    h.span
-                      .class(classes(styles.callText, truncate))
-                      .attr('data-part', 'call-text')
-                      .children(summary),
+                    h.span.class(classes(styles.callText, truncate)).attr('data-part', 'call-text').children(summary),
                   ]),
               ...(call.status === 'failed' ? [h.span.class(styles.callFailed).children('Failed')] : []),
               ...(meta.length === 0

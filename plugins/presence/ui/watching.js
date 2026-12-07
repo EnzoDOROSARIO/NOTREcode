@@ -646,7 +646,11 @@ const effectUi = api => {
                       .attr('data-follow-control', '')
                       .attr('aria-pressed', followed(watcher) ? 'true' : 'false')
                       .attr('aria-label', withActivity(followed(watcher) ? `Stop following ${named(watcher)}` : `Follow ${named(watcher)}`, watcher))
-                      .style({ ...rowStyle(watcher.stale), ...followStyle, background: state.focusedRow === followIdOf(watcher) ? 'var(--mao-color-bg-hover)' : 'transparent' })
+                      .style({
+                        ...rowStyle(watcher.stale),
+                        ...followStyle,
+                        background: state.focusedRow === followIdOf(watcher) ? 'var(--mao-color-bg-hover)' : 'transparent',
+                      })
                       .on('focus', Message.RowFocused({ row: followIdOf(watcher) }))
                       .on('blur', Message.RowFocused({ row: '' }))
                       .on('click', Message.PressedFollow({ participant: followIdOf(watcher), name: named(watcher) }))

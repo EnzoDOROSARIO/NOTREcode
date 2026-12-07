@@ -45,11 +45,14 @@ const Delegated = Schema.Struct({ children: Schema.Array(Schema.Struct({ threadI
 const seeTouchTarget = (page: Page, selector: string) =>
   Effect.gen(function* () {
     const hit = yield* Effect.promise(() =>
-      page.locator(selector).first().evaluate(element => {
-        const after = getComputedStyle(element, '::after')
-        const reach = after.content === 'none' || after.content === 'normal' ? 0 : -(Number.parseFloat(after.top) + Number.parseFloat(after.bottom))
-        return element.getBoundingClientRect().height + reach
-      }),
+      page
+        .locator(selector)
+        .first()
+        .evaluate(element => {
+          const after = getComputedStyle(element, '::after')
+          const reach = after.content === 'none' || after.content === 'normal' ? 0 : -(Number.parseFloat(after.top) + Number.parseFloat(after.bottom))
+          return element.getBoundingClientRect().height + reach
+        }),
     )
     assert.isAtLeast(hit, 44, `${selector} keeps a 44 px target on a phone (hit area ${hit})`)
   })

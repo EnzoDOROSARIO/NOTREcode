@@ -58,9 +58,7 @@ const limitedOf = (error: ModelError): LimitedStep | undefined =>
  * What the run does after attempt `attempt` failed: wait `waitMillis` and try again, or park until someone resumes it.
  * The deadline itself is computed and journaled by the wait (`awaitEvent`), so a replay waits for the same instant.
  */
-type RetryPlan =
-  | { readonly _tag: 'Wait'; readonly waitMillis: number; readonly reason: WaitReason }
-  | { readonly _tag: 'Park'; readonly reason: WaitReason }
+type RetryPlan = { readonly _tag: 'Wait'; readonly waitMillis: number; readonly reason: WaitReason } | { readonly _tag: 'Park'; readonly reason: WaitReason }
 
 /**
  * The provider's `retry-after` when it gave one, else exponential backoff capped at `maxWaitMillis`. A quota with a
