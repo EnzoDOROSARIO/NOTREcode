@@ -23,8 +23,8 @@ const turns = [
 const variants: ReadonlyArray<Viewport> = [
   { name: 'desktop-light', width: 1280, height: 800, colorScheme: 'light' },
   { name: 'desktop-dark', width: 1280, height: 800, colorScheme: 'dark' },
-  { name: 'phone-light', width: 390, height: 844, colorScheme: 'light' },
-  { name: 'phone-dark', width: 390, height: 844, colorScheme: 'dark' },
+  { name: 'phone-light', width: 390, height: 844, colorScheme: 'light', touch: true },
+  { name: 'phone-dark', width: 390, height: 844, colorScheme: 'dark', touch: true },
 ]
 
 const script = JSON.stringify(turns)
