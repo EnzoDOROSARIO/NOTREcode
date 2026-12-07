@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
+import { accountsList } from '../src/contracts.ts'
 import { harnessFleetPlan, harnessUpdatePlan } from '../src/harness.ts'
 import scenes from '../ui/scenes.ts'
 
@@ -23,9 +24,28 @@ describe('Harnesses scenes', () => {
         'ai-accounts-loading-harnesses loading desktop',
         'ai-accounts-error-harnesses error desktop',
         'ai-accounts-populated-harnesses populated desktop',
+        'ai-accounts-populated-status populated desktop',
+        'ai-accounts-phone-status phone phone',
         'ai-accounts-phone-harnesses phone phone',
       ],
     )
+  })
+
+  it('the status scenes answer accounts.list with three signed-in accounts whose quota is known, so the bar draws each chip', () => {
+    for (const scene of ['ai-accounts-populated-status', 'ai-accounts-phone-status']) {
+      const reply = fixtureOf(scene, 'accounts.list')
+      assert.isTrue(reply.ok)
+      if (!reply.ok) return
+      const views = Schema.decodeUnknownSync(accountsList.output)(reply.output)
+      assert.deepStrictEqual(
+        views.map(view => [view.account.displayName, view.quota?.state]),
+        [
+          ['Claude Work', 'known'],
+          ['Codex Pat', 'known'],
+          ['Codex Team', 'known'],
+        ],
+      )
+    }
   })
 
   it('the populated scene answers with a plan and a fleet the operations decode, one row per state', () => {

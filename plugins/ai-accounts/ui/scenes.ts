@@ -1,4 +1,5 @@
 import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import type { AccountView } from '../src/contracts.ts'
 import type { FleetMachine, FleetPlan, HarnessUpdatePlan, HarnessUpdateTarget } from '../src/harness.ts'
 
 /**
@@ -7,6 +8,10 @@ import type { FleetMachine, FleetPlan, HarnessUpdatePlan, HarnessUpdateTarget } 
  * machine with a CLI to update, one up to date, one Nix owns and one missing, beside an enrolled worker. A scene answers
  * `harness.updatePlan` and `harness.fleetPlan` with the outputs they send, so the screenshot runner renders the same
  * values through the real component. `ai-accounts-loading-harnesses` declares no fixture: its read never settles.
+ *
+ * The `-status` scenes are the status bar's account chips (`src/ui/status.ts`): three signed-in accounts with a known
+ * quota, one of them nearly spent, as `accounts.list` and `accounts.refresh` answer them. Resets are left unread so the
+ * capture does not move with the clock.
  */
 
 const target = (patch: Partial<HarnessUpdateTarget> & Pick<HarnessUpdateTarget, 'provider'>): HarnessUpdateTarget => ({
@@ -98,6 +103,76 @@ const worker: FleetMachine = {
 
 const ok = <A>(output: A) => ({ ok: true as const, output })
 
+const readAt = 1_767_225_600_000
+
+const account = (fields: {
+  readonly id: string
+  readonly kind: AccountView['account']['kind']
+  readonly name: string
+  readonly plan: string
+  readonly windows: ReadonlyArray<{ readonly id: string; readonly label: string; readonly kind: 'session' | 'weekly'; readonly usedPercent: number }>
+}) =>
+  ({
+    account: {
+      id: fields.id,
+      kind: fields.kind,
+      displayName: fields.name,
+      host: 'local',
+      profileDir: `/home/pat/.maocode/accounts/${fields.id}`,
+      secret: null,
+      provider: null,
+      enabled: true,
+      priority: 0,
+      labels: [],
+      allowExtraUsage: false,
+      createdAt: readAt,
+    },
+    auth: { account: fields.id, state: 'authenticated', method: 'subscription', detail: 'Signed in.', plan: fields.plan, checkedAt: readAt },
+    quota: {
+      account: fields.id,
+      state: 'known',
+      windows: fields.windows.map(window => ({ ...window, resetsAt: null, windowMinutes: window.kind === 'session' ? 300 : 10_080 })),
+      extraUsage: null,
+      plan: fields.plan,
+      exhausted: false,
+      exhaustedUntil: null,
+      remainingPercent: 100 - Math.max(...fields.windows.map(window => window.usedPercent)),
+      reason: null,
+      checkedAt: readAt,
+    },
+  }) satisfies AccountView
+
+/** Claude for work nearly spent this session, a personal Codex and a second Codex with room. */
+const accounts = [
+  account({
+    id: 'claude-work',
+    kind: 'claude',
+    name: 'Claude Work',
+    plan: 'max',
+    windows: [{ id: 'five_hour', label: 'Session', kind: 'session', usedPercent: 86 }],
+  }),
+  account({
+    id: 'codex-pat',
+    kind: 'codex',
+    name: 'Codex Pat',
+    plan: 'plus',
+    windows: [{ id: 'primary', label: 'Session', kind: 'session', usedPercent: 34 }],
+  }),
+  account({
+    id: 'codex-team',
+    kind: 'codex',
+    name: 'Codex Team',
+    plan: 'team',
+    windows: [{ id: 'secondary', label: 'Weekly', kind: 'weekly', usedPercent: 12 }],
+  }),
+]
+
+const chips = [
+  { operation: 'accounts.list', reply: ok(accounts) },
+  { operation: 'accounts.refresh', reply: ok(accounts) },
+  { operation: 'accounts.working', reply: ok([{ account: 'claude-work', threads: ['thr_1'] }]) },
+]
+
 const refusal =
   'no grant on this machine covers web-dev: it can neither read nor update the CLIs here. — Its owner grants it here: `mao harness grant --recipient web-dev --yes` on this machine, then retry.'
 
@@ -135,6 +210,14 @@ export default defineScenes({
         { operation: 'harness.fleetPlan', reply: ok(fleetOf([worker])) },
       ],
     },
+    {
+      id: 'ai-accounts-populated-status',
+      label: 'The status bar: three accounts, one nearly spent this session',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: chips,
+    },
+    { id: 'ai-accounts-phone-status', label: 'The account chips on a phone', state: 'phone', viewport: 'phone', fixtures: chips },
     {
       id: 'ai-accounts-phone-harnesses',
       label: 'The refused read on a phone',

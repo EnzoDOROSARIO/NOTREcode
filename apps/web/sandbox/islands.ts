@@ -132,19 +132,18 @@ const drawn = {
         if (scene === 'health-populated-doctor') yield* pressWhenDrawn(element, '[data-action="doctor"]')
       }),
   },
-  // Settings › Harnesses: the plugin's scenes are its harness CLIs (`plugins/ai-accounts/ui/scenes.ts`).
+  // Settings › Harnesses, and the status bar's account chips for the `-status` scenes (`plugins/ai-accounts/ui/scenes.ts`).
   'ai-accounts': {
-    draw: ({ element, client }: SceneDraw) =>
+    draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/ai-accounts/ui/harnesses'))
-        yield* mountIsland({
-          component: module.default.component,
-          events: module.default.events,
-          props: {},
-          element,
-          layer: kernelLayer(client),
-          onEvent: () => {},
-        })
+        // The chips read the focused thread from `IslandParams`: a scene focuses none.
+        const layer = Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, {}))
+        if (scene.endsWith('-status')) {
+          const status = yield* loading(() => import('@maocode/ai-accounts/ui/status'))
+          return yield* mountIsland({ component: status.default.component, events: status.default.events, props: {}, element, layer, onEvent: () => {} })
+        }
+        const harnesses = yield* loading(() => import('@maocode/ai-accounts/ui/harnesses'))
+        yield* mountIsland({ component: harnesses.default.component, events: harnesses.default.events, props: {}, element, layer, onEvent: () => {} })
       }),
   },
   budgets: {
