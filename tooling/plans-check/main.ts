@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Console, Effect, Path, Schema } from 'effect'
+import { Console, Effect, FileSystem, Path, Schema } from 'effect'
 import { WorkstreamCheck } from '../../plugins/workstream/src/check.ts'
 import { WorkstreamRepo } from '../../plugins/workstream/src/repo.ts'
 
@@ -16,7 +16,12 @@ const program = Effect.gen(function* () {
   const path = yield* Path.Path
   const root = path.resolve(import.meta.dirname, '../..')
   const files = yield* WorkstreamRepo.workingFiles({ root, roots: ['plans'] })
-  const revisions = yield* WorkstreamRepo.pending({ root, revset: 'trunk()..@' })
+  // A git checkout (the fleet lander's worktree) has no change graph to read: the files are still checked, and the
+  // trailers are checked where the change is written, in the jj workspace.
+  const fs = yield* FileSystem.FileSystem
+  const inJj = yield* fs.exists(path.join(root, '.jj'))
+  const revisions = inJj ? yield* WorkstreamRepo.pending({ root, revset: 'trunk()..@' }) : []
+  if (!inJj) yield* Console.log('plans: not a jj repository, pending revisions not read.')
   const issues = WorkstreamCheck.run({ files, revisions })
   if (issues.length === 0)
     return yield* Console.log(`plans: ${String(files.length)} markdown files, ${String(revisions.length)} pending revisions, no workstream issue.`)
