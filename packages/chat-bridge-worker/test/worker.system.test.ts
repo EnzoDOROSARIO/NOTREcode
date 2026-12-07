@@ -192,6 +192,7 @@ const relayServer = (input: { readonly api: string; readonly relay: string; read
         command.kind === 'suggest'
           ? Effect.succeed({ _tag: 'Choices' as const, choices: ['opus', 'sol'] })
           : Effect.as(Queue.offer(received, `command:${command.name}:${command.value}`), { _tag: 'Reply' as const, text: 'ok' }),
+      press: press => Effect.as(Queue.offer(received, `press:${press.button}:${press.authorId}`), { _tag: 'Update' as const, text: 'settled' }),
     })
     const reaches = (matches: (connection: ChatConnection) => boolean) =>
       adapter.connectionChanges.pipe(Stream.filter(matches), Stream.runHead, Effect.timeout('10 seconds'), Effect.map(Option.getOrThrow))
@@ -277,11 +278,31 @@ describe('chat-bridge Worker in workerd', () => {
           assert.strictEqual(answered.path, `/webhooks/${applicationId}/interaction-token/messages/@original`)
           assert.deepStrictEqual(answered.body, { content: 'Model set to opus for this thread.' })
 
+          // An approval button: a signed click is acknowledged as a deferred update and relayed; the server's `Update`
+          // rewrites the message the button sits on, its buttons gone.
+          const click = JSON.stringify({
+            id: 'interaction-2',
+            type: 3,
+            token: 'click-token',
+            guild_id: 'guild-1',
+            channel_id: 'thread-1',
+            member: { user: { id: 'person-1' } },
+            data: { custom_id: 'mao:run:run-1:approve', component_type: 2 },
+          })
+          const clickSigned = Hex.encode(yield* signature.sign(keys.privateKey, utf8.encode(`${at}${click}`)))
+          const clicked = yield* call(worker, 'POST', '/discord/interactions', { body: click, headers: { ...headers, 'x-signature-ed25519': clickSigned } })
+          assert.deepStrictEqual(JSON.parse(clicked.text), { type: 6 })
+          yield* relay(worker, { _tag: 'Update', id: 'interaction-2', text: '✅ Approved by <@person-1>' })
+          const updated = yield* Queue.take(discord.webhooks).pipe(Effect.timeout('5 seconds'))
+          assert.strictEqual(updated.path, `/webhooks/${applicationId}/click-token/messages/@original`)
+          assert.deepStrictEqual(updated.body, { content: '✅ Approved by <@person-1>', components: [], allowed_mentions: { parse: [] } })
+
           // mao serve with `transport: relay`: it takes the lock, dials the socket, gets the unacked command, then a message
           // the next alarm reads, pushed live, and acks both after handling them.
           const origin = (yield* Effect.promise(() => worker.url)).toString().replace(/\/$/u, '')
           const holder = yield* relayServer({ api: discord.baseUrl, relay: origin, home: '/scratch/a' })
           assert.strictEqual(yield* Queue.take(holder.received).pipe(Effect.timeout('10 seconds')), 'command:model:opus')
+          assert.strictEqual(yield* Queue.take(holder.received).pipe(Effect.timeout('10 seconds')), 'press:mao:run:run-1:approve:person-1')
           discord.post({ id: '103', content: 'live over the socket', author: { id: 'person-2', username: 'grace' } })
           assert.strictEqual(yield* Queue.take(holder.received).pipe(Effect.timeout('10 seconds')), 'message:103:live over the socket')
           yield* eventsUntil(worker, list => list.length === 0)

@@ -5,7 +5,9 @@ The chat bridge's Discord side without a Gateway socket ([decision and cost tabl
 1. **Slash commands and buttons** arrive as Discord's signed HTTP interactions. The Worker checks the Ed25519 signature
    and a 5-minute replay window before anything wakes; the object acknowledges privately inside Discord's 3 s, queues the
    command for the server, keeps the interaction token to itself and edits the reply when the server answers.
-   Autocomplete is answered from the choices the server last published.
+   Autocomplete is answered from the choices the server last published. A button press is acknowledged as a deferred
+   update (type 6) and relayed; the server answers it privately (`Answer`) or settles it (`Update`), which rewrites the
+   message the button sits on (`PATCH …/messages/@original`) with no buttons left.
 2. **Plain messages** are read by an alarm: one alarm per bot reads every due place's history after its cursor. A place
    with activity in the last 5 minutes is read every 2 s; each empty read after that doubles the delay up to 60 s. Idle places share one
    one-minute grid and are read early when an alarm fires anyway, so ten idle channels cost one alarm a minute. A 429
@@ -134,7 +136,8 @@ subrequests per invocation) is a binding to add to `alchemy.run.ts` when needed.
 1. `pnpm exec vitest run packages/chat-bridge-worker/test/schedule.test.ts` — cadence, cursor, ordering, rate limits.
 2. `pnpm exec vitest run packages/chat-bridge-worker/test/interactions.test.ts` — real Ed25519, replay window, routing.
 3. `pnpm exec vitest run packages/chat-bridge-worker/test/worker.system.test.ts` — the Worker in local workerd
-   (wrangler) against a loopback Discord: polling, ack, signed interaction, replay refused, answer edits the reply; then
+   (wrangler) against a loopback Discord: polling, ack, signed interaction, replay refused, answer edits the reply, a
+   signed button press relayed and its `Update` rewriting the message without buttons; then
    chat-discord's adapter with `relay` set takes the lock, receives the unacked command and a live message over the
    socket and acks both, a second server stays in standby with one socket open, and a server whose socket cannot get
    through reads by HTTP pull.
@@ -144,5 +147,4 @@ subrequests per invocation) is a binding to add to `alchemy.run.ts` when needed.
 
 Bundle (wrangler dry run, 2026-12-05): 1,057.66 KiB, 220.22 KiB gzip, against the 3 MB Free limit.
 
-Not yet: measured tick duration and per-channel bucket sizes, Discord buttons over the relay (answered
-"not handled").
+Not yet: measured tick duration and per-channel bucket sizes.

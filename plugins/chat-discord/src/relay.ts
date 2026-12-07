@@ -38,7 +38,7 @@ interface RelayListenerOptions {
   /** What each command's autocomplete offers, published at each session start. */
   readonly choices: Effect.Effect<ReadonlyArray<{ readonly name: string; readonly choices: ReadonlyArray<string> }>>
   readonly outgoing: Queue.Dequeue<RelayOutgoing>
-  readonly handlers: Pick<ChatHandlers, 'message' | 'command'>
+  readonly handlers: Pick<ChatHandlers, 'message' | 'command' | 'press'>
   /** The session is accepted (socket welcomed, or the first HTTP request authorized) and watching. */
   readonly connected: (via: 'socket' | 'pull') => Effect.Effect<void>
   /** How long an empty HTTP pull waits before the next one. */
@@ -59,7 +59,7 @@ const refusedOrDropped = (status: number): RelayRefused | RelayDropped =>
 
 const textOf = (chunk: string | Uint8Array) => (typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk))
 
-/** One event to its handler, then its answer (commands, buttons) through `send`; the caller acks after. */
+/** One event to its handler, then its answer (commands, buttons: privately, or the button's message rewritten) through `send`; the caller acks after. */
 const handleEvent = Effect.fn('chat-bridge relay event handle')(function* <E>(
   options: RelayListenerOptions,
   event: RelayEvent,
@@ -73,8 +73,15 @@ const handleEvent = Effect.fn('chat-bridge relay event handle')(function* <E>(
       if (answer._tag === 'Reply') yield* send({ _tag: 'Answer', id: event.command.id, text: answer.text })
       return
     }
-    case 'Component':
-      return yield* send({ _tag: 'Answer', id: event.component.id, text: 'This button is not handled by this maocode server.' })
+    case 'Component': {
+      const answer = yield* options.handlers.press({
+        id: event.component.id,
+        button: event.component.customId,
+        place: event.component.place,
+        authorId: event.component.authorId,
+      })
+      return yield* send({ _tag: answer._tag === 'Update' ? 'Update' : 'Answer', id: event.component.id, text: answer.text })
+    }
   }
 })
 

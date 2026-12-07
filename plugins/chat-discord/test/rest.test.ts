@@ -41,6 +41,35 @@ describe('discord rest', () => {
     ),
   )
 
+  it.live('posts buttons as one action row whose custom ids come back in the press', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { rest, calls } = yield* fakeDiscord([])
+        yield* rest.send({
+          channelId: 'thread-1',
+          content: 'The turn waits for an approval',
+          buttons: [
+            { id: 'mao:run:r-1:approve', label: 'Approve', style: 'success' },
+            { id: 'mao:run:r-1:deny', label: 'Deny', style: 'danger' },
+          ],
+        })
+        assert.deepStrictEqual(calls[0]?.body, {
+          content: 'The turn waits for an approval',
+          allowed_mentions: { parse: [] },
+          components: [
+            {
+              type: 1,
+              components: [
+                { type: 2, style: 3, label: 'Approve', custom_id: 'mao:run:r-1:approve' },
+                { type: 2, style: 4, label: 'Deny', custom_id: 'mao:run:r-1:deny' },
+              ],
+            },
+          ],
+        })
+      }),
+    ),
+  )
+
   it.live('waits out a 429 for Discord’s retry_after, then delivers once', () =>
     Effect.scoped(
       Effect.gen(function* () {

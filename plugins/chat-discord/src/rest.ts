@@ -17,8 +17,9 @@ const publicThread = 11
 /** A week, the longest auto-archive Discord allows without boosts: a quiet mirror stays open between sessions. */
 const autoArchiveMinutes = 10_080
 
-/** Interaction callback types: a message, and autocomplete choices. */
+/** Interaction callback types: a message, an update of the message a pressed button sits on, and autocomplete choices. */
 const channelMessage = 4
+const updateMessage = 7
 const autocompleteResult = 8
 
 /** An interaction answer only its author sees. */
@@ -42,7 +43,37 @@ export interface SlashCommand {
 }
 
 /** What one interaction is answered with. */
-export type InteractionAnswer = { readonly _tag: 'Reply'; readonly text: string } | { readonly _tag: 'Choices'; readonly choices: ReadonlyArray<string> }
+export type InteractionAnswer =
+  | { readonly _tag: 'Reply'; readonly text: string }
+  | { readonly _tag: 'Update'; readonly text: string }
+  | { readonly _tag: 'Choices'; readonly choices: ReadonlyArray<string> }
+
+/** A button under a posted message; `id` is the `custom_id` its press carries back (Discord allows 100 characters). */
+export interface MessageButton {
+  readonly id: string
+  readonly label: string
+  readonly style: 'primary' | 'success' | 'danger'
+}
+
+/** Discord's button styles, and the one action row (type 1) of buttons (type 2) a message carries. */
+const buttonStyles = { primary: 1, success: 3, danger: 4 } as const
+const actionRow = (buttons: ReadonlyArray<MessageButton>) => [
+  { type: 1, components: buttons.map(button => ({ type: 2, style: buttonStyles[button.style], label: button.label, custom_id: button.id })) },
+]
+
+const interactionCallback = (answer: InteractionAnswer) => {
+  switch (answer._tag) {
+    case 'Reply':
+      return { type: channelMessage, data: { content: clip(answer.text, maxContent), flags: ephemeral, allowed_mentions: { parse: [] } } }
+    case 'Update':
+      return { type: updateMessage, data: { content: clip(answer.text, maxContent), components: [], allowed_mentions: { parse: [] } } }
+    case 'Choices':
+      return {
+        type: autocompleteResult,
+        data: { choices: answer.choices.slice(0, maxChoices).map(choice => ({ name: clip(choice, 100), value: clip(choice, 100) })) },
+      }
+  }
+}
 
 /** How often one call waits out a 429 before giving up: Discord's buckets reset in seconds, not minutes. */
 const maxRateLimitWaits = 5
@@ -319,11 +350,15 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
         ),
         'open a Discord thread',
       ).pipe(Effect.flatMap(value => decodeCreated(value).pipe(Effect.mapError(() => missingId('open a Discord thread'))))),
-    /** One message, mentions disabled, cut to Discord's 2,000 characters. */
-    send: (input: { readonly channelId: string; readonly content: string }) =>
+    /** One message, mentions disabled, cut to Discord's 2,000 characters, with its buttons in one row. */
+    send: (input: { readonly channelId: string; readonly content: string; readonly buttons?: ReadonlyArray<MessageButton> | undefined }) =>
       call(
         HttpClientRequest.post(`/channels/${input.channelId}/messages`).pipe(
-          HttpClientRequest.bodyJsonUnsafe({ content: clip(input.content, maxContent), allowed_mentions: { parse: [] } }),
+          HttpClientRequest.bodyJsonUnsafe(
+            input.buttons === undefined || input.buttons.length === 0
+              ? { content: clip(input.content, maxContent), allowed_mentions: { parse: [] } }
+              : { content: clip(input.content, maxContent), allowed_mentions: { parse: [] }, components: actionRow(input.buttons) },
+          ),
         ),
         'post to Discord',
       ).pipe(Effect.flatMap(value => decodeCreated(value).pipe(Effect.mapError(() => missingId('post to Discord'))))),
@@ -341,19 +376,10 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
         HttpClientRequest.put(`/applications/${input.applicationId}/guilds/${input.guildId}/commands`).pipe(HttpClientRequest.bodyJsonUnsafe(input.commands)),
         'register the slash commands',
       ).pipe(Effect.asVoid),
-    /** Answer one interaction: a private line to whoever sent the command, or the choices while they type. */
+    /** Answer one interaction: a private line, the pressed button's message rewritten, or the choices while they type. */
     respond: (input: { readonly id: string; readonly token: string; readonly answer: InteractionAnswer }) =>
       call(
-        HttpClientRequest.post(`/interactions/${input.id}/${input.token}/callback`).pipe(
-          HttpClientRequest.bodyJsonUnsafe(
-            input.answer._tag === 'Reply'
-              ? { type: channelMessage, data: { content: clip(input.answer.text, maxContent), flags: ephemeral, allowed_mentions: { parse: [] } } }
-              : {
-                  type: autocompleteResult,
-                  data: { choices: input.answer.choices.slice(0, maxChoices).map(choice => ({ name: clip(choice, 100), value: clip(choice, 100) })) },
-                },
-          ),
-        ),
+        HttpClientRequest.post(`/interactions/${input.id}/${input.token}/callback`).pipe(HttpClientRequest.bodyJsonUnsafe(interactionCallback(input.answer))),
         'answer the slash command',
       ).pipe(Effect.asVoid),
     /** The bot's own user id and name. */

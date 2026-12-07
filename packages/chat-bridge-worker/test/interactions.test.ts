@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, Layer } from 'effect'
 import { SecureRandom, Signature } from 'effect/crypto'
 import { Hex } from 'effect/encoding'
+import { interactionAnswer } from '../src/discord.ts'
 import { replayWindowSeconds, routeInteraction, verifyInteraction } from '../src/interactions.ts'
 
 const crypto = Signature.layerWebCrypto.pipe(Layer.provideMerge(SecureRandom.layerWebCrypto))
@@ -90,5 +91,54 @@ describe('routeInteraction', () => {
 
   it('refuses a body that is not an interaction', () => {
     assert.strictEqual(routeInteraction({ body: 'nope', choices: none })._tag, 'Reply')
+  })
+
+  it.effect('relays an approval button signed with the application key, and refuses the same click signed by another key', () =>
+    Effect.gen(function* () {
+      const app = yield* keys
+      const forger = yield* keys
+      const body = JSON.stringify({
+        id: 'i-3',
+        type: 3,
+        token: 't-3',
+        guild_id: 'guild-1',
+        channel_id: 'thread-1',
+        member: { user: { id: 'person-1' } },
+        data: { custom_id: 'mao:run:run-1:approve', component_type: 2 },
+      })
+      const signed = (signature: string) => verifyInteraction({ publicKey: app.publicKey, signature, timestamp, body, nowMs })
+      assert.isFalse(yield* signed(yield* forger.sign(body)), 'a click forged with another key never reaches the object')
+      assert.isTrue(yield* signed(yield* app.sign(body)))
+      const decision = routeInteraction({ body, choices: none })
+      assert.deepStrictEqual(decision._tag === 'Relay' ? decision.event : undefined, {
+        _tag: 'Component',
+        component: { id: 'i-3', customId: 'mao:run:run-1:approve', place: 'thread-1', authorId: 'person-1' },
+      })
+    }).pipe(Effect.provide(crypto)),
+  )
+})
+
+describe('interactionAnswer', () => {
+  const base = { api: 'https://discord.test/api', applicationId: 'app-1', token: 'tok' }
+
+  it('edits a command’s private placeholder, and answers a refused button privately', () => {
+    assert.deepStrictEqual(interactionAnswer({ ...base, kind: 'command', text: 'Next turns use opus.' }), {
+      method: 'PATCH',
+      url: 'https://discord.test/api/webhooks/app-1/tok/messages/@original',
+      body: { content: 'Next turns use opus.' },
+    })
+    assert.deepStrictEqual(interactionAnswer({ ...base, kind: 'component', text: 'Only listed people answer this.' }), {
+      method: 'POST',
+      url: 'https://discord.test/api/webhooks/app-1/tok',
+      body: { content: 'Only listed people answer this.', flags: 64 },
+    })
+  })
+
+  it('rewrites the message a settled button sits on and removes its buttons', () => {
+    assert.deepStrictEqual(interactionAnswer({ ...base, kind: 'component', update: true, text: '✅ Approved by <@person-1>' }), {
+      method: 'PATCH',
+      url: 'https://discord.test/api/webhooks/app-1/tok/messages/@original',
+      body: { content: '✅ Approved by <@person-1>', components: [], allowed_mentions: { parse: [] } },
+    })
   })
 })

@@ -50,7 +50,13 @@ Mirror one maocode thread into one Discord thread, both ways. Off by default.
     is asked to research and debate each one and record `chatBridge.links.verdict` (`○ idea`, `◐ planned`, `✓ adopted`,
     `✗ rejected`, always with a reason). `chatBridge.links.list` reads them back. Files only: nothing is committed or pushed.
 
-Each relayed message is claimed once in `chat_relays`, so a Gateway replay or a second observer relays it once.
+11. Approve from chat: a chat-started turn that parks for an approval posts its line (`mao runs approve <run>`, the web
+    app, and what it asks) with **Approve** and **Deny** buttons. A press by someone allowed to prompt in that channel
+    (`chat-bridge.prompters`) runs `runs.approve` / `runs.reject` as that person (`chat:discord:<user id>`), and the
+    message is rewritten for everyone as `✅ Approved by @alex` (or `❌ Denied by`) with its buttons gone, the way
+    GitHub's and CircleCI's Slack deploy approvals settle in place. Anyone else is told privately and nothing changes;
+    a press on a wait already answered says so. Each button names its run and wait, so it never answers a later one.
+    Each relayed message is claimed once in `chat_relays`, so a Gateway replay or a second observer relays it once.
 
 The platform sits behind `ChatAdapter` (`src/contracts.ts`); [`@maocode/chat-discord`](../chat-discord) is the Discord one
 (Gateway over `effect/socket`, REST over `effect/http`, intents: guilds, guild messages, message content). The pure
@@ -129,7 +135,11 @@ mao-live chat-bridge bind --thread <thread id> --remote
    takeover moves the listener, rewrites the one pinned lock and posts one notice, an expired lease is reclaimed, a
    clean stop and a restart reuse the same message, a lock scrolled out of the last 100 messages is found through the
    pins, and an agent's takeover is refused.
-7. `plugins/chat-bridge/test/channels-list.test.ts`, `plugins/chat-discord/test/channels.test.ts`: the picker's list
+7. `plugins/chat-bridge/test/approve-buttons.test.ts`: a parked chat turn posts Approve and Deny for its wait, a
+   stranger's press changes nothing, a prompter's press approves (or denies) as that person and rewrites the message,
+   the resumed turn answers in the mirror, a second press says it was answered. `plugins/chat-discord/test/{rest,relay,
+   interactions-gateway}.test.ts`: the action row, the press over the relay and over the Gateway (`UPDATE_MESSAGE`).
+8. `plugins/chat-bridge/test/channels-list.test.ts`, `plugins/chat-discord/test/channels.test.ts`: the picker's list
    from roles and overwrites, add all-or-none with the repair, remove preview, per-channel profile.
-8. `plugins/chat-bridge/test/links.test.ts`: entries written before the turn, verdicts rewrite them (also a rejection),
+9. `plugins/chat-bridge/test/links.test.ts`: entries written before the turn, verdicts rewrite them (also a rejection),
    pending entries kept when the agent records nothing, a verdict on an untracked entry refused.

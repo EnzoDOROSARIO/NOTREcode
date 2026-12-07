@@ -231,12 +231,15 @@ export class ChatBridgeObject {
         })
         return this.#arm()
       }
-      case 'Answer': {
+      case 'Answer':
+      case 'Update': {
         sql.exec('DELETE FROM interactions WHERE expires_at < ?', Date.now())
         const held = decodeInteractionRows(sql.exec("SELECT token, kind FROM interactions WHERE id = ? AND token <> ''", request.id).toArray())[0]
         const applicationId = this.#env.DISCORD_APPLICATION_ID
         if (held === undefined || applicationId === undefined) return
-        await runtime.runPromise(answerInteraction({ api: this.#api, applicationId, token: held.token, kind: held.kind, text: request.text }))
+        await runtime.runPromise(
+          answerInteraction({ api: this.#api, applicationId, token: held.token, kind: held.kind, text: request.text, update: request._tag === 'Update' }),
+        )
         // The token is forgotten at once; the row stays until it expires, so a replay of the request is still recognised.
         sql.exec("UPDATE interactions SET token = '' WHERE id = ?", request.id)
         return
@@ -325,7 +328,7 @@ export class ChatBridgeObject {
     if (url.pathname === '/relay' && request.method === 'POST') {
       const decoded = decodeRelayRequest(await request.text())
       if (decoded._tag === 'None' || decoded.value._tag === 'Hello')
-        return Response.json({ message: 'send one relay request: Ack, Answer, Watch, Choices or Touch' }, { status: 400 })
+        return Response.json({ message: 'send one relay request: Ack, Answer, Update, Watch, Choices or Touch' }, { status: 400 })
       const before = this.#lastSeq()
       await this.#handle(decoded.value)
       this.#broadcast(before)

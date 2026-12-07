@@ -3,6 +3,7 @@ import { agentRun, agentsList } from '@maocode/agent-loop/contracts'
 import { discordReplyProfile } from '@maocode/agent-loop/settings'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { modelsList } from '@maocode/models/contracts'
+import { RunStates, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs/contracts'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { migrate } from '@maocode/storage'
 import { type Message, messagesSend, ModelChanges, threadsCreate, threadsGet } from '@maocode/threads/contracts'
@@ -35,6 +36,9 @@ import {
   chatBridgeServe,
   type ChatInbound,
   chatInboundExtension,
+  type ChatButton,
+  type ChatPress,
+  type ChatPressAnswer,
   chatBridgeStatus,
   chatBridgeTakeover,
   chatBridgeUnbind,
@@ -82,13 +86,28 @@ const maxChoices = 25
 /** Who wrote what the bridge adds from chat: one bot participant, so nothing a chat user writes passes for a person here. */
 const bridgeParticipant = { id: 'chat-bridge', kind: 'bot' } as const
 
-/** What a chat-started turn that did not answer says in the mirror: a failure or a wait on a person, and the next step. */
-const endedNote = (ended: { readonly runId: string; readonly state: string }) => {
-  const run = ended.runId.slice(0, 8)
-  if (ended.state === 'failed') return `The turn failed. \`mao runs show ${run}\` says why; reply here to try again.`
-  if (ended.state === 'waitingApproval') return `The turn waits for an approval in maocode: \`mao runs approve ${run}\`, or approve it in the web app.`
-  return undefined
+/** What a chat-started turn that failed says in the mirror, with the command that shows why. */
+const failedNote = (runId: string) => `The turn failed. \`mao runs show ${runId.slice(0, 8)}\` says why; reply here to try again.`
+
+/** The line a parked turn posts above its Approve and Deny buttons: the other two ways to answer, and what it asks. */
+const approvalNote = (runId: string, reason: string | null) =>
+  [`The turn waits for an approval in maocode: \`mao runs approve ${runId.slice(0, 8)}\`, or approve it in the web app.`, ...quoted(reason)].join('\n')
+
+const quoted = (reason: string | null) => (reason === null || reason === '' ? [] : [`> ${reason.replaceAll('\n', ' ')}`])
+
+/**
+ * The buttons under that line. Each id names the run, the answer and the approval wait it was posted for, so a click
+ * answers that wait only and never a later one; it is a reference, never a grant (the press is checked when it comes).
+ */
+const approvalButtons = (runId: string, approval: string | null): ReadonlyArray<ChatButton> => {
+  const wait = approval === null ? '' : `:${approval}`
+  return [
+    { id: `mao:run:${runId}:approve${wait}`, label: 'Approve', style: 'success' },
+    { id: `mao:run:${runId}:deny${wait}`, label: 'Deny', style: 'danger' },
+  ]
 }
+
+const approvalPress = /^mao:run:([^:]+):(approve|deny)(?::(.+))?$/u
 
 const platformName = (platform: string) => `${platform.slice(0, 1).toUpperCase()}${platform.slice(1)}`
 
@@ -108,8 +127,8 @@ const labelOf = (message: Message) => {
 /**
  * The chat bridge, first slice (plans/work/chat-bots.md): mirror one maocode thread into one thread of a configured chat
  * channel. Every text message posted in the maocode thread — the owner's, the agent's — is posted there; what people
- * write there is added to the maocode thread as a `chat-bridge` bot message with its author's chat name. A chat reply
- * never starts a turn and carries no rights: running the agent, approving and steering stay the owner's, in maocode.
+ * write there is added to the maocode thread as a `chat-bridge` bot message with its author's chat name. Only the people
+ * `chat-bridge.prompters` lists start a turn from chat, and answer its approval from the buttons it posts.
  * Both directions are claimed per message, so a Gateway replay or a second observer relays once.
  */
 export const chatBridgePlugin = (options: ChatBridgeOptions) =>
@@ -549,16 +568,92 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           // or parks for an approval later says so in chat, where the person who started it is waiting.
           yield* runTurn(binding, { wait: true }).pipe(
             withInvocation(invocationFor(binding, inbound.id)),
-            Effect.flatMap(ended => {
-              const note = endedNote(ended)
-              return note === undefined ? Effect.void : adapter.post({ place: binding.place, text: note }).pipe(Effect.ignore)
-            }),
+            Effect.flatMap(ended => rested(binding, ended)),
             Effect.catch(error =>
               adapter.post({ place: binding.place, text: `No turn started: ${'hint' in error ? error.hint : error._tag}` }).pipe(Effect.ignore),
             ),
             Effect.forkIn(pluginScope),
           )
         }).pipe(Effect.catch(error => Effect.logWarning(`a ${where} message was not added to its thread`, { error: error._tag })))
+
+      /** A parked run's pending wait: its key, and the sentence that says what it asks. */
+      const pendingOf = (runId: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* handle.ready
+          const detail = yield* kernel.invoke(runsGet, { runId }).pipe(Effect.orElseSucceed(() => undefined))
+          return { state: detail?.state ?? null, key: detail?.pendingApproval?.key ?? null, reason: detail?.pendingApproval?.reason ?? null }
+        })
+
+      /**
+       * Where a chat-started turn came to rest, said in its mirror: a failure names the command that shows why; a wait for
+       * an approval posts its line with Approve and Deny buttons, so a person allowed to prompt answers it in one click.
+       */
+      const rested = (binding: ChatBinding, ended: { readonly runId: string; readonly state: string }) =>
+        Effect.gen(function* () {
+          if (ended.state === 'failed') return yield* adapter.post({ place: binding.place, text: failedNote(ended.runId) })
+          if (ended.state !== 'waitingApproval') return
+          const pending = yield* pendingOf(ended.runId)
+          yield* adapter.post({ place: binding.place, text: approvalNote(ended.runId, pending.reason), buttons: approvalButtons(ended.runId, pending.key) })
+        }).pipe(Effect.ignore)
+
+      /** After a click resumed a run, the mirror hears where it rests next: the next approval gets its own buttons. */
+      const followResumed = (binding: ChatBinding, runId: string, since: number) =>
+        Effect.gen(function* () {
+          const kernel = yield* handle.ready
+          const next = yield* kernel.stream(runsWatch, { runId }).pipe(
+            Stream.filter(entry => entry.at >= since && entry.event._tag === 'Lifecycle' && RunStates.isResting(entry.event.state)),
+            Stream.runHead,
+          )
+          if (next._tag === 'None' || next.value.event._tag !== 'Lifecycle') return
+          yield* rested(binding, { runId, state: next.value.event.state })
+        }).pipe(Effect.ignore, Effect.forkIn(pluginScope))
+
+      const reply = (text: string): ChatPressAnswer => ({ _tag: 'Reply', text })
+
+      /**
+       * A click on an approval button. Only a person allowed to prompt in that mirror answers (golden rule 12: approving
+       * is a person's decision, and a listed person's click is one); `runs.approve` / `runs.reject` run as that person, so
+       * the run records who answered. The message then reads who did, for everyone, and loses its buttons.
+       */
+      const answerPress = (press: ChatPress) =>
+        Effect.gen(function* () {
+          const asked = approvalPress.exec(press.button)
+          if (asked === null) return reply('This button is not one this maocode server posted.')
+          const runId = asked[1] ?? ''
+          const answer = asked[2] === 'deny' ? 'deny' : 'approve'
+          const approval = asked[3]
+          const binding = yield* store.byPlace(press.place)
+          if (binding === undefined) return reply('This thread is not mirrored from maocode.')
+          if (!(yield* mayPrompt(press.authorId, binding.channel)))
+            return reply('Only the people this installation lets prompt here (`chat-bridge.prompters`) answer its approvals. Nothing changed.')
+          const pending = yield* pendingOf(runId)
+          if (pending.state !== 'waitingApproval' || (approval !== undefined && pending.key !== approval))
+            return { _tag: 'Update', text: 'This approval was already answered; `mao runs show` has the outcome.' } as const
+          const kernel = yield* handle.ready
+          const person: Invocation = {
+            participant: { id: `chat:${adapter.platform}:${press.authorId}`, kind: 'human' },
+            scope: { thread: binding.thread },
+            correlationId: `chat:${press.id}`,
+          }
+          const reason = `Denied in ${where}`
+          const answered =
+            answer === 'approve'
+              ? yield* kernel.invoke(runsApprove, approval === undefined ? { runId } : { runId, approval }).pipe(withInvocation(person))
+              : yield* kernel.invoke(runsReject, approval === undefined ? { runId, reason } : { runId, reason, approval }).pipe(withInvocation(person))
+          if (!answered.recorded || answered.decision === null)
+            return { _tag: 'Update', text: 'This approval was already answered; `mao runs show` has the outcome.' } as const
+          yield* followResumed(binding, runId, answered.decision.at)
+          const verdict = answer === 'approve' ? `✅ Approved by ${adapter.mention(press.authorId)}` : `❌ Denied by ${adapter.mention(press.authorId)}`
+          return { _tag: 'Update', text: [verdict, ...quoted(pending.reason)].join('\n') } as const
+        }).pipe(
+          Effect.catch(error => Effect.succeed(reply(`That did not work: ${'hint' in error ? error.hint : error._tag}`))),
+          Effect.catchCause(cause =>
+            Effect.as(
+              Effect.logWarning(`a ${where} button press failed: ${Cause.pretty(cause)}`),
+              reply('That did not work; `mao chat-bridge status` says why.'),
+            ),
+          ),
+        )
 
       /** The model and profile ids a route may name, read from their operations each time. */
       const routeChoices = Effect.gen(function* () {
@@ -1128,7 +1223,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               const mirrored = (yield* store.all.pipe(Effect.orElseSucceed(() => []))).map(binding => binding.guild)
               const listed = (yield* store.channels.pipe(Effect.orElseSucceed(() => []))).map(channel => channel.guild)
               const guilds = [...new Set([...mirrored, ...listed])]
-              yield* adapter.listen({ guilds, places: watchedPlaces, ready: recoverAll, message: relayIn, command: answerCommand })
+              yield* adapter.listen({ guilds, places: watchedPlaces, ready: recoverAll, message: relayIn, command: answerCommand, press: answerPress })
               yield* Effect.forkScoped(pauseTimer)
               return Stream.concat(Stream.fromEffect(adapter.connection), Stream.never)
             }),

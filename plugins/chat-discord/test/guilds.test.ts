@@ -27,6 +27,7 @@ describe('discord mirrors in several servers', () => {
           ready: () => Effect.void,
           message: message => Queue.offer(inbound, message).pipe(Effect.asVoid),
           command: () => Effect.succeed({ _tag: 'Reply', text: '' }),
+          press: () => Effect.succeed({ _tag: 'Reply', text: '' }),
         })
         yield* gateway.hello(60_000)
         yield* gateway.next

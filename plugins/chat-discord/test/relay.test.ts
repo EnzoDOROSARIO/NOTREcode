@@ -40,6 +40,8 @@ const server = (options: { readonly channel: FakeChannel; readonly home: string;
               ? { _tag: 'Choices', choices: [`${command.name}-a`, `${command.name}-b`] }
               : { _tag: 'Reply', text: `set ${command.value}` },
           ),
+        press: press =>
+          Effect.succeed(press.button.endsWith(':approve') ? { _tag: 'Update', text: `approved by ${press.authorId}` } : { _tag: 'Reply', text: 'not yours' }),
       })
       .pipe(Scope.provide(options.scope))
     const reaches = (matches: (connection: ChatConnection) => boolean) =>
@@ -86,6 +88,14 @@ describe('discord adapter over the Cloudflare relay', () => {
         })
         assert.deepStrictEqual(yield* relay.next, { _tag: 'Answer', id: 'i-1', text: 'set opus' })
         assert.deepStrictEqual(yield* relay.next, { _tag: 'Ack', seq: 2 })
+
+        // A button press goes to the bridge; a settled one rewrites its message, a refused one answers privately.
+        yield* relay.event({ _tag: 'Component', seq: 3, component: { id: 'i-2', customId: 'mao:run:r-1:approve', place: 'thread-1', authorId: 'person-1' } })
+        assert.deepStrictEqual(yield* relay.next, { _tag: 'Update', id: 'i-2', text: 'approved by person-1' })
+        assert.deepStrictEqual(yield* relay.next, { _tag: 'Ack', seq: 3 })
+        yield* relay.event({ _tag: 'Component', seq: 4, component: { id: 'i-3', customId: 'mao:run:r-1:deny', place: 'thread-1', authorId: 'person-2' } })
+        assert.deepStrictEqual(yield* relay.next, { _tag: 'Answer', id: 'i-3', text: 'not yours' })
+        assert.deepStrictEqual(yield* relay.next, { _tag: 'Ack', seq: 4 })
 
         yield* adapter.post({ place: 'thread-1', text: 'the agent answered' })
         assert.deepStrictEqual(yield* relay.next, { _tag: 'Touch', place: 'thread-1' })

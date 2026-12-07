@@ -25,6 +25,7 @@ const adapterOn = Effect.gen(function* () {
     ready: () => Effect.void,
     message: message => Queue.offer(inbound, message).pipe(Effect.asVoid),
     command: () => Effect.succeed({ _tag: 'Reply', text: '' }),
+    press: () => Effect.succeed({ _tag: 'Reply', text: '' }),
   })
   return { gateway, adapter, nextInbound: Queue.take(inbound).pipe(Effect.timeout('4 seconds')) }
 })

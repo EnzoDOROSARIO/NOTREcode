@@ -65,6 +65,8 @@ export const RelayRequest = Schema.Union([
   Schema.TaggedStruct('Ack', { seq: Schema.Int }),
   /** The answer to a `Command` or `Component`, shown privately to the person who sent it. */
   Schema.TaggedStruct('Answer', { id: Schema.String, text: Schema.String }),
+  /** The answer to a `Component` that settled what the button asked: its message now reads `text`, with no buttons left. */
+  Schema.TaggedStruct('Update', { id: Schema.String, text: Schema.String }),
   /** The whole watch list (it replaces the previous one) and the bot's user id, whose own messages are skipped. */
   Schema.TaggedStruct('Watch', { bot: Schema.String, places: Schema.Array(WatchedPlace) }),
   /** What a command's autocomplete offers, answered by the object inside Discord's three seconds. */

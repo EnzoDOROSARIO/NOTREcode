@@ -56,6 +56,8 @@ const onFirstUse = (build: Effect.Effect<ChatAdapter>) =>
       connection: Effect.flatMap(current, adapter => adapter.connection),
       channels: Effect.flatMap(current, adapter => adapter.channels),
       admitGuild: guild => Effect.flatMap(current, adapter => adapter.admitGuild(guild)),
+      // Discord's own mention form: synchronous, so it cannot wait for the adapter, and it needs nothing from it.
+      mention: user => `<@${user}>`,
       owners: Effect.flatMap(current, adapter => adapter.owners),
       relay: Effect.flatMap(current, adapter => adapter.relay),
       takeover: Effect.flatMap(current, adapter => adapter.takeover),

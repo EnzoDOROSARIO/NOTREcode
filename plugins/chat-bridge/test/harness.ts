@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin } from '@maocode/agent-loop'
-import { CurrentInvocation, Kernel, type KernelShape } from '@maocode/kernel'
+import { CurrentInvocation, Kernel, type KernelShape, type Plugin } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
@@ -9,7 +9,10 @@ import { type Message, messagesList } from '@maocode/threads/contracts'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Path, Queue, Schema, type Scope, Stream } from 'effect'
 import {
   type ChatAdapter,
+  type ChatButton,
   type ChatChannelOption,
+  type ChatPress,
+  type ChatPressAnswer,
   type ChatCommand,
   type ChatCommandAnswer,
   type ChatInbound,
@@ -22,6 +25,7 @@ const NoConfig = Schema.Struct({})
 interface Post {
   readonly place: string
   readonly text: string
+  readonly buttons?: ReadonlyArray<ChatButton> | undefined
 }
 
 /**
@@ -39,6 +43,7 @@ const recordingAdapter = (owners: ReadonlyArray<string>) =>
     const posted = yield* Queue.unbounded<Post>()
     const inbound = yield* Queue.unbounded<ChatInbound>()
     const commands = yield* Queue.unbounded<{ readonly command: ChatCommand; readonly answer: Deferred.Deferred<ChatCommandAnswer> }>()
+    const presses = yield* Queue.unbounded<{ readonly press: ChatPress; readonly answer: Deferred.Deferred<ChatPressAnswer> }>()
     let listeners = 0
     let takeovers = 0
     /** The channels the bot can see; a test adds its own. */
@@ -65,8 +70,9 @@ const recordingAdapter = (owners: ReadonlyArray<string>) =>
         }),
       post: input =>
         Effect.gen(function* () {
-          posts.push({ place: input.place, text: input.text })
-          yield* Queue.offer(posted, { place: input.place, text: input.text })
+          const post = input.buttons === undefined ? { place: input.place, text: input.text } : { place: input.place, text: input.text, buttons: input.buttons }
+          posts.push(post)
+          yield* Queue.offer(posted, post)
           return { id: `post-${posts.length}` }
         }),
       history: (input: { readonly place: string; readonly after: string }) =>
@@ -87,12 +93,18 @@ const recordingAdapter = (owners: ReadonlyArray<string>) =>
             Effect.forever,
             Effect.forkScoped,
           )
+          yield* Queue.take(presses).pipe(
+            Effect.flatMap(entry => Effect.flatMap(handlers.press(entry.press), answer => Deferred.succeed(entry.answer, answer))),
+            Effect.forever,
+            Effect.forkScoped,
+          )
         }),
       channels: Effect.sync(() => visible),
       admitGuild: guild =>
         Effect.sync(() => {
           listenedGuilds = listenedGuilds.includes(guild) ? listenedGuilds : [...listenedGuilds, guild]
         }),
+      mention: user => `@${user}`,
       owners: Effect.succeed(owners),
       relay: Effect.succeed(null),
       takeover: Effect.sync(() => {
@@ -122,6 +134,12 @@ const recordingAdapter = (owners: ReadonlyArray<string>) =>
           yield* Queue.offer(commands, { command, answer })
           return yield* Deferred.await(answer).pipe(Effect.timeout('6 seconds'))
         }),
+      press: (press: ChatPress) =>
+        Effect.gen(function* () {
+          const answer = yield* Deferred.make<ChatPressAnswer>()
+          yield* Queue.offer(presses, { press, answer })
+          return yield* Deferred.await(answer).pipe(Effect.timeout('6 seconds'))
+        }),
     }
   })
 
@@ -139,6 +157,8 @@ export interface SessionOptions {
   readonly agents?: ReadonlyArray<{ readonly id: string; readonly systemPrompt: string; readonly model?: string; readonly tools?: ReadonlyArray<string> }>
   /** Null exercises the shipped bridge profile instead of the default scripted profile. */
   readonly profile?: string | null
+  /** More plugins loaded beside the bridge: the operations an agent's tools call. */
+  readonly plugins?: ReadonlyArray<Plugin>
 }
 
 /** One process on a scratch home: the local runtime, scripted models `scripted/default` and `scripted/fast`, the bridge. */
@@ -181,6 +201,7 @@ export const session = <A, E>(
         }),
       ],
       plugins: [
+        ...(options.plugins ?? []),
         chatBridgePlugin({
           adapter: chat.adapter,
           prompters: options.prompters ?? 'owner',

@@ -222,13 +222,18 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
           yield* Effect.forEach(yield* Ref.get(guilds), register, { discard: true, concurrency: 'unbounded' })
         }),
       onInteraction: interaction => {
+        if (interaction.kind === 'press')
+          return handlers.press({ id: interaction.id, button: interaction.name, place: interaction.channelId, authorId: interaction.userId }).pipe(
+            Effect.flatMap(answer => rest.respond({ id: interaction.id, token: interaction.token, answer })),
+            Effect.catchTag('DiscordRequestFailed', error => Effect.logWarning(`a button press was not answered: ${error.message}`)),
+          )
         // A command this bridge did not register (an older registration, another app's) is left unanswered.
         const name = chatCommandNames.find(each => each === interaction.name)
         if (name === undefined) return Effect.void
         return handlers
           .command({
             id: interaction.id,
-            kind: interaction.kind,
+            kind: interaction.kind === 'suggest' ? 'suggest' : 'run',
             name,
             value: interaction.value,
             place: interaction.channelId,
@@ -312,7 +317,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
     history: input => rest.history({ channelId: input.place, guildId: input.guild, after: input.after }).pipe(Stream.mapError(failed)),
     // The bot just spoke in this place: people usually answer, so the relay reads it at its active rate.
     post: input =>
-      rest.send({ channelId: input.place, content: input.text }).pipe(
+      rest.send({ channelId: input.place, content: input.text, buttons: input.buttons }).pipe(
         Effect.mapError(failed),
         Effect.tap(() => toRelay({ _tag: 'Touch', place: input.place })),
       ),
@@ -322,6 +327,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
     },
     channels: rest.channels.pipe(Effect.mapError(failed)),
     admitGuild: guild => admit(guild).pipe(Effect.andThen(toRelay({ _tag: 'Rewatch' }))),
+    mention: user => `<@${user}>`,
     owners,
     relay:
       options.relay === undefined

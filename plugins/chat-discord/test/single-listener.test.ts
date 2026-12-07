@@ -33,6 +33,7 @@ const server = (options: { readonly channel: FakeChannel; readonly home: string;
         ready: () => Effect.void,
         message: () => Effect.void,
         command: () => Effect.succeed({ _tag: 'Reply', text: '' }),
+        press: () => Effect.succeed({ _tag: 'Reply', text: '' }),
       })
       .pipe(Scope.provide(options.scope))
     /** The first connection state that matches, bounded so a state that never comes fails instead of hanging. */

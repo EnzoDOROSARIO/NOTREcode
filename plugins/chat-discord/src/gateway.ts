@@ -73,7 +73,7 @@ const decodeReady = Schema.decodeUnknownEffect(Ready)
 /** The fields of a `MESSAGE_CREATE` a mirror reads; everything else in the payload is ignored. */
 const decodeMessageCreate = Schema.decodeUnknownEffect(DiscordMessagePayload)
 
-/** The fields of an `INTERACTION_CREATE` a slash command reads: who, where, which command and the typed value. */
+/** The fields of an `INTERACTION_CREATE` a slash command or a button press reads: who, where, which command or button and the typed value. */
 const InteractionCreate = Schema.Struct({
   id: Schema.String,
   token: Schema.String,
@@ -82,22 +82,27 @@ const InteractionCreate = Schema.Struct({
   channel_id: Schema.String,
   member: Schema.Struct({ user: Schema.Struct({ id: Schema.String }) }),
   data: Schema.Struct({
-    name: Schema.String,
+    name: Schema.optionalKey(Schema.String),
+    custom_id: Schema.optionalKey(Schema.String),
     options: Schema.optionalKey(Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.optionalKey(Schema.Unknown) }))),
   }),
 })
 const decodeInteractionCreate = Schema.decodeUnknownEffect(InteractionCreate)
 const decodeOptionValue = Schema.decodeUnknownOption(Schema.Union([Schema.String, Schema.Number]))
 
-/** Discord's interaction types for a sent command and for an option being typed. */
+/** Discord's interaction types for a sent command, a pressed button and an option being typed. */
 const applicationCommand = 2
+const messageComponent = 3
 const autocomplete = 4
 
-/** A slash command in a guild channel or thread: sent (`run`) or still being typed (`suggest`). */
+/**
+ * A slash command in a guild channel or thread, sent (`run`) or still being typed (`suggest`), or a button pressed under
+ * a bot message (`press`, whose `name` is the button's `custom_id`).
+ */
 export interface DiscordInteraction {
   readonly id: string
   readonly token: string
-  readonly kind: 'run' | 'suggest'
+  readonly kind: 'run' | 'suggest' | 'press'
   readonly name: string
   readonly value: string
   readonly channelId: string
@@ -179,14 +184,16 @@ export const runGatewaySession = (options: GatewayOptions) =>
             const interaction = yield* decodeInteractionCreate(frame.d).pipe(Effect.orElseSucceed(() => undefined))
             if (interaction === undefined || interaction.guild_id === undefined || options.onInteraction === undefined) return
             if (!(yield* options.admitsGuild(interaction.guild_id))) return
-            if (interaction.type !== applicationCommand && interaction.type !== autocomplete) return
-            const option = interaction.data.options?.find(each => each.name === interaction.data.name) ?? interaction.data.options?.[0]
+            const name = interaction.type === messageComponent ? interaction.data.custom_id : interaction.data.name
+            if (name === undefined) return
+            if (interaction.type !== applicationCommand && interaction.type !== autocomplete && interaction.type !== messageComponent) return
+            const option = interaction.data.options?.find(each => each.name === name) ?? interaction.data.options?.[0]
             const value = decodeOptionValue(option?.value)
             yield* options.onInteraction({
               id: interaction.id,
               token: interaction.token,
-              kind: interaction.type === autocomplete ? 'suggest' : 'run',
-              name: interaction.data.name,
+              kind: interaction.type === autocomplete ? 'suggest' : interaction.type === messageComponent ? 'press' : 'run',
+              name,
               value: value._tag === 'Some' ? String(value.value) : '',
               channelId: interaction.channel_id,
               userId: interaction.member.user.id,

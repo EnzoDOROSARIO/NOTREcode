@@ -91,7 +91,29 @@ export interface ChatCommand {
 /** What the bridge answers a command: a private line to its author, or the choices to offer while typing. */
 export type ChatCommandAnswer = { readonly _tag: 'Reply'; readonly text: string } | { readonly _tag: 'Choices'; readonly choices: ReadonlyArray<string> }
 
-/** The handlers a listener feeds: people's messages, and their slash commands. */
+/** A button under a bot message: `id` comes back in the press, so it names what the button decides. */
+export interface ChatButton {
+  readonly id: string
+  readonly label: string
+  readonly style: 'primary' | 'success' | 'danger'
+}
+
+/** A person pressed a button under one of the bot's messages. */
+export interface ChatPress {
+  readonly id: string
+  /** The pressed button's `id`. */
+  readonly button: string
+  readonly place: string
+  readonly authorId: string
+}
+
+/**
+ * What the bridge answers a press: a private line to whoever pressed (`Reply`, nothing settled), or the message the
+ * button sits on rewritten for everyone, its buttons gone (`Update`, the question is settled).
+ */
+export type ChatPressAnswer = { readonly _tag: 'Reply'; readonly text: string } | { readonly _tag: 'Update'; readonly text: string }
+
+/** The handlers a listener feeds: people's messages, their slash commands and their button presses. */
 export interface ChatHandlers {
   /** Every server a mirror lives in when the listener starts; the configured one is added by the adapter. */
   readonly guilds: ReadonlyArray<string>
@@ -104,6 +126,7 @@ export interface ChatHandlers {
   readonly ready: () => Effect.Effect<void>
   readonly message: (message: ChatInbound) => Effect.Effect<void>
   readonly command: (command: ChatCommand) => Effect.Effect<ChatCommandAnswer>
+  readonly press: (press: ChatPress) => Effect.Effect<ChatPressAnswer>
 }
 
 /**
@@ -122,7 +145,11 @@ export interface ChatAdapter {
   }) => Effect.Effect<{ readonly place: string; readonly url: string; readonly channel: string; readonly guild: string }, ChatAdapterFailed>
   /** Human messages strictly after the cursor, oldest first (including across pages). */
   readonly history: (input: { readonly place: string; readonly guild: string; readonly after: string }) => Stream.Stream<ChatInbound, ChatAdapterFailed>
-  readonly post: (input: { readonly place: string; readonly text: string }) => Effect.Effect<{ readonly id: string }, ChatAdapterFailed>
+  readonly post: (input: {
+    readonly place: string
+    readonly text: string
+    readonly buttons?: ReadonlyArray<ChatButton> | undefined
+  }) => Effect.Effect<{ readonly id: string }, ChatAdapterFailed>
   /** Runs until the scope closes, handing each person's message and slash command to `handlers`; reconnects on its own. */
   readonly listen: (handlers: ChatHandlers) => Effect.Effect<void, never, Scope.Scope>
   readonly connection: Effect.Effect<ChatConnection>
@@ -132,6 +159,8 @@ export interface ChatAdapter {
   readonly channels: Effect.Effect<ReadonlyArray<ChatChannelOption>, ChatAdapterFailed>
   /** Listen in one more server from now on (a channel was added there); a polling listener also reads `places` again. */
   readonly admitGuild: (guild: string) => Effect.Effect<void>
+  /** How a message names a platform user without notifying them (Discord: `<@id>`, posted with mentions off). */
+  readonly mention: (user: string) => string
   /** The platform accounts that own this bot (Discord: the application's owner or team): who `owner` means. */
   readonly owners: Effect.Effect<ReadonlyArray<string>>
   /** Make this server the one that listens, whichever held the bot; `previous` names the server that did. */
@@ -150,6 +179,7 @@ export const unconfiguredAdapter = (input: { readonly problem: string; readonly 
     listen: () => Effect.void,
     channels: refused,
     admitGuild: () => Effect.void,
+    mention: user => user,
     owners: Effect.succeed([]),
     relay: Effect.succeed(null),
     takeover: refused,

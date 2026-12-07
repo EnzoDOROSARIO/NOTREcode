@@ -65,24 +65,37 @@ export const readPage = Effect.fn('chat-bridge-worker history read')(function* (
   } satisfies PageResult
 })
 
-/**
- * Answers an interaction the object acknowledged: a slash command's private placeholder is edited, a button press gets
- * a private follow-up (editing `@original` would rewrite the message the button sits on).
- */
-export const answerInteraction = Effect.fn('chat-bridge-worker interaction answer')(function* (input: {
+interface AnswerInput {
   readonly api: string
   readonly applicationId: string
   readonly token: string
   readonly kind: 'command' | 'component'
   readonly text: string
-}) {
-  const client = yield* HttpClient.HttpClient
+  /** A button whose question is settled: its message is rewritten and loses its buttons, for everyone in the channel. */
+  readonly update?: boolean
+}
+
+/**
+ * The webhook call that answers an interaction the object acknowledged. A slash command's private placeholder is
+ * edited. A button press gets a private follow-up, unless it settled the question: then `@original`, which for a
+ * component is the message the button sits on, is rewritten with no components left (Discord's documented flow for a
+ * `DEFERRED_UPDATE_MESSAGE` acknowledgement).
+ */
+export const interactionAnswer = (input: AnswerInput) => {
   const base = `${input.api}/webhooks/${input.applicationId}/${input.token}`
   const content = input.text.slice(0, 2_000)
-  const request =
-    input.kind === 'command'
-      ? HttpClientRequest.patch(`${base}/messages/@original`).pipe(HttpClientRequest.bodyJsonUnsafe({ content }))
-      : HttpClientRequest.post(base).pipe(HttpClientRequest.bodyJsonUnsafe({ content, flags: 64 }))
+  if (input.kind === 'component' && input.update === true)
+    return { method: 'PATCH', url: `${base}/messages/@original`, body: { content, components: [], allowed_mentions: { parse: [] } } } as const
+  if (input.kind === 'command') return { method: 'PATCH', url: `${base}/messages/@original`, body: { content } } as const
+  return { method: 'POST', url: base, body: { content, flags: 64 } } as const
+}
+
+export const answerInteraction = Effect.fn('chat-bridge-worker interaction answer')(function* (input: AnswerInput) {
+  const client = yield* HttpClient.HttpClient
+  const answer = interactionAnswer(input)
+  const request = (answer.method === 'PATCH' ? HttpClientRequest.patch(answer.url) : HttpClientRequest.post(answer.url)).pipe(
+    HttpClientRequest.bodyJsonUnsafe(answer.body),
+  )
   const response = yield* client.execute(request)
   return response.status
 })

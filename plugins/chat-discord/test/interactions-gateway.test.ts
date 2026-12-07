@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { ChatCommand } from '@maocode/chat-bridge/contracts'
+import type { ChatCommand, ChatPress } from '@maocode/chat-bridge/contracts'
 import { Effect, Queue, Redacted, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { discordAdapter } from '../src/adapter.ts'
@@ -30,6 +30,7 @@ const connected = Effect.gen(function* () {
     baseUrl: discord.baseUrl,
   }).pipe(Effect.provide(FetchHttpClient.layer))
   const commands = yield* Queue.unbounded<ChatCommand>()
+  const presses = yield* Queue.unbounded<ChatPress>()
   yield* adapter.listen({
     guilds: [],
     places: Effect.succeed([]),
@@ -42,11 +43,12 @@ const connected = Effect.gen(function* () {
           ? { _tag: 'Choices', choices: ['scripted/fast', 'scripted/default'] }
           : { _tag: 'Reply', text: 'Next turns here use scripted/fast.' },
       ),
+    press: press => Effect.as(Queue.offer(presses, press), { _tag: 'Update', text: '✅ Approved by <@discord-owner>' }),
   })
   yield* gateway.hello(60_000)
   yield* gateway.next
   yield* gateway.dispatch({ t: 'READY', s: 1, d: { user: { id: 'bot-1', username: 'maobot' }, application: { id: 'app-1' } } })
-  return { gateway, discord, commands }
+  return { gateway, discord, commands, presses }
 })
 
 describe('discord slash commands over the Gateway', () => {
@@ -78,6 +80,36 @@ describe('discord slash commands over the Gateway', () => {
         const reply = yield* discord.nextCall
         assert.strictEqual(reply.path, '/interactions/i-model/interaction-token/callback')
         assert.deepStrictEqual(reply.body, { type: 4, data: { content: 'Next turns here use scripted/fast.', flags: 64, allowed_mentions: { parse: [] } } })
+      }),
+    ),
+  )
+
+  it.live('hands a button press to the bridge and rewrites the pressed message without its buttons', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { gateway, discord, presses } = yield* connected
+        yield* discord.nextCall
+        yield* gateway.dispatch({
+          t: 'INTERACTION_CREATE',
+          s: 2,
+          d: {
+            id: 'i-press',
+            token: 'interaction-token',
+            type: 3,
+            guild_id: 'guild-1',
+            channel_id: 'thread-1',
+            member: { user: { id: 'discord-owner' } },
+            data: { custom_id: 'mao:run:run-1:approve', component_type: 2 },
+          },
+        })
+        const press = yield* Queue.take(presses).pipe(Effect.timeout('4 seconds'))
+        assert.deepStrictEqual(press, { id: 'i-press', button: 'mao:run:run-1:approve', place: 'thread-1', authorId: 'discord-owner' })
+        const reply = yield* discord.nextCall
+        assert.strictEqual(reply.path, '/interactions/i-press/interaction-token/callback')
+        assert.deepStrictEqual(reply.body, {
+          type: 7,
+          data: { content: '✅ Approved by <@discord-owner>', components: [], allowed_mentions: { parse: [] } },
+        })
       }),
     ),
   )

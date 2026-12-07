@@ -3803,6 +3803,9 @@ importers:
       '@maocode/models':
         specifier: workspace:*
         version: link:../models
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../runs
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
