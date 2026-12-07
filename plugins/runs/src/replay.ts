@@ -175,6 +175,12 @@ export const replayRun = (deps: { readonly journal: Journal; readonly load: (run
     let approvals = 0
     let waits = 0
     let children = 0
+    const journaledDecision = (key: string) =>
+      Effect.flatMap(consume(key), stored =>
+        Effect.map(Effect.orDie(decodeStoredApproval(stored)), envelope =>
+          'decision' in envelope ? envelope.decision : { _tag: 'Approved' as const, by: envelope.value },
+        ),
+      )
     const scope: RunScopeShape = {
       runId,
       mode: 'replay',
@@ -189,12 +195,8 @@ export const replayRun = (deps: { readonly journal: Journal; readonly load: (run
       pendingSkip: () => Effect.succeedNone,
       settleSkip: () => never('settling a skip'),
       nextApprovalKey: Effect.sync(() => `approval:${++approvals}`),
-      approval: key =>
-        Effect.flatMap(consume(key), stored =>
-          Effect.map(Effect.orDie(decodeStoredApproval(stored)), envelope =>
-            'decision' in envelope ? envelope.decision : { _tag: 'Approved' as const, by: envelope.value },
-          ),
-        ),
+      approval: key => journaledDecision(key),
+      liveApproval: key => journaledDecision(key),
       nextWaitKey: Effect.sync(() => `wait:${++waits}`),
       wait: key => Effect.flatMap(consume(key), stored => Effect.map(Effect.orDie(decodeWaitOutcome(stored)), envelope => envelope.value)),
       nextChildKey: Effect.sync(() => `child:${++children}`),

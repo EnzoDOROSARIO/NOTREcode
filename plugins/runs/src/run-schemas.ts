@@ -42,6 +42,12 @@ export const PendingApproval = Schema.Struct({
   onReject: Schema.optionalKey(ApprovalMode),
   /** The tool call the wait is for, when its body named one (`awaitApproval`'s `request`). */
   request: Schema.optionalKey(ApprovalRequest),
+  /**
+   * The body waits for the answer inside its own drive, holding a process that asked (an agent CLI's permission
+   * request, `awaitLiveApproval`): an answer is handed to that drive instead of driving the run again, and a wait whose
+   * driver is gone fails instead of hanging.
+   */
+  live: Schema.optionalKey(Schema.Literal(true)),
 })
 export type PendingApproval = typeof PendingApproval.Type
 

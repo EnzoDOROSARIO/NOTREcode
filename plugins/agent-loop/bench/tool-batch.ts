@@ -33,6 +33,7 @@ const journalFree = (): RunScopeShape => {
     settleSkip: () => reached('settleSkip'),
     nextApprovalKey: reached('nextApprovalKey'),
     approval: () => reached('approval'),
+    liveApproval: () => reached('liveApproval'),
     nextWaitKey: reached('nextWaitKey'),
     wait: () => reached('wait'),
     nextChildKey: reached('nextChildKey'),

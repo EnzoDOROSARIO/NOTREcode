@@ -20,9 +20,15 @@ const noPayload = Schema.toStandardSchemaV1(Schema.Struct({}))
 const withReason = Schema.toStandardSchemaV1(Schema.Struct({ reason: Schema.String }))
 const stop = Schema.toStandardSchemaV1(Schema.Struct({ stoppedBy: Schema.NullOr(StoppedBy) }))
 const stopWithReason = Schema.toStandardSchemaV1(Schema.Struct({ reason: Schema.String, stoppedBy: Schema.NullOr(StoppedBy) }))
-/** `onReject` and `request` are required here (nullable) so the event payload is complete; the persisted state omits them when absent. */
+/** `onReject`, `request` and `live` are required here (nullable) so the event payload is complete; the persisted state omits them when absent. */
 const approvalRequested = Schema.toStandardSchemaV1(
-  Schema.Struct({ key: Schema.String, reason: Schema.String, onReject: Schema.NullOr(ApprovalMode), request: Schema.NullOr(ApprovalRequest) }),
+  Schema.Struct({
+    key: Schema.String,
+    reason: Schema.String,
+    onReject: Schema.NullOr(ApprovalMode),
+    request: Schema.NullOr(ApprovalRequest),
+    live: Schema.NullOr(Schema.Literal(true)),
+  }),
 )
 /** `reason` is required here (nullable) so the event payload is complete; the persisted wait omits it when absent. */
 const waitRequested = Schema.toStandardSchemaV1(Schema.Struct({ ...PendingWait.fields, reason: Schema.NullOr(WaitReason) }))
@@ -33,10 +39,12 @@ const pendingOf = (event: {
   readonly reason: string
   readonly onReject: ApprovalMode | null
   readonly request: ApprovalRequest | null
+  readonly live: true | null
 }): PendingApproval => {
   const pending: Types.Mutable<PendingApproval> = { key: event.key, reason: event.reason }
   if (event.onReject !== null) pending.onReject = event.onReject
   if (event.request !== null) pending.request = event.request
+  if (event.live === true) pending.live = true
   return pending
 }
 

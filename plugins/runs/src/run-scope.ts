@@ -65,6 +65,13 @@ export interface RunScopeShape {
    * resumes the body when it waits with `onReject: 'return'`; otherwise it fails the run and this suspends.
    */
   readonly approval: (key: string, reason: string, onReject: ApprovalMode, request?: ApprovalRequestInput) => Effect.Effect<ApprovalDecision, RunControl>
+  /**
+   * Persists the same wait without leaving the body: the run shows `waitingApproval` with its card while this drive
+   * keeps its lease and waits for `runs.approve` / `runs.reject` here, then journals and returns the decision (a
+   * rejection included). For a body that holds something an answer cannot outlive, such as an agent CLI asking for a
+   * permission mid-turn. Cancelled while it waits: `RunSuspended`.
+   */
+  readonly liveApproval: (key: string, reason: string, request: ApprovalRequestInput) => Effect.Effect<ApprovalDecision, RunControl>
   readonly nextWaitKey: Effect.Effect<string>
   /**
    * Persists a timer or event wait and suspends (`waiting`); returns the journaled outcome once the deadline passed or
@@ -252,13 +259,23 @@ export function awaitApproval(
   reason: string,
   options: AwaitApprovalOptions & { readonly onReject: 'return' },
 ): Effect.Effect<ApprovalDecision, RunControl, RunScope>
+/**
+ * `live`: asks while the body keeps running (`RunScopeShape.liveApproval`), for a body holding something an answer
+ * cannot outlive, such as an agent CLI's permission request. The card and inbox entry are an ordinary approval's, the
+ * decision is journaled under the key so a replay never asks twice, and a rejection is returned, never a failed run.
+ */
 export function awaitApproval(
   reason: string,
-  options: AwaitApprovalOptions = {},
+  options: { readonly key: string; readonly request: ApprovalRequestInput; readonly live: true },
+): Effect.Effect<ApprovalDecision, RunControl, RunScope>
+export function awaitApproval(
+  reason: string,
+  options: AwaitApprovalOptions & { readonly live?: true } = {},
 ): Effect.Effect<ApprovalDecision | { readonly by: string }, RunControl, RunScope> {
   return Effect.gen(function* () {
     const scope = yield* RunScope
     const key = options.key === undefined ? yield* scope.nextApprovalKey : `approval:${options.key}`
+    if (options.live === true && options.request !== undefined) return yield* scope.liveApproval(key, reason, options.request)
     const onReject = options.onReject ?? 'fail'
     const decision = yield* scope.approval(key, reason, onReject, options.request)
     if (onReject === 'return') return decision

@@ -247,6 +247,10 @@ const startRefusalText = (what: string, refusal: StartRefusal) => {
  */
 type ParkedPins = Map<string, Pin>
 
+/** Why a live approval wait failed: the process that asked is gone, so the answer has nowhere to go. */
+const liveWaitAbandoned = (runId: string) =>
+  `the process that asked for this approval ended before anyone answered (a restart?), so it cannot be handed the answer: run it again with \`mao runs retry ${runId}\``
+
 /** What driving a run can fail with: the engine's own refusals and journal, and the kernel refusing the pinned call. */
 type EngineError = RunNotFound | RunStateConflict | JournalError | StaleEpoch | InvokeError
 
@@ -515,6 +519,7 @@ const makeEngine = (options: {
               reason,
               onReject: onReject === 'return' ? 'return' : null,
               request: request === undefined ? null : { tool: request.tool, agent: request.agent, cwd: request.cwd, digest: approvalDigest(request) },
+              live: null,
             })
             // An approval delivered before the wait was persisted is applied here instead of being lost.
             yield* drain
@@ -522,6 +527,32 @@ const makeEngine = (options: {
             if (Option.isSome(decided)) return decided.value
             return yield* new RunSuspended()
           }),
+        liveApproval: (key, reason, request) =>
+          Effect.gen(function* () {
+            const already = yield* decisionOf(key)
+            if (Option.isSome(already)) return already.value
+            if (mode === 'compensate') return yield* new RunSuspended()
+            yield* boundary
+            // Subscribed before the wait is persisted, so an answer recorded in between still wakes this drive.
+            const answered = yield* PubSub.subscribe(wake)
+            yield* transition({
+              type: 'approvalRequested',
+              key,
+              reason,
+              onReject: 'return',
+              request: { tool: request.tool, agent: request.agent, cwd: request.cwd, digest: approvalDigest(request) },
+              live: true,
+            })
+            // This drive keeps its lease and its process while it waits: `kick` hands an answer here (an answer from
+            // another process is read at the next poll) instead of driving the run again.
+            while (true) {
+              yield* drain
+              const decided = yield* decisionOf(key)
+              if (Option.isSome(decided)) return decided.value
+              if (view().state !== 'waitingApproval') return yield* new RunSuspended()
+              yield* Effect.raceFirst(PubSub.take(answered), Effect.sleep(pollInterval))
+            }
+          }).pipe(Effect.scoped),
         nextWaitKey: Effect.sync(() => `wait:${++waits}`),
         wait: (key, spec) =>
           Effect.gen(function* () {
@@ -911,10 +942,42 @@ const makeEngine = (options: {
   const kick = (runId: string): Effect.Effect<RunSummary, EngineError, Kernel> =>
     Effect.gen(function* () {
       const row = yield* load(runId)
-      const state = RunLifecycle.read(row.snapshot).state
-      if (RunLifecycle.isFinal(state) || state === 'running') return summary(row)
+      const view = RunLifecycle.read(row.snapshot)
+      if (RunLifecycle.isFinal(view.state) || view.state === 'running') return summary(row)
+      if (view.state === 'waitingApproval' && view.pendingApproval?.live === true) {
+        // The drive that asked still holds the run and reads the answer itself: driving it again would start a second
+        // body beside it. Only a wait whose driver is gone is settled here.
+        if (row.lease_until !== null && row.lease_until > (yield* Clock.currentTimeMillis)) {
+          yield* PubSub.publish(wake, undefined)
+          return summary(row)
+        }
+        return yield* abandonLiveWait(runId)
+      }
       return yield* exclusiveAdvance(runId, { rePin: false, steal: false })
     })
+
+  /**
+   * A live approval wait whose drive is gone (the process that asked ended, a restart): nothing can hand the answer to
+   * the process that asked, so the run fails with the way to run it again instead of waiting forever.
+   */
+  const abandonLiveWait = (runId: string): Effect.Effect<RunSummary, EngineError, Kernel> =>
+    exclusive(
+      runId,
+      Effect.gen(function* () {
+        const claimed = yield* journal.claim({ runId, owner, leaseMillis, respectLease: true })
+        const row = yield* load(runId)
+        if (Option.isNone(claimed)) return summary(row)
+        const epoch = claimed.value
+        yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
+        const cursor = makeCursor(row, epoch)
+        if (cursor.view().state !== 'waitingApproval' || cursor.view().pendingApproval?.live !== true) return summary(row)
+        yield* cursor.transition({ type: 'reject', reason: liveWaitAbandoned(runId) })
+        const settled = yield* load(runId)
+        yield* afterSettled(settled, epoch, pinOf(row))
+        yield* settlePin(settled)
+        return summary(yield* load(runId))
+      }).pipe(Effect.scoped),
+    )
 
   /**
    * `runs.compensate`: claims a failed, cancelled or completed run and runs its saga (again, when one failed). A saga
@@ -1287,6 +1350,21 @@ const makeEngine = (options: {
         row => resumeStranded(row).pipe(Effect.map(recoveredAs(row.run_id)), Effect.catch(failedAs(row.run_id))),
         { concurrency: input.concurrency ?? 4 },
       )
+      // A live approval wait whose drive died with its process (a restart): nothing will ever answer it there.
+      const now = yield* Clock.currentTimeMillis
+      const deadWaits = (yield* journal.listRuns({ states: ['waitingApproval'], scope, limit: 1000 })).filter(
+        row => RunLifecycle.read(row.snapshot).pendingApproval?.live === true && (row.lease_until === null || row.lease_until <= now),
+      )
+      const abandoned = yield* Effect.forEach(
+        deadWaits,
+        row =>
+          abandonLiveWait(row.run_id).pipe(
+            Effect.map(run => ({ _tag: 'failed' as const, failure: { runId: row.run_id, error: run.reason ?? liveWaitAbandoned(row.run_id) } })),
+            Effect.catch(failedAs(row.run_id)),
+          ),
+        { concurrency: input.concurrency ?? 4 },
+      )
+      results.push(...abandoned)
       // A parked run a crash left with an unconsumed signal: driving it drains the signal like the kick that never ran.
       // A signal for a wait that is no longer pending is consumed without effect, so a redelivery would do the same.
       const parked = yield* journal.parkedWithSignals(scope)
