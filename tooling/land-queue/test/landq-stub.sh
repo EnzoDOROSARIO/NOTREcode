@@ -198,4 +198,32 @@ ok "the configured host lands a full batch through its own ssh alias" '[ "$(cat 
 ok "the probe and the run both name that host's lander.conf" 'grep -qx "c=/custom/lander.conf" "$T/probe-configs-cfg-alias" && grep -qx "cfg-alias LANDER_CONFIG=/custom/lander.conf" "$T/run-configs"'
 ok "the gate record goes to the gates file its config names" 'grep -q "^cfg-alias cat >> .*/srv/cfg-alias/GATES_FILE" "$T/gates-target" && grep -q PUSHED "$T/gates-appended"'
 ok "landq refuses to start without a fleet folder, naming setup-lander.sh" '( unset MAOCODE_FLEET_DIR; LANDQ_CONFIG=$T/absent.conf bash "$LQ" status 2>&1 | grep -q setup-lander.sh )'
+
+# The queue host as last resort (`host local,…,when=unreachable`): config-driven, no shards, same fetch path. It is
+# picked only when every earlier lander is unreachable; an earlier one that answers but cannot land leaves the batch queued.
+mkdir -p "$T/local/clone" "$T/local/gates"
+bash "$(dirname "$LQ")/setup-lander.sh" --config "$T/local/lander.conf" --clone "$T/local/clone" --wt "$T/local/wt" \
+  --main-wt "$T/local/main" --gates "$T/local/gates" --gate-logs "$T/local/logs" --test-map "$T/local/map" \
+  --known-reds "$T/local/kr.txt" --flakes "$T/local/flakes.txt" --gates-file "$T/local/gates.jsonl" \
+  --shard-hosts "$T/local/hosts.tsv" --no-shard 1 --max-workers 4 >/dev/null
+cat >"$T/local/land-git.sh" <<'FAKE'
+. "$LANDER_CONFIG"; echo "$LANDER_CONFIG no-shard=$LANDER_NO_SHARD workers=$LANDER_MAX_WORKERS $*" >>"$(dirname "$LANDER_CONFIG")/runs"
+echo "LANDED $LANDQ_TOKEN deadbeefcafe"; echo 'GATE_RECORD {"verdict":"READY"}'; for b in "$@"; do echo "VERDICT agent-imp-$b READY (git batch of $#) deadbeefcafe gate 1m00s"; done
+FAKE
+cat >"$T/landq-local.conf" <<CONF
+fleet=$T
+host m1,ssh=m1-alias,config=/m1/lander.conf,cmd=bash /m1/land-git.sh
+host cachy,config=/c/lander.conf,cmd=bash /c/land-git.sh
+host local,config=$T/local/lander.conf,when=unreachable,cmd=bash $T/local/land-git.sh
+CONF
+lrun() { ( unset LANDQ_LANDER LANDQ_LANDERS LANDQ_LANDER_CONFIG LANDQ_LAND_CMD; export LANDQ_CONFIG=$T/landq-local.conf; bash "$LQ" "$@" ) >/dev/null 2>&1; }
+rm -rf "$LANDQ_DIR/probe"; echo m1-alias >"$T/deadhosts"; touch "$T/cannot-fetch-cachy"
+lrun enqueue m5; lrun run
+ok "the last resort is not picked while an earlier lander answers" '[ "$(st m5)" = queued ] && grep -q "	m5	queued	lander local skipped: last resort, and cachy answered" "$LANDQ_DIR/ledger.tsv" && ! [ -e "$T/local/runs" ]'
+printf 'm1-alias\ncachy\n' >"$T/deadhosts"; rm -f "$T/cannot-fetch-cachy"; rm -rf "$LANDQ_DIR/probe"
+lrun run
+ok "with every earlier lander unreachable, the queue host lands the batch" '[ "$(st m5)" = pushed ] && grep -q "	m5	running	batch of 1 on local" "$LANDQ_DIR/ledger.tsv"'
+ok "its run reads its own lander.conf: no shards, four workers" 'grep -qx "$T/local/lander.conf no-shard=1 workers=4 m5" "$T/local/runs"'
+ok "its gate record lands in the gates file its config names" 'grep -q "\"verdict\":\"PUSHED\"" "$T/local/gates.jsonl"'
+: >"$T/deadhosts"
 echo "pass=$pass fail=$fail"; [ $fail = 0 ]

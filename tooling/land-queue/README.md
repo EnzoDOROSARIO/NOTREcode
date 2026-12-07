@@ -78,6 +78,10 @@ flags, or from an explicit variable. A missing file or key is an error that name
    `landq.sh` reads `LANDQ_CONFIG`, else `landq.conf` beside itself. The probe reports `missing-config` (no `config=`,
    no file there, or a key missing) and `missing-scripts` (the `cmd=` script, or a gate helper on main) and skips that
    host.
+3. **The queue host as last resort.** A `host local,config=…,when=unreachable,cmd=…` line lands on this host only when
+   every earlier candidate is unreachable or down (one that answers but cannot land leaves the batch queued). Its
+   lander.conf sets `--no-shard 1 --max-workers 4`: the unit run stays here on four workers, its shard hosts file lists
+   only `local` (reruns stay here), and the queue fetches the verified commit from its clone like from any lander.
 
 | Variable              | Meaning                                                                  |
 | --------------------- | ------------------------------------------------------------------------ |

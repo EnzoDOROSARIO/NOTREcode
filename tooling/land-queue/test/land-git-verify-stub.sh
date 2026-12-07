@@ -42,6 +42,20 @@ check "LANDER_VITEST_CACHE_DIR is exported as LAND_VITEST_CACHE_DIR" '[ "$cache"
 if [ "$(uname -s)" != Darwin ]; then
   check "a Linux lander says the Mac-only frames were not checked" 'echo "$out" | grep -q " frames=mac-only"'
 fi
+# LANDER_NO_SHARD=1 (the queue host as last resort): a refused selection runs the whole unit project here, on
+# LANDER_MAX_WORKERS workers, and never calls shard-unit.sh.
+mkdir -p "$T/nbin"; real_node=$(command -v node)
+printf '#!/usr/bin/env bash
+case "$1" in tooling/test-select/main.ts) echo %s ;; *) exec %s "$@" ;; esac
+' \
+  "'{\"_tag\":\"Full\",\"reason\":\"toolchain\",\"paths\":[\"pnpm-lock.yaml\"]}'" "$real_node" >"$T/nbin/node"
+printf '#!/usr/bin/env bash
+echo "pnpm $*" >>"%s/pnpm.log"
+' "$T" >"$T/nbin/pnpm"; chmod +x "$T/nbin/"*
+printf 'LANDER_NO_SHARD=1\nLANDER_MAX_WORKERS=4\n' >>"$T/conf/lander.conf"
+LAND_SOURCE_ONLY=1 PATH="$T/nbin:$PATH" bash -c '. "$1"; cd "$2" && unit_tests' _ "$LG" "$T/work" >/dev/null 2>&1
+check "no-shard: the whole unit project runs here on four workers" 'grep -qx "pnpm exec vitest run --project unit --maxWorkers=4" "$T/pnpm.log"'
+check "no-shard: the note says it ran here, unsharded" 'grep -q "^FULL here, unsharded (4 workers)" "$T/gates/select.note"'
 [ "${STUB_DEBUG:-0}" = 1 ] && echo "$out"
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

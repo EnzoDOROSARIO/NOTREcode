@@ -28,6 +28,9 @@ if [ -n "$CONFIG_WHY" ]; then config_error "$CONFIG_WHY" "$@"; return 78 2>/dev/
 # Retried landings reuse signed gate results from the R2 result cache (2026-12-04); no LANDER_CACHE_ENV = no cache.
 [ -n "${LANDER_CACHE_ENV:-}" ] && [ -f "$LANDER_CACHE_ENV" ] && set -a && . "$LANDER_CACHE_ENV" && set +a
 [ -n "${LANDER_PATH:-}" ] && export PATH=$LANDER_PATH:$PATH
+# A lander that shards nothing (the queue host as last resort): LANDER_NO_SHARD=1 runs every unit file here, on at most
+# LANDER_MAX_WORKERS workers (4). The variables LAND_NO_SHARD / LAND_MAX_WORKERS override them.
+NO_SHARD=${LAND_NO_SHARD:-${LANDER_NO_SHARD:-0}}; MAX_WORKERS=${LAND_MAX_WORKERS:-${LANDER_MAX_WORKERS:-4}}
 # One persistent Vitest transform cache per host (shard-unit.sh passes --fsModuleCachePath); unset = off.
 [ -n "${LANDER_VITEST_CACHE_DIR:-}" ] && export LAND_VITEST_CACHE_DIR=$LANDER_VITEST_CACHE_DIR
 # The shard and rerun helpers read the same config; these name their keys explicitly for any helper version.
@@ -128,7 +131,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
       const fs = require("fs"); let known = {}; try { known = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).projects.unit.files } catch {}
       const ms = process.argv.slice(3).reduce((sum, f) => sum + (known[f]?.duration ?? 3000), 0);
       console.log(Math.round(ms / 1000 / Number(process.argv[2])))' "$LANDER_TEST_MAP/results.json" "$SHARD_SPEED" $files)
-    if [ "${work:-0}" -gt "$SHARD_ABOVE" ]; then
+    if [ "$NO_SHARD" != 1 ] && [ "${work:-0}" -gt "$SHARD_ABOVE" ]; then
       echo $files | tr ' ' '\n' >"$G/selected.files"
       local rc; SHARD_FILES="$G/selected.files" bash "$(helper shard-unit.sh tooling/land-shard)" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1; rc=$?
       cp "$G/shards/tests.log" "$G/tests.log" 2>/dev/null || cp "$G/shards.out" "$G/tests.log"
@@ -143,10 +146,15 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
     # The cache names failing files, not tests: run those again plainly so triage reads vitest's FAIL lines.
     local failed; failed=$(node -e 'try{const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop();console.log(JSON.parse(l).failed.join(" "))}catch{process.exit(1)}' "$G/tests.cache.json") || failed=$files
     [ -z "${failed// /}" ] && failed=$files
-    timeout 1800 pnpm exec vitest run --project unit --maxWorkers=4 $failed >"$G/tests.log" 2>&1
+    timeout 1800 pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" $failed >"$G/tests.log" 2>&1
     return $?
   fi
   local reason; reason=$(node -e 'const s=JSON.parse(process.argv[1]);console.log(s.reason+" "+(s.paths??[]).slice(0,3).join(","))' "$sel")
+  if [ "$NO_SHARD" = 1 ]; then
+    SELECTNOTE="FULL here, unsharded ($MAX_WORKERS workers): selection refused ($reason)"; echo "$SELECTNOTE" >"$G/select.note"
+    timeout 1800 pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" >"$G/tests.log" 2>&1
+    return $?
+  fi
   SELECTNOTE="FULL sharded: selection refused ($reason)"; echo "$SELECTNOTE" >"$G/select.note"
   # 2026-12-07 (previous version: land-git.sh.bak-shard): the whole project ran on cachyos alone, 13-23 min at load
   # 30-60 and OOM-killed. shard-unit.sh splits it over this host, emi and cachyos by free capacity, retries a dead shard

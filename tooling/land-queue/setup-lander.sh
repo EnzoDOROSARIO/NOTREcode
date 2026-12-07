@@ -7,11 +7,11 @@
 #   setup-lander.sh --config <path> --clone <dir> --wt <dir> --main-wt <dir> --gates <dir> --gate-logs <dir> \
 #     --test-map <dir> --known-reds <file> --flakes <file> --gates-file <file> --shard-hosts <file> \
 #     [--vitest-cache <dir>] [--cache-env <file>] [--path <dirs prepended to PATH>] [--shard-remote-root <dir>] \
-#     [--shard-remote-path <PATH on the shard hosts>] [--shard-remote-tmp <dir>]
+#     [--shard-remote-path <PATH on the shard hosts>] [--shard-remote-tmp <dir>] [--no-shard 1] [--max-workers <n>]
 #
 #   setup-lander.sh --queue --config <path> --fleet <dir> --state <dir> --repo <dir> \
 #     [--delete-landed <file>] [--main-check <file>] [--stats-cmd <command>] [--never "emi emi-wsl"] [--origin <url>] \
-#     --host <name>[,ssh=<alias>][,config=<lander.conf>][,cmd=<command>] ...   (one --host per candidate, in order)
+#     --host <name>[,ssh=<alias>][,config=<lander.conf>][,when=unreachable][,cmd=<command>] ...   (one per candidate, in order)
 set -uo pipefail
 mode=lander
 out=""; declare -A v=(); hosts=()
@@ -37,6 +37,7 @@ if [ "$mode" = lander ]; then
     kv LANDER_CLONE clone; kv LANDER_WT wt; kv LANDER_MAIN_WT main-wt; kv LANDER_GATES gates; kv LANDER_GATE_LOGS gate-logs
     kv LANDER_TEST_MAP test-map; kv LANDER_KNOWN_REDS known-reds; kv LANDER_FLAKES flakes; kv LANDER_GATES_FILE gates-file
     kv LANDER_SHARD_HOSTS shard-hosts; kv LANDER_VITEST_CACHE_DIR vitest-cache; kv LANDER_CACHE_ENV cache-env; kv LANDER_PATH path
+    kv LANDER_NO_SHARD no-shard; kv LANDER_MAX_WORKERS max-workers
     kv LANDER_SHARD_REMOTE_ROOT shard-remote-root; kv LANDER_SHARD_REMOTE_PATH shard-remote-path; kv LANDER_SHARD_REMOTE_TMP shard-remote-tmp
   } >"$out"
   mkdir -p "$(dirname "${v[gates]}")" 2>/dev/null || true

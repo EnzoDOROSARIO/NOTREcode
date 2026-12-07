@@ -35,7 +35,8 @@ set -uo pipefail
 # Every location comes from landq.conf (written by setup-lander.sh --queue) or an explicit variable; nothing is derived
 # from a home directory. LANDQ_CONFIG names the file (default: landq.conf beside this script). Keys: fleet, state, repo,
 # delete_landed, main_check, stats_cmd, never, origin, then ordered `host <name>[,ssh=<alias>][,config=<lander.conf on
-# that host>][,cmd=<land-git command>]` lines: the failover order.
+# that host>][,when=unreachable][,cmd=<land-git command>]` lines: the failover order. `when=unreachable` makes a host the
+# last resort: it is picked only when every earlier candidate is unreachable or down (the queue host itself, `local`).
 CONF=${LANDQ_CONFIG:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/landq.conf}
 CONF_HOSTS=()
 if [ -f "$CONF" ]; then
@@ -66,12 +67,12 @@ LANDER=${LANDQ_LANDER:-}
 # Ordered candidates, first that can land takes the batch: LANDQ_LANDERS (or one LANDQ_LANDER) overrides the host lines
 # of landq.conf, and its hosts take their config and command from LANDQ_LANDER_CONFIG and LANDQ_LAND_CMD. emi never
 # lands: it takes test shards only.
-declare -A H_SSH=() H_CONFIG=() H_CMD=()
+declare -A H_SSH=() H_CONFIG=() H_CMD=() H_WHEN=()
 for spec in "${CONF_HOSTS[@]:-}"; do
   [ -n "$spec" ] || continue
   name=${spec%%,*}; rest=${spec#"$name"}; rest=${rest#,}
   case $rest in *cmd=*) H_CMD[$name]=${rest#*cmd=}; rest=${rest%%cmd=*} ;; esac
-  for kv in ${rest//,/ }; do case $kv in ssh=*) H_SSH[$name]=${kv#ssh=} ;; config=*) H_CONFIG[$name]=${kv#config=} ;; esac; done
+  for kv in ${rest//,/ }; do case $kv in ssh=*) H_SSH[$name]=${kv#ssh=} ;; config=*) H_CONFIG[$name]=${kv#config=} ;; when=*) H_WHEN[$name]=${kv#when=} ;; esac; done
   CONF_LANDERS="${CONF_LANDERS:-}${CONF_LANDERS:+ }$name"
 done
 LANDERS=${LANDQ_LANDERS:-${LANDER:-${CONF_LANDERS:-}}}
@@ -145,7 +146,7 @@ ENV_KEYS="LANDER_CLONE LANDER_WT LANDER_GATES LANDER_GATE_LOGS LANDER_TEST_MAP L
 henv() { [ -f "$PROBE_DIR/$1.env" ] && sed -n "s/^$2=//p" "$PROBE_DIR/$1.env" | tail -1; }
 
 probe_lander() {
-  local h=$1 why proof fail=cannot-fetch at cached force=${2:-0} cfg cmd script out
+  local h=$1 why proof fail=cannot-fetch at cached force=${2:-0} cfg cmd script out sh="bash -lc"
   mkdir -p "$PROBE_DIR"
   if [ "$force" != 1 ] && [ -f "$PROBE_DIR/$h" ]; then
     IFS='|' read -r at cached <"$PROBE_DIR/$h"
@@ -157,7 +158,8 @@ probe_lander() {
   fi
   proof='GIT_SSH_COMMAND="ssh -o ConnectTimeout=10 -o BatchMode=yes" git fetch --dry-run origin main'
   [ "${LANDQ_REQUIRE_PUSH:-0}" = 1 ] && { proof='GIT_SSH_COMMAND="ssh -o ConnectTimeout=10 -o BatchMode=yes" git push --dry-run origin origin/main:main'; fail=cannot-push; }
-  if local_host "$h"; then :; else
+  # This host runs the probe in its own environment; a remote one in a login shell (its PATH as its owner sees it).
+  if local_host "$h"; then sh="bash -c"; else
     ssh -n -o ConnectTimeout=5 -o BatchMode=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$(ssh_of "$h")" true >/dev/null 2>&1 \
       || { printf '%s|%s\n' "$(date +%s)" unreachable >"$PROBE_DIR/$h" 2>/dev/null; echo "unreachable"; return 1; }
   fi
@@ -166,7 +168,7 @@ probe_lander() {
   script=$(printf '%s\n' "$cmd" | tr ' ' '\n' | grep -m1 '\.sh$')
   if [ -z "$cfg" ] || [ -z "$cmd" ]; then why="missing-config"
   else
-    out=$(rssh "$h" "bash -lc 'c=$cfg; [ -f \"\$c\" ] || { echo missing-config; exit 1; }; . \"\$c\"; [ -n \"\${LANDER_PATH:-}\" ] && export PATH=\"\$LANDER_PATH:\$PATH\"; for k in $ENV_KEYS; do [ -n \"\${!k:-}\" ] || { echo missing-config:\$k; exit 1; }; done; [ -z \"$script\" ] || [ -f $script ] || { echo missing-scripts:$script; exit 1; }; cd \"\$LANDER_CLONE\" || { echo no-clone; exit 1; }; command -v node >/dev/null && command -v pnpm >/dev/null && command -v git >/dev/null || { echo no-node-pnpm; exit 1; }; git rev-parse --verify -q origin/main >/dev/null || { echo no-origin-main; exit 1; }; for t in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.sh tooling/land-shard/rerun-alone.sh tooling/land-line/set-budgets.sh; do git show origin/main:\$t >/dev/null 2>&1 || { echo missing-scripts:\$t; exit 1; }; done; $proof >/dev/null 2>&1 || { echo $fail; exit 1; }; for k in $ENV_KEYS; do echo \"@env \$k=\${!k}\"; done'" 2>&1) \
+    out=$(rssh "$h" "$sh 'c=$cfg; [ -f \"\$c\" ] || { echo missing-config; exit 1; }; . \"\$c\"; [ -n \"\${LANDER_PATH:-}\" ] && export PATH=\"\$LANDER_PATH:\$PATH\"; for k in $ENV_KEYS; do [ -n \"\${!k:-}\" ] || { echo missing-config:\$k; exit 1; }; done; [ -z \"$script\" ] || [ -f $script ] || { echo missing-scripts:$script; exit 1; }; cd \"\$LANDER_CLONE\" || { echo no-clone; exit 1; }; command -v node >/dev/null && command -v pnpm >/dev/null && command -v git >/dev/null || { echo no-node-pnpm; exit 1; }; git rev-parse --verify -q origin/main >/dev/null || { echo no-origin-main; exit 1; }; for t in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.sh tooling/land-shard/rerun-alone.sh tooling/land-line/set-budgets.sh; do git show origin/main:\$t >/dev/null 2>&1 || { echo missing-scripts:\$t; exit 1; }; done; $proof >/dev/null 2>&1 || { echo $fail; exit 1; }; for k in $ENV_KEYS; do echo \"@env \$k=\${!k}\"; done'" 2>&1) \
       && { printf '%s\n' "$out" | sed -n 's/^@env //p' >"$PROBE_DIR/$h.env"; why=""; } \
       || { why=$(printf '%s\n' "$out" | grep -v '^@env ' | tail -1); why=${why:-$fail}; }
   fi
@@ -191,13 +193,16 @@ probe_forget() { rm -f "$PROBE_DIR/$1" 2>/dev/null; }
 # choose_lander <seq> <branch>: sets LANDER to the first candidate that can land the batch; a skipped candidate leaves a
 # ledger event naming it (the entry stays queued), and $Q/lander + $Q/lander.skipped feed `status`. 1 when none can.
 choose_lander() {
-  local s=$1 b=$2 h why skip=""
+  local s=$1 b=$2 h why skip="" answered=""
   LANDER=""
   for h in $LANDERS; do
     case " $LANDERS_NEVER " in
       *" $h "*) why="never-lands" ;;
-      *) if [ -f "$DOWN_DIR/$h" ]; then why="down after a failed batch"; else why=$(probe_lander "$h") && { LANDER=$h; break; }; fi ;;
+      *) if [ "${H_WHEN[$h]:-}" = unreachable ] && [ -n "$answered" ]; then why="last resort, and${answered%,} answered"
+         elif [ -f "$DOWN_DIR/$h" ]; then why="down after a failed batch"
+         else why=$(probe_lander "$h") && { LANDER=$h; break; }; fi ;;
     esac
+    case $why in unreachable* | down* | never-lands | last\ resort*) ;; *) answered="$answered $h," ;; esac
     skip="$skip$h ($why), "
     [ -n "$s" ] && event "$s" "$b" queued "lander $h skipped: $why"
   done
