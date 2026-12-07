@@ -802,4 +802,40 @@ describe('profiles.export scrub', () => {
       }
     }),
   )
+
+  live('a write the active profile masks says so, `profile` writes that profile, and a built-in one refuses with how to make one', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const fixture = yield* setup({
+        installation: { profile: { default: 'alex' } },
+        homeProfiles: [profile('alex', { description: 'Mine.', config: { plugins: { builtin: { backlog: { enabled: true } } } } })],
+      })
+      const masked = yield* fixture.config.set({ key: 'backlog.enabled', value: false })
+      assert.strictEqual(masked.scope, 'installation')
+      assert.deepInclude(masked.effective, { source: 'profile', value: true })
+      assert.include(masked.note, 'the alex profile sets it to true')
+      assert.include(masked.note, '--scope profile')
+
+      const there = yield* fixture.config.set({ key: 'backlog.enabled', value: false, scope: 'profile' })
+      assert.strictEqual(there.scope, 'profile')
+      assert.strictEqual(there.location, path.join(fixture.home, 'profiles', 'alex.json'))
+      assert.deepInclude(there.effective, { source: 'profile', value: false })
+      assert.isNull(there.note)
+      const stored = Schema.decodeUnknownSync(Schema.fromJsonString(UserProfileFile))(yield* fs.readFileString(there.location))
+      assert.deepInclude(stored, { name: 'alex', description: 'Mine.', config: { plugins: { builtin: { backlog: { enabled: false } } } } })
+
+      const unset = yield* fixture.config.unset({ key: 'backlog.enabled', scope: 'profile' })
+      assert.deepInclude(unset.effective, { source: 'installation', value: false })
+
+      const builtin = yield* setup({ installation: { profile: { default: 'minimal' } } })
+      const refused = yield* Effect.flip(builtin.config.set({ key: 'backlog.enabled', value: true, scope: 'profile' }))
+      assert.strictEqual(refused._tag, 'ConfigScopeRefused')
+      assert.include(refused.message, 'minimal is a built-in profile')
+      assert.include(refused.hint, 'mao profiles create <name> --extends minimal')
+      const none = yield* setup()
+      const nothing = yield* Effect.flip(none.config.set({ key: 'backlog.enabled', value: true, scope: 'profile' }))
+      assert.include(nothing.message, 'no profile is active')
+    }),
+  )
 })

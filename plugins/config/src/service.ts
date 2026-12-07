@@ -18,8 +18,10 @@ import {
   type ImportResult,
   type PluginInstall,
   type SectionName,
+  type EffectiveSetting,
   type SetResult,
   type WriteResult,
+  type WriteScope,
 } from './contracts.ts'
 import { ConfigShare, SecretReferences } from './portable.ts'
 import { PortableSections, type SectionKernel } from './sections.ts'
@@ -190,6 +192,27 @@ const nonBuiltinRows = (installed: Schema.Json | null): Schema.Json | null => {
   return rowsOf(installed).filter(row => !(isObject(row) && row['kind'] === 'builtin'))
 }
 
+/**
+ * A write a stronger layer masks: saved, but not what applies. Names the layer that wins and how to write there, so a
+ * person never edits a value that silently changes nothing.
+ */
+const maskedNote = (options: { readonly key: string; readonly scope: WriteScope; readonly effective: EffectiveSetting; readonly profile: string | null }) => {
+  const value = JSON.stringify(options.effective.value)
+  const saved = `Saved to the ${options.scope}, but`
+  switch (options.effective.source) {
+    case 'profile':
+      return `${saved} the ${options.profile ?? 'active'} profile sets it to ${value}, which wins: write it there instead (\`mao config set ${options.key} <value> --scope profile\`).`
+    case 'project':
+      return `${saved} this project sets it to ${value}, which wins here: write it there instead (\`mao config set ${options.key} <value> --scope project\`).`
+    case 'thread':
+      return `${saved} this thread sets it to ${value}, which wins for the thread.`
+    case 'env':
+      return `${saved} the environment sets it to ${value}, which overrides every file.${options.effective.note === null ? '' : ` ${options.effective.note}`}`
+    default:
+      return options.effective.note
+  }
+}
+
 /** What `profiles.*` shares with `config.*`: the person-only guard and the profile layer as `config.get` reads it. */
 export class ConfigAccess {
   static readonly ensureHuman = ensureHuman
@@ -210,6 +233,44 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         store.read(target),
         Option.getOrElse((): JsonObject => ({})),
       )
+
+    /** The selected user profile, as boot selects it for this project. */
+    const readProfile = Effect.fn('config read profile')(function* (where: Where) {
+      const project = projectOf(where)
+      const safe = (options.env('MAOCODE_SAFE') ?? '') !== ''
+      const installation = yield* readTarget({ scope: 'installation' })
+      const projectDocument = project === null || safe ? null : yield* readTarget({ scope: 'project', project })
+      const active = project === null || projectDocument === null ? false : yield* options.projectActive(project)
+      return yield* readProfileLayer({
+        store,
+        installation,
+        project: project === null || projectDocument === null ? null : { path: project, document: projectDocument, active },
+        requested: options.env('MAOCODE_PROFILE'),
+        safe,
+      })
+    })
+
+    /** The active user profile's own file: a built-in, a missing or no profile cannot be written, and the refusal says how to make one. */
+    const profileTarget = (key: string, where: Where) =>
+      Effect.gen(function* () {
+        const active = (yield* readProfile(where)).resolved?.active ?? null
+        if (active === null || active.source === 'missing')
+          return yield* new ConfigScopeRefused({
+            key,
+            scope: 'profile',
+            message: 'no profile is active, so there is no profile to write',
+            hint: 'Create one and use it (`mao profiles create <name>`, then `mao profiles use <name>`), or write to the installation.',
+          })
+        if (active.source === 'builtin')
+          return yield* new ConfigScopeRefused({
+            key,
+            scope: 'profile',
+            message: `${active.name} is a built-in profile and cannot be edited`,
+            hint: `Create your own from it and use it (\`mao profiles create <name> --extends ${active.name}\`, then \`mao profiles use <name>\`), then write again.`,
+          })
+        const project = projectOf(where)
+        return { scope: 'profile', name: active.name, project: active.source === 'project' ? project : null } satisfies ConfigTarget
+      })
 
     const readLayers = Effect.fn('config read layers')(function* (where: Where) {
       const project = projectOf(where)
@@ -343,32 +404,52 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
           ? { project: projectOf(where), thread: target.thread }
           : where
 
+    /** A profile file holds its settings under `config`; every other scope's file is the settings document itself. */
+    const pathIn = (target: ConfigTarget, path: ReadonlyArray<string>) => (target.scope === 'profile' ? ['config', ...path] : path)
+
+    const writeTarget = (target: ConfigTarget, document: JsonObject) =>
+      target.scope === 'profile'
+        ? Effect.gen(function* () {
+            const config = ConfigDocument.getAt(document, ['config'])
+            yield* validateDocument({ registry, scope: 'profile', document: isObject(config) ? config : {} })
+            yield* store.write(target, document)
+          })
+        : writeValidated(target, document)
+
     const change = Effect.fn('config change')(function* (
       input: Where & {
         readonly key: string
-        readonly scope?: ConfigScope | undefined
+        readonly scope?: WriteScope | undefined
         readonly value: Schema.Json | undefined
       },
     ) {
       const definition = yield* definitionOf(input.key)
       // `--thread <id>` alone means the thread scope: writing the installation while naming a thread would surprise.
       const scope = input.scope ?? (input.thread === undefined ? 'installation' : 'thread')
-      const target = yield* targetOf(definition, scope, input)
+      if (scope === 'profile' && !definition.info.scopes.includes('project'))
+        return yield* new ConfigScopeRefused({
+          key: definition.info.key,
+          scope,
+          message: `${definition.info.key} cannot be set in a profile`,
+          hint: 'A profile carries what a project may carry; set it for the installation (drop --scope).',
+        })
+      const target = scope === 'profile' ? yield* profileTarget(definition.info.key, input) : yield* targetOf(definition, scope, input)
       yield* ensureHuman(definition.info.key, scope)
       const before = yield* readTarget(target)
-      const previous = ConfigDocument.getAt(before, definition.info.path)
+      const path = pathIn(target, definition.info.path)
+      const previous = ConfigDocument.getAt(before, path)
       const documentWith = (value: Schema.Json | undefined) =>
-        value === undefined ? ConfigDocument.unsetAt(before, definition.info.path) : ConfigDocument.setAt(before, definition.info.path, value)
+        value === undefined ? ConfigDocument.unsetAt(before, path) : ConfigDocument.setAt(before, path, value)
       // A digit-only string (the CLI keeps one as text so a long id keeps every digit) is the number when the setting
       // refuses the string: `server.port 8080` stays a port.
       const asNumber = isDigitString(input.value) ? Number(input.value) : undefined
-      const value: Schema.Json | undefined = yield* writeValidated(target, documentWith(input.value)).pipe(
+      const value: Schema.Json | undefined = yield* writeTarget(target, documentWith(input.value)).pipe(
         Effect.as(input.value),
         Effect.catchTag('ConfigValueInvalid', error =>
           asNumber === undefined || !Number.isSafeInteger(asNumber)
             ? Effect.fail(error)
             : // The setting wants a number: its refusal (a range, a minimum) is the one that says what to fix.
-              writeValidated(target, documentWith(asNumber)).pipe(Effect.as(asNumber)),
+              writeTarget(target, documentWith(asNumber)).pipe(Effect.as(asNumber)),
         ),
         Effect.mapError(error =>
           error._tag === 'ConfigValueInvalid'
@@ -377,8 +458,10 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         ),
       )
       yield* PubSub.publish(changes, { key: definition.info.key, scope, value: value ?? null })
-      const applied = ConfigDocument.sameJson(previous, value) ? null : yield* applyAfter([scope])
-      const effective = resolveSetting(definition, yield* readLayers(whereOf(target, input)))
+      const applied = ConfigDocument.sameJson(previous, value) ? null : yield* applyAfter([scope === 'profile' ? 'installation' : scope])
+      const layers = yield* readLayers(whereOf(target, input))
+      const effective = resolveSetting(definition, layers)
+      const masked = value !== undefined && effective.source !== scope && !ConfigDocument.sameJson(effective.value, value)
       const result: SetResult = {
         key: definition.info.key,
         scope,
@@ -388,7 +471,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         apply: definition.info.apply,
         restartRequired: definition.info.apply === 'restart' && scope !== 'thread' && !ConfigDocument.sameJson(previous, value),
         effective,
-        note: effective.note,
+        note: masked ? maskedNote({ key: definition.info.key, scope, effective, profile: layers.profile?.name ?? null }) : effective.note,
         live: applied,
       }
       return result
@@ -837,8 +920,8 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
     return {
       schema,
       get,
-      set: (input: Where & { readonly key: string; readonly value: Schema.Json; readonly scope?: ConfigScope | undefined }) => change(input),
-      unset: (input: Where & { readonly key: string; readonly scope?: ConfigScope | undefined }) => change({ ...input, value: undefined }),
+      set: (input: Where & { readonly key: string; readonly value: Schema.Json; readonly scope?: WriteScope | undefined }) => change(input),
+      unset: (input: Where & { readonly key: string; readonly scope?: WriteScope | undefined }) => change({ ...input, value: undefined }),
       diff,
       search,
       export: exportConfig,

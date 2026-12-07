@@ -1,0 +1,6 @@
+$ mao config set backlog.enabled false && mao config set backlog.enabled false --scope profile
+backlog.enabled = false  [installation: <tmp>/home/config.json]
+Saved to the installation, but the alex profile sets it to true, which wins: write it there instead (`mao config set backlog.enabled <value> --scope profile`).
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+backlog.enabled = false  [profile: <tmp>/home/profiles/alex.json]
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.

@@ -15,6 +15,13 @@ export const configScopes = ['installation', 'project', 'thread'] as const
 export const ConfigScope = Schema.Literals(configScopes)
 export type ConfigScope = typeof ConfigScope.Type
 
+/**
+ * Where `config.set` / `config.unset` may write: a file scope, or `profile`, the active user profile's own document
+ * (what it may carry is what a project may carry).
+ */
+export const WriteScope = Schema.Literals(['installation', 'profile', 'project', 'thread'])
+export type WriteScope = typeof WriteScope.Type
+
 /** Where an effective value came from, weakest first. */
 export const ValueSource = Schema.Literals(['default', 'installation', 'profile', 'project', 'thread', 'env'])
 export type ValueSource = typeof ValueSource.Type
@@ -118,7 +125,7 @@ export class ConfigKeyUnknown extends Schema.TaggedError<ConfigKeyUnknown>()('Co
 
 export class ConfigScopeRefused extends Schema.TaggedError<ConfigScopeRefused>()('ConfigScopeRefused', {
   key: Schema.String,
-  scope: ConfigScope,
+  scope: WriteScope,
   message: Schema.String,
   hint: Schema.String,
 }) {}
@@ -166,7 +173,7 @@ export const configGet = defineOperation({
 
 export const SetResult = Schema.Struct({
   key: Schema.String,
-  scope: ConfigScope,
+  scope: WriteScope,
   location: Schema.String,
   previous: Schema.NullOr(Schema.Json),
   value: Schema.NullOr(Schema.Json),
@@ -186,12 +193,19 @@ const ScopeInput = {
   ...Where,
 }
 
+const WriteInput = {
+  scope: Schema.optionalKey(WriteScope).annotate({
+    description: 'installation (default), profile (the active user profile), project, or thread (with `thread`).',
+  }),
+  ...Where,
+}
+
 export const configSet = defineOperation({
   id: 'config.set',
   kind: 'mutation',
   description:
-    'Write one setting at a scope (installation by default), validated against its Schema before anything is written. Run only when the user asked to change configuration. A running runtime applies it at once (a new generation) unless the setting is restart-only; the result says which.',
-  input: Schema.Struct({ key: Schema.String, value: Schema.Json, ...ScopeInput }),
+    'Write one setting at a scope (installation by default; `profile` writes the active user profile), validated against its Schema before anything is written; a value a stronger layer masks comes back with a note naming that layer. Run only when the user asked to change configuration. A running runtime applies it at once (a new generation) unless the setting is restart-only; the result says which.',
+  input: Schema.Struct({ key: Schema.String, value: Schema.Json, ...WriteInput }),
   output: SetResult,
   error: WriteErrors,
 })
@@ -200,7 +214,7 @@ export const configUnset = defineOperation({
   id: 'config.unset',
   kind: 'mutation',
   description: 'Remove one setting from a scope so it inherits again (reset to default). Run only when the user asked.',
-  input: Schema.Struct({ key: Schema.String, ...ScopeInput }),
+  input: Schema.Struct({ key: Schema.String, ...WriteInput }),
   output: SetResult,
   error: WriteErrors,
 })
@@ -474,7 +488,7 @@ export const configLocation = defineOperation({
   error: Schema.Union([ConfigStoreFailure, ConfigScopeRefused]),
 })
 
-export const ConfigChange = Schema.Struct({ key: Schema.String, scope: ConfigScope, value: Schema.NullOr(Schema.Json) })
+export const ConfigChange = Schema.Struct({ key: Schema.String, scope: WriteScope, value: Schema.NullOr(Schema.Json) })
 export type ConfigChange = typeof ConfigChange.Type
 
 export const configChanges = defineOperation({

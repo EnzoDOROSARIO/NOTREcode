@@ -19,6 +19,7 @@ import {
   type SectionChange,
   SectionName,
   type SetResult,
+  type WriteScope,
 } from '../contracts.ts'
 import { Config, Effect, FileSystem, Option, Path, Schema, Terminal } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -31,7 +32,13 @@ export interface Where {
   readonly thread?: string | undefined
 }
 
-const whereOf = (options: Where) => ({
+/** `set` and `unset` also write the active profile. */
+interface WriteWhere {
+  readonly scope?: WriteScope | undefined
+  readonly thread?: string | undefined
+}
+
+const whereOf = <S extends WriteScope>(options: { readonly scope?: S | undefined; readonly thread?: string | undefined }) => ({
   ...(options.scope === undefined ? {} : { scope: options.scope }),
   ...(options.thread === undefined ? {} : { thread: options.thread }),
 })
@@ -205,7 +212,7 @@ const restartLine = (result: SetResult) => {
   return ' A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.'
 }
 
-const writeSetting = (options: Where & { readonly key: string; readonly value: string }) =>
+const writeSetting = (options: WriteWhere & { readonly key: string; readonly value: string }) =>
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
@@ -215,14 +222,16 @@ const writeSetting = (options: Where & { readonly key: string; readonly value: s
       result,
       Effect.gen(function* () {
         yield* out.line(`${result.key} = ${show(result.value)}  [${result.scope}: ${result.location}]`)
-        if (result.effective.source !== result.scope) yield* out.status(`effective value is ${show(result.effective.value)} from ${result.effective.source}.`)
+        // The note names the layer that wins and how to write there; the bare line only when nothing says more.
         if (result.note !== null) yield* out.status(result.note)
+        else if (result.effective.source !== result.scope)
+          yield* out.status(`effective value is ${show(result.effective.value)} from ${result.effective.source}.`)
         yield* out.status(restartLine(result).trim())
       }),
     )
   })
 
-const removeSetting = (options: Where & { readonly key: string }) =>
+const removeSetting = (options: WriteWhere & { readonly key: string }) =>
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
@@ -624,6 +633,12 @@ const scope = Schema.optionalKey(
     description: "installation (default) | project (this project's .maocode/config.json) | thread (needs --thread).",
   }),
 )
+const writeScope = Schema.optionalKey(
+  Schema.Literals(['installation', 'profile', 'project', 'thread']).annotate({
+    description:
+      "installation (default) | profile (the active user profile's own file) | project (this project's .maocode/config.json) | thread (needs --thread).",
+  }),
+)
 const thread = Schema.optionalKey(
   Schema.String.annotate({
     description: 'Thread id: `set`/`unset` write that thread only (approvals.mode, agent-loop.defaultModel, …); `get` shows its layer.',
@@ -654,7 +669,7 @@ export const set = defineCliCommand({
     key: Schema.String.annotate({ description: 'Setting key, e.g. server.port or runs.pollIntervalMillis (`mao config search`).' }),
     value: Schema.String.annotate({ description: 'JSON (8080, true, ["a"], {"id":"me"}) or a plain string; - reads stdin.' }),
   }),
-  flags: Schema.Struct({ scope, thread }),
+  flags: Schema.Struct({ scope: writeScope, thread }),
   run: ({ args, flags }) => writeSetting({ key: args.key, value: args.value, scope: flags.scope, thread: flags.thread }),
 })
 
@@ -662,7 +677,7 @@ export const unset = defineCliCommand({
   args: Schema.Struct({
     key: Schema.String.annotate({ description: 'Setting key, e.g. server.port or runs.pollIntervalMillis (`mao config search`).' }),
   }),
-  flags: Schema.Struct({ scope, thread }),
+  flags: Schema.Struct({ scope: writeScope, thread }),
   run: ({ args, flags }) => removeSetting({ key: args.key, scope: flags.scope, thread: flags.thread }),
 })
 
