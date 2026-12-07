@@ -23,6 +23,12 @@ export interface OperationDef<I, O, E, K extends Kind> {
    * would answer its own request. Declared here so a security check names the family, never one operation id.
    */
   readonly approval?: boolean
+  /**
+   * Reached by the installation's owner alone: revealing a secret's value, setting the approval mode every agent runs
+   * under, saving a profile. A transport refuses it to any other credential even where the server's exposure lists it,
+   * and the page guard reads the flag instead of a list of ids, so a plugin marks its own operation owner-only.
+   */
+  readonly ownerOnly?: boolean
   readonly input: Schema.Codec<I, unknown>
   readonly output: Schema.Codec<O, unknown>
   readonly error?: Schema.Codec<E, unknown>

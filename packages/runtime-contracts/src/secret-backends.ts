@@ -121,6 +121,7 @@ export const secretsRemove = defineOperation({
 export const secretsReveal = defineOperation({
   id: 'secrets.reveal',
   kind: 'mutation',
+  ownerOnly: true,
   description:
     "Shows one secret:ALIAS value to the installation's owner, at their explicit request (Settings › Secrets Reveal or Copy). Person-only and owner-only: an agent, an automation, a paired device or a guest is refused. No log, span or trace carries the value. Runs only when the user asked.",
   input: Schema.Struct({ alias: SecretAlias }),

@@ -23,7 +23,7 @@ import { Authenticate, type Authenticated } from './authenticate.ts'
 import { type ConnectionHandle, type ConnectionRegistry, httpClientKey, type SessionTransport, type TrackedCall } from './connections.ts'
 import { Unauthenticated } from './errors.ts'
 import { encodeStopped, makeStreamHub, StreamConsumerLagged, streamKey, type StreamHubShape, type SharedElement } from './stream-hub.ts'
-import { ensureExposed, type Exposure } from './exposure.ts'
+import { ensureExposed, type Exposure, reachableBy } from './exposure.ts'
 import { contractFingerprint } from './contracts.ts'
 import {
   type ClientFrame,
@@ -165,6 +165,7 @@ const exposed = (dispatch: Dispatch, operationId: string) =>
       operationId,
       participant: dispatch.authenticated.participant,
       ceiling: dispatch.authenticated.ceiling,
+      owner: dispatch.authenticated.owner,
     }),
   )
 
@@ -452,6 +453,7 @@ const exposedContracts = (dispatch: Dispatch): Effect.Effect<ContractFingerprint
     const operations = (yield* dispatch.kernel.operations).filter(
       operation =>
         (ceiling === undefined || ceiling.has(operation.id)) &&
+        reachableBy(operation, dispatch.authenticated.owner === true) &&
         (typeof exposure === 'function' ? exposure(operation, participant) : exposure.includes(operation.id)),
     )
     const entries = yield* Effect.forEach(operations, operation =>

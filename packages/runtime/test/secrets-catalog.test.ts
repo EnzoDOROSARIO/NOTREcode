@@ -5,7 +5,7 @@ import { toolsList } from '@maocode/mcp/contracts'
 import { renderOutput } from '@maocode/runtime-contracts/render'
 import { secretsReveal, secretsSet } from '@maocode/runtime-contracts/secret-backends'
 import { Clock, Effect, Layer, Redacted, Schema } from 'effect'
-import { exposureOf, local, ownerOnlyOperations, type ProfileOptions, Runtime, Secrets } from '../src/index.ts'
+import { exposureOf, local, type ProfileOptions, Runtime, Secrets } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /** The one value this installation has: it must never appear in `secrets.list`, in any form (not even its length). */
@@ -423,7 +423,7 @@ describe('secrets.reveal', () => {
   )
 
   it('is owner-only: no exposure group carries it, so no token, peer or guest reaches it', () => {
-    assert.include(ownerOnlyOperations, 'secrets.reveal')
+    assert.isTrue(secretsReveal.ownerOnly)
     assert.notInclude(exposureOf(['@default', '@ui', '@admin', '@guest']), 'secrets.reveal')
   })
 })

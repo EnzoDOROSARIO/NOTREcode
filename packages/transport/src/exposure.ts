@@ -24,7 +24,16 @@ const notExposed = (operationId: string) =>
 const withinCeiling = (options: { readonly ceiling: ReadonlySet<string> | undefined; readonly operationId: string }): boolean =>
   options.ceiling === undefined || options.ceiling.has(options.operationId)
 
-/** Checked on every call against the current generation, so a predicate sees operations added by a reload. */
+/**
+ * Who may call an operation, besides the exposure and the ceiling: an owner-only one answers the owner alone. The
+ * Welcome's contract list reads it too, so it never offers what the credential may not call.
+ */
+export const reachableBy = (operation: AnyOperation, owner: boolean): boolean => owner || operation.ownerOnly !== true
+
+/**
+ * Checked on every call against the current generation, so a predicate sees operations added by a reload. `owner`: the
+ * installation owner's own credential, the only one an owner-only operation answers (`OperationDef.ownerOnly`).
+ */
 export const ensureExposed = (options: {
   readonly kernel: KernelShape
   readonly exposure: Exposure
@@ -35,13 +44,19 @@ export const ensureExposed = (options: {
    * operation outside it is refused as not exposed, in the same words, so the caller learns nothing it did not know.
    */
   readonly ceiling?: ReadonlySet<string> | undefined
+  readonly owner?: boolean | undefined
 }): Effect.Effect<void, WireError> => {
   const exposure = options.exposure
+  const owner = options.owner === true
   if (!withinCeiling({ ceiling: options.ceiling, operationId: options.operationId })) return Effect.fail(notExposed(options.operationId))
-  if (typeof exposure !== 'function') return exposure.includes(options.operationId) ? Effect.void : Effect.fail(notExposed(options.operationId))
+  if (typeof exposure !== 'function' && !exposure.includes(options.operationId)) return Effect.fail(notExposed(options.operationId))
   // An unknown operation is reported like an unexposed one, so a caller cannot probe which operations exist.
   return options.kernel.operation(options.operationId).pipe(
     Effect.catchTag('ResolutionError', () => Effect.fail(notExposed(options.operationId))),
-    Effect.flatMap(operation => (exposure(operation, options.participant) ? Effect.void : Effect.fail(notExposed(options.operationId)))),
+    Effect.flatMap(operation =>
+      reachableBy(operation, owner) && (typeof exposure !== 'function' || exposure(operation, options.participant))
+        ? Effect.void
+        : Effect.fail(notExposed(options.operationId)),
+    ),
   )
 }

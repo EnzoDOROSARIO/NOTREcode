@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { adminOperations, clientOperations, exposureOf, guestExposure, ownerOnlyOperations, toolsExposure, uiOperations } from '../src/index.ts'
+import { adminOperations, clientOperations, exposureOf, guestExposure, toolsExposure, uiOperations } from '../src/index.ts'
 
 /**
  * Whether a credential carrying these exposure groups reaches an operation, as the transport decides it: the expanded
@@ -272,12 +272,16 @@ const operationsThePageInvokes = Effect.gen(function* () {
     concurrency: 32,
   })
   const contractOf = new Map<string, string>()
+  const ownerOnly = new Set<string>()
   for (const { file, text } of definitionTexts) {
     for (const match of text.matchAll(/export const (\w+)\s*=\s*defineOperation\(\{/gu)) {
       const name = match[1]
-      const found = /id:\s*'([^']+)'/u.exec(text.slice(match.index, match.index + 400))
+      const head = text.slice(match.index, match.index + 400)
+      const found = /id:\s*'([^']+)'/u.exec(head)
       const operation = found?.[1]
       if (name === undefined || operation === undefined) continue
+      // The contract's own flag (`ownerOnly: true`, next to `id` and `kind`): the owner alone reaches it.
+      if (/\n\s*ownerOnly:\s*true,/u.test(head)) ownerOnly.add(operation)
       const previous = contractOf.get(name)
       assert.isTrue(
         previous === undefined || previous === operation,
@@ -319,14 +323,14 @@ const operationsThePageInvokes = Effect.gen(function* () {
     }
   }
   assert.isAbove(invoked.size, 60, "the call-site scan reached the page's operations")
-  return invoked
+  return { invoked, ownerOnly }
 })
 
 /**
  * The page ships to the owner's browser, and the owner's session reaches every operation the server registers
  * (`ownerAuthorityOf`: `server.expose` limits other callers). What is worth pinning is where each id the page invokes
  * lives: one in no group at all is reachable by the owner alone and by no paired client, so it belongs in `@ui` (a read)
- * or `@admin` (a write) unless it is one of the documented `ownerOnlyOperations`. A page control that must stay refused
+ * or `@admin` (a write) unless its contract says `ownerOnly: true`. A page control that must stay refused
  * is listed in `refusedByDesign` with its reason.
  */
 const refusedByDesign: ReadonlyArray<{ readonly operation: string; readonly reason: string }> = []
@@ -334,13 +338,13 @@ const refusedByDesign: ReadonlyArray<{ readonly operation: string; readonly reas
 describe('the operations the page invokes', () => {
   it.layer(NodeServices.layer)(it => {
     it.effect(
-      'are all named by an exposure group or by the owner-only list',
+      'are all named by an exposure group or declared owner-only by their contract',
       () =>
         Effect.gen(function* () {
-          const invoked = yield* operationsThePageInvokes
+          const { invoked, ownerOnly } = yield* operationsThePageInvokes
           for (const operation of ['web.accessRequests', 'web.approveAccess', 'web.denyAccess'])
             assert.isTrue(invoked.has(operation), `the Access requests panel invokes ${operation}; the scan missed the island`)
-          const named = [...exposureOf(['@default', '@ui', '@admin']), ...ownerOnlyOperations]
+          const named = [...exposureOf(['@default', '@ui', '@admin']), ...ownerOnly]
           const refused = new Map(refusedByDesign.map(entry => [entry.operation, entry.reason]))
           const missing = [...invoked]
             .filter(([operation]) => !named.includes(operation) && !refused.has(operation))
@@ -348,7 +352,7 @@ describe('the operations the page invokes', () => {
           assert.deepStrictEqual(
             missing,
             [],
-            'the page invokes operations no exposure group names; add each to @ui (a read) or @admin (a write), or list it in ownerOnlyOperations',
+            'the page invokes operations no exposure group names; add each to @ui (a read) or @admin (a write), or mark its contract `ownerOnly: true`',
           )
           assert.deepStrictEqual(
             [...refused.keys()].filter(operation => named.includes(operation)),

@@ -142,6 +142,7 @@ export type ProfileWritten = typeof ProfileWritten.Type
 export const profilesCreate = defineOperation({
   id: 'profiles.create',
   kind: 'mutation',
+  ownerOnly: true,
   description:
     'Create a user profile in the project (`.maocode/profiles/<name>.json`, the shared base committed for every collaborator; accounts stay in a same-named home profile) or the home: empty, from the current installation and project settings (`fromCurrent`), from another profile (`extends`), or composed from several (`use`: `"full"`, `"web"`, or `"strict[plugins]"` for parts of one), with built-ins to enable or disable and packs whose plugins it turns on. `imports` embeds a profile of another installation by value — `"<origin>=<share>"`, the share `profiles.export` prints with `resolved` — and a `use` entry `"<origin>/<name>"` composes that pinned snapshot, so the boot needs no peer and no network. Refuses an existing name unless `overwrite`. Runs only when the user asked.',
   input: Schema.Struct({

@@ -430,6 +430,7 @@ const ModeScope = Schema.Struct({
 export const approvalsGetMode = defineOperation({
   id: 'approvals.getMode',
   kind: 'query',
+  ownerOnly: true,
   description:
     "The approval mode for tools: `ask` (every change asks), `auto-edit` (file changes run, shell asks), `full-access` (nothing asks: tools, processes, code mode and MCP callers' writes; `full-auto` is its older name). A thread setting wins over a project setting, which wins over the default. Without input it resolves the calling scope.",
   input: ModeScope,
@@ -444,6 +445,7 @@ export class ApprovalModeChangeDenied extends Schema.TaggedError<ApprovalModeCha
 export const approvalsSetMode = defineOperation({
   id: 'approvals.setMode',
   kind: 'mutation',
+  ownerOnly: true,
   description:
     'Sets or clears (`mode: null`) the approval mode of a thread or project. Only a human participant can change it, so an agent cannot widen its own permissions. Runs only when the user asked.',
   input: Schema.Struct({ level: Schema.Literals(['thread', 'project']), id: Schema.String, mode: Schema.NullOr(ApprovalMode) }),
