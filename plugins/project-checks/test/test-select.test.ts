@@ -87,7 +87,7 @@ export default defineConfig({
 `
 
 /** The config's own import: the include list, and the edit that changes which files the project collects. */
-const includeFile = `export const include = ['*.test.ts']\n`
+const includeFile = `export const include = ['*.test.ts', 'pkg/*.test.ts']\n`
 /** The global setup and the module it imports: the second input a record names for the project. */
 const globalSetupFile = `import { label } from './setup-helper.ts'\n\nexport default (): void => {\n  void label\n}\n`
 const setupHelperFile = `export const label = 'fixture'\n`
@@ -284,7 +284,7 @@ describe('test selection', () => {
     () =>
       Effect.gen(function* () {
         yield* fixture.next
-        yield* fixture.write('fixture-include.ts', `export const include = ['*.test.ts', 'never-*.test.ts']\n`)
+        yield* fixture.write('fixture-include.ts', `export const include = ['*.test.ts', 'pkg/*.test.ts', 'never-*.test.ts']\n`)
         expect(yield* selection()).toStrictEqual({ _tag: 'Full', reason: 'toolchain', paths: ['fixture-include.ts'] })
       }).pipe(Effect.provide(NodeServices.layer)),
     60_000,
@@ -318,12 +318,26 @@ describe('test selection', () => {
   )
 
   it.live(
-    'refuses the record when the change touches the toolchain that decides which files run',
+    'answers a root manifest edit with the root package consumers, and refuses it when it moves the test runner or pnpm',
     () =>
       Effect.gen(function* () {
         yield* fixture.next
         yield* fixture.write('package.json', editedManifest)
-        expect(yield* selection()).toStrictEqual({ _tag: 'Full', reason: 'toolchain', paths: ['package.json'] })
+        // `imports` resolves only for modules under the root manifest: every unit file the root package owns runs.
+        expect(yield* selection()).toStrictEqual({
+          _tag: 'Selected',
+          files: ['a.test.ts', 'b.test.ts', 'd.test.ts', 'data.test.ts', 'e.test.ts'],
+          recorded: 4,
+          unrecorded: ['e.test.ts'],
+          added: ['package-consumers'],
+        })
+        const withField = (field: string, value: string | Readonly<Record<string, string>>) =>
+          editedManifest.replace('"private": true', `"private": true, "${field}": ${JSON.stringify(value)}`)
+        yield* fixture.write('package.json', withField('devDependencies', { vitest: '4.0.0' }))
+        expect(yield* selection(), 'a moved vitest dependency').toStrictEqual({ _tag: 'Full', reason: 'toolchain', paths: ['package.json'] })
+        yield* fixture.write('package.json', withField('packageManager', 'pnpm@12.0.0'))
+        expect(yield* selection(), 'a moved pnpm').toStrictEqual({ _tag: 'Full', reason: 'toolchain', paths: ['package.json'] })
+        yield* fixture.write('package.json', editedManifest)
       }).pipe(Effect.provide(NodeServices.layer)),
     30_000,
   )
@@ -711,5 +725,160 @@ describe('record integrity', () => {
         expect(yield* selection()).toStrictEqual({ _tag: 'Full', reason: 'no-record', paths: [] })
       }).pipe(Effect.provide(NodeServices.layer)),
     120_000,
+  )
+})
+
+/** A lockfile whose importers are the root and the workspace package `pkg`, so a path under `pkg/` has its own owner. */
+const workspaceLockfile = lockfile('1.0.0').replace(
+  '\npackages:',
+  '\n  pkg:\n    dependencies:\n      left-pad:\n        specifier: 1.0.0\n        version: 1.0.0\n\npackages:',
+)
+
+const workspaceYaml = (leftPad: string, packages = ['pkg']) =>
+  `packages:\n${packages.map(each => `  - ${each}\n`).join('')}\ncatalog:\n  left-pad: ${leftPad}\n`
+
+/**
+ * What main-check's traced run leaves beside the record (`reads.json`), written here as the selector reads it: the fixture's
+ * own config loads no tracer, and the trace's shape, not how a run produced it, is what these cases pin.
+ */
+const traces = {
+  version: 1,
+  files: {
+    'data.test.ts': { read: ['data.txt'], listed: [], probed: [] },
+    'a.test.ts': { read: [], listed: ['lib'], probed: [] },
+    'b.test.ts': { read: [], listed: [], probed: ['conf/b.json'] },
+    'e.test.ts': { read: [], listed: ['.'], probed: [] },
+  },
+}
+
+/**
+ * With a trace, a path no record names is answered by the unit files that read, listed or probed it, and a path nobody
+ * traced by the unit files of the workspace package that owns it, named in `fallbacks`: never by the whole project.
+ */
+describe('read traces', () => {
+  it.live(
+    'answers a modified data file with the files that read it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fixture.next
+        yield* fixture.write('pkg/package.json', `${JSON.stringify({ name: 'pkg', private: true, type: 'module' }, undefined, 2)}\n`)
+        yield* fixture.write('pkg/p.ts', moduleFile('p', 1))
+        yield* fixture.write('pkg/p.test.ts', testFile('p'))
+        yield* fixture.write('pkg/fixture.txt', 'one\n')
+        yield* fixture.write('uses-pkg.test.ts', testFile('p').replace('./p.ts', './pkg/p.ts'))
+        yield* fixture.write('pnpm-lock.yaml', workspaceLockfile)
+        yield* fixture.write('pnpm-workspace.yaml', workspaceYaml('1.0.0'))
+        yield* freshRecord
+        yield* fs.writeFileString(path.join(fixture.root, 'node_modules/.vitest/reads.json'), JSON.stringify(traces))
+        yield* fixture.next
+        yield* fixture.write('data.txt', 'three\n')
+        expect(yield* selection()).toStrictEqual({
+          _tag: 'Selected',
+          files: ['data.test.ts'],
+          recorded: 1,
+          unrecorded: [],
+          added: ['path-readers', 'traced-readers'],
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    120_000,
+  )
+
+  it.live(
+    'answers an added data file with its probers and the listers of every folder up to the nearest one that existed',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fixture.next
+        // `lib/` holds a recorded module, so only its listing changes. `conf/` is new: the root's listing changes too,
+        // although `b.test.ts` probed a path inside it.
+        yield* fixture.write('lib/table.json', '{}\n')
+        yield* fixture.write('conf/b.json', '{}\n')
+        expect(yield* selection()).toStrictEqual({
+          _tag: 'Selected',
+          files: ['a.test.ts', 'b.test.ts', 'e.test.ts'],
+          recorded: 3,
+          unrecorded: [],
+          added: ['path-readers', 'traced-readers'],
+        })
+        yield* fs.remove(path.join(fixture.root, 'lib/table.json'))
+        yield* fs.remove(path.join(fixture.root, 'conf'), { recursive: true })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
+    'answers a deleted file with its readers, the listers of its folder and the files that loaded it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fixture.next
+        yield* fs.remove(path.join(fixture.root, 'data.txt'))
+        yield* fs.remove(path.join(fixture.root, 'b.ts'))
+        expect(yield* selection()).toStrictEqual({
+          _tag: 'Selected',
+          files: ['b.test.ts', 'data.test.ts', 'e.test.ts'],
+          recorded: 3,
+          unrecorded: [],
+          added: ['path-readers', 'traced-readers'],
+        })
+        yield* fixture.write('data.txt', 'three\n')
+        yield* fixture.write('b.ts', moduleFile('b', 29))
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
+    'answers a data file nobody traced with the unit files of the package that owns it, and names it in fallbacks',
+    () =>
+      Effect.gen(function* () {
+        yield* fixture.next
+        yield* fixture.write('pkg/fixture.txt', 'two\n')
+        expect(yield* selection()).toStrictEqual({
+          _tag: 'Selected',
+          files: ['pkg/p.test.ts'],
+          recorded: 1,
+          unrecorded: [],
+          added: ['path-readers', 'package-fallback'],
+          fallbacks: ['pkg/fixture.txt'],
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
+    "answers a workspace package's manifest edit with the package's files and every file that loaded one of its modules",
+    () =>
+      Effect.gen(function* () {
+        yield* fixture.next
+        yield* fixture.write(
+          'pkg/package.json',
+          `${JSON.stringify({ name: 'pkg', private: true, type: 'module', imports: { '#p': './p.ts' } }, undefined, 2)}\n`,
+        )
+        expect(yield* selection()).toStrictEqual({
+          _tag: 'Selected',
+          files: ['pkg/p.test.ts', 'uses-pkg.test.ts'],
+          recorded: 2,
+          unrecorded: [],
+          added: ['package-consumers'],
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
+    'answers a catalog-only workspace edit with nothing the lockfile does not name, and refuses one that moves the package globs',
+    () =>
+      Effect.gen(function* () {
+        yield* fixture.next
+        yield* fixture.write('pnpm-workspace.yaml', workspaceYaml('1.1.0'))
+        expect(yield* selection()).toStrictEqual({ _tag: 'Selected', files: [], recorded: 0, unrecorded: [] })
+        yield* fixture.write('pnpm-workspace.yaml', workspaceYaml('1.0.0', ['pkg', 'other']))
+        expect(yield* selection(), 'a moved package glob').toStrictEqual({ _tag: 'Full', reason: 'toolchain', paths: ['pnpm-workspace.yaml'] })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
   )
 })

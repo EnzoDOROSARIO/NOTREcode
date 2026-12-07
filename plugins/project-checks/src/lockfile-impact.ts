@@ -17,6 +17,7 @@ const toolchainNames = (name: string) =>
   name === 'vite' ||
   name === 'typescript' ||
   name.startsWith('@typescript/native-preview') ||
+  name === 'tsrs' ||
   name === 'pnpm'
 
 type LockfileReach =
@@ -138,4 +139,5 @@ export class LockfileImpact {
   static readonly owner = ownerImporter
   static readonly importers = importersOf
   static readonly packageName = packageName
+  static readonly toolchain = toolchainNames
 }

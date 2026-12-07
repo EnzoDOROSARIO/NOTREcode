@@ -266,6 +266,9 @@ const ChecksError = Schema.Union([
  * `folder-loaders`: the files that loaded a module in an added module's folder.
  * `capture-readers`: the capture-freshness check, for a changed picture or capture stamp.
  * `lockfile-consumers`: the unit files of the importers a lockfile edit reaches, and the files that loaded their modules.
+ * `package-consumers`: the same for a workspace package whose manifest moved more than inert fields.
+ * `traced-readers`: the files that read, listed or probed a changed path on main's traced run (`tooling/vitest/trace-reads.ts`).
+ * `package-fallback`: the owning workspace package's unit files, for a data path no trace names; `fallbacks` lists those paths.
  * `Full` names why the answer is the whole `unit` project, and the paths that decided it.
  */
 export const Selection = Schema.Union([
@@ -274,8 +277,21 @@ export const Selection = Schema.Union([
     recorded: Schema.Number,
     unrecorded: Schema.Array(Schema.String),
     added: Schema.optionalKey(
-      Schema.Array(Schema.Literals(['table-readers', 'tree-guards', 'path-readers', 'folder-loaders', 'capture-readers', 'lockfile-consumers'])),
+      Schema.Array(
+        Schema.Literals([
+          'table-readers',
+          'tree-guards',
+          'path-readers',
+          'folder-loaders',
+          'capture-readers',
+          'lockfile-consumers',
+          'package-consumers',
+          'traced-readers',
+          'package-fallback',
+        ]),
+      ),
     ),
+    fallbacks: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
   Schema.TaggedStruct('Full', {
     reason: Schema.Literals(['toolchain', 'added', 'deleted', 'no-record', 'unrecorded-input']),
