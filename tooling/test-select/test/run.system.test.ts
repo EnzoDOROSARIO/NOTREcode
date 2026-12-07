@@ -120,11 +120,19 @@ const build = Effect.gen(function* () {
       yield* fs.makeDirectory(path.dirname(target), { recursive: true })
       yield* fs.copyFile(path.join(repo, relative), target)
     })
-  // The entry and the two modules it imports, copied so that its own path resolves to this fixture's root.
-  yield* copy('tooling/test-select/main.ts')
-  yield* copy('plugins/project-checks/src/test-select.ts')
-  yield* copy('plugins/project-checks/src/contracts.ts')
-  yield* copy('plugins/project-checks/src/tree-guards.ts')
+  // The entry and every module it reaches through a relative import, copied so that its own path resolves to this
+  // fixture's root. Walked rather than listed: a hand list went stale the day `test-select.ts` gained a module.
+  const pending = ['tooling/test-select/main.ts']
+  const copied = new Set<string>()
+  for (let relative = pending.pop(); relative !== undefined; relative = pending.pop()) {
+    if (copied.has(relative)) continue
+    copied.add(relative)
+    yield* copy(relative)
+    const source = yield* fs.readFileString(path.join(repo, relative))
+    for (const match of source.matchAll(/from '(\.\.?\/[^']+\.ts)'/g)) {
+      pending.push(path.relative(repo, path.resolve(repo, path.dirname(relative), match[1] ?? '')))
+    }
+  }
   yield* write('.gitignore', 'node_modules/\nexecuted.marker\n')
   yield* write('package.json', manifest)
   yield* write('vitest.config.ts', config)
@@ -175,7 +183,7 @@ const build = Effect.gen(function* () {
       env: { CI: '1', NO_COLOR: '1' },
       timeout: '120 seconds',
     })
-  return { root, write, record, entry, marker }
+  return { root, path: (relative: string) => path.join(root, relative), write, record, entry, marker }
 })
 
 /** The scratch Git checkout this file shares: `write` one fixture file, `record` the runtime map, `entry` the command. */
@@ -250,15 +258,24 @@ describe('node --run test:select', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const path = yield* Path.Path
         yield* fixture.record
-        yield* fixture.write('notes and data.md', 'one\n')
+        // Data no reader rule marks (a `.md` note goes to its readers): an addition only the whole project answers for.
+        yield* fixture.write('notes and data.csv', 'one\n')
         // A name with a space is one path: read as fields of a status line it would be dropped, and the change would read
         // as "nothing to run".
-        expect(yield* selected).toStrictEqual({ _tag: 'Full', reason: 'added', paths: ['notes and data.md'] })
-        yield* fs.remove(path.join(fixture.root, 'notes and data.md'))
+        expect(yield* selected).toStrictEqual({ _tag: 'Full', reason: 'added', paths: ['notes and data.csv'] })
+        yield* fs.remove(fixture.path('notes and data.csv'))
         expect(yield* selected, 'the tree the base commits').toStrictEqual({ _tag: 'Selected', files: [], recorded: 0, unrecorded: [] })
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(
+        // The cases share one checkout: a failed assertion must not leave the addition for the next case to answer.
+        Effect.ensuring(
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem
+            yield* Effect.ignore(fs.remove(fixture.path('notes and data.csv'), { force: true }))
+          }),
+        ),
+        Effect.provide(NodeServices.layer),
+      ),
     180_000,
   )
 
