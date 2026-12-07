@@ -476,6 +476,32 @@ describe('fresh readings without probe processes', () => {
     }),
   )
 
+  it.effect('after a quota read that failed, the next refresh starts the status read beside the quota read, not after it', () =>
+    Effect.gen(function* () {
+      const where = yield* scratch
+      // Each status read notes whether the quota read was still open when it started.
+      const quotaOpenAtStatus: Array<boolean> = []
+      const spans: Array<Tracer.NativeSpan> = []
+      const tracer = Tracer.make({
+        span: options => {
+          const span = new Tracer.NativeSpan(options)
+          if (span.name === 'accounts status') quotaOpenAtStatus.push(spans.some(each => each.name === 'accounts quota' && each.status._tag === 'Started'))
+          spans.push(span)
+          return span
+        },
+      })
+      const { kernel } = yield* accountsKernel({
+        accounts: { cli: fakeCli(where.fakeCli, { 'codex-1': { loggedIn: true, appServerError: 'Error: failed to initialize sqlite state runtime' } }) },
+      })
+      yield* kernel.invoke(accountsAdd, { id: 'codex-1', kind: 'codex' })
+      yield* kernel.invoke(accountsRefresh, {}).pipe(Effect.provideService(Tracer.Tracer, tracer))
+      assert.deepStrictEqual(quotaOpenAtStatus, [false], 'the first read waits for the quota: a known quota would skip the status read')
+      yield* TestClock.adjust(5 * minute)
+      yield* kernel.invoke(accountsRefresh, {}).pipe(Effect.provideService(Tracer.Tracer, tracer))
+      assert.deepStrictEqual(quotaOpenAtStatus, [false, true], 'the quota read failed last time, so the status read starts with it')
+    }),
+  )
+
   it.effect('the background refresher is off by default; with refreshIntervalMs it re-reads stale accounts on its own', () =>
     Effect.gen(function* () {
       const quiet = yield* accountsKernel()

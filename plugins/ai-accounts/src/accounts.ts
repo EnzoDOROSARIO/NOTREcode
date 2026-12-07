@@ -1,6 +1,6 @@
 import { CallerGrant, Kernel } from '@maocode/kernel'
 import { Secrets } from '@maocode/models'
-import { Clock, Deferred, Effect, FileSystem, Option, Path, type Duration, Schema, type Scope, Semaphore } from 'effect'
+import { Clock, Deferred, Effect, FileSystem, Option, Path, type Duration, type Result, Schema, type Scope, Semaphore } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type CliRunner, CliRunners } from './cli-runner.ts'
@@ -920,12 +920,29 @@ export const makeAccounts = (deps: AccountsDeps) => {
   const permits = Semaphore.makeUnsafe(refreshConcurrency)
   const inFlight = new Map<string, Deferred.Deferred<void>>()
 
-  /** A known quota proves the credential works, so the status read is skipped. */
+  /** Accounts whose last quota read in this process failed or answered no reading. */
+  const quotaFailed = new Set<string>()
+  const noteQuota = (id: string, read: Result.Result<Quota, unknown>) => {
+    if (read._tag === 'Success' && read.success.state === 'known') quotaFailed.delete(id)
+    else quotaFailed.add(id)
+  }
+
+  /**
+   * A known quota proves the credential works, so the status read is skipped. After a quota read that failed, the next
+   * one is not expected to stand in for the status read, so both start at once instead of one after the other (up to 5 s
+   * per account on the owner's server). Vibe's quota read runs its status read itself.
+   */
   const readAccount = (account: Account, due: { readonly status: boolean; readonly quota: boolean }) =>
     Effect.gen(function* () {
       const id = account.id
+      if (due.quota && due.status && account.kind !== 'vibe' && quotaFailed.has(id)) {
+        const [read] = yield* Effect.all([Effect.result(quota(id)), Effect.ignore(status(id))], { concurrency: 2 })
+        noteQuota(id, read)
+        return
+      }
       if (due.quota) {
         const read = yield* Effect.result(quota(id))
+        noteQuota(id, read)
         if (account.kind === 'vibe') return // Its quota read already checked the profile sign-in.
         if (read._tag === 'Success' && read.success.state === 'known') {
           if (!due.status) return
