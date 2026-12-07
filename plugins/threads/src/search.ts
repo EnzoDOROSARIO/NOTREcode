@@ -23,30 +23,42 @@ export class ThreadSearchIndex {
   static prepare(sql: SqlClient.SqlClient) {
     return Effect.gen(function* () {
       yield* sql`CREATE VIRTUAL TABLE IF NOT EXISTS threads_search_fts USING fts5(entry_id UNINDEXED, thread_id UNINDEXED, kind UNINDEXED, text)`
-      yield* sql`DELETE FROM threads_search_fts WHERE entry_id NOT IN (SELECT id FROM thread_search_entries)`
-      yield* sql`INSERT INTO threads_search_fts (entry_id, thread_id, kind, text)
-        SELECT entry.id, entry.thread_id, entry.kind, entry.text FROM thread_search_entries entry
-        WHERE NOT EXISTS (SELECT 1 FROM threads_search_fts WHERE threads_search_fts.entry_id = entry.id)`
+      const orphaned = yield* sql`SELECT 1 FROM threads_search_fts WHERE entry_id NOT IN (SELECT id FROM thread_search_entries) LIMIT 1`
+      if (orphaned.length > 0) yield* sql`DELETE FROM threads_search_fts WHERE entry_id NOT IN (SELECT id FROM thread_search_entries)`
+      const missing = yield* sql`SELECT 1 FROM thread_search_entries entry
+        WHERE NOT EXISTS (SELECT 1 FROM threads_search_fts WHERE threads_search_fts.entry_id = entry.id) LIMIT 1`
+      if (missing.length > 0)
+        yield* sql`INSERT INTO threads_search_fts (entry_id, thread_id, kind, text)
+          SELECT entry.id, entry.thread_id, entry.kind, entry.text FROM thread_search_entries entry
+          WHERE NOT EXISTS (SELECT 1 FROM threads_search_fts WHERE threads_search_fts.entry_id = entry.id)`
       return true
     }).pipe(Effect.catchTag('SqlError', () => Effect.succeed(false)))
   }
 
   /**
    * Fills the entries a row written outside this plugin misses (a database migrated from 001, or a thread adopted by
-   * the federation mirror, which writes thread rows directly). It inserts only what is absent, so a normal database
-   * does no work.
+   * the federation mirror, which writes thread rows directly). It reads before each insert, so a normal database does
+   * no work and takes no write lock: an insert of nothing still waits behind another process's transaction, which
+   * stalled every one-shot command while a `mao serve` started (apps/cli/test/boot-behind-writer.test.ts).
    */
   static backfill(sql: SqlClient.SqlClient) {
     return Effect.gen(function* () {
-      yield* sql`INSERT INTO thread_search_entries (id, thread_id, kind, text)
-        SELECT 'title:' || threads.id, threads.id, 'title', threads.title FROM threads
-        WHERE NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = 'title:' || threads.id)`
-      yield* sql`INSERT INTO thread_search_entries (id, thread_id, kind, text)
-        SELECT m.id, m.thread_id, 'message', group_concat(json_extract(part.value, '$.text'), ' ')
-        FROM messages m, json_each(m.parts) part
+      const untitled = yield* sql`SELECT 1 FROM threads
+        WHERE NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = 'title:' || threads.id) LIMIT 1`
+      if (untitled.length > 0)
+        yield* sql`INSERT INTO thread_search_entries (id, thread_id, kind, text)
+          SELECT 'title:' || threads.id, threads.id, 'title', threads.title FROM threads
+          WHERE NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = 'title:' || threads.id)`
+      const unindexed = yield* sql`SELECT 1 FROM messages m, json_each(m.parts) part
         WHERE json_extract(part.value, '$._tag') = 'Text'
-          AND NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = m.id)
-        GROUP BY m.id`
+          AND NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = m.id) LIMIT 1`
+      if (unindexed.length > 0)
+        yield* sql`INSERT INTO thread_search_entries (id, thread_id, kind, text)
+          SELECT m.id, m.thread_id, 'message', group_concat(json_extract(part.value, '$.text'), ' ')
+          FROM messages m, json_each(m.parts) part
+          WHERE json_extract(part.value, '$._tag') = 'Text'
+            AND NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = m.id)
+          GROUP BY m.id`
     })
   }
 }
