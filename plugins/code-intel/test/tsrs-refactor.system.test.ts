@@ -107,4 +107,23 @@ describe.skipIf(nativeServer === undefined)('real tsrs language server (skips wh
       }),
     60_000,
   )
+
+  it.live(
+    'a caret that names no symbol: the preview says so in words, with no edit to apply',
+    () =>
+      Effect.gen(function* () {
+        const workspace = yield* testWorkspace({
+          files: {
+            'tsconfig.json': JSON.stringify({ compilerOptions: { strict: true, noEmit: true } }),
+            'a.ts': 'export const greet = (n: string) => n\n   \n',
+          },
+          codeIntel: nativeSettings(nativeServer ?? ''),
+        })
+        const preview = yield* workspace.kernel.invoke(codeRenamePreview, { path: 'a.ts', line: 2, col: 2, newName: 'hello', timeoutMs: 20_000 })
+        assert.match(preview.note ?? '', /no symbol to rename/u)
+        assert.isNull(preview.preview.editHash)
+        assert.deepStrictEqual(preview.preview.files, [])
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  )
 })
