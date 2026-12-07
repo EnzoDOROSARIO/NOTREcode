@@ -1,6 +1,6 @@
 import { AgentRoute, AgentTone } from '@maocode/agent-loop/contracts'
 import { defineOperation } from '@maocode/kernel'
-import { ReasoningEffort } from '@maocode/models/contracts'
+import { AccountChoice, ReasoningEffort } from '@maocode/models/contracts'
 import { Schema } from 'effect'
 import { agentGlyphNames, AgentTemplate } from './options.ts'
 
@@ -66,14 +66,18 @@ export const AgentDraft = Schema.Struct({
       description: 'The model it runs on (`provider/model`, `mao models list`); null uses the installation default.',
     }),
   ),
-  /** The account that pays for `model` (`mao accounts list`); `null` lets `models.account` pick. */
+  /** Who pays for `model` (`mao accounts list`): an id, or several as `{ ids, order, rest }`; `null` is any account. */
   account: Schema.optionalKey(
-    Schema.NullOr(Schema.NonEmptyString).annotate({ description: 'The account that pays for its model (`mao accounts list`); null lets maocode pick.' }),
+    Schema.NullOr(AccountChoice).annotate({
+      description:
+        'Who pays for its model (`mao accounts list`): an account id; or several as JSON {"ids":[…],"order":"listed"|"best","rest":"stop"|"any"}; null lets any usable account pay, best first.',
+    }),
   ),
   /** The routes its turns move to, in order, when its model fails in a retryable way; `[]` clears them. */
   fallbacks: Schema.optionalKey(
     Schema.Array(AgentRoute).annotate({
-      description: 'Models (and the account paying each) its turns move to in order when its own model is rate-limited or down; enabled: false skips one.',
+      description:
+        'Models its turns move to in order when its own model is rate-limited, down or its accounts are spent: [{"model":…,"account":id or {"ids":[…],"order","rest"}}]; enabled: false skips one.',
     }),
   ),
   /** `null` asks the provider for its own default effort. */

@@ -1,3 +1,4 @@
+import type { AccountChoice } from '@maocode/models/contracts'
 import { Effect } from 'effect'
 import { type AgentApprovalMode, type AgentMode, AgentModelMissing, AgentNotFound, type AgentRoute } from './contracts.ts'
 import type { PresetToolPolicy } from './seams.ts'
@@ -90,8 +91,8 @@ export interface ResolvedAgent {
   readonly harness: string | undefined
   readonly description: string
   readonly model: string | undefined
-  /** The account that pays for the agent's own model; `undefined`: `models.account` picks. */
-  readonly account: string | undefined
+  /** Who pays for the agent's own model; `undefined`: any usable account, best first. */
+  readonly account: AccountChoice | undefined
   /** Where its turns go when its own model fails in a retryable way, in order, switched-off ones included. */
   readonly fallbacks: ReadonlyArray<AgentRoute>
   readonly systemPrompt: string

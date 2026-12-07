@@ -225,7 +225,7 @@ describe('fallback chains', () => {
     }),
   )
 
-  it.effect("a request's own fallbacks (an agent's routes) move on without any models.fallbacks chain, and win over one", () =>
+  it.effect("a request's own routes (an agent's model and fallbacks) move on without any models.fallbacks chain, and win over one", () =>
     Effect.gen(function* () {
       const kernel = yield* modelsKernel(
         [
@@ -235,7 +235,7 @@ describe('fallback chains', () => {
         ],
         { fallbacks: [['primary/m', 'middle/m']] },
       )
-      const routed: ModelRequest = { ...ask('primary/m', 'hi'), fallbacks: [{ model: 'backup/m' }] }
+      const routed: ModelRequest = { ...ask('primary/m', 'hi'), routes: [{ model: 'primary/m' }, { model: 'backup/m' }] }
       const parts = yield* collect(kernel, routed)
       assert.strictEqual(textOf(parts), 'from the agent route')
       const finish = parts.at(-1)

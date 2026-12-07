@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { configSet } from '@maocode/config/contracts'
 import { Kernel } from '@maocode/kernel'
 import { scriptedModels } from '@maocode/models'
+import type { AccountSet } from '@maocode/models/contracts'
 import { messagesList, messagesSend, ModelChanges, threadsCreate, threadsModel } from '@maocode/threads/contracts'
 import { Effect } from 'effect'
 import { agentRun } from '../src/index.ts'
@@ -158,4 +159,64 @@ describe('the model a thread runs on', () => {
     // Boots the local runtime profile and runs one scripted turn through the agent's routes.
     15_000,
   )
+
+  // The owner's executor, as his config holds it (read, never written): one model paid by one account, then the same
+  // model paid by the other. The same need as one route: that account first, then any other.
+  const executor = { id: 'executor', model: 'go/flash', account: 'go_mathias', fallbacks: [{ model: 'go/flash', account: 'go_alex' }] }
+  const firstThenAny = { id: 'executor', model: 'go/flash', account: { ids: ['go_mathias'], rest: 'any' } } satisfies {
+    readonly id: string
+    readonly model: string
+    readonly account: AccountSet
+  }
+  for (const [shape, agent] of [
+    ['its config as written', executor],
+    ['one route, mathias first then any', firstThenAny],
+  ] as const)
+    it.live(
+      `the owner's executor (${shape}): a spent first account hands the turn to the other account on the same model`,
+      () =>
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          const seen: Array<string> = []
+          yield* session(
+            {
+              home: dirs.home,
+              workspace: dirs.workspace,
+              agentLoop: { agents: [agent], defaultAgent: 'executor' },
+              turns: [],
+              models: {
+                providers: [
+                  scriptedModels({
+                    provider: 'go',
+                    models: ['flash'],
+                    repeat: true,
+                    turns: [
+                      request => {
+                        seen.push(request.account ?? 'none')
+                        return request.account === 'go_mathias' ? { fail: 'quota' } : { text: [`paid by ${request.account ?? 'none'}`] }
+                      },
+                    ],
+                  }),
+                ],
+                settings: {
+                  retry: { retries: 0 },
+                  accounts: ['go_mathias', 'go_alex'].map(id => ({ id, provider: 'go', apiKey: 'secret:GO_KEY' })),
+                },
+              },
+            },
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const thread = (yield* kernel.invoke(threadsCreate, { title: 'executor' })).id
+              yield* ask(thread)
+              const answers = (yield* kernel.invoke(messagesList, { thread })).messages.flatMap(message =>
+                message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])),
+              )
+              assert.include(answers, 'paid by go_alex')
+              assert.deepStrictEqual(seen, ['go_mathias', 'go_alex'])
+            }),
+          )
+        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      // Boots the local runtime profile and runs one scripted turn through two accounts.
+      15_000,
+    )
 })

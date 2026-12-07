@@ -1,6 +1,6 @@
 import { BusLagged } from '@maocode/events-bus'
 import { defineOperation, StreamStopped } from '@maocode/kernel'
-import { ModelId, ReasoningEffort } from '@maocode/models/contracts'
+import { AccountChoice, ModelId, ReasoningEffort } from '@maocode/models/contracts'
 import { RunState, StoppedBy } from '@maocode/runs/contracts'
 import { MessageAttachmentFailed, ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
@@ -66,10 +66,13 @@ export type AgentModelCatalog = typeof AgentModelCatalog.Type
  */
 export const AgentTone = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 5 }))
 
-/** One of an agent's fallback routes: a model, the account that pays (default: `models.account`'s pick), on or off. */
+/**
+ * One of an agent's fallback routes: a model, who pays (omitted: any usable account, best first; an id: that one; or
+ * `{ ids, order: listed|best, rest: stop|any }`), on or off.
+ */
 export const AgentRoute = Schema.Struct({
   model: ModelId,
-  account: Schema.optionalKey(Schema.String),
+  account: Schema.optionalKey(AccountChoice),
   /** `false` keeps the route in the list but skips it. Default true. */
   enabled: Schema.optionalKey(Schema.Boolean),
 })
@@ -95,8 +98,8 @@ export const AgentInfo = Schema.Struct({
   harness: Schema.optionalKey(Schema.NullOr(Schema.String)),
   description: Schema.String,
   model: Schema.NullOr(Schema.String),
-  /** The account that pays for `model`; null: `models.account` picks. */
-  account: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** Who pays for `model`: an account id, or `{ ids, order, rest }`; null: any usable account, best first. */
+  account: Schema.optionalKey(Schema.NullOr(AccountChoice)),
   /** Where its turns move, in order, when `model` fails in a retryable way; `enabled: false` routes are skipped. */
   fallbacks: Schema.optionalKey(Schema.Array(AgentRoute)),
   systemPrompt: Schema.String,

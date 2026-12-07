@@ -1116,6 +1116,9 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'models.limits' },
   // Admin-only over a client token (`@admin`), and the local owner's `mao models catalog refresh` reads models.dev.
   { _tag: 'Tool', operation: 'models.catalog.refresh' },
+  // What a route list tries right now and which accounts it skips (`mao models routes --routes '[…]'`, the Agents panel's
+  // "Likely next"): account state only, no tokens.
+  { _tag: 'Tool', operation: 'models.routes' },
   {
     _tag: 'Tool',
     operation: 'accounts.list',
@@ -2352,6 +2355,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'accounts.markRefused', reason: 'model routing seam: a provider adapter marks an account refused' },
   { _tag: 'Internal', operation: 'accounts.observeRateLimits', reason: 'model routing seam: provider adapters feed observed rate limits' },
   { _tag: 'Internal', operation: 'accounts.rank', reason: 'model routing seam: ranks accounts for one call' },
+  { _tag: 'Internal', operation: 'models.payers', reason: 'model routing seam: the accounts a route may try, read through models.routes' },
   { _tag: 'Internal', operation: 'accounts.select', reason: 'model routing seam: picks the account a call runs as' },
   { _tag: 'Internal', operation: 'models.account', reason: 'model routing seam: which account pays for one call (references only)' },
   { _tag: 'Internal', operation: 'usage.record', reason: 'model adapters record each call; usage.report is the exposed read' },

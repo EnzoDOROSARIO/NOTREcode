@@ -858,6 +858,8 @@ export const uiOperations: ReadonlyArray<string> = [
   'profiles.get',
   'agents.list',
   'models.list',
+  // The Agents panel's "Likely next": what an agent's routes try now and which accounts they skip (account state only).
+  'models.routes',
   // What this installation is: a full client names it, a `@default`-only token does not.
   'installation.info',
   // The status bar's `Update · N` and the Update maocode panel: how far the checkout is behind, as last fetched (a read).

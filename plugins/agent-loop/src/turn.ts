@@ -13,7 +13,7 @@ import {
 } from '@maocode/kernel'
 import { invoke } from '@maocode/kernel'
 import { activity, awaitApproval, awaitEvent, RunScope, StepRecords } from '@maocode/runs/authoring'
-import { type Finish, ReasoningEffort, routeAttemptSink } from '@maocode/models/contracts'
+import { type AccountChoice, type Finish, type ModelRequest, ReasoningEffort, routeAttemptSink } from '@maocode/models/contracts'
 import { modelsLimits } from '@maocode/models'
 import { type MessagePart, type ModelChange, modelChangePartKind, messagesList } from '@maocode/threads/contracts'
 import { Deferred, Duration, Effect, Ref, Schema } from 'effect'
@@ -337,17 +337,18 @@ const approvalSentence = (options: { readonly agent: ResolvedAgent; readonly ope
   })
 
 /**
- * The agent's own account and fallbacks, when the turn runs on the agent's own model: a model a person, the thread or a
- * preset picked has none of the agent's routes. Switched-off routes are skipped.
+ * The agent's own routes, when the turn runs on the agent's own model: its model and who pays for it, then its
+ * switched-on fallbacks, each expanded into one call per paying account by `models.routes`. A model a person, the
+ * thread or a preset picked has none of them; an agent with no account choice and no fallback sends none, so any
+ * account pays as before.
  */
-const routesOf = (agent: Pick<ResolvedAgent, 'model' | 'account' | 'fallbacks'>, model: string) => {
+const routesOf = (agent: Pick<ResolvedAgent, 'model' | 'account' | 'fallbacks'>, model: string): Pick<ModelRequest, 'routes'> => {
   if (agent.model !== model) return {}
-  const fallbacks = agent.fallbacks.flatMap(route =>
-    route.enabled === false ? [] : [route.account === undefined ? { model: route.model } : { model: route.model, account: route.account }],
-  )
-  const account = agent.account
-  if (account === undefined) return fallbacks.length === 0 ? {} : { fallbacks }
-  return fallbacks.length === 0 ? { account } : { account, fallbacks }
+  const routeOf = (route: { readonly model: string; readonly account?: AccountChoice | undefined }) =>
+    route.account === undefined ? { model: route.model } : { model: route.model, account: route.account }
+  const fallbacks = agent.fallbacks.flatMap(route => (route.enabled === false ? [] : [routeOf(route)]))
+  if (agent.account === undefined && fallbacks.length === 0) return {}
+  return { routes: [routeOf({ model, account: agent.account }), ...fallbacks] }
 }
 
 /** The body of an `agent.turn` run: model call, tool calls, repeat, each step journaled so a resume skips what committed. */

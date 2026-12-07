@@ -264,6 +264,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 16. ○ Quota-aware scheduling picks available model capacity and avoids exhausted accounts. missing: scheduling against current quota across accounts and machines.
 17. ✓ Model-provider failures retry and switch routes on 5xx responses.
+18. ◐ Each of an agent's routes says who pays for its model: any account, these accounts best first, these in this exact order, or one account first then any other; the routes then move on from a spent or signed-out account to the next one, and the editor names the likely next call and every account it skips. missing: the same choice for a CLI-harness agent's subscription accounts, and setting a model chain's accounts from the web picker.
 
 ## 10. Interfaces
 

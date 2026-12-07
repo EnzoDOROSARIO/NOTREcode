@@ -1,6 +1,6 @@
 import { contribute, definePlugin, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
-import { ModelError, type ModelPart, type ModelRequest, modelsAccount, modelsInvoke, modelsList, providerOf } from '@maocode/models'
-import { Effect, Option, Ref, Stream } from 'effect'
+import { ModelError, type ModelPart, type ModelRequest, modelsAccount, modelsInvoke, modelsList, modelsPayers, providerOf } from '@maocode/models'
+import { Effect, Option, Ref, Result, Stream } from 'effect'
 import { type Account, type AccountView, accountsList, accountsMarkRefused, accountsSelect, localHost } from './contracts.ts'
 
 type Next = (request: ModelRequest) => Stream.Stream<ModelPart, ModelError | InvokeError, Kernel>
@@ -175,6 +175,51 @@ const routeAccounts = (next: Next, request: ModelRequest): Stream.Stream<ModelPa
   ).pipe(Stream.withSpan('models account route', { attributes: { 'model.provider': provider } }))
 }
 
+/** Why a route skips an account, in the two or three words a chip has room for, and when it comes back if known. */
+interface SkipWhy {
+  readonly reason: string
+  readonly until: number | null
+}
+
+const shortWhy = (view: AccountView, selection: string | undefined) => {
+  if (!view.account.enabled) return { reason: 'turned off', until: null } satisfies SkipWhy
+  if (view.quota?.exhausted === true) return { reason: 'spent', until: view.quota.exhaustedUntil } satisfies SkipWhy
+  if (view.auth?.state === 'unauthenticated') return { reason: 'signed out', until: null } satisfies SkipWhy
+  // `accounts.select` words a skip as `<state>: <detail>`; the state is what a chip shows.
+  return { reason: selection?.split(':')[0]?.trim() || 'not usable now', until: null } satisfies SkipWhy
+}
+
+/**
+ * Every local API-key account for a provider, best first: the usable ones in `accounts.select`'s order, then the others
+ * with why (`pinRefusal`'s words, else what the selection skipped them for). A provider with no local row falls through
+ * to the settings.
+ */
+const payersFor = Effect.fn('accounts payers')(function* (provider: string) {
+  const kernel = yield* Kernel
+  const rows = yield* apiAccountsFor(provider)
+  if (rows.length === 0) return Option.none()
+  const selected = yield* Effect.result(kernel.invoke(accountsSelect, { kind: 'api', provider }))
+  const ranked = Result.isSuccess(selected) ? [selected.success.account.id, ...selected.success.alternatives] : []
+  const skipped = Result.isSuccess(selected) ? selected.success.skipped : selected.failure._tag === 'NoAccountAvailable' ? selected.failure.skipped : []
+  const usable = ranked.flatMap(id => {
+    const row = rows.find(each => each.account.id === id)
+    return row === undefined ? [] : [{ id, usable: true, reason: null, until: null, left: row.quota?.remainingPercent ?? null }]
+  })
+  const others = rows.flatMap(row =>
+    ranked.includes(row.account.id)
+      ? []
+      : [
+          {
+            id: row.account.id,
+            usable: false,
+            left: row.quota?.remainingPercent ?? null,
+            ...shortWhy(row, skipped.find(entry => entry.account === row.account.id)?.reason),
+          },
+        ],
+  )
+  return Option.some([...usable, ...others])
+})
+
 /**
  * Routes `models.invoke` through ai-accounts' API-key accounts: `models.account` selects among them, a refusal falls
  * back to the next account, and `models.list` marks providers with an enabled key as available. Loaded with the
@@ -206,6 +251,19 @@ export const aiAccountsModelsPlugin = () =>
               const selection = yield* Effect.option(kernel.invoke(accountsSelect, { kind: 'api', provider: input.provider }))
               return Option.isNone(selection) ? null : modelAccountOf(selection.value.account)
             }),
+        }),
+      ),
+      whenLoaded(
+        contribute(modelsPayers).impl({
+          name: 'accounts',
+          strength: 'normal',
+          run: (input, previous) =>
+            Effect.flatMap(payersFor(input.provider), found =>
+              Option.match(found, {
+                onSome: payers => Effect.succeed(payers),
+                onNone: () => Option.match(previous, { onNone: () => Effect.succeed([]), onSome: settings => settings(input) }),
+              }),
+            ),
         }),
       ),
       whenLoaded(contribute(modelsInvoke).around({ name: 'account-route', band: 'default', wrap: next => request => routeAccounts(next, request) })),

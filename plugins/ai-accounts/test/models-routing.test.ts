@@ -1,6 +1,17 @@
 import { assert, describe, it } from '@effect/vitest'
 import { definePlugin, type KernelShape, type Plugin } from '@maocode/kernel'
-import { defineProvider, ModelsConfig, type ModelsSettings, modelsAccount, modelsInvoke, modelsList, modelsPlugin } from '@maocode/models'
+import {
+  defineProvider,
+  ModelsConfig,
+  type ModelsSettings,
+  type ModelRequest,
+  modelsAccount,
+  modelsInvoke,
+  modelsList,
+  modelsPayers,
+  modelsPlugin,
+  modelsRoutes,
+} from '@maocode/models'
 import { Effect, Redacted, Stream, Tracer } from 'effect'
 import { AiError, LanguageModel, type Response } from 'effect/ai'
 import { accountsAdd, accountsList, accountsMarkRefused } from '../src/contracts.ts'
@@ -97,6 +108,46 @@ describe('models.invoke through API-key accounts', () => {
       assert.strictEqual(error.reason, 'quota')
       assert.match(error.message, /key-a \(already tried for this request\)\. .*wait for a reset/)
       assert.notInclude(error.message, sentinel)
+    }),
+  )
+
+  it.effect('routes plan from the accounts: usable best first, a spent one skipped with why, "first, then any" lands on the next', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel({ plugins: [modelsPlugin({ usage: false }), keyedProvider, aiAccountsModelsPlugin()] })
+      yield* kernel.invoke(accountsAdd, { id: 'key-a', kind: 'api', provider: 'keyed', secret: 'secret:KEY_A', priority: 0 })
+      yield* kernel.invoke(accountsAdd, { id: 'key-b', kind: 'api', provider: 'keyed', secret: 'secret:KEY_B', priority: 1 })
+      yield* kernel.invoke(accountsMarkRefused, { account: 'key-a', refusal: 'quota', message: 'plan window spent' })
+      const payers = yield* kernel.invoke(modelsPayers, { provider: 'keyed' }).pipe(withEnv(env))
+      assert.deepStrictEqual(
+        payers.map(payer => [payer.id, payer.usable]),
+        [
+          ['key-b', true],
+          ['key-a', false],
+        ],
+      )
+      assert.match(payers[1]?.reason ?? '', /spent/)
+      const plan = yield* kernel.invoke(modelsRoutes, { routes: [{ model: 'keyed/m', account: { ids: ['key-a'], rest: 'any' } }] }).pipe(withEnv(env))
+      assert.deepStrictEqual(
+        plan.attempts.map(attempt => attempt.account),
+        ['key-b'],
+      )
+      assert.deepStrictEqual(
+        plan.skipped.map(skip => skip.account),
+        ['key-a'],
+      )
+      const request: ModelRequest = {
+        model: 'keyed/m',
+        messages: [{ role: 'user', content: 'hi' }],
+        routes: [{ model: 'keyed/m', account: { ids: ['key-a'], rest: 'any' } }],
+      }
+      const parts = Array.from(yield* Stream.runCollect(kernel.stream(modelsInvoke, request)).pipe(withEnv(env)))
+      assert.strictEqual(parts.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join(''), 'paid by key-b')
+      // Only the spent account: nothing to call, and the error names it and why.
+      const only: ModelRequest = { ...request, routes: [{ model: 'keyed/m', account: 'key-a' }] }
+      const error = yield* Effect.flip(Stream.runCollect(kernel.stream(modelsInvoke, only)).pipe(withEnv(env)))
+      assert(error._tag === 'ModelError')
+      assert.strictEqual(error.reason, 'missing-account')
+      assert.match(error.message, /key-a \(.*spent/)
     }),
   )
 

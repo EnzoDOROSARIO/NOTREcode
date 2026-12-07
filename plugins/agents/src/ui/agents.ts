@@ -1,11 +1,12 @@
 import { Command, Component, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Button, Combobox, Menu } from '@effect/ui-kit'
+import { Button, Combobox, Menu, Popover } from '@effect/ui-kit'
 import { AgentInfo, agentsList } from '@maocode/agent-loop/contracts'
 import { agentPresetsList } from '@maocode/agent-presets/contracts'
 import { css } from '@maocode/design/css'
 import { accountsList } from '@maocode/ai-accounts/contracts'
-import { modelsList } from '@maocode/models/contracts'
+import { AccountChoice, type AccountSet, ModelRoute, modelsList } from '@maocode/models/contracts'
+import { modelsRoutes, RoutePlan } from '@maocode/models/routes-contracts'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
@@ -65,8 +66,8 @@ const handleFrom = (name: string): string => {
 const counter = (length: number, max: number): string => `${length.toLocaleString('en-US')}/${max.toLocaleString('en-US')}`
 
 /** The editor's fields as text, as the form holds them; `''` is a select's default. */
-/** One model the agent runs on, in order: the first is its own model, the rest its fallbacks. `account: ''` is any. */
-const Route = Schema.Struct({ model: Schema.String, account: Schema.String, enabled: Schema.Boolean })
+/** One model the agent runs on, in order: the first is its own model, the rest its fallbacks. `account: null` is any. */
+const Route = Schema.Struct({ model: Schema.String, account: Schema.NullOr(AccountChoice), enabled: Schema.Boolean })
 type Route = typeof Route.Type
 
 const Draft = Schema.Struct({
@@ -117,8 +118,8 @@ const draftOf = (agent: AgentInfo): Draft => ({
   routes:
     agent.model !== null
       ? [
-          { model: agent.model, account: agent.account ?? '', enabled: true },
-          ...(agent.fallbacks ?? []).map(route => ({ model: route.model, account: route.account ?? '', enabled: route.enabled !== false })),
+          { model: agent.model, account: agent.account ?? null, enabled: true },
+          ...(agent.fallbacks ?? []).map(route => ({ model: route.model, account: route.account ?? null, enabled: route.enabled !== false })),
         ]
       : [],
   reasoningEffort: agent.reasoningEffort ?? '',
@@ -131,7 +132,7 @@ const effortOf = (value: string): (typeof efforts)[number] | null => efforts.fin
 
 /** A fallback as the directory stores it: an account or `enabled: false` only when the row says so. */
 const fallbackOf = (route: Route) => {
-  const paid = route.account === '' ? { model: route.model } : { model: route.model, account: route.account }
+  const paid = route.account === null ? { model: route.model } : { model: route.model, account: route.account }
   return route.enabled ? paid : { ...paid, enabled: false }
 }
 
@@ -147,7 +148,7 @@ const saveInputOf = (draft: Draft, creating: boolean): AgentDraft => ({
   description: draft.description.trim(),
   instructions: draft.instructions,
   model: draft.routes[0]?.model ?? null,
-  account: draft.routes[0] === undefined || draft.routes[0].account === '' ? null : draft.routes[0].account,
+  account: draft.routes[0]?.account ?? null,
   fallbacks: draft.routes.slice(1).map(fallbackOf),
   reasoningEffort: effortOf(draft.reasoningEffort),
   preset: draft.preset === '' ? null : draft.preset,
@@ -170,6 +171,87 @@ interface FallbackGroup {
 
 const routeValue = (account: string, model: string) => `${account}|${model}`
 
+/** The one account a route pins, or `''`: what the fallback menu compares with its `account|model` rows. */
+const pinOf = (choice: AccountChoice | null) => (typeof choice === 'string' ? choice : '')
+
+/** A route's accounts as the popover edits them: the checked ids, their order and what follows them. */
+interface AccountPick {
+  readonly ids: ReadonlyArray<string>
+  readonly order: 'listed' | 'best'
+  readonly rest: 'stop' | 'any'
+}
+
+const pickOf = (choice: AccountChoice | null): AccountPick =>
+  choice === null
+    ? { ids: [], order: 'listed', rest: 'stop' }
+    : typeof choice === 'string'
+      ? { ids: [choice], order: 'listed', rest: 'stop' }
+      : { ids: choice.ids, order: choice.order ?? 'listed', rest: choice.rest ?? 'stop' }
+
+/** The stored form of a pick: nothing checked is any account, one account alone is its id, the defaults are left out. */
+const choiceOf = (pick: AccountPick): AccountChoice | null => {
+  const [first, ...others] = pick.ids
+  if (first === undefined) return null
+  if (others.length === 0 && pick.rest === 'stop') return first
+  const ids: AccountSet['ids'] = [first, ...others]
+  const best = pick.order === 'best' && others.length > 0
+  if (best && pick.rest === 'any') return { ids, order: 'best', rest: 'any' }
+  if (best) return { ids, order: 'best' }
+  return pick.rest === 'any' ? { ids, rest: 'any' } : { ids }
+}
+
+/** What a route's account chip reads: "Any account", "Mathias only", "Mathias → Alex", "Mathias or Alex, then any". */
+const accountLabel = (choice: AccountChoice | null, nameOf: (id: string) => string): string => {
+  const pick = pickOf(choice)
+  if (pick.ids.length === 0) return 'Any account'
+  const names = pick.ids.map(nameOf)
+  const listed = names.join(pick.order === 'best' ? ' or ' : ' → ')
+  if (pick.rest === 'any') return `${listed}, then any`
+  return names.length === 1 ? `${listed} only` : listed
+}
+
+/**
+ * The words that tell a provider's accounts apart: "OpenCode Go Mathias" and "OpenCode Go Alex" read "Mathias" and
+ * "Alex" on a chip that sits beside their model already (Linear's short team keys). One account keeps its full name.
+ */
+const distinctNames = (accounts: ReadonlyArray<{ readonly id: string; readonly name: string }>) => {
+  const words = accounts.map(account => account.name.split(/\s+/u))
+  const shortest = Math.min(...words.map(each => each.length))
+  let shared = 0
+  while (accounts.length > 1 && shared < shortest - 1 && words.every(each => each[shared] === words[0]?.[shared])) shared += 1
+  return new Map(accounts.map((account, index) => [account.id, (words[index] ?? []).slice(shared).join(' ')]))
+}
+
+/** One edit the account popover makes. */
+const AccountEdit = Schema.Literals(['any', 'toggle', 'order', 'rest', 'up', 'down'])
+type AccountEdit = typeof AccountEdit.Type
+
+const editedChoice = (choice: AccountChoice | null, edit: AccountEdit, account: string): AccountChoice | null => {
+  const pick = pickOf(choice)
+  switch (edit) {
+    case 'any':
+      return null
+    case 'toggle':
+      return choiceOf({ ...pick, ids: pick.ids.includes(account) ? pick.ids.filter(id => id !== account) : [...pick.ids, account] })
+    case 'order':
+      return choiceOf({ ...pick, order: pick.order === 'best' ? 'listed' : 'best' })
+    case 'rest':
+      return choiceOf({ ...pick, rest: pick.rest === 'any' ? 'stop' : 'any' })
+    case 'up':
+    case 'down': {
+      const at = pick.ids.indexOf(account)
+      const to = at + (edit === 'up' ? -1 : 1)
+      if (at < 0 || to < 0 || to >= pick.ids.length) return choice
+      const rest = pick.ids.filter(id => id !== account)
+      return choiceOf({ ...pick, ids: [...rest.slice(0, to), account, ...rest.slice(to)] })
+    }
+  }
+}
+
+/** The switched-on routes as `models.routes` plans them. */
+const plannedRoutes = (draft: Draft): ReadonlyArray<ModelRoute> =>
+  draft.routes.flatMap(route => (route.enabled ? [route.account === null ? { model: route.model } : { model: route.model, account: route.account }] : []))
+
 /**
  * The fallback menu (owner round 51): every model each enabled account can call, one group per account in the main
  * picker's order (providers as `models.list` lists them, then each provider's accounts in their own order), so OpenCode
@@ -189,7 +271,7 @@ const fallbackGroups = (input: {
     .split(/\s+/u)
     .filter(term => term !== '')
   const providers = [...new Set(input.models.map(model => model.provider))]
-  const routed = new Set(input.routes.map(route => routeValue(route.account, route.model)))
+  const routed = new Set(input.routes.map(route => routeValue(pinOf(route.account), route.model)))
   return providers.flatMap(provider => {
     const models = input.models.filter(model => model.provider === provider)
     const payers = input.accounts.filter(account => account.provider === provider)
@@ -208,6 +290,9 @@ export class AgentsForm {
   static readonly draftOf = draftOf
   static readonly saveInputOf = saveInputOf
   static readonly fallbackGroups = fallbackGroups
+  static readonly accountLabel = accountLabel
+  static readonly distinctNames = distinctNames
+  static readonly editedChoice = editedChoice
 }
 
 /** Why the form cannot be saved yet, field by field; empty when it can. */
@@ -261,7 +346,9 @@ export const AgentsMessage = UiSchema.TaggedEnum({
   MovedRoute: { index: Schema.Number, delta: Schema.Number },
   ToggledRoute: { index: Schema.Number },
   RemovedRoute: { index: Schema.Number },
-  PickedRouteAccount: { index: Schema.Number, account: Schema.String },
+  EditedRouteAccount: { index: Schema.Number, edit: AccountEdit, account: Schema.String },
+  RoutesPlanned: { plan: Schema.NullOr(RoutePlan) },
+  ToggledPlan: {},
   PickedEffort: { value: Schema.String },
   PickedPreset: { value: Schema.String },
   PickedHarness: { value: Schema.String },
@@ -465,6 +552,26 @@ export class RemoveAgent extends Command.Service<RemoveAgent>()('agents-panel/Re
   )
 }
 
+/**
+ * What the switched-on routes would try right now (`models.routes`): the calls in order and the accounts skipped with
+ * why. A server without the models plugin answers nothing, and the line stays away.
+ */
+export class PlanRoutes extends Command.Service<PlanRoutes>()('agents-panel/PlanRoutes', {
+  args: { routes: Schema.Array(ModelRoute) },
+  success: AgentsMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ routes }) =>
+        client
+          .invoke(modelsRoutes, { routes })
+          .pipe(Effect.match({ onSuccess: plan => AgentsMessage.RoutesPlanned({ plan }), onFailure: () => AgentsMessage.RoutesPlanned({ plan: null }) }))
+    }),
+  )
+}
+
 const AgentsModel = Schema.Struct({
   agents: Schema.Array(AgentInfo),
   /** The CLI agents this machine can run (`agent-runtimes`): listed read-only, since their CLI owns model and tools. */
@@ -489,6 +596,10 @@ const AgentsModel = Schema.Struct({
   menu: Schema.String,
   /** What the fallback menu's search box holds. */
   routeQuery: Schema.String,
+  /** What the draft's routes would try now; `null` before the first read or with no route. */
+  plan: Schema.NullOr(RoutePlan),
+  /** The "Likely next" line is open on every planned call. */
+  planOpen: Schema.Boolean,
   /** A save was refused by the form: every problem shows under its field. */
   revealed: Schema.Boolean,
   busy: Schema.Boolean,
@@ -508,7 +619,7 @@ const openEditor = (model: AgentsModel, target: { readonly handle: string; reado
   const agent = agentOf(model, target.handle)
   // A new agent starts on the default agent's model, so it names one from its first save (owner round 51).
   const seeded = model.agents.find(entry => entry.isDefault)?.model ?? null
-  const fresh = seeded === null ? emptyDraft : { ...emptyDraft, routes: [{ model: seeded, account: '', enabled: true }] }
+  const fresh = seeded === null ? emptyDraft : { ...emptyDraft, routes: [{ model: seeded, account: null, enabled: true }] }
   const draft = target.draft ?? (agent === undefined ? fresh : draftOf(agent))
   return {
     ...model,
@@ -798,8 +909,112 @@ const styles = {
   }),
   routeOrder: css.class({ flex: 'none', width: '16px', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', textAlign: 'center' }),
   routeModel: css.class({ flex: '1', minWidth: 0, fontFamily: 'mono', fontSize: 'sm' }),
-  routeAccount: css.class({ flex: 'none', maxWidth: '180px' }),
+  routeAccount: css.class({ flex: '0 1 auto', minWidth: 0, maxWidth: '260px', phone: { flexBasis: '100%', maxWidth: '100%', order: 1 } }),
   routeTag: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', paddingInline: 0.75 }),
+  // The account chip reads like the form's selects (OpenRouter's provider chip, Cursor's model row): a quiet bordered
+  // trigger naming who pays, a chevron, and a warning tint only when a named account cannot pay now.
+  accountChip: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    boxSizing: 'border-box',
+    maxWidth: '100%',
+    height: '28px',
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outline: '2px solid', outlineColor: 'focus', outlineOffset: '1px' },
+    '&[data-route-warning="true"]': { borderColor: 'warning', color: 'fg' },
+    phone: { height: '44px', maxWidth: '100%' },
+  }),
+  chevron: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs' }),
+  floating: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible' }),
+  accountPopover: css.class({
+    boxSizing: 'border-box',
+    width: 'min(340px, calc(100vw - 24px))',
+    display: 'flex',
+    flexDirection: 'column',
+    paddingBlock: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+  }),
+  accountRow: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    boxSizing: 'border-box',
+    width: '100%',
+    minHeight: '32px',
+    paddingInline: 1.25,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    textAlign: 'start',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outline: 'none', backgroundColor: 'bg-hover' },
+    '&:disabled': { color: 'fg-muted', cursor: 'default', _hover: { backgroundColor: 'transparent' } },
+    phone: { minHeight: '44px' },
+  }),
+  accountLine: css.class({ display: 'flex', alignItems: 'center', gap: 0.25, paddingRight: 0.5 }),
+  check: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '14px',
+    height: '14px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'sm',
+    color: 'fg-inverse',
+    fontSize: '2xs',
+    lineHeight: 'none',
+    '&[data-checked="true"]': { backgroundColor: 'accent', borderColor: 'accent' },
+    '&[data-shape="radio"]': { borderRadius: 'full' },
+  }),
+  accountName: css.class({ flex: '1', minWidth: 0 }),
+  // DSH's picker rows: the account's name, and under it what it has left or why it is skipped.
+  accountText: css.class({ display: 'flex', flexDirection: 'column', flex: '1', minWidth: 0, paddingBlock: 0.5 }),
+  accountWhy: css.class({ color: 'fg-muted', fontSize: 'xs', '&[data-warning="true"]': { color: 'warning-ink' } }),
+  nextTag: css.class({ flex: 'none', paddingInline: 0.5, borderRadius: 'xs', backgroundColor: 'bg-muted', color: 'fg-muted', fontSize: '2xs' }),
+  accountRank: css.class({ flex: 'none', width: '14px', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', textAlign: 'end' }),
+  popoverRule: css.class({ marginBlock: 0.5, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' }),
+  planLine: css.class({
+    display: 'flex',
+    alignItems: 'baseline',
+    gap: 0.75,
+    flexWrap: 'wrap',
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'xs',
+    textAlign: 'start',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+    _focusVisible: { outline: '2px solid', outlineColor: 'focus', outlineOffset: '2px', borderRadius: 'sm' },
+    phone: { minHeight: '44px' },
+  }),
+  planList: css.class({ margin: 0, paddingLeft: 2.5, color: 'fg-muted', fontSize: 'xs', display: 'flex', flexDirection: 'column', gap: 0.25 }),
   iconButton: css.class({
     display: 'inline-flex',
     flex: 'none',
@@ -1275,7 +1490,7 @@ const briefRow = AgentsDef.fragment((h, model: AgentsModel) =>
 
 /** A small square button (↑, ↓, ×) on a route row. */
 const routeButton = AgentsDef.fragment(
-  (h, attr: string, index: number, label: string, icon: keyof typeof chromeMasks, message: AgentsMessage, disabled: boolean) =>
+  (h, attr: string, index: number | string, label: string, icon: keyof typeof chromeMasks, message: AgentsMessage, disabled: boolean) =>
     h.button
       .attr('type', 'button')
       .attr(attr, String(index))
@@ -1286,6 +1501,222 @@ const routeButton = AgentsDef.fragment(
       .on('click', message)
       .children(chromeIcon(h, icon)),
 )
+
+/** An account's name, or its id with a note when this installation does not have it. */
+const accountNameOf = (model: AgentsModel) => (id: string) => model.accounts.find(account => account.id === id)?.name ?? `${id} (not here)`
+
+/** `spent until 14:20`, `signed out`: a skip's short reason and, when known, the time it comes back. */
+const whyText = (skip: { readonly reason: string; readonly until: number | null }) =>
+  skip.until === null ? skip.reason : `${skip.reason} until ${new Date(skip.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+
+/** Why the plan skips `account` on route `index`, or `''`. */
+const skipOf = (model: AgentsModel, index: number, account: string) => {
+  const skip = model.plan?.skipped.find(entry => entry.account === account && plannedIndex(model, entry.route) === index)
+  return skip === undefined ? '' : whyText(skip)
+}
+
+/** The call the plan makes for `account` on route `index`, if it makes one. */
+const attemptOf = (model: AgentsModel, index: number, account: string) =>
+  model.plan?.attempts.find(attempt => attempt.account === account && plannedIndex(model, attempt.route) === index)
+
+/** The account route `index` tries first right now, or `''`. */
+const nextOf = (model: AgentsModel, index: number) => model.plan?.attempts.find(attempt => plannedIndex(model, attempt.route) === index)?.account ?? ''
+
+/** The draft index of the `planned`-th switched-on route: the plan numbers only the routes it was given. */
+const plannedIndex = (model: AgentsModel, planned: number) => {
+  const indexes = model.draft.routes.flatMap((route, index) => (route.enabled ? [index] : []))
+  return indexes[planned] ?? -1
+}
+
+/**
+ * Who pays for one route (owner, 2026-12-07: "any account for this model, or these accounts in any order, in this order,
+ * or this one first then the rest"). The chip names the choice; its popover is OpenRouter's provider order and Portkey's
+ * load-balanced targets as one checklist: Any account, or the accounts checked, numbered and movable while "Keep this
+ * order" is on (else best first, by quota left), and "Then any other" to go on with the rest.
+ */
+const accountChip = AgentsDef.fragment((h, model: AgentsModel, route: Route, index: number, accounts: ReadonlyArray<PayingAccount>) => {
+  const menuId = `route-account-${String(index)}`
+  const pick = pickOf(route.account)
+  const short = distinctNames(accounts)
+  const label = accountLabel(route.account, id => short.get(id) ?? accountNameOf(model)(id))
+  const warned = pick.ids.some(id => skipOf(model, index, id) !== '')
+  const edit = (change: AccountEdit, account = '') => AgentsMessage.EditedRouteAccount({ index, edit: change, account })
+  const check = (checked: boolean, shape: 'box' | 'radio') =>
+    h.span
+      .attr('aria-hidden', 'true')
+      .attr('data-checked', String(checked))
+      .attr('data-shape', shape)
+      .class(styles.check)
+      .children(checked ? '✓' : '')
+  const ordered = pick.order === 'listed' && pick.ids.length > 1
+  const toggle = (options: {
+    readonly id: string
+    readonly on: boolean
+    readonly label: string
+    readonly disabled: boolean
+    readonly message: AgentsMessage
+  }) =>
+    h.button
+      .attr('type', 'button')
+      .attr('role', 'switch')
+      .attr('aria-checked', String(options.on))
+      .attr('data-route-account-toggle', options.id)
+      .attr('disabled', options.disabled ? '' : undefined)
+      .class(styles.accountRow)
+      .on('click', options.message)
+      .children(h.span.class(styles.accountName).children(options.label), h.span.class(styles.track).attr('aria-hidden', 'true'))
+  return h.span
+    .attr('data-route-account', String(index))
+    .class(styles.routeAccount)
+    .children(
+      Popover(h, {
+        key: menuId,
+        props: { open: model.menu === menuId, id: menuId, triggerId: `${menuId}-chip`, side: 'bottom', align: 'start', sideOffset: 4, collisionPadding: 8 },
+        onEmit: {
+          RequestedOpen: () => AgentsMessage.ToggledMenu({ menu: menuId, open: true }),
+          RequestedClose: () => AgentsMessage.ToggledMenu({ menu: menuId, open: false }),
+          Settled: () => undefined,
+        },
+        view: popover => {
+          const portal = popover.portal(h.dialog.class(styles.floating))
+          return h.span.children(
+            popover.trigger({
+              element: h.button
+                .attr('id', `${menuId}-chip`)
+                .attr('type', 'button')
+                .attr('aria-label', `Who pays for ${route.model}: ${label}`)
+                .attr('data-route-account-chip', String(index))
+                .attr('data-route-warning', String(warned))
+                .class(styles.accountChip)
+                .children(h.span.class(truncate).children(label), h.span.class(styles.chevron).attr('aria-hidden', 'true').children('▾')),
+            }),
+            ...(portal === undefined
+              ? []
+              : [
+                  portal.children(
+                    popover.positioner(h.div.class(styles.floating)).children(
+                      popover
+                        .popup(h.div)
+                        .attr('aria-label', `Accounts paying for ${route.model}`)
+                        .attr('data-route-account-popover', String(index))
+                        .class(styles.accountPopover)
+                        .children(
+                          h.button
+                            .attr('type', 'button')
+                            .attr('role', 'menuitemradio')
+                            .attr('aria-checked', String(pick.ids.length === 0))
+                            .attr('data-route-account-any', String(index))
+                            .class(styles.accountRow)
+                            .on('click', edit('any'))
+                            .children(check(pick.ids.length === 0, 'radio'), h.span.class(styles.accountName).children('Any account')),
+                          h.div.class(styles.popoverRule).attr('aria-hidden', 'true'),
+                          ...accounts.map(account => {
+                            const at = pick.ids.indexOf(account.id)
+                            const checked = at >= 0
+                            const why = skipOf(model, index, account.id)
+                            const left = attemptOf(model, index, account.id)?.left ?? null
+                            const detail = why !== '' ? why : left === null ? '' : `${String(Math.round(left))}% left`
+                            return h.div
+                              .key(account.id)
+                              .class(styles.accountLine)
+                              .children(
+                                h.button
+                                  .attr('type', 'button')
+                                  .attr('role', 'menuitemcheckbox')
+                                  .attr('aria-checked', String(checked))
+                                  .attr('data-route-account-option', account.id)
+                                  .class(styles.accountRow)
+                                  .on('click', edit('toggle', account.id))
+                                  .children(
+                                    check(checked, 'box'),
+                                    h.span.class(styles.accountText).children(
+                                      h.span.class(truncate).children(account.name),
+                                      detail === ''
+                                        ? []
+                                        : h.span
+                                            .attr('data-warning', String(why !== ''))
+                                            .class(styles.accountWhy)
+                                            .children(detail),
+                                    ),
+                                    nextOf(model, index) === account.id
+                                      ? h.span.attr('data-route-account-next', '').class(styles.nextTag).children('next')
+                                      : [],
+                                    ordered && checked ? h.span.class(styles.accountRank).children(String(at + 1)) : [],
+                                  ),
+                                ordered && checked
+                                  ? [
+                                      routeButton(h, 'data-route-account-up', account.id, `Move ${account.name} up`, 'up', edit('up', account.id), at === 0),
+                                      routeButton(
+                                        h,
+                                        'data-route-account-down',
+                                        account.id,
+                                        `Move ${account.name} down`,
+                                        'down',
+                                        edit('down', account.id),
+                                        at === pick.ids.length - 1,
+                                      ),
+                                    ]
+                                  : [],
+                              )
+                          }),
+                          h.div.class(styles.popoverRule).attr('aria-hidden', 'true'),
+                          toggle({ id: 'order', on: pick.order === 'listed', label: 'Keep this order', disabled: pick.ids.length < 2, message: edit('order') }),
+                          toggle({
+                            id: 'rest',
+                            on: pick.rest === 'any',
+                            label: 'Then any other account',
+                            disabled: pick.ids.length === 0,
+                            message: edit('rest'),
+                          }),
+                        ),
+                    ),
+                  ),
+                ]),
+          )
+        },
+      }),
+    )
+})
+
+/** `deepseek-v4.1-flash` for `opencode-go/deepseek-v4.1-flash`: the route list already names the provider. */
+const shortModel = (id: string) => id.slice(id.indexOf('/') + 1)
+
+/**
+ * "Likely next" (council round 2: a preview, since quotas move): the call the routes start with right now and the
+ * accounts they skip, opening on every planned call in order. Read from `models.routes`, never computed here.
+ */
+const planLine = AgentsDef.fragment((h, model: AgentsModel) => {
+  const plan = model.plan
+  const first = plan?.attempts[0]
+  if (plan === null) return null
+  const nameOf = accountNameOf(model)
+  const via = (attempt: { readonly model: string; readonly account: string | null }) =>
+    attempt.account === null ? shortModel(attempt.model) : `${shortModel(attempt.model)} via ${nameOf(attempt.account)}`
+  const skipped = [...new Map(plan.skipped.map(skip => [skip.account, skip])).values()]
+  const summary = first === undefined ? 'Nothing can run now' : `Likely next: ${via(first)}`
+  const note = skipped
+    .slice(0, 2)
+    .map(skip => `${nameOf(skip.account)} ${whyText(skip)}`)
+    .join(' · ')
+  return h.div.attr('data-agent-plan', '').children(
+    h.button
+      .attr('type', 'button')
+      .attr('aria-expanded', String(model.planOpen))
+      .attr('data-agent-plan-toggle', '')
+      .class(styles.planLine)
+      .on('click', AgentsMessage.ToggledPlan())
+      .children(h.span.children(summary), note === '' ? [] : h.span.children(`· ${note}`)),
+    model.planOpen
+      ? h.ol
+          .attr('data-agent-plan-list', '')
+          .class(styles.planList)
+          .children(
+            ...plan.attempts.map(attempt => h.li.children(via(attempt))),
+            ...skipped.map(skip => h.li.attr('data-agent-plan-skip', skip.account).children(`${nameOf(skip.account)}: ${whyText(skip)}`)),
+          )
+      : null,
+  )
+})
 
 /**
  * The models it runs on, in order (Cursor's per-mode model list, VS Code's ordered setting rows): the first is its own
@@ -1379,32 +1810,20 @@ const routesRow = AgentsDef.fragment((h, model: AgentsModel) => {
               const accounts = model.accounts.filter(account => account.provider === providerOf(route.model))
               const primary = index === 0
               return h.li
-                .key(`route-${route.account}|${route.model}`)
+                .key(`route-${JSON.stringify(route.account)}|${route.model}`)
                 .attr('data-agent-route', String(index))
                 .attr('data-route-model', route.model)
                 .attr('data-route-enabled', String(route.enabled))
                 .class(styles.route)
                 .children(
                   h.span.class(styles.routeOrder).children(String(index + 1)),
-                  h.span.class(classes(styles.routeModel, truncate)).attr('data-tip', route.model).attr('data-tip-when', 'cut').children(route.model),
-                  accounts.length === 0
-                    ? []
-                    : h.span
-                        .attr('data-route-account', String(index))
-                        .class(styles.routeAccount)
-                        .children(
-                          SelectField(h, {
-                            key: `agent-route-account-${String(index)}`,
-                            props: {
-                              id: `agent-route-account-${String(index)}`,
-                              label: `Account paying for ${route.model}`,
-                              value: route.account,
-                              placeholder: 'Any account',
-                              options: [{ value: '', label: 'Any account' }, ...accounts.map(account => ({ value: account.id, label: account.name }))],
-                            },
-                            onEmit: ({ value }) => AgentsMessage.PickedRouteAccount({ index, account: value }),
-                          }),
-                        ),
+                  // With an account chip naming the provider's accounts, the row keeps the model's own name; the tip has the id.
+                  h.span
+                    .class(classes(styles.routeModel, truncate))
+                    .attr('data-tip', route.model)
+                    .attr('data-tip-when', accounts.length === 0 ? 'cut' : undefined)
+                    .children(accounts.length === 0 ? route.model : shortModel(route.model)),
+                  accounts.length === 0 ? [] : accountChip(h, model, route, index, accounts),
                   primary
                     ? h.span.attr('data-route-primary', '').class(styles.routeTag).children('Primary')
                     : h.button
@@ -1430,6 +1849,7 @@ const routesRow = AgentsDef.fragment((h, model: AgentsModel) => {
                 )
             }),
           ),
+    planLine(h, model),
     add,
   )
 })
@@ -1724,6 +2144,12 @@ const moved = (routes: ReadonlyArray<Route>, index: number, delta: number): Read
 /** The form, one field changed; a new agent's handle follows its name until the person types one. */
 const edit = (model: AgentsModel, patch: Partial<Draft>): AgentsModel => ({ ...model, draft: { ...model.draft, ...patch }, notice: '' })
 
+/** The read of what `model`'s routes try now: none for a draft without one, or one a CLI harness runs. */
+const replan = (model: AgentsModel) => {
+  const routes = plannedRoutes(model.draft)
+  return routes.length === 0 || model.draft.harness !== '' ? [] : [PlanRoutes.make({ routes })]
+}
+
 /** Opens `handle` (or a new draft), asking first when the editor holds unsaved edits. */
 const navigate = ($: { readonly model: AgentsModel }, target: { readonly handle: string; readonly creating: boolean }) =>
   isDirty($.model) && !(target.creating === false && target.handle === $.model.selected)
@@ -1750,6 +2176,8 @@ export const AgentsNoDeps = AgentsDef.make({
       events: null,
       menu: '',
       routeQuery: '',
+      plan: null,
+      planOpen: false,
       revealed: false,
       busy: false,
       notice: '',
@@ -1760,7 +2188,7 @@ export const AgentsNoDeps = AgentsDef.make({
       const current = $.model.selected === '' ? undefined : agents.find(agent => agent.id === $.model.selected)
       // A fresh read refreshes a clean editor; one holding edits keeps them.
       const fresh = current !== undefined && !isDirty($.model) ? draftOf(current) : undefined
-      const read = $.evolve({
+      const fields = {
         // The composer's `@` lists the same agents (`available` not false); only the loop's own ones are edited here.
         agents: agents.filter(agent => agent.external !== true && agent.available !== false),
         cli: agents.filter(agent => agent.external === true && agent.available !== false),
@@ -1771,23 +2199,24 @@ export const AgentsNoDeps = AgentsDef.make({
         loaded: true,
         loadError: '',
         busy: false,
-      })
+      }
+      const read = $.evolve(fields)
       return fresh === undefined ? read : read.evolve({ draft: fresh, base: fresh })
     },
     LoadFailed: ($, { message }) => $.evolve({ loadError: message, busy: false }),
     ClickedRetry: $ => $.evolve({ loadError: '' }).run(LoadDirectory.make({})),
     ClickedAgent: ($, { handle }) => {
       const next = navigate($, { handle, creating: false })
-      return next.ask === undefined ? $.set(next.open).run(LoadUsage.make({ handle })) : $.run(next.ask)
+      return next.ask === undefined ? $.set({ ...next.open, plan: null }).run(LoadUsage.make({ handle }), ...replan(next.open)) : $.run(next.ask)
     },
     ClickedNew: $ => {
       const next = navigate($, { handle: '', creating: true })
-      return next.ask === undefined ? $.set(next.open) : $.run(next.ask)
+      return next.ask === undefined ? $.set({ ...next.open, plan: null }).run(...replan(next.open)) : $.run(next.ask)
     },
     ClickedBack: $ => $.evolve({ selected: '', creating: false, draft: emptyDraft, base: emptyDraft, menu: '', revealed: false }),
     DiscardConfirmed: ($, { handle, creating }) => {
-      const opened = openEditor($.model, { handle, creating })
-      return creating || handle === '' ? $.set(opened) : $.set(opened).run(LoadUsage.make({ handle }))
+      const opened = { ...openEditor($.model, { handle, creating }), plan: null }
+      return creating || handle === '' ? $.set(opened).run(...replan(opened)) : $.set(opened).run(LoadUsage.make({ handle }), ...replan(opened))
     },
     KeptEditing: $ => $,
     TypedName: ($, { value }) => $.set(edit($.model, { name: value })),
@@ -1796,17 +2225,36 @@ export const AgentsNoDeps = AgentsDef.make({
     PickedTone: ($, { tone }) => $.set(edit($.model, { tone })),
     TypedDescription: ($, { value }) => $.set(edit($.model, { description: value })),
     TypedInstructions: ($, { value }) => $.set(edit($.model, { instructions: value })),
-    AddedRoute: ($, { model, account }) =>
-      $.model.draft.routes.some(route => route.model === model && route.account === account)
-        ? $.evolve({ menu: '', routeQuery: '' })
-        : $.set({ ...edit($.model, { routes: [...$.model.draft.routes, { model, account, enabled: true }] }), menu: '', routeQuery: '' }),
+    AddedRoute: ($, { model, account }) => {
+      if ($.model.draft.routes.some(route => route.model === model && pinOf(route.account) === account)) return $.evolve({ menu: '', routeQuery: '' })
+      const next = {
+        ...edit($.model, { routes: [...$.model.draft.routes, { model, account: account === '' ? null : account, enabled: true }] }),
+        menu: '',
+        routeQuery: '',
+      }
+      return $.set(next).run(...replan(next))
+    },
     TypedRouteQuery: ($, { value }) => $.evolve({ routeQuery: value }),
-    MovedRoute: ($, { index, delta }) => $.set(edit($.model, { routes: moved($.model.draft.routes, index, delta) })),
-    ToggledRoute: ($, { index }) =>
-      $.set(edit($.model, { routes: $.model.draft.routes.map((route, at) => (at === index ? { ...route, enabled: !route.enabled } : route)) })),
-    RemovedRoute: ($, { index }) => $.set(edit($.model, { routes: $.model.draft.routes.filter((_, at) => at !== index) })),
-    PickedRouteAccount: ($, { index, account }) =>
-      $.set(edit($.model, { routes: $.model.draft.routes.map((route, at) => (at === index ? { ...route, account } : route)) })),
+    MovedRoute: ($, { index, delta }) => {
+      const next = edit($.model, { routes: moved($.model.draft.routes, index, delta) })
+      return $.set(next).run(...replan(next))
+    },
+    ToggledRoute: ($, { index }) => {
+      const next = edit($.model, { routes: $.model.draft.routes.map((route, at) => (at === index ? { ...route, enabled: !route.enabled } : route)) })
+      return $.set(next).run(...replan(next))
+    },
+    RemovedRoute: ($, { index }) => {
+      const next = edit($.model, { routes: $.model.draft.routes.filter((_, at) => at !== index) })
+      return $.set(next).run(...replan(next))
+    },
+    EditedRouteAccount: ($, { index, edit: change, account }) => {
+      const next = edit($.model, {
+        routes: $.model.draft.routes.map((route, at) => (at === index ? { ...route, account: editedChoice(route.account, change, account) } : route)),
+      })
+      return $.set(next).run(...replan(next))
+    },
+    RoutesPlanned: ($, { plan }) => $.evolve({ plan }),
+    ToggledPlan: $ => $.evolve({ planOpen: !$.model.planOpen }),
     PickedEffort: ($, { value }) => $.set(edit($.model, { reasoningEffort: value })),
     PickedPreset: ($, { value }) => $.set(edit($.model, { preset: value })),
     PickedHarness: ($, { value }) => $.set(edit($.model, { harness: value })),
@@ -1918,6 +2366,7 @@ export const AgentsNoDeps = AgentsDef.make({
 export const Agents = AgentsNoDeps.pipe(
   Component.provide([
     LoadDirectory.layer,
+    PlanRoutes.layer,
     SaveAgent.layer,
     SetEnabled.layer,
     LoadUsage.layer,

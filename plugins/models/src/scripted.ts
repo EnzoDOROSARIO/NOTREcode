@@ -34,6 +34,8 @@ const reasonFor = (turn: ScriptedTurn, failure: ScriptedFailure): AiError.AiErro
       return new AiError.InternalProviderError({ description: 'Internal server error', http: { response: { status: 500, headers: {} } } })
     case 'auth':
       return new AiError.AuthenticationError({ kind: 'InvalidKey' })
+    case 'quota':
+      return new AiError.QuotaExhaustedError({})
     case 'invalid-request':
       return new AiError.InvalidRequestError({ description: 'scripted invalid request' })
   }

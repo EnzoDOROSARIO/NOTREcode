@@ -1,4 +1,4 @@
-import { ModelId, ReasoningEffort } from '@maocode/models/contracts'
+import { AccountChoice, ModelId, ReasoningEffort } from '@maocode/models/contracts'
 import { Schema } from 'effect'
 import { QuestionsOptions } from './question-contracts.ts'
 import { TurnSummaryOptions } from './turn-summary-contracts.ts'
@@ -63,8 +63,11 @@ const AgentDefinition = Schema.Struct({
    */
   harness: Schema.optionalKey(Schema.String),
   model: Schema.optionalKey(ModelId),
-  /** The account that pays for `model` (`mao accounts list`); default: the one `models.account` picks. */
-  account: Schema.optionalKey(Schema.String),
+  /**
+   * Who pays for `model` (`mao accounts list`): an account id, or `{ ids, order: listed|best, rest: stop|any }` for
+   * several; default: any usable account, best first.
+   */
+  account: Schema.optionalKey(AccountChoice),
   /** The routes its turns move to, in order, when `model` fails in a retryable way; one with `enabled: false` is kept but skipped. */
   fallbacks: Schema.optionalKey(Schema.Array(AgentRoute)),
   systemPrompt: Schema.optionalKey(Schema.String),

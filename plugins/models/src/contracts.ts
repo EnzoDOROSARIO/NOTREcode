@@ -92,22 +92,41 @@ export const PromptCache = Schema.Struct({
 })
 export type PromptCache = typeof PromptCache.Type
 
-/** One way to reach a model: its id and, optionally, the account that pays for it (`mao accounts list`). */
-const ModelRoute = Schema.Struct({
-  model: ModelId,
-  /** The account that pays; omitted, `models.account` picks one. */
-  account: Schema.optionalKey(Schema.String),
+/**
+ * Several accounts for one route (Portkey's load-balanced targets inside an ordered fallback, LiteLLM's deployments under
+ * one model): `ids` in their listed order or best first (`models.payers`' ranking: quota left, signed in), then stop or
+ * go on with every other usable account best first.
+ */
+export const AccountSet = Schema.Struct({
+  ids: Schema.NonEmptyArray(Schema.String.check(Schema.isNonEmpty())).check(Schema.makeFilter(ids => new Set(ids).size === ids.length || 'repeated id')),
+  /** `listed` (default): in this order. `best`: whichever is best placed right now first. */
+  order: Schema.optionalKey(Schema.Literals(['listed', 'best'])),
+  /** `stop` (default): only these. `any`: then every other usable account, best first. */
+  rest: Schema.optionalKey(Schema.Literals(['stop', 'any'])),
 })
+export type AccountSet = typeof AccountSet.Type
+
+/** Who pays for a route: omitted is any usable account, best first; an id is that account only; a set names several. */
+export const AccountChoice = Schema.Union([Schema.String.check(Schema.isNonEmpty()), AccountSet])
+export type AccountChoice = typeof AccountChoice.Type
+
+/** One way to reach a model: its id and who pays for it (`mao accounts list`). */
+export const ModelRoute = Schema.Struct({
+  model: ModelId,
+  account: Schema.optionalKey(AccountChoice),
+})
+export type ModelRoute = typeof ModelRoute.Type
 
 export const ModelRequest = Schema.Struct({
   model: ModelId,
   /** Pins the account that pays (an id `models.account` knows). Omitted: `models.account` picks one for the provider. */
   account: Schema.optionalKey(Schema.String),
   /**
-   * The routes tried in order after this one fails in a retryable way (a rate limit, an overload, an outage): an agent's
-   * own fallbacks. They win over a `models.fallbacks` chain for the model.
+   * The caller's own routes, in order (an agent's model and its fallbacks): the first is `model`'s, each expands into
+   * one attempt per paying account (`models.routes`), and a rate limit, an overload, an outage or a refused account moves
+   * to the next attempt. They win over a `models.fallbacks` chain for the model.
    */
-  fallbacks: Schema.optionalKey(Schema.Array(ModelRoute)),
+  routes: Schema.optionalKey(Schema.Array(ModelRoute)),
   system: Schema.optionalKey(Schema.String),
   messages: Schema.Array(ModelMessage),
   tools: Schema.optionalKey(Schema.Array(ToolSpec)),

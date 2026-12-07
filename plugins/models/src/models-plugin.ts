@@ -16,6 +16,7 @@ import {
   type ModelPart,
   type ModelRecommendation,
   type ModelRequest,
+  type ModelRoute,
   ModelRouteAudit,
   modelsAccount,
   modelsCatalogRefresh,
@@ -26,6 +27,8 @@ import {
   providerOf,
   type RouteAttempt,
 } from './contracts.ts'
+import { planRoutes } from './routes.ts'
+import { modelsPayers, modelsRoutes, type RouteAttemptPlan } from './routes-contracts.ts'
 import { type ModelProvider, modelsProviders } from './providers-contracts.ts'
 
 /** Providers whose key buys a plan: every catalog row under their prefix is a model the key may call. */
@@ -38,6 +41,13 @@ const InsideFallback = Context.Reference<boolean>('maocode/models/InsideFallback
 const CurrentRung = Context.Reference<number>('maocode/models/CurrentRung', { defaultValue: () => 0 })
 
 const isRetryable = (error: unknown): boolean => error instanceof ModelError && error.retryable
+
+/** A refusal that belongs to the account, not the model: another account may still pay. */
+const accountRefusals: ReadonlySet<string> = new Set(['quota', 'auth', 'missing-account'])
+const isAccountRefusal = (error: unknown): error is ModelError => error instanceof ModelError && accountRefusals.has(error.reason)
+
+/** A `models.fallbacks` entry as a route: a bare id is any account. */
+const routeOf = (entry: string | ModelRoute): ModelRoute => (typeof entry === 'string' ? { model: entry } : entry)
 
 /** The account that paid, when one did: a provider billed directly records no account, never an empty one. */
 const accountOf = (account: string | null) => (account === null ? EMPTY_ATTRIBUTION : { account })
@@ -217,10 +227,10 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
   definePlugin({
     id: 'models',
     version: '1.0.0',
-    operations: [modelsList, modelsInvoke, modelsAccount, modelsRecommend, modelsLimits, modelsCatalogRefresh, modelsProviders],
+    operations: [modelsList, modelsInvoke, modelsAccount, modelsPayers, modelsRoutes, modelsRecommend, modelsLimits, modelsCatalogRefresh, modelsProviders],
     setup: Effect.gen(function* () {
       const settings = yield* currentSettings
-      const chains = new Map((settings.fallbacks ?? []).map(chain => [chain[0], chain]))
+      const chains = new Map((settings.fallbacks ?? []).map(chain => [routeOf(chain[0]).model, chain.map(routeOf)]))
       const attempts = settings.attemptsPerModel ?? 1
       const efforts = settings.reasoningEfforts ?? {}
       const retry = retrySettings(settings)
@@ -234,20 +244,38 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
         wrap: next => request => {
           // A request naming its own routes chose who may pay for each. Otherwise a pinned account pays for one route:
           // retrying it is fine, spending another model's money is not.
-          const { fallbacks, ...asked } = request
-          const own = fallbacks === undefined || fallbacks.length === 0 ? undefined : [{ model: request.model, account: request.account }, ...fallbacks]
-          const configured = request.account === undefined ? chains.get(request.model)?.map(model => ({ model, account: undefined })) : undefined
+          const { routes, ...asked } = request
+          const pinned: ModelRoute = request.account === undefined ? { model: request.model } : { model: request.model, account: request.account }
+          const own = routes === undefined || routes.length === 0 ? undefined : routes[0]?.model === request.model ? routes : [pinned, ...routes]
+          const configured = request.account === undefined ? chains.get(request.model) : undefined
           const chain = own ?? configured
           if (!chain) return next(asked)
           return Stream.unwrap(
             Effect.gen(function* () {
               if (yield* InsideFallback) return next(asked)
               const kernel = yield* Kernel
+              const planned = yield* kernel.invoke(modelsRoutes, { routes: chain })
+              const [first, ...rest] = planned.attempts
+              if (first === undefined)
+                return Stream.fail(
+                  new ModelError({
+                    model: request.model,
+                    provider: providerOf(request.model),
+                    reason: 'missing-account',
+                    message: `no account can pay for ${request.model} now: ${planned.skipped.map(skip => `${skip.account} (${skip.reason})`).join('; ')}`,
+                    hint: 'Sign an account in or turn one on (mao accounts list), wait for a spent one to reset, or add a route another account pays for.',
+                  }),
+                )
+              const steps = [first, ...rest]
               let failure: { readonly model: string; readonly reason: string } | undefined
-              const attempt = (route: { readonly model: string; readonly account?: string | undefined }, rung: number) => {
+              // An account refused once (spent, signed out) is not asked again in this call, whatever model a later step names.
+              const refused = new Map<string, ModelError>()
+              const attempt = (route: RouteAttemptPlan, rung: number) => {
+                const earlier = route.account === null ? undefined : refused.get(route.account)
+                if (earlier !== undefined) return Stream.fail(earlier)
                 const { account: _asked, ...unpinned } = asked
                 const input: ModelRequest =
-                  route.account === undefined ? { ...unpinned, model: route.model } : { ...unpinned, model: route.model, account: route.account }
+                  route.account === null ? { ...unpinned, model: route.model } : { ...unpinned, model: route.model, account: route.account }
                 const model = route.model
                 const nest = Stream.provideService(CurrentRung, rung)
                 const parts: Stream.Stream<ModelPart, ModelError | InvokeError, Kernel> =
@@ -256,16 +284,23 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                   Stream.tapError(error =>
                     Effect.sync(() => {
                       failure = { model, reason: error instanceof ModelError ? error.reason : String(error) }
+                      if (route.account !== null && isAccountRefusal(error)) refused.set(route.account, error)
                     }),
                   ),
                 )
               }
-              const step = { provide: Context.empty(), attempts, while: isRetryable }
-              const plan = ExecutionPlan.make(step, ...chain.slice(1).map(() => step))
+              // A step's `while` sees the failure before it: a retryable one moves on, and so does a refused account when
+              // this step is paid by another account nobody refused yet.
+              const tries = (step: RouteAttemptPlan) => (error: unknown) =>
+                isRetryable(error) || (isAccountRefusal(error) && step.account !== null && !refused.has(step.account))
+              const plan = ExecutionPlan.make(
+                { provide: Context.empty(), attempts, while: isRetryable },
+                ...rest.map(step => ({ provide: Context.empty(), attempts, while: tries(step) })),
+              )
               const attempted = Stream.unwrap(
                 Effect.gen(function* () {
                   const metadata = yield* ExecutionPlan.CurrentMetadata
-                  const route = chain[metadata.stepIndex] ?? { model: request.model, account: request.account }
+                  const route = steps[metadata.stepIndex] ?? first
                   if (failure) yield* Effect.annotateCurrentSpan({ 'fallback.from': failure.model, 'fallback.reason': failure.reason })
                   yield* Effect.annotateCurrentSpan({ 'model.id': route.model })
                   return attempt(route, metadata.stepIndex)
@@ -494,6 +529,37 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                 input.account === undefined ? account.provider === input.provider : account.id === input.account && account.provider === input.provider,
               ) ?? null,
             ),
+        }),
+        contribute(modelsPayers).impl({
+          name: 'settings',
+          strength: 'default',
+          run: input =>
+            Effect.succeed(
+              (settings.accounts ?? []).flatMap(account =>
+                account.provider === input.provider ? [{ id: account.id, usable: true, reason: null, until: null, left: null }] : [],
+              ),
+            ),
+        }),
+        contribute(modelsRoutes).impl({
+          name: 'plan',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const providers = [...new Set(input.routes.map(route => providerOf(route.model)))]
+              // A provider whose payers cannot be read keeps what its routes name: `models.account` decides on the call.
+              const read = yield* Effect.forEach(
+                providers,
+                provider =>
+                  kernel.invoke(modelsPayers, { provider }).pipe(
+                    Effect.orElseSucceed(() => []),
+                    Effect.map(payers => [provider, payers] as const),
+                  ),
+                { concurrency: 'unbounded' },
+              )
+              const payers = new Map(read)
+              return planRoutes({ routes: input.routes, payersOf: provider => payers.get(provider) ?? [] })
+            }),
         }),
         contribute(modelsLimits).impl({
           name: 'catalog',

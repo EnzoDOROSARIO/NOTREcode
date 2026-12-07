@@ -1,14 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Combobox, ComboboxEvents } from '@effect/ui-kit'
+import { Combobox, ComboboxEvents, Popover, PopoverEvents } from '@effect/ui-kit'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import type { AgentInfo } from '@maocode/agent-loop/contracts'
 import { IslandEvents } from '@maocode/web-plugin'
 import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
-import { AgentsForm, AgentsMessage, AgentsNoDeps, LoadDirectory, LoadUsage, SaveAgent } from '../src/ui/agents.ts'
+import { AgentsForm, AgentsMessage, AgentsNoDeps, LoadDirectory, LoadUsage, PlanRoutes, SaveAgent } from '../src/ui/agents.ts'
 
-const { draftOf, fallbackGroups } = AgentsForm
+const { accountLabel, distinctNames, draftOf, editedChoice, fallbackGroups } = AgentsForm
 
 const agent = (id: string, fields: Partial<AgentInfo>): AgentInfo => ({
   id,
@@ -51,6 +51,9 @@ const loaded = AgentsMessage.Loaded({
   now: 1_000_000,
 })
 const usage = AgentsMessage.UsageLoaded({ handle: 'reviewer', usage: { total: 0, lastUsedAt: null, threads: [] } })
+/** The reviewer's switched-on routes, as the editor asks `models.routes` what they would try. */
+const reviewerPlan = PlanRoutes.make({ routes: [{ model: 'scripted/default' }] })
+const unplanned = AgentsMessage.RoutesPlanned({ plan: null })
 const field = (name: string) => Locator.attr('data-agent-field', name)
 const rowButton = (handle: string) => Locator.inside(Locator.attr('data-agent-row', handle), Locator.attr('aria-current'))
 
@@ -69,7 +72,9 @@ describe('the Agents panel', () => {
       )
       s.expect(Locator.attr('data-agent-line', 'reviewer')).toHaveText('scripted/default · high · Names what breaks.')
       s.click(rowButton('reviewer'))
-      s.expectExact(LoadUsage.make({ handle: 'reviewer' })).resolve(LoadUsage, usage)
+      s.expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
+        .resolve(LoadUsage, usage)
+        .resolve(PlanRoutes, unplanned)
       s.expect(Locator.attr('data-agent-facts')).toHaveText('@reviewer · 0 threads')
       // The handle is the identity mentions point at: shown, never editable.
       s.expect(field('handle')).toHaveAttribute('readonly', '')
@@ -97,6 +102,7 @@ describe('the Agents panel', () => {
       const s = yield* HtmlScene.make(AgentsNoDeps, {})
       s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
       s.click(Locator.attr('data-agent-action', 'new'))
+      s.expectExact(reviewerPlan).resolve(PlanRoutes, unplanned)
       s.expect(field('handle')).toHaveAttribute('readonly', false)
       s.click(Locator.attr('data-agent-action', 'save'))
       s.expect(Locator.attr('data-agent-problem', 'name')).toExist()
@@ -113,7 +119,7 @@ describe('the Agents panel', () => {
             description: '',
             instructions: '',
             // A new agent starts on the default agent's model: no agent runs on an invisible default.
-            routes: [{ model: 'scripted/default', account: '', enabled: true }],
+            routes: [{ model: 'scripted/default', account: null, enabled: true }],
             reasoningEffort: '',
             preset: '',
             harness: '',
@@ -131,27 +137,33 @@ describe('the Agents panel', () => {
       const s = yield* HtmlScene.make(AgentsNoDeps, {})
       s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
       s.click(rowButton('reviewer'))
-      s.expectExact(LoadUsage.make({ handle: 'reviewer' })).resolve(LoadUsage, usage)
+      s.expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
+        .resolve(LoadUsage, usage)
+        .resolve(PlanRoutes, unplanned)
       const route = (index: number) => Locator.attr('data-agent-route', String(index))
       s.expect(route(0)).toHaveAttribute('data-route-model', 'scripted/default')
       s.expect(route(1)).toHaveAttribute('data-route-enabled', 'false')
       // Add: a model under the account that pays for it; DeepSeek has two accounts, so the row still lets it change.
       s.childEmit(Combobox, 'agent-add-model', ComboboxEvents.Picked({ value: 'ds-work|deepseek/flash', reason: 'item-press' }))
+      s.resolve(PlanRoutes, unplanned)
       s.expect(route(2)).toHaveAttribute('data-route-model', 'deepseek/flash')
-      s.expect(Locator.attr('data-route-account', '2')).toExist()
+      s.expect(Locator.attr('data-route-account-chip', '2')).toHaveText('work only▾')
       s.expect(Locator.attr('data-route-account', '0')).toBeAbsent()
       s.click(Locator.attr('data-route-up', '2'))
+      s.resolve(PlanRoutes, unplanned)
       s.click(Locator.inside(route(2), Locator.attr('data-route-switch')))
+      s.resolve(PlanRoutes, unplanned)
       s.expect(route(2)).toHaveAttribute('data-route-enabled', 'true')
       s.click(Locator.attr('data-route-up', '1'))
+      s.resolve(PlanRoutes, unplanned)
       s.expect(route(0)).toHaveAttribute('data-route-model', 'deepseek/flash')
       s.click(Locator.attr('data-agent-action', 'save'))
       const draft = {
         ...draftOf(agents[1] ?? agent('x', {})),
         routes: [
           { model: 'deepseek/flash', account: 'ds-work', enabled: true },
-          { model: 'scripted/default', account: '', enabled: true },
-          { model: 'scripted/fast', account: '', enabled: true },
+          { model: 'scripted/default', account: null, enabled: true },
+          { model: 'scripted/fast', account: null, enabled: true },
         ],
       }
       s.expectExact(SaveAgent.make({ draft, creating: false })).resolve(SaveAgent, AgentsMessage.Saved({ handle: 'reviewer', created: false }))
@@ -160,6 +172,80 @@ describe('the Agents panel', () => {
         .resolve(LoadUsage, usage)
     }),
   )
+
+  // Owner 2026-12-07: "any account for this model, or this model with these accounts, in any order, in this order, or
+  // this one account first then the rest". One route, its account chip and popover; the plan line says what runs now.
+  it.effect('a route picks who pays: any, several best first, then any other, with the plan naming the next call and a spent account', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AgentsNoDeps, {})
+      s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
+      s.click(rowButton('reviewer'))
+      s.expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
+        .resolve(LoadUsage, usage)
+        .resolve(PlanRoutes, unplanned)
+      s.childEmit(Combobox, 'agent-add-model', ComboboxEvents.Picked({ value: 'ds-work|deepseek/flash', reason: 'item-press' }))
+      s.resolve(PlanRoutes, unplanned)
+      const chip = Locator.attr('data-route-account-chip', '2')
+      s.childEmit(Popover, 'route-account-2', PopoverEvents.RequestedOpen({ triggerId: 'route-account-2-chip', reason: 'trigger-press' }))
+      s.click(Locator.attr('data-route-account-any', '2'))
+      s.resolve(PlanRoutes, unplanned)
+      s.expect(chip).toHaveText('Any account▾')
+      s.click(Locator.attr('data-route-account-option', 'ds-work'))
+      s.resolve(PlanRoutes, unplanned)
+      s.expect(chip).toHaveText('work only▾')
+      s.click(Locator.attr('data-route-account-option', 'ds-home'))
+      s.resolve(PlanRoutes, unplanned)
+      s.expect(chip).toHaveText('work → home▾')
+      s.click(Locator.attr('data-route-account-up', 'ds-home'))
+      s.resolve(PlanRoutes, unplanned)
+      s.expect(chip).toHaveText('home → work▾')
+      s.click(Locator.attr('data-route-account-toggle', 'order'))
+      s.resolve(PlanRoutes, unplanned)
+      s.click(Locator.attr('data-route-account-toggle', 'rest'))
+      s.expectExact(
+        PlanRoutes.make({
+          routes: [{ model: 'scripted/default' }, { model: 'deepseek/flash', account: { ids: ['ds-home', 'ds-work'], order: 'best', rest: 'any' } }],
+        }),
+      ).resolve(
+        PlanRoutes,
+        AgentsMessage.RoutesPlanned({
+          plan: {
+            attempts: [
+              { model: 'scripted/default', account: null, route: 0, left: null },
+              { model: 'deepseek/flash', account: 'ds-home', route: 1, left: 64 },
+            ],
+            skipped: [{ model: 'deepseek/flash', account: 'ds-work', route: 1, reason: 'signed out', until: null }],
+          },
+        }),
+      )
+      s.expect(chip).toHaveText('home or work, then any▾')
+      s.expect(chip).toHaveAttribute('data-route-warning', 'true')
+      s.expect(Locator.attr('data-agent-plan-toggle')).toHaveText('Likely next: default· DeepSeek work signed out')
+      s.click(Locator.attr('data-agent-plan-toggle'))
+      s.expect(Locator.attr('data-agent-plan-skip', 'ds-work')).toHaveText('DeepSeek work: signed out')
+    }),
+  )
+
+  it('labels and edits an account choice: one id is a pin, nothing checked is any, the defaults stay out of the file', () => {
+    const nameOf = (id: string) => ({ a: 'Mathias', b: 'Alex' })[id] ?? id
+    assert.strictEqual(accountLabel(null, nameOf), 'Any account')
+    assert.strictEqual(accountLabel('a', nameOf), 'Mathias only')
+    assert.strictEqual(accountLabel({ ids: ['a'], rest: 'any' }, nameOf), 'Mathias, then any')
+    assert.strictEqual(accountLabel({ ids: ['a', 'b'] }, nameOf), 'Mathias → Alex')
+    assert.strictEqual(accountLabel({ ids: ['a', 'b'], order: 'best' }, nameOf), 'Mathias or Alex')
+    assert.deepStrictEqual(editedChoice(null, 'toggle', 'a'), 'a')
+    assert.deepStrictEqual(editedChoice('a', 'rest', ''), { ids: ['a'], rest: 'any' })
+    assert.deepStrictEqual(editedChoice({ ids: ['a'], rest: 'any' }, 'toggle', 'a'), null)
+    assert.deepStrictEqual(editedChoice({ ids: ['a', 'b'] }, 'down', 'a'), { ids: ['b', 'a'] })
+    assert.deepStrictEqual(editedChoice({ ids: ['a', 'b'], order: 'best' }, 'toggle', 'b'), 'a')
+    assert.deepStrictEqual(editedChoice({ ids: ['a', 'b'] }, 'any', ''), null)
+    const short = distinctNames([
+      { id: 'm', name: 'OpenCode Go Mathias' },
+      { id: 'a', name: 'OpenCode Go Alex' },
+    ])
+    assert.deepStrictEqual([short.get('m'), short.get('a')], ['Mathias', 'Alex'])
+    assert.strictEqual(distinctNames([{ id: 'm', name: 'OpenCode Go Mathias' }]).get('m'), 'OpenCode Go Mathias')
+  })
 
   // Owner round 51: "+ Add a fallback" offered six Mistral ids in one flat list. Every model of every enabled account,
   // grouped by the account that pays (in the main picker's provider order), searchable, and the same model under two
@@ -197,10 +283,9 @@ describe('the Agents panel', () => {
       const unset = agent('bare', { name: 'Bare', model: null })
       s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, AgentsMessage.Loaded({ ...loaded, agents: [...agents, unset] }))
       s.click(rowButton('default'))
-      s.expectExact(LoadUsage.make({ handle: 'default' })).resolve(
-        LoadUsage,
-        AgentsMessage.UsageLoaded({ handle: 'default', usage: { total: 0, lastUsedAt: null, threads: [] } }),
-      )
+      s.expectExact(LoadUsage.make({ handle: 'default' }), reviewerPlan)
+        .resolve(PlanRoutes, unplanned)
+        .resolve(LoadUsage, AgentsMessage.UsageLoaded({ handle: 'default', usage: { total: 0, lastUsedAt: null, threads: [] } }))
       s.expect(Locator.attr('data-agent-route', '0')).toHaveAttribute('data-route-model', 'scripted/default')
       s.expect(Locator.text('The harness default model')).toBeAbsent()
       s.click(rowButton('bare'))
@@ -219,7 +304,9 @@ describe('the Agents panel', () => {
       const s = yield* HtmlScene.make(AgentsNoDeps, {})
       s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
       s.click(rowButton('reviewer'))
-      s.expectExact(LoadUsage.make({ handle: 'reviewer' })).resolve(LoadUsage, usage)
+      s.expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
+        .resolve(LoadUsage, usage)
+        .resolve(PlanRoutes, unplanned)
       s.childEmit(SelectField, 'agent-harness', SelectFieldEvents.Changed({ value: 'codex' }))
       s.click(Locator.attr('data-agent-action', 'save'))
       s.expectExact(SaveAgent.make({ draft: { ...draftOf(agents[1] ?? agent('x', {})), harness: 'codex' }, creating: false })).resolve(
@@ -237,7 +324,9 @@ describe('the Agents panel', () => {
       const s = yield* HtmlScene.make(AgentsNoDeps, {})
       s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
       s.click(rowButton('reviewer'))
-      s.expectExact(LoadUsage.make({ handle: 'reviewer' })).resolve(LoadUsage, usage)
+      s.expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
+        .resolve(LoadUsage, usage)
+        .resolve(PlanRoutes, unplanned)
       s.click(Locator.attr('data-agent-action', 'start')).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: '', agent: 'reviewer' } }))
     }),
   )
@@ -249,7 +338,10 @@ describe('the Agents panel', () => {
       one.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
       two.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
       one.click(rowButton('reviewer'))
-      one.expectExact(LoadUsage.make({ handle: 'reviewer' })).resolve(LoadUsage, usage)
+      one
+        .expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
+        .resolve(LoadUsage, usage)
+        .resolve(PlanRoutes, unplanned)
       one.type(field('name'), 'Changed')
       one.expect(Locator.attr('data-agent-save-bar')).toExist()
       two.expect(Locator.attr('data-agents-welcome')).toExist()

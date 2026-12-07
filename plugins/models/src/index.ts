@@ -27,6 +27,7 @@ export {
   TokenUsage,
   ToolSpec,
 } from './contracts.ts'
+export { modelsPayers, modelsRoutes } from './routes-contracts.ts'
 export { type CatalogRow, ModelCatalog, type SnapshotRow } from './catalog.ts'
 export { modelsPlugin } from './models-plugin.ts'
 export { type CatalogEntry, defineProvider, type ProviderCall, type ProviderSpec } from './provider.ts'

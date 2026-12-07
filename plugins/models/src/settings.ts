@@ -1,5 +1,5 @@
 import { Schema } from 'effect'
-import { ModelId, Account, Price, ReasoningEffort, type ModelRequest } from './contracts.ts'
+import { ModelId, Account, ModelRoute, Price, ReasoningEffort, type ModelRequest } from './contracts.ts'
 
 /**
  * `plugins.builtin.models.config`: what the boot decodes before it loads this plugin, so it lives with the other
@@ -9,9 +9,13 @@ import { ModelId, Account, Price, ReasoningEffort, type ModelRequest } from './c
  */
 export const ModelsSettings = Schema.Struct({
   accounts: Schema.optionalKey(Schema.Array(Account)),
-  /** Each chain starts with the model callers ask for; retryable failures move to the next model. */
-  fallbacks: Schema.optionalKey(Schema.Array(Schema.NonEmptyArray(ModelId))).annotate({
-    description: 'Each chain starts with the model callers ask for; retryable failures move to the next model.',
+  /**
+   * Each chain starts with the model callers ask for; retryable failures move to the next entry. An entry is a model id
+   * (any account pays) or a route `{ model, account }` naming who pays: one id, or `{ ids, order, rest }`.
+   */
+  fallbacks: Schema.optionalKey(Schema.Array(Schema.NonEmptyArray(Schema.Union([ModelId, ModelRoute])))).annotate({
+    description:
+      'Each chain starts with the model callers ask for; retryable failures move to the next entry. An entry is a model id (any account pays) or { model, account } naming who pays: an account id, or { ids, order: listed|best, rest: stop|any }.',
   }),
   /** Overrides a provider's default price for a model id. */
   prices: Schema.optionalKey(Schema.Record(Schema.String, Price)).annotate({ description: "Overrides a provider's default price for a model id." }),
@@ -61,7 +65,7 @@ export type ModelsSettings = typeof ModelsSettings.Type
  * The scripted-model script file `MAOCODE_SCRIPTED_MODEL` names: the format the CLI and the web dev server read before
  * any plugin loads, so it lives here with the contract, not in the module that also builds the provider from it.
  */
-export const ScriptedFailure = Schema.Literals(['rate-limited', 'overloaded', 'server', 'auth', 'invalid-request'])
+export const ScriptedFailure = Schema.Literals(['rate-limited', 'overloaded', 'server', 'auth', 'quota', 'invalid-request'])
 export type ScriptedFailure = typeof ScriptedFailure.Type
 
 /** One scripted model response. Text and reasoning stream as the given deltas, in this order: reasoning, text, tool calls. */
