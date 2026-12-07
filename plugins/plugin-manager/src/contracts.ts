@@ -522,7 +522,11 @@ export const UpdateApplied = Schema.Struct({
   from: Schema.String,
   to: Schema.String,
   count: Schema.Int,
-  /** What finishes the update: install the dependencies when they changed, then restart the server. */
+  /** The steps the update ran after moving the checkout: the install when the lockfile changed, then the build. */
+  ran: Schema.Array(Schema.String),
+  /** The step that failed, with its last output lines; `null` when every step ran. */
+  problem: Schema.NullOr(Schema.String),
+  /** What a person runs to finish the update: the restart, after any step that failed. */
   next: Schema.Array(Schema.String),
   status: UpdateStatus,
 })
@@ -532,7 +536,7 @@ export const installationUpdate = defineOperation({
   id: 'installation.update',
   kind: 'mutation',
   description:
-    'Fast-forward the maocode checkout this installation runs from onto its fetched remote branch. Refuses a jj checkout, a diverged history or local edits the update would overwrite, with the commands to update by hand. Pushes nothing and restarts nothing: `next` names the install and restart that finish it. Requires confirm: true. Runs only when the user asked.',
+    'Move the maocode checkout this installation runs from onto its fetched remote branch (a git fast-forward, or `jj new <branch>@<remote>` for a jj checkout), then install when the lockfile changed and rebuild the CLI bundle. Refuses a diverged history or local changes, naming them, with the commands to update by hand. Pushes nothing and restarts nothing: `next` names the restart that finishes it. Requires confirm: true. Runs only when the user asked.',
   input: Schema.Struct({ confirm: Schema.Literal(true) }),
   output: UpdateApplied,
   error: PluginManagerError,

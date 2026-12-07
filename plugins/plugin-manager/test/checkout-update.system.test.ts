@@ -43,6 +43,14 @@ const fixture = (later: ReadonlyArray<string>) =>
     return { origin, checkout }
   })
 
+const jj = (cwd: string, ...args: ReadonlyArray<string>) =>
+  Sources.runCommand({
+    command: 'jj',
+    args: ['--config', 'user.name=Ada', '--config', 'user.email=ada@example.invalid', ...args],
+    cwd,
+    hint: 'jj is required for this test',
+  })
+
 const make = (checkout: string | null) => CheckoutUpdate.make({ checkout, remote: 'origin', branch: 'main' })
 
 describe('Update maocode: the checkout it runs from', () => {
@@ -114,7 +122,7 @@ describe('Update maocode: the checkout it runs from', () => {
   )
 
   it.effect(
-    'says what updates an installation that runs from no checkout or a missing one, and that a jj checkout updates by hand',
+    'says what updates an installation that runs from no checkout or a missing one',
     () =>
       Effect.gen(function* () {
         const none = yield* make(null)
@@ -125,20 +133,62 @@ describe('Update maocode: the checkout it runs from', () => {
         // A configured checkout that is not there names the setting that points at it.
         const gone = yield* (yield* make('/nonexistent/maocode')).status()
         assert.include(gone.unavailable ?? '', 'mao config set plugin-manager.updates')
-
-        const fs = yield* FileSystem.FileSystem
-        const path = yield* Path.Path
-        const { checkout } = yield* fixture(['feat: upstream'])
-        yield* git(checkout, 'fetch', '--quiet', 'origin', 'main')
-        yield* fs.makeDirectory(path.join(checkout, '.jj'))
-        const jj = yield* (yield* make(checkout)).status()
-        assert.strictEqual(jj.checkout?.vcs, 'jj')
-        assert.strictEqual(jj.behind, 1)
-        assert.isFalse(jj.canApply)
-        assert.include(jj.blocked ?? '', 'jj repository')
-        assert.include(jj.commands.join('\n'), 'jj git fetch --remote origin')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
+  )
+
+  /**
+   * Owner r70 #1: the live checkout is a jj workspace colocated with git, and Update… stayed grey with "update it by
+   * hand". A clean jj working copy moves onto the fetched trunk (`jj new main@origin`), then the update installs and
+   * builds, leaving only the restart; a working copy with changes is refused with the files named.
+   */
+  it.effect(
+    'updates a clean jj checkout onto the fetched trunk, builds it, and refuses one with local changes, naming them',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-update-jj-' })
+        const origin = path.join(root, 'origin')
+        const checkout = path.join(root, 'checkout')
+        yield* fs.makeDirectory(path.join(origin, 'apps', 'cli'), { recursive: true })
+        yield* git(origin, 'init', '--quiet', '--initial-branch=main')
+        // A checkout holds the CLI's build script; the build the update runs here leaves a git setting to prove it ran.
+        yield* fs.writeFileString(path.join(origin, 'apps', 'cli', 'build.ts'), 'export {}\n')
+        yield* commit(origin, 'README.md', 'chore: first revision')
+        yield* jj(root, 'git', 'clone', '--colocate', origin, checkout)
+        for (const message of ['feat: one', 'fix: two']) yield* commit(origin, `${message.length}.txt`, message)
+
+        const update = yield* CheckoutUpdate.make({ checkout, remote: 'origin', branch: 'main', build: ['git', 'config', 'maocode.built', 'yes'] })
+        const fetched = yield* update.fetch()
+        assert.strictEqual(fetched.checkout?.vcs, 'jj')
+        assert.strictEqual(fetched.behind, 2)
+        assert.isNull(fetched.blocked)
+        assert.isTrue(fetched.canApply)
+
+        const applied = yield* update.apply()
+        assert.strictEqual(applied.count, 2)
+        assert.strictEqual(applied.status.behind, 0)
+        assert.deepStrictEqual(applied.ran, ['git config maocode.built yes'])
+        assert.isNull(applied.problem)
+        assert.deepStrictEqual(applied.next, ['mao serve restart   # the new build takes the port over; turns in progress finish first'])
+        assert.strictEqual(yield* git(checkout, 'config', 'maocode.built'), 'yes')
+        // The working copy sits on the fetched trunk, empty: jj's own history, not a git fast-forward under it.
+        assert.strictEqual(yield* jj(checkout, 'log', '--no-graph', '-r', '@-', '-T', 'commit_id'), yield* git(origin, 'rev-parse', 'HEAD'))
+        assert.strictEqual(yield* jj(checkout, 'log', '--no-graph', '-r', '@', '-T', 'empty'), 'true')
+
+        yield* commit(origin, 'later.txt', 'feat: three')
+        yield* fs.writeFileString(path.join(checkout, 'local.txt'), 'a local edit\n')
+        const dirty = yield* update.fetch()
+        assert.strictEqual(dirty.behind, 1)
+        assert.isFalse(dirty.canApply)
+        assert.include(dirty.blocked ?? '', 'local.txt')
+        const refused = yield* Effect.flip(update.apply())
+        assert.include(refused.message, 'local.txt')
+        assert.include(refused.hint, 'jj')
+        assert.strictEqual(yield* fs.readFileString(path.join(checkout, 'local.txt')), 'a local edit\n')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
   )
 
   /**

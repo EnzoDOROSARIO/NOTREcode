@@ -8,9 +8,11 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * Updating the maocode checkout an installation runs from (owner round 9, ported from dshfiles' Settings › Update DSH):
- * read how far the checkout is behind its remote branch as last fetched, fetch on a person's request, and fast-forward
- * onto it. Nothing here pushes, restarts or rewrites local history: a jj checkout, a diverged branch or local edits get
- * the commands to update by hand instead.
+ * read how far the checkout is behind its remote branch as last fetched, fetch on a person's request, and move onto it:
+ * a git checkout fast-forwards, a jj one starts a new working-copy revision on the fetched trunk (`jj new main@origin`,
+ * what nixfiles' `mao-update` does). Then it installs when the lockfile changed and rebuilds the bundle, leaving the
+ * restart to a person. Nothing here pushes, restarts or rewrites local history: a diverged branch or local edits get the
+ * commands to update by hand instead.
  */
 
 const field = '\u001f'
@@ -117,6 +119,12 @@ const webRepository = (remote: string): string | null => {
   return path === null ? null : `https://github.com/${path}`
 }
 
+/** At most this many local files or revisions are named in a refusal; the rest are counted. */
+const named = 5
+
+const nameSome = (items: ReadonlyArray<string>) =>
+  items.length <= named ? items.join(', ') : `${items.slice(0, named).join(', ')} and ${items.length - named} more`
+
 const restart = 'mao serve restart   # the new build takes the port over; turns in progress finish first'
 
 /**
@@ -127,7 +135,13 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
   readonly checkout: string | null
   readonly remote: string
   readonly branch: string
+  /** The install that runs when the update changes the lockfile. */
+  readonly install?: ReadonlyArray<string>
+  /** The build that runs after every update of a checkout that holds the CLI's build script: what `mao-update` builds. */
+  readonly build?: ReadonlyArray<string>
 }) {
+  const install = options.install ?? ['pnpm', 'install', '--frozen-lockfile']
+  const build = options.build ?? ['node', buildScript, '--no-binaries']
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -161,16 +175,45 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       return Option.match(info.mtime, { onNone: () => null, onSome: date => date.getTime() })
     }).pipe(Effect.orElseSucceed(() => null))
 
-  /** Why the update cannot fast-forward the checkout itself, in the order a person would fix it. */
-  const blockerOf = (state: { readonly vcs: UpdateCheckout['vcs']; readonly ahead: number; readonly dirty: boolean }) => {
-    if (state.vcs === 'jj') return 'This checkout is a jj repository: update it by hand with the commands below, so jj keeps its own history.'
-    if (state.ahead > 0)
-      return `The checkout has ${TextKit.plural({ count: state.ahead, one: 'revision' })} ${tracking} does not: rebase or merge them by hand with the commands below.`
-    if (state.dirty) return 'The checkout has uncommitted edits: commit or stash them (`git stash`), then Update.'
-    return null
+  /**
+   * The files the working copy changes. jj reads its working-copy revision; `snapshot` lets it record edits made since
+   * its last command first, which only a person's check or update does: a read never writes jj's operation log.
+   */
+  const changedFiles = (vcs: UpdateCheckout['vcs'], directory: string, snapshot: boolean) => {
+    const viaGit = Effect.map(git(directory, ['status', '--porcelain', '--untracked-files=no']), output =>
+      output
+        .split('\n')
+        .map(line => line.slice(3).trim())
+        .filter(line => line.length > 0),
+    )
+    if (vcs === 'git') return viaGit
+    const args = ['diff', '--name-only', '-r', '@', ...(snapshot ? [] : ['--ignore-working-copy'])]
+    return provide(text({ command: 'jj', args, cwd: directory })).pipe(
+      Effect.map(output => output.split('\n').filter(line => line.length > 0)),
+      // A server whose PATH has no jj still sees the edits git sees against the working copy's parent.
+      Effect.catch(() => viaGit),
+    )
   }
 
-  const statusIn = (directory: string): Effect.Effect<UpdateStatus, ReturnType<typeof Store.failed>> =>
+  /** Why the update cannot move the checkout itself, in the order a person would fix it. */
+  const blockerOf = (state: {
+    readonly vcs: UpdateCheckout['vcs']
+    readonly ahead: number
+    /** The newest local revisions, at most `named`. */
+    readonly local: ReadonlyArray<string>
+    readonly changed: ReadonlyArray<string>
+  }) => {
+    if (state.ahead > 0) {
+      const more = state.ahead > state.local.length ? ` and ${state.ahead - state.local.length} more` : ''
+      return `The checkout has ${TextKit.plural({ count: state.ahead, one: 'revision' })} ${tracking} does not (${state.local.join(', ')}${more}): rebase or merge them by hand with the commands below.`
+    }
+    if (state.changed.length === 0) return null
+    return state.vcs === 'jj'
+      ? `The working copy has local changes in ${nameSome(state.changed)}: keep them in a revision (\`jj commit -m …\`) or drop them (\`jj restore\`), then Update.`
+      : `The checkout has uncommitted edits in ${nameSome(state.changed)}: commit or stash them (\`git stash\`), then Update.`
+  }
+
+  const statusIn = (directory: string, snapshot: boolean): Effect.Effect<UpdateStatus, ReturnType<typeof Store.failed>> =>
     Effect.gen(function* () {
       const vcs = yield* vcsOf(directory)
       const head = yield* git(directory, ['rev-parse', '--short=8', 'HEAD'])
@@ -192,16 +235,18 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
         behind === 0
           ? []
           : parseLog(yield* git(directory, ['log', `--max-count=${listed}`, `--format=%H${field}%ct${field}%an${field}%s${record}`, `HEAD..${tracking}`]))
-      const changed = behind === 0 ? [] : (yield* git(directory, ['diff', '--name-only', `HEAD...${tracking}`])).split('\n').filter(line => line.length > 0)
-      const dirty = (yield* git(directory, ['status', '--porcelain', '--untracked-files=no'])).length > 0
-      const blocked = behind === 0 ? null : blockerOf({ vcs, ahead, dirty })
+      const incomingFiles =
+        behind === 0 ? [] : (yield* git(directory, ['diff', '--name-only', `HEAD...${tracking}`])).split('\n').filter(line => line.length > 0)
+      const local = ahead === 0 ? [] : (yield* git(directory, ['log', `--max-count=${named}`, '--format=%h %s', `${tracking}..HEAD`])).split('\n')
+      const changed = behind === 0 ? [] : yield* changedFiles(vcs, directory, snapshot)
+      const blocked = behind === 0 ? null : blockerOf({ vcs, ahead, local, changed })
       return {
         checkout,
         behind,
         ahead,
         incoming,
-        files: changed.length,
-        installs: changed.includes('pnpm-lock.yaml'),
+        files: incomingFiles.length,
+        installs: incomingFiles.includes('pnpm-lock.yaml'),
         fetchedAt,
         canApply: behind > 0 && blocked === null,
         blocked,
@@ -232,7 +277,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     if (options.checkout === null) return unavailableStatus(notCheckout)
     const missing = yield* missingOf(options.checkout)
     if (missing !== null) return unavailableStatus(missing)
-    return yield* statusIn(options.checkout)
+    return yield* statusIn(options.checkout, false)
   })
 
   const fetch = Effect.fn('checkout updates fetch')(function* () {
@@ -251,24 +296,55 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
           }),
         )
       : provide(text({ command: 'git', args: ['fetch', '--quiet', options.remote, options.branch], cwd: options.checkout, timeout: '2 minutes' }))
-    return yield* statusIn(options.checkout)
+    return yield* statusIn(options.checkout, true)
   })
+
+  /**
+   * The install (when the lockfile changed) and the build, in order, after the checkout moved. A step that fails stops
+   * the rest: the update stays applied, and `next` names the failed step onward for a person to run by hand.
+   */
+  const finish = (directory: string, installs: boolean) =>
+    Effect.gen(function* () {
+      const hasBuild = yield* fs.exists(path.join(directory, buildScript)).pipe(Effect.orElseSucceed(() => false))
+      const steps = [...(installs ? [install] : []), ...(hasBuild ? [build] : [])]
+      const ran: Array<string> = []
+      for (const [index, step] of steps.entries()) {
+        const [command = '', ...args] = step
+        const line = step.join(' ')
+        const outcome = yield* provide(run({ command, args, cwd: directory, timeout: '10 minutes' })).pipe(Effect.result)
+        const failure =
+          outcome._tag === 'Failure'
+            ? outcome.failure.message
+            : outcome.success.exitCode === 0
+              ? null
+              : `${line} exited with ${outcome.success.exitCode}: ${(outcome.success.stderr || outcome.success.stdout).split('\n').slice(-5).join('\n')}`
+        if (failure !== null) return { ran, problem: failure, next: [...steps.slice(index).map(rest => `cd ${directory} && ${rest.join(' ')}`), restart] }
+        ran.push(line)
+      }
+      return { ran, problem: null, next: [restart] }
+    })
 
   const apply = Effect.fn('checkout update apply')(function* () {
     if (options.checkout === null) return yield* Store.failed(notCheckout, 'Run `mao upgrade` for this kind of install.')
     const directory = options.checkout
     const missing = yield* missingOf(directory)
     if (missing !== null) return yield* Store.failed(missing, 'Set plugin-manager.updates.checkout to the maocode checkout, then Check for updates.')
-    const before = yield* statusIn(directory)
+    const before = yield* statusIn(directory, true)
     if (before.behind === 0) return yield* Store.failed(`The checkout is already at ${tracking}.`, 'Check for updates first: there is nothing to apply.')
     if (before.blocked !== null) return yield* Store.failed(before.blocked, before.commands.join(' && '))
-    yield* git(directory, ['merge', '--ff-only', '--quiet', tracking])
-    const after = yield* statusIn(directory)
+    // jj moves its working copy onto the fetched trunk itself; under jj a git fast-forward would leave it to reconcile.
+    yield* before.checkout?.vcs === 'jj'
+      ? provide(text({ command: 'jj', args: ['new', `${options.branch}@${options.remote}`], cwd: directory }))
+      : git(directory, ['merge', '--ff-only', '--quiet', tracking])
+    const finished = yield* finish(directory, before.installs)
+    const after = yield* statusIn(directory, false)
     const applied: UpdateApplied = {
       from: before.checkout?.head ?? '',
       to: after.checkout?.head ?? '',
       count: before.behind,
-      next: [...(before.installs ? [`cd ${directory} && pnpm install`] : []), restart],
+      ran: finished.ran,
+      problem: finished.problem,
+      next: finished.next,
       status: after,
     }
     return applied

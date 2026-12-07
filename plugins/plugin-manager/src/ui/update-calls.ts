@@ -31,7 +31,7 @@ export class UpdateCalls {
     askPerson<Message>(dialogs, {
       plugin: 'plugin-manager',
       title: `Update maocode to ${TextKit.plural({ count: options.behind, one: 'new revision' })}?`,
-      body: `Moves the checkout onto ${options.branch}, keeping nothing it would overwrite. Nothing is pushed and the server does not restart.`,
+      body: `Moves the checkout onto ${options.branch}, keeping nothing it would overwrite, then installs and rebuilds it. Nothing is pushed and the server restarts only when you press Restart server.`,
       confirmLabel: 'Update',
       tone: 'primary',
       yes: options.yes,

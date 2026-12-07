@@ -172,14 +172,25 @@ describe('Update maocode', () => {
         .resolve(
           ApplyUpdate,
           UpdateMessage.Applied({
-            applied: { from: 'a1b2c3d4', to: 'yxvllqnt', count: 2, next: ['pnpm install', 'mao serve restart'], status: status() },
+            applied: {
+              from: 'a1b2c3d4',
+              to: 'yxvllqnt',
+              count: 2,
+              ran: ['pnpm install --frozen-lockfile', 'node apps/cli/build.ts --no-binaries'],
+              problem: null,
+              next: ['mao serve restart'],
+              status: status(),
+            },
             now,
           }),
         )
         .expect(Locator.attr('id', 'update-applied'))
         .toExist()
-        .expect(Locator.text('Updated a1b2c3d4 → yxvllqnt: 2 revisions'))
+        // Owner r70 #1: the update installs and builds itself; only the restart is left, one press away.
+        .expect(Locator.text('Updated a1b2c3d4 → yxvllqnt: 2 revisions, ran pnpm install --frozen-lockfile, then node apps/cli/build.ts --no-binaries'))
         .toExist()
+        .expect(Locator.attr('id', 'update-next'))
+        .toBeAbsent()
         .expect(Locator.attr('id', 'update-headline'))
         .toHaveText('maocode is up to date with origin/main')
         // The restart the update needs is one press: serve.restart hands the port to the new build.
@@ -202,6 +213,34 @@ describe('Update maocode', () => {
    * Owner report: the ids in What's new were text, so nothing let a person read a revision where it lives. Off GitHub
    * there is no page to open, and the id stays text rather than a link to nowhere.
    */
+  it.effect('panel: a build that fails after the update names the failure and the steps left to run by hand', () =>
+    Effect.gen(function* () {
+      const s = yield* panel()
+      s.resolve(LoadStatus, UpdateMessage.Loaded({ status: behind, now }))
+        .click(HtmlLocator.role('button', { name: 'Update…' }))
+        .resolve(AskUpdate, UpdateMessage.ConfirmedUpdate())
+        .resolve(
+          ApplyUpdate,
+          UpdateMessage.Applied({
+            applied: {
+              from: 'a1b2c3d4',
+              to: 'yxvllqnt',
+              count: 2,
+              ran: [],
+              problem: 'node apps/cli/build.ts --no-binaries exited with 1: out of memory',
+              next: ['cd /srv/maocode && node apps/cli/build.ts --no-binaries', 'mao serve restart'],
+              status: status(),
+            },
+            now,
+          }),
+        )
+        .expect(Locator.attr('id', 'update-problem'))
+        .toExist()
+        .expect(Locator.attr('id', 'update-next'))
+        .toExist()
+    }),
+  )
+
   it.effect('panel: a revision id opens its commit page, and stays text when the remote is not GitHub', () =>
     Effect.gen(function* () {
       const s = yield* panel()

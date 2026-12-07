@@ -375,7 +375,7 @@
     {
       "id": "update-maocode",
       "title": "Update maocode from the status bar",
-      "summary": "The status bar's Update \u00b7 N counts the revisions the maocode checkout is behind its fetched remote branch and opens a popover with what is new, Check for updates, Update\u2026 and Open details for Update maocode: the incoming revisions (id, subject, author), the files and installs they change, Check for updates (a fetch on the person's press) and Update\u2026 (a fast-forward after the page dialog, refused for a jj checkout, local edits or a diverged history, with the commands to update by hand).",
+      "summary": "The status bar's Update \u00b7 N counts the revisions the maocode checkout is behind its fetched remote branch and opens a popover with what is new, Check for updates, Update\u2026 and Open details for Update maocode: the incoming revisions (id, subject, author), the files and installs they change, Check for updates (a fetch on the person's press) and Update\u2026 (after the page dialog: a git fast-forward or, in a jj checkout, a new working-copy revision on the fetched trunk, then the install when the lockfile changed and the bundle build, leaving Restart server; refused for local changes or a diverged history, naming them, with the commands to update by hand).",
       "surfaces": ["web", "agent", "mcp"],
       "operations": ["installation.updates", "installation.fetchUpdates", "installation.update"],
       "proof": [
@@ -392,7 +392,12 @@
         {
           "kind": "system",
           "file": "plugins/plugin-manager/test/checkout-update.system.test.ts",
-          "test": "says what updates an installation that runs from no checkout or a missing one, and that a jj checkout updates by hand"
+          "test": "says what updates an installation that runs from no checkout or a missing one"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/checkout-update.system.test.ts",
+          "test": "updates a clean jj checkout onto the fetched trunk, builds it, and refuses one with local changes, naming them"
         },
         {
           "kind": "unit",

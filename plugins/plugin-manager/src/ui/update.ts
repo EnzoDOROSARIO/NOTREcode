@@ -334,6 +334,8 @@ const incomingView = UpdateDef.fragment((h, _model: UpdateModel, status: UpdateS
         h.dd.class(styles.value).children(String(status.files)),
         h.dt.class(styles.term).children('Installs'),
         h.dd.class(styles.value).children(status.installs ? 'dependencies changed: pnpm install' : 'nothing'),
+        h.dt.class(styles.term).children('Build'),
+        h.dd.class(styles.value).children('runs after the update'),
         h.dt.class(styles.term).children('Restart'),
         h.dd.class(styles.value).children('needed afterwards: the server keeps the code it started with'),
       ),
@@ -399,7 +401,7 @@ const checkView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateStatu
       Button(h, { props: { type: 'button', disabled: applying || !status.canApply }, onPress: UpdateMessage.ClickedUpdate() })
         .attr('data-update-action', 'apply')
         .class(buttonClasses.primarySm)
-        .children(model.busy === 'apply' ? 'Updating…' : 'Update…'),
+        .children(model.busy === 'apply' ? 'Updating and building…' : 'Update…'),
     ),
     factsView(h, model, status),
     status.unavailable === null ? [] : h.p.class(panelClasses.note).attr('id', 'update-unavailable').children(status.unavailable),
@@ -425,7 +427,9 @@ const appliedView = UpdateDef.fragment((h, model: UpdateModel, applied: UpdateAp
         h.p
           .class(styles.done)
           .attr('role', 'status')
-          .children(`Updated ${applied.from} → ${applied.to}: ${TextKit.plural({ count: applied.count, one: 'revision' })}`),
+          .children(
+            `Updated ${applied.from} → ${applied.to}: ${TextKit.plural({ count: applied.count, one: 'revision' })}${applied.ran.length === 0 ? '' : `, ran ${applied.ran.join(', then ')}`}`,
+          ),
         model.restarted === null
           ? Button(h, { props: { type: 'button', disabled: model.busy !== '' }, onPress: UpdateMessage.ClickedRestart() })
               .attr('data-update-action', 'restart')
@@ -440,7 +444,8 @@ const appliedView = UpdateDef.fragment((h, model: UpdateModel, applied: UpdateAp
             .attr('id', 'update-restarted')
             .attr('role', 'status')
             .children('The new server took over; turns in progress finish on the old one, and this page reconnects on its own.'),
-      h.pre.class(styles.commands).children(applied.next.join('\n')),
+      applied.problem === null ? [] : PanelParts.error(h, { message: applied.problem, id: 'update-problem' }),
+      applied.problem === null ? [] : h.pre.class(styles.commands).attr('id', 'update-next').children(applied.next.join('\n')),
     ),
 )
 
