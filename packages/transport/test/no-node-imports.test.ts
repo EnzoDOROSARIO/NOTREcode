@@ -151,6 +151,9 @@ const processReaders = [
   'bench/web-open/open.ts',
   // The TUI timeline bench takes its message count from `argv`; the timeline it measures is the TUI's own plain function.
   'bench/perf-hunt/tui-timeline.ts',
+  // The test-select replay reads its `--from`/`--to` flags from `argv` and sets the exit code when a planted bug slips
+  // through; the selector it replays runs through Effect services.
+  'bench/test-select/replay.ts',
   // The agent-browser spike's two hand-run entry scripts print a table and set the exit code for a failing run before any
   // Effect runtime exists in the process; everything they measure runs through Effect services.
   'poc/agent-browser/bench.ts',
