@@ -187,14 +187,20 @@ export const PanelBadge = Schema.Struct({
 })
 export type PanelBadge = typeof PanelBadge.Type
 
-/** One `SlotItem.when` clause: the slot param `param` `equals` a text, or is `not` it (a missing param reads as ''). */
+/**
+ * One `SlotItem.when` clause: the slot param `param` `equals` a text, is `not` it, or starts with `prefix` (a thread id's
+ * kind, `dsh:`); a missing param reads as ''.
+ */
 const SlotWhen = Schema.Struct({
   param: Schema.NonEmptyString,
   equals: Schema.optionalKey(Schema.String),
   not: Schema.optionalKey(Schema.String),
+  prefix: Schema.optionalKey(Schema.NonEmptyString),
 }).check(
   Schema.makeFilter(clause =>
-    (clause.equals === undefined) === (clause.not === undefined) ? `a when clause on ${clause.param} names exactly one of equals or not` : undefined,
+    [clause.equals, clause.not, clause.prefix].filter(value => value !== undefined).length === 1
+      ? undefined
+      : `a when clause on ${clause.param} names exactly one of equals, not or prefix`,
   ),
 )
 

@@ -9,16 +9,18 @@ import type { Schema } from 'effect'
 /** The params a slot's host hands its items: text from a view (`IslandParams`), JSON from a panel's stored params. */
 type SlotParams = Readonly<Record<string, Schema.Json | undefined>>
 
-/** One clause: the param `equals` a text, or is `not` it. The contract (`ui.ts`) refuses a clause with both or neither. */
+/** One clause: the param `equals` a text, is `not` it, or starts with `prefix`. The contract (`ui.ts`) refuses a clause naming none or several. */
 interface SlotWhenClause {
   readonly param: string
   readonly equals?: string
   readonly not?: string
+  readonly prefix?: string
 }
 
 /** Whether an item with `when` draws for `params`: no `when` always draws; a missing param reads as `''`. */
 export const slotWhenHolds = (options: { readonly when: ReadonlyArray<SlotWhenClause> | undefined; readonly params: SlotParams }): boolean =>
   options.when?.every(clause => {
     const value = String(options.params[clause.param] ?? '')
+    if (clause.prefix !== undefined) return value.startsWith(clause.prefix)
     return clause.equals === undefined ? value !== clause.not : value === clause.equals
   }) ?? true

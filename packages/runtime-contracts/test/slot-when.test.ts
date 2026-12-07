@@ -41,4 +41,14 @@ describe('SlotItem.when', () => {
     )
     assert.isTrue(slotWhenHolds({ when: [{ param: 'phone', equals: 'true' }], params: { phone: true } }))
   })
+
+  it('a prefix clause holds on a param that starts with it, so one kind of thread id draws an item (DSH sessions, `dsh:`)', () => {
+    const dsh = { ...stamp, when: [{ param: 'threadId', prefix: 'dsh:' }] } as const
+    assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(dsh), dsh)
+    assert.strictEqual(decode({ ...stamp, when: [{ param: 'threadId', prefix: 'dsh:', not: '' }] })._tag, 'Failure')
+    assert.strictEqual(decode({ ...stamp, when: [{ param: 'threadId', prefix: '' }] })._tag, 'Failure')
+    assert.isTrue(slotWhenHolds({ when: dsh.when, params: { threadId: 'dsh:session-1' } }))
+    assert.isFalse(slotWhenHolds({ when: dsh.when, params: { threadId: 'thr_1' } }))
+    assert.isFalse(slotWhenHolds({ when: dsh.when, params: {} }))
+  })
 })
