@@ -6,7 +6,7 @@ Plugin-first coding and multi-agent harness. Every piece of business logic is an
 
 These apply even without the global contract.
 
-1. Use `jj`, not `git`. One logical change per revision: Conventional Commit title, body says why, no `Co-Authored-By` or agent handles. Always pass `-m` to `jj describe` and `jj squash`: a bare command opens an editor and hangs.
+1. Use `jj`, not `git`. One logical change per revision: Conventional Commit title, body says why, a last line `Changelog: <what a user can now do, in their words>` or `Changelog: none` (plans/work/work-hierarchy.md WH29), no `Co-Authored-By` or agent handles. Always pass `-m` to `jj describe` and `jj squash`: a bare command opens an editor and hangs.
 2. Before a history edit, run `jj status` in each affected workspace. Never rewrite a revision another workspace holds as `@` or builds on. After a rebase, check `jj log -r 'conflicts()'`.
 3. Read a file before you overwrite it. Fix the cause with the smallest edit.
 4. Done means a fresh, focused check passed. A regression check fails before the fix and passes after. Report `Verified: <command> → <result>` and `Unverified: <what>`.

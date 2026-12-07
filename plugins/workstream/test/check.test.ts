@@ -76,13 +76,31 @@ describe('WorkstreamCheck.run', () => {
     const issues = WorkstreamCheck.run({
       files: [stream, plan(['- [ ] A ^aaaa0001'], [])],
       revisions: [
-        { commit: 'c1', description: 'feat\n\nWork-Done: aaaa0001' },
-        { commit: 'c2', description: 'feat\n\nWork-Item: zzzz0009' },
+        { commit: 'c1', description: 'feat\n\nWork-Done: aaaa0001\nChangelog: none' },
+        { commit: 'c2', description: 'feat\n\nWork-Item: zzzz0009\nChangelog: none' },
       ],
     })
     assert.deepStrictEqual(
       issues.map(issue => [issue.rule, issue.path]),
       [['unknown-id', 'revision c2']],
+    )
+  })
+})
+
+describe('WorkstreamCheck.run on the Changelog trailer (WH29)', () => {
+  it('warns about a pending revision that decides nothing, and never about the empty working copy', () => {
+    const issues = WorkstreamCheck.run({
+      files: [stream],
+      revisions: [
+        { commit: 'c1', description: 'feat(web): zoom\n\nChangelog: Zoom any image.' },
+        { commit: 'c2', description: 'test: more\n\nChangelog: none' },
+        { commit: 'c3', description: 'fix(cli): completions never boot' },
+        { commit: 'c4', description: '' },
+      ],
+    })
+    assert.deepStrictEqual(
+      issues.map(issue => [issue.rule, issue.severity, issue.path]),
+      [['missing-changelog', 'warning', 'revision c3']],
     )
   })
 })

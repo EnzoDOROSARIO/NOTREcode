@@ -8,7 +8,6 @@ import { SqlClient } from 'effect/sql'
 import { WorkstreamCheck } from './check.ts'
 import {
   operations,
-  type RecapItem,
   type ThreadWork,
   workstreamChangelog,
   workstreamCheck,
@@ -42,7 +41,13 @@ const exposures = exposeTools({
     {
       _tag: 'Tool',
       operation: workstreamChangelog.id,
-      render: { _tag: 'Text', lines: [{ each: 'lines', lines: ['{workstreamTitle}[[ › {planTitle}]]: {text}'], empty: 'nothing for users in this window.' }] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          { each: 'lines', lines: ['{area}: {text} ({source})'], empty: 'nothing for users in this window.' },
+          { each: 'missing', lines: ['no Changelog: line in {.}'] },
+        ],
+      },
     },
     {
       _tag: 'Tool',
@@ -154,19 +159,22 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       const view = (threadId: string) => Effect.map(store.list(threadId), nodes => ({ threadId, nodes }))
 
       return [
-        contribute(workstreamRecap).impl({ name: 'jj', strength: 'default', run: recap }),
-        contribute(workstreamChangelog).impl({
+        contribute(workstreamRecap).impl({
           name: 'jj',
           strength: 'default',
           run: input =>
             Effect.map(recap(input), result => ({
               from: result.from,
               to: result.to,
-              lines: WorkstreamRecap.changelog(result).toSorted((left: RecapItem, right: RecapItem) => {
-                const key = (item: RecapItem) => `${item.workstreamTitle}\u0000${item.planTitle ?? ''}\u0000${item.id}`
-                return key(left) < key(right) ? -1 : key(left) > key(right) ? 1 : 0
-              }),
+              items: result.items,
+              unattributed: result.unattributed,
+              unknown: result.unknown,
             })),
+        }),
+        contribute(workstreamChangelog).impl({
+          name: 'jj',
+          strength: 'default',
+          run: input => Effect.map(recap(input), result => ({ from: result.from, to: result.to, ...WorkstreamRecap.changelog(result) })),
         }),
         contribute(workstreamCheck).impl({
           name: 'jj',

@@ -70,7 +70,14 @@ describe('WorkstreamTrailers.parse', () => {
         '\n',
       ),
     )
-    assert.deepStrictEqual(links, { items: ['aaaa0001'], done: ['aaaa0002'], reverts: ['aaaa0003'], revertsCommit: null, projection: false })
+    assert.deepStrictEqual(links, {
+      items: ['aaaa0001'],
+      done: ['aaaa0002'],
+      reverts: ['aaaa0003'],
+      revertsCommit: null,
+      projection: false,
+      changelog: { _tag: 'Missing' },
+    })
     assert.strictEqual(WorkstreamTrailers.parse('Revert "x"\n\nThis reverts commit 0123456789abcdef.').revertsCommit, '0123456789abcdef')
     assert.isTrue(WorkstreamTrailers.parse('chore: ticks\n\nWork-Projection: ticks').projection)
   })
@@ -97,8 +104,9 @@ describe('WorkstreamRecap.compute', () => {
       },
     ])
     assert.deepStrictEqual(
-      WorkstreamRecap.changelog(recap).map(item => item.id),
-      ['aaaa0001'],
+      WorkstreamRecap.changelog(recap).lines.map(line => [line.text, line.source]),
+      [['new thing', 'subject']],
+      'a revision with no Changelog trailer falls back to its subject',
     )
   })
 
@@ -114,7 +122,7 @@ describe('WorkstreamRecap.compute', () => {
       ],
     )
     assert.deepStrictEqual(recap.unattributed, ['c2'])
-    assert.deepStrictEqual(WorkstreamRecap.changelog(recap), [])
+    assert.deepStrictEqual(WorkstreamRecap.changelog(recap).lines, [{ text: 'half of A', source: 'subject', area: 'other', commit: 'c1', items: ['aaaa0001'] }])
   })
 
   it('skips the lander projection revision and dedupes a rebased copy by change id', () => {
@@ -202,7 +210,7 @@ describe('WorkstreamRecap.compute', () => {
         '{"id":"aaaa0001","text":"A","workstream":"ws000001","workstreamTitle":"Web parity","plan":"pn000001","planTitle":"Plan pn000001","phases":["ph000001"],"audience":"user","state":"done","movedFrom":null,"revisions":["c2"]},' +
         '{"id":"aaaa0002","text":"B","workstream":"ws000001","workstreamTitle":"Web parity","plan":"pn000001","planTitle":"Plan pn000001","phases":["ph000001"],"audience":"user","state":"done","movedFrom":null,"revisions":["c1"]},' +
         '{"id":"aaaa0003","text":"C","workstream":"ws000001","workstreamTitle":"Web parity","plan":"pn000002","planTitle":"Plan pn000002","phases":["ph000001"],"audience":"internal","state":"partial","movedFrom":null,"revisions":["c1"]}' +
-        '],"unattributed":[],"unknown":[]}',
+        '],"unattributed":[],"unknown":[],"changelog":{"lines":[],"missing":["c1","c2"]}}',
     )
   })
 
@@ -227,5 +235,45 @@ describe('WorkstreamRecap.compute', () => {
         ['aaaa0005', 'ws000002', null, [], 'user'],
       ],
     )
+  })
+})
+
+describe('the Changelog trailer (WH29)', () => {
+  it('reads sentences, several per revision and once each, and an explicit none', () => {
+    const links = WorkstreamTrailers.parse(
+      [
+        'feat(web): zoom',
+        '',
+        'Changelog: Zoom and pan any image in a thread.',
+        'Changelog: Images dropped in get a thumbnail.',
+        'Changelog: Zoom and pan any image in a thread.',
+      ].join('\n'),
+    )
+    assert.deepStrictEqual(links.changelog, { _tag: 'Lines', lines: ['Zoom and pan any image in a thread.', 'Images dropped in get a thumbnail.'] })
+    assert.deepStrictEqual(WorkstreamTrailers.parse('test: more\n\nChangelog: none').changelog, { _tag: 'None' })
+    assert.deepStrictEqual(WorkstreamTrailers.parse('test: more\n\nChangelog: None').changelog, { _tag: 'None' })
+    assert.deepStrictEqual(WorkstreamTrailers.parse('feat: no decision').changelog, { _tag: 'Missing' })
+  })
+
+  it('takes the trailer first, skips none, falls back to a user-facing subject, and drops a reverted revision', () => {
+    const files = [workstream, phase, plan({ id: 'pn000001', lines: ['- [ ] A ^aaaa0001'] })]
+    const recap = WorkstreamRecap.compute({
+      history: [
+        landed('c1', 'feat(web): zoom images\n\nWork-Done: aaaa0001\nChangelog: Zoom and pan any image in a thread.'),
+        landed('c2', 'test(web): retake captures\n\nChangelog: none'),
+        landed('c3', 'fix(cli): completions never boot'),
+        landed('c4', 'chore: tidy'),
+        landed('cccc0005', 'feat(tui): a thing\n\nChangelog: The TUI does a thing.'),
+        landed('c6', 'Revert "feat(tui): a thing"\n\nThis reverts commit cccc0005.\n\nChangelog: none'),
+      ],
+      before: files,
+      after: files,
+    })
+    const changelog = WorkstreamRecap.changelog(recap)
+    assert.deepStrictEqual(changelog.lines, [
+      { text: 'completions never boot', source: 'subject', area: 'cli', commit: 'c3', items: [] },
+      { text: 'Zoom and pan any image in a thread.', source: 'trailer', area: 'web', commit: 'c1', items: ['aaaa0001'] },
+    ])
+    assert.deepStrictEqual(changelog.missing, ['c3', 'c4'], 'revisions that decided nothing, so a release editor can check them')
   })
 })

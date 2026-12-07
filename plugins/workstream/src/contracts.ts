@@ -53,10 +53,37 @@ const RecapView = Schema.Struct({
   unknown: Schema.Array(Schema.Struct({ id: Schema.String, revisions: Schema.Array(Schema.String) })),
 })
 
-const ChangelogView = Schema.Struct({ ...Window, lines: Schema.Array(RecapItem) })
+export const ChangelogLine = Schema.Struct({
+  /** The `Changelog:` sentence, or the subject after its `type(scope):` when the revision decided nothing. */
+  text: Schema.String,
+  source: Schema.Literals(['trailer', 'subject']),
+  /** The subject's Conventional Commit scope (its first one), else `other`. */
+  area: Schema.String,
+  commit: Schema.String,
+  /** Items the revision advanced or finished. */
+  items: Schema.Array(WorkId),
+})
+export type ChangelogLine = typeof ChangelogLine.Type
+
+const ChangelogView = Schema.Struct({
+  ...Window,
+  lines: Schema.Array(ChangelogLine),
+  /** Revisions in the window that carry no `Changelog:` line at all. */
+  missing: Schema.Array(Schema.String),
+})
 
 const CheckIssue = Schema.Struct({
-  rule: Schema.Literals(['malformed', 'duplicate-id', 'dangling-workstream', 'dangling-phase', 'phase-in-another-workstream', 'unknown-id']),
+  rule: Schema.Literals([
+    'malformed',
+    'duplicate-id',
+    'dangling-workstream',
+    'dangling-phase',
+    'phase-in-another-workstream',
+    'unknown-id',
+    'missing-changelog',
+  ]),
+  /** A warning is reported and does not fail `plans:check`. */
+  severity: Schema.Literals(['error', 'warning']),
   path: Schema.String,
   line: Schema.Int,
   message: Schema.String,
@@ -97,7 +124,7 @@ export const workstreamChangelog = defineOperation({
   id: 'workstream.changelog',
   kind: 'query',
   description:
-    'The changelog of a window: the items `workstream.recap` reports done whose audience is the user (`audience: user` on the file or ` #user` on the line), grouped by workstream then plan, from the same data. Turn the lines into prose with the changelog skill. Read-only.',
+    "The changelog of a window, decided at landing: every `Changelog: <sentence>` trailer of the revisions in the window (a reverted revision drops out, `Changelog: none` adds nothing), and for a `feat`, `fix` or `perf` revision with no `Changelog:` line its subject, marked `subject`. Lines are grouped by area (the subject's scope); `missing` lists the revisions that decided nothing. Turn the lines into release notes with the changelog skill. Read-only.",
   input: RecapInput,
   output: ChangelogView,
   error: WorkstreamFailure,

@@ -54,7 +54,7 @@ const scratchRepository = Effect.gen(function* () {
   ])
   yield* jj('commit', '-m', 'docs: the files plan')
   yield* jj('bookmark', 'create', 'base', '-r', '@-')
-  yield* jj('commit', '-m', 'feat: highlight\n\nWork-Done: aaaa0001')
+  yield* jj('commit', '-m', 'feat: highlight\n\nWork-Done: aaaa0001\nChangelog: Files highlights the lines a change touched.')
   yield* jj('commit', '-m', 'feat: half of edit\n\nWork-Item: aaaa0002')
   yield* jj('commit', '-m', 'chore: tidy')
   yield* jj('bookmark', 'create', 'main', '-r', '@-')
@@ -86,14 +86,18 @@ describe('workstream recap and changelog over jj', () => {
 
         const changelog = yield* kernel.invoke(workstreamChangelog, { root: scratch.root, from: 'base', to: 'main' })
         assert.deepStrictEqual(
-          changelog.lines.map(line => [line.id, line.text]),
-          [['aaaa0001', 'Highlight']],
+          changelog.lines.map(line => [line.text, line.source, line.items]),
+          [
+            ['Files highlights the lines a change touched.', 'trailer', ['aaaa0001']],
+            ['half of edit', 'subject', ['aaaa0002']],
+          ],
         )
+        assert.deepStrictEqual(changelog.missing, [scratch.linked, scratch.tidy])
 
         const check = yield* kernel.invoke(workstreamCheck, { root: scratch.root })
         assert.strictEqual(check.files, 2)
         assert.deepStrictEqual(
-          check.issues.map(issue => [issue.rule, issue.message.split(' ')[0]]),
+          check.issues.filter(issue => issue.severity === 'error').map(issue => [issue.rule, issue.message.split(' ')[0]]),
           [['unknown-id', 'zzzz0009']],
         )
       }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))

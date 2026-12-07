@@ -82,7 +82,9 @@ pnpm install --offline >/dev/null 2>&1
 timeout 900 node --run regen >/dev/null 2>&1
 node tooling/ui-scenes/main.ts --print >/dev/null 2>&1
 if [ -n "$(jj diff --name-only 2>/dev/null)" ]; then
-  jj describe -m "chore(regen): regenerate the generated files for $B on today's main" >/dev/null
+  jj describe -m "chore(regen): regenerate the generated files for $B on today's main
+
+Changelog: none" >/dev/null
   T=$(jj log -r @ --no-graph -T 'commit_id.short(12)'); jj new >/dev/null 2>&1
 fi
 # Size budgets: helpers never edit them; the measured build on the integrated tree decides (set-budgets.sh, which the
@@ -91,7 +93,9 @@ RAISES=$(bash "$HERE/set-budgets.sh" 2>/dev/null)
 if [ -n "$RAISES" ]; then
   jj describe -m "build: size budgets for $B on today's main
 
-$RAISES" >/dev/null
+$RAISES
+
+Changelog: none" >/dev/null
   T=$(jj log -r @ --no-graph -T 'commit_id.short(12)'); jj new >/dev/null 2>&1
 fi
 # A capture main left stale under the line is retaken here, one group at a time, and committed on the line; a group with
@@ -114,11 +118,17 @@ retake_stale() {
 }
 RETAKEN=$(retake_stale)
 if [ -n "$RETAKEN" ] && [ -n "$(jj diff --name-only 2>/dev/null)" ]; then
-  jj describe -m "test(web): retake $RETAKEN on today's main" >/dev/null
+  jj describe -m "test(web): retake $RETAKEN on today's main
+
+Changelog: none" >/dev/null
   T=$(jj log -r @ --no-graph -T 'commit_id.short(12)'); jj new >/dev/null 2>&1
   echo "$B: retook $RETAKEN"
 fi
 CC=$(timeout 900 node --run captures:check 2>&1 | tail -3); echo "$B: captures: $(echo "$CC" | tail -1)"
+# Every revision decides its changelog line at landing (WH29): `Changelog: <sentence>` or `Changelog: none`. Warned,
+# not refused, while the habit forms; plans:check names each revision that decided nothing.
+MISSING=$(node tooling/plans-check/main.ts --revset "main@origin..$T" 2>&1 | grep -c 'missing-changelog' || true)
+[ "${MISSING:-0}" != 0 ] && echo "$B: WARNING $MISSING revision(s) without a Changelog: line (node tooling/plans-check/main.ts --revset 'main@origin..$T' lists them)"
 jj new main@origin >/dev/null 2>&1
 case "$CC" in *"every committed capture"*) ;; *) echo "$B: STALE captures, not landing"; echo "$CC"; exit 3 ;; esac
 

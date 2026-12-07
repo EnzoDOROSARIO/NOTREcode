@@ -1,4 +1,4 @@
-import type { RecapItem } from './contracts.ts'
+import type { ChangelogLine, RecapItem } from './contracts.ts'
 import type { Audience, WorkFile, WorkId, WorkItem } from './markdown.ts'
 import { type RevisionLinks, WorkstreamTrailers } from './trailers.ts'
 
@@ -25,6 +25,8 @@ interface Recap {
   readonly unattributed: ReadonlyArray<string>
   /** Ids linked in the window that neither tip's work files know. */
   readonly unknown: ReadonlyArray<{ readonly id: string; readonly revisions: ReadonlyArray<string> }>
+  /** The window's changelog lines (WH29) and the revisions that decided nothing. */
+  readonly changelog: { readonly lines: ReadonlyArray<ChangelogLine>; readonly missing: ReadonlyArray<string> }
 }
 
 interface Linked {
@@ -117,6 +119,34 @@ const audienceOf = (placed: Placed): Audience => placed.item.audience ?? placed.
 
 const phasesOf = (file: WorkFile): ReadonlyArray<WorkId> => (file.kind === 'phase' ? [file.id] : file.phases)
 
+const subjectPattern = /^(\w+)(?:\(([^)]*)\))?!?:\s*(.+)$/u
+/** Subject types a person using the product sees; a revision of another type with no `Changelog:` line adds nothing. */
+const userFacingTypes = new Set(['feat', 'fix', 'perf'])
+
+/**
+ * The changelog decided at landing (WH29): each revision's `Changelog:` sentences, else the subject of a user-facing
+ * revision, never a reverted revision or the lander's projection. Grouped by area, in landing order inside an area.
+ */
+const changelogOf = (window: ReadonlyArray<Parsed>): Recap['changelog'] => {
+  const lines: Array<ChangelogLine> = []
+  const missing: Array<string> = []
+  for (const each of effectiveRevisions(window)) {
+    if (each.links.projection) continue
+    const subject = subjectPattern.exec(each.revision.description.split(/\r?\n/u)[0]?.trim() ?? '')
+    const area = subject?.[2]?.split(',')[0]?.trim() || 'other'
+    const base = { area, commit: each.revision.commit, items: [...new Set([...each.links.items, ...each.links.done])].sort() }
+    const decision = each.links.changelog
+    if (decision._tag === 'Lines') for (const text of decision.lines) lines.push({ text, source: 'trailer', ...base })
+    if (decision._tag !== 'Missing') continue
+    missing.push(each.revision.commit)
+    if (subject !== null && userFacingTypes.has(subject[1] ?? '') && each.links.revertsCommit === null)
+      lines.push({ text: subject[3] ?? '', source: 'subject', ...base })
+  }
+  const order = new Map(lines.map((line, index) => [line, index]))
+  lines.sort((left, right) => (left.area === right.area ? (order.get(left) ?? 0) - (order.get(right) ?? 0) : left.area < right.area ? -1 : 1))
+  return { lines, missing }
+}
+
 const compute = (input: {
   readonly history: ReadonlyArray<LandedRevision>
   readonly before: ReadonlyArray<WorkFile>
@@ -169,10 +199,10 @@ const compute = (input: {
     .filter(each => each.revision.inWindow && !each.links.projection)
     .filter(each => each.links.items.length + each.links.done.length + each.links.reverts.length === 0 && each.links.revertsCommit === null)
     .map(each => each.revision.commit)
-  return { items, unattributed, unknown }
+  return { items, unattributed, unknown, changelog: changelogOf(parsed.filter(each => each.revision.inWindow)) }
 }
 
-/** The changelog's line set (WH14): items finished in the window whose audience is the user. */
-const changelog = (recap: Recap): ReadonlyArray<RecapItem> => recap.items.filter(item => item.state === 'done' && item.audience === 'user')
+/** The changelog of the window: trailer lines first, subjects as the fallback (WH29). */
+const changelog = (recap: Recap): Recap['changelog'] => recap.changelog
 
 export const WorkstreamRecap = { compute, changelog }

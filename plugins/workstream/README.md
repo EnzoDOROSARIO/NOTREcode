@@ -31,16 +31,19 @@ A landed revision names items in trailers: `Work-Item: <id>` advances, `Work-Don
 cancels one item, a `This reverts commit <hash>` line cancels a whole revision, and `Work-Projection: ticks` marks the
 lander's tick revision, which the recap skips. A ticked box with no trailer is reported as claimed, never as done.
 
+`Changelog: <sentence>` (several allowed) or `Changelog: none` is the revision's changelog decision, made when it lands
+(WH29). `plans:check` warns about a pending revision without one, and land-line prints how many a line is missing.
+
 ## Operations
 
-| Operation              | Kind     | What                                                                                            |
-| ---------------------- | -------- | ----------------------------------------------------------------------------------------------- |
-| `workstream.recap`     | query    | `{ from, to?, root? }`: every changed item with its state and revisions, unattributed revisions |
-| `workstream.changelog` | query    | the same data, done items whose audience is the user, grouped by workstream then plan           |
-| `workstream.check`     | query    | the `plans:check` rules over the working copy and `trunk()..@`                                  |
-| `workstream.link`      | mutation | a thread works on these workstreams, phases, plans or items (several at once)                   |
-| `workstream.unlink`    | mutation | removes links                                                                                   |
-| `workstream.thread`    | query    | a thread's links; the context column's **Work** card reads it                                   |
+| Operation              | Kind     | What                                                                                                            |
+| ---------------------- | -------- | --------------------------------------------------------------------------------------------------------------- |
+| `workstream.recap`     | query    | `{ from, to?, root? }`: every changed item with its state and revisions, unattributed revisions                 |
+| `workstream.changelog` | query    | the window's `Changelog:` sentences by area, subjects of `feat`/`fix`/`perf` revisions with none, and `missing` |
+| `workstream.check`     | query    | the `plans:check` rules over the working copy and `trunk()..@`                                                  |
+| `workstream.link`      | mutation | a thread works on these workstreams, phases, plans or items (several at once)                                   |
+| `workstream.unlink`    | mutation | removes links                                                                                                   |
+| `workstream.thread`    | query    | a thread's links; the context column's **Work** card reads it                                                   |
 
 Each is an agent tool, an MCP tool, a `mao workstream …` command and a palette row. The recap reads jj directly
 (`src/repo.ts`, read-only): `vcs.log` and `vcs.show` give first lines and changed paths, not whole descriptions of many

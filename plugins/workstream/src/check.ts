@@ -6,10 +6,12 @@ import { WorkstreamTrailers } from './trailers.ts'
  * so `node --run plans:check`, the `workstream.check` operation and the lander report the same issues in the same order.
  */
 
-type CheckRule = 'malformed' | 'duplicate-id' | 'dangling-workstream' | 'dangling-phase' | 'phase-in-another-workstream' | 'unknown-id'
+type CheckRule = 'malformed' | 'duplicate-id' | 'dangling-workstream' | 'dangling-phase' | 'phase-in-another-workstream' | 'unknown-id' | 'missing-changelog'
 
 interface CheckIssue {
   readonly rule: CheckRule
+  /** `warning` is reported without failing: a revision with no `Changelog:` line (WH29, warn first). */
+  readonly severity: 'error' | 'warning'
   /** The file, or `revision <commit>` for a description. */
   readonly path: string
   readonly line: number
@@ -33,7 +35,7 @@ const run = (input: {
     const read = WorkstreamMarkdown.read(each)
     if (read._tag === 'Work') files.push(read.file)
     if (read._tag === 'Malformed')
-      for (const issue of read.issues) issues.push({ rule: 'malformed', path: read.path, line: issue.line, message: issue.message })
+      for (const issue of read.issues) issues.push({ rule: 'malformed', severity: 'error', path: read.path, line: issue.line, message: issue.message })
   }
   const byId = new Map<WorkId, WorkFile>()
   const seen = new Map<WorkId, Array<{ readonly path: string; readonly line: number }>>()
@@ -46,16 +48,29 @@ const run = (input: {
   for (const [id, places] of seen)
     if (places.length > 1)
       for (const place of places)
-        issues.push({ rule: 'duplicate-id', ...place, message: `${id} is used ${String(places.length)} times; give each node and item its own id` })
+        issues.push({
+          rule: 'duplicate-id',
+          severity: 'error',
+          ...place,
+          message: `${id} is used ${String(places.length)} times; give each node and item its own id`,
+        })
   for (const file of files) {
     if (file.kind !== 'workstream' && byId.get(file.workstream)?.kind !== 'workstream')
-      issues.push({ rule: 'dangling-workstream', path: file.path, line: 1, message: `workstream ${file.workstream} names no workstream file` })
+      issues.push({
+        rule: 'dangling-workstream',
+        severity: 'error',
+        path: file.path,
+        line: 1,
+        message: `workstream ${file.workstream} names no workstream file`,
+      })
     for (const phase of file.phases) {
       const target = byId.get(phase)
-      if (target?.kind !== 'phase') issues.push({ rule: 'dangling-phase', path: file.path, line: 1, message: `phase ${phase} names no phase file` })
+      if (target?.kind !== 'phase')
+        issues.push({ rule: 'dangling-phase', severity: 'error', path: file.path, line: 1, message: `phase ${phase} names no phase file` })
       else if (target.workstream !== file.workstream)
         issues.push({
           rule: 'phase-in-another-workstream',
+          severity: 'error',
           path: file.path,
           line: 1,
           message: `phase ${phase} belongs to workstream ${target.workstream}, not ${file.workstream}`,
@@ -64,9 +79,24 @@ const run = (input: {
   }
   for (const revision of input.revisions ?? []) {
     const links = WorkstreamTrailers.parse(revision.description)
+    // An empty description is the working copy or a revision still being written, not a landing.
+    if (links.changelog._tag === 'Missing' && revision.description.trim().length > 0)
+      issues.push({
+        rule: 'missing-changelog',
+        severity: 'warning',
+        path: `revision ${revision.commit}`,
+        line: 1,
+        message: 'no Changelog: line; add `Changelog: <what a user can now do>` or `Changelog: none` to the description',
+      })
     for (const id of [...new Set([...links.items, ...links.done, ...links.reverts])].sort())
       if (!seen.has(id))
-        issues.push({ rule: 'unknown-id', path: `revision ${revision.commit}`, line: 1, message: `${id} is named by a trailer but no work file holds it` })
+        issues.push({
+          rule: 'unknown-id',
+          severity: 'error',
+          path: `revision ${revision.commit}`,
+          line: 1,
+          message: `${id} is named by a trailer but no work file holds it`,
+        })
   }
   return issues.sort(compare)
 }

@@ -192,6 +192,10 @@ A read-only audit by the strongest model over the landed range (`<base>::main@or
     did not import) gets its fixer on `autofix-<line>`, and the lead is messaged when the fixer starts and when the branch
     appears; the lead lands it or deletes it. `relay-cachyos.sh` never relays an `l-*` branch (2026-12-06: three relayed
     fixer pushes moved landing lines under the lead).
+11. **Every revision decides its changelog line.** A helper's brief requires a last description line
+    `Changelog: <what a user can now do>` or `Changelog: none` on each revision (plans/work/work-hierarchy.md WH29);
+    `node --run plans:check` warns about a pending revision without one and land-line prints the count before it
+    queues the line. `workstream.changelog` and the `changelog` skill word releases from these lines.
 
 ## 11. Known reds
 
