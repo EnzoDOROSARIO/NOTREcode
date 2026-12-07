@@ -18,7 +18,7 @@ export const handoffExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: threadsHandoff.id,
-    cli: { path: ['threads', 'handoff'], positional: threadArgument, flags: targetFlags },
+    cli: { path: ['threads', 'handoff'], positional: [...threadArgument, 'to.agent'], flags: targetFlags },
     render: {
       _tag: 'Text',
       lines: [

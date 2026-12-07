@@ -4,8 +4,10 @@ import { Schema } from 'effect'
 const CliFlagName = Schema.Union([Schema.NonEmptyString, Schema.Struct({ name: Schema.NonEmptyString, aliases: Schema.Array(Schema.NonEmptyString) })])
 
 /**
- * One positional argument: the input field it sets, and the environment variable read when it is omitted
- * (`MAO_THREAD_ID` inside an agent turn). An array field takes every remaining argument (`<file…>`); it comes last.
+ * One positional argument: the input field it sets (dotted for a nested one, `to.agent`), and the environment variable
+ * read when it is omitted (`MAO_THREAD_ID` inside an agent turn). An array field takes every remaining argument
+ * (`<file…>`); it comes last. A plugin's `/` command whose declared input already sets a positional skips it, so
+ * `/fork 12` fills `atSeq` after the open thread.
  */
 const CliPositional = Schema.Union([Schema.NonEmptyString, Schema.Struct({ field: Schema.NonEmptyString, env: Schema.optionalKey(Schema.NonEmptyString) })])
 

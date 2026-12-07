@@ -125,7 +125,8 @@ const positionalsOf = (operation: ExposedOperation, fields: ReadonlyArray<FieldS
   }
   return declared.flatMap(entry => {
     const name = typeof entry === 'string' ? entry : entry.field
-    const field = fields.find(each => each.key.length === 1 && each.key[0] === name && each.type !== 'json' && each.type !== 'boolean')
+    // A nested field is named by its dotted path (`to.agent` for `mao threads handoff <thread> <agent>`).
+    const field = fields.find(each => each.key.join('.') === name && each.type !== 'json' && each.type !== 'boolean')
     return field === undefined ? [] : [{ field, env: typeof entry === 'string' ? undefined : entry.env, variadic: field.repeated }]
   })
 }

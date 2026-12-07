@@ -148,4 +148,37 @@ describe('slash commands plugins contribute', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
     30_000,
   )
+
+  it('/fork 12 and /fork --at-seq 12 run the same fork, and the menu shows the short form', () => {
+    const [fork] = ComposerCommands.read([
+      {
+        _tag: 'ComposerCommand',
+        plugin: 'threads',
+        id: 'threads.fork',
+        slash: 'fork',
+        title: 'Fork',
+        section: 'thread',
+        run: { _tag: 'Page', command: 'page.palette.tool', input: { operation: 'threads.fork' } },
+        terminal: { _tag: 'Operation', operation: 'threads.fork', input: { threadId: '{threadId}' } },
+        opens: 'id',
+        needsThread: true,
+      },
+    ])
+    if (fork === undefined) return assert.fail('fork is read')
+    const forkTool = {
+      ...tool('threads.fork'),
+      inputSchema: { type: 'object', properties: { threadId: { type: 'string' }, atSeq: { type: 'integer' } }, required: ['threadId'] },
+      cli: { flags: { threadId: 'thread' }, positional: [{ field: 'threadId', env: 'MAO_THREAD_ID' }, 'atSeq'] },
+    }
+    const start = model({ selected: 't-1', tools: [forkTool], composerCommands: [fork], composer: { text: '', caret: 0 } })
+    assert.strictEqual(Slash.rows({ ...start, composer: { text: '/fork', caret: 5 } }).find(row => row.name === 'fork')?.label, '/fork [at-seq]')
+    const sent = (line: string) => {
+      let next = start
+      for (const character of line) next = Update.apply(next, char(character)).model
+      const invoke = Update.apply(next, key('return')).commands.find(command => command._tag === 'Invoke')
+      return invoke?._tag === 'Invoke' ? JSON.parse(invoke.input) : undefined
+    }
+    assert.deepStrictEqual(sent('/fork 12'), { threadId: 't-1', atSeq: 12 })
+    assert.deepStrictEqual(sent('/fork --at-seq 12'), { threadId: 't-1', atSeq: 12 })
+  })
 })

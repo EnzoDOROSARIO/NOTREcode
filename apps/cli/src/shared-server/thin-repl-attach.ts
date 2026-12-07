@@ -6,7 +6,7 @@ import { commandTable } from '../command-table.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { attachFailureLine } from './failure.ts'
 import { callGenerated } from '../exposed/call.ts'
-import { generatedArgv } from '../exposed/slash-argv.ts'
+import { SlashArgv } from '@maocode/cli-plugin/argv'
 import { exposedManifest } from '../exposed/manifest.ts'
 import { exposedPlan, type GeneratedCommand } from '../exposed/plan.ts'
 import { Output } from '../output.ts'
@@ -298,7 +298,7 @@ export const attachThin = (options: {
                 : `unknown command /${words.join(' ')}; /help lists what you can run.`,
             )
           }
-          const argv = generatedArgv(command, words.slice(command.path.length))
+          const argv = SlashArgv.parse({ command, words: words.slice(command.path.length) })
           if (argv === undefined)
             return yield* out.status(`usage: /${command.path.join(' ')} … (flags are --<name> <value>; --input <json> sets the whole input)`)
           const current = yield* Ref.get(state)

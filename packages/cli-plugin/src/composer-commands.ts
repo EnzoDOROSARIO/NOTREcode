@@ -1,4 +1,5 @@
 import { FieldPath, fieldOf } from '@maocode/runtime-contracts/status-items'
+import { kebab } from '@maocode/runtime-contracts/kebab'
 import { Option, Result, Schema } from 'effect'
 
 const OperationRun = Schema.TaggedStruct('Operation', { operation: Schema.String, input: Schema.Record(Schema.String, Schema.Json) })
@@ -40,6 +41,7 @@ class ComposerOpensMissing extends Schema.TaggedError<ComposerOpensMissing>()('C
 }) {}
 
 const decodeList = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))
+const isJsonObject = Schema.is(Schema.Record(Schema.String, Schema.Json))
 const decodeOne = Schema.decodeUnknownOption(Declared)
 
 const terminalOf = (declared: typeof Declared.Type): ReadonlyArray<ContributedSlash> => {
@@ -85,9 +87,39 @@ const opened = (command: ContributedSlash, answer: Schema.Json): Result.Result<s
   )
 }
 
+/**
+ * The dotted input fields the terminal fills itself (`threadId` from `{threadId}`): the positionals typed words skip. A
+ * declared constant (`status: 'unread'`) is a default a typed word overrides (`/inbox all`).
+ */
+const preset = (command: ContributedSlash): ReadonlySet<string> => {
+  const paths = (value: Schema.Json, prefix: string): ReadonlyArray<string> =>
+    isJsonObject(value)
+      ? Object.entries(value).flatMap(([key, nested]) => paths(nested, `${prefix}${key}.`))
+      : value === '{threadId}'
+        ? [prefix.slice(0, -1)]
+        : []
+  return new Set(paths(command.input, ''))
+}
+
+/**
+ * The positionals typed words fill after the name, in order: the operation's `cli.positional` fields its declared input
+ * leaves open (`/fork <at-seq>`, `/handoff <agent>`, `/rewind <checkpoint-id>`, `/inbox <status>`).
+ */
+const argumentsOf = (command: ContributedSlash, positional: ReadonlyArray<string | { readonly field: string }>): ReadonlyArray<string> => {
+  const set = preset(command)
+  return positional.map(entry => (typeof entry === 'string' ? entry : entry.field)).filter(field => !set.has(field))
+}
+
+/** `/fork [at-seq]`: the name and its open positionals, as help and the slash menu show it. */
+const usage = (command: ContributedSlash, positional: ReadonlyArray<string | { readonly field: string }>): string =>
+  [`/${command.slash}`, ...argumentsOf(command, positional).map(field => `[${kebab(field.slice(field.lastIndexOf('.') + 1))}]`)].join(' ')
+
 /** The plugins' composer `/` commands as a terminal reads and runs them. */
 export class ComposerCommands {
   static readonly read = read
   static readonly input = input
   static readonly opened = opened
+  static readonly preset = preset
+  static readonly arguments = argumentsOf
+  static readonly usage = usage
 }

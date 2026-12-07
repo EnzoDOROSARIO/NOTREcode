@@ -1,4 +1,4 @@
-import type { ContributedSlash } from '@maocode/cli-plugin/composer-commands'
+import { type ContributedSlash, ComposerCommands } from '@maocode/cli-plugin/composer-commands'
 import type { ContributedScreen } from '@maocode/cli-plugin/tui'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import { rankByLabel } from './fuzzy.ts'
@@ -139,7 +139,7 @@ const allRows = (model: Model): ReadonlyArray<SlashRow> => {
       {
         key: `slash:${command.slash}`,
         name: command.slash,
-        label: `/${command.slash}`,
+        label: ComposerCommands.usage(command, tool.cli?.positional ?? []),
         detail: `${command.title} · ${command.description ?? command.operation}`,
         argument: 'optional',
         action: { _tag: 'Contributed', command, tool },

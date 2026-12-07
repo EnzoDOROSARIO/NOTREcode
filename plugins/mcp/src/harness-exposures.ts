@@ -214,7 +214,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'threads.fork',
-    cli: { capabilities: [], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] },
+    cli: { capabilities: [], flags: { threadId: 'thread' }, positional: [threadArgument('threadId'), 'atSeq'] },
     render: { _tag: 'Text', lines: ['{id}', '{title}'] },
   },
   {

@@ -2,6 +2,7 @@
 import { type AgentInfo, agentInterrupt, agentSteer, agentsList } from '@maocode/agent-loop/contracts'
 import { ContextReminder } from '@maocode/agent-loop/context-reminder'
 import { agentMode, agentPlanApprove } from '@maocode/agent-loop/modes'
+import { SlashArgv } from '@maocode/cli-plugin/argv'
 import { type ContributedSlash, ComposerCommands } from '@maocode/cli-plugin/composer-commands'
 import { modelsList } from '@maocode/models/contracts'
 import { type PendingApproval, runsGet, runsWatch, RunStates } from '@maocode/runs/contracts'
@@ -13,9 +14,8 @@ import type { KernelShape } from '@maocode/kernel'
 import { commandTable, replCommands } from './command-table.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 import type { GeneratedCall } from './exposed/call.ts'
-import { generatedArgv } from './exposed/slash-argv.ts'
 import { exposedManifest } from './exposed/manifest.ts'
-import { exposedPlan } from './exposed/plan.ts'
+import { exposedPlan, type GeneratedCommand } from './exposed/plan.ts'
 import { type EditorKey, type EditorState, lineEditor } from './line-editor.ts'
 import { expandMentions, mentionCandidates, mentionLimit } from './mentions.ts'
 import { Output } from './output.ts'
@@ -262,6 +262,9 @@ const generatedEntries = Effect.map(exposedOperations, operations => exposedPlan
 
 /** The run an answer started (`threads.handoff` with `run`), which a thin terminal binds to once it moved to the thread. */
 const decodeRunId = Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String }))
+
+/** The input fields a generated command's positionals set, dotted (`threadId`, `atSeq`, `to.agent`). */
+const positionalFields = (command: GeneratedCommand) => command.positionals.map(positional => positional.field.key.join('.'))
 
 /** An operation's answer as the JSON it travelled as. */
 const decodeAnswer = Schema.decodeUnknownOption(Schema.Json)
@@ -714,8 +717,13 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           Effect.map(ComposerCommands.read),
           Effect.orElseSucceed(() => []),
         )
-        for (const command of contributed)
-          if (!replCommands.some(own => own.name === command.slash)) yield* out.line(`${`/${command.slash}`.padEnd(28)}${command.description ?? command.title}`)
+        const operations = yield* exposedOperations
+        for (const command of contributed) {
+          if (replCommands.some(own => own.name === command.slash)) continue
+          const generated = exposedPlan.forOperation({ operations, operation: command.operation })
+          const usage = ComposerCommands.usage(command, generated === undefined ? [] : positionalFields(generated))
+          yield* out.line(`${usage.padEnd(28)}${command.description ?? command.title}`)
+        }
         yield* out.line(`${'!<command>'.padEnd(28)}Run a shell command in the project (shell.run).`)
         yield* out.line(`${'@path'.padEnd(28)}Attach a file's content to your message.`)
         yield* out.line('')
@@ -748,10 +756,10 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
             return yield* out.status(
               `/${command.slash} runs ${command.operation}, which this connection does not expose; \`mao ops describe ${command.operation}\` says why.`,
             )
-          const argv = generatedArgv(generated, words)
+          const argv = SlashArgv.parse({ command: generated, words, preset: ComposerCommands.preset(command) })
           if (argv === undefined)
             return yield* out.status(
-              `usage: /${command.slash} [flags of \`mao ${generated.path.join(' ')}\`] (\`mao ${generated.path.join(' ')} --help\` lists them)`,
+              `usage: ${ComposerCommands.usage(command, positionalFields(generated))} [flags of \`mao ${generated.path.join(' ')}\`] (\`mao ${generated.path.join(' ')} --help\` lists them)`,
             )
           // The plugin set the opt-in in its declaration (`/rewind <id>`: typing the id is the confirmation).
           const confirmed = generated.confirmKey !== undefined && input[generated.confirmKey] === true

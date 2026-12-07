@@ -9,7 +9,8 @@
     ".": "./src/index.ts",
     "./presentation": "./src/presentation.ts",
     "./composer-commands": "./src/composer-commands.ts",
-    "./tui": "./src/tui.ts"
+    "./tui": "./src/tui.ts",
+    "./argv": "./src/argv.ts"
   },
   "dependencies": {
     "@maocode/kernel": "workspace:*",

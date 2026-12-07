@@ -1,4 +1,5 @@
 import type { AgentEvent } from '@maocode/agent-loop/contracts'
+import { SlashArgv } from '@maocode/cli-plugin/argv'
 import { ComposerCommands } from '@maocode/cli-plugin/composer-commands'
 import { InboxActions, type InboxItem } from '@maocode/inbox/contracts'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
@@ -617,11 +618,31 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
     const input = ComposerCommands.input(command, model.selected)
     if (input === null) return stay({ ...model, notice: `/${command.slash} acts on a thread: open one first` })
     const tool = action.tool
-    // The declared input over the form's skeleton: a field it leaves to fill (the checkpoint to rewind to, the agent to hand
-    // off to), words after the name, or a destructive call open the form on it; anything else runs at once.
-    const missing = fieldsOf(tool.inputSchema).some(field => field.required && field.key.length === 1 && !((field.key[0] ?? '') in input))
-    if (missing || argument !== '' || tool.destructive) {
-      const text = JSON.stringify({ ...skeletonOf(tool, model.selected), ...input })
+    // Words after the name read with `mao`'s grammar for the operation (`SlashArgv`, the REPL's too): its flags, then its
+    // positionals the declared input leaves open (`/fork 12` is `atSeq`, `/handoff codex` the agent).
+    const shape = argvShapeOf(tool)
+    const words = argument.split(/\s+/u).filter(word => word !== '')
+    const argv = SlashArgv.parse({ command: shape, words, preset: ComposerCommands.preset(command) })
+    if (argv === undefined)
+      return stay({ ...model, notice: `usage: ${ComposerCommands.usage(command, tool.cli?.positional ?? [])} [--flags of ${tool.operation}]` })
+    const typed = (type: string, word: string): Schema.Json => {
+      if ((type === 'integer' || type === 'number') && Number.isFinite(Number(word))) return Number(word)
+      if (type === 'boolean' && (word === 'true' || word === 'false')) return word === 'true'
+      return word
+    }
+    const withFlags = shape.fields.reduce(
+      (filled, field, index) => (argv.values[index] === undefined ? filled : setPath(filled, field.key, typed(field.type, argv.values[index] ?? ''))),
+      input,
+    )
+    const given = shape.positionals.reduce((filled, positional, index) => {
+      const word = argv.positionals[index]
+      return typeof word === 'string' ? setPath(filled, positional.field.key, typed(positional.field.type, word)) : filled
+    }, withFlags)
+    // A field still to fill (the checkpoint to rewind to) or a destructive call without `--yes` opens the form on what was
+    // given; anything else runs at once.
+    const missing = shape.fields.some(field => field.required && field.key.length === 1 && !((field.key[0] ?? '') in given))
+    if (missing || (tool.destructive && !argv.yes)) {
+      const text = JSON.stringify({ ...skeletonOf(tool, model.selected), ...given })
       return stay({
         ...model,
         overlay: { _tag: 'OpForm', tool, input: { text, caret: text.length - 1 }, confirming: false, error: '', screen: '', at: null, command },
@@ -629,7 +650,7 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
     }
     return run(
       { ...model, notice: `running ${tool.operation}` },
-      { _tag: 'Invoke', operation: tool.operation, input: JSON.stringify(input), render: tool.render, command },
+      { _tag: 'Invoke', operation: tool.operation, input: JSON.stringify(given), render: tool.render, command },
     )
   }
   switch (action.name) {
@@ -750,6 +771,39 @@ type SkeletonValue = string | number | boolean | ReadonlyArray<never> | Record<s
  * and the thread in hand in the field that names it (`thread`, `threadId`) — a form never asks for an id the sidebar
  * already shows.
  */
+/**
+ * The grammar of a tool's typed words, from its input schema and `cli` naming: each field's flag (renamed by
+ * `cli.flags`, with its other spellings) and `cli.positional` in order, as the generated `mao` command reads them.
+ */
+const argvShapeOf = (tool: ToolDescriptor) => {
+  const renames = tool.cli?.flags ?? {}
+  const fields = fieldsOf(tool.inputSchema).map(field => {
+    const name = renames[field.key.join('.')]
+    return name === undefined ? field : { ...field, flag: typeof name === 'string' ? name : name.name }
+  })
+  const flagAliases = Object.fromEntries(
+    Object.entries(renames).flatMap(([, name]) => (typeof name === 'string' || name.aliases.length === 0 ? [] : [[name.name, name.aliases] as const])),
+  )
+  const positionals = (tool.cli?.positional ?? []).flatMap(entry => {
+    const path = typeof entry === 'string' ? entry : entry.field
+    const field = fields.find(each => each.key.join('.') === path)
+    return field === undefined ? [] : [{ field, variadic: field.repeated }]
+  })
+  return { fields, flagAliases, positionals }
+}
+
+/** `input` with `value` at the dotted `path`, nothing mutated: `/handoff codex` sets `to.agent`. */
+const setPath = (input: Readonly<Record<string, Schema.Json>>, path: ReadonlyArray<string>, value: Schema.Json): Record<string, Schema.Json> => {
+  const [head, ...rest] = path
+  if (head === undefined) return Object.fromEntries(Object.entries(input))
+  const current = input[head]
+  const next = rest.length === 0 ? value : setPath(isJsonRecord(current) ? current : {}, rest, value)
+  return Object.fromEntries([...Object.entries(input).filter(([key]) => key !== head), [head, next]])
+}
+
+const isJsonRecord = (value: Schema.Json | undefined): value is Readonly<Record<string, Schema.Json>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
 /** The required top-level fields of a tool's input, each with an empty value of its type (the open thread for a thread id). */
 const skeletonOf = (tool: ToolDescriptor, thread: string | null): Record<string, SkeletonValue> => {
   const empty = (field: FieldSpec): SkeletonValue => {
