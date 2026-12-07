@@ -1,3 +1,4 @@
+import { ContentHash } from '@maocode/kernel/hash'
 import type { AskLine, WorkId } from './markdown.ts'
 
 /**
@@ -32,19 +33,14 @@ interface CaptureProposal {
 /** Lower-case Crockford base32, the alphabet the hierarchy's ids use. */
 const alphabet = '0123456789abcdefghjkmnpqrstvwxyz'
 
-const fnv = (seed: string, salt: number) => {
-  let hash = (0x811c9dc5 ^ salt) >>> 0
-  for (let index = 0; index < seed.length; index++) {
-    hash ^= seed.charCodeAt(index)
-    hash = Math.imul(hash, 0x01000193) >>> 0
-  }
-  return hash
-}
-
-/** 40 bits of the seed, in the tamper-free alphabet; salted only to step around an id a work file already holds. */
+/**
+ * 40 bits of the seed, in the tamper-free alphabet; salted only to step around an id a work file already holds. The
+ * content address is the workspace's one (`ContentHash.long` mixes both offset bases in one pass), so the salt rides
+ * the seed instead of a hand-rolled mixing loop.
+ */
 const idFor = (seed: string, taken: ReadonlySet<string>): WorkId => {
   for (let salt = 0; ; salt++) {
-    let bits = BigInt(fnv(seed, salt)) | (BigInt(fnv(seed, salt + 9973)) << 32n)
+    let bits = BigInt(`0x${ContentHash.long(`${seed}#${salt}`).slice(0, 10)}`)
     let id = ''
     for (let position = 0; position < 8; position++) {
       id += alphabet[Number(bits & 31n)]

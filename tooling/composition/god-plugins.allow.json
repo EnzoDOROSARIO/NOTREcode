@@ -431,6 +431,12 @@
       "verdict": "keep",
       "concerns": ["Discord REST and interactions", "inbound transports (gateway, relay)"],
       "reason": "The Discord half of chat-bridge's ChatAdapter: REST posting and slash-command interactions, and two inbound transports chosen by chat-bridge.transport (a Gateway socket, or the Cloudflare relay Worker). The second transport is configuration of the same adapter, already behind one switch, and no other platform lives here."
+    },
+    {
+      "plugin": "plugins/workstream",
+      "verdict": "split",
+      "concerns": ["work files and their hierarchy", "asks", "stage board", "recap and changelog"],
+      "reason": "The work-file hierarchy (typed work files with plans:check in lint), the owner asks (capture, close, merge, stale), the stage board the Work panel reads and the recap/changelog computed from landed trailers are four concerns with separate lifecycles: asks are edited by a person during a conversation, the board is a read over items and asks, and the recap reads git history. The asks half is already its own module (src/asks.ts); the board is the next seam."
     }
   ]
 }
