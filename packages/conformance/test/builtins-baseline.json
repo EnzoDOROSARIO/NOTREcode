@@ -2,7 +2,6 @@
   "threads": ["exposure-classified"],
   "runs": ["exposure-classified"],
   "tracing": ["exposure-classified"],
-  "best-of": ["exposure-classified", "isolated-setup", "hot-reload"],
   "integration-queue": ["exposure-classified", "isolated-setup", "hot-reload"],
   "members": ["destructive-confirm", "exposure-classified"],
   "drop": ["destructive-confirm", "exposure-classified"],
