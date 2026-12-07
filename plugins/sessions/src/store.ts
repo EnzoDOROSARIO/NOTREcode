@@ -128,7 +128,9 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
   /** Created at setup when the build has FTS5; `false` means search uses LIKE over the same chunks. */
   const prepareFts = Effect.gen(function* () {
     yield* sql`CREATE VIRTUAL TABLE IF NOT EXISTS sessions_fts USING fts5(key UNINDEXED, seq UNINDEXED, text)`
-    yield* sql`DELETE FROM sessions_fts WHERE key NOT IN (SELECT key FROM sessions_index)`
+    // Read first: a DELETE takes the write lock even when it removes nothing, which stalls a boot behind another writer.
+    const orphaned = yield* sql`SELECT 1 FROM sessions_fts WHERE key NOT IN (SELECT key FROM sessions_index) LIMIT 1`
+    if (orphaned.length > 0) yield* sql`DELETE FROM sessions_fts WHERE key NOT IN (SELECT key FROM sessions_index)`
     return true
   }).pipe(Effect.catchTag('SqlError', () => Effect.succeed(false)))
 
