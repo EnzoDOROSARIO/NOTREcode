@@ -7,6 +7,9 @@ import { Effect, FileSystem, Path } from 'effect'
  * decision: prefer an Effect platform service.
  */
 const adapters = [
+  // The rollback proof's preload: a CJS file the test writes and every `mao serve` of the scratch home loads, which kills
+  // the successor once the lock or the record names it. `require('fs')` is that child's import, not this file's.
+  "apps/cli/test/serve-takeover.system.test.ts: require('fs",
   // The conformance test's `bare.ts` fixture: this string *is* the plugin source the rule has to reject, so the bare
   // specifier is the subject of the test, not an import this process makes.
   "packages/conformance/test/plugin-checks.test.ts: import('child_process",

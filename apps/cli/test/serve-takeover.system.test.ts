@@ -18,6 +18,10 @@ import { publishDist } from '../dist-swap.ts'
  * the same address and resumes from its cursor. The gate opens only after the takeover, so the turn finishes in the old,
  * draining server; its events reach the client through the new one. Every server is owned by the test's stdin pipe
  * (`MAOCODE_TEST_OWNER_PIPE`), the successor included, so closing it leaves no process.
+ *
+ * Rollback: the same restart with a successor that is killed (SIGKILL, no finalizer) once the lock names it, during its
+ * boot, or once the home's record names it, just after it bound. The old server takes the port back, the lock and the
+ * record name it again, the turn finishes there with no event lost or repeated, and it starts new work again.
  */
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
@@ -53,7 +57,30 @@ const scratchHome = Effect.gen(function* () {
       { match: 'across the restart', text: ['Finished after the handoff.'] },
     ]),
   )
-  return { root, home, project, started, gate, script }
+  // The crash a rollback test asks for: a preload every `mao serve` of this home loads, which kills only a successor
+  // (`--takeover`) once the file it watches names that successor's pid. It reads `crash` at start, so a later restart
+  // with the file gone is an ordinary one.
+  const crash = path.join(root, 'crash')
+  const preload = path.join(root, 'crash-successor.cjs')
+  const watched = { boot: path.join(home, 'servers', 'serve.lock'), bound: path.join(home, 'servers', 'served.json') }
+  yield* fs.writeFileString(
+    preload,
+    [
+      "const fs = require('fs')",
+      `const mode = fs.existsSync(${JSON.stringify(crash)}) ? fs.readFileSync(${JSON.stringify(crash)}, 'utf8').trim() : ''`,
+      `const watched = ${JSON.stringify(watched)}[mode]`,
+      "if (process.argv.includes('--takeover') && watched !== undefined) {",
+      '  const timer = setInterval(() => {',
+      '    try {',
+      "      if (JSON.parse(fs.readFileSync(watched, 'utf8')).pid === process.pid) process.kill(process.pid, 'SIGKILL')",
+      '    } catch {}',
+      '  }, 5)',
+      '  timer.unref()',
+      '}',
+      '',
+    ].join('\n'),
+  )
+  return { root, home, project, started, gate, script, crash, preload }
 })
 
 /** One operation over HTTP with the owner token `mao serve` minted into the home. */
@@ -143,17 +170,31 @@ const startOwnedServe = (options: { readonly bundle: string; readonly home: stri
  * Serves `bundle`, starts the gated turn, restarts the server while the turn waits, opens the gate, and checks what the
  * restart must keep: the turn finishes, the followed stream lost and repeated nothing, and both servers end with the pipe.
  */
-const restartAcrossATurn = (options: { readonly bundle: string; readonly beforeRestart?: Effect.Effect<void, unknown, FileSystem.FileSystem | Path.Path> }) =>
+const restartAcrossATurn = (options: {
+  readonly bundle: string
+  readonly beforeRestart?: Effect.Effect<void, unknown, FileSystem.FileSystem | Path.Path>
+  /** The successor dies `boot`: once it renamed the lock, or `bound`: once it recorded the address it took. */
+  readonly crash?: 'boot' | 'bound'
+}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const host = yield* Host
     const dirs = yield* scratchHome
+    const env = {
+      MAOCODE_SCRIPTED_MODEL: dirs.script,
+      MAOCODE_SHARED_SERVER: 'off',
+      MAOCODE_SERVE_DRAIN_MS: '120000',
+      // Long enough for a successor that dies just after it bound, short enough that a kept one is trusted soon.
+      MAOCODE_SERVE_PROBATION_MS: '5000',
+      // The crash preload, for a rollback proof; empty options otherwise.
+      NODE_OPTIONS: options.crash === undefined ? '' : `--require ${dirs.preload}`,
+    }
     const served = yield* startOwnedServe({
       bundle: options.bundle,
       home: dirs.home,
       cwd: dirs.project,
-      env: { MAOCODE_SCRIPTED_MODEL: dirs.script, MAOCODE_SHARED_SERVER: 'off', MAOCODE_SERVE_DRAIN_MS: '120000' },
+      env,
     })
     const oldPid = served.pid
     const token = (yield* fs.readFileString(path.join(dirs.home, 'secrets', 'SERVER_OWNER'))).trim()
@@ -180,13 +221,38 @@ const restartAcrossATurn = (options: { readonly bundle: string; readonly beforeR
     yield* eventually(fs.exists(dirs.started), '60 seconds', 'the turn to reach its gate')
 
     if (options.beforeRestart !== undefined) yield* options.beforeRestart
+    if (options.crash !== undefined) yield* fs.writeFileString(dirs.crash, options.crash)
     const restarted = yield* mao({ bundle: options.bundle, home: dirs.home, cwd: dirs.project, args: ['serve', 'restart', '--json'] })
-    assert.strictEqual(restarted.code, 0, `mao serve restart: ${restarted.stderr}${restarted.stdout}`)
-    const receipt = Schema.decodeUnknownSync(Restarted)(restarted.stdout.trim().split('\n').at(-1) ?? '')
-    assert.strictEqual(receipt.previousPid, oldPid, 'the server that answered is the one the test started')
-    assert.strictEqual(receipt.url, served.url, 'the new server serves the same address')
-    const record = Schema.decodeUnknownSync(Served)(yield* fs.readFileString(path.join(dirs.home, 'servers', 'served.json')))
-    assert.strictEqual(record.pid, receipt.nextPid, 'the home records the new server')
+    const recordedPid = Effect.map(fs.readFileString(path.join(dirs.home, 'servers', 'served.json')), text => Schema.decodeUnknownSync(Served)(text).pid)
+    const lockPid = Effect.map(fs.readFileString(path.join(dirs.home, 'servers', 'serve.lock')), text => Schema.decodeUnknownSync(Lock)(text).pid)
+    const receipt =
+      options.crash === undefined
+        ? Schema.decodeUnknownSync(Restarted)(restarted.stdout.trim().split('\n').at(-1) ?? '')
+        : { previousPid: oldPid, nextPid: -1, url: served.url, log: path.join(dirs.home, 'logs', 'serve.log') }
+    if (options.crash === undefined) {
+      assert.strictEqual(restarted.code, 0, `mao serve restart: ${restarted.stderr}${restarted.stdout}`)
+      assert.strictEqual(receipt.previousPid, oldPid, 'the server that answered is the one the test started')
+      assert.strictEqual(receipt.url, served.url, 'the new server serves the same address')
+      assert.strictEqual(yield* recordedPid, receipt.nextPid, 'the home records the new server')
+    } else {
+      // Rolled back: the old server holds the lock, the record and the address again, whichever crash it was.
+      yield* eventually(
+        Effect.all([lockPid, recordedPid]).pipe(
+          Effect.map(([lock, record]) => lock === oldPid && record === oldPid),
+          Effect.orElseSucceed(() => false),
+        ),
+        '30 seconds',
+        `the old server to take the home back after a successor crash at ${options.crash}\n${restarted.stderr}`,
+      )
+      yield* eventually(
+        Effect.tryPromise(() => fetch(`${served.url}/health`)).pipe(
+          Effect.map(response => response.status === 200),
+          Effect.orElseSucceed(() => false),
+        ),
+        '30 seconds',
+        'the address to answer again',
+      )
+    }
     assert.isTrue(yield* host.isAlive(oldPid), 'the old server still drains the turn it drives')
 
     yield* fs.writeFileString(dirs.gate, '')
@@ -210,12 +276,19 @@ const restartAcrossATurn = (options: { readonly bundle: string; readonly beforeR
     }
     const state = yield* call('runs.get', { runId: run.runId })
     assert.include(JSON.stringify(state), '"completed"', 'the run ended completed, not interrupted')
-    yield* eventually(
-      Effect.map(host.isAlive(oldPid), alive => !alive),
-      '30 seconds',
-      'the old server to exit once its turn finished',
-    )
-    assert.isTrue(yield* host.isAlive(receipt.nextPid), 'the new server keeps serving after the old one left')
+    if (options.crash === undefined) {
+      yield* eventually(
+        Effect.map(host.isAlive(oldPid), alive => !alive),
+        '30 seconds',
+        'the old server to exit once its turn finished',
+      )
+      assert.isTrue(yield* host.isAlive(receipt.nextPid), 'the new server keeps serving after the old one left')
+    } else {
+      assert.isTrue(yield* host.isAlive(oldPid), 'the old server serves on after the rollback')
+      // It starts work again: a handed-off server refuses `runs.start`, a rolled-back one takes it.
+      yield* call('messages.send', { thread: thread.id, parts: [{ _tag: 'Text', text: 'After the rollback.' }] })
+      yield* call('agent.run', { threadId: thread.id })
+    }
 
     // No event lost or repeated: what the follower received across the reconnect is exactly what a fresh reader replays.
     const received = yield* Ref.get(seen)
@@ -245,10 +318,11 @@ const restartAcrossATurn = (options: { readonly bundle: string; readonly beforeR
 
     // Nothing outlives its owner: closing the pipe ends the successor too.
     yield* served.closeOwnerPipe
+    const last = options.crash === undefined ? receipt.nextPid : oldPid
     yield* eventually(
-      Effect.map(host.isAlive(receipt.nextPid), alive => !alive),
+      Effect.map(host.isAlive(last), alive => !alive),
       '30 seconds',
-      'the new server to exit with the pipe',
+      'the serving server to exit with the pipe',
     )
   })
 
@@ -416,4 +490,15 @@ describe('mao serve restart', () => {
     // A bundle build on a cold run, two server boots and a CLI turn: the served proofs' seven-minute budget.
     420_000,
   )
+
+  for (const crash of ['boot', 'bound'] as const)
+    live(
+      `rolls back when the next server dies at ${crash}: the old one takes the port back, finishes the turn and serves on`,
+      () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          yield* restartAcrossATurn({ bundle: path.join(yield* servedBundle, 'mao.mjs'), crash })
+        }),
+      420_000,
+    )
 })
