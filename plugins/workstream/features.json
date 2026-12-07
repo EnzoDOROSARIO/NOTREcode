@@ -63,7 +63,7 @@
     {
       "id": "thread-work",
       "title": "See which plans and phases a thread works on",
-      "summary": "workstream.link records the workstreams, phases, plans and items a thread works on, several at once; workstream.thread lists them and the thread's context column shows them as the Work card. Run `mao workstream link --thread <id> --nodes '[\"pn000001\"]'`.",
+      "summary": "workstream.link records the workstreams, phases, plans and items a thread works on, several at once; workstream.thread lists them, and the thread's context column shows the Work card: the thread's items and asks with their stage, pinned while one needs the person, a row opening the Work panel on it. Run `mao workstream link --thread <id> --nodes '[\"pn000001\"]'`.",
       "surfaces": ["cli", "agent"],
       "evidence": {
         "cli": {
@@ -86,8 +86,62 @@
           "test": "links a thread to two plans, two phases and an item, shows them as a card, and unlinks one"
         },
         {
+          "kind": "system",
+          "file": "apps/web/test/work-panel.system.test.ts",
+          "test": "shows every item and ask by stage, the person’s asks, the board, the changelog and the thread’s card"
+        },
+        {
           "kind": "debt",
           "id": "WS1"
+        }
+      ]
+    },
+    {
+      "id": "work-panel",
+      "title": "Every work item and ask across projects, by stage, with the landed changelog",
+      "summary": "The Work panel lists every item and ask of every known project from one workstream.board read: grouped by stage (queued, in progress, built, landed, closed), Needs you for the asks waiting on the person, a desktop board, and the landed Changelog: lines by day then project with Copy as Markdown. A row opens its detail with its threads, its commits on trunk and, for an ask, Close and Decline in the person's words. Every filter is the panel's own URL state. Open it from the palette (Open Work) or `mao workstream board`.",
+      "surfaces": ["web", "agent"],
+      "evidence": {
+        "web": {
+          "scenes": ["workstream-work-populated", "workstream-work-phone"],
+          "screenshots": [
+            "plugins/workstream/artifacts/work-desktop-01-list.png",
+            "plugins/workstream/artifacts/work-phone-01-list.png",
+            "plugins/workstream/artifacts/work-desktop-02-needs-you.png",
+            "plugins/workstream/artifacts/work-desktop-03-board.png",
+            "plugins/workstream/artifacts/work-desktop-04-changelog.png"
+          ],
+          "recordings": []
+        }
+      },
+      "evidenceVersion": 1,
+      "operations": ["workstream.board", "workstream.asks.close"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workstream/test/board.test.ts",
+          "test": "stages items from trailers on and off trunk, and from threads"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workstream/test/plugin.test.ts",
+          "test": "reads every project in one board, each row staged, and a thread with no link reads no repository"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workstream/test/work-ui.effect.test.ts",
+          "test": "scene: two Work panels keep their own filters, in the URL and on screen (writing plugins, rule 7)"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/work-panel.system.test.ts",
+          "test": "shows every item and ask by stage, the person’s asks, the board, the changelog and the thread’s card"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/workstream/artifacts/work-desktop-01-list.png",
+          "phone": "plugins/workstream/artifacts/work-phone-01-list.png"
         }
       ]
     }

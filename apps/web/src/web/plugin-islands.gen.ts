@@ -132,4 +132,5 @@ export const pluginIslands = {
   '@maocode/workspace-jj/ui/vcs-history': () => import('@maocode/workspace-jj/ui/vcs-history'),
   '@maocode/workspace-jj/ui/workspace-chip': () => import('@maocode/workspace-jj/ui/workspace-chip'),
   '@maocode/workspace-jj/ui/workspaces': () => import('@maocode/workspace-jj/ui/workspaces'),
+  '@maocode/workstream/ui/work': () => import('@maocode/workstream/ui/work'),
 }

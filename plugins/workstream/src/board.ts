@@ -1,0 +1,211 @@
+import type { BoardChangelogEntry, BoardRow, BoardStage } from './contracts.ts'
+import type { AskLine, WorkFile, WorkId } from './markdown.ts'
+import { WorkstreamRecap } from './recap.ts'
+import { WorkstreamStale } from './stale.ts'
+
+/**
+ * The Work board as a pure projection (docs/research/work-panel-2026-12-07.md): every item and canonical ask of one
+ * repository with a stage derived from evidence, what the person owes it, the handoff that stalled, its threads and its
+ * landing-queue place, and the landed `Changelog:` lines of the window. The same inputs give the same rows.
+ */
+
+interface BoardRevision {
+  readonly change: string
+  readonly commit: string
+  readonly onTrunk: boolean
+  /** Committer time in ms. */
+  readonly at: number
+  readonly description: string
+}
+
+interface ThreadRef {
+  readonly id: string
+  readonly title: string
+}
+
+interface QueuePlace {
+  readonly position: number
+  readonly status: string
+}
+
+const changelogLine = /^Changelog:\s*(.+?)\s*$/u
+
+const changelogOf = (description: string): ReadonlyArray<string> =>
+  description
+    .split(/\r?\n/u)
+    .flatMap(line => {
+      const match = changelogLine.exec(line.trim())
+      return match?.[1] === undefined ? [] : [match[1]]
+    })
+    .filter(line => line.toLowerCase() !== 'none')
+
+const askStage = (ask: AskLine, commits: ReadonlyArray<{ readonly onTrunk: boolean }>, threaded: boolean): BoardStage => {
+  if (ask.state === 'closed-by-owner' || ask.state === 'declined') return 'closed'
+  if (commits.some(commit => commit.onTrunk)) return 'landed'
+  if (commits.length > 0 || ask.state === 'built' || ask.state === 'landed') return 'built'
+  if (ask.state === 'answered' || ask.state === 'decided' || threaded) return 'in-progress'
+  return 'queued'
+}
+
+const itemStage = (input: { readonly doneOnTrunk: boolean; readonly built: boolean; readonly started: boolean }): BoardStage => {
+  if (input.doneOnTrunk) return 'landed'
+  if (input.built) return 'built'
+  return input.started ? 'in-progress' : 'queued'
+}
+
+const itemState = (input: { readonly doneOnTrunk: boolean; readonly advancedOnTrunk: boolean; readonly checked: boolean }) => {
+  if (input.doneOnTrunk) return 'done'
+  if (input.advancedOnTrunk) return 'partial'
+  return input.checked ? 'claimed' : 'open'
+}
+
+const stageWords = { queued: 'Queued', 'in-progress': 'In progress', built: 'Built', landed: 'Landed', closed: 'Closed' } as const satisfies Record<
+  BoardStage,
+  string
+>
+
+const marks = { queued: 'idle', 'in-progress': 'running', built: 'waiting', landed: 'done', closed: 'idle' } as const satisfies Record<
+  BoardStage,
+  BoardRow['mark']
+>
+
+const stageTextOf = (input: { readonly stage: BoardStage; readonly attention: BoardRow['attention']; readonly queue: BoardRow['queue'] }) => {
+  if (input.attention !== null) return `${stageWords[input.stage]} · needs your ${input.attention.action === 'close' ? 'close' : 'decision'}`
+  if (input.queue !== null) return `${stageWords[input.stage]} · #${String(input.queue.position)} to land`
+  return stageWords[input.stage]
+}
+
+interface BoardProjection {
+  readonly rows: ReadonlyArray<BoardRow>
+  readonly changelog: ReadonlyArray<BoardChangelogEntry>
+}
+
+const compute = (input: {
+  readonly project: string
+  readonly files: ReadonlyArray<WorkFile>
+  readonly revisions: ReadonlyArray<BoardRevision>
+  readonly threads: ReadonlyMap<string, ReadonlyArray<ThreadRef>>
+  readonly queue: ReadonlyMap<string, QueuePlace>
+  readonly now: number
+  readonly since: number
+}): BoardProjection => {
+  const ordered = input.revisions.toSorted((left, right) => left.at - right.at || (left.commit < right.commit ? -1 : 1))
+  const onTrunk = new Map(ordered.map(revision => [revision.commit, revision]))
+  const links = WorkstreamRecap.linksOf(ordered.map(revision => ({ ...revision, inWindow: false })))
+  const workstreams = new Map(input.files.filter(file => file.kind === 'workstream').map(file => [file.id, file]))
+  const revisionOf = (rev: string) => ordered.find(revision => revision.commit.startsWith(rev))
+  const queueOf = (threads: ReadonlyArray<ThreadRef>) => threads.map(thread => input.queue.get(thread.id)).find(place => place !== undefined) ?? null
+  const threadsOf = (id: WorkId) => input.threads.get(id) ?? []
+  const asks = input.files.flatMap(file => file.asks)
+  const stale = WorkstreamStale.compute({
+    asks,
+    messages: [],
+    revs: asks.flatMap(ask => ask.revs.flatMap(rev => (revisionOf(rev) === undefined ? [] : [{ id: rev, at: revisionOf(rev)?.at ?? 0 }]))),
+    now: input.now,
+    answeredHours: 12,
+    builtHours: 24,
+    landedHours: 48,
+    expireDays: 14,
+    nudgeDays: 7,
+    maxAgentLines: 5,
+    maxNudges: 3,
+  })
+  const stalledOf = new Map(stale.flags.map(flag => [flag.id, { kind: flag.kind, since: flag.since }]))
+
+  const rows: Array<BoardRow> = []
+  for (const file of input.files) {
+    const workstreamFile = workstreams.get(file.workstream)
+    const crumb = {
+      workstream: workstreamFile === undefined ? null : { id: workstreamFile.id, title: workstreamFile.title },
+      plan: file.kind === 'plan' ? { id: file.id, title: file.title } : null,
+    }
+    for (const item of file.items) {
+      if (item.id === null) continue
+      const linked = links.get(item.id)
+      const commits = [...(linked?.advanced ?? []), ...(linked?.done ?? [])].map(each => ({
+        id: each.commit,
+        onTrunk: onTrunk.get(each.commit)?.onTrunk === true,
+      }))
+      const doneOnTrunk = (linked?.done ?? []).some(each => onTrunk.get(each.commit)?.onTrunk === true)
+      const advancedOnTrunk = (linked?.advanced ?? []).some(each => onTrunk.get(each.commit)?.onTrunk === true)
+      const threads = threadsOf(item.id)
+      const stage = itemStage({ doneOnTrunk, built: commits.some(commit => !commit.onTrunk), started: advancedOnTrunk || threads.length > 0 })
+      const state = itemState({ doneOnTrunk, advancedOnTrunk, checked: item.checked })
+      const queue = stage === 'built' ? queueOf(threads) : null
+      rows.push({
+        key: `${input.project}:${item.id}`,
+        project: input.project,
+        id: item.id,
+        kind: 'item',
+        text: item.text,
+        stage,
+        stageText: stageTextOf({ stage, attention: null, queue }),
+        mark: marks[stage],
+        state,
+        ...crumb,
+        threads: [...threads],
+        commits,
+        attention: null,
+        stalled: null,
+        queue,
+        path: file.path,
+        line: item.line,
+      })
+    }
+    for (const ask of file.asks) {
+      if (ask.dupe !== null) continue
+      const commits = ask.revs.map(rev => ({ id: rev, onTrunk: revisionOf(rev)?.onTrunk === true }))
+      const threads = threadsOf(ask.id)
+      const stage = askStage(ask, commits, threads.length > 0)
+      const landedAt = commits.filter(commit => commit.onTrunk).map(commit => revisionOf(commit.id)?.at ?? 0)
+      const attention =
+        stage === 'landed'
+          ? { action: 'close' as const, since: landedAt.length > 0 ? Math.max(...landedAt) : null }
+          : ask.owner === 'person' && stage !== 'closed'
+            ? { action: 'decide' as const, since: null }
+            : null
+      const queue = stage === 'built' ? queueOf(threads) : null
+      rows.push({
+        key: `${input.project}:${ask.id}`,
+        project: input.project,
+        id: ask.id,
+        kind: 'ask',
+        text: ask.text,
+        stage,
+        stageText: stageTextOf({ stage, attention, queue }),
+        mark: marks[stage],
+        state: ask.state,
+        ...crumb,
+        threads: [...threads],
+        commits,
+        attention,
+        stalled: stage === 'closed' ? null : (stalledOf.get(ask.id) ?? null),
+        queue,
+        path: file.path,
+        line: ask.line,
+      })
+    }
+  }
+
+  const changelog = ordered
+    .filter(revision => revision.onTrunk && revision.at >= input.since)
+    .flatMap(revision => {
+      const lines = changelogOf(revision.description)
+      return lines.length === 0
+        ? []
+        : [{ project: input.project, commit: revision.commit, title: revision.description.split('\n')[0] ?? '', at: revision.at, lines: [...lines] }]
+    })
+    .toReversed()
+  return { rows, changelog }
+}
+
+const counts = (rows: ReadonlyArray<BoardRow>) => ({
+  queued: rows.filter(row => row.stage === 'queued').length,
+  inProgress: rows.filter(row => row.stage === 'in-progress').length,
+  built: rows.filter(row => row.stage === 'built').length,
+  landed: rows.filter(row => row.stage === 'landed').length,
+  closed: rows.filter(row => row.stage === 'closed').length,
+  needsYou: rows.filter(row => row.attention !== null).length,
+})
+
+export const WorkstreamBoard = { compute, counts }

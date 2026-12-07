@@ -233,3 +233,27 @@ Median 7.25. Claude seats not used (brief: visual seats are Flash, Vibe, Codex).
 5. Changelog: one entry per landed commit (its `Changelog:` line once even if it names several items), grouped by week then project, Copy window as Markdown. (Vibe, Sol.)
 6. Phone: List by default, 44 px rows and targets, breadcrumb in the sheet; Board is a desktop view toggle (Sol would defer it; the owner named categories, so it stays as a toggle).
 7. Composer strip: split 2–2 (Flash yes, Vibe and Sol no). Decision: no new strip over the composer; the thread's Work card is pinned first when an ask needs the person and carries the person's own action (Close, Decline, each a command, human-only), and the phone status strip opens it. This answers the "act, not only signal" reason the Flash seats gave.
+
+## Built (lead "go" 2026-12-07)
+
+1. `workstream.board`: one query, every project in one answer (`projects.list` roots, thread workspaces of one repository folded into the workspace that owns the store), one `jj log` per repository (0.8 s on maocode, M4), stage, attention, stalled handoff and landing-queue place computed server-side.
+2. The Work panel (`plugins/workstream/src/ui/work.ts`): List grouped by stage (Linear's list), Board on a desktop (Linear's board), Changelog of the landed `Changelog:` lines by day then project with Copy as Markdown, Needs you as a preset (Linear's Inbox), a detail pane (Linear's peek) with threads, commits on trunk and the person's Close and Decline. Every filter is the panel's URL state.
+3. The thread's Work card reads the same operation limited to the thread: its linked items and the items of its linked plans, the stage in words, pinned while an ask needs the person.
+4. Kept out: a strip over the composer (round 2 split 2–2), per-row actions on the card (the shared column draws cards as data; a row opens the panel instead), a Board on a phone.
+
+## Visual council (blinded pairs: Linear list, Linear board, Linear My issues on the phone row, Linear Inbox; plus changelog, card and phone detail alone)
+
+Our side's scores per seat (list, board, phone list, detail, changelog, card, phone detail), median in bold:
+
+| Seat                             | Round 1                               | Round 2                                     | Round 3                               |
+| -------------------------------- | ------------------------------------- | ------------------------------------------- | ------------------------------------- |
+| DeepSeek Flash (mathias, pixels) | 9, 8.5, 8.5, 8.5, 8, 7, 7 — **8.5**   | 8, 7, 8, 9, 7, 7, 8 — **8**                 | 9, 9, 8, 9, 8, 7, 8 — **8**           |
+| DeepSeek Flash (alex, pixels)    | 8.5, 8.5, 8, 8.5, 7.5, 7, 7.5 — **8** | failed (describe mode ran out of tokens)    | 8.5, 8.5, 8, 8.5, 8, 7, 8 — **8**     |
+| GPT 6.2 Sol (codex, images)      | failed (prompt not read from stdin)   | 7, 8, 7, 8, 7.5, 7, 6.5 — **7**             | 6.5, 6.5, 7, 7.5, 7.5, 6.5, 7 — **7** |
+| Mistral Vibe                     | —                                     | failed (text-only, no descriptions arrived) | —                                     |
+
+Round 3: seat medians 8, 8, 7, median **8**; the 21 scores pooled also give a median of 8. The phone row's reference is a desktop crop of Linear, so every seat scored it low; we ignore that side.
+
+Fixed between rounds: stage glyphs drawn (literal mask strings), five board columns fit, Board hidden on a phone, card stage global and in words with the context column's marks, actions under the title in the detail, the toolbar folded on a phone while a row is open, changelog by day with no repeated date, header attached to its rows, a fixed crumb column.
+
+Left, with the reason: the card scores 7 from every seat (it is the shared context column's generic card; per-row Close or Open buttons there are a column change for every plugin, not this one); Sol wants wider board cards with metadata at the bottom and stronger changelog lines (polish, not structure); Sol's median stays 7.

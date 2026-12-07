@@ -1,0 +1,151 @@
+import { assert, describe, it } from '@effect/vitest'
+import { WorkstreamBoard, WorkstreamMarkdown, type WorkFile } from '@maocode/workstream'
+
+/**
+ * `workstream.board` stages every item and ask the same way, from evidence only: an item is landed once a `Work-Done`
+ * names it on trunk, built once a commit off trunk names it, in progress once a thread works on it or a trunk commit
+ * advanced it; an ask follows its `rev:` commits the same way. What the person owes (decide, close) is a second axis.
+ */
+
+const hour = 3_600_000
+const now = Date.UTC(2026, 11, 7, 12, 0, 0)
+const project = '/repo'
+
+const parse = (path: string, text: string): WorkFile => {
+  const file = WorkstreamMarkdown.parse({ path, text })
+  if (file === undefined) throw new Error(`${path} is not a work file`)
+  return file
+}
+
+const workstream = parse('plans/work/files.md', ['---', 'work: workstream', 'id: ws000001', '---', '', '# Files panel', ''].join('\n'))
+const plan = parse(
+  'plans/work/files-plan.md',
+  [
+    '---',
+    'work: plan',
+    'id: pn000001',
+    'workstream: ws000001',
+    '---',
+    '',
+    '# Highlighting',
+    '',
+    '- [ ] Landed line ^tm000001',
+    '- [ ] Built line ^tm000002',
+    '- [ ] Advanced line ^tm000003',
+    '- [ ] Untouched line ^tm000004',
+    '- [ ] Threaded line ^tm000005',
+    '- [x] Ticked line ^tm000006',
+    '',
+  ].join('\n'),
+)
+const asks = parse(
+  'plans/work/asks.md',
+  [
+    '---',
+    'work: workstream',
+    'id: ws000002',
+    '---',
+    '',
+    '# Asks',
+    '',
+    '- [ ] Open ask ^ak000001 state:open seen:#1',
+    '- [ ] Answered ask ^ak000002 state:answered seen:#2 answer:#3',
+    '- [ ] Built ask ^ak000003 state:built seen:#4 rev:bbbbbbbb',
+    '- [ ] Landed ask ^ak000004 state:landed seen:#5 rev:cccccccc',
+    '- [ ] Declined ask ^ak000005 state:declined seen:#6 reason:"not now"',
+    '- [ ] Duplicate ask ^ak000006 state:open seen:#7 dupe:ak000001',
+    '- [ ] Decide ask ^ak000007 state:decided seen:#8 answer:#9 owner:person',
+    '',
+  ].join('\n'),
+)
+
+const revision = (over: { commit: string; onTrunk: boolean; at: number; description: string }) => ({ change: `ch${over.commit}`, ...over })
+
+const revisions = [
+  revision({
+    commit: 'aaaaaaaa1111',
+    onTrunk: true,
+    at: now - 30 * hour,
+    description: 'feat: highlight\n\nWork-Done: tm000001\nChangelog: Highlighted lines stay lit',
+  }),
+  revision({ commit: 'dddddddd1111', onTrunk: true, at: now - 20 * hour, description: 'feat: half\n\nWork-Item: tm000003\nChangelog: none' }),
+  revision({ commit: 'bbbbbbbb1111', onTrunk: false, at: now - 26 * hour, description: 'feat: built\n\nWork-Done: tm000002' }),
+  revision({
+    commit: 'cccccccc1111',
+    onTrunk: true,
+    at: now - 50 * hour,
+    description: 'feat: ask landed\n\nChangelog: Reveal in Finder\nChangelog: Copy path',
+  }),
+]
+
+const compute = () =>
+  WorkstreamBoard.compute({
+    project,
+    files: [workstream, plan, asks],
+    revisions,
+    threads: new Map([
+      ['tm000005', [{ id: 't-1', title: 'Highlight' }]],
+      ['ak000003', [{ id: 't-2', title: 'Finder' }]],
+    ]),
+    queue: new Map([['t-2', { position: 2, status: 'queued' }]]),
+    now,
+    since: now - 7 * 24 * hour,
+  })
+
+const stageOf = (id: string) => {
+  const row = compute().rows.find(each => each.id === id)
+  return row === undefined ? undefined : `${row.stage}/${row.state}`
+}
+
+describe('WorkstreamBoard', () => {
+  it('stages items from trailers on and off trunk, and from threads', () => {
+    assert.deepStrictEqual(['tm000001', 'tm000002', 'tm000003', 'tm000004', 'tm000005', 'tm000006'].map(stageOf), [
+      'landed/done',
+      'built/open',
+      'in-progress/partial',
+      'queued/open',
+      'in-progress/open',
+      'queued/claimed',
+    ])
+  })
+
+  it('stages asks from their commits, skips duplicates, and names what the person owes', () => {
+    const rows = compute().rows
+    assert.deepStrictEqual(['ak000001', 'ak000002', 'ak000003', 'ak000004', 'ak000005', 'ak000007'].map(stageOf), [
+      'queued/open',
+      'in-progress/answered',
+      'built/built',
+      'landed/landed',
+      'closed/declined',
+      'in-progress/decided',
+    ])
+    assert.isUndefined(rows.find(row => row.id === 'ak000006'))
+    assert.deepStrictEqual(rows.find(row => row.id === 'ak000004')?.attention, { action: 'close', since: now - 50 * hour })
+    assert.deepStrictEqual(rows.find(row => row.id === 'ak000007')?.attention, { action: 'decide', since: null })
+    assert.isNull(rows.find(row => row.id === 'ak000002')?.attention)
+  })
+
+  it('carries the crumb, threads, queue place and stalled handoff of a row', () => {
+    const rows = compute().rows
+    const built = rows.find(row => row.id === 'ak000003')
+    assert.deepStrictEqual(built?.queue, { position: 2, status: 'queued' })
+    assert.deepStrictEqual(built?.threads, [{ id: 't-2', title: 'Finder' }])
+    assert.deepStrictEqual(built?.stalled, { kind: 'built-not-landed', since: now - 26 * hour })
+    assert.deepStrictEqual(built?.commits, [{ id: 'bbbbbbbb', onTrunk: false }])
+    const item = rows.find(row => row.id === 'tm000001')
+    assert.deepStrictEqual(item?.workstream, { id: 'ws000001', title: 'Files panel' })
+    assert.deepStrictEqual(item?.plan, { id: 'pn000001', title: 'Highlighting' })
+    assert.deepStrictEqual(item?.commits, [{ id: 'aaaaaaaa1111', onTrunk: true }])
+  })
+
+  it('lists one changelog entry per landed commit in the window, without none', () => {
+    assert.deepStrictEqual(compute().changelog, [
+      { project, commit: 'aaaaaaaa1111', title: 'feat: highlight', at: now - 30 * hour, lines: ['Highlighted lines stay lit'] },
+      { project, commit: 'cccccccc1111', title: 'feat: ask landed', at: now - 50 * hour, lines: ['Reveal in Finder', 'Copy path'] },
+    ])
+  })
+
+  it('counts each stage and the rows that need the person', () => {
+    assert.deepStrictEqual(WorkstreamBoard.counts(compute().rows), { queued: 3, inProgress: 4, built: 2, landed: 2, closed: 1, needsYou: 2 })
+  })
+})

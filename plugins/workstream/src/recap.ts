@@ -205,4 +205,8 @@ const compute = (input: {
 /** The changelog of the window: trailer lines first, subjects as the fallback (WH29). */
 const changelog = (recap: Recap): Recap['changelog'] => recap.changelog
 
-export const WorkstreamRecap = { compute, changelog }
+/** Each item's advancing and finishing commits over these revisions, oldest first, after reverts: what the board stages. */
+const linksOf = (revisions: ReadonlyArray<LandedRevision>): ReadonlyMap<WorkId, ItemLinks> =>
+  fold(revisions.map(revision => ({ revision, links: WorkstreamTrailers.parse(revision.description) })))
+
+export const WorkstreamRecap = { compute, changelog, linksOf }

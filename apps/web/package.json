@@ -119,6 +119,7 @@
     "@maocode/host": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/workstream": "workspace:*",
     "@playwright/test": "catalog:",
     "happy-dom": "catalog:",
     "oxc-parser": "catalog:",

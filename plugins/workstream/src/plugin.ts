@@ -14,6 +14,7 @@ import {
   workstreamAsksMerge,
   workstreamAsksStale,
   type ThreadWork,
+  workstreamBoard,
   workstreamChangelog,
   workstreamCheck,
   WorkstreamFailure,
@@ -23,13 +24,14 @@ import {
   workstreamThread,
   workstreamUnlink,
 } from './contracts.ts'
+import { WorkstreamBoard } from './board.ts'
 import { type AskLine, claimedOf, type WorkFile, WorkstreamMarkdown } from './markdown.ts'
 import { proposeCaptures } from './asks.ts'
 import { WorkstreamStale } from './stale.ts'
 import { WorkstreamRecap } from './recap.ts'
 import { WorkstreamRepo } from './repo.ts'
 import { makeLinkStore, migrations } from './store.ts'
-import { workCard } from './ui-metadata.ts'
+import { workCard, workPanel } from './ui-metadata.ts'
 
 const itemLines = {
   each: 'items',
@@ -40,6 +42,21 @@ const itemLines = {
 const exposures = exposeTools({
   name: 'workstream',
   entries: [
+    {
+      _tag: 'Tool',
+      operation: workstreamBoard.id,
+      cli: { flags: { threadId: 'thread' } },
+      render: {
+        _tag: 'Text',
+        lines: [
+          {
+            each: 'rows',
+            lines: ['{stage} {kind} {text}[[ — {workstream.title}]][[ · needs you: {attention.action}]]'],
+            empty: 'no work item or ask in these projects.',
+          },
+        ],
+      },
+    },
     {
       _tag: 'Tool',
       operation: workstreamRecap.id,
@@ -129,6 +146,24 @@ const rootOf = Effect.fn('workstream root resolve')(function* (named: string | u
   if (Option.isNone(project) || project.value.project === null) return yield* noRoot
   return project.value.project
 })
+
+/** The answers of other plugins the board reads, decoded once; a plugin that is off reads as empty. */
+const ThreadPage = Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, project: Schema.NullOr(Schema.String) })) })
+const ProjectList = Schema.Struct({ projects: Schema.Array(Schema.Struct({ path: Schema.String })) })
+const QueueList = Schema.Array(Schema.Struct({ thread: Schema.String, target: Schema.String, status: Schema.String }))
+
+const decodeThreadPage = Schema.decodeUnknownOption(ThreadPage)
+const decodeProjectList = Schema.decodeUnknownOption(ProjectList)
+const decodeQueueList = Schema.decodeUnknownOption(QueueList)
+
+/** Another plugin's query answer, or none when that plugin is off or the call fails: the board reads without it. */
+const readOptional = Effect.fn('workstream board read')(function* (operation: string, payload: { readonly [key: string]: Schema.Json }) {
+  const kernel = yield* Kernel
+  if (Option.isNone(yield* Effect.option(kernel.operation(operation)))) return Option.none<unknown>()
+  return yield* Effect.option(kernel.invokeEncoded(operation, payload))
+})
+
+const day = 24 * 3_600_000
 
 const threadOf = Effect.fn('workstream thread resolve')(function* (input: { readonly threadId?: string | undefined }) {
   if (input.threadId !== undefined) return input.threadId
@@ -247,7 +282,118 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           }
         })
 
+      /** One project's rows: its working copy's work files and one `jj log`; a failure names the project instead of failing the board. */
+      const boardOf = (input: {
+        readonly root: string
+        readonly jj: boolean
+        readonly threads: ReadonlyMap<string, ReadonlyArray<{ readonly id: string; readonly title: string }>>
+        readonly queue: ReadonlyMap<string, { readonly position: number; readonly status: string }>
+        readonly now: number
+        readonly since: number
+      }) =>
+        Effect.gen(function* () {
+          const files = workFiles(yield* WorkstreamRepo.workingFiles({ root: input.root, roots }))
+          const revs = files.flatMap(file => file.asks.flatMap(ask => ask.revs))
+          const revisions = input.jj ? yield* WorkstreamRepo.boardRevisions({ root: input.root, revs, since: input.since }) : []
+          return {
+            error: null,
+            ...WorkstreamBoard.compute({
+              project: input.root,
+              files,
+              revisions,
+              threads: input.threads,
+              queue: input.queue,
+              now: input.now,
+              since: input.since,
+            }),
+          }
+        }).pipe(
+          Effect.provideContext(services),
+          Effect.catchTag('WorkstreamFailure', failure => Effect.succeed({ error: failure.message, rows: [], changelog: [] })),
+        )
+
       return [
+        contribute(workstreamBoard).impl({
+          name: 'jj',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const now = input.now ?? (yield* Clock.currentTimeMillis)
+              const since = input.since ?? now - 7 * day
+              const page = Option.flatMap(yield* readOptional('threads.list', { includeArchived: true, limit: 200 }), decodeThreadPage)
+              const known = new Map(Option.match(page, { onNone: () => [], onSome: value => value.threads.map(thread => [thread.id, thread] as const) }))
+              const links = yield* store.all()
+              const linkedNodes = new Set(links.filter(link => link.threadId === input.threadId).map(link => link.nodeId))
+              // A thread that works on nothing reads no repository: its card stays away for free.
+              if (input.threadId !== undefined && linkedNodes.size === 0)
+                return { projects: [], rows: [], changelog: [], counts: WorkstreamBoard.counts([]), since }
+              const named = yield* Effect.gen(function* () {
+                if (input.threadId !== undefined) {
+                  const linkedIn = [...new Set(links.filter(link => link.threadId === input.threadId && link.root !== '').map(link => link.root))]
+                  if (linkedIn.length > 0) return linkedIn
+                  const project = known.get(input.threadId)?.project ?? null
+                  return project === null ? [yield* rootOf(undefined)] : [project]
+                }
+                if (input.roots !== undefined) return input.roots
+                const projects = Option.flatMap(yield* readOptional('projects.list', {}), decodeProjectList)
+                if (Option.isSome(projects) && projects.value.projects.length > 0) return projects.value.projects.map(project => project.path)
+                return [yield* rootOf(undefined)]
+              })
+              const canonical = yield* Effect.forEach(named, root => Effect.provideContext(WorkstreamRepo.canonicalRoot(root), services), { concurrency: 4 })
+              const unique = [...new Map(canonical.map(each => [each.root, each])).values()]
+              const linkRoots = [...new Set(links.map(link => link.root).filter(root => root !== ''))]
+              const canonicalLinkRoots = new Map(
+                yield* Effect.forEach(
+                  linkRoots,
+                  root => Effect.map(Effect.provideContext(WorkstreamRepo.canonicalRoot(root), services), each => [root, each.root] as const),
+                  {
+                    concurrency: 4,
+                  },
+                ),
+              )
+              /** A project's thread links: the ones resolved in it, and older ones that name no repository. */
+              const threadsIn = (project: string) => {
+                const threads = new Map<string, Array<{ id: string; title: string }>>()
+                for (const link of links) {
+                  if (link.root !== '' && canonicalLinkRoots.get(link.root) !== project) continue
+                  const list = threads.get(link.nodeId) ?? []
+                  list.push({ id: link.threadId, title: known.get(link.threadId)?.title ?? 'Untitled thread' })
+                  threads.set(link.nodeId, list)
+                }
+                return threads
+              }
+              const queued = Option.flatMap(yield* readOptional('integrations.list', { status: ['queued', 'running'], limit: 500 }), decodeQueueList)
+              const queue = new Map<string, { position: number; status: string }>()
+              const perTarget = new Map<string, number>()
+              for (const entry of Option.getOrElse(queued, () => [])) {
+                const position = (perTarget.get(entry.target) ?? 0) + 1
+                perTarget.set(entry.target, position)
+                if (!queue.has(entry.thread)) queue.set(entry.thread, { position, status: entry.status })
+              }
+              const path = yield* Path.Path
+              const boards = yield* Effect.forEach(
+                unique,
+                each => boardOf({ root: each.root, jj: each.jj, threads: threadsIn(each.root), queue, now, since }),
+                { concurrency: 4 },
+              )
+              const rows = boards
+                .flatMap(board => board.rows)
+                .filter(
+                  row =>
+                    input.threadId === undefined ||
+                    linkedNodes.has(row.id) ||
+                    (row.plan !== null && linkedNodes.has(row.plan.id)) ||
+                    (row.workstream !== null && linkedNodes.has(row.workstream.id)),
+                )
+              return {
+                projects: unique.map((each, index) => ({ root: each.root, name: path.basename(each.root), error: boards[index]?.error ?? null })),
+                rows,
+                changelog: boards.flatMap(board => board.changelog).toSorted((left, right) => right.at - left.at),
+                counts: WorkstreamBoard.counts(rows),
+                since,
+              }
+            }).pipe(Effect.provideContext(services), Effect.withSpan('workstream board')),
+        }),
         contribute(workstreamRecap).impl({
           name: 'jj',
           strength: 'default',
@@ -283,8 +429,9 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               const threadId = yield* threadOf(input)
-              const nodes = yield* resolve(yield* rootOf(input.root), [...new Set(input.nodes)], yield* Clock.currentTimeMillis)
-              yield* store.link(threadId, nodes)
+              const root = yield* rootOf(input.root)
+              const nodes = yield* resolve(root, [...new Set(input.nodes)], yield* Clock.currentTimeMillis)
+              yield* store.link(threadId, root, nodes)
               return yield* view(threadId)
             }).pipe(Effect.withSpan('workstream link', { attributes: { nodes: input.nodes.length } })),
         }),
@@ -477,7 +624,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             }).pipe(Effect.provideContext(services), Effect.withSpan('workstream asks merge')),
         }),
         whenLoaded(exposures),
-        contributeUi({ plugin: 'workstream', entries: [workCard] }),
+        contributeUi({ plugin: 'workstream', entries: [workPanel, workCard] }),
       ]
     }),
   })

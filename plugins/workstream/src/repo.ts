@@ -168,4 +168,55 @@ const commitTimes = Effect.fn('workstream commit times read')(function* (input: 
     })
 })
 
-export const WorkstreamRepo = { filesAt, workingFiles, history, pending, commitOf, ancestors, commitTimes }
+/**
+ * The folder whose working copy holds the repository's work files: a secondary jj workspace (`.jj/repo` is a file naming
+ * the store) resolves to the workspace that owns the store, so many thread workspaces of one repository read as one
+ * project. A folder without `.jj` stays itself and `jj` is null.
+ */
+const canonicalRoot = Effect.fn('workstream root canonical')(
+  function* (root: string) {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const pointer = path.join(root, '.jj', 'repo')
+    if (!(yield* fs.exists(pointer))) return { root, jj: false }
+    if ((yield* fs.stat(pointer)).type === 'Directory') return { root, jj: true }
+    const store = path.resolve(path.join(root, '.jj'), (yield* fs.readFileString(pointer)).trim())
+    return { root: path.dirname(path.dirname(store)), jj: true }
+  },
+  (effect, root) =>
+    Effect.mapError(effect, error => new WorkstreamFailure({ message: `the repository could not be read: ${error.message}`, hint: hintFor(root) })),
+)
+
+/**
+ * Every revision the board stages from, in one `jj log`: commits on trunk naming work, commits off trunk naming work
+ * (built, not landed), the window's landed commits with a `Changelog:` line, and the asks' `rev:` commits that exist.
+ */
+const boardRevisions = Effect.fn('workstream board revisions read')(function* (input: {
+  readonly root: string
+  readonly revs: ReadonlyArray<string>
+  readonly since: number
+}) {
+  const after = new Date(input.since).toISOString().replace(/\.\d{3}Z$/u, 'Z')
+  const revs = [...new Set(input.revs)].map(rev => ` | present(${rev})`).join('')
+  const revset = `(::trunk() & description(substring:"Work-")) | ((::visible_heads() ~ ::trunk()) & description(substring:"Work-")) | (::trunk() & committer_date(after:"${after}") & description(substring:"Changelog:"))${revs}`
+  const output = yield* jj({
+    root: input.root,
+    args: [
+      'log',
+      '--no-graph',
+      '-r',
+      revset,
+      '-T',
+      `change_id ++ "\\x1f" ++ commit_id ++ "\\x1f" ++ if(self.contained_in("::trunk()"), "1", "0") ++ "\\x1f" ++ committer.timestamp().format("%s") ++ "\\x1f" ++ description ++ "\\x1e"`,
+    ],
+  })
+  return output
+    .split(recordSeparator)
+    .filter(record => record.trim().length > 0)
+    .map(record => {
+      const [change = '', commit = '', trunk = '', seconds = '', ...description] = record.replace(/^\n/u, '').split(fieldSeparator)
+      return { change, commit, onTrunk: trunk === '1', at: Number(seconds) * 1000, description: description.join(fieldSeparator) }
+    })
+})
+
+export const WorkstreamRepo = { filesAt, workingFiles, history, pending, commitOf, ancestors, commitTimes, canonicalRoot, boardRevisions }

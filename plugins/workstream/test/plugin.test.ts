@@ -7,7 +7,7 @@ import { uiContextCards } from '@maocode/runtime-contracts/ui'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, Exit, FileSystem, Path } from 'effect'
 import { TestClock } from 'effect/testing'
-import { workstreamLink, workstreamThread, workstreamUnlink } from '../src/contracts.ts'
+import { workstreamBoard, workstreamLink, workstreamThread, workstreamUnlink } from '../src/contracts.ts'
 import { workstreamPlugin } from '../src/plugin.ts'
 
 /**
@@ -75,14 +75,12 @@ describe('workstream thread links', () => {
 
         const [card] = yield* kernel.invoke(uiContextCards, { threadId: 't1' })
         assert.strictEqual(card?.id, 'workstream.work')
-        assert.strictEqual(card?.summary, '5 linked')
+        assert.strictEqual(card?.summary, '0 of 1 landed', "the card counts the items of the thread's plans, read from where they were linked")
         assert.deepStrictEqual(
-          card?.rows.slice(0, 2).map(row => [row.label, row.detail]),
-          [
-            ['Files panel', 'plan'],
-            ['Terminal', 'plan'],
-          ],
+          card?.rows.map(row => [row.label, row.detail, row.open?.input]),
+          [['Highlight', 'In progress', { kind: 'workstream.work', params: { thread: 't1', item: `${scratch.root}:aaaa0001` } }]],
         )
+        assert.isNull(card?.needs, 'nothing waits for the person')
 
         const after = yield* kernel.invoke(workstreamUnlink, { threadId: 't1', nodes: ['pn000002', 'zzzz0009'] })
         assert.deepStrictEqual(
@@ -106,6 +104,33 @@ describe('workstream thread links', () => {
         const noThread = yield* Effect.exit(kernel.invoke(workstreamThread, {}))
         assert.match(JSON.stringify(noThread), /--thread/u)
       }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('reads every project in one board, each row staged, and a thread with no link reads no repository', () =>
+    Effect.gen(function* () {
+      const one = yield* scratchRepository
+      const two = yield* scratchRepository
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([exposureBase, layoutPlugin(), workstreamPlugin()])
+        yield* kernel.invoke(workstreamLink, { threadId: 't1', root: two.root, nodes: ['aaaa0001'] })
+        const board = yield* kernel.invoke(workstreamBoard, { roots: [one.root, two.root, one.root], now: 1_000 })
+        assert.deepStrictEqual(
+          board.projects.map(project => project.root),
+          [one.root, two.root],
+          'a root named twice is one project',
+        )
+        assert.deepStrictEqual(
+          board.rows.map(row => [row.project, row.id, row.stage, row.threads.map(thread => thread.id)]),
+          [
+            [one.root, 'aaaa0001', 'queued', []],
+            [two.root, 'aaaa0001', 'in-progress', ['t1']],
+          ],
+        )
+        assert.deepStrictEqual(board.counts, { queued: 1, inProgress: 1, built: 0, landed: 0, closed: 0, needsYou: 0 })
+        const unlinked = yield* kernel.invoke(workstreamBoard, { threadId: 't9' })
+        assert.deepStrictEqual([unlinked.projects, unlinked.rows], [[], []])
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: one.database })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

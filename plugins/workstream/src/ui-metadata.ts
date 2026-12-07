@@ -1,9 +1,29 @@
 import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
 /**
- * The context column's Work card (owner follow-up 2026-12-07; t3code's and Claude's right-side cards): the workstreams,
- * phases, plans and items the thread works on, a row each with its kind, shown once the thread has one link. Data only:
- * the column draws it like every other card.
+ * The Work panel (owner 2026-12-07, docs/research/work-panel-2026-12-07.md): every work item and ask of every project by
+ * stage, as a list, a board or the landed changelog. An island, so the page loads its code from `./ui/work` only when it
+ * opens. `multiple: true`: two Work panels are two views with their own filters in the URL (writing plugins, rule 7).
+ * `thread` and `item` are what the thread's Work card opens it with: that thread's rows, and the row it pressed.
+ */
+export const workPanel = {
+  _tag: 'PanelKind',
+  plugin: 'workstream',
+  id: 'workstream.work',
+  title: 'Work',
+  description: 'Every work item and ask across projects, by stage, with the landed changelog.',
+  icon: 'listChecks',
+  multiple: true,
+  params: ['thread', 'item'],
+  instanceKey: 'thread',
+  keywords: 'workstream asks changelog landed queued board',
+  source: { _tag: 'Island', module: '@maocode/workstream/ui/work' },
+} satisfies UiContribution
+
+/**
+ * The context column's Work card (t3code's and Claude's right-side cards): the items and asks this thread works on, each
+ * with its stage, from the same `workstream.board` read as the panel, limited to the thread. Pinned first while an ask
+ * waits for the person's close or decision; a row opens the Work panel on it, where Close and Decline are.
  */
 export const workCard = {
   _tag: 'ContextCard',
@@ -13,8 +33,24 @@ export const workCard = {
   icon: 'plan',
   // After where the thread runs and its changes, before the agent's own scratch plan (agent-plan's card is 400).
   rank: 350,
-  query: { operation: 'workstream.thread', input: { threadId: '{threadId}' } },
-  has: { field: 'nodes' },
-  summary: ['{count} linked'],
-  rows: { list: 'nodes', label: ['{title}'], detail: ['{kind}'] },
+  query: { operation: 'workstream.board', input: { threadId: '{threadId}' } },
+  has: { field: 'rows' },
+  needs: { field: 'counts.needsYou', reason: ['{counts.needsYou} waiting for your close or decision'] },
+  summary: ['{counts.landed} of {count} landed'],
+  rows: {
+    list: 'rows',
+    label: ['{text}'],
+    detail: ['{stageText}'],
+    state: 'mark',
+    open: { command: 'page.panel.open', input: { kind: 'workstream.work', params: { thread: '{threadId}', item: '{key}' } } },
+  },
+  actions: [
+    {
+      id: 'open-work',
+      title: 'Open in Work',
+      icon: 'listChecks',
+      command: 'page.panel.open',
+      input: { kind: 'workstream.work', params: { thread: '{threadId}' } },
+    },
+  ],
 } satisfies UiContribution

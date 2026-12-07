@@ -30634,5 +30634,587 @@
         ]
       }
     ]
+  },
+  {
+    "plugin": "workstream",
+    "file": "plugins/workstream/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "workstream-work-empty",
+        "label": "No work file lists an item or an ask yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "workstream.board",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": [
+                  {
+                    "root": "/dev/maocode",
+                    "name": "maocode",
+                    "error": null
+                  }
+                ],
+                "rows": [],
+                "changelog": [],
+                "counts": {
+                  "queued": 0,
+                  "inProgress": 0,
+                  "built": 0,
+                  "landed": 0,
+                  "closed": 0,
+                  "needsYou": 0
+                },
+                "since": 1795885200000
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "workstream-work-loading",
+        "label": "The board is still being read",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "workstream-work-error",
+        "label": "The repository could not be read",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "workstream.board",
+            "reply": {
+              "ok": false,
+              "error": "WorkstreamFailure: jj could not run"
+            }
+          }
+        ]
+      },
+      {
+        "id": "workstream-work-populated",
+        "label": "Two projects across the five stages, two asks waiting for the person",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "workstream.board",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": [
+                  {
+                    "root": "/dev/maocode",
+                    "name": "maocode",
+                    "error": null
+                  },
+                  {
+                    "root": "/dev/site",
+                    "name": "site",
+                    "error": null
+                  }
+                ],
+                "rows": [
+                  {
+                    "key": "/dev/maocode:tm000003",
+                    "project": "/dev/maocode",
+                    "kind": "item",
+                    "state": "open",
+                    "workstream": {
+                      "id": "ws000001",
+                      "title": "Files panel"
+                    },
+                    "plan": {
+                      "id": "pn000001",
+                      "title": "Highlighting"
+                    },
+                    "threads": [],
+                    "commits": [],
+                    "attention": null,
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "id": "tm000003",
+                    "text": "A minimap beside the scrollbar",
+                    "stage": "queued",
+                    "stageText": "Queued",
+                    "mark": "idle"
+                  },
+                  {
+                    "key": "/dev/maocode:tm000004",
+                    "project": "/dev/maocode",
+                    "kind": "item",
+                    "state": "open",
+                    "workstream": {
+                      "id": "ws000001",
+                      "title": "Files panel"
+                    },
+                    "plan": {
+                      "id": "pn000001",
+                      "title": "Highlighting"
+                    },
+                    "threads": [
+                      {
+                        "id": "t-1",
+                        "title": "Sticky scroll headers"
+                      }
+                    ],
+                    "commits": [],
+                    "attention": null,
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "id": "tm000004",
+                    "text": "Sticky scroll headers",
+                    "stage": "in-progress",
+                    "stageText": "In progress",
+                    "mark": "running"
+                  },
+                  {
+                    "key": "/dev/maocode:ak000002",
+                    "project": "/dev/maocode",
+                    "kind": "ask",
+                    "state": "decided",
+                    "workstream": {
+                      "id": "ws000003",
+                      "title": "Asks"
+                    },
+                    "plan": null,
+                    "threads": [],
+                    "commits": [],
+                    "attention": {
+                      "action": "decide",
+                      "since": null
+                    },
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "id": "ak000002",
+                    "text": "Diffs: a folder tree or a flat list",
+                    "stage": "in-progress",
+                    "stageText": "In progress · needs your decision",
+                    "mark": "running"
+                  },
+                  {
+                    "key": "/dev/maocode:tm000002",
+                    "project": "/dev/maocode",
+                    "kind": "item",
+                    "state": "open",
+                    "workstream": {
+                      "id": "ws000001",
+                      "title": "Files panel"
+                    },
+                    "plan": {
+                      "id": "pn000001",
+                      "title": "Highlighting"
+                    },
+                    "threads": [],
+                    "commits": [
+                      {
+                        "id": "bbbbbbbb1111",
+                        "onTrunk": false
+                      }
+                    ],
+                    "attention": null,
+                    "stalled": {
+                      "kind": "built-not-landed",
+                      "since": 1796382000000
+                    },
+                    "queue": {
+                      "position": 2,
+                      "status": "queued"
+                    },
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "id": "tm000002",
+                    "text": "Wrap long lines",
+                    "stage": "built",
+                    "stageText": "Built · #2 to land",
+                    "mark": "waiting"
+                  },
+                  {
+                    "key": "/dev/maocode:ak000001",
+                    "project": "/dev/maocode",
+                    "kind": "ask",
+                    "state": "landed",
+                    "workstream": {
+                      "id": "ws000003",
+                      "title": "Asks"
+                    },
+                    "plan": null,
+                    "threads": [],
+                    "commits": [
+                      {
+                        "id": "cccccccc1111",
+                        "onTrunk": true
+                      }
+                    ],
+                    "attention": {
+                      "action": "close",
+                      "since": 1796310000000
+                    },
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "id": "ak000001",
+                    "text": "Reveal a file in Finder from its row",
+                    "stage": "landed",
+                    "stageText": "Landed · needs your close",
+                    "mark": "done"
+                  },
+                  {
+                    "key": "/dev/maocode:tm000001",
+                    "project": "/dev/maocode",
+                    "kind": "item",
+                    "state": "done",
+                    "workstream": {
+                      "id": "ws000001",
+                      "title": "Files panel"
+                    },
+                    "plan": {
+                      "id": "pn000001",
+                      "title": "Highlighting"
+                    },
+                    "threads": [],
+                    "commits": [
+                      {
+                        "id": "aaaaaaaa1111",
+                        "onTrunk": true
+                      }
+                    ],
+                    "attention": null,
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "id": "tm000001",
+                    "text": "Highlighted lines stay lit while you scroll",
+                    "stage": "landed",
+                    "stageText": "Landed",
+                    "mark": "done"
+                  },
+                  {
+                    "key": "/dev/site:ak000005",
+                    "project": "/dev/site",
+                    "kind": "ask",
+                    "state": "declined",
+                    "workstream": {
+                      "id": "ws000009",
+                      "title": "Asks"
+                    },
+                    "plan": null,
+                    "threads": [],
+                    "commits": [],
+                    "attention": null,
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "id": "ak000005",
+                    "text": "Remove the sound when a run finishes",
+                    "stage": "closed",
+                    "stageText": "Closed",
+                    "mark": "idle"
+                  }
+                ],
+                "changelog": [
+                  {
+                    "project": "/dev/maocode",
+                    "commit": "aaaaaaaa1111",
+                    "title": "feat(files): keep highlighted lines lit",
+                    "at": 1796382000000,
+                    "lines": ["Highlighted lines stay lit while you scroll"]
+                  },
+                  {
+                    "project": "/dev/maocode",
+                    "commit": "cccccccc1111",
+                    "title": "feat(files): reveal a file in Finder",
+                    "at": 1796310000000,
+                    "lines": ["Reveal a file in Finder from its row", "Copy a file's path"]
+                  }
+                ],
+                "counts": {
+                  "queued": 1,
+                  "inProgress": 2,
+                  "built": 1,
+                  "landed": 2,
+                  "closed": 1,
+                  "needsYou": 2
+                },
+                "since": 1795885200000
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "workstream-work-phone",
+        "label": "The same work on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "workstream.board",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": [
+                  {
+                    "root": "/dev/maocode",
+                    "name": "maocode",
+                    "error": null
+                  },
+                  {
+                    "root": "/dev/site",
+                    "name": "site",
+                    "error": null
+                  }
+                ],
+                "rows": [
+                  {
+                    "key": "/dev/maocode:tm000003",
+                    "project": "/dev/maocode",
+                    "kind": "item",
+                    "state": "open",
+                    "workstream": {
+                      "id": "ws000001",
+                      "title": "Files panel"
+                    },
+                    "plan": {
+                      "id": "pn000001",
+                      "title": "Highlighting"
+                    },
+                    "threads": [],
+                    "commits": [],
+                    "attention": null,
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "id": "tm000003",
+                    "text": "A minimap beside the scrollbar",
+                    "stage": "queued",
+                    "stageText": "Queued",
+                    "mark": "idle"
+                  },
+                  {
+                    "key": "/dev/maocode:tm000004",
+                    "project": "/dev/maocode",
+                    "kind": "item",
+                    "state": "open",
+                    "workstream": {
+                      "id": "ws000001",
+                      "title": "Files panel"
+                    },
+                    "plan": {
+                      "id": "pn000001",
+                      "title": "Highlighting"
+                    },
+                    "threads": [
+                      {
+                        "id": "t-1",
+                        "title": "Sticky scroll headers"
+                      }
+                    ],
+                    "commits": [],
+                    "attention": null,
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "id": "tm000004",
+                    "text": "Sticky scroll headers",
+                    "stage": "in-progress",
+                    "stageText": "In progress",
+                    "mark": "running"
+                  },
+                  {
+                    "key": "/dev/maocode:ak000002",
+                    "project": "/dev/maocode",
+                    "kind": "ask",
+                    "state": "decided",
+                    "workstream": {
+                      "id": "ws000003",
+                      "title": "Asks"
+                    },
+                    "plan": null,
+                    "threads": [],
+                    "commits": [],
+                    "attention": {
+                      "action": "decide",
+                      "since": null
+                    },
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "id": "ak000002",
+                    "text": "Diffs: a folder tree or a flat list",
+                    "stage": "in-progress",
+                    "stageText": "In progress · needs your decision",
+                    "mark": "running"
+                  },
+                  {
+                    "key": "/dev/maocode:tm000002",
+                    "project": "/dev/maocode",
+                    "kind": "item",
+                    "state": "open",
+                    "workstream": {
+                      "id": "ws000001",
+                      "title": "Files panel"
+                    },
+                    "plan": {
+                      "id": "pn000001",
+                      "title": "Highlighting"
+                    },
+                    "threads": [],
+                    "commits": [
+                      {
+                        "id": "bbbbbbbb1111",
+                        "onTrunk": false
+                      }
+                    ],
+                    "attention": null,
+                    "stalled": {
+                      "kind": "built-not-landed",
+                      "since": 1796382000000
+                    },
+                    "queue": {
+                      "position": 2,
+                      "status": "queued"
+                    },
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "id": "tm000002",
+                    "text": "Wrap long lines",
+                    "stage": "built",
+                    "stageText": "Built · #2 to land",
+                    "mark": "waiting"
+                  },
+                  {
+                    "key": "/dev/maocode:ak000001",
+                    "project": "/dev/maocode",
+                    "kind": "ask",
+                    "state": "landed",
+                    "workstream": {
+                      "id": "ws000003",
+                      "title": "Asks"
+                    },
+                    "plan": null,
+                    "threads": [],
+                    "commits": [
+                      {
+                        "id": "cccccccc1111",
+                        "onTrunk": true
+                      }
+                    ],
+                    "attention": {
+                      "action": "close",
+                      "since": 1796310000000
+                    },
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "id": "ak000001",
+                    "text": "Reveal a file in Finder from its row",
+                    "stage": "landed",
+                    "stageText": "Landed · needs your close",
+                    "mark": "done"
+                  },
+                  {
+                    "key": "/dev/maocode:tm000001",
+                    "project": "/dev/maocode",
+                    "kind": "item",
+                    "state": "done",
+                    "workstream": {
+                      "id": "ws000001",
+                      "title": "Files panel"
+                    },
+                    "plan": {
+                      "id": "pn000001",
+                      "title": "Highlighting"
+                    },
+                    "threads": [],
+                    "commits": [
+                      {
+                        "id": "aaaaaaaa1111",
+                        "onTrunk": true
+                      }
+                    ],
+                    "attention": null,
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "id": "tm000001",
+                    "text": "Highlighted lines stay lit while you scroll",
+                    "stage": "landed",
+                    "stageText": "Landed",
+                    "mark": "done"
+                  },
+                  {
+                    "key": "/dev/site:ak000005",
+                    "project": "/dev/site",
+                    "kind": "ask",
+                    "state": "declined",
+                    "workstream": {
+                      "id": "ws000009",
+                      "title": "Asks"
+                    },
+                    "plan": null,
+                    "threads": [],
+                    "commits": [],
+                    "attention": null,
+                    "stalled": null,
+                    "queue": null,
+                    "path": "plans/work/files-highlight.md",
+                    "line": 9,
+                    "id": "ak000005",
+                    "text": "Remove the sound when a run finishes",
+                    "stage": "closed",
+                    "stageText": "Closed",
+                    "mark": "idle"
+                  }
+                ],
+                "changelog": [
+                  {
+                    "project": "/dev/maocode",
+                    "commit": "aaaaaaaa1111",
+                    "title": "feat(files): keep highlighted lines lit",
+                    "at": 1796382000000,
+                    "lines": ["Highlighted lines stay lit while you scroll"]
+                  },
+                  {
+                    "project": "/dev/maocode",
+                    "commit": "cccccccc1111",
+                    "title": "feat(files): reveal a file in Finder",
+                    "at": 1796310000000,
+                    "lines": ["Reveal a file in Finder from its row", "Copy a file's path"]
+                  }
+                ],
+                "counts": {
+                  "queued": 1,
+                  "inProgress": 2,
+                  "built": 1,
+                  "landed": 2,
+                  "closed": 1,
+                  "needsYou": 2
+                },
+                "since": 1795885200000
+              }
+            }
+          }
+        ]
+      }
+    ]
   }
 ]

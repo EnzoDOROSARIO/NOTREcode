@@ -25,12 +25,20 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // The repository each link was resolved in, so a thread's card reads that repository and no other.
+    id: '002-workstream-thread-link-root',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`ALTER TABLE workstream_thread_links ADD COLUMN root TEXT NOT NULL DEFAULT ''`),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({ id: Schema.String, kind: Schema.String, title: Schema.String, path: Schema.String, linkedAt: Schema.Number })
 const decodeNodes = Schema.decodeUnknownEffect(Schema.Array(ThreadNode))
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 const decodeThreadRows = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ threadId: Schema.String })))
+const decodeAllRows = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ threadId: Schema.String, nodeId: Schema.String, root: Schema.String })))
 
 const storageFailure = (cause: { readonly message: string }) =>
   new WorkstreamFailure({
@@ -45,14 +53,14 @@ export const makeLinkStore = (sql: SqlClient.SqlClient) => {
       Effect.flatMap(decodeNodes),
       Effect.mapError(storageFailure),
     )
-  const link = (threadId: string, nodes: ReadonlyArray<typeof ThreadNode.Type>) =>
+  const link = (threadId: string, root: string, nodes: ReadonlyArray<typeof ThreadNode.Type>) =>
     sql
       .withTransaction(
         Effect.forEach(
           nodes,
           node =>
-            sql`INSERT INTO workstream_thread_links (thread_id, node_id, kind, title, path, linked_at, seq)
-              VALUES (${threadId}, ${node.id}, ${node.kind}, ${node.title}, ${node.path}, ${node.linkedAt},
+            sql`INSERT INTO workstream_thread_links (thread_id, node_id, kind, title, path, linked_at, root, seq)
+              VALUES (${threadId}, ${node.id}, ${node.kind}, ${node.title}, ${node.path}, ${node.linkedAt}, ${root},
                       (SELECT COALESCE(MAX(seq), 0) + 1 FROM workstream_thread_links WHERE thread_id = ${threadId}))
               ON CONFLICT (thread_id, node_id) DO NOTHING`,
         ),
@@ -66,5 +74,11 @@ export const makeLinkStore = (sql: SqlClient.SqlClient) => {
       Effect.map(rows => rows.map(row => row.threadId)),
       Effect.mapError(storageFailure),
     )
-  return { list, link, unlink, threadsOf }
+  /** Every (thread, node) link, in one read: the board joins them onto its rows. */
+  const all = () =>
+    sql`SELECT thread_id AS "threadId", node_id AS "nodeId", root FROM workstream_thread_links ORDER BY thread_id, seq`.pipe(
+      Effect.flatMap(decodeAllRows),
+      Effect.mapError(storageFailure),
+    )
+  return { list, link, unlink, threadsOf, all }
 }

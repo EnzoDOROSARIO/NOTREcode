@@ -345,7 +345,100 @@ export const workstreamAsksGet = defineOperation({
   error: WorkstreamFailure,
 })
 
+/**
+ * Where a piece of work is on its way to the main line, derived and never typed: the same five for items and asks. An
+ * item is landed once a `Work-Done` names it on trunk; an ask once one of its `rev:` commits is on trunk.
+ */
+export const BoardStage = Schema.Literals(['queued', 'in-progress', 'built', 'landed', 'closed'])
+export type BoardStage = typeof BoardStage.Type
+
+const NodeRef = Schema.Struct({ id: WorkId, title: Schema.String })
+
+export const BoardRow = Schema.Struct({
+  /** `<project>:<id>`: unique across projects, what a link or a selection names. */
+  key: Schema.String,
+  /** The repository the work file is in: its absolute root. */
+  project: Schema.String,
+  id: WorkId,
+  kind: Schema.Literals(['item', 'ask']),
+  text: Schema.String,
+  stage: BoardStage,
+  /** The stage in words with what it waits on (`Landed · needs your close`, `Built · #2 to land`): what a card or a CLI line prints. */
+  stageText: Schema.String,
+  /** The stage in the context column's mark vocabulary: in progress runs, built waits on the landing, landed is done. */
+  mark: Schema.Literals(['running', 'waiting', 'done', 'idle']),
+  /** The line's own state: an ask's `state:`, or an item's `open`, `partial`, `claimed` (ticked, no trailer) or `done`. */
+  state: Schema.Literals([...AskState.literals, 'partial', 'claimed', 'done']),
+  workstream: Schema.NullOr(NodeRef),
+  plan: Schema.NullOr(NodeRef),
+  threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })),
+  commits: Schema.Array(Schema.Struct({ id: Schema.String, onTrunk: Schema.Boolean })),
+  /** What the person owes it, apart from its stage: `close` a landed ask, `decide` an ask whose owner is the person. */
+  attention: Schema.NullOr(Schema.Struct({ action: Schema.Literals(['decide', 'close']), since: Schema.NullOr(Schema.Int) })),
+  /** The handoff `workstream.asks.stale` says was missed, and since when. */
+  stalled: Schema.NullOr(Schema.Struct({ kind: Schema.Literals(['answered-not-built', 'built-not-landed', 'landed-not-closed']), since: Schema.Int })),
+  /** A built row's place in the landing queue of its thread's target, 1 first. */
+  queue: Schema.NullOr(Schema.Struct({ position: Schema.Int, status: Schema.String })),
+  path: Schema.String,
+  line: Schema.Int,
+})
+export type BoardRow = typeof BoardRow.Type
+
+export const BoardChangelogEntry = Schema.Struct({
+  project: Schema.String,
+  commit: Schema.String,
+  /** The landed revision's title, what the entry links. */
+  title: Schema.String,
+  at: Schema.Int,
+  /** Its `Changelog:` lines, `none` left out. */
+  lines: Schema.Array(Schema.String),
+})
+export type BoardChangelogEntry = typeof BoardChangelogEntry.Type
+
+const BoardCounts = Schema.Struct({
+  queued: Schema.Int,
+  inProgress: Schema.Int,
+  built: Schema.Int,
+  landed: Schema.Int,
+  closed: Schema.Int,
+  needsYou: Schema.Int,
+})
+
+export const BoardView = Schema.Struct({
+  projects: Schema.Array(Schema.Struct({ root: Schema.String, name: Schema.String, error: Schema.NullOr(Schema.String) })),
+  rows: Schema.Array(BoardRow),
+  changelog: Schema.Array(BoardChangelogEntry),
+  counts: BoardCounts,
+  /** The changelog window's start, in ms. */
+  since: Schema.Int,
+})
+export type BoardView = typeof BoardView.Type
+
+export const workstreamBoard = defineOperation({
+  id: 'workstream.board',
+  kind: 'query',
+  description:
+    "Every work item and ask of every project in one answer, each with its stage (queued, in progress, built, landed, closed) derived from the trailers and commits on trunk, what the person owes it (decide, close), whether a handoff stalled, its threads and its landing-queue place, plus the landed `Changelog:` lines of the window. The Work panel and the thread's Work card read it. Read-only.",
+  input: Schema.Struct({
+    roots: Schema.optionalKey(
+      Schema.Array(Schema.NonEmptyString)
+        .check(Schema.isMaxLength(50))
+        .annotate({ description: 'Absolute repository roots to read; default every known project, else the project maocode runs in.' }),
+    ),
+    threadId: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({
+        description: "Only the rows this thread works on, read from the thread's project.",
+      }),
+    ),
+    since: Schema.optionalKey(Schema.Int.annotate({ description: "The changelog window's start in ms; default 7 days ago." })),
+    now: Schema.optionalKey(Schema.Int.annotate({ description: 'The clock to read; default the current time.' })),
+  }),
+  output: BoardView,
+  error: WorkstreamFailure,
+})
+
 export const operations = [
+  workstreamBoard,
   workstreamRecap,
   workstreamChangelog,
   workstreamCheck,
