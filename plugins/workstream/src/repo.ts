@@ -22,7 +22,11 @@ const jj = (input: { readonly root: string; readonly args: ReadonlyArray<string>
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const handle = yield* spawner.spawn(
-        ChildProcess.make('jj', ['--ignore-working-copy', ...input.args], { cwd: input.root, stdin: 'ignore', forceKillAfter: '1 second' }),
+        ChildProcess.make('jj', ['--no-pager', '--color=never', '--ignore-working-copy', ...input.args], {
+          cwd: input.root,
+          stdin: 'ignore',
+          forceKillAfter: '1 second',
+        }),
       )
       // Drain both pipes before the exit code: a full pipe would block the child.
       const [stdout, stderr] = yield* Effect.all(

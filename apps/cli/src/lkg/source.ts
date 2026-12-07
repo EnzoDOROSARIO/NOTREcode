@@ -35,7 +35,7 @@ const describeCheckout = (directory: string) =>
   Effect.gen(function* () {
     const jj = yield* capture({
       command: 'jj',
-      args: ['--ignore-working-copy', 'log', '-r', '@', '--no-graph', '-T', 'change_id ++ " " ++ commit_id'],
+      args: ['--no-pager', '--color=never', '--ignore-working-copy', 'log', '-r', '@', '--no-graph', '-T', 'change_id ++ " " ++ commit_id'],
       cwd: directory,
       timeout: '10 seconds',
     })

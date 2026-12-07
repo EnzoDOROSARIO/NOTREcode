@@ -286,7 +286,7 @@ const changed = (input: { readonly cwd: string; readonly base: string }) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const commands: ReadonlyArray<ChangeCommand> = (yield* fs.exists(path.join(input.cwd, '.jj')))
-      ? [{ command: 'jj', args: ['diff', '--summary', '--from', input.base], decode: parseJj }]
+      ? [{ command: 'jj', args: ['--no-pager', '--color=never', 'diff', '--summary', '--from', input.base], decode: parseJj }]
       : [
           { command: 'git', args: ['diff', '--name-status', '-z', '--no-renames', input.base, '--'], decode: parseGit },
           { command: 'git', args: ['ls-files', '-z', '--others', '--exclude-standard'], decode: parseUntracked },
@@ -937,7 +937,7 @@ const answer = Effect.fn('test-select answer')(function* (input: {
 const checkoutOf = (directory: string) =>
   Effect.gen(function* () {
     const commands: ReadonlyArray<ReadonlyArray<string>> = [
-      ['jj', 'root'],
+      ['jj', '--no-pager', '--color=never', 'root'],
       ['git', 'rev-parse', '--show-toplevel'],
     ]
     // A tool that is not installed is not an answer: the next one may still name the checkout.
@@ -998,7 +998,7 @@ export const select = (input: {
           Effect.option(
             runCommand({
               command: jj ? 'jj' : 'git',
-              args: jj ? ['file', 'show', '-r', base, file] : ['show', `${base}:${file}`],
+              args: jj ? ['--no-pager', '--color=never', '--ignore-working-copy', 'file', 'show', '-r', base, file] : ['show', `${base}:${file}`],
               cwd: root,
               timeout: '30 seconds',
             }),

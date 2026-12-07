@@ -93,7 +93,7 @@ export class Resolve {
           // A missing binary and an unknown revision are both reasons to ask the next tool; neither is an answer.
           Effect.option,
         )
-      const jj = yield* attempt('jj', ['log', '--no-graph', '-r', options.ref, '-T', 'description'])
+      const jj = yield* attempt('jj', ['--no-pager', '--color=never', '--ignore-working-copy', 'log', '--no-graph', '-r', options.ref, '-T', 'description'])
       if (Option.isSome(jj) && jj.value.exitCode === 0) return Option.some(jj.value.stdout)
       const git = yield* attempt('git', ['log', '-1', '--format=%B', options.ref])
       if (Option.isSome(git) && git.value.exitCode === 0) return Option.some(git.value.stdout)

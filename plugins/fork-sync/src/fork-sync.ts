@@ -128,8 +128,13 @@ const makeForkSync = Effect.fn('fork sync make')(function* (config: ForkSyncConf
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  /** Every jj call is scripted here, once: never a pager, never color, and never a snapshot it does not ask for. */
   const exec = (command: string, cwd: string, args: ReadonlyArray<string>, timeout: Duration.Input = '30 seconds') =>
-    Effect.provideService(run({ command, args, cwd, timeout }), ChildProcessSpawner.ChildProcessSpawner, spawner)
+    Effect.provideService(
+      run({ command, args: command === 'jj' ? ['--no-pager', '--color=never', ...args] : args, cwd, timeout }),
+      ChildProcessSpawner.ChildProcessSpawner,
+      spawner,
+    )
   const text = (command: string, cwd: string, args: ReadonlyArray<string>, timeout: Duration.Input = '30 seconds') =>
     Effect.flatMap(exec(command, cwd, args, timeout), output => ok(output, `${command} ${args.join(' ')}`))
 

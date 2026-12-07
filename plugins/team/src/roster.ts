@@ -103,7 +103,9 @@ export const readRepoKey = (options: {
         Effect.option,
       )
 
-    let remote: Remote | undefined = pickRemote(listed(yield* attempt('jj', ['git', 'remote', 'list']), Remotes.jj))
+    let remote: Remote | undefined = pickRemote(
+      listed(yield* attempt('jj', ['--no-pager', '--color=never', '--ignore-working-copy', 'git', 'remote', 'list']), Remotes.jj),
+    )
     if (remote === undefined) remote = pickRemote(listed(yield* attempt('git', ['remote', '-v']), Remotes.git))
     if (remote === undefined) return yield* noRemote(options.project, 'no remote is listed')
     const key = repoKey(remote.url)

@@ -356,7 +356,7 @@ export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner[
         const command =
           tool === 'git'
             ? vcsCommand(['rev-parse', '--verify', `${config.ref}^{commit}`])
-            : vcsCommand(['log', '--ignore-working-copy', '--no-graph', '-r', config.ref, '-T', 'commit_id ++ "\n"'])
+            : vcsCommand(['--no-pager', '--color=never', 'log', '--ignore-working-copy', '--no-graph', '-r', config.ref, '-T', 'commit_id ++ "\n"'])
         const result = yield* runCommand(spawner, { command, timeoutMs: 60_000 }).pipe(
           Effect.mapError(error => `\`${executable}\` could not run: ${String(error)} (is it installed, and is the ref in this checkout?)`),
         )

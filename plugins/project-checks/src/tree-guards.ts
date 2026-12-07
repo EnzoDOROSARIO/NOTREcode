@@ -31,6 +31,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'packages/runtime/test/builtin-imports.test.ts',
   'packages/runtime/test/builtins.test.ts',
   'packages/runtime/test/exposure-groups.test.ts',
+  // Every jj spawn in plugins/ and tooling/ carries --no-pager --color=never (owner, 2026-12-07).
+  'plugins/project-checks/test/jj-spawn-flags.test.ts',
   'packages/transport/test/no-node-imports.test.ts',
   'plugins/ui-kit/test/coverage.test.ts',
   'tooling/agents-md/test/*.test.ts',

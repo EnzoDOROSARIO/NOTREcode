@@ -261,7 +261,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       ? provide(
           text({
             command: 'jj',
-            args: ['git', 'fetch', '--remote', options.remote, '--branch', options.branch],
+            args: ['--no-pager', '--color=never', 'git', 'fetch', '--remote', options.remote, '--branch', options.branch],
             cwd: options.checkout,
             timeout: '2 minutes',
           }),
