@@ -41,7 +41,10 @@ interface Walk {
   readonly pattern: RegExp
 }
 
-const skipped = new Set(['node_modules', '.git'])
+// The folders `.gitignore` keeps out of the tree: build output and scratch space are nobody's input, and a gate running
+// beside this one creates and deletes them mid-walk (2026-12-07: the bundle-pty system gate removed
+// `apps/cli/.tmp/bundle-pty-*/dist.next/chunks/*.mjs` between this walk's listing and its stat, and typecheck was refused).
+const skipped = new Set(['node_modules', '.git', '.jj', 'dist', 'dist.next', 'dist.prev', '.turbo', '.tmp', '.runtime', '.alchemy', '.cache'])
 
 const unreadable = (what: string, error: { readonly message: string }) =>
   new GateCacheFailure({
@@ -160,6 +163,15 @@ const readKey = (file: string): Effect.Effect<string | undefined, never, FileSys
     return Option.isSome(decoded) ? decoded.value.key : undefined
   })
 
+/**
+ * The fingerprint, or `undefined` when an input cannot be read: a cache that cannot take its key is a miss, so the gate
+ * runs and answers, and nothing is stored. It never fails the gate it was only meant to skip.
+ */
+const keyOrMiss = (scope: GateScope): Effect.Effect<GateFingerprint | undefined, never, FileSystem.FileSystem | Path.Path> =>
+  GateCache.fingerprint(scope).pipe(
+    Effect.catchTag('GateCacheFailure', error => Effect.as(Console.error(`gate cache: ${scope.gate} runs uncached, ${error.message}`), undefined)),
+  )
+
 /** Reading and writing the gates' cache entries, and the hash that decides whether one may be reused. */
 export class GateCache {
   /** The repository-relative files one gate's globs select, sorted: the input set its hash covers. */
@@ -225,12 +237,12 @@ export class GateCache {
   }): Effect.Effect<{ readonly cached: boolean }, E | GateCacheFailure, R | FileSystem.FileSystem | Path.Path> =>
     Effect.gen(function* () {
       const file = yield* entryPath(options.scope)
-      const current = options.scope.noCache ? undefined : yield* GateCache.fingerprint(options.scope)
+      const current = options.scope.noCache ? undefined : yield* keyOrMiss(options.scope)
       if (current !== undefined && (yield* readKey(file)) === current.key) return { cached: true }
       const passed = yield* options.run
       if (!passed) return { cached: false }
-      const key = current === undefined ? (yield* GateCache.fingerprint(options.scope)).key : current.key
-      yield* writeEntry(file, `${JSON.stringify({ version: 1, gate: options.scope.gate, key })}\n`)
+      const key = current === undefined ? (yield* keyOrMiss(options.scope))?.key : current.key
+      if (key !== undefined) yield* writeEntry(file, `${JSON.stringify({ version: 1, gate: options.scope.gate, key })}\n`)
       return { cached: false }
     })
 
@@ -247,7 +259,8 @@ export class GateCache {
   }): Effect.Effect<A, E | GateCacheFailure, R | FileSystem.FileSystem | Path.Path> =>
     Effect.gen(function* () {
       const file = yield* entryPath(options.scope)
-      const current = yield* GateCache.fingerprint(options.scope)
+      const current = yield* keyOrMiss(options.scope)
+      if (current === undefined) return yield* options.compute
       if (!options.scope.noCache) {
         const text = yield* readText(file)
         const stored = text === undefined ? Option.none() : storedOption(options.schema)(text)

@@ -50,6 +50,18 @@ describe('gate cache inputs', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('skips the ignored build and scratch folders, which a parallel gate creates and deletes mid-walk', () =>
+    Effect.gen(function* () {
+      const root = yield* tree({
+        'apps/cli/src/x.ts': 'x',
+        'apps/cli/.tmp/bundle-pty-1/dist.next/chunks/call.ts': 'built',
+        'apps/cli/dist/main.ts': 'built',
+        'apps/cli/dist.next/main.ts': 'built',
+      })
+      assert.deepStrictEqual(yield* GateCache.inputsOf({ root, globs: ['apps/**/*.ts'] }), ['apps/cli/src/x.ts'])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('hashes content, not names: same paths and bytes give the same key, one changed byte does not', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -112,6 +124,35 @@ describe('gate cache skips', () => {
       assert.strictEqual(runs, 2)
       assert.isTrue((yield* run(false)).cached)
       assert.strictEqual(runs, 2)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('an input it cannot read is a miss: the gate runs and answers, and nothing is cached', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* tree({ 'plugins/a/src/x.ts': 'x' })
+      yield* fs.symlink(path.join(root, 'missing'), path.join(root, 'plugins/a/src/broken.ts'))
+      let runs = 0
+      const run = GateCache.runCached({
+        scope: { gate: 'probe', root, globs: ['plugins/*/src/**/*.ts'], noCache: false },
+        run: Effect.sync(() => (runs += 1)).pipe(Effect.as(true)),
+      })
+      assert.isFalse((yield* run).cached)
+      assert.isFalse((yield* run).cached)
+      assert.strictEqual(runs, 2, 'no key could be taken, so no run is ever skipped')
+      let computed = 0
+      const value = GateCache.value({
+        scope: { gate: 'probe value', root, globs: ['plugins/*/src/**/*.ts'], noCache: false },
+        schema: Schema.Array(Schema.String),
+        compute: Effect.sync(() => {
+          computed += 1
+          return ['a']
+        }),
+      })
+      assert.deepStrictEqual(yield* value, ['a'])
+      assert.deepStrictEqual(yield* value, ['a'])
+      assert.strictEqual(computed, 2)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
