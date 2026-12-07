@@ -67,9 +67,12 @@ T=$(tip)
 
 jj new "$T" >/dev/null 2>&1
 pnpm install --offline >/dev/null 2>&1
+# Every generated file is regenerated on the rebased tree, conflict or not: main gains notes, scenes and tables after a
+# line is built, and a stale generated file (docs/research/README.md, 2026-12-07) refused the line at `regen --check`.
+timeout 900 node --run regen >/dev/null 2>&1
 node tooling/ui-scenes/main.ts --print >/dev/null 2>&1
 if [ -n "$(jj diff --name-only 2>/dev/null)" ]; then
-  jj describe -m "chore(ui-scenes): regenerate the scene index for $B on today's main" >/dev/null
+  jj describe -m "chore(regen): regenerate the generated files for $B on today's main" >/dev/null
   T=$(jj log -r @ --no-graph -T 'commit_id.short(12)'); jj new >/dev/null 2>&1
 fi
 # Size budgets: helpers never edit them; the measured build on the integrated tree decides (set-budgets.sh, which the
