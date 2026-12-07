@@ -5,7 +5,7 @@ consumer, an owned lock and one state per entry. Nobody waits to enqueue.
 
 ```sh
 landq.sh enqueue <branch>... [--by <who>]   # prints QUEUED <seq> <branch>; starts the consumer if none runs
-landq.sh status [--json] [--all]            # queued and running entries, the last ten finished, the consumer
+landq.sh status [--json] [--all]            # entries, the consumer, the lander it picked and the ones it skipped
 landq.sh cancel <seq|branch>                # a queued entry; a running one finishes its gate first
 landq.sh wait <seq> [--timeout <s>]         # block until pushed, refused or cancelled
 landq.sh run                                # the consumer (exits at once when a live one holds the lock)
@@ -29,37 +29,75 @@ verdict or sat in its own wait.
    when it runs the whole unit project (a full-lane line, or the lander's `select.note` says FULL). Past it the consumer
    ends the land-git process group it started (the pid the lander's lock names, never a pattern) and the batch is
    `host-failed` and requeued.
-3. **Batches.** The consumer takes the queue's FIFO prefix, up to `LANDQ_BATCH` lines (default 4), without waiting to fill
-   it, and hands it to `land-git.sh` on `LANDQ_LANDER`, which stacks them, gates the tip once and bisects a red batch so a
-   line is refused only when it fails alone. A line whose own diff touches the lockfile or the test toolchain (the
-   selector's full-suite rule) is gated alone and ends the batch before it, so it never makes its neighbours pay the
-   whole unit project. Policy from a two-provider council on 2026-12-07 (GPT Sol, DeepSeek Flash; GitHub merge queue,
-   bors-ng, Mergify, Zuul, Graphite and SubmitQueue as references).
-4. **Compatibility.** Each `run` first imports `land-remote.txt` (one branch per line) as enqueues, and appends the
-   lander's output to `land-queue.log`, which `auto-fix.sh` reads. After a push it starts `main-check.sh` and copies the
-   lander's `known-reds.txt` and `flakes.txt`.
+3. **Batches and lander failover.** The consumer takes the queue's FIFO prefix, up to `LANDQ_BATCH` lines (default 4),
+   without waiting to fill it, and hands it to `land-git.sh` on the first host of `LANDQ_LANDERS` that answers, has the
+   clone and proves it can push (`git push --dry-run` through its own ssh alias). A candidate it skips is named in the
+   ledger, so a host never runs a gate it cannot land; `emi` never lands main (it crashes and runs one suite at a time)
+   and stays a test shard. The lander stacks the lines, gates the tip once and bisects a red batch so a line is refused
+   only when it fails alone. A line whose own diff touches the lockfile or the test toolchain (the selector's full-suite
+   rule) is gated alone and ends the batch before it, so it never makes its neighbours pay the whole unit project.
+   Policy from a two-provider council on 2026-12-07 (GPT Sol, DeepSeek Flash; GitHub merge queue, bors-ng, Mergify,
+   Zuul, Graphite and SubmitQueue as references).
+4. **The queue host pushes, never the lander** (owner: "we should be able to swap the lander at any time"). The lander
+   leaves the verified commit in its clone as branch `_lander` and prints `LANDED <token> <sha>` with one `READY`
+   verdict per line. The consumer fetches that sha from `<lander>:dev/maocode` into `$LANDQ_DIR/git`, checks it is a
+   fast-forward of `origin/main`, then `git push origin <sha>:main` (no force). A sleeping or stale lander has nothing
+   to push with. `$LANDQ_DIR/push.lock` names the lander, the batch, the token and a lease (budget + 2 min); output
+   whose token no longer matches, or whose lease expired, is not pushed: the batch re-gates, and twice in a row refuses
+   it. Main moving under the gate also re-gates instead of forcing.
+5. **Compatibility.** Each `run` first imports `land-remote.txt` (one branch per line) as enqueues, and appends the
+   lander's output to `land-queue.log`, which `auto-fix.sh` reads. After a push it starts `main-check.sh`, copies the
+   lander's `known-reds.txt` and `flakes.txt`, and appends the batch's gate record to `~/fleet/gates.jsonl` on that
+   lander.
+6. **State any lander can reach.** The consumer mirrors the lander's `test-map/`, gate records, known reds and flakes in
+   `$LANDQ_DIR/state/`: it pulls them after every batch and pushes the mirror to a failover host before its first batch,
+   so a new lander starts from the last good test map. A host without `~/.config/maocode/cache.env` gates uncached
+   (correct, slower); the file is never copied.
+7. **macOS-only frames.** Only a Mac refreshes or checks the `caffeinate` TUI frames (`apps/tui/test/__screens__`). A
+   Linux lander leaves them alone and its verdict carries `frames=mac-only`, so a Mac session knows the refresh is owed.
 
-| Variable             | Meaning                                                                 |
-| -------------------- | ----------------------------------------------------------------------- |
-| `MAOCODE_FLEET_DIR`  | the fleet folder (`land-queue.log`, `main-check.sh`, `land-remote.txt`) |
-| `LANDQ_DIR`          | the queue's state; default `$MAOCODE_FLEET_DIR/landq`                   |
-| `LANDQ_BATCH`        | lines per batch, default 4; 1 lands one line at a time                  |
-| `LANDQ_STALE`        | seconds after which a live-looking lock is stale, default 5400          |
-| `LANDQ_LANDER`       | ssh host running `land-git.sh`                                          |
-| `LANDQ_LAND_CMD`     | the lander command, default `bash ~/fleet/bin/land-git.sh`              |
-| `LANDQ_NO_START`     | `1`: `enqueue` does not start a consumer (tests)                        |
-| `LANDQ_LANDER_GATES` | the lander's gate folder, default `~/fleet/land-git-gates`              |
+| Variable              | Meaning                                                                   |
+| --------------------- | ------------------------------------------------------------------------- |
+| `MAOCODE_FLEET_DIR`   | the fleet folder (`land-queue.log`, `main-check.sh`, `land-remote.txt`)   |
+| `LANDQ_DIR`           | the queue's state; default `$MAOCODE_FLEET_DIR/landq`                     |
+| `LANDQ_BATCH`         | lines per batch, default 4; 1 lands one line at a time                    |
+| `LANDQ_LANDERS`       | ordered lander candidates, default `m1-perso cachyos-x8664-alex`                     |
+| `LANDQ_LANDERS_NEVER` | hosts that never land main, default `emi emi-wsl`                                 |
+| `LANDQ_LANDER`        | one fixed lander (overrides the list; tests use a fake)                   |
+| `LANDQ_LAND_CMD`      | the lander command, default `bash ~/fleet/bin/land-git.sh`                |
+| `LANDQ_NO_START`      | `1`: `enqueue` does not start a consumer (tests)                          |
+| `LANDQ_LANDER_GATES`  | the lander's gate folder, default `~/fleet/land-git-gates`                |
+| `LANDQ_STATE`         | the state mirror, default `$LANDQ_DIR/state`                              |
+| `LANDQ_REPO`          | the bare repo the consumer fetches and pushes from, default `$LANDQ_DIR/git` |
+| `LANDQ_ORIGIN_URL`    | origin for that repo, default from the shared checkout                     |
 
-`test/landq-stub.sh` runs it against a fake lander: states, requeue caps, cancel, stale and unreachable owners, the
-heartbeat, batch budgets, import, lanes.
+`test/landq-stub.sh` runs it against a fake fleet: states, requeue caps, cancel, stale and unreachable owners, the
+heartbeat, budgets, lanes, lander failover (dead host, a host that cannot push, `emi` never picked) and the queue-host
+push of a verified commit (token, stale holder refused, main moved). `test/land-git-verify-stub.sh` checks that
+`land-git.sh` prints `LANDED …` and never touches origin.
+
+## Swap the lander
+
+The lander is any host that can be deployed to; it needs the clone (`~/dev/maocode` with its own ssh alias to GitHub),
+Node 24 and pnpm. Copy the scripts with a backup, then let the queue probe:
+
+```sh
+scp tooling/land-queue/land-git.sh m1-perso:fleet/bin/land-git.sh.new && ssh m1-perso 'cp ~/fleet/bin/land-git.sh ~/fleet/bin/land-git.sh.bak-$(date +%Y%m%d) && mv ~/fleet/bin/land-git.sh.new ~/fleet/bin/land-git.sh'
+scp tooling/land-queue/land-git.sh cachyos-x8664-alex:fleet/bin/land-git.sh.new && ssh cachyos-x8664-alex 'mkdir -p ~/fleet/bin && cp ~/fleet/bin/land-git.sh ~/fleet/bin/land-git.sh.bak-$(date +%Y%m%d) 2>/dev/null; mv ~/fleet/bin/land-git.sh.new ~/fleet/bin/land-git.sh'
+LANDQ_LANDERS="m1-perso cachyos" ./landq.sh status   # names the lander it would use
+```
+
+Deploy between batches only: `landq.sh status` must show nothing `running`. Do not copy `~/.config/maocode/cache.env`:
+a host without it gates uncached. A Linux lander cannot refresh the macOS-only TUI frames; its verdict says so.
 
 ## Delete branch on merge
 
-When a batch is pushed, `land-git.sh` runs `delete-landed.sh origin <line>…` (the lander keeps a copy in `~/fleet/bin`):
-each landed line's branch and its `autofix-<line>`, `agent-imp-<line>` and `relay-autofix-<line>` companions are deleted on
-origin, like GitHub's "delete branch on merge" (owner, 2026-12-07). A refused line keeps its branches. Branches origin no
-longer has are skipped, `main` never goes, and a failure is logged in `~/fleet/delete-landed.log` without touching the
-verdict. `test/delete-landed-stub.sh` drives it against a scratch bare origin.
+When a batch is pushed, the queue host runs `delete-landed.sh origin <line>…` from `$LANDQ_DIR/git` (the repo it pushed
+from): each landed line's branch and its `autofix-<line>`, `agent-imp-<line>` and `relay-autofix-<line>` companions are
+deleted on origin, like GitHub's "delete branch on merge" (owner, 2026-12-07). A refused line keeps its branches.
+Branches origin no longer has are skipped, `main` never goes, and a failure is logged in
+`$MAOCODE_FLEET_DIR/delete-landed.log` without touching the verdict. `test/delete-landed-stub.sh` drives it against a
+scratch bare origin; deploy the script beside `landq.sh`.
 
 ## Gate records
 
@@ -67,10 +105,11 @@ Every gate leaves one JSON line in the lander's `~/fleet/gates.jsonl` (`gates.ts
 covered, the verdict and commit, the gate's and each task's seconds, the unit mode (`selected`, `full`, `nothing`) with
 the refusal reason and every path that decided it, what the selection added beyond the record, the paths answered by
 their package's tests because nothing traced them (`fallbacks`), each shard's host, workers, files and seconds, cache
-hits, flakes, new reds and where they reran. `land-git.sh` writes it with `gates-main.ts record` from the staged tree, and
-appends `SLOW <n>x the 7-day median gate (<median>)` to the verdict when the gate took over 1.5 times the median of the
-previous seven days' gates in the same mode (at least five of them). The consumer mirrors the file to
-`$LANDQ_DIR/gates.jsonl` after each batch.
+hits, flakes, new reds and where they reran. `land-git.sh` computes it with `gates-main.ts record` from the staged tree and
+prints `GATE_RECORD <json>`; the consumer appends that line to the lander's `~/fleet/gates.jsonl` after it pushes, so a
+gate that never lands records nothing as pushed. The verdict carries `SLOW <n>x the 7-day median gate (<median>)` when
+the gate took over 1.5 times the median of the previous seven days' gates in the same mode (at least five of them). The
+consumer mirrors the file to `$LANDQ_DIR/gates.jsonl` after each batch.
 
 ```sh
 landq.sh stats [--days 7] [--json]   # p50/p90 per task, the full-run rate and its reasons, regressions, slow gates

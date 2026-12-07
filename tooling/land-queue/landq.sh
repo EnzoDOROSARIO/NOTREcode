@@ -2,12 +2,24 @@
 # landq.sh — the fleet's landing queue: one consumer, an owned lock, one state per entry, nobody waits to enqueue.
 #
 #   landq.sh enqueue <branch>... [--by <who>]   queue lines (pushed fleet branches); prints `QUEUED <seq> <branch>`
-#   landq.sh status [--json] [--all]            queued and running entries, the last finished ones, the consumer
+#   landq.sh status [--json] [--all]            queued and running entries, the consumer, the lander it picked
 #   landq.sh cancel <seq|branch>                cancel a queued entry (a running one finishes its gate)
 #   landq.sh wait <seq> [--timeout <s>]         block until the entry is pushed, refused, cancelled or failed
 #   landq.sh run                                the consumer: drain the queue through land-git.sh on the lander
 #   landq.sh unlock                             remove a consumer lock whose owner is gone, unreachable or silent
 #   landq.sh stats [--days N] [--json]          gate times: p50/p90 per task, full-run rate and reasons, slow gates
+#   landq.sh landers                            probe each candidate and print whether it can land, and why not
+#
+# Landing fails over: a batch goes to the first host in $LANDQ_LANDERS (default `m1-perso cachyos-x8664-alex`) that answers, has
+# the clone and proves it can push in principle (`git push --dry-run` through its own ssh alias). A host that cannot is
+# skipped and named in the ledger: it never runs a gate it cannot land. emi never lands main (it crashes and runs one
+# suite at a time); it stays a test shard.
+# The lander never pushes main. It gates and leaves the verified commit in its clone; this queue host fetches that sha
+# over ssh and pushes main itself, fast-forward only, so a sleeping or stale lander has nothing to push with. The push
+# lock ($LANDQ_DIR/push.lock) names the lander, the batch, the token and a lease; output is pushed only when its token
+# still holds an unexpired lease, so a batch from an older consumer re-gates instead of landing.
+# State (test map, known reds, flakes, gate records) is mirrored in $LANDQ_DIR/state, so any lander takes the next batch
+# from the last good map.
 #
 # State lives in $LANDQ_DIR (default $MAOCODE_FLEET_DIR/landq): `ledger.tsv` is append-only, one event per line
 # (`<seq>\t<time>\t<branch>\t<state>\t<detail>`), and an entry's state is its last event. States: queued, running,
@@ -35,8 +47,17 @@ BATCH=${LANDQ_BATCH:-4}
 # A line whose own change trips the selector's toolchain rule runs the whole unit project: it is gated alone, so the
 # lines around it keep their selection and no batch pays its full run (council 2026-12-07, Sol and DeepSeek Flash).
 FULL_RE='^(pnpm-lock\.yaml|pnpm-workspace\.yaml|vitest\.config\.ts|\.node-version|tooling/vitest/)|(^|/)tsconfig[^/]*\.json$'
-LANDER=${LANDQ_LANDER:-m1-perso}
+LANDER=${LANDQ_LANDER:-}
+# Ordered candidates, first that can land takes the batch. emi never lands: it takes test shards only.
+LANDERS=${LANDQ_LANDERS:-${LANDER:-m1-perso cachyos-x8664-alex}}
+LANDERS_NEVER=${LANDQ_LANDERS_NEVER:-emi emi-wsl}
 LAND_CMD=${LANDQ_LAND_CMD:-bash ~/fleet/bin/land-git.sh}
+PUSHLOCK=$Q/push.lock
+# The mirror of the lander's state, kept here so a failover host starts from the last good test map.
+STATE=${LANDQ_STATE:-$Q/state}
+# The bare repo this host fetches a verified commit into and pushes main from (never another agent's checkout).
+REPO=${LANDQ_REPO:-$Q/git}
+DELETE_LANDED=${LANDQ_DELETE_LANDED:-$FLEET/delete-landed.sh}
 mkdir -p "$Q"; touch "$L"
 
 now() { date '+%F %T'; }
@@ -69,6 +90,115 @@ enqueue_one() { # enqueue_one <branch> <by>
 }
 
 budget_of() { case $1 in *mode=full*) echo "$MAX_FULL" ;; *) echo "$MAX_SELECTED" ;; esac; }
+
+# probe_lander <host>: 0 when the host can land — reachable over ssh, has ~/dev/maocode with origin/main, can fetch it, and
+# has the gate's node + pnpm + git. Prints the one-line reason it cannot land (empty on success). Under the queue-host
+# push (C) a lander fetches only; LANDQ_REQUIRE_PUSH=1 also proves `git push --dry-run` through its own ssh alias.
+probe_lander() {
+  local h=$1 why proof fail=cannot-fetch
+  proof='GIT_SSH_COMMAND="ssh -o ConnectTimeout=10 -o BatchMode=yes" git fetch --dry-run origin main'
+  [ "${LANDQ_REQUIRE_PUSH:-0}" = 1 ] && { proof='GIT_SSH_COMMAND="ssh -o ConnectTimeout=10 -o BatchMode=yes" git push --dry-run origin origin/main:main'; fail=cannot-push; }
+  ssh -n -o ConnectTimeout=5 -o BatchMode=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$h" true >/dev/null 2>&1 || { echo "unreachable"; return 1; }
+  why=$(ssh -n -o ConnectTimeout=8 -o BatchMode=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$h" "bash -lc 'cd \$HOME/dev/maocode || { echo no-clone; exit 1; }; command -v node >/dev/null && command -v pnpm >/dev/null && command -v git >/dev/null || { echo no-node-pnpm; exit 1; }; git rev-parse --verify -q origin/main >/dev/null || { echo no-origin-main; exit 1; }; $proof >/dev/null 2>&1 || { echo $fail; exit 1; }'" 2>&1) \
+    || { echo "${why:-$fail}"; return 1; }
+  return 0
+}
+
+# choose_lander <seq> <branch>: sets LANDER to the first candidate that can land the batch; a skipped candidate leaves a
+# ledger event naming it (the entry stays queued), and $Q/lander + $Q/lander.skipped feed `status`. 1 when none can.
+choose_lander() {
+  local s=$1 b=$2 h why skip=""
+  LANDER=""
+  for h in $LANDERS; do
+    case " $LANDERS_NEVER " in
+      *" $h "*) why="never-lands" ;;
+      *) why=$(probe_lander "$h") && { LANDER=$h; break; } ;;
+    esac
+    skip="$skip$h ($why), "
+    [ -n "$s" ] && event "$s" "$b" queued "lander $h skipped: $why"
+  done
+  printf '%s\n' "${LANDER:-none}" >"$Q/lander"
+  printf '%s\n' "${skip%, }" >"$Q/lander.skipped"
+  [ -n "$LANDER" ]
+}
+
+# The push lock lives here: which lander holds the batch, the token its output must carry, and a lease that ends after
+# the batch's budget. A verified commit is pushed only under a still-valid token, never from an older consumer's batch.
+push_lock_begin() { # push_lock_begin <seq> <branches> <budget-seconds>
+  local at; at=$(date +%s)
+  PUSH_TOKEN="$at-$$-$1"
+  printf '%s\t%s\t%s\t%s\t%s\n' "$PUSH_TOKEN" "${LANDER:-none}" "$2" "$at" "$((at + $3 + 120))" >"$PUSHLOCK.tmp" && mv "$PUSHLOCK.tmp" "$PUSHLOCK"
+}
+push_lock_valid() { # push_lock_valid <token>
+  local tok _lander _batch _at exp
+  [ -f "$PUSHLOCK" ] || return 1
+  IFS=$'\t' read -r tok _lander _batch _at exp <"$PUSHLOCK"
+  [ "$tok" = "$1" ] && [ "$(date +%s)" -lt "${exp:-0}" ]
+}
+push_lock_end() { [ -f "$PUSHLOCK" ] && { push_lock_valid "${PUSH_TOKEN:-none}" && rm -f "$PUSHLOCK"; }; true; }
+
+# The verified commit: the lander leaves it in its clone (branch `_lander`), this host fetches it and pushes main.
+ensure_repo() {
+  [ -f "$REPO/HEAD" ] && return 0
+  mkdir -p "$REPO" && git init -q --bare "$REPO" || return 1
+  local url=${LANDQ_ORIGIN_URL:-$(git -C "$FLEET/thread-ed676b" remote get-url origin 2>/dev/null)}
+  [ -n "$url" ] || url=git@github.com:astahmer/maocode.git
+  git --git-dir="$REPO" remote add origin "$url"
+}
+
+fetch_verified() { # fetch_verified <lander> <sha>
+  ensure_repo || return 1
+  git --git-dir="$REPO" fetch -q --no-tags "$1:dev/maocode" "$2" 2>/dev/null && return 0
+  # A server that refuses an arbitrary sha still advertises the staging branch the gate just moved.
+  git --git-dir="$REPO" fetch -q --no-tags "$1:dev/maocode" refs/heads/_lander:refs/landq/lander 2>/dev/null \
+    && [ "$(git --git-dir="$REPO" rev-parse refs/landq/lander 2>/dev/null)" = "$2" ]
+}
+
+push_verified() { # push_verified <sha> → 0 pushed; 1 with the reason when main moved or the push was refused
+  ensure_repo || { echo "no-push-repo"; return 1; }
+  git --git-dir="$REPO" fetch -q --no-tags origin main 2>/dev/null || { echo "cannot-fetch-origin"; return 1; }
+  git --git-dir="$REPO" merge-base --is-ancestor origin/main "$1" 2>/dev/null || { echo "main-moved"; return 1; }
+  git --git-dir="$REPO" push -q origin "$1:refs/heads/main" 2>/dev/null || { echo "push-refused"; return 1; }
+  return 0
+}
+
+# The mirror: test map and read traces from the primary lander (main-check writes them there), known reds, flakes and
+# gate records from whichever host just gated. Pushed to a failover host before its batch.
+sync_state_from() { # sync_state_from <runner>
+  local runner=$1 src=$1 h
+  mkdir -p "$STATE/test-map" "$STATE/gate-logs"
+  for h in $LANDERS; do
+    ssh -n -o ConnectTimeout=5 -o BatchMode=yes "$h" true >/dev/null 2>&1 && { src=$h; break; }
+  done
+  rsync -a --timeout=30 "$src:fleet/test-map/" "$STATE/test-map/" 2>/dev/null || true
+  rsync -a --timeout=30 "$runner:fleet/gate-logs/" "$STATE/gate-logs/" 2>/dev/null || true
+  scp -q -o ConnectTimeout=8 "$runner:fleet/known-reds.txt" "$runner:fleet/flakes.txt" "$runner:fleet/gates.jsonl" "$STATE/" 2>/dev/null \
+    || scp -q -o ConnectTimeout=8 "$runner:fleet/known-reds.txt" "$runner:fleet/flakes.txt" "$STATE/" 2>/dev/null || true
+  return 0
+}
+
+sync_state_to() { # sync_state_to <host>: a failover host starts from the mirror, never from a stale map of its own
+  local h=$1
+  [ "$h" = "${LANDERS%% *}" ] && return 0
+  [ -d "$STATE/test-map" ] || sync_state_from "$h"
+  ssh -n -o ConnectTimeout=8 "$h" 'mkdir -p ~/fleet/test-map ~/fleet/gate-logs' 2>/dev/null || true
+  rsync -a --timeout=30 "$STATE/test-map/" "$h:fleet/test-map/" 2>/dev/null || true
+  for f in known-reds.txt flakes.txt; do
+    [ -f "$STATE/$f" ] && scp -q -o ConnectTimeout=8 "$STATE/$f" "$h:fleet/$f" 2>/dev/null
+  done
+  return 0
+}
+
+# The gate record is computed on the lander but appended here, after the push: a gate that never lands records nothing
+# under a pushed verdict (a refused gate still records its honest verdict).
+append_gate_records() { # append_gate_records <lander> <output-file> [pushed]
+  local h=$1 out=$2 json
+  json=$(sed -n 's/^GATE_RECORD //p' "$out")
+  [ -n "$json" ] || return 0
+  [ "${3:-}" = pushed ] && json=$(printf '%s\n' "$json" | sed 's/"verdict":"READY"/"verdict":"PUSHED"/')
+  printf '%s\n' "$json" | ssh -o ConnectTimeout=8 -o BatchMode=yes "$h" 'cat >> ~/fleet/gates.jsonl' 2>/dev/null || true
+  return 0
+}
 
 owner_alive() { # 0 when the lock's owner runs, answers, beats and has no batch far past its budget
   [ -f "$LOCK/owner" ] || return 1
@@ -121,6 +251,8 @@ record_verdicts() { # record_verdicts <seq:branch>... < lander output
     kind=$(echo "$v" | awk '{print $3}'); detail=$(echo "$v" | cut -d' ' -f4- | cut -c1-300)
     case $kind in
       PUSHED) event "$s" "$b" pushed "$detail" ;;
+      READY) if [ -n "${PUSH_WHY:-}" ]; then event "$s" "$b" queued "verified commit not pushed: $PUSH_WHY; re-gating"
+             else event "$s" "$b" refused "READY from the lander with no push"; fi ;;
       HOST_FAILED) host_failed "$s" "$b" "$detail" ;;
       NO_TIP) event "$s" "$b" pushed "already on main" ;;
       "") if [ -n "${OVER:-}" ]; then host_failed "$s" "$b" "$OVER"; else event "$s" "$b" refused "no verdict from the lander"; fi ;;
@@ -131,10 +263,15 @@ record_verdicts() { # record_verdicts <seq:branch>... < lander output
   scp -q -o ConnectTimeout=8 "$LANDER:fleet/known-reds.txt" "$LANDER:fleet/flakes.txt" "$FLEET/" 2>/dev/null || true
   # The lander's gate records (one JSON line per gate, tooling/land-queue/gates.ts), mirrored beside the ledger.
   scp -q -o ConnectTimeout=8 "$LANDER:fleet/gates.jsonl" "$Q/gates.jsonl" 2>/dev/null || true
+  sync_state_from "$LANDER"
 }
 
-full_lane() { # full_lane <branch>...: the ones whose own diff against main trips FULL_RE, asked of the lander's clone
-  ssh -n -o ConnectTimeout=8 "$LANDER" "cd ~/dev/maocode && git fetch -q origin && for b in $*; do git diff --name-only origin/main...origin/\$b 2>/dev/null | grep -qE '$FULL_RE' && echo \$b; done" 2>/dev/null
+full_lane() { # full_lane <branch>...: the ones whose own diff against main trips FULL_RE, asked of any lander's clone
+  local h out
+  for h in ${LANDER:-} $LANDERS; do
+    out=$(ssh -n -o ConnectTimeout=8 "$h" "cd ~/dev/maocode && git fetch -q origin && for b in $*; do git diff --name-only origin/main...origin/\$b 2>/dev/null | grep -qE '$FULL_RE' && echo \$b; done" 2>/dev/null) && { printf '%s\n' "$out"; return 0; }
+  done
+  return 0
 }
 
 # The next batch: the queue's FIFO prefix, up to BATCH lines, never waiting to fill it. A full-lane line ends the
@@ -150,14 +287,42 @@ next_batch() {
   for sb in "${cands[@]}"; do case $full in *" ${sb#*:} "*) break ;; esac; echo "$sb"; done
 }
 
+# verify_landing <out>: every LANDED line names the token and a verified commit. This host fetches those commits and pushes
+# main fast-forward only, in order. 0 all pushed, 1 some not (PUSH_WHY says why; they stay READY and re-gate), 2 nothing
+# to push (the lander refused the batch).
+verify_landing() {
+  local out=$1 shas sha token ok="" last="" pattern
+  cp "$out" "$out.pushed"
+  shas=$(awk '/^LANDED /{print $3}' "$out" | awk '!seen[$0]++')
+  [ -n "$shas" ] || return 2
+  token=$(awk '/^LANDED /{print $2}' "$out" | sort -u | tr -d ' \n')
+  if [ "$token" != "$PUSH_TOKEN" ]; then PUSH_WHY="token-mismatch"; echo "$PUSH_WHY"; return 1; fi
+  if ! push_lock_valid "$PUSH_TOKEN"; then PUSH_WHY="lease-expired"; echo "$PUSH_WHY"; return 1; fi
+  for sha in $shas; do
+    if fetch_verified "$LANDER" "$sha"; then
+      last=$(push_verified "$sha") && ok="$ok $sha" || last=${last:-push-refused}
+    else last=fetch-failed; fi
+  done
+  # The READY verdicts of what this host pushed become PUSHED; the rest stay READY and re-gate (see record_verdicts).
+  if [ -n "$ok" ]; then
+    pattern=$(printf '%s\n' $ok | paste -sd'|' -)
+    sed -E "/ ($pattern) gate/s/ READY / PUSHED /" "$out" >"$out.pushed"
+  fi
+  [ -z "$last" ] && return 0
+  PUSH_WHY=$last; echo "$PUSH_WHY"
+  return 1
+}
+
 # land <mode> <seq:branch>...: one batch on the lander, under its budget. The budget grows from the selected one to the
 # full one when the lander says it runs the whole unit project; past it, the consumer ends the land-git process group it
 # started (by the pid the lander's lock names, never by a pattern) and the batch is host-failed.
 land_batch() {
   local mode=$1; shift
-  local out=$Q/.out.$$ start budget sp
-  start=$(date +%s); budget=$(budget_of "mode=$mode"); OVER=""
-  ssh -o ServerAliveInterval=30 "$LANDER" "$LAND_CMD $(for sb in "$@"; do printf '%s ' "${sb#*:}"; done)" >"$out" 2>&1 &
+  local out=$Q/.out.$$ start budget sp branches why vr
+  start=$(date +%s); budget=$(budget_of "mode=$mode"); OVER=""; PUSH_WHY=""; VERIFY_FAIL=0
+  branches=$(for sb in "$@"; do printf '%s ' "${sb#*:}"; done)
+  push_lock_begin "${1%%:*}" "$branches" "$budget"
+  ssh -o ServerAliveInterval=30 "$LANDER" "LANDQ_TOKEN=$PUSH_TOKEN $LAND_CMD $branches" >"$out" 2>&1 &
   sp=$!
   while kill -0 "$sp" 2>/dev/null; do
     sleep "$POLL"
@@ -170,38 +335,63 @@ land_batch() {
     fi
   done
   wait "$sp" 2>/dev/null
-  record_verdicts "$@" <"$out"
-  rm -f "$out"; OVER=""
+  why=$(verify_landing "$out"); vr=$?
+  case $vr in
+    0)
+      append_gate_records "$LANDER" "$out" pushed
+      # Delete branch on merge, from this host now that it is the one that pushes (owner, 2026-12-07).
+      if [ -f "$DELETE_LANDED" ]; then
+        ( cd "$REPO" 2>/dev/null && { printf '%s ' "$(date '+%F %T')"; timeout 60 bash "$DELETE_LANDED" origin $branches; } ) >>"$FLEET/delete-landed.log" 2>&1 || true
+      fi
+      record_verdicts "$@" <"$out.pushed" ;;
+    2) append_gate_records "$LANDER" "$out"; record_verdicts "$@" <"$out" ;;
+    *) append_gate_records "$LANDER" "$out"; PUSH_WHY=$why; VERIFY_FAIL=1
+       printf '%s\n' "$out" >>"$FLEET/land-queue.log"
+       record_verdicts "$@" <"$out.pushed" ;;
+  esac
+  push_lock_end; rm -f "$out" "$out.pushed"; OVER=""
 }
 
 run() {
   take_lock || { echo "landq: consumer already running ($(cat "$LOCK/owner" 2>/dev/null))"; return 0; }
+  local verify_fails=0
   while :; do
     import_legacy
     local picked=() sb mode=""
     while read -r sb; do [ -z "$mode" ] && { mode=$sb; continue; }; [ -n "$sb" ] && picked+=("$sb"); done < <(next_batch)
     [ ${#picked[@]} = 0 ] && break
-    for sb in "${picked[@]}"; do event "${sb%%:*}" "${sb#*:}" running "batch of ${#picked[@]} on $LANDER mode=$mode"; done
-    if ! ssh -n -o ConnectTimeout=8 -o BatchMode=yes "$LANDER" true >/dev/null 2>&1; then
-      for sb in "${picked[@]}"; do event "${sb%%:*}" "${sb#*:}" queued "lander $LANDER unreachable"; done
+    if ! choose_lander "${picked[0]%%:*}" "${picked[0]#*:}"; then
+      for sb in "${picked[@]}"; do event "${sb%%:*}" "${sb#*:}" queued "no lander can land it ($LANDERS: $(cat "$Q/lander.skipped" 2>/dev/null))"; done
       break
     fi
+    for sb in "${picked[@]}"; do event "${sb%%:*}" "${sb#*:}" running "batch of ${#picked[@]} on $LANDER mode=$mode"; done
+    sync_state_to "$LANDER"
     land_batch "$mode" "${picked[@]}"
+    # A verified commit this host could not push (main moved, lease lost) re-gates; twice in a row refuses the batch
+    # rather than spin on a lander whose output never matches the batch this consumer started.
+    if [ "${VERIFY_FAIL:-0}" = 1 ]; then
+      verify_fails=$((verify_fails + 1))
+      [ "$verify_fails" -ge 2 ] && { for sb in "${picked[@]}"; do event "${sb%%:*}" "${sb#*:}" refused "verified commit not pushed twice ($PUSH_WHY)"; done; verify_fails=0; }
+    else verify_fails=0; fi
   done
 }
 
 status() {
   local json=0 all=0
   for a in "$@"; do case $a in --json) json=1 ;; --all) all=1 ;; esac; done
-  local owner="none"; [ -f "$LOCK/owner" ] && owner=$(cat "$LOCK/owner") && { owner_alive || owner="$owner (stale)"; }
+  local owner="none" lander="none" skipped=""
+  [ -f "$LOCK/owner" ] && owner=$(cat "$LOCK/owner") && { owner_alive || owner="$owner (stale)"; }
+  [ -f "$Q/lander" ] && lander=$(cat "$Q/lander")
+  [ -s "$Q/lander.skipped" ] && skipped=$(cat "$Q/lander.skipped")
   if [ $json = 1 ]; then
-    latest | awk -F'\t' -v owner="$owner" -v all=$all 'BEGIN{printf "{\"consumer\":\"%s\",\"entries\":[", owner; n=0}
+    latest | awk -F'\t' -v owner="$owner" -v all=$all -v lander="$lander" -v landers="$LANDERS" -v skipped="$skipped" 'BEGIN{printf "{\"consumer\":\"%s\",\"lander\":\"%s\",\"landers\":\"%s\",\"skipped\":\"%s\",\"entries\":[", owner, lander, landers, skipped; n=0}
       all==1 || $4=="queued" || $4=="running" || NR>0 {gsub(/"/,"\\\"",$5); rows[NR]=sprintf("{\"seq\":%s,\"time\":\"%s\",\"branch\":\"%s\",\"state\":\"%s\",\"detail\":\"%s\"}",$1,$2,$3,$4,$5); st[NR]=$4}
       END{for(i=1;i<=NR;i++) if(all==1 || st[i]=="queued" || st[i]=="running" || i>NR-10){printf "%s%s", (n++?",":""), rows[i]} print "]}"}'
     return
   fi
   echo "consumer: $owner"
-  latest | awk -F'\t' -v all=$all '{st[NR]=$4; row[NR]=sprintf("%5s  %-11s %-28s %s  %s",$1,$4,$3,$2,substr($5,1,110))}
+  echo "lander: $lander (candidates: $LANDERS${skipped:+; skipped: $skipped})"
+  latest | awk -F'\t' -v all=$all '{st[NR]=$4; row[NR]=sprintf("%5s  %-11s %-28s %s  %s",$1,$2,$3,$4,substr($5,1,110))}
     END{for(i=1;i<=NR;i++) if(all==1 || st[i]=="queued" || st[i]=="running" || i>NR-10) print row[i]}'
 }
 
@@ -213,10 +403,25 @@ cancel() {
   event "$s" "$b" cancelled "by $(whoami)"; echo "CANCELLED $s $b"
 }
 
+# landers: the probe, printed — an operator about to swap or fail over sees which candidate answers and why one does not.
+landers() {
+  local h why
+  for h in $LANDERS; do
+    case " $LANDERS_NEVER " in
+      *" $h "*) echo "never-lands $h" ;;
+      *) why=$(probe_lander "$h") && echo "can-land $h" || echo "skipped $h: $why" ;;
+    esac
+  done
+}
+
 # stats: what `tooling/land-queue/gates-main.ts stats` makes of the lander's gates.jsonl, run on the lander's main-check
 # worktree (main's tip with its dependencies installed), so this queue needs no checkout of its own.
 stats() {
-  ssh -n -o ConnectTimeout=8 "$LANDER" "cd ~/fleet/wt/_main-check && node tooling/land-queue/gates-main.ts stats --file ~/fleet/gates.jsonl $*"
+  local h
+  for h in $LANDERS; do ssh -n -o ConnectTimeout=5 -o BatchMode=yes "$h" true >/dev/null 2>&1 && { LANDER=$h; break; }; done
+  [ -z "${LANDER:-}" ] && { echo "landq: no lander reachable ($LANDERS); the mirror is $Q/gates.jsonl"; return 1; }
+  ssh -n -o ConnectTimeout=8 "$LANDER" "cd ~/fleet/wt/_main-check && node tooling/land-queue/gates-main.ts stats --file ~/fleet/gates.jsonl $*" \
+    || echo "landq: $LANDER has no main-check worktree; the mirror is $Q/gates.jsonl"
 }
 
 wait_for() {
@@ -242,7 +447,8 @@ case $cmd in
   cancel) cancel "$@" ;;
   wait) wait_for "$@" ;;
   stats) stats "$@" ;;
+  landers) landers ;;
   run) run ;;
   unlock) if owner_alive; then echo "landq: consumer $(cat "$LOCK/owner") is alive"; exit 1; fi; rm -rf "$LOCK"; echo "landq: unlocked" ;;
-  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 64 ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 64 ;;
 esac

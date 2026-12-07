@@ -1,0 +1,350 @@
+#!/usr/bin/env bash
+# land-git.sh <branch>... — runs ON A FLEET LANDER (git, no jj; macOS or Linux). Stages fleet branches onto main in one
+# batch: cherry-pick each branch's own commits (origin/main..origin/<b>) onto a staging worktree at origin/main, skip a
+# branch that conflicts, gate the stack once, then leave the verified commit in this clone as branch `_lander` and print
+# `LANDED <token> <sha>`. The queue host fetches that sha over ssh and pushes main fast-forward only: a lander never
+# pushes main, so a sleeping or stale lander has nothing to push with. Prints exactly one VERDICT line per branch (the
+# Mac's auto-fix reads them).
+# A Linux lander cannot check the macOS-only TUI frames (the caffeinate snapshots under apps/tui/test/__screens__): its
+# verdicts carry `frames=mac-only`, one word, so a Mac session knows the refresh is still owed.
+set -uo pipefail
+# Retried landings reuse signed gate results from the R2 result cache (2026-12-04); absent file = no cache.
+[ -f "$HOME/.config/maocode/cache.env" ] && set -a && . "$HOME/.config/maocode/cache.env" && set +a
+export PATH=$HOME/fleet/bin:$HOME/.nix-profile/bin:$HOME/.local/bin:$HOME/.local/share/pnpm/bin:$HOME/.local/share/fnm/node-versions/v24.11.1/installation/bin:$PATH
+command -v timeout >/dev/null || timeout() { shift; "$@"; }  # macOS hosts ship no coreutils timeout
+R=$HOME/dev/maocode; W=${LAND_W:-$HOME/fleet/wt/_lander}; G=${LAND_G:-$HOME/fleet/land-git-gates}  # 2026-12-07: was /tmp, which a reboot wipes (land-git.sh.bak-r67)
+BASE=${LAND_BASE:-origin/main}  # what test-select reads the stack against; a replay of a landed line names its parent
+# 2026-12-06 (previous version: land-git.sh.bak-known-reds): the tests gate runs the WHOLE unit project. It used to run
+# a fixed list plus the test files the branch changed, so a test that reads the tree instead of importing it
+# (plugins/ui-kit/test/coverage.test.ts, apps/web/test/styles.test.ts) went red on main while every landing passed.
+# A failure already red on main does not refuse a landing (LAND_STRICT_REDS=1 makes it refuse); a new one does, after
+# one rerun alone (a load flake passes alone, and is written to flakes.txt). The bundled CLI (AGENTS.md toolchain rule
+# 10) is the `system` gate, triaged the same way (2026-12-06 evening; previous version: land-git.sh.bak-system-triage).
+SYSTEM_ALWAYS="apps/cli/test/bundle-pty.system.test.ts apps/cli/test/bundle-smoke.system.test.ts"
+# Known reds: failing unit test ids at main's tip, so a refusal says "already red on main" or "new". Line 1 is
+# `main <sha> <time>`, then `checked <file>` (run on that main; `checked *`: the whole unit project ran on it) and
+# `red <file> > <test>`. land-remote.sh copies it to the Mac as maocode-threads/known-reds.txt.
+KR=$HOME/fleet/known-reds.txt; MW=$HOME/fleet/wt/_lander-main
+# Only `<file>.test.ts[ > <test>]` counts as an id (2026-12-06, previous version: land-git.sh.bak-oom): a verdict's
+# "first new" named a stray log line (`[22:11:06.350] ERROR (#1): …`) when vitest died without a FAIL line.
+failing_ids() { sed 's/\x1b\[[0-9;]*m//g' "$1" | grep -E '^ FAIL ' | sed -E 's/^ FAIL +(\|?[a-z]+\|? +)?//; s/ +\[ [^]]* \]$//; s/ +[0-9]+ms$//' | grep -E '^[^ ]+\.test\.[cm]?[jt]sx?( > |$)' | sort -u; }
+# complete <log>: vitest printed its summary, so its FAIL lines are the whole answer.
+complete() { sed 's/\x1b\[[0-9;]*m//g' "$1" | grep -qE '^ +Test Files '; }
+# kr_reds: the red lines of the current known-reds whose file still exists (carried into a new main's file, see land()).
+kr_reds() { sed -n 's/^red //p' "$KR" 2>/dev/null | while IFS= read -r id; do if [ -f "${id%% > *}" ]; then echo "$id"; fi; done; }
+
+# Flakes: a test that failed in a gate and passed when rerun alone. It does not refuse the landing, but it is written down
+# (`<date> <time> line=<branches> <file> > <test>`) so it is fixed or quarantined the same day, never passed silently.
+# land-remote.sh copies it to the Mac as maocode-threads/flakes.txt.
+FLAKES=$HOME/fleet/flakes.txt
+# The 3-minute gate (owner, 2026-12-06: "CI or local project checks before landing shouldn't take more than 3 minutes").
+# Unit tests = test-select over the stack's diff against origin/main (Vitest's dependency map) plus the tree guards it
+# always adds; the static checks and the unit files ask the signed result cache first. The map comes from main-check.sh
+# (the full unit project on cachyos after every push) and is restored before each selection, because any vitest run in
+# the lander worktree rewrites it with only the files it ran. When the selector refuses, the whole unit project runs on
+# cachyos (12 cores) and the verdict says why. The full gate of the afternoon is land-git.sh.bak-3min.
+MAP=$HOME/fleet/test-map/dependencies.json
+# 2026-12-07 (previous version: land-git.sh.bak-r67): main-check's traced run keeps reads.json beside the map (what each
+# unit file read, listed and probed); the selector answers added, deleted and unrecorded paths from it, and names every
+# data path no trace covered in `fallbacks`, which the verdict prints. A selection whose recorded work is over
+# LAND_SHARD_ABOVE seconds on this host (results.json reference seconds / LAND_SHARD_SPEED) runs sharded like a full run,
+# without the per-file cache (0 hits in 99 gates): 400-900 selected files took 180-520 s here alone, the sharded whole
+# project about 215 s. Branch deletion after a push moved to the queue host with the push itself (2026-12-07).
+READS=$HOME/fleet/test-map/reads.json
+SHARD_ABOVE=${LAND_SHARD_ABOVE:-60}; SHARD_SPEED=${LAND_SHARD_SPEED:-12.7}
+MAPDIR=node_modules/.vitest/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709
+# Size budgets (2026-12-07): land-line sets them per line against main alone, so two stacked lines that both moved one
+# conflict here, or pass alone and overflow together. Such a batch takes the incoming side, then set-budgets.sh measures
+# the integrated tree once and moves what it must, in one `build:` commit with the Budget-Raise trailers.
+BUDGET_FILES='apps/web/src/bundle-size.ts apps/cli/test/thin-import-graph.test.ts packages/docklayout/test/bundle-size.ts packages/sdk/test/browser-bundle-size.test.ts'
+CACHE="node tooling/cache/main.ts"
+# Only a Mac can refresh or check the macOS-only TUI frames; a Linux lander leaves them alone and says so in one word.
+FRAMESNOTE=""; [ "$(uname -s)" = Darwin ] || FRAMESNOTE=" frames=mac-only"
+# Gate records (2026-12-07): the record is computed from the staged tree and printed as `GATE_RECORD <json>`. This host
+# does not push, so the queue host appends it after its own push: a gate that never lands records nothing as pushed.
+gate_record() { # gate_record <verdict line> → prints `GATE_RECORD <json>` and the SLOW note, or nothing
+  [ -f "$W/tooling/land-queue/gates-main.ts" ] || return 0
+  local file=$G/gates.record.jsonl
+  rm -f "$file"
+  ( cd "$W" && timeout 60 node tooling/land-queue/gates-main.ts record --file "$file" --gates-dir "$G" \
+      --members "$(IFS=,; echo "${MEMBERS[*]}")" --line "$1" 2>>"$G/gates-record.err" ) || true
+  [ -s "$file" ] && sed 's/^/GATE_RECORD /' "$file"
+}
+secs() { local t=$1; printf '%dm%02ds' $((t / 60)) $((t % 60)); }
+
+cached() { # cached <task>: the signed cache first; a checkout whose cache has no such task runs the plain command
+  local task=$1; shift
+  if $CACHE run "$task" --trust signed >"$G/$task.cache.json" 2>&1; then cat "$G/$task.cache.json"; return 0; fi
+  grep -q '"ok":false' "$G/$task.cache.json" && { cat "$G/$task.cache.json"; return 1; }
+  "$@"  # no such task, or the cache itself failed: never a verdict from an optimisation
+}
+
+unit_tests() { # → tests.log; SELECTNOTE says what ran and why
+  local sel files
+  mkdir -p "$MAPDIR" && [ -f "$MAP" ] && cp "$MAP" "$MAPDIR/dependencies.json"
+  rm -rf node_modules/.vitest/reads node_modules/.vitest/reads.json; [ -f "$READS" ] && cp "$READS" node_modules/.vitest/reads.json
+  sel=$(node tooling/test-select/main.ts --base "$BASE" --json 2>"$G/select.err")
+  if [ -z "$sel" ]; then sel='{"_tag":"Full","reason":"selector-failed","paths":[]}'; fi
+  echo "$sel" >"$G/select.json"
+  if node -e 'process.exit(JSON.parse(process.argv[1])._tag==="Selected"?0:1)' "$sel"; then
+    files=$(node -e 'console.log(JSON.parse(process.argv[1]).files.join(" "))' "$sel")
+    # A tree without checks.select's tree guards (main before they landed): add the copy main-check keeps beside the map.
+    node -e 'process.exit((JSON.parse(process.argv[1]).added??[]).includes("tree-guards")?0:1)' "$sel" \
+      || files="$files $(while read -r f; do [ -f "$f" ] && echo "$f"; done <"$HOME/fleet/test-map/tree-guards.txt" 2>/dev/null | tr '\n' ' ')"
+    files=$(echo $files | tr ' ' '\n' | sort -u | tr '\n' ' ')
+    SELECTNOTE="selected $(echo $files | wc -w | tr -d ' ') ($(node -e 'const s=JSON.parse(process.argv[1]);console.log((s.added??[]).join("+")||"record")' "$sel"))"
+    local fb; fb=$(node -e 'console.log((JSON.parse(process.argv[1]).fallbacks??[]).slice(0,5).join(","))' "$sel")
+    [ -n "$fb" ] && SELECTNOTE="$SELECTNOTE; fallback: $fb"
+    echo "$SELECTNOTE" >"$G/select.note"
+    [ -z "${files// /}" ] && { echo "nothing to run" >"$G/tests.log"; return 0; }
+    local work; work=$(node -e '
+      const fs = require("fs"); let known = {}; try { known = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).projects.unit.files } catch {}
+      const ms = process.argv.slice(3).reduce((sum, f) => sum + (known[f]?.duration ?? 3000), 0);
+      console.log(Math.round(ms / 1000 / Number(process.argv[2])))' "$HOME/fleet/test-map/results.json" "$SHARD_SPEED" $files)
+    if [ "${work:-0}" -gt "$SHARD_ABOVE" ]; then
+      echo $files | tr ' ' '\n' >"$G/selected.files"
+      local rc; SHARD_FILES="$G/selected.files" bash "$HOME/fleet/bin/shard-unit.sh" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1; rc=$?
+      cp "$G/shards/tests.log" "$G/tests.log" 2>/dev/null || cp "$G/shards.out" "$G/tests.log"
+      SELECTNOTE="$SELECTNOTE; ~${work}s here, sharded: $(cat "$G/shards/shards.note" 2>/dev/null)"; echo "$SELECTNOTE" >"$G/select.note"
+      [ "$rc" = 75 ] && echo "selected unit run: a shard never completed ($(cat "$G/shards/shards.note" 2>/dev/null))" >"$G/tests.host"
+      return $rc
+    fi
+    # Per-file cache: a file whose imports did not change since a signed pass is a hit and does not run.
+    if $CACHE vitest --project unit --trust signed $files >"$G/tests.cache.json" 2>"$G/tests.cache.err"; then
+      cp "$G/tests.cache.json" "$G/tests.log"; return 0
+    fi
+    # The cache names failing files, not tests: run those again plainly so triage reads vitest's FAIL lines.
+    local failed; failed=$(node -e 'try{const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop();console.log(JSON.parse(l).failed.join(" "))}catch{process.exit(1)}' "$G/tests.cache.json") || failed=$files
+    [ -z "${failed// /}" ] && failed=$files
+    timeout 1800 pnpm exec vitest run --project unit --maxWorkers=4 $failed >"$G/tests.log" 2>&1
+    return $?
+  fi
+  local reason; reason=$(node -e 'const s=JSON.parse(process.argv[1]);console.log(s.reason+" "+(s.paths??[]).slice(0,3).join(","))' "$sel")
+  SELECTNOTE="FULL sharded: selection refused ($reason)"; echo "$SELECTNOTE" >"$G/select.note"
+  # 2026-12-07 (previous version: land-git.sh.bak-shard): the whole project ran on cachyos alone, 13-23 min at load
+  # 30-60 and OOM-killed. shard-unit.sh splits it over this host, emi and cachyos by free capacity, retries a dead shard
+  # on another host, and writes one merged log; rc 75 = a shard never completed (the host, not the line).
+  local rc; bash "$HOME/fleet/bin/shard-unit.sh" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1; rc=$?
+  cp "$G/shards/tests.log" "$G/tests.log" 2>/dev/null || cp "$G/shards.out" "$G/tests.log"
+  SELECTNOTE="$SELECTNOTE; $(cat "$G/shards/shards.note" 2>/dev/null)"; echo "$SELECTNOTE" >"$G/select.note"
+  [ "$rc" = 75 ] && echo "full unit run: a shard never completed ($(cat "$G/shards/shards.note" 2>/dev/null))" >"$G/tests.host"
+  return $rc
+}
+
+known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); files not yet checked on it run there once
+  local ids=$1 main unchecked
+  main=$(git rev-parse origin/main)
+  # A new main keeps the reds already known (never an empty list, 2026-12-06): only what is checked on it is trusted.
+  [ "$(head -1 "$KR" 2>/dev/null | cut -d' ' -f2)" = "$main" ] || { { printf 'main %s %s\n' "$main" "$(date '+%F %T')"; kr_reds | sed "s/^/red /"; } >"$KR.tmp"; mv "$KR.tmp" "$KR"; }
+  # `checked *` covers the unit project only: a system file is checked by name.
+  unchecked=$(sed 's/ > .*//' "$ids" | sort -u | while read -r f; do
+    grep -qxF "checked $f" "$KR" && continue
+    case $f in *.system.test.ts) ;; *) grep -qxF 'checked *' "$KR" && continue ;; esac
+    echo "$f"; done | tr '\n' ' ')
+  if [ -n "${unchecked// /}" ]; then
+    [ -d "$MW" ] || git -C "$R" worktree add -f -q --detach "$MW" origin/main
+    ( cd "$MW" && git checkout -q -f --detach "$main" && git clean -fdq -e node_modules \
+      && timeout 900 pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 \
+      && timeout 1800 pnpm exec vitest run --maxWorkers=2 $unchecked >"$G/main-rerun.log" 2>&1 )
+    # Only a run that finished checks its files: a killed or broken one leaves them unchecked for the next refusal.
+    if complete "$G/main-rerun.log"; then
+      for f in $unchecked; do echo "checked $f" >>"$KR"; done
+      failing_ids "$G/main-rerun.log" | sed 's/^/red /' >>"$KR"
+    fi
+  fi
+  sed -n 's/^red //p' "$KR" >"$G/reds.main"
+}
+
+RERUN_ALONE=${LAND_RERUN_ALONE:-$HOME/fleet/bin/rerun-alone.sh}
+rerun_where() { sed -n 's/^RERAN //p' "$G/$1.rerunwhere" 2>/dev/null | tail -1; }
+
+triage() { # triage <gate> (tests|system), after it failed: reds on main do not count; the rest reruns alone once — a pass
+  # there is a flake (recorded, verdict says so), a second failure refuses. Nothing new left → the gate passes.
+  local n=$1 files rr old new flaky
+  failing_ids "$G/$n.log" >"$G/$n.failing"
+  [ -s "$G/$n.failing" ] || return 0  # vitest died without naming a test: stays a failure
+  known_reds "$G/$n.failing"
+  grep -vxF -f "$G/reds.main" "$G/$n.failing" >"$G/$n.new"
+  : >"$G/$n.flaky"
+  if [ -s "$G/$n.new" ]; then
+    files=$(sed 's/ > .*//' "$G/$n.new" | sort -u | tr '\n' ' ')
+    echo "RERUN_ALONE $n $files"
+    # 2026-12-07 (previous version: land-git.sh.bak-rerunhost): the unit rerun runs on the least-loaded shard host, up to
+    # two tries, and a test is new red only when it failed on every try (rerun-alone.sh, versioned in
+    # tooling/land-shard): rerun here, beside every gate at once, files that pass alone bounced lines.
+    if [ "$n" = tests ] && [ -f "$RERUN_ALONE" ]; then
+      bash "$RERUN_ALONE" . "$G/$n-rerun.log" $files >"$G/$n.rerunwhere" 2>&1; rr=$?
+    else
+      timeout 1800 pnpm exec vitest run --maxWorkers=1 $files >"$G/$n-rerun.log" 2>&1; rr=$?
+      echo "RERAN lander" >"$G/$n.rerunwhere"
+    fi
+    failing_ids "$G/$n-rerun.log" >"$G/$n.rerun"
+    grep -xF -f "$G/$n.rerun" "$G/$n.new" >"$G/$n.still"  # only what was rerun counts: a new id there is noise
+    # A rerun that failed without naming a test proves nothing passed: every new failure stands.
+    [ "$rr" != 0 ] && ! [ -s "$G/$n.rerun" ] && cp "$G/$n.new" "$G/$n.still"
+    grep -vxF -f "$G/$n.still" "$G/$n.new" >"$G/$n.flaky"
+    while IFS= read -r id; do printf '%s line=%s %s\n' "$(date '+%F %T')" "$(IFS=,; echo "${MEMBERS[*]}")" "$id" >>"$FLAKES"; done <"$G/$n.flaky"
+    mv "$G/$n.still" "$G/$n.new"
+  fi
+  old=$(grep -cxF -f "$G/reds.main" "$G/$n.failing"); new=$(wc -l <"$G/$n.new" | tr -d ' '); flaky=$(wc -l <"$G/$n.flaky" | tr -d ' ')
+  if [ "$new" = 0 ] && { [ "$old" = 0 ] || [ "${LAND_STRICT_REDS:-0}" != 1 ]; }; then
+    echo 0 >"$G/$n.rc"
+    [ "$old" != 0 ] && TESTNOTE="$TESTNOTE; $n: $old already red on main"
+    [ "$flaky" != 0 ] && TESTNOTE="$TESTNOTE; $n: FLAKY $flaky passed alone on $(rerun_where "$n") ($(head -1 "$G/$n.flaky" | cut -c1-120)), recorded in flakes.txt"
+  fi
+  return 0
+}
+
+stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP verdicts for the ones it drops
+  cd "$R" && git fetch -q origin
+  [ -d "$W" ] || git worktree add -f -q "$W" origin/main
+  cd "$W" && git rebase --abort >/dev/null 2>&1; git checkout -q -f -B _lander origin/main && git clean -fdq -e node_modules
+  # Gitignored generated output survives `git clean` and leaked one line's build into the next line's gates (2026-12-06):
+  # wipe it, keeping only Vitest's dependency map (unit_tests restores main-check's copy over it anyway).
+  rm -rf docs/site/src/generated apps/*/dist
+  [ -d node_modules/.vitest ] && find node_modules/.vitest -mindepth 1 \( -type f ! -name dependencies.json -o -type l \) -delete 2>/dev/null
+  [ -d node_modules/.vitest ] && find node_modules/.vitest -mindepth 1 -type d -empty -delete 2>/dev/null
+  MEMBERS=(); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
+  for b in "$@"; do
+    if ! git rev-parse -q --verify "origin/$b" >/dev/null; then echo "VERDICT agent-imp-$b NOT_PUSHED no origin/$b"; continue; fi
+    n=$(git rev-list --count "origin/main..origin/$b")
+    if [ "$n" = 0 ]; then echo "VERDICT agent-imp-$b NO_TIP agent-imp-$b (already on main)"; continue; fi
+    ok=1
+    git rebase -q --onto _lander origin/main "origin/$b" >/tmp/land-git-pick.log 2>&1 || ok=0
+    # A conflict only in generated files (*.gen.ts, docs/reference, the research and scene indexes, capture stamps) is no
+    # conflict: take either side, regenerate later (2026-12-07: batched lines all regenerate docs/research/README.md).
+    while [ $ok = 0 ]; do
+      u=$(git diff --name-only --diff-filter=U)
+      [ -n "$u" ] || break
+      echo "$u" | grep -vxF "$(echo $BUDGET_FILES | tr ' ' '\n')" | grep -qvE '(\.gen\.ts|\.gen\.json|/generated/.*|^docs/reference/.*\.md|^docs/research/README\.md|^tooling/ui-scenes/index\.json|^apps/web/artifacts/capture-stamps/.*|^plans/work/README\.md)$' && break
+      for f in $(echo "$u" | grep -xF "$(echo $BUDGET_FILES | tr ' ' '\n')"); do git checkout --theirs -- "$f" >/dev/null 2>&1 && git add -- "$f" && BUDGETS=1; done
+      u=$(echo "$u" | grep -vxF "$(echo $BUDGET_FILES | tr ' ' '\n')")
+      # plans/work/README.md is an append-only index: keep both sides' rows (union merge).
+      for f in $(echo "$u" | grep -E '^plans/work/README\.md$'); do
+        git show :1:$f > /tmp/lg-base 2>/dev/null || : > /tmp/lg-base; git show :2:$f > /tmp/lg-ours; git show :3:$f > /tmp/lg-theirs
+        git merge-file --union /tmp/lg-ours /tmp/lg-base /tmp/lg-theirs; cp /tmp/lg-ours $f; git add -- $f
+      done
+      g=$(echo "$u" | grep -vE '^plans/work/README\.md$' | grep -v '^$')
+      [ -n "$g" ] && { git checkout --theirs -- $g >/dev/null 2>&1 && git add -- $g && REGEN=1; }
+      GIT_EDITOR=true git rebase --continue >>/tmp/land-git-pick.log 2>&1 && ok=1
+    done
+    if [ $ok = 0 ]; then
+      files=$(git diff --name-only --diff-filter=U | tr '\n' ' ' | cut -c1-150)
+      git rebase --abort >/dev/null 2>&1; git checkout -q -f _lander
+      echo "VERDICT agent-imp-$b CONFLICTS ${files:-$(head -1 /tmp/land-git-pick.log | cut -c1-150)}"
+      continue
+    fi
+    git checkout -q -B _lander HEAD
+    MEMBERS+=("$b")
+    git diff --name-only "origin/main...origin/$b" | grep -qxF "$(echo $BUDGET_FILES | tr ' ' '\n')" && BTOUCH=$((BTOUCH + 1))
+    [ "$BTOUCH" -ge 2 ] && BUDGETS=1
+    for t in $(git diff --name-only "origin/main...origin/$b" | grep -E '\.test\.ts$'); do [ -f "$t" ] && TESTS="$TESTS $t"; done
+  done
+}
+
+gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
+  rm -rf "$G"; mkdir -p "$G"; GATESTART=$(date +%s)
+  timeout 900 pnpm install --frozen-lockfile --prefer-offline >"$G/install.log" 2>&1; IRC=$?; echo $(($(date +%s) - GATESTART)) >"$G/install.secs"
+  [ "$IRC" = 0 ] || { FAILGATE=install; FAILLINE=$(grep -m1 -E 'ERR|rror' "$G/install.log" | cut -c1-200); return 1; }
+  if [ "${REGEN:-0}" = 1 ]; then
+    timeout 900 node --run regen >"$G/regen-write.log" 2>&1
+    [ -n "$(git status --porcelain)" ] && git add -A && git commit -q -m "chore(regen): regenerate the files the stacked branches both changed" -m "The landing batch rebased branches whose generated files conflicted; regenerating from the merged sources is the deterministic resolution."
+  fi
+  BUDGETNOTE=""
+  if [ "${BUDGETS:-0}" = 1 ]; then
+    local t raises; t=$(date +%s)
+    raises=$(bash "$HOME/fleet/bin/set-budgets.sh" 2>"$G/budgets.log")
+    if [ -n "$raises" ] && [ -n "$(git status --porcelain -- $BUDGET_FILES)" ]; then
+      git add -- $BUDGET_FILES && git commit -q -m "build: size budgets for the landing batch ${MEMBERS[*]}" -m "Each line set its budgets against main alone; the stacked tree was measured once." -m "$raises"
+    fi
+    BUDGETNOTE="; budgets set once for the batch in $(($(date +%s) - t))s ($(echo "$raises" | grep -c Budget-Raise) raised)"
+  fi
+  # Timed: every gate writes its seconds; the verdict prints them, so a step over budget names itself.
+  # A shell function (cached, unit_tests) cannot run under `timeout`: its own commands carry theirs.
+  g() { local n=$1; shift; ( t=$(date +%s); if declare -F "$1" >/dev/null; then "$@"; else timeout 1800 "$@"; fi >"$G/$n.log" 2>&1; echo $? >"$G/$n.rc"; echo $(($(date +%s) - t)) >"$G/$n.secs" ) & }
+  TESTNOTE=""; SELECTNOTE=""; rm -f "$G"/*.failing "$G"/*.new "$G"/*.flaky
+  # Everything at once: the static checks are mostly cache hits, the unit selection is small, and the system gate is
+  # the bundle smoke plus the system files the stack changed.
+  g typecheck cached typecheck node --run typecheck; g lint cached lint node --run lint; g fmt cached fmt-check node --run fmt:check
+  g regen cached regen-check node --run regen -- --check
+  g map node verification/src/scratch/main.ts map --check; g features node --run features:check
+  g tests unit_tests
+  g system pnpm exec vitest run --project system --maxWorkers=2 $SYSTEM_ALWAYS $(for t in $TESTS; do case $t in *.system.test.ts) echo "$t" ;; esac; done)
+  wait
+  SELECTNOTE=$(cat "$G/select.note" 2>/dev/null)
+  [ "$(cat "$G/tests.rc")" != 0 ] && triage tests
+  [ "$(cat "$G/system.rc")" != 0 ] && triage system
+  HITS=$(cat "$G"/*.cache.json 2>/dev/null | grep -c '"hit":"')
+  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE)"
+  for n in typecheck lint fmt regen map features tests system; do
+    if [ "$(cat "$G/$n.rc" 2>/dev/null)" != 0 ]; then
+      FAILGATE=$n
+      if [ -s "$G/$n.host" ]; then FAILGATE=host; FAILLINE=$(cat "$G/$n.host"); return 1; fi
+      case $n in tests|system)  # a test gate's verdict names a failing test id, never a log line
+        FAILLINE=$(failing_ids "$G/$n.log" | head -1 | cut -c1-200)
+        [ -s "$G/$n.new" ] && FAILLINE="reds new=$(wc -l <"$G/$n.new" | tr -d ' ') already-red-on-main=$(grep -cxF -f "$G/reds.main" "$G/$n.failing") flaky=$(wc -l <"$G/$n.flaky" | tr -d ' '); first new: $(head -1 "$G/$n.new" | cut -c1-160); reran alone on $(rerun_where "$n")"
+        [ -z "$FAILLINE" ] && FAILLINE="vitest exited $(cat "$G/$n.rc") without naming a failing test (gate-logs/$n.log)"
+        return 1 ;;
+      esac
+      FAILLINE=$(sed 's/\x1b\[[0-9;]*m//g' "$G/$n.log" | grep -m1 -E '^ FAIL ' | cut -c1-200)
+      [ -z "$FAILLINE" ] && FAILLINE=$(sed 's/\x1b\[[0-9;]*m//g' "$G/$n.log" | grep -E 'error|Error|FAIL|✗|over cap' | grep -vE 'oxlint: 0 errors|within caps|Tests +[0-9]+' | head -1 | cut -c1-200)
+      [ -z "$FAILLINE" ] && FAILLINE=$(sed 's/\x1b\[[0-9;]*m//g' "$G/$n.log" | grep -v '^\s*$' | tail -1 | cut -c1-200)
+      return 1
+    fi
+  done
+  return 0
+}
+
+# This host never pushes main: it leaves the verified commit in this clone and prints `LANDED <token> <sha>`. The queue
+# host fetches that sha over ssh and pushes main fast-forward only (lead, 2026-12-07), so a sleeping or stale lander has
+# nothing to push with.
+land() { # land <branch>...
+  stage "$@"
+  [ ${#MEMBERS[@]} = 0 ] && return
+  if gates; then
+    sha=$(git rev-parse HEAD)
+        # This gate ran a selection, not the whole project: the new main starts with no `checked *` line; main-check.sh
+    # writes the full answer for it within ~15 min, and until then a refusal checks its own files on main.
+    # It keeps main's reds known so far (2026-12-06: this line wrote only the gate's own reds, emptying the file, and the
+    # next two lines were refused for main's reds).
+    { printf 'main %s %s\n' "$sha" "$(date '+%F %T')"
+      { cat "$G/tests.failing" "$G/system.failing" 2>/dev/null | grep -xF -f "$G/reds.main" 2>/dev/null; kr_reds; } | sort -u | sed "s/^/red /"; } >"$KR.tmp"; mv "$KR.tmp" "$KR"
+    echo "LANDED ${LANDQ_TOKEN:-direct} $sha"
+    gate_record "VERDICT agent-imp-${MEMBERS[0]} READY (git batch of ${#MEMBERS[@]}) $sha $GATETIME$TESTNOTE$FRAMESNOTE" >"$G/gate.out" 2>&1
+    local slow; slow=$(grep -v '^GATE_RECORD ' "$G/gate.out" | head -1)
+    cat "$G/gate.out"
+    for b in "${MEMBERS[@]}"; do echo "VERDICT agent-imp-$b READY (git batch of ${#MEMBERS[@]}) $sha $GATETIME$TESTNOTE$FRAMESNOTE${slow:+; $slow}"; done
+    return
+  fi
+  if [ "${FAILGATE:-}" = host ]; then  # the host failed, not the lines: no refusal, no bisect; the queue requeues them
+    [ -n "${GATETIME:-}" ] && gate_record "VERDICT agent-imp-${MEMBERS[0]} HOST_FAILED $FAILLINE $GATETIME" >/dev/null
+    for b in "${MEMBERS[@]}"; do echo "VERDICT agent-imp-$b HOST_FAILED $FAILLINE ${GATETIME:-}"; done
+    return
+  fi
+  if [ ${#MEMBERS[@]} = 1 ]; then
+    A=$HOME/fleet/gate-logs/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]}; mkdir -p "$A" && cp "$G"/*.log "$A"/ 2>/dev/null; find $HOME/fleet/gate-logs -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null
+    local v="VERDICT agent-imp-${MEMBERS[0]} NOT_PUSHED agent-imp-${MEMBERS[0]} gate=${FAILGATE:-gates} first=${FAILLINE:-} ${GATETIME:-}" slow=""
+    [ -n "${GATETIME:-}" ] && { gate_record "$v" >"$G/gate.out" 2>&1; slow=$(grep -v '^GATE_RECORD ' "$G/gate.out" | head -1); cat "$G/gate.out"; }
+    echo "$v$FRAMESNOTE${slow:+; $slow}"
+    return
+  fi
+  # Bisect: a red batch of N costs about log2(N) more gate runs to find the culprit, and every other half still lands.
+  # Each passing half prints its own LANDED; the queue pushes them in order and re-gates whatever main moved under.
+  local ms=("${MEMBERS[@]}") half=$(( ${#MEMBERS[@]} / 2 ))
+  echo "BATCH_FAILED gate=${FAILGATE:-gates} ${FAILLINE:-}; bisecting ${#MEMBERS[@]} into ${half}+$(( ${#MEMBERS[@]} - half ))"
+  land "${ms[@]:0:$half}"
+  land "${ms[@]:$half}"
+}
+
+# `LAND_SOURCE_ONLY=1`: define the functions and stop (tooling/land-line's gate replay sources this file).
+[ "${LAND_SOURCE_ONLY:-0}" = 1 ] && return 0 2>/dev/null
+# One landing per host at a time: two would share the staging worktree and the gate logs.
+until mkdir /tmp/land-git.lock 2>/dev/null; do
+  holder=$(cat /tmp/land-git.lock/pid 2>/dev/null)
+  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then rm -rf /tmp/land-git.lock; continue; fi
+  sleep 15
+done
+echo $$ > /tmp/land-git.lock/pid
+trap 'rm -rf /tmp/land-git.lock' EXIT
+echo "=== $(date '+%F %T') git-batch $*"
+land "$@"

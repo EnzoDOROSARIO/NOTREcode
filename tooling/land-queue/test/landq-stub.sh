@@ -1,32 +1,66 @@
 #!/usr/bin/env bash
-# landq-stub.sh: landq.sh against a fake lander (no network): queue states, requeue caps, cancel, stale lock, import.
+# landq-stub.sh: landq.sh against a fake fleet (no network): queue states, requeue caps, cancel, stale lock, import,
+# lander failover (a dead host, a host that cannot push, emi which never lands), and the queue-host push of a verified
+# commit (token, stale holder refused, main moved under the batch).
 set -u
 LQ=$(cd "$(dirname "$0")/.." && pwd)/landq.sh
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export MAOCODE_FLEET_DIR=$T LANDQ_DIR=$T/q LANDQ_NO_START=1 LANDQ_LANDER=fake LANDQ_POLL=1 PATH=$T/bin:$PATH
-mkdir -p "$T/bin" "$T/slow"; : >"$T/main-check.sh"
+mkdir -p "$T/bin" "$T/slow" "$T/verdicts"; : >"$T/main-check.sh"
 # The fake lander answers per branch from $T/verdicts/<branch> (a verdict kind), and logs each batch it got.
 cat >"$T/bin/ssh" <<EOF
 #!/usr/bin/env bash
-host=""; for a in "\$@"; do case \$a in -*|ConnectTimeout=*|BatchMode=*|ServerAliveInterval=*) ;; *) host=\$a; break ;; esac; done
+host=""; for a in "\$@"; do case \$a in -*|*=*) ;; *) host=\$a; break ;; esac; done
 cmd="\${*: -1}"
+dead() { [ -f "$T/deadhosts" ] && grep -qx "\$host" "$T/deadhosts"; }
 case "\$cmd" in
-  true) exit 0 ;;
+  true) dead && exit 255; exit 0 ;;
+  *"timeout "*) exit 127 ;;
+  *"push --dry-run"*) dead && exit 255; [ -f "$T/cannot-push-\$host" ] && exit 1; exit 0 ;;
+  *"fetch --dry-run"*) dead && exit 255; [ -f "$T/cannot-fetch-\$host" ] && exit 1; exit 0 ;;
   "kill -0 "*) [ "\$host" = gonehost ] && exit 255; exit 0 ;;
   *select.note*) [ -e "$T/note_full" ] ;;
   *land-git.lock/pid*) echo kill >>"$T/kills"; exit 0 ;;
+  *"mkdir -p"*) exit 0 ;;
+  *"cat >> ~/fleet/gates.jsonl"*) cat >>"$T/gates-appended"; exit 0 ;;
   *"git diff"*) for b in \$(cat "$T/full" 2>/dev/null); do case "\$cmd" in *" \$b "*|*" \$b;"*) echo "\$b" ;; esac; done; exit 0 ;;
   *land-git.sh*)
-    echo "\$cmd" | sed "s|^bash ~/fleet/bin/land-git.sh ||; s| *\\\$||" >>"$T/batches"
-    for b in \${cmd#bash ~/fleet/bin/land-git.sh }; do
+    tok=\$(echo "\$cmd" | sed -n 's/^LANDQ_TOKEN=\([^ ]*\) .*/\1/p')
+    line=\$(echo "\$cmd" | sed "s|^LANDQ_TOKEN=[^ ]* bash ~/fleet/bin/land-git.sh ||; s| *\\\$||")
+    echo "\$line" >>"$T/batches"; echo "\$host \$line" >>"$T/batch-hosts"
+    for b in \$line; do
       if [ -f "$T/slow/\$b" ]; then n=\$(cat "$T/slow/\$b"); rm -f "$T/slow/\$b"; sleep "\$n"; fi
-      k=\$(cat "$T/verdicts/\$b" 2>/dev/null || echo PUSHED); echo "VERDICT agent-imp-\$b \$k detail-\$b"
+      if [ -f "$T/ready-\$b" ] || [ -f "$T/wrong-token-\$b" ]; then
+        t=\$tok; [ -f "$T/wrong-token-\$b" ] && t=stale-token
+        echo "LANDED \$t deadbeefcafe"
+        k=\$(cat "$T/verdicts/\$b" 2>/dev/null || echo PUSHED)
+        if [ "\$k" = PUSHED ]; then echo "VERDICT agent-imp-\$b READY (git batch of 1) deadbeefcafe gate 1m00s (install 0 tests 1s)"
+        else echo "VERDICT agent-imp-\$b \$k detail-\$b"; fi
+      else
+        k=\$(cat "$T/verdicts/\$b" 2>/dev/null || echo PUSHED); echo "VERDICT agent-imp-\$b \$k detail-\$b"
+      fi
     done ;;
 esac
 EOF
-printf '#!/bin/sh\nexit 0\n' >"$T/bin/scp"; chmod +x "$T/bin/"*; mkdir -p "$T/verdicts"
+printf '#!/bin/sh\nexit 0\n' >"$T/bin/scp"
+printf '#!/bin/sh\nexit 0\n' >"$T/bin/rsync"
+# The queue host's own push repo: a stub git answers init/fetch/merge-base/push/rev-parse without a network.
+cat >"$T/bin/git" <<EOF
+#!/usr/bin/env bash
+case "\$*" in
+  *init*) d=""; for a in "\$@"; do case \$a in -*) ;; *) d=\$a ;; esac; done; [ -n "\$d" ] && { mkdir -p "\$d"; : >"\$d/HEAD"; }; exit 0 ;;
+  *"get-url origin"*) echo fake@example/maocode.git; exit 0 ;;
+  *"remote add origin"*) exit 0 ;;
+  *"fetch"*) exit 0 ;;
+  *"merge-base --is-ancestor"*) [ -f "$T/main-moved" ] && exit 1; exit 0 ;;
+  *"push -q origin"*) [ -f "$T/push-fails" ] && exit 1; exit 0 ;;
+  *"rev-parse"*) echo deadbeefcafe; exit 0 ;;
+esac
+exit 0
+EOF
+chmod +x "$T/bin/"*; mkdir -p "$T/verdicts"
 pass=0; fail=0; ok() { if eval "$2"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
-st() { bash "$LQ" status --all | awk -v b="$1" '$3==b{print $2}' | tail -1; }
+st() { bash "$LQ" status --all | awk -v b="$1" '{for(i=1;i<=NF;i++) if($i==b) print $(i+1)}' | tail -1; }
 
 out=$(bash "$LQ" enqueue a b c); again=$(bash "$LQ" enqueue a)
 ok "enqueue names a seq per line" '[ "$(echo "$out" | grep -c "^QUEUED [0-9]")" = 3 ]'
@@ -70,4 +104,39 @@ ok "over budget: our land-git group ended, host-failed, then landed on the reque
 echo 3 >"$T/slow/w2"; touch "$T/note_full"; LANDQ_MAX_SELECTED=1 LANDQ_MAX_FULL=30 bash "$LQ" enqueue w2 >/dev/null; LANDQ_MAX_SELECTED=1 LANDQ_MAX_FULL=30 bash "$LQ" run >/dev/null 2>&1; rm -f "$T/note_full"
 ok "a FULL run on the lander gets the full budget" '[ "$(st w2)" = pushed ] && ! grep -q "	w2	host-failed" "$LANDQ_DIR/ledger.tsv"'
 ok "the running entry names its mode" 'grep -q "	w2	running	batch of 1 on fake mode=selected" "$LANDQ_DIR/ledger.tsv" && grep -q "	f4	running	batch of 1 on fake mode=full" "$LANDQ_DIR/ledger.tsv"'
+
+# Failover: the first candidate is dead, the second lands; the skip is named in the ledger and in `status`.
+echo m1-perso >"$T/deadhosts"; : >"$T/batch-hosts"
+LANDQ_LANDERS="m1-perso cachyos" bash "$LQ" enqueue p1 >/dev/null; LANDQ_LANDERS="m1-perso cachyos" bash "$LQ" run >/dev/null 2>&1
+ok "`landers` prints the probe verdict per candidate" 'LANDQ_LANDERS="fake emi" bash "$LQ" landers | grep -qx "can-land fake" && LANDQ_LANDERS="fake emi" bash "$LQ" landers | grep -qx "never-lands emi"'
+ok "the probe needs no coreutils timeout (macOS hosts have none)" '! grep -qE "timeout [0-9]+ git (push|fetch)" "$LQ"'
+ok "a dead lander is skipped and the next one lands the batch" '[ "$(st p1)" = pushed ] && grep -q "^cachyos p1" "$T/batch-hosts"'
+ok "the skip is written down in the ledger" 'grep -q "	p1	queued	lander m1-perso skipped: unreachable" "$LANDQ_DIR/ledger.tsv"'
+ok "status names the lander it picked and the skipped one" 'LANDQ_LANDERS="m1-perso cachyos" bash "$LQ" status | grep -q "lander: cachyos (candidates: m1-perso cachyos; skipped: m1-perso (unreachable))"'
+: >"$T/deadhosts"
+# A host that cannot fetch origin/main is skipped: it never runs a gate it cannot land.
+touch "$T/cannot-fetch-badfetch"
+LANDQ_LANDERS="badfetch cachyos" bash "$LQ" enqueue p2 >/dev/null; LANDQ_LANDERS="badfetch cachyos" bash "$LQ" run >/dev/null 2>&1
+ok "a host that cannot fetch origin/main is skipped and named" '[ "$(st p2)" = pushed ] && grep -q "	p2	queued	lander badfetch skipped: cannot-fetch" "$LANDQ_DIR/ledger.tsv"'
+# With the lander-pushes proof on (LANDQ_REQUIRE_PUSH=1), a read-only deploy key is skipped instead.
+touch "$T/cannot-push-badpush"
+LANDQ_REQUIRE_PUSH=1 LANDQ_LANDERS="badpush cachyos" bash "$LQ" enqueue p2b >/dev/null
+LANDQ_REQUIRE_PUSH=1 LANDQ_LANDERS="badpush cachyos" bash "$LQ" run >/dev/null 2>&1
+ok "LANDQ_REQUIRE_PUSH=1 skips a host whose push dry-run fails" '[ "$(st p2b)" = pushed ] && grep -q "	p2b	queued	lander badpush skipped: cannot-push" "$LANDQ_DIR/ledger.tsv"'
+# emi never lands main: it stays a test shard even when it heads the candidate list.
+LANDQ_LANDERS="emi cachyos" bash "$LQ" enqueue p3 >/dev/null; LANDQ_LANDERS="emi cachyos" bash "$LQ" run >/dev/null 2>&1
+ok "emi is never picked, even first in the list" '[ "$(st p3)" = pushed ] && grep -q "	p3	queued	lander emi skipped: never-lands" "$LANDQ_DIR/ledger.tsv" && ! grep -q "^emi " "$T/batch-hosts"'
+
+# The queue host pushes the verified commit: the lander prints LANDED, the queue fetches that sha and pushes main.
+touch "$T/ready-r1"
+LANDQ_LANDERS="fake" bash "$LQ" enqueue r1 >/dev/null; LANDQ_LANDERS="fake" bash "$LQ" run >/dev/null 2>&1
+ok "a verified commit lands on the queue host's push" '[ "$(st r1)" = pushed ] && grep -q "VERDICT agent-imp-r1 PUSHED" "$T/land-queue.log"'
+# A stale holder (an older consumer's token) is refused at push time: the batch re-gates, then is refused after two tries.
+touch "$T/wrong-token-r2"
+LANDQ_LANDERS="fake" bash "$LQ" enqueue r2 >/dev/null; LANDQ_LANDERS="fake" bash "$LQ" run >/dev/null 2>&1
+ok "a stale token is refused at push time and re-gates" 'grep -q "	r2	queued	verified commit not pushed: token-mismatch; re-gating" "$LANDQ_DIR/ledger.tsv" && [ "$(st r2)" = refused ] && grep -q "verified commit not pushed twice (token-mismatch)" "$LANDQ_DIR/ledger.tsv"'
+# Main moved under the batch: no force push, the batch re-gates on the new main.
+touch "$T/ready-r3" "$T/main-moved"
+LANDQ_LANDERS="fake" bash "$LQ" enqueue r3 >/dev/null; LANDQ_LANDERS="fake" bash "$LQ" run >/dev/null 2>&1
+ok "main moved under the gate: no push, the batch re-gates" 'grep -q "	r3	queued	verified commit not pushed: main-moved; re-gating" "$LANDQ_DIR/ledger.tsv" && [ "$(st r3)" = refused ]'
 echo "pass=$pass fail=$fail"; [ $fail = 0 ]
