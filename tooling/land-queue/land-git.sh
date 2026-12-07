@@ -195,6 +195,20 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
   return 0
 }
 
+# merge_markdown <path>: the same word-level three-way merge land-line runs (tooling/land-line/merge-tool.ts), on git's
+# rebase stages (:1 base, :2 main, :3 line). A side that changes lines the other touches is not resolved: NotResolvable.
+merge_markdown() {
+  local f=$1 d=$W/.tmp-land-merge
+  mkdir -p "$d"
+  git show ":1:$f" >"$d/base" 2>/dev/null || : >"$d/base"
+  git show ":2:$f" >"$d/main" 2>/dev/null || return 1
+  git show ":3:$f" >"$d/line" 2>/dev/null || return 1
+  node "$W/tooling/land-line/merge-tool.ts" "$d/base" "$d/main" "$d/line" "$W/$f" "$f" >"$d/out" 2>&1 && return 0
+  # A fresh worktree has no node_modules yet: one offline install, then one retry (the merge tool imports effect).
+  ( cd "$W" && timeout 600 pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 )
+  node "$W/tooling/land-line/merge-tool.ts" "$d/base" "$d/main" "$d/line" "$W/$f" "$f" >"$d/out" 2>&1
+}
+
 stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP verdicts for the ones it drops
   cd "$R" && git fetch -q origin
   [ -d "$W" ] || git worktree add -f -q "$W" origin/main
@@ -211,21 +225,29 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
     if [ "$n" = 0 ]; then echo "VERDICT agent-imp-$b NO_TIP agent-imp-$b (already on main)"; continue; fi
     ok=1
     git rebase -q --onto _lander origin/main "origin/$b" >/tmp/land-git-pick.log 2>&1 || ok=0
-    # A conflict only in generated files (*.gen.ts, docs/reference, the research and scene indexes, capture stamps) is no
-    # conflict: take either side, regenerate later (2026-12-07: batched lines all regenerate docs/research/README.md).
+    # Routine conflicts resolve exactly as land-line resolves them: tooling/land-line/classify.sh is the one list (take
+    # main's side, regenerate, take the line's side, word-level Markdown merge), so a plans/docs conflict where both sides
+    # only added rows lands instead of stopping the queue. Anything classify calls unhandled stays a real conflict.
+    classify=$W/tooling/land-line/classify.sh
+    [ -f "$classify" ] || classify=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/classify.sh
+    [ -f "$classify" ] || classify=$(cd "$(dirname "${BASH_SOURCE[0]}")/../land-line" 2>/dev/null && pwd)/classify.sh
+    [ -f "$classify" ] || { echo "land-git: no classify.sh (looked in $W/tooling/land-line and beside $0); deploy it with land-git.sh" >&2; classify=/bin/false; }
     while [ $ok = 0 ]; do
       u=$(git diff --name-only --diff-filter=U)
       [ -n "$u" ] || break
-      echo "$u" | grep -vxF "$(echo $BUDGET_FILES | tr ' ' '\n')" | grep -qvE '(\.gen\.ts|\.gen\.json|/generated/.*|^docs/reference/.*\.md|^docs/research/README\.md|^tooling/ui-scenes/index\.json|^apps/web/artifacts/capture-stamps/.*|^plans/work/README\.md)$' && break
-      for f in $(echo "$u" | grep -xF "$(echo $BUDGET_FILES | tr ' ' '\n')"); do git checkout --theirs -- "$f" >/dev/null 2>&1 && git add -- "$f" && BUDGETS=1; done
-      u=$(echo "$u" | grep -vxF "$(echo $BUDGET_FILES | tr ' ' '\n')")
-      # plans/work/README.md is an append-only index: keep both sides' rows (union merge).
-      for f in $(echo "$u" | grep -E '^plans/work/README\.md$'); do
-        git show :1:$f > /tmp/lg-base 2>/dev/null || : > /tmp/lg-base; git show :2:$f > /tmp/lg-ours; git show :3:$f > /tmp/lg-theirs
-        git merge-file --union /tmp/lg-ours /tmp/lg-base /tmp/lg-theirs; cp /tmp/lg-ours $f; git add -- $f
+      handled=1
+      for f in $u; do
+        case " $BUDGET_FILES " in *" $f "*) BUDGETS=1 ;; esac
+        case $(bash "$classify" "$f") in
+          main) git checkout --ours -- "$f" >/dev/null 2>&1 || handled=0 ;;
+          line) git checkout --theirs -- "$f" >/dev/null 2>&1 || handled=0 ;;
+          main-regen) git checkout --ours -- "$f" >/dev/null 2>&1 && REGEN=1 || handled=0 ;;
+          merge | stamps) merge_markdown "$f" || handled=0 ;;
+          *) handled=0 ;;
+        esac
+        [ "$handled" = 1 ] && git add -- "$f"
       done
-      g=$(echo "$u" | grep -vE '^plans/work/README\.md$' | grep -v '^$')
-      [ -n "$g" ] && { git checkout --theirs -- $g >/dev/null 2>&1 && git add -- $g && REGEN=1; }
+      [ "$handled" = 1 ] || break
       GIT_EDITOR=true git rebase --continue >>/tmp/land-git-pick.log 2>&1 && ok=1
     done
     if [ $ok = 0 ]; then

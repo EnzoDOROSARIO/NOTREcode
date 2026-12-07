@@ -51,7 +51,6 @@ for r in $(jjr log -r "roots(main@origin..$(tip))" --no-graph -T 'commit_id.shor
 # to keeps both additions, and the flat stamps file merges key by key (resolve.sh). A CLI render-parity recording or a TUI
 # frame takes the line's side: the gate's tests re-run it on the integrated tree and judge it. Anything else is a real
 # conflict.
-budgets='apps/web/src/bundle-size.ts apps/cli/test/thin-import-graph.test.ts packages/docklayout/test/bundle-size.ts packages/sdk/test/browser-bundle-size.test.ts'
 for _ in $(seq 1 12); do
   r=$(first_conflict); [ -z "$r" ] && break
   files=$(jjr resolve --list -r "$r" 2>/dev/null | awk '{print $1}'); [ -z "$files" ] && continue
@@ -59,12 +58,13 @@ for _ in $(seq 1 12); do
   regen=0
   for f in $files; do
     case " $budgets " in *" $f "*) jj restore --from main@origin "$f" >/dev/null 2>&1; continue ;; esac
-    case $f in
-      *.png | apps/web/artifacts/capture-stamps/*) jj restore --from main@origin "$f" >/dev/null 2>&1 ;;
-      apps/cli/artifacts/render-parity/* | apps/tui/test/__screens__/*) jj resolve -r "$r" --tool :theirs "$f" >/dev/null 2>&1 ;;
-      tooling/ui-scenes/index.json | docs/research/README.md | *.gen.ts | *.gen.json | */generated/*) jj restore --from main@origin "$f" >/dev/null 2>&1; regen=1 ;;
-      plans/*.md | docs/*.md | apps/web/artifacts/capture-stamps.json)
-        bash "$HERE/resolve.sh" "$f" || { echo "$B: UNHANDLED $f in $r (a side changes lines, not only adds)"; jj new main@origin >/dev/null 2>&1; exit 2; } ;;
+    # One list for every resolver: classify.sh, shared with the lander (tooling/land-queue/land-git.sh).
+    case $(bash "$HERE/classify.sh" "$f") in
+      main) jj restore --from main@origin "$f" >/dev/null 2>&1 ;;
+      line) jj resolve -r "$r" --tool :theirs "$f" >/dev/null 2>&1 ;;
+      main-regen) jj restore --from main@origin "$f" >/dev/null 2>&1; regen=1 ;;
+      merge) bash "$HERE/resolve.sh" "$f" || { echo "$B: UNHANDLED $f in $r (a side changes lines, not only adds)"; jj new main@origin >/dev/null 2>&1; exit 2; } ;;
+      stamps) python3 "$HERE/stamps-split.py" "$PWD" >/dev/null || { echo "$B: UNHANDLED $f in $r (stamps split)"; jj new main@origin >/dev/null 2>&1; exit 2; } ;;
       *) echo "$B: UNHANDLED $f in $r"; jj new main@origin >/dev/null 2>&1; exit 2 ;;
     esac
   done
