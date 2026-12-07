@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./notification": "./src/notification.ts"
+    "./notification": "./src/notification.ts",
+    "./keeper/keeper-main": "./src/keeper/keeper-main.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -22,5 +23,11 @@
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "agent-runtimes",
+    "entries": {
+      "keeper": "./keeper/keeper-main"
+    }
   }
 }

@@ -1,0 +1,91 @@
+import { Effect, Schema, Stream } from 'effect'
+import type { Socket } from 'effect/socket'
+
+/**
+ * The keeper's contract (plans/03-harness.md, zero-downtime restart): a small process per external CLI turn owns the CLI
+ * child and every line it printed, so the server that drives the turn can go away and another one re-attaches. The
+ * server hands it a `KeeperSpec` on stdin; the keeper answers on a loopback port named in its record file, guarded by a
+ * token only that file holds. Frames are JSON, one per line.
+ */
+
+const Owner = Schema.Struct({ home: Schema.String, pid: Schema.Int })
+
+export const KeeperSpec = Schema.Struct({
+  runId: Schema.String,
+  binary: Schema.String,
+  args: Schema.Array(Schema.String),
+  cwd: Schema.String,
+  /** The CLI's whole environment, credentials included: it travels on the keeper's stdin, never through a file. */
+  env: Schema.Record(Schema.String, Schema.String),
+  stdin: Schema.NullOr(Schema.String),
+  /** Where the keeper writes its `KeeperRecord`; it removes the file when it exits. */
+  record: Schema.String,
+  owner: Owner,
+  /** How long the keeper waits for a server with nobody attached: then it stops the CLI and exits (golden rule 13). */
+  attachTimeoutMs: Schema.Int,
+  /** Directories the turn made for this CLI (pictures, an instructions scope); the keeper removes them when it exits. */
+  cleanup: Schema.Array(Schema.String),
+  /** The account the CLI runs on, given back to the server that re-attaches. */
+  account: Schema.NullOr(Schema.String),
+})
+export type KeeperSpec = typeof KeeperSpec.Type
+
+export const KeeperRecord = Schema.Struct({
+  runId: Schema.String,
+  pid: Schema.Int,
+  port: Schema.Int,
+  token: Schema.String,
+  childPid: Schema.NullOr(Schema.Int),
+  owner: Owner,
+  account: Schema.NullOr(Schema.String),
+})
+export type KeeperRecord = typeof KeeperRecord.Type
+
+/** What a server sends: who it is and the last line it already has, then an ack per line handled, a kill, or done. */
+export const ClientFrame = Schema.Union([
+  Schema.TaggedStruct('Hello', { token: Schema.String, after: Schema.Int }),
+  Schema.TaggedStruct('Ack', { seq: Schema.Int }),
+  Schema.TaggedStruct('Kill', {}),
+  Schema.TaggedStruct('Done', {}),
+])
+export type ClientFrame = typeof ClientFrame.Type
+
+/** What the keeper sends: the last line a server acknowledged, every stdout line in order, then how the CLI ended. */
+export const KeeperFrame = Schema.Union([
+  Schema.TaggedStruct('Welcome', { acked: Schema.Int, childPid: Schema.NullOr(Schema.Int) }),
+  Schema.TaggedStruct('Line', { seq: Schema.Int, text: Schema.String }),
+  Schema.TaggedStruct('Exit', {
+    lines: Schema.Int,
+    exitCode: Schema.NullOr(Schema.Int),
+    signal: Schema.NullOr(Schema.String),
+    stderr: Schema.Array(Schema.String),
+  }),
+])
+export type KeeperFrame = typeof KeeperFrame.Type
+
+const encoder = new TextEncoder()
+
+/**
+ * One connection as text lines: what arrives, split on newlines (a closed socket ends the stream), and a writer for one
+ * line. Bound to the caller's scope, like the socket's own reader and writer.
+ */
+export const socketLines = Effect.fn('keeper socket open')(function* (socket: Socket.Socket) {
+  const writer = yield* socket.writer
+  const lines = Stream.unwrap(Effect.map(socket.reader, reader => Stream.fromEffectRepeat(reader.pull))).pipe(
+    Stream.flattenIterable,
+    Stream.map(chunk => (typeof chunk === 'string' ? encoder.encode(chunk) : chunk)),
+    Stream.decodeText(),
+    Stream.splitLines,
+    // A peer that closed, reset or went away ends the conversation; the keeper and the server each decide what that means.
+    Stream.catchCause(() => Stream.empty),
+  )
+  return { lines, write: (line: string) => Effect.ignore(writer.write(encoder.encode(`${line}\n`))) }
+})
+
+export const encodeClientFrame = Schema.encodeSync(Schema.fromJsonString(ClientFrame))
+export const decodeClientFrame = Schema.decodeUnknownOption(Schema.fromJsonString(ClientFrame))
+export const encodeKeeperFrame = Schema.encodeSync(Schema.fromJsonString(KeeperFrame))
+export const decodeKeeperFrame = Schema.decodeUnknownOption(Schema.fromJsonString(KeeperFrame))
+export const encodeKeeperSpec = Schema.encodeSync(Schema.fromJsonString(KeeperSpec))
+export const decodeKeeperRecord = Schema.decodeUnknownOption(Schema.fromJsonString(KeeperRecord))
+export const encodeKeeperRecord = Schema.encodeSync(Schema.fromJsonString(KeeperRecord))

@@ -19,6 +19,7 @@ const titleFromArgs = (args: ReadonlyArray<string>): string => {
   // A leading global flag (`mao -p … tui`) names no command, and its value is not one either.
   if (command === undefined || command.startsWith('-')) return 'mao'
   if (command === '__supervisor') return 'mao supervisor'
+  if (command === '__keeper') return 'mao keeper'
   return `mao ${command}`
 }
 
@@ -41,6 +42,27 @@ const startSupervisor = () =>
     .then(module => {
       if (!isSupervisor(module)) throw new Error('the "supervisor" entry answered a module without runSupervisor')
       module.runSupervisor()
+    })
+
+/** Whether what the `keeper` entry answered is the keeper this entry runs: one function, `runKeeper`. */
+const isKeeper = (module: unknown): module is { readonly runKeeper: () => void } =>
+  typeof module === 'object' && module !== null && 'runKeeper' in module && typeof module.runKeeper === 'function'
+
+/**
+ * `mao __keeper`: the agent runtimes' per-turn keeper (`maocode.entries` "keeper"), re-entered from a bundle or a compiled
+ * binary that has no `keeper-main.ts` to spawn. It reads its spec on stdin, like the source entry.
+ */
+const startKeeper = () =>
+  import('./contributed-entries.gen.ts')
+    .then(table => {
+      const load = table.contributedEntries.get('keeper')
+      if (load === undefined)
+        throw new Error('this build ships no keeper: no plugin declares the "keeper" entry; enable agent-runtimes (mao plugins enable agent-runtimes)')
+      return load()
+    })
+    .then(module => {
+      if (!isKeeper(module)) throw new Error('the "keeper" entry answered a module without runKeeper')
+      module.runKeeper()
     })
 
 const bootFailed = (error: unknown) =>
@@ -107,4 +129,5 @@ if (bareVersion) console.log(`mao ${versionLabel}`)
 // `node` from a source checkout, cannot start there. It runs the same daemon module from inside the bundle instead, by the
 // name the plugin's manifest gives it (`startSupervisor`).
 else if (args[0] === '__supervisor') startSupervisor().catch(bootFailed)
+else if (args[0] === '__keeper') startKeeper().catch(bootFailed)
 else import('./start.ts').then(module => module.start({ onBootFailure: bootFailed, bootTrace }), bootFailed)

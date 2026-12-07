@@ -39,7 +39,7 @@ import { cliModel, Protocols } from './protocols.ts'
 import { McpGateway } from './mcp-gateway.ts'
 import { externalTurnBody } from './turn.ts'
 import { cliInstalled } from './cli-installed.ts'
-import { makeCliLedger } from './cli-ledger.ts'
+import { CliLedger, makeCliLedger } from './cli-ledger.ts'
 import { RunStates } from '@maocode/runs/contracts'
 
 const activeStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused'] as const
@@ -235,8 +235,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           kills.set(run.runId, run.started.kill)
           if (run.started.pid === null) return
           cliProcesses.set(run.runId, { pid: run.started.pid, agent: definition.id, thread: run.thread, runId: run.runId })
-          ledger.record(run.started.pid, run.runId)
+          // A keeper's CLI outlives this server on purpose: the next boot re-attaches to it, never stops it.
+          if (run.started.kept !== true) ledger.record(run.started.pid, run.runId)
         },
+        keeperHome: (yield* CliLedger).home,
         unregister: runId => {
           const pid = cliProcesses.get(runId)?.pid
           if (pid !== undefined) ledger.forget(pid)

@@ -75,21 +75,34 @@ const claude = prompt => {
       ],
     },
   })
-  write({
-    type: 'user',
-    session_id: session,
-    message: { content: [{ type: 'tool_result', tool_use_id: 'toolu-1', content: 'file body', is_error: false }] },
-  })
-  write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: 'done' }] } })
-  write({
-    type: 'result',
-    subtype: 'success',
-    is_error: false,
-    result: 'done',
-    session_id: session,
-    total_cost_usd: 0.012,
-    usage: { input_tokens: 120, cache_read_input_tokens: 20, output_tokens: 30 },
-  })
+  const rest = () => {
+    write({
+      type: 'user',
+      session_id: session,
+      message: { content: [{ type: 'tool_result', tool_use_id: 'toolu-1', content: 'file body', is_error: false }] },
+    })
+    write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: 'done' }] } })
+    write({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: 'done',
+      session_id: session,
+      total_cost_usd: 0.012,
+      usage: { input_tokens: 120, cache_read_input_tokens: 20, output_tokens: 30 },
+    })
+  }
+  // FAKE_CLI_GATE=<file>: stop mid-turn, after the first answer, until a test creates <file>; `<file>.started` says the
+  // CLI got there and names its pid. A turn that must outlive its server waits here.
+  const gate = process.env.FAKE_CLI_GATE
+  if (gate === undefined || gate === '') return rest()
+  const fs = process.getBuiltinModule('fs')
+  fs.writeFileSync(`${gate}.started`, String(process.pid))
+  const timer = setInterval(() => {
+    if (!fs.existsSync(gate)) return
+    clearInterval(timer)
+    rest()
+  }, 20)
 }
 
 const codex = () => {

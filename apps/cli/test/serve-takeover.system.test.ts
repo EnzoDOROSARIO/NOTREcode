@@ -252,6 +252,128 @@ const restartAcrossATurn = (options: { readonly bundle: string; readonly beforeR
     )
   })
 
+/**
+ * A Claude Code turn through a fake `claude` on PATH that stops after its first answer until a gate file exists
+ * (`FAKE_CLI_GATE`, plugins/agent-runtimes/test/fixtures/fake-cli.mjs). The agent runtimes run it under a keeper, so a
+ * restart hands the turn to the new server: the old one exits without waiting for the gate, the new one re-attaches to
+ * the keeper, and the turn finishes there with every answer posted once.
+ */
+const restartAcrossACliTurn = (options: { readonly bundle: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const host = yield* Host
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-keeper-' })
+    const home = path.join(root, 'home')
+    const project = path.join(root, 'project')
+    const bin = path.join(root, 'bin')
+    const gate = path.join(root, 'gate')
+    yield* Effect.forEach([home, project, bin], directory => fs.makeDirectory(directory, { recursive: true }), { discard: true })
+    const fake = yield* path.fromFileUrl(new URL('../../../plugins/agent-runtimes/test/fixtures/fake-cli.mjs', import.meta.url))
+    const shim = path.join(bin, 'claude')
+    yield* fs.writeFileString(shim, `#!/bin/sh\nFAKE_CLI_GATE='${gate}'\nexport FAKE_CLI_GATE\nexec '${host.execPath}' '${fake}' "$@"\n`)
+    yield* fs.chmod(shim, 0o755)
+    yield* fs.writeFileString(
+      path.join(home, 'config.json'),
+      JSON.stringify({ approvals: { mode: 'full-access' }, plugins: { builtin: { 'agent-runtimes': { enabled: true, config: { mcpGateway: false } } } } }),
+    )
+    const served = yield* startOwnedServe({
+      bundle: options.bundle,
+      home,
+      cwd: project,
+      env: { MAOCODE_SHARED_SERVER: 'off', MAOCODE_SERVE_DRAIN_MS: '120000', PATH: `${bin}:${globalThis.process?.env.PATH ?? ''}` },
+    })
+    const oldPid = served.pid
+    const token = (yield* fs.readFileString(path.join(home, 'secrets', 'SERVER_OWNER'))).trim()
+    const call = (id: string, input: Schema.Json) => invoke({ url: served.url, token, id, input })
+
+    const thread = yield* Effect.flatMap(call('threads.create', { title: 'a CLI turn across the restart' }), Schema.decodeUnknownEffect(Created))
+    const client = yield* connect(served.url.replace(/^http/u, 'ws'), { token }).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
+    const seen = yield* Ref.make<ReadonlyArray<Delivery>>([])
+    const finished = yield* Deferred.make<void>()
+    yield* client.stream(agentEvents, { threadId: thread.id }).pipe(
+      Stream.runForEach(output =>
+        output._tag === 'Lagged'
+          ? Ref.update(seen, all => [...all, { cursor: -1, tag: 'Lagged' }])
+          : Ref.update(seen, all => [...all, { cursor: output.cursor, tag: output.event._tag }]).pipe(
+              Effect.andThen(output.event._tag === 'TurnFinished' ? Deferred.succeed(finished, undefined) : Effect.void),
+            ),
+      ),
+      Effect.forkScoped,
+    )
+
+    yield* call('messages.send', { thread: thread.id, parts: [{ _tag: 'Text', text: 'Keep the CLI working across the restart.' }] })
+    const run = yield* Effect.flatMap(call('agent.run', { threadId: thread.id, agent: 'claude-code' }), Schema.decodeUnknownEffect(Started))
+    yield* eventually(fs.exists(`${gate}.started`), '60 seconds', 'the CLI to stop at its gate')
+    const cliPid = Number((yield* fs.readFileString(`${gate}.started`)).trim())
+
+    const restarted = yield* mao({ bundle: options.bundle, home, cwd: project, args: ['serve', 'restart', '--json'] })
+    assert.strictEqual(restarted.code, 0, `mao serve restart: ${restarted.stderr}${restarted.stdout}`)
+    const receipt = Schema.decodeUnknownSync(Restarted)(restarted.stdout.trim().split('\n').at(-1) ?? '')
+    // The point of the keeper: the old server leaves while the CLI turn is still mid-way, instead of draining it.
+    yield* eventually(
+      Effect.map(host.isAlive(oldPid), alive => !alive),
+      '30 seconds',
+      'the old server to exit while its CLI turn still waits at the gate',
+    )
+    assert.isTrue(yield* host.isAlive(cliPid), 'the CLI kept running: its keeper owns it, not the server that left')
+    assert.isFalse(yield* fs.exists(gate), 'the gate is still closed: the old server did not wait for the turn')
+
+    yield* fs.writeFileString(gate, '')
+    const done = yield* Deferred.await(finished).pipe(Effect.timeoutOption('60 seconds'))
+    if (Option.isNone(done)) {
+      const run_ = yield* call('runs.get', { runId: run.runId }).pipe(Effect.orElseSucceed(() => 'runs.get failed'))
+      const log = yield* fs.readFileString(receipt.log).pipe(Effect.orElseSucceed(() => '(no successor log)'))
+      return yield* Effect.die(
+        new Error(
+          [
+            'the CLI turn did not finish on the new server',
+            `recover now: ${JSON.stringify(yield* call('runs.recover', {}).pipe(Effect.orElseSucceed(() => 'runs.recover failed'))).slice(0, 2_000)}`,
+            `keepers: ${JSON.stringify(yield* fs.readDirectory(path.join(home, 'agent-runtimes', 'keepers')).pipe(Effect.orElseSucceed(() => [])))}`,
+            `received: ${JSON.stringify(yield* Ref.get(seen))}`,
+            `old server stderr:\n${(yield* served.stderr).slice(-4_000)}`,
+            `run: ${JSON.stringify(run_).slice(0, 2_000)}`,
+            `successor log:\n${log.slice(-6_000)}`,
+          ].join('\n'),
+        ),
+      )
+    }
+    const state = yield* call('runs.get', { runId: run.runId })
+    assert.include(JSON.stringify(state), '"completed"', 'the run ended completed on the new server')
+
+    // Every answer of the turn is in the thread once: the lines the old server posted were replayed, not posted again.
+    const page = JSON.stringify(yield* call('messages.list', { thread: thread.id, limit: 500 }))
+    const count = (text: string) => page.split(text).length - 1
+    assert.strictEqual(count('prompt:'), 1, 'the answer the old server posted before the restart is in the thread once')
+    assert.strictEqual(count('"text":"done"'), 1, 'the answer the new server posted after re-attaching is in the thread once')
+    const cursors = (yield* Ref.get(seen)).map(each => each.cursor)
+    assert.notInclude(cursors, -1, 'the follower never fell behind')
+    assert.deepStrictEqual(
+      cursors,
+      [...new Set(cursors)].sort((a, b) => a - b),
+      'cursors only grow: nothing was delivered twice',
+    )
+
+    // Nothing outlives its owner: the keeper went with its CLI, and the new server goes with the pipe.
+    yield* eventually(
+      Effect.map(host.isAlive(cliPid), alive => !alive),
+      '30 seconds',
+      'the CLI to end with its turn',
+    )
+    const keepers = path.join(home, 'agent-runtimes', 'keepers')
+    yield* eventually(
+      Effect.map(fs.readDirectory(keepers).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => [])), names => names.length === 0),
+      '30 seconds',
+      'the keeper to exit and remove its record',
+    )
+    yield* served.closeOwnerPipe
+    yield* eventually(
+      Effect.map(host.isAlive(receipt.nextPid), alive => !alive),
+      '30 seconds',
+      'the new server to exit with the pipe',
+    )
+  })
+
 describe('mao serve restart', () => {
   live(
     'hands the port to a new server: the turn in flight finishes, the followed stream resumes once, and no process is left',
@@ -281,6 +403,17 @@ describe('mao serve restart', () => {
         })
         yield* restartAcrossATurn({ bundle: path.join(dist, 'mao.mjs'), beforeRestart: swap })
       }),
+    420_000,
+  )
+
+  live(
+    'hands a Claude Code turn to the new server through its keeper: the old server exits at once, the turn finishes once',
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        yield* restartAcrossACliTurn({ bundle: path.join(yield* servedBundle, 'mao.mjs') })
+      }),
+    // A bundle build on a cold run, two server boots and a CLI turn: the served proofs' seven-minute budget.
     420_000,
   )
 })

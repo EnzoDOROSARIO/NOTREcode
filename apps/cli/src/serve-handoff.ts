@@ -1,5 +1,5 @@
 import { Host, titleProcess } from '@maocode/host'
-import type { KernelShape } from '@maocode/kernel'
+import { CurrentInvocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import type { RuntimeShape } from '@maocode/runtime'
 import { ServeRestartFailed } from '@maocode/runtime-contracts/serve-restart'
 import { Config, Duration, Effect, FileSystem, Option, Path, Ref, Result, Schedule, Schema, Stream } from 'effect'
@@ -34,12 +34,30 @@ const drainPoll = Schedule.spaced('250 millis')
 
 const DrivingRuns = Schema.Struct({ runIds: Schema.Array(Schema.String) })
 
+/** The part of `runs.recover`'s report a successor reads: the runs a lease still holds. */
+const RecoverReport = Schema.Struct({ leased: Schema.Array(Schema.Struct({ runId: Schema.String })) })
+
+/** How long a successor keeps asking `runs.recover` for runs a gone server still leased: the default 15 s lease, and margin. */
+const recoverWithin = Duration.seconds(30)
+
 /** The runs this process holds a live lease on; none when the runs plugin is off, so nothing is waited for. */
 const driving = (kernel: KernelShape) =>
   kernel.invokeEncoded('runs.driving', {}).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(DrivingRuns)),
     Effect.map(answer => answer.runIds),
     Effect.orElseSucceed((): ReadonlyArray<string> => []),
+  )
+
+/**
+ * Hands the external CLI turns this server follows through a keeper to the successor (`agent.external.handover`): their
+ * CLIs keep running under their keepers and the successor re-attaches, so the drain does not wait for them. None when
+ * the agent runtimes are off.
+ */
+const handOver = (kernel: KernelShape) =>
+  kernel.invokeEncoded('agent.external.handover', {}).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(DrivingRuns)),
+    Effect.map(answer => new Set(answer.runIds)),
+    Effect.orElseSucceed(() => new Set<string>()),
   )
 
 const portOf = (url: string) => new URL(url).port
@@ -66,10 +84,14 @@ const whenHandedOff = (options: { readonly kernel: KernelShape; readonly runtime
     yield* options.runtime.release
     titleProcess(`mao serve :${portOf(options.url)} draining for ${next}`)
     const cap = yield* drainCap
-    const runs = yield* driving(options.kernel)
-    yield* options.out.status(`handed ${options.url} to ${next}; finishing ${String(runs.length)} run(s) before exiting (at most ${Duration.format(cap)})`)
+    const handed = yield* handOver(options.kernel)
+    const own = driving(options.kernel).pipe(Effect.map(ids => ids.filter(id => !handed.has(id))))
+    const runs = yield* own
+    yield* options.out.status(
+      `handed ${options.url} to ${next}${handed.size === 0 ? '' : ` with ${String(handed.size)} CLI turn(s) it re-attaches to`}; finishing ${String(runs.length)} run(s) before exiting (at most ${Duration.format(cap)})`,
+    )
     if (runs.length === 0) return
-    const left = yield* driving(options.kernel).pipe(Effect.repeat({ schedule: drainPoll, until: ids => ids.length === 0 }), Effect.timeoutOption(cap))
+    const left = yield* own.pipe(Effect.repeat({ schedule: drainPoll, until: ids => ids.length === 0 }), Effect.timeoutOption(cap))
     if (Option.isNone(left)) yield* options.out.status(`drain cap reached: interrupting what this server still drives; ${next} resumes it from the journal`)
   }).pipe(Effect.withSpan('serve handoff drain'))
 
@@ -81,9 +103,22 @@ const recoverWhenGone = (options: { readonly kernel: KernelShape; readonly previ
   Effect.gen(function* () {
     const host = yield* Host
     yield* host.isAlive(options.previous).pipe(Effect.repeat({ schedule: drainPoll, while: alive => alive }))
-    yield* options.kernel
-      .invokeEncoded('runs.recover', {})
-      .pipe(Effect.catchCause(cause => Effect.logWarning('serve takeover: runs.recover failed; run `mao runs recover`', cause)))
+    // A process that exited without releasing a lease (its last heartbeat still counts) leaves the run `leased` until the
+    // lease lapses: ask again until nothing is leased, for at most a lease and a half past its pid's exit.
+    // Every run the previous server drove, whatever project it recorded: one started over HTTP records none, and a
+    // project-scoped pass (the boot's) never lists it.
+    const invocation = yield* CurrentInvocation
+    const { project: _project, ...unscoped } = invocation.scope
+    const recover = options.kernel.invokeEncoded('runs.recover', {}).pipe(
+      withInvocation({ ...invocation, scope: unscoped }),
+      Effect.flatMap(Schema.decodeUnknownEffect(RecoverReport)),
+      Effect.map(report => report.leased.length),
+    )
+    yield* recover.pipe(
+      Effect.repeat({ schedule: Schedule.spaced('1 second'), until: leased => leased === 0 }),
+      Effect.timeoutOption(recoverWithin),
+      Effect.catchCause(cause => Effect.logWarning('serve takeover: runs.recover failed; run `mao runs recover`', cause)),
+    )
   }).pipe(Effect.withSpan('serve takeover recover'))
 
 /** `mao serve` as the running build starts it: the source entry in a checkout, the bundle's script, or the binary. */

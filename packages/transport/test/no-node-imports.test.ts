@@ -92,6 +92,8 @@ const processReaders = [
   // The supervisor daemon runs itself only when started as `node daemon.ts` (a source checkout); a compiled binary
   // imports it through `mao __supervisor` instead, before any Effect runtime exists.
   'plugins/processes/src/supervisor/daemon.ts',
+  // The agent runtimes' keeper runs itself the same way when started as `node keeper-main.ts` from a checkout.
+  'plugins/agent-runtimes/src/keeper/keeper-main.ts',
   // The codemode sandbox child talks to its parent over the raw process channel, before any Effect runtime exists.
   'plugins/codemode/src/sandbox-runner.ts',
   // The agent-browser sidecar child reads its profile directory from argv and talks over stdin/stdout, before any Effect

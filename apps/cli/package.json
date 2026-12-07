@@ -16,6 +16,7 @@
     "@maocode/acp": "workspace:*",
     "@maocode/activity": "workspace:*",
     "@maocode/agent-loop": "workspace:*",
+    "@maocode/agent-runtimes": "workspace:*",
     "@maocode/agents": "workspace:*",
     "@maocode/ai-accounts": "workspace:*",
     "@maocode/annotations": "workspace:*",

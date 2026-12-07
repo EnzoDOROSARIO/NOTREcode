@@ -30,7 +30,8 @@ import {
 import { externalStep, ExternalReceipt, ExternalTurnReceipt, type ExternalTurnIntent, intentStep } from './external-receipt.ts'
 import { ExternalThreadHistory } from './history.ts'
 import { publishAgentOsc } from './notification.ts'
-import { runExternalProcess, type StartedCli } from './process.ts'
+import { KeeperClient } from './keeper/client.ts'
+import { type KeeperOptions, runExternalProcess, type StartedCli } from './process.ts'
 import { cliModel } from './protocols.ts'
 import { runCodexAppServerTurn } from './protocol-codex-app-server.ts'
 import { vibeSubscriptionEnvironment } from './protocol-vibe.ts'
@@ -163,7 +164,15 @@ export interface TurnDeps {
   readonly publish: (event: AgentEvent) => Effect.Effect<void>
   readonly register: (run: { readonly runId: string; readonly thread: string; readonly started: StartedCli }) => void
   readonly unregister: (runId: string) => void
+  /**
+   * The installation home a local CLI turn's keeper records itself under, or null to run the CLI in this process as
+   * before (a runtime nobody gave a home: a test, a third-party boot).
+   */
+  readonly keeperHome: string | null
 }
+
+/** How long a keeper waits for a server to re-attach before it stops its CLI: a takeover re-attaches within seconds. */
+const keeperAttachTimeoutMs = 60_000
 
 /**
  * One `agent.external` run: spawn the CLI in the thread's workspace on the pending messages, journal the turn as one
@@ -354,8 +363,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      */
     const attribution = (account: string | null) => (input.project === undefined ? accountOf(account) : { ...accountOf(account), project: input.project })
 
-    const onEvents = (events: ReadonlyArray<ExternalEvent>) =>
+    /**
+     * Applies a CLI's events in stream order. `live` false replays lines an earlier server already applied (a re-attached
+     * keeper): the turn's state is rebuilt, nothing is posted, published or recorded twice.
+     */
+    const applyEvents = (events: ReadonlyArray<ExternalEvent>, live: boolean) =>
       Effect.gen(function* () {
+        const effect = <E, R>(each: Effect.Effect<void, E, R>) => (live ? each : Effect.void)
         const parts: Array<MessagePart> = []
         // Events are applied in stream order: a session marker or usage line must land before the parts on the same line.
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
@@ -365,7 +379,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const previous = yield* Ref.get(sessionId)
             yield* Ref.set(sessionId, event.sessionId)
             if (event.sessionId !== previous)
-              yield* post([{ _tag: 'Extension', kind: sessionMarkerKind, data: markerData(event.sessionId, yield* Ref.get(currentAccount)) }])
+              yield* effect(post([{ _tag: 'Extension', kind: sessionMarkerKind, data: markerData(event.sessionId, yield* Ref.get(currentAccount)) }]))
             continue
           }
           if (event._tag === 'Model') {
@@ -378,7 +392,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           }
           if (event._tag === 'RateLimits') {
             const account = yield* Ref.get(currentAccount)
-            if (account === null || !rateLimitsLoaded) continue
+            if (account === null || !rateLimitsLoaded || !live) continue
             yield* kernel.invoke(agentExternalRateLimits, { agent: input.agent, threadId: input.threadId, account, windows: event.windows }).pipe(
               withInvocation(as),
               // A quota reading is a routing hint: losing one must not fail the turn.
@@ -387,7 +401,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             continue
           }
           if (event._tag === 'Usage') {
-            if (event.inputTokens === 0 && event.outputTokens === 0) continue
+            if ((event.inputTokens === 0 && event.outputTokens === 0) || !live) continue
             const account = yield* Ref.get(currentAccount)
             yield* kernel
               .invoke(usageRecord, {
@@ -423,15 +437,15 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           // The step the message posted below will carry, so the web drops its streamed preview once that message lands.
           const base = { runId, threadId: input.threadId, step: (yield* Ref.get(step)) + 1 }
           if (event._tag === 'ToolCall') {
-            yield* scope.progress({ key: event.callId, label: event.tool, phase: 'started' })
-            yield* deps.publish({ _tag: 'ToolCalled', ...base, callId: event.callId, operationId: event.tool, input: event.input })
+            yield* effect(scope.progress({ key: event.callId, label: event.tool, phase: 'started' }))
+            yield* effect(deps.publish({ _tag: 'ToolCalled', ...base, callId: event.callId, operationId: event.tool, input: event.input }))
           }
           if (event._tag === 'ToolResult') {
-            yield* scope.progress({ key: event.callId, label: null, phase: event.isError ? 'failed' : 'succeeded' })
-            yield* deps.publish({ _tag: 'ToolFinished', ...base, callId: event.callId, isError: event.isError })
+            yield* effect(scope.progress({ key: event.callId, label: null, phase: event.isError ? 'failed' : 'succeeded' }))
+            yield* effect(deps.publish({ _tag: 'ToolFinished', ...base, callId: event.callId, isError: event.isError }))
           }
           // A live reader (`mao chat`, `-p`) renders text from deltas only: without one the answer never reaches it.
-          if (event._tag === 'Text' && event.text.trim() !== '') yield* deps.publish({ _tag: 'TextDelta', ...base, delta: event.text })
+          if (event._tag === 'Text' && event.text.trim() !== '') yield* effect(deps.publish({ _tag: 'TextDelta', ...base, delta: event.text }))
           const part = partOf(event)
           if (part !== undefined) parts.push(part)
           if (event._tag === 'ToolCall') yield* Ref.update(toolCalls, count => count + 1)
@@ -448,8 +462,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           }
           parts.unshift(...(change === undefined ? [stamp] : [stamp, { _tag: 'Extension' as const, kind: modelChangePartKind, data: change }]))
         }
-        yield* post(parts)
+        yield* effect(post(parts))
       })
+    const onEvents = (events: ReadonlyArray<ExternalEvent>) => applyEvents(events, true)
+    const onReplayed = (events: ReadonlyArray<ExternalEvent>) => applyEvents(events, false)
 
     /**
      * Which escape of this turn the next terminal notification is: one key per escape, not per turn. The counter spans
@@ -517,6 +533,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * A directory for one attempt's CLI report, removed however that attempt ends. The CLI writes it there itself; none is
      * asked for when the protocol reports everything on its stream.
      */
+    /** The filesystem this runtime was built with, for the CLI runners and the keeper client. */
+    const withPlatform = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(Effect.provideService(FileSystem.FileSystem, deps.fileSystem), Effect.provideService(Path.Path, deps.path))
+    /** Directories a keeper removes once its CLI ended: the turn's own release leaves them, the CLI may outlive this server. */
+    const keeperOwned = new Set<string>()
     const withReportDir = <A, E, R>(use: (dir: string | null) => Effect.Effect<A, E, R>): Effect.Effect<A, E | ExternalAgentFailure, R> =>
       report === undefined
         ? use(null)
@@ -542,10 +563,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      */
     const withInstructionScope = <A, E, R>(
       local: boolean,
-      use: (environment: Readonly<Record<string, string>>) => Effect.Effect<A, E, R>,
+      use: (environment: Readonly<Record<string, string>>, directory: string | null) => Effect.Effect<A, E, R>,
     ): Effect.Effect<A, E | ExternalAgentFailure, R> =>
       isolate === undefined || !local
-        ? use({})
+        ? use({}, null)
         : Effect.acquireUseRelease(
             deps.fileSystem.makeTempDirectory({ prefix: 'maocode-agent-instructions-' }).pipe(
               Effect.mapError(
@@ -556,8 +577,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                   }),
               ),
             ),
-            dir => use(isolate(dir)),
-            dir => Effect.ignore(deps.fileSystem.remove(dir, { recursive: true })),
+            dir => use(isolate(dir), dir),
+            dir => (keeperOwned.has(dir) ? Effect.void : Effect.ignore(deps.fileSystem.remove(dir, { recursive: true }))),
           )
 
     /**
@@ -593,9 +614,60 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       return Effect.acquireUseRelease(
         written,
         images => use(Option.getOrElse(images, () => [])),
-        () => Effect.ignore(deps.fileSystem.remove(directory, { recursive: true })),
+        () => (keeperOwned.has(directory) ? Effect.void : Effect.ignore(deps.fileSystem.remove(directory, { recursive: true }))),
       )
     }
+
+    /**
+     * The keeper a local CLI turn runs under (plans/03-harness.md, zero-downtime restart): its CLI then outlives this
+     * server when the server hands its port over. Not for a CLI that writes a report file (the file is read from a
+     * directory this attempt owns) nor for one that keeps a session server (`promptOnSession`).
+     */
+    const keeperFor = (options: {
+      readonly local: boolean
+      readonly account: string | null
+      readonly images: ReadonlyArray<ExternalImage>
+      readonly instructionsDirectory: string | null
+    }): KeeperOptions | undefined => {
+      if (deps.keeperHome === null || !options.local || report !== undefined || deps.protocol.promptOnSession === true) return undefined
+      const cleanup = [
+        ...(options.images.length === 0 ? [] : [deps.path.join(root.root, '.tmp', 'maocode-images', runId)]),
+        ...(options.instructionsDirectory === null ? [] : [options.instructionsDirectory]),
+      ]
+      for (const directory of cleanup) keeperOwned.add(directory)
+      return { home: deps.keeperHome, runId, account: options.account, cleanup, attachTimeoutMs: keeperAttachTimeoutMs }
+    }
+
+    /**
+     * The keeper a previous server left for this run, when one still runs: this drive re-attaches to it instead of
+     * starting a CLI. The lines that server already applied are replayed to rebuild the turn's state, the rest are live.
+     */
+    const reattached = Effect.gen(function* () {
+      if (deps.keeperHome === null) return Option.none<ExternalProcessResult>()
+      const record = yield* KeeperClient.find({ home: deps.keeperHome, runId }).pipe(withPlatform)
+      if (Option.isNone(record)) return Option.none<ExternalProcessResult>()
+      yield* Ref.set(currentAccount, record.value.account)
+      yield* Ref.set(currentHost, 'local')
+      const result = yield* runExternalProcess(deps.spawner, {
+        binary: deps.binary,
+        extraArgs: deps.args,
+        cwd: root.root,
+        environment: {},
+        protocol: deps.protocol,
+        prompt,
+        sessionId: null,
+        model: runModel,
+        exportDir: null,
+        fullAccess,
+        register: (started: StartedCli) => deps.register({ runId, thread: input.threadId, started }),
+        unregister: () => deps.unregister(runId),
+        onEvents,
+        onReplayed,
+        onNotifications,
+        keeper: { home: deps.keeperHome, runId, account: record.value.account, cleanup: [], attachTimeoutMs: keeperAttachTimeoutMs, existing: record.value },
+      }).pipe(withPlatform)
+      return Option.some({ ...result, ranOn: 'local', account: record.value.account, failedAccounts: [] })
+    })
 
     /** One CLI process per account, until one is not refused or the attempts run out. */
     const attempts = Effect.gen(function* () {
@@ -642,7 +714,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         // A lease naming a worker means the profile (and its quota) lives there: the CLI runs in that worker's snapshot.
         const host = leased.host
         const local = host === undefined || host === 'local'
-        const attempt = (exportDir: string | null, instructions: Readonly<Record<string, string>>, images: ReadonlyArray<ExternalImage>) =>
+        const attempt = (
+          exportDir: string | null,
+          instructions: Readonly<Record<string, string>>,
+          instructionsDirectory: string | null,
+          images: ReadonlyArray<ExternalImage>,
+        ) =>
           Effect.gen(function* () {
             const leasedEnvironment =
               deps.protocol.id === vibeProtocolId && deps.auth === 'oidc' ? { ...leased.environment, ...vibeSubscriptionEnvironment } : leased.environment
@@ -664,6 +741,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               unregister: () => deps.unregister(runId),
               onEvents,
               onNotifications,
+              keeper: keeperFor({ local, account: leased.account, images, instructionsDirectory }),
             }
             if (!local && deps.protocol.promptOnSession === true)
               return yield* new ExternalAgentFailure({
@@ -694,7 +772,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                     },
                   }
             const outcome = yield* local
-              ? Effect.map(run(deps.spawner, request), ran => ({ ...ran, ranOn: 'local' }))
+              ? Effect.map(run(deps.spawner, request).pipe(withPlatform), ran => ({ ...ran, ranOn: 'local' }))
               : runRemoteExternalProcess({
                   ...request,
                   workerId: host,
@@ -710,7 +788,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             return outcome
           })
         const ran = yield* withReportDir(exportDir =>
-          withInstructionScope(local, instructions => withImages(local, images => attempt(exportDir, instructions, images))),
+          withInstructionScope(local, (instructions, instructionsDirectory) =>
+            withImages(local, images => attempt(exportDir, instructions, instructionsDirectory, images)),
+          ),
         ).pipe(
           Effect.map((result): AttemptOutcome => ({ _tag: 'Ran', result })),
           // Only the one positively classified refusal may re-lease: nothing ran, so nothing repeats.
@@ -874,7 +954,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       externalStep,
       () =>
         Effect.gen(function* () {
-          const result = yield* attempts
+          const result = Option.getOrUndefined(yield* reattached) ?? (yield* attempts)
           return ExternalReceipt.of({
             intent: dispatched,
             result,

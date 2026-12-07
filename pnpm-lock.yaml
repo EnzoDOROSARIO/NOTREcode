@@ -434,6 +434,9 @@ importers:
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../../plugins/agent-loop
+      '@maocode/agent-runtimes':
+        specifier: workspace:*
+        version: link:../../plugins/agent-runtimes
       '@maocode/agents':
         specifier: workspace:*
         version: link:../../plugins/agents

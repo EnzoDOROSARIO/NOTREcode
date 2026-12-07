@@ -125,6 +125,35 @@ choose browser sign-in.
 The session marker is the only extra thread state: no new storage. A thread moved between processes keeps resuming the
 same CLI session.
 
+## The keeper: a CLI turn outlives its server
+
+A local CLI turn on an installation with a home (the built-in entry gives it one) runs under a keeper
+(`src/keeper/keeper-main.ts`; `mao __keeper` from a bundle or a binary), so `mao serve restart` does not wait for it
+(plans/03-harness.md, zero-downtime restart):
+
+1. The turn starts one small detached process per run and hands it the CLI's command, directory and whole environment
+   on its stdin (credentials never touch a file). The keeper starts the CLI, numbers every stdout line from 1, keeps
+   them, listens on a loopback port and writes `<home>/agent-runtimes/keepers/<run>.json` (pid, port, a token, the
+   CLI's pid, the account), readable by its owner only.
+2. The server attaches with the token and reads the lines in order; it acknowledges each one once it applied it (posted
+   the message, recorded usage), and a line is applied uninterruptibly, so a server that leaves stops between two lines.
+3. A server that hands its port over calls `agent.external.handover`: its keeper turns detach instead of stopping their
+   CLI, and the drain stops waiting for them, so the old server exits at once. The successor's `runs.recover` drives
+   the run again; the turn finds the keeper's record and re-attaches instead of starting a CLI. It replays the lines
+   the old server acknowledged without posting, publishing or recording anything (that rebuilds the session, the step
+   count and the model), then applies the rest live. An interrupt (`agent.interrupt`, a stop that is not a handover)
+   still stops the CLI through the keeper.
+4. Golden rule 13: a keeper is titled `mao keeper <run> for <home>`, exits once its CLI ended and the attached server
+   said it is done, and stops its CLI and exits when no server attached for 60 s; it removes its record and the
+   directories the turn handed it (pictures, an instructions scope). The CLI ledger never records a keeper's CLI, so
+   the next boot re-attaches to it rather than stopping it.
+
+Not under a keeper: a turn on a fleet worker, a CLI that writes a report file (Vibe: the file lives in a directory the
+attempt owns) and Codex's app-server mode. Why not the processes supervisor: it is one daemon per
+installation with a file control channel and a byte log, made for dev servers a person starts; a CLI turn needs a
+lifetime of its own (it ends with its CLI), numbered lines with acknowledgements, and must work with the processes
+plugin off (golden rule 1).
+
 ## Accounts
 
 The runtime does not know accounts; it defines the seam. `agent.external.account` (match key: the agent id) returns

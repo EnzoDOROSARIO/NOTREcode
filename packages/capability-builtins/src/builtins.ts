@@ -619,6 +619,7 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
         claudeCodeRuntime,
         CliLedger,
         codexRuntime,
+        keeperPlugin,
         commandcodeRuntime,
         copilotRuntime,
         McpGateway,
@@ -665,6 +666,8 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
         homed(withSetupServices<EventBus, PlatformServices>(opencodeRuntime({ ...turnOptions, ...setup }), platform), false),
         homed(withSetupServices<EventBus, PlatformServices>(piRuntime({ ...turnOptions, ...setup }), platform), false),
         homed(withSetupServices<EventBus, PlatformServices>(vibeRuntime({ auth, ...turnOptions, ...setup }), platform), false),
+        // The keeper registry these runtimes share: the draining `mao serve` hands their CLI turns over through it.
+        keeperPlugin(),
       ]
     },
   })
