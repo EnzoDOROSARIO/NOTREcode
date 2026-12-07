@@ -1,5 +1,5 @@
 import { type ChatAdapter, ChatAdapterFailed, chatCommandNames, type ChatConnection, type ChatHandlers } from '@maocode/chat-bridge/contracts'
-import { Duration, Effect, Queue, type Redacted, Ref, Stream, SubscriptionRef } from 'effect'
+import { Duration, Effect, Option, Queue, type Redacted, Ref, Stream, SubscriptionRef } from 'effect'
 import { HttpClient } from 'effect/http'
 import type { Socket } from 'effect/socket'
 import { gatewaySocket, runGateway } from './gateway.ts'
@@ -86,9 +86,18 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
     problem: null,
     hint: null,
   })
-  // Who `owner` means: the application's owner or team, read once from Discord and kept; a failed read means nobody.
-  const application = yield* Effect.cached(
-    rest.application.pipe(Effect.tapError(error => Effect.logWarning(`the bot's application could not be read: ${error.message}; ${error.hint}`))),
+  // Who `owner` means: the application's owner or team, read from Discord and kept once a read succeeds. A failed read
+  // means nobody for now and is asked again next time: kept, one bad moment at connect left the bridge ownerless for good.
+  const known = yield* Ref.make<Option.Option<Effect.Success<typeof rest.application>>>(Option.none())
+  const application = Effect.flatMap(Ref.get(known), cached =>
+    Option.match(cached, {
+      onSome: Effect.succeed,
+      onNone: () =>
+        rest.application.pipe(
+          Effect.tap(read => Ref.set(known, Option.some(read))),
+          Effect.tapError(error => Effect.logWarning(`the bot's application could not be read: ${error.message}; ${error.hint}`)),
+        ),
+    }),
   )
   const owners = application.pipe(
     Effect.map(each => each.owners),

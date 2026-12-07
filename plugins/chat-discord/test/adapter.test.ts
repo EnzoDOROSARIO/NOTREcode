@@ -29,6 +29,33 @@ const adapterOn = Effect.gen(function* () {
 })
 
 describe('discord chat adapter', () => {
+  it.live('a failed read of the bot owner is tried again, so one bad moment never leaves the bridge without its owner', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const discord = yield* fakeDiscord([
+          { status: 500, body: { message: 'Internal Server Error' } },
+          { status: 200, body: { id: 'app-1', owner: { id: 'owner-1' }, team: null } },
+        ])
+        const adapter = yield* discordAdapter({
+          token: Redacted.make('test-bot-token'),
+          guildId: 'guild-1',
+          channelId: 'channel-1',
+          instance: testInstance(),
+          socket: (yield* fakeGateway).socket,
+          baseUrl: discord.baseUrl,
+        }).pipe(Effect.provide(FetchHttpClient.layer))
+        assert.deepStrictEqual(yield* adapter.owners, [], 'Discord failed the first read: nobody is known yet')
+        assert.deepStrictEqual(yield* adapter.owners, ['owner-1'], 'the next read asks Discord again')
+        assert.deepStrictEqual(yield* adapter.owners, ['owner-1'])
+        assert.lengthOf(
+          discord.calls.filter(call => call.path === '/oauth2/applications/@me'),
+          2,
+          'a read that succeeded is kept, not asked again',
+        )
+      }),
+    ),
+  )
+
   it.live('is connecting until Discord says ready, then names its bot and the configured server and channel', () =>
     Effect.scoped(
       Effect.gen(function* () {
