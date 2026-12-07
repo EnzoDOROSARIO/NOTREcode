@@ -1,0 +1,183 @@
+import { assert, describe, it } from '@effect/vitest'
+import { chromium, type Locator, type Page } from '@playwright/test'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import { ChildProcess } from 'effect/process'
+import { tableViewsOf, viewManifestPath } from '../src/view-manifest.ts'
+import { platform } from './dev-session.ts'
+import { runMao, setupLeft, startOwnedServe } from './served-app.ts'
+
+/**
+ * A page open on `mao serve` when a new web build is served (`mao-update` then `mao serve restart`): a build whose shell
+ * is the page's own swaps the views that changed in place — no reload, the address, the window's state and the draft
+ * kept — and a build whose shell changed, or whose changed view cannot load, swaps nothing and offers "Reload to update".
+ *
+ * The page's build is a real `vite build` of this tree (`src/build.ts --out-dir`), served from source with
+ * `MAOCODE_WEB_DIST`. The next build is that one with only the thread list's chunk changed — new content under a new
+ * content-hashed name, its table entry and the manifest rewritten — which is what a build of a tree whose only edit is the
+ * thread list looks like to a page (`src/view-manifest.ts`), without a second five-minute build.
+ */
+
+const cliEntry = `${import.meta.dirname}/../../cli/src/main.ts`
+const webBuild = `${import.meta.dirname}/../src/build.ts`
+const threadList = '@maocode/threads/ui/thread-list'
+
+const Manifest = Schema.fromJsonString(
+  Schema.Struct({ build: Schema.String, shell: Schema.String, stylesheet: Schema.NullOr(Schema.String), views: Schema.Record(Schema.String, Schema.String) }),
+)
+
+const seen = (locator: Locator, what: string) =>
+  Effect.tryPromise(() => locator.waitFor({ state: 'visible', timeout: 90_000 })).pipe(
+    Effect.catch(() =>
+      Effect.flatMap(
+        Effect.promise(() => locator.page().locator('body').innerText()),
+        text => Effect.die(new Error(`the page never showed ${what}; it showed:\n${text.slice(0, 1_500)}`)),
+      ),
+    ),
+  )
+
+const composer = (page: Page) => page.getByRole('combobox', { name: 'Message' })
+
+/** `vite build` of this tree into `outDir`: the page's own build. */
+const buildWeb = (outDir: string) =>
+  Effect.gen(function* () {
+    const child = yield* ChildProcess.make(globalThis.process.execPath, [webBuild, '--out-dir', outDir], { extendEnv: true, stdout: 'ignore', stderr: 'pipe' })
+    const code = yield* child.exitCode
+    if (Number(code) !== 0) return yield* Effect.die(new Error(`the web build exited ${String(code)}`))
+  })
+
+/**
+ * The next build: `from` with the thread list's chunk replaced by `edit` of it under a new name (or by a name nothing
+ * serves, `broken`), its table entry pointed there, and the manifest saying so; `shell` moves the shell's hash too.
+ */
+const nextBuild = (options: { readonly from: string; readonly to: string; readonly id: string; readonly shell?: boolean; readonly broken?: boolean }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.copy(options.from, options.to)
+    const tableFile = path.join(options.to, 'views', 'plugin-islands.js')
+    const table = yield* fs.readFileString(tableFile)
+    const view = tableViewsOf({ code: table, fileName: 'views/plugin-islands.js' }).find(entry => entry.key === threadList)
+    if (view === undefined) return yield* Effect.die(new Error(`the plugin table names no ${threadList}`))
+    const renamed = view.fileName.replace(/-[\w-]{8}\.js$/u, `-${options.id.padEnd(8, '0').slice(0, 8)}.js`)
+    const code = yield* fs.readFileString(path.join(options.to, view.fileName))
+    if (!code.includes('All threads')) return yield* Effect.die(new Error(`${view.fileName} has no "All threads" to change`))
+    if (options.broken !== true) yield* fs.writeFileString(path.join(options.to, renamed), code.replaceAll('All threads', 'Every thread'))
+    yield* fs.remove(path.join(options.to, view.fileName))
+    yield* fs.writeFileString(tableFile, table.replaceAll(path.basename(view.fileName), path.basename(renamed)))
+    const manifest = Schema.decodeUnknownSync(Manifest)(yield* fs.readFileString(path.join(options.to, viewManifestPath)))
+    const next = {
+      ...manifest,
+      build: options.id,
+      shell: options.shell === true ? `${manifest.shell}-changed` : manifest.shell,
+      views: { ...manifest.views, [`plugin:${threadList}`]: options.id },
+    }
+    yield* fs.writeFileString(path.join(options.to, viewManifestPath), JSON.stringify(next))
+    const index = path.join(options.to, 'index.html')
+    yield* fs.writeFileString(index, (yield* fs.readFileString(index)).replace(`content="${manifest.build}"`, `content="${options.id}"`))
+  })
+
+interface Opened {
+  readonly page: Page
+  readonly loads: () => number
+  readonly url: string
+}
+
+/**
+ * Serves `own` from a scratch home, opens the page with a draft in the composer and a marker on its window, then serves
+ * `next` through `mao serve restart`: what the page does next is the test's.
+ */
+const servedThenRestarted = (options: { readonly root: string; readonly own: string; readonly next: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const home = path.join(options.root, 'home')
+    const project = path.join(options.root, 'project')
+    const served = path.join(options.root, 'served')
+    for (const directory of [home, project]) yield* fs.makeDirectory(directory, { recursive: true })
+    yield* fs.copy(options.own, served)
+    yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify(setupLeft({}), null, 2)}\n`)
+    const serve = yield* startOwnedServe({
+      bundle: cliEntry,
+      home,
+      cwd: project,
+      env: { MAOCODE_SHARED_SERVER: 'off', MAOCODE_SERVE_PROBATION_MS: '2000', MAOCODE_WEB_DIST: served },
+    })
+    yield* Effect.addFinalizer(() => serve.closeOwnerPipe)
+    const browser = yield* Effect.acquireRelease(
+      Effect.promise(() => chromium.launch()),
+      instance => Effect.promise(() => instance.close()),
+    )
+    const page = yield* Effect.promise(() => browser.newPage({ viewport: { width: 1280, height: 800 } }))
+    yield* Effect.promise(() => page.goto(serve.url))
+    yield* seen(composer(page), 'the composer')
+    yield* seen(page.getByText('All threads').first(), 'the thread list')
+    yield* Effect.promise(() => composer(page).fill('a draft typed before the update'))
+    yield* Effect.promise(() => page.evaluate(() => void (globalThis.window.__swapMarker = 1)))
+    let loads = 0
+    page.on('load', () => (loads += 1))
+    const url = page.url()
+    // The old server read its build into memory at boot; the new one reads what the directory holds now.
+    yield* fs.remove(served, { recursive: true })
+    yield* fs.copy(options.next, served)
+    const restarted = yield* runMao({ bundle: cliEntry, home, cwd: project, args: ['serve', 'restart', '--json'] })
+    assert.strictEqual(restarted.code, 0, `mao serve restart: ${restarted.stderr}${restarted.stdout}`)
+    return { page, loads: () => loads, url } satisfies Opened
+  })
+
+/** What every outcome keeps: the same document, its window, its address and its draft. */
+const keptThePage = (opened: Opened) =>
+  Effect.gen(function* () {
+    assert.strictEqual(opened.loads(), 0, 'the page did not reload')
+    assert.strictEqual(yield* Effect.promise(() => opened.page.evaluate(() => globalThis.window.__swapMarker)), 1, 'the window kept its state')
+    assert.strictEqual(opened.page.url(), opened.url, 'the address is unchanged')
+    assert.include(yield* Effect.promise(() => composer(opened.page).innerText()), 'a draft typed before the update', 'the draft is kept')
+  })
+
+declare global {
+  interface Window {
+    __swapMarker?: number
+  }
+}
+
+describe('web: a new build swaps the views it can, in place', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'a changed view swaps without a reload; a changed shell or a view that cannot load offers Reload to update and keeps the page',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-view-swap-' })
+          const own = path.join(scratch, 'build-a')
+          yield* buildWeb(own)
+          yield* nextBuild({ from: own, to: path.join(scratch, 'build-view'), id: 'viewswap' })
+          yield* nextBuild({ from: own, to: path.join(scratch, 'build-shell'), id: 'shellchg', shell: true })
+          yield* nextBuild({ from: own, to: path.join(scratch, 'build-broken'), id: 'brokenvw', broken: true })
+
+          // Only the thread list changed: it draws from the new build, and nothing else moved.
+          const swapped = yield* servedThenRestarted({ root: path.join(scratch, 'view'), own, next: path.join(scratch, 'build-view') })
+          yield* seen(swapped.page.getByText('Every thread').first(), 'the thread list from the new build')
+          yield* keptThePage(swapped)
+          assert.strictEqual(
+            yield* Effect.promise(() => swapped.page.locator('#connection-notice[data-status="update"]').count()),
+            0,
+            'no prompt for a view swap',
+          )
+
+          // The shell changed: nothing is swapped, the bar offers the reload, and the page stays as it was.
+          const shell = yield* servedThenRestarted({ root: path.join(scratch, 'shell'), own, next: path.join(scratch, 'build-shell') })
+          yield* seen(shell.page.locator('#connection-notice[data-status="update"]', { hasText: 'Reload to update' }), 'the Reload to update bar')
+          yield* keptThePage(shell)
+          assert.isAbove(yield* Effect.promise(() => shell.page.getByText('All threads').count()), 0, 'the views keep the page’s own build')
+
+          // The changed view cannot load from the new build: the drawn one stays, and the bar offers the reload.
+          const broken = yield* servedThenRestarted({ root: path.join(scratch, 'broken'), own, next: path.join(scratch, 'build-broken') })
+          yield* seen(broken.page.locator('#connection-notice[data-status="update"]', { hasText: 'Reload to update' }), 'the Reload to update bar')
+          yield* keptThePage(broken)
+          assert.isAbove(yield* Effect.promise(() => broken.page.getByText('All threads').count()), 0, 'the old thread list stays, never a blank panel')
+        }).pipe(Effect.scoped),
+      // One `vite build` of the web app, three servers from source, each restarted once, and three browsers.
+      600_000,
+    )
+  })
+})

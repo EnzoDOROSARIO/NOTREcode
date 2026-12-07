@@ -45,6 +45,25 @@ describe('a plugin reload swaps a panel body make-before-break', () => {
     }),
   )
 
+  it.effect('reload asks the same registration for its body again: a new build of its code, swapped make-before-break', () =>
+    Effect.gen(function* () {
+      const registry = createRegistry<IslandParams>()
+      let build = 'first build'
+      registry.registerKind({ id: 'probe', title: 'Probe', body: () => Promise.resolve(labelBody(build)) })
+      const layout = Layouts.openPanel(emptyLayout, { kind: 'probe' })
+      const element = yield* mounted({ registry, defaultDocument: () => ({ version: documentVersion, layout, states: {} }) })
+      yield* appeared(element, '[data-label]', 'first build')
+      const before = registry.version()
+      build = 'second build'
+      registry.reload('probe')
+      assert.isAbove(registry.version(), before, 'a reload is a registration change the layout follows')
+      yield* appeared(element, '[data-label]', 'second build')
+      assert.isFalse(registry.stale('probe'))
+      registry.reload('nothing-registered')
+      assert.isUndefined(registry.loaded('nothing-registered'), 'reloading a key nothing drew does nothing')
+    }),
+  )
+
   it('shares one load between callers, retries a failed one, and starts the next registration rather than joining the replaced load', async () => {
     const registry = createRegistry<IslandParams>()
     let calls = 0

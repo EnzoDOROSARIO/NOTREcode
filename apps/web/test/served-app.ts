@@ -273,6 +273,16 @@ export const mintOwnerLink = (options: { readonly url: string; readonly home: st
     return decoded.link
   })
 
+/** Whether `pid` still runs: signal 0 checks without delivering anything. */
+const alive = (pid: number): boolean => {
+  try {
+    globalThis.process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** `<home>/servers/serve.lock`: the pid of the one `mao serve` a home runs. */
 export const Lock = Schema.fromJsonString(Schema.Struct({ pid: Schema.Int }))
 
@@ -308,7 +318,26 @@ export const startOwnedServe = (options: {
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+    yield* stopSupervisorOnClose({ home: options.home, cli: options.bundle })
     const owner = yield* Queue.unbounded<Uint8Array, Cause.Done>()
+    const lockFile = path.join(options.home, 'servers', 'serve.lock')
+    // Closing the pipe ends whichever server holds the home by then (a restart's successor too); the scratch directory
+    // goes only once it exited, or its last writes race the removal.
+    yield* Effect.addFinalizer(() =>
+      Effect.gen(function* () {
+        yield* Queue.end(owner)
+        const lock = yield* fs.readFileString(lockFile).pipe(
+          Effect.map(Schema.decodeUnknownOption(Lock)),
+          Effect.orElseSucceed(() => Option.none()),
+        )
+        if (Option.isNone(lock)) return
+        const pid = lock.value.pid
+        yield* Effect.sync(() => alive(pid)).pipe(
+          Effect.repeat({ schedule: Schedule.spaced('100 millis'), while: running => running }),
+          Effect.timeoutOption('30 seconds'),
+        )
+      }),
+    )
     const command = Result.getOrThrow(CommandLine.join([globalThis.process.execPath, options.bundle, 'serve', '--port', '0'], { format: 'posix' }))
     const child = yield* ChildProcess.make(`cat | ${command}`, {
       shell: '/bin/sh',
