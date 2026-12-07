@@ -8,6 +8,7 @@
 #     --test-map <dir> --known-reds <file> --flakes <file> --gates-file <file> --shard-hosts <file> \
 #     [--vitest-cache <dir>] [--cache-env <file>] [--path <dirs prepended to PATH>] [--shard-remote-root <dir>] \
 #     [--shard-remote-path <PATH on the shard hosts>] [--shard-remote-tmp <dir>] [--no-shard 1] [--max-workers <n>]
+#     [--max-workers-under-load <n> [--load-limit <load1, default 16>]]
 #
 #   setup-lander.sh --queue --config <path> --fleet <dir> --state <dir> --repo <dir> \
 #     [--delete-landed <file>] [--main-check <file>] [--stats-cmd <command>] [--never "emi emi-wsl"] [--origin <url>] \
@@ -38,6 +39,7 @@ if [ "$mode" = lander ]; then
     kv LANDER_TEST_MAP test-map; kv LANDER_KNOWN_REDS known-reds; kv LANDER_FLAKES flakes; kv LANDER_GATES_FILE gates-file
     kv LANDER_SHARD_HOSTS shard-hosts; kv LANDER_VITEST_CACHE_DIR vitest-cache; kv LANDER_CACHE_ENV cache-env; kv LANDER_PATH path
     kv LANDER_NO_SHARD no-shard; kv LANDER_MAX_WORKERS max-workers
+    kv LANDER_MAX_WORKERS_UNDER_LOAD max-workers-under-load; kv LANDER_LOAD_LIMIT load-limit
     kv LANDER_SHARD_REMOTE_ROOT shard-remote-root; kv LANDER_SHARD_REMOTE_PATH shard-remote-path; kv LANDER_SHARD_REMOTE_TMP shard-remote-tmp
   } >"$out"
   mkdir -p "$(dirname "${v[gates]}")" 2>/dev/null || true

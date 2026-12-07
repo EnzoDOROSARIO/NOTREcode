@@ -42,6 +42,27 @@ check "LANDER_VITEST_CACHE_DIR is exported as LAND_VITEST_CACHE_DIR" '[ "$cache"
 if [ "$(uname -s)" != Darwin ]; then
   check "a Linux lander says the Mac-only frames were not checked" 'echo "$out" | grep -q " frames=mac-only"'
 fi
+# Known reds shrink: a gate that lands drops every red row whose test ran and passed in it, keeps one that still
+# failed, and keeps rows of files it never ran. A rerun of main drops the same way.
+KRF=$T/x/known-reds.txt; touch "$T/work/a.test.ts" "$T/work/b.test.ts" "$T/work/c.test.ts"
+printf 'main %s t\nchecked *\nred a.test.ts > goes green\nred b.test.ts > still red\nred c.test.ts > not run\n' "$base" >"$KRF"
+printf ' \xe2\x9c\x93 |unit| a.test.ts (2 tests) 5ms\n \xe2\x9d\xaf |unit| b.test.ts (1 test | 1 failed) 3ms\n FAIL |unit| b.test.ts > still red\n' >"$T/gates/tests.log"
+printf 'b.test.ts > still red\n' >"$T/gates/tests.failing"; printf 'b.test.ts > still red\n' >"$T/gates/reds.main"
+LAND_SOURCE_ONLY=1 LANDQ_TOKEN=t bash -c '
+  . "$1"
+  stage() { MEMBERS=(one); }
+  gates() { GATETIME="gate 1m00s"; TESTNOTE=""; return 0; }
+  land one' _ "$LG" >/dev/null 2>&1
+check "a known red that passed in a landed gate is dropped" '! grep -q "a.test.ts > goes green" "$KRF"'
+check "a known red that still failed, and one whose file did not run, stay" 'grep -qx "red b.test.ts > still red" "$KRF" && grep -qx "red c.test.ts > not run" "$KRF"'
+printf ' \xe2\x9c\x93 c.test.ts (1 test) 2ms\n Test Files  1 passed (1)\n' >"$T/main-rerun.log"
+LAND_SOURCE_ONLY=1 bash -c '. "$1"; cd "$3" && kr_drop_passed "$2"' _ "$LG" "$T/main-rerun.log" "$T/work"
+check "a rerun of main drops the row of a test that passed there" '! grep -q "c.test.ts" "$KRF" && grep -qx "red b.test.ts > still red" "$KRF"'
+# A loaded host caps its unit workers when the config asks for it; an unloaded one, or no key, keeps its count.
+caps=$(LAND_SOURCE_ONLY=1 LANDER_MAX_WORKERS_UNDER_LOAD=2 LANDER_LOAD_LIMIT=-1 bash -c '. "$1"; load_cap; echo "$MAX_WORKERS $SHARD_LOCAL_MAX_WORKERS"' _ "$LG")
+check "load over the limit: two unit workers here and in the local shard" '[ "$caps" = "2 2" ]'
+caps=$(LAND_SOURCE_ONLY=1 LANDER_MAX_WORKERS_UNDER_LOAD=2 LANDER_LOAD_LIMIT=100000 bash -c '. "$1"; load_cap; echo "$MAX_WORKERS ${SHARD_LOCAL_MAX_WORKERS:-none}"' _ "$LG")
+check "load under the limit: the configured count stays" '[ "$caps" = "4 none" ]'
 # LANDER_NO_SHARD=1 (the queue host as last resort): a refused selection runs the whole unit project here, on
 # LANDER_MAX_WORKERS workers, and never calls shard-unit.sh.
 mkdir -p "$T/nbin"; real_node=$(command -v node)

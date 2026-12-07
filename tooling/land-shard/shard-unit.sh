@@ -72,6 +72,8 @@ probe() {
   # The lander's load is mostly its own gates running beside this shard: it keeps its full share (2026-12-07, a load-based
   # share gave it 2 workers and the run took 6m35s instead of 4m30s).
   [ "$2" = local ] && w=$5
+  # A loaded lander (land-git's load_cap) keeps fewer workers for its own shard.
+  [ "$2" = local ] && [ -n "${SHARD_LOCAL_MAX_WORKERS:-}" ] && [ "$SHARD_LOCAL_MAX_WORKERS" -lt "$w" ] && w=$SHARD_LOCAL_MAX_WORKERS
   if [ "$w" -lt 2 ]; then echo "0 load-$load-mem-${mem}G"; else echo "$w $load"; fi
 }
 

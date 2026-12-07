@@ -31,6 +31,19 @@ if [ -n "$CONFIG_WHY" ]; then config_error "$CONFIG_WHY" "$@"; return 78 2>/dev/
 # A lander that shards nothing (the queue host as last resort): LANDER_NO_SHARD=1 runs every unit file here, on at most
 # LANDER_MAX_WORKERS workers (4). The variables LAND_NO_SHARD / LAND_MAX_WORKERS override them.
 NO_SHARD=${LAND_NO_SHARD:-${LANDER_NO_SHARD:-0}}; MAX_WORKERS=${LAND_MAX_WORKERS:-${LANDER_MAX_WORKERS:-4}}
+# load_cap: a host whose load1 is over LANDER_LOAD_LIMIT (16) when a gate starts runs its unit workers, here and in its
+# own shard, at LANDER_MAX_WORKERS_UNDER_LOAD (2026-12-07: m1 ran 4 workers at load 22-33 and 8 of 39 failures were
+# 10 s timeouts). Unset key = no cap. LOADNOTE says so in the verdict.
+LOADNOTE=""
+load_cap() {
+  local limit=${LANDER_LOAD_LIMIT:-16} cap=${LANDER_MAX_WORKERS_UNDER_LOAD:-} load
+  [ -n "$cap" ] || return 0
+  load=$( (sysctl -n vm.loadavg 2>/dev/null | awk '{print $2}') || cut -d' ' -f1 /proc/loadavg)
+  awk -v l="${load:-0}" -v m="$limit" 'BEGIN { exit !(l > m) }' || return 0
+  [ "$cap" -lt "$MAX_WORKERS" ] && MAX_WORKERS=$cap
+  export SHARD_LOCAL_MAX_WORKERS=$cap
+  LOADNOTE="; load $load over $limit: $cap unit workers here"
+}
 # One persistent Vitest transform cache per host (shard-unit.sh passes --fsModuleCachePath); unset = off.
 [ -n "${LANDER_VITEST_CACHE_DIR:-}" ] && export LAND_VITEST_CACHE_DIR=$LANDER_VITEST_CACHE_DIR
 # The shard and rerun helpers read the same config; these name their keys explicitly for any helper version.
@@ -60,6 +73,20 @@ KR=$LANDER_KNOWN_REDS; MW=$LANDER_MAIN_WT
 failing_ids() { sed 's/\x1b\[[0-9;]*m//g' "$1" | grep -E '^ FAIL ' | sed -E 's/^ FAIL +(\|?[a-z]+\|? +)?//; s/ +\[ [^]]* \]$//; s/ +[0-9]+ms$//' | grep -E '^[^ ]+\.test\.[cm]?[jt]sx?( > |$)' | sort -u; }
 # complete <log>: vitest printed its summary, so its FAIL lines are the whole answer.
 complete() { sed 's/\x1b\[[0-9;]*m//g' "$1" | grep -qE '^ +Test Files '; }
+# ran_files <log>...: the test files a vitest log ran (a ✓, ❯ or × file line, any project).
+ran_files() { sed 's/\x1b\[[0-9;]*m//g' "$@" 2>/dev/null | sed -nE 's/^ +(✓|❯|×) +(\|[a-z]+\| +)?([^ ]+\.test\.[cm]?[jt]sx?)( .*)?$/\3/p' | sort -u; }
+# kr_drop_passed <log>...: a known red whose file ran in these logs without that test failing is green now: its row
+# goes (2026-12-07: rows were only ever carried forward, the list reached 107 while main was green, and verdicts said
+# "already red on main" for tests that pass). Called on a gate that lands and on a rerun of main itself, never on a
+# refused gate: a line that fixes a red but is refused would otherwise drop a row main still fails.
+kr_drop_passed() {
+  [ -f "$KR" ] || return 0
+  ran_files "$@" >"$KR.ran"; [ -s "$KR.ran" ] || { rm -f "$KR.ran"; return 0; }
+  for l in "$@"; do [ -f "$l" ] && failing_ids "$l"; done | sort -u >"$KR.fails"
+  awk -v ranf="$KR.ran" -v failf="$KR.fails" 'BEGIN { while ((getline l < ranf) > 0) R[l] = 1; while ((getline l < failf) > 0) F[l] = 1 }
+    /^red / { id = substr($0, 5); f = id; sub(/ > .*/, "", f); if ((f in R) && !(id in F)) next } !seen[$0]++' "$KR" >"$KR.tmp" && mv "$KR.tmp" "$KR"
+  rm -f "$KR.ran" "$KR.fails"
+}
 # kr_reds: the red lines of the current known-reds whose file still exists (carried into a new main's file, see land()).
 kr_reds() { sed -n 's/^red //p' "$KR" 2>/dev/null | while IFS= read -r id; do if [ -f "${id%% > *}" ]; then echo "$id"; fi; done; }
 
@@ -183,8 +210,10 @@ known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); fil
       && timeout 1800 pnpm exec vitest run --maxWorkers=2 $unchecked >"$G/main-rerun.log" 2>&1 )
     # Only a run that finished checks its files: a killed or broken one leaves them unchecked for the next refusal.
     if complete "$G/main-rerun.log"; then
+      kr_drop_passed "$G/main-rerun.log"
       for f in $unchecked; do echo "checked $f" >>"$KR"; done
       failing_ids "$G/main-rerun.log" | sed 's/^/red /' >>"$KR"
+      awk '!seen[$0]++' "$KR" >"$KR.tmp" && mv "$KR.tmp" "$KR"
     fi
   fi
   sed -n 's/^red //p' "$KR" >"$G/reds.main"
@@ -300,7 +329,7 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
 }
 
 gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
-  rm -rf "$G"; mkdir -p "$G"; GATESTART=$(date +%s)
+  rm -rf "$G"; mkdir -p "$G"; GATESTART=$(date +%s); load_cap
   # The gate runs its helpers from the gated tree, never from hand-copied host files (2026-12-07: cachyos had a land-git
   # but no shard-unit/rerun-alone/set-budgets, so a failover batch died at 127 mid-gate). main supplies them.
   local tool missing=""
@@ -340,7 +369,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
   [ "$(cat "$G/tests.rc")" != 0 ] && triage tests
   [ "$(cat "$G/system.rc")" != 0 ] && triage system
   HITS=$(cat "$G"/*.cache.json 2>/dev/null | grep -c '"hit":"')
-  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE)"
+  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE)"
   for n in typecheck lint fmt regen map features tests system; do
     if [ "$(cat "$G/$n.rc" 2>/dev/null)" != 0 ]; then
       FAILGATE=$n
@@ -368,6 +397,7 @@ land() { # land <branch>...
   [ ${#MEMBERS[@]} = 0 ] && return
   if gates; then
     sha=$(git rev-parse HEAD)
+    kr_drop_passed "$G/tests.log" "$G/system.log"
         # This gate ran a selection, not the whole project: the new main starts with no `checked *` line; main-check.sh
     # writes the full answer for it within ~15 min, and until then a refusal checks its own files on main.
     # It keeps main's reds known so far (2026-12-06: this line wrote only the gate's own reds, emptying the file, and the
