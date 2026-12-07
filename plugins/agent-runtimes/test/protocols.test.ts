@@ -153,6 +153,14 @@ describe('codex exec --json', () => {
     assert.deepInclude(events[1] ?? {}, { _tag: 'ToolResult', isError: true })
   })
 
+  it('keeps an MCP call that reported `error: null` as a success, and one with an error as a failure (codex 0.174, recorded)', () => {
+    const item = { id: 'item_1', type: 'mcp_tool_call', server: 'maocode', tool: 'tools.search', arguments: { query: 'vision' } }
+    const ok = eventsOf(codexProtocol, { type: 'item.completed', item: { ...item, result: { content: [] }, error: null, status: 'completed' } })
+    assert.deepInclude(ok[1] ?? {}, { _tag: 'ToolResult', isError: false })
+    const failed = eventsOf(codexProtocol, { type: 'item.completed', item: { ...item, result: null, error: { message: 'boom' }, status: 'failed' } })
+    assert.deepInclude(failed[1] ?? {}, { _tag: 'ToolResult', isError: true })
+  })
+
   it('does not post agent messages from item.started twice', () => {
     assert.isTrue(Option.isNone(codexProtocol.parseLine(JSON.stringify({ type: 'item.started', item: { id: 'x', type: 'agent_message', text: 'partial' } }))))
   })

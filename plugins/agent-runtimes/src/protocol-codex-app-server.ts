@@ -171,7 +171,8 @@ const itemEvents = (item: typeof CodexItem.Type): ReadonlyArray<ExternalEvent> =
         _tag: 'ToolResult',
         callId: item.id,
         output: { result: item.result ?? null, error: item.error ?? null, status: item.status ?? null },
-        isError: item.error !== undefined || item.status === 'failed',
+        // Codex writes `"error": null` on every call that succeeded.
+        isError: (item.error !== undefined && item.error !== null) || item.status === 'failed',
       },
     ]
   return [{ _tag: 'ToolCall', callId: item.id, tool: 'web_search', input: { query: item.query ?? null } }]

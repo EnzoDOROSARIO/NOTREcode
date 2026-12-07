@@ -195,6 +195,18 @@ describe('codex app-server protocol', () => {
         { _tag: 'ToolResult', callId: 'i4', output: { result: null, error: null, status: 'completed' }, isError: false },
       ],
     )
+    assert.deepInclude(
+      eventsOf({
+        method: 'item/completed',
+        params: {
+          threadId: 'thr_1',
+          turnId: 't',
+          item: { id: 'i5', type: 'mcpToolCall', server: 'maocode', tool: 'tools.search', result: { content: [] }, error: null, status: 'completed' },
+        },
+      })[1] ?? {},
+      { _tag: 'ToolResult', isError: false },
+      'an explicit `error: null` is a success',
+    )
   })
 
   it('reads the thread it started, the usage a turn spent and the error it reported', () => {
