@@ -713,7 +713,12 @@ export const makeShellView = (options: ShellViewOptions) => {
                   'core:connection': () =>
                     connectionNotice(
                       h,
-                      { status: model.status, nextAttempt: model.nextAttempt, now: model.connectionNow, reconnected: model.reconnected },
+                      {
+                        status: model.updateReady && model.status === 'connected' ? 'update' : model.status,
+                        nextAttempt: model.nextAttempt,
+                        now: model.connectionNow,
+                        reconnected: model.reconnected,
+                      },
                       ShellMessage.RetriedConnection(),
                     ),
                   'core:webmcp': () => webmcpStrip(h, model, false),

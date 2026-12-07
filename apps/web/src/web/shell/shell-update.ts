@@ -656,10 +656,14 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'ConnectionTicked':
         return step({ ...model, connectionNow: message.now })
       case 'RetriedConnection':
+        // The bar's button: Retry now while reconnecting, Reload once closed or once a newer build asks for it.
+        if (model.updateReady) return step(model, [ReloadPage.make()])
         if (model.status === 'connected') return step(model)
         return step({ ...model, nextAttempt: null }, [model.status === 'closed' ? ReloadPage.make() : RetryConnection.make()])
       case 'SettledReconnect':
         return step({ ...model, reconnected: false })
+      case 'ReceivedUpdate':
+        return step({ ...model, updateReady: true })
       case 'UndidRailHide': {
         const undo = model.railUndo
         if (undo === null) return step(model)
@@ -1237,6 +1241,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       nextAttempt: null,
       connectionNow: 0,
       reconnected: false,
+      updateReady: false,
       railUndo: null,
       follow: null,
       webmcpRequested: false,

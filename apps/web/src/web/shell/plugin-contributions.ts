@@ -6,19 +6,13 @@ import { iconMasks, isMask } from '@maocode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
 import { toasts } from '@maocode/web-plugin/toast'
 import type { ShellRegistry } from './shell-layout.ts'
+import { ViewTables } from '../view-tables.ts'
 
 /**
  * The plugins' UI on the shell's registry: what `ui.contributions` lists is registered through docklayout's `sources`,
  * replacing what an earlier connection registered; a plugin's launchers (the backlog's Board) are its own command items
  * here, so a plugin that is off draws none. The enabled plugin ids come back too, for the palette's plugin views.
  */
-
-/**
- * The generated specifier table (`web/plugin-islands.gen.ts`) is a chunk of its own, fetched with the first plugin island
- * a page opens, the shape `effect-ui/island-loaders.ts` gives the built-in ones: the page keeps each contribution's id,
- * label, icon and place, and none of the twenty-odd `import()`s a build generates.
- */
-const pluginIslandLoaders = () => import('../plugin-islands.gen.ts').then(module => module.pluginIslands)
 
 /** What a generation says about its plugins: an entry of a plugin whose version moved is registered again. */
 interface PluginVersions {
@@ -40,7 +34,12 @@ export const makePluginContributions = (registry: ShellRegistry) => (generation:
       entries,
       builtins: {},
       // The specifier lookup and the not-exposed wrapper load with the first island opened, not with the page.
-      island: entry => pluginIslandLoaders().then(loaders => import('./plugin-island.ts').then(module => module.pluginIsland({ entry, loaders, registry }))),
+      // The generated specifier table (`web/plugin-islands.gen.ts`) is a chunk of its own, fetched with the first plugin
+      // island a page opens, through `ViewTables` so a newer build's table replaces it without a reload.
+      island: entry => {
+        ViewTables.drewPlugin(entry)
+        return ViewTables.plugins().then(loaders => import('./plugin-island.ts').then(module => module.pluginIsland({ entry, loaders, registry })))
+      },
       effectUi: pluginEffectUi,
       invoke: client.invoke,
       invokeById: client.invokeById,

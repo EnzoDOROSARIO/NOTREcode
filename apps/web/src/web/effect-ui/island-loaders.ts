@@ -20,5 +20,8 @@ const loaders = {
 /** The island ids this table can load: the registry's `id` values (`effect-ui/islands.ts`). */
 export type IslandId = keyof typeof loaders
 
-/** One island's module, by its registry id. */
-export const loadIsland = (id: IslandId): Promise<IslandModule<IslandEvents, KernelClient | IslandParams>> => loaders[id]()
+const isIslandId = (id: string): id is IslandId => Object.hasOwn(loaders, id)
+
+/** One island's module, by its registry id; an id this build has no island for refuses (a newer page asked an older table). */
+export const loadIsland = (id: string): Promise<IslandModule<IslandEvents, KernelClient | IslandParams>> =>
+  isIslandId(id) ? loaders[id]() : Promise.reject(new Error(`this build has no island ${id}`))

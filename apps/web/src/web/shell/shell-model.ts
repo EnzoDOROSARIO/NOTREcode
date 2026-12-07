@@ -81,6 +81,8 @@ export const ShellModel = Schema.Struct({
   connectionNow: Schema.Number,
   /** The connection came back after a drop: the bar says so for a moment, then fades. */
   reconnected: Schema.Boolean,
+  /** A newer build is served whose shell this page cannot swap in place (`build-skew.ts`): the bar offers the reload. */
+  updateReady: Schema.Boolean,
   /**
    * The view just removed from a rail's strip: a toast offers Undo for a few seconds (a mis-click one pixel off its icon).
    * `last`: the side it was the last view of, which folded away with it; `null` while that side keeps a view.
@@ -238,6 +240,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ConnectionTicked: { now: Schema.Number },
   /** The reconnect bar's Retry now (`page.connection.retry`): dial at once instead of waiting out the delay. */
   RetriedConnection: {},
+  /** A newer build needs a reload (`build-skew.ts`): the connection bar offers it, and its button reloads. */
+  ReceivedUpdate: {},
   /** The "Connected again" moment ended: the bar goes away. */
   SettledReconnect: {},
   /** The rail toast's Undo: the hidden view comes back (`page.rail.hide { hidden: false }`). */

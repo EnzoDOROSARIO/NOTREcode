@@ -2,13 +2,16 @@ import { iconMasks } from '@maocode/web-plugin/icons'
 import type { IslandEvents, IslandModule, IslandParams } from './island.ts'
 import type { IslandId } from './island-loaders.ts'
 import type { KernelClient } from '../kernel-client.ts'
+import { ViewTables } from '../view-tables.ts'
 
 /**
  * One island's load: the specifier table (`effect-ui/island-loaders.ts`) is a chunk of its own, fetched with the first
  * island a page opens, so the page carries each entry's id, label, icon and place but none of the `import()`s.
  */
-const islandLoader = (id: IslandId) => (): Promise<IslandModule<IslandEvents, KernelClient | IslandParams>> =>
-  import('./island-loaders.ts').then(module => module.loadIsland(id))
+const islandLoader = (id: IslandId) => (): Promise<IslandModule<IslandEvents, KernelClient | IslandParams>> => {
+  ViewTables.drewIsland(id)
+  return ViewTables.islands().then(table => table.loadIsland(id))
+}
 
 /**
  * The core's own web views the shell opens by id (the Effect UI components `effect-ui/island-loaders.ts` loads): a view

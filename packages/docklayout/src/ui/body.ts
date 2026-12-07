@@ -155,6 +155,11 @@ export interface Registry<R = never> {
   readonly loaded: (key: string) => Body<R> | undefined
   /** Whether the key was registered again since its body loaded, so `load` has a next body to make. */
   readonly stale: (key: string) => boolean
+  /**
+   * Asks the key's registration for its body again (a new build of its code is served): the drawn body stays until the
+   * next one loaded, as after a registration change. A key with no loaded body has nothing to swap.
+   */
+  readonly reload: (key: string) => void
   /** Increments on every registration change; `subscribe` calls back after each. */
   readonly version: () => number
   readonly subscribe: (listener: () => void) => () => void
@@ -288,6 +293,11 @@ export const createRegistry = <R = never>(): Registry<R> => {
     load,
     loaded: key => bodies.get(key),
     stale: key => stale.has(key),
+    reload: key => {
+      if (!bodies.has(key)) return
+      stale.add(key)
+      changed()
+    },
     version: () => version,
     subscribe: listener => {
       listeners.add(listener)

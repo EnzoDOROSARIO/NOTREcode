@@ -1,6 +1,7 @@
 import { DevToolsVite } from '@effect/ui-devtools/node'
 import type { InlineConfig, Plugin } from 'vite'
 import { yumcssExtractVite } from 'yumcss/vite'
+import { tableViewsOf, viewManifestOf, viewManifestPath, viewTableDirectory } from './view-manifest.ts'
 import { UiSourceStamp } from './vite-ui-source.ts'
 import { css } from './web/design/css.ts'
 
@@ -116,6 +117,47 @@ const bootModules = [
   // The contract fingerprints the transport computes on each operation's first call.
   '/packages/transport/src/contract-documents.ts',
 ]
+
+/**
+ * The two view tables (`view-manifest.ts`): the module that defines each and the fixed file it is served as, so a changed
+ * view rewrites its table without renaming it, and the entry that imports the table keeps its own name.
+ */
+const viewTables = [
+  { kind: 'island', module: '/apps/web/src/web/effect-ui/island-loaders.ts', fileName: `${viewTableDirectory}/island-loaders.js` },
+  { kind: 'plugin', module: '/apps/web/src/web/plugin-islands.gen.ts', fileName: `${viewTableDirectory}/plugin-islands.js` },
+] as const
+
+/** Every other chunk keeps Vite's content-hashed name. */
+const chunkFileName = (chunk: { readonly facadeModuleId: string | null }) =>
+  viewTables.find(table => chunk.facadeModuleId?.endsWith(table.module) === true)?.fileName ?? 'assets/[name]-[hash].js'
+
+/**
+ * Writes `views/manifest.json` (`view-manifest.ts`) and names its build in the page (`<meta name="maocode-build">`): a
+ * page compares the two to learn a new build is served and which of its views it can swap in place. Runs after the
+ * stylesheet got its final name, which the page links and the manifest carries.
+ */
+const viewManifest = (): Plugin => ({
+  name: 'maocode:view-manifest',
+  apply: 'build',
+  generateBundle: {
+    order: 'post',
+    async handler(_options, bundle) {
+      const chunks = Object.values(bundle).flatMap(output => (output.type === 'chunk' ? [output] : []))
+      const tables = viewTables.flatMap(table => {
+        const chunk = chunks.find(candidate => candidate.fileName === table.fileName)
+        return chunk === undefined ? [] : [{ kind: table.kind, fileName: chunk.fileName, views: tableViewsOf({ code: chunk.code, fileName: chunk.fileName }) }]
+      })
+      const pages = Object.values(bundle).flatMap(output =>
+        output.type === 'asset' && typeof output.source === 'string' && output.fileName.endsWith('.html') ? [output] : [],
+      )
+      const stylesheet =
+        pages.map(page => /<link\b[^>]*rel="stylesheet"[^>]*href="\/([^"]+\.css)"/u.exec(String(page.source))?.[1]).find(found => found !== undefined) ?? null
+      const manifest = await viewManifestOf({ chunks, tables, stylesheet, hash: contentHash })
+      this.emitFile({ type: 'asset', fileName: viewManifestPath, source: `${JSON.stringify(manifest)}\n` })
+      for (const page of pages) page.source = String(page.source).replace('  </head>', `    <meta name="maocode-build" content="${manifest.build}">\n  </head>`)
+    },
+  },
+})
 
 const preloadBootChunks = (): Plugin => ({
   name: 'maocode:preload-boot-chunks',
@@ -322,6 +364,7 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
       cssExtractor(),
       stylesheetContentHash(),
       preloadBootChunks(),
+      viewManifest(),
       ...(devtools === undefined ? [] : [devtools]),
     ],
     // Every dependency the page imports, its lazy chunks included, prebundled once at startup and never discovered later:
@@ -336,7 +379,7 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
       // handshake, loaded with the pairing page) stays out of it.
       rolldownOptions: {
         treeshake: { manualPureFunctions: [...schemaConstructors, 'defineOperation'] },
-        output: { codeSplitting: { groups: [{ name: 'vendor', test: vendorModule }] } },
+        output: { chunkFileNames: chunkFileName, codeSplitting: { groups: [{ name: 'vendor', test: vendorModule }] } },
       },
     },
   }

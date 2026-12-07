@@ -13,7 +13,7 @@ import { buttonClasses } from '../ui/button-classes.ts'
  * server that serves the chunk is down.
  */
 
-const styles = {
+const noticeStyles = {
   bar: css.class({
     boxSizing: 'border-box',
     display: 'flex',
@@ -68,27 +68,36 @@ const retryWords = (state: ConnectionState) => {
 
 /** The bar for the connection's state, or nothing while it is up and settled. */
 export const connectionNotice = <M>(h: Html.H<M>, state: ConnectionState, retry: M) => {
-  const bar = (status: string) => h.div.attr('id', 'connection-notice').attr('data-status', status).attr('role', 'status').class(styles.bar)
+  const bar = (status: string) => h.div.attr('id', 'connection-notice').attr('data-status', status).attr('role', 'status').class(noticeStyles.bar)
   if (state.status === 'connected')
     return state.reconnected
       ? bar('connected').children(
-          h.span.class(styles.connectedGlyph).attr('aria-hidden', 'true').children(h.span.class(iconMasks.check)),
-          h.span.class(styles.word).children('Connected'),
+          h.span.class(noticeStyles.connectedGlyph).attr('aria-hidden', 'true').children(h.span.class(iconMasks.check)),
+          h.span.class(noticeStyles.word).children('Connected'),
         )
       : null
+  // A newer build whose shell this page cannot swap in place (`build-skew.ts`): one word and the reload, the way Linear
+  // and Slack offer their update.
+  if (state.status === 'update')
+    return bar('update').children(
+      h.span.class(noticeStyles.glyph).attr('aria-hidden', 'true').children(h.span.class(iconMasks.refresh)),
+      h.span.class(noticeStyles.word).children('Update ready'),
+      h.span.class(noticeStyles.spacer),
+      h.button.attr('type', 'button').attr('data-connection-retry', '').class(buttonClasses.secondarySm).on('click', retry).children('Reload to update'),
+    )
   if (state.status === 'closed')
     return bar('closed').children(
-      h.span.class(styles.closedGlyph).attr('aria-hidden', 'true').children(h.span.class(iconMasks.close)),
-      h.span.class(styles.word).children('Disconnected'),
-      h.span.class(styles.detail).children('Your draft stays on this page'),
-      h.span.class(styles.spacer),
+      h.span.class(noticeStyles.closedGlyph).attr('aria-hidden', 'true').children(h.span.class(iconMasks.close)),
+      h.span.class(noticeStyles.word).children('Disconnected'),
+      h.span.class(noticeStyles.detail).children('Your draft stays on this page'),
+      h.span.class(noticeStyles.spacer),
       h.button.attr('type', 'button').attr('data-connection-retry', '').class(buttonClasses.secondarySm).on('click', retry).children('Reload'),
     )
   return bar(state.status).children(
-    h.span.class(styles.spinner).attr('aria-hidden', 'true'),
-    h.span.class(styles.word).children(state.status === 'connecting' ? 'Connecting…' : 'Reconnecting…'),
-    h.span.class(styles.detail).attr('data-connection-countdown', '').children(retryWords(state)),
-    h.span.class(styles.spacer),
+    h.span.class(noticeStyles.spinner).attr('aria-hidden', 'true'),
+    h.span.class(noticeStyles.word).children(state.status === 'connecting' ? 'Connecting…' : 'Reconnecting…'),
+    h.span.class(noticeStyles.detail).attr('data-connection-countdown', '').children(retryWords(state)),
+    h.span.class(noticeStyles.spacer),
     h.button.attr('type', 'button').attr('data-connection-retry', '').class(buttonClasses.ghostSm).on('click', retry).children('Retry now'),
   )
 }

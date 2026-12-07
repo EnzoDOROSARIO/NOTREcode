@@ -12,6 +12,7 @@ import { pageLayout } from '@maocode/web-plugin/page-sources'
 import { viewer } from '@maocode/web-plugin/viewer'
 import { threadOrderChannel } from '@maocode/web-plugin/shell-channel'
 import { Clock, Effect, Option, Queue, Schema, Stream } from 'effect'
+import { BuildSkew } from '../build-skew.ts'
 import { describeError } from '../errors.ts'
 import { installEvents } from '../install.ts'
 import { composerRequests } from '../views/composer-requests.ts'
@@ -466,6 +467,8 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
           Stream.catch(() => Stream.empty),
         ),
       ),
+      // A newer build the page cannot swap in place: the bar offers the reload (`build-skew.ts`).
+      Subscription.make('build-updates', BuildSkew.updates.pipe(Stream.map(() => ShellMessage.ReceivedUpdate()))),
       // The reconnect countdown's clock runs only while an attempt waits; a connected page costs no timer.
       Subscription.make('connection-clock', model.nextAttempt !== null, on => (on ? connectionClock : Stream.empty)),
       // "Connected" shows for a moment after a drop, then the bar goes.
