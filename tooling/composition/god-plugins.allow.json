@@ -301,6 +301,12 @@
       "reason": "A preset file and the thread that runs it: the catalog reads the files, the binding and the policy apply one to a turn, and the tools picker only edits that policy. Past the line threshold by its picker, not past a seam."
     },
     {
+      "plugin": "plugins/agent-toolkit",
+      "verdict": "keep",
+      "concerns": ["toolkit read", "toolkit panel"],
+      "reason": "One read-only operation (`toolkit.describe`) that asks each owner's operation for its part, and the panel that draws that one answer. Past the line threshold by the panel's folds, counts and source links (`ui/toolkit.ts`), not past a seam: the read already reaches every registry through its owner, and another view is a panel, not a second adapter."
+    },
+    {
       "plugin": "plugins/agent-browser",
       "verdict": "keep",
       "concerns": ["driver", "sidecar supervisor"],
