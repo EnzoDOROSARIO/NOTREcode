@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
+    "./jj": "./src/jj.ts",
     "./notification": "./src/notification.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/pull-request": "./src/ui/pull-request.ts",
