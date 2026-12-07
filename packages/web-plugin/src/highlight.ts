@@ -185,9 +185,44 @@ const lines = Effect.fn('code highlight')(function* (input: { readonly code: str
   return tokens.length === 0 ? null : tokens
 })
 
+/** A run of one line's text: its highlighter tone (null for plain) and, when a match covers it, which match. */
+interface Piece<T> {
+  readonly text: string
+  readonly tone: T | null
+  /** The index of the match (in the file's match list) this run belongs to; null outside every match. */
+  readonly match: number | null
+}
+
+/**
+ * One line's tokens cut at the edges of the ranges on it, so a mark (a find match, a changed word) draws over the colours
+ * without losing them. `ranges` carry their index in the caller's own list (the Files find box, the Review word marks).
+ */
+const splitPieces = <T>(input: {
+  readonly tokens: ReadonlyArray<{ readonly text: string; readonly tone: T | null }>
+  readonly ranges: ReadonlyArray<{ readonly start: number; readonly end: number; readonly index: number }>
+}): ReadonlyArray<Piece<T>> => {
+  if (input.ranges.length === 0) return input.tokens.map(token => ({ text: token.text, tone: token.tone, match: null }))
+  const cuts = [...new Set(input.ranges.flatMap(range => [range.start, range.end]))]
+  const pieces: Array<Piece<T>> = []
+  let offset = 0
+  for (const token of input.tokens) {
+    const end = offset + token.text.length
+    const inside = cuts.filter(cut => cut > offset && cut < end)
+    const edges = [offset, ...inside, end]
+    for (const [at, from] of edges.slice(0, -1).entries()) {
+      const to = edges[at + 1] ?? end
+      const range = input.ranges.find(each => from >= each.start && to <= each.end)
+      pieces.push({ text: token.text.slice(from - offset, to - offset), tone: token.tone, match: range?.index ?? null })
+    }
+    offset = end
+  }
+  return pieces
+}
+
 export class Highlight {
   static readonly tones = Tones
   static readonly languageOf = languageOf
   static readonly lines = lines
   static readonly toneClasses = toneClasses
+  static readonly splitPieces = splitPieces
 }

@@ -7,7 +7,21 @@ import { pageMenuItems } from '@maocode/web-plugin/menu-items'
 import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
 import { Effect } from 'effect'
 import type { ThreadDiff } from '../src/thread-diff.ts'
-import Island, { Comment, Review, ReviewNoDeps, ReviewMessage, LoadContext, LoadImage, LoadThreadDiff, MarkViewed, RevealHunk } from '../src/ui/review.ts'
+import Island, {
+  Comment,
+  HighlightDiff,
+  Review,
+  ReviewNoDeps,
+  ReviewMessage,
+  LoadContext,
+  LoadImage,
+  LoadThreadDiff,
+  MarkViewed,
+  RevealHunk,
+} from '../src/ui/review.ts'
+
+/** The highlighter's answer when it coloured nothing: the scenes below are about the diff, not its colours. */
+const plain = ReviewMessage.Toned({ tones: {} })
 import { reviewPanel } from '../src/ui-metadata.ts'
 
 /**
@@ -29,22 +43,24 @@ describe('Review is the reviews plugin’s panel', () => {
       const first = yield* HtmlScene.make(ReviewNoDeps, {})
       const second = yield* HtmlScene.make(ReviewNoDeps, {})
       first.resolve(LoadThreadDiff, ReviewMessage.Failed({ message: 'boom' }))
-      second.resolve(
-        LoadThreadDiff,
-        ReviewMessage.Loaded({
-          comments: [],
-          diff: {
-            threadId: 't2',
-            base: '',
-            source: 'none',
-            files: [],
-            stats: { files: 0, additions: 0, deletions: 0, binary: 0 },
-            repos: [],
-            truncated: false,
-            note: '',
-          },
-        }),
-      )
+      second
+        .resolve(
+          LoadThreadDiff,
+          ReviewMessage.Loaded({
+            comments: [],
+            diff: {
+              threadId: 't2',
+              base: '',
+              source: 'none',
+              files: [],
+              stats: { files: 0, additions: 0, deletions: 0, binary: 0 },
+              repos: [],
+              truncated: false,
+              note: '',
+            },
+          }),
+        )
+        .resolve(HighlightDiff, plain)
       first.expect(HtmlLocator.role('alert')).toExist()
       second.expect(HtmlLocator.role('alert')).toBeAbsent()
     }),
@@ -93,6 +109,7 @@ describe('The split layout', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
       s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: { ...twoFiles({ a: false, b: false }), files: [fileOf('a.ts', 'fa', false)] } }))
+        .resolve(HighlightDiff, plain)
         .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
         .click(Locator.attr('data-review-layout', 'split'))
         .expect(Locator.attr('data-kind', 'add'))
@@ -118,6 +135,7 @@ describe('line comments in the Review panel', () => {
           diff: twoFiles({ a: false, b: false }),
         }),
       )
+        .resolve(HighlightDiff, plain)
         .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
         .expect(Locator.attr('data-comment', 'd1'))
         .toHaveText(/keep the base/u)
@@ -136,6 +154,7 @@ describe('line comments in the Review panel', () => {
             diff: twoFiles({ a: false, b: false }),
           }),
         )
+        .resolve(HighlightDiff, plain)
         .expect(Locator.attr('data-comment', 'd2'))
         .toHaveText(/why more\?/u)
     }),
@@ -145,6 +164,7 @@ describe('line comments in the Review panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
       s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: null, diff: twoFiles({ a: false, b: false }) }))
+        .resolve(HighlightDiff, plain)
         .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
         .click(Locator.attr('aria-label', 'Comment on new line 2 of a.ts'))
         .expect(Locator.attr('data-review-editor', ''))
@@ -159,6 +179,7 @@ describe('Viewed files in the Review panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
       s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: false, b: false }) }))
+        .resolve(HighlightDiff, plain)
         .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
         .expect(Locator.attr('data-review-progress'))
         .toHaveText('0 of 2 viewed')
@@ -188,6 +209,7 @@ describe('Viewed files in the Review panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
       s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: true, b: false }) }))
+        .resolve(HighlightDiff, plain)
         .expectMount(RevealHunk({ file: 'b.ts', hunk: 0, to: 'file', reveal: 0 }))
         .expect(Locator.attr('data-review-progress'))
         .toHaveText('1 of 2 viewed')
@@ -233,6 +255,7 @@ describe('Changed images in the Review panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
       s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: withImages }))
+        .resolve(HighlightDiff, plain)
         .expectExact(LoadImage.make({ threadId: 't1', path: 'shot.png' }))
         .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
         .resolve(LoadImage, ReviewMessage.ImageLoaded({ path: 'shot.png', src: 'data:image/png;base64,iVBO', bytes: 2048 }))
@@ -249,6 +272,7 @@ describe('Changed images in the Review panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
       s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: withImages }))
+        .resolve(HighlightDiff, plain)
         .expectExact(LoadImage.make({ threadId: 't1', path: 'shot.png' }))
         .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
         .resolve(LoadImage, ReviewMessage.ImageFailed({ path: 'shot.png', message: 'shot.png is over the size limit' }))
@@ -282,6 +306,7 @@ describe('A thread with no workspace', () => {
           },
         }),
       )
+        .resolve(HighlightDiff, plain)
         .expect(Locator.attr('data-review-empty'))
         .toExist()
         .expect(Locator.text('No workspace yet'))
@@ -310,6 +335,7 @@ describe("a changed file's menu lists the plugins' entries", () => {
       yield* Effect.addFinalizer(() => Effect.sync(() => pageMenuItems.provide(() => [])))
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
       s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: false, b: false }) }))
+        .resolve(HighlightDiff, plain)
         .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
         .click(Locator.attr('data-file-menu', 'b.ts'))
         .expect(Locator.attr('data-file-menu-item', 'plugin:host-open/editor'))
@@ -358,6 +384,7 @@ describe("a changed file's menu lists the plugins' entries", () => {
       }
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
       s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoHunks }))
+        .resolve(HighlightDiff, plain)
         .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
         .expect(Locator.attr('data-review-open'))
         .toHaveAttribute('aria-label', 'Open in editor: a.ts:2')
@@ -374,6 +401,7 @@ describe("a changed file's menu lists the plugins' entries", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
       s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: false, b: false }) }))
+        .resolve(HighlightDiff, plain)
         .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
         .expect(Locator.attr('data-review-open'))
         .toBeAbsent()
@@ -384,6 +412,7 @@ describe("a changed file's menu lists the plugins' entries", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
       s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: false, b: false }) }))
+        .resolve(HighlightDiff, plain)
         .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
         .expect(Locator.attr('data-file-menu', 'a.ts'))
         .toBeAbsent()
@@ -414,9 +443,11 @@ describe('the Review panel reads like GitHub’s Files changed', () => {
       const second = yield* HtmlScene.make(ReviewNoDeps, {})
       first
         .resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: false, b: false }) }))
+        .resolve(HighlightDiff, plain)
         .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
       second
         .resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: false, b: false }) }))
+        .resolve(HighlightDiff, plain)
         .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
       first
         .type(Locator.attr('data-review-filter'), 'b.ts')
@@ -449,6 +480,7 @@ describe('the Review panel reads like GitHub’s Files changed', () => {
           },
         }),
       )
+        .resolve(HighlightDiff, plain)
         .expectMount(RevealHunk({ file: 'plugins/agen/src/loop.ts', hunk: 0, to: 'file', reveal: 0 }))
         .expect(Locator.attr('data-dir', 'plugins/agen/src'))
         .toExist()
@@ -471,6 +503,7 @@ describe('the Review panel reads like GitHub’s Files changed', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
       s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: false, b: false }) }))
+        .resolve(HighlightDiff, plain)
         .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
         .keydown(Locator.attr('data-review-hunks', 'a.ts'), 'j')
         .expectMount(RevealHunk({ file: 'b.ts', hunk: 0, to: 'file', reveal: 1 }))
@@ -489,6 +522,7 @@ describe('the Review panel reads like GitHub’s Files changed', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
       s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: false, b: false }) }))
+        .resolve(HighlightDiff, plain)
         .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
         .type(Locator.attr('data-review-filter'), 'zzz')
         .expect(Locator.attr('data-review-note', 'no-match'))
@@ -517,11 +551,63 @@ describe('the Review panel reads like GitHub’s Files changed', () => {
           ]),
         }),
       )
+        .resolve(HighlightDiff, plain)
         .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
         .expect(Locator.attr('data-word', 'delete'))
         .toHaveText('20')
         .expect(Locator.attr('data-word', 'add'))
         .toHaveText('defaultTurns')
+    }),
+  )
+
+  it.effect("the lines read in the Files viewer's colours, a side at a time, with the changed words marked over them", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ReviewNoDeps, {})
+      const hunk = hunkAt(1, [
+        { kind: 'delete', text: 'const limit = 20', oldLine: 1, newLine: null },
+        { kind: 'add', text: 'const limit = turns', oldLine: null, newLine: 1 },
+        { kind: 'context', text: 'return limit', oldLine: 2, newLine: 2 },
+      ])
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: changed('a.ts', [hunk]) }))
+        // The old side carries the deleted line, the new side the added one; context reads on both, as in each file.
+        .expectExact(
+          HighlightDiff.make({
+            sources: [
+              { path: 'a.ts', keys: ['o1', 'o2'], text: 'const limit = 20\nreturn limit' },
+              { path: 'a.ts', keys: ['n1', 'n2'], text: 'const limit = turns\nreturn limit' },
+            ],
+          }),
+        )
+        .resolve(
+          HighlightDiff,
+          ReviewMessage.Toned({
+            tones: {
+              'a.ts': {
+                o1: [
+                  { text: 'const', tone: 'keyword' },
+                  { text: ' limit = ', tone: null },
+                  { text: '20', tone: 'constant' },
+                ],
+                n1: [
+                  { text: 'const', tone: 'keyword' },
+                  { text: ' limit = turns', tone: null },
+                ],
+                // Tokens that no longer spell the line are dropped: it draws plain.
+                n2: [{ text: 'return stale', tone: 'keyword' }],
+              },
+            },
+          }),
+        )
+        .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
+        .expect(Locator.inside(Locator.attr('data-kind', 'delete'), Locator.attr('data-tone', 'keyword')))
+        .toHaveText('const')
+        // The changed word keeps its colour inside the quiet mark.
+        .expect(Locator.inside(Locator.attr('data-word', 'delete'), Locator.attr('data-tone', 'constant')))
+        .toHaveText('20')
+        .expect(Locator.inside(Locator.attr('data-kind', 'add'), Locator.attr('data-tone', 'keyword')))
+        .toHaveText('const')
+        .expect(Locator.inside(Locator.attr('data-kind', 'context'), Locator.attr('data-tone')))
+        .toBeAbsent()
     }),
   )
 
@@ -532,12 +618,14 @@ describe('the Review panel reads like GitHub’s Files changed', () => {
         LoadThreadDiff,
         ReviewMessage.Loaded({ comments: [], diff: changed('a.ts', [hunkAt(4, [{ kind: 'add', text: 'four', oldLine: null, newLine: 4 }])]) }),
       )
+        .resolve(HighlightDiff, plain)
         .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
         .expect(Locator.attr('data-review-expand', '0'))
         .toHaveText('Show 3 unchanged lines')
         .click(Locator.attr('data-review-expand', '0'))
         .expectExact(LoadContext.make({ threadId: 't1', path: 'a.ts' }))
         .resolve(LoadContext, ReviewMessage.ContextLoaded({ path: 'a.ts', lines: ['one', 'two', 'three', 'four', ''] }))
+        .resolve(HighlightDiff, plain)
         .expect(Locator.attr('data-review-gap-line'))
         .toHaveCount(3)
         .expect(Locator.attr('data-review-gap-line', '1'))
@@ -549,6 +637,7 @@ describe('the Review panel reads like GitHub’s Files changed', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReviewNoDeps, {})
       s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: twoFiles({ a: false, b: false }) }))
+        .resolve(HighlightDiff, plain)
         .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
         .click(Locator.attr('aria-label', 'Comment on new line 2 of a.ts'))
         .expect(Locator.attr('data-review-editor'))

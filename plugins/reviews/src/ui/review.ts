@@ -18,6 +18,7 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import { fsReadImage, fsReadText } from '@maocode/tools-core/contracts'
+import { Highlight } from '@maocode/web-plugin/highlight'
 
 /**
  * The Review panel (`plans/work/ui-parity.md`, redesigned in r54 after GitHub's "Files changed", Graphite, Linear's
@@ -36,6 +37,13 @@ import { fsReadImage, fsReadText } from '@maocode/tools-core/contracts'
  * the file's line (`annotations.add`, called by id so the annotations plugin stays optional): the same draft list the
  * Files panel's comments and the timeline's annotations join, sent with the person's next message.
  */
+
+/** One line's tokens as the Files viewer's highlighter coloured them (`@maocode/web-plugin/highlight`, golden rule 15). */
+const Tokens = Schema.Array(Schema.Struct({ text: Schema.String, tone: Schema.NullOr(Schema.Literals(Highlight.tones)) }))
+type Tokens = typeof Tokens.Type
+
+/** One file's coloured lines by side and number: `o12` is the old side's line 12, `n12` the new side's. */
+const FileTones = Schema.Record(Schema.String, Tokens)
 
 /** The side a comment anchors on: `old` for a deleted line, `new` for anything else. */
 const Side = Schema.Literals(['new', 'old'])
@@ -77,6 +85,8 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   ExpandedGap: { path: Schema.String, gap: Schema.Int },
   ContextLoaded: { path: Schema.String, lines: Schema.Array(Schema.String) },
   ContextFailed: { path: Schema.String, message: Schema.String },
+  /** Files' lines coloured, by path then side and number: merged over what each file had, so a read of its unchanged lines adds to it. */
+  Toned: { tones: Schema.Record(Schema.String, FileTones) },
   OpenedEditor: { file: Schema.String, line: Schema.Int, side: Side },
   ClosedEditor: {},
   DraftedComment: { body: Schema.String },
@@ -266,6 +276,42 @@ const treeRowBase = {
   _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
 } as const
 
+/** One text of one file to colour and the key of each of its lines (`o12`, `n12`): a side of its hunks, or its whole new text. */
+const ToneSource = Schema.Struct({ path: Schema.String, keys: Schema.Array(Schema.String), text: Schema.String })
+type ToneSource = typeof ToneSource.Type
+
+/** One source's lines as `[key, tokens]`, nothing for a line the highlighter left plain. */
+const tonedLines = (source: ToneSource) =>
+  Highlight.lines({ code: source.text, language: source.path }).pipe(
+    Effect.map(lines =>
+      source.keys.flatMap((key, at) => {
+        const tokens = lines?.[at]
+        return tokens === undefined ? [] : [[key, tokens] as const]
+      }),
+    ),
+  )
+
+/**
+ * The change set coloured by the highlighter the Files viewer draws with, a side at a time, so a deleted line reads in
+ * its old file's grammar and an added one in its new file's. A language it has no grammar for stays plain, like Files.
+ */
+export class HighlightDiff extends Command.Service<HighlightDiff>()('review-island/HighlightDiff', {
+  args: { sources: Schema.Array(ToneSource) },
+  success: ReviewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.succeed((input: { readonly sources: ReadonlyArray<ToneSource> }) =>
+      Effect.forEach(input.sources, source => tonedLines(source).pipe(Effect.map(lines => ({ path: source.path, lines })))).pipe(
+        Effect.map(read => {
+          const tones: Record<string, Record<string, Tokens>> = {}
+          for (const each of read) tones[each.path] = { ...tones[each.path], ...Object.fromEntries(each.lines) }
+          return ReviewMessage.Toned({ tones })
+        }),
+      ),
+    ),
+  )
+}
+
 /** One unified diff line: old number, new number, sign, text (GitHub's unified table). A button, so a line takes a comment. */
 const lineBase = {
   display: 'grid',
@@ -300,7 +346,7 @@ const cellBase = {
   textAlign: 'left',
 } as const
 
-const numBase = { paddingInline: 0.75, color: 'fg-subtle', textAlign: 'right', userSelect: 'none', fontVariantNumeric: 'tabular-nums' } as const
+const numBase = { paddingInline: 0.75, color: 'fg-muted', textAlign: 'right', userSelect: 'none', fontVariantNumeric: 'tabular-nums' } as const
 
 const viewedBase = {
   display: 'inline-flex',
@@ -761,6 +807,8 @@ const ReviewModel = Schema.Struct({
   gaps: Schema.Array(Schema.String),
   /** The files read for their unchanged lines, by path. */
   context: Schema.Record(Schema.String, Context),
+  /** Each file's coloured lines, by path; a line whose text no longer matches its tokens draws plain. */
+  tones: Schema.Record(Schema.String, FileTones),
 })
 
 type ReviewModel = typeof ReviewModel.Type
@@ -1060,14 +1108,47 @@ const lineFoot = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, line:
   return [editing ? editorView(h, model) : null, ...comments.map(comment => commentView(h, comment))]
 })
 
-/** A line's text, the words that changed against its pair marked. */
-const textParts = (h: Html.H<typeof ReviewMessage.Type>, line: LineRow, range: Range | undefined) => {
-  const text = line.text === '' ? ' ' : line.text
-  if (range === undefined || range.end <= range.start) return [text]
+/** A line's key in its file's tones: a deleted line by its old number, any other by its new one. */
+const toneKey = (line: LineRow) => (line.kind === 'delete' ? `o${line.oldLine}` : `n${line.newLine}`)
+
+/** Each side of a file's hunks as one text to colour: the old side for deleted lines, the new side for the rest. */
+const toneSources = (file: FileRow): ReadonlyArray<ToneSource> => {
+  const lines = file.hunks.flatMap(hunk => hunk.lines)
+  const old = lines.filter(line => line.kind !== 'add')
+  const next = lines.filter(line => line.kind !== 'delete')
   return [
-    text.slice(0, range.start),
-    h.span.attr('data-word', line.kind).class(wordStyle[line.kind]).children(text.slice(range.start, range.end)),
-    text.slice(range.end),
+    { path: file.path, keys: old.map(line => `o${line.oldLine}`), text: old.map(line => line.text).join('\n') },
+    { path: file.path, keys: next.map(line => `n${line.newLine}`), text: next.map(line => line.text).join('\n') },
+  ]
+}
+
+/** The change set's text the highlighter knows the language of, in one command: a file it has no grammar for stays plain. */
+const highlightRead = (diff: ThreadDiff) =>
+  HighlightDiff.make({
+    sources: diff.files.filter(file => file.hunks.length > 0 && Highlight.languageOf(file.path) !== undefined).flatMap(toneSources),
+  })
+
+/**
+ * A line's text in the highlighter's colours, the words that changed against its pair marked over them (GitHub's diff:
+ * syntax colours under a quiet tint). Tokens that no longer spell the line are dropped for its plain text.
+ */
+const textParts = (h: Html.H<typeof ReviewMessage.Type>, line: Pick<LineRow, 'kind' | 'text'>, range: Range | undefined, tokens: Tokens | undefined) => {
+  if (line.text === '') return [' ']
+  const coloured = tokens !== undefined && tokens.map(token => token.text).join('') === line.text ? tokens : [{ text: line.text, tone: null }]
+  const marked = range !== undefined && range.end > range.start
+  const pieces = Highlight.splitPieces({ tokens: coloured, ranges: marked ? [{ start: range.start, end: range.end, index: 0 }] : [] })
+  const draw = (piece: (typeof pieces)[number]) =>
+    piece.tone === null ? piece.text : h.span.attr('data-tone', piece.tone).class(Highlight.toneClasses[piece.tone]).children(piece.text)
+  if (!marked) return pieces.map(draw)
+  const first = pieces.findIndex(piece => piece.match !== null)
+  const after = pieces.findLastIndex(piece => piece.match !== null) + 1
+  return [
+    ...pieces.slice(0, first).map(draw),
+    h.span
+      .attr('data-word', line.kind)
+      .class(wordStyle[line.kind])
+      .children(...pieces.slice(first, after).map(draw)),
+    ...pieces.slice(after).map(draw),
   ]
 }
 
@@ -1096,7 +1177,7 @@ const lineButton = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, lin
       h.span
         .attr('data-line-text', '')
         .class(styles.text)
-        .children(...textParts(h, line, range)),
+        .children(...textParts(h, line, range, model.tones[file.path]?.[toneKey(line)])),
     )
 })
 
@@ -1108,7 +1189,7 @@ const splitCell = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, entr
   const children = [
     h.span.class(numStyle[line.kind]).children(number === null ? '' : String(number)),
     h.span.class(styles.sign).children(sign[line.kind]),
-    h.span.class(styles.text).children(...textParts(h, line, ranges.get(entry.index))),
+    h.span.class(styles.text).children(...textParts(h, line, ranges.get(entry.index), model.tones[file.path]?.[toneKey(line)])),
   ]
   if (sideOf(line) !== side)
     return h.div
@@ -1174,7 +1255,7 @@ const gapView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, index:
           h.span.class(styles.num).children(String(gap.from + at + gap.offset)),
           h.span.class(styles.num).children(String(gap.from + at)),
           h.span.class(styles.sign).children(' '),
-          h.span.class(styles.text).children(text === '' ? ' ' : text),
+          h.span.class(styles.text).children(...textParts(h, { kind: 'context', text }, undefined, model.tones[file.path]?.[`n${gap.from + at}`])),
         ),
     )
   const count = gap.to - gap.from + 1
@@ -1651,6 +1732,7 @@ export const ReviewNoDeps = ReviewDef.make({
       gaps: [],
       context: {},
       comments: null,
+      tones: {},
     }).run(LoadThreadDiff.make()),
   update: {
     Loaded: ($, { diff, comments }) => {
@@ -1669,7 +1751,7 @@ export const ReviewNoDeps = ReviewDef.make({
         error: '',
         busy: false,
         images,
-      }).run(...reads)
+      }).run(...reads, highlightRead(diff))
     },
     Refused: ($, { hint }) => $.evolve({ diff: null, note: hint, error: '', busy: false }),
     SelectedFile: ($, { path }) => $.evolve({ ...atFile($.model, path), fold: { ...$.model.fold, [path]: true }, treeOpen: false }),
@@ -1696,7 +1778,16 @@ export const ReviewNoDeps = ReviewDef.make({
       if ($.model.context[path] !== undefined) return $.evolve({ gaps })
       return $.evolve({ gaps }).run(LoadContext.make({ threadId: $.model.threadId, path }))
     },
-    ContextLoaded: ($, { path, lines }) => $.evolve({ context: { ...$.model.context, [path]: { lines, error: '' } } }),
+    // The whole new file coloured at once: its unchanged lines, and its added lines read in the file's full grammar state.
+    ContextLoaded: ($, { path, lines }) => {
+      const read = $.evolve({ context: { ...$.model.context, [path]: { lines, error: '' } } })
+      if (Highlight.languageOf(path) === undefined) return read
+      return read.run(HighlightDiff.make({ sources: [{ path, keys: lines.map((_, at) => `n${at + 1}`), text: lines.join('\n') }] }))
+    },
+    Toned: ($, { tones }) =>
+      $.evolve({
+        tones: { ...$.model.tones, ...Object.fromEntries(Object.entries(tones).map(([path, lines]) => [path, { ...$.model.tones[path], ...lines }])) },
+      }),
     ContextFailed: ($, { path, message }) => $.evolve({ context: { ...$.model.context, [path]: { lines: [], error: message } } }),
     ToggledLayout: ($, { layout }) => $.evolve({ layout }),
     // Without the annotations plugin a line has nowhere to keep a comment: no input opens.
@@ -1835,7 +1926,7 @@ export const ReviewEvents = IslandEvents
 
 /** Review on Effect UI: its Commands read and write through the page's connection, provided by the island. */
 export const Review = ReviewNoDeps.pipe(
-  Component.provide([LoadThreadDiff.layer, Comment.layer, MarkViewed.layer, LoadImage.layer, LoadContext.layer], { local: true }),
+  Component.provide([LoadThreadDiff.layer, Comment.layer, MarkViewed.layer, LoadImage.layer, LoadContext.layer, HighlightDiff.layer], { local: true }),
 )
 
 export default { component: Review, events: ReviewEvents } satisfies IslandModule

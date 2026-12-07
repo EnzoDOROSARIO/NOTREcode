@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { FilesText } from '../src/ui/files-text.ts'
+import { Highlight } from '@maocode/web-plugin/highlight'
 
 /** The Files panel's find (VS Code's ⌘F box): where a query matches, and how a coloured line splits around a match. */
 describe('the Files panel text', () => {
@@ -57,7 +58,7 @@ describe('the Files panel text', () => {
   })
 
   it('cuts a line’s coloured tokens at the edges of its matches and keeps each token’s colour', () => {
-    const pieces = FilesText.splitPieces({
+    const pieces = Highlight.splitPieces({
       tokens: [
         { text: 'const', tone: 'keyword' },
         { text: ' retry = 1', tone: null },

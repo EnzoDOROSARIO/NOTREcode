@@ -1453,7 +1453,7 @@ const lineText = (
 ): View.Children<FilesMessage> => {
   if (text === '') return [' ']
   const coloured = tokens !== undefined && tokens.map(token => token.text).join('') === text ? tokens : [{ text, tone: null }]
-  return FilesText.splitPieces({ tokens: coloured, ranges: find.ranges }).map(piece => {
+  return Highlight.splitPieces({ tokens: coloured, ranges: find.ranges }).map(piece => {
     const tone = piece.tone ?? undefined
     const toned = tone === undefined ? false : Highlight.toneClasses[tone]
     if (piece.match === null) return toned === false ? piece.text : h.span.attr('data-tone', tone).class(toned).children(piece.text)

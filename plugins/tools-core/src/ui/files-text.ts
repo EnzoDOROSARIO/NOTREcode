@@ -125,40 +125,6 @@ const findMatches = (input: { readonly text: string; readonly query: string }): 
   return found
 }
 
-/** A run of one line's text: its highlighter tone (null for plain) and, when a match covers it, which match. */
-interface Piece<T> {
-  readonly text: string
-  readonly tone: T | null
-  /** The index of the match (in the file's match list) this run belongs to; null outside every match. */
-  readonly match: number | null
-}
-
-/**
- * One line's tokens cut at the edges of the matches on it, so a match draws as a mark over the colours without losing
- * them. `ranges` are this line's matches with their index in the whole file's list.
- */
-const splitPieces = <T>(input: {
-  readonly tokens: ReadonlyArray<{ readonly text: string; readonly tone: T | null }>
-  readonly ranges: ReadonlyArray<{ readonly start: number; readonly end: number; readonly index: number }>
-}): ReadonlyArray<Piece<T>> => {
-  if (input.ranges.length === 0) return input.tokens.map(token => ({ text: token.text, tone: token.tone, match: null }))
-  const cuts = [...new Set(input.ranges.flatMap(range => [range.start, range.end]))]
-  const pieces: Array<Piece<T>> = []
-  let offset = 0
-  for (const token of input.tokens) {
-    const end = offset + token.text.length
-    const inside = cuts.filter(cut => cut > offset && cut < end)
-    const edges = [offset, ...inside, end]
-    for (const [at, from] of edges.slice(0, -1).entries()) {
-      const to = edges[at + 1] ?? end
-      const range = input.ranges.find(each => from >= each.start && to <= each.end)
-      pieces.push({ text: token.text.slice(from - offset, to - offset), tone: token.tone, match: range?.index ?? null })
-    }
-    offset = end
-  }
-  return pieces
-}
-
 /** A path a Markdown link names, from the file it sits in: `../a.md` and `./b.md` resolve, `/c.md` is the workspace root's. */
 const resolveLink = (input: { readonly from: string; readonly target: string }) => {
   const segments = input.target.startsWith('/') ? [] : input.from.split('/').slice(0, -1)
@@ -208,12 +174,11 @@ const compact = <F>(folder: ChangedFolder<F>, label: string): ChangedFolder<F> =
 /** The changed files as a folder tree, folders first and by name at each level, single-child chains compacted. */
 const changedTree = <F extends { readonly path: string }>(files: ReadonlyArray<F>): ChangedFolder<F> => buildFolder('', files)
 
-/** The Files panel's pure text helpers, one namespace: find, the token split around matches, a change's line marks. */
+/** The Files panel's pure text helpers, one namespace: links, the changed-files tree, find and a change's line marks. */
 export class FilesText {
   static readonly resolveLink = resolveLink
   static readonly changedTree = changedTree
   static readonly changeBlocks = changeBlocks
   static readonly findMatches = findMatches
-  static readonly splitPieces = splitPieces
   static readonly lineChanges = lineChanges
 }
