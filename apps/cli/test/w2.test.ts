@@ -4,7 +4,7 @@ import { ConfigProvider, Deferred, Effect, Fiber, Layer, Ref, Stdio, Stream, Ter
 import { FetchHttpClient } from 'effect/http'
 import { runCli } from '../src/cli.ts'
 import { Output, type OutputShape } from '../src/output.ts'
-import { runCliIn, runMainIn, scratch, type CliRunOptions } from './harness.ts'
+import { runCliIn, runMainIn, scratch, type CliRunOptions, withScript } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -141,9 +141,7 @@ describe.concurrent('agents and models', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const script = dirs.file('turns.json')
-        yield* dirs.writeFile(script, JSON.stringify([{ text: ['hi'] }]))
-        const env = { MAOCODE_SCRIPTED_MODEL: script }
+        const env = yield* withScript(dirs, [{ text: ['hi'] }])
         const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
 
         const all = yield* run(['models', 'list', '--json'])
@@ -174,9 +172,7 @@ describe.concurrent('usage', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const script = dirs.file('turns.json')
-        yield* dirs.writeFile(script, JSON.stringify([{ text: ['Hi.'], usage: { inputTokens: 12, outputTokens: 4 } }]))
-        const env = { MAOCODE_SCRIPTED_MODEL: script }
+        const env = yield* withScript(dirs, [{ text: ['Hi.'], usage: { inputTokens: 12, outputTokens: 4 } }])
         const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
         const chat = yield* run(['chat', 'new', 'usage turn', '--yes', '--json'])
         assert.isTrue(chat.success, chat.output)
@@ -231,14 +227,13 @@ describe.concurrent('decisions', () => {
         assert.include((yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['decisions'] })).stdout, 'no guard verdicts yet')
 
         // A turn whose fs.write parks on the ask guard records an `Ask` verdict in the ring the REPL keeps.
-        const script = dirs.file('turns.json')
-        yield* dirs.writeFile(script, JSON.stringify([{ text: ['Writing.'], toolCalls: [{ name: 'fs_write', params: { path: 'a.txt', content: 'hi' } }] }]))
+        const scripted = yield* withScript(dirs, [{ text: ['Writing.'], toolCalls: [{ name: 'fs_write', params: { path: 'a.txt', content: 'hi' } }] }])
         const repl = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
           args: ['repl'],
           lines: ['write a file', '/decisions', '/exit'],
-          env: { MAOCODE_SCRIPTED_MODEL: script },
+          env: scripted,
         })
         assert.isTrue(repl.success, repl.output)
         assert.include(repl.output, '⏸ approval needed: The agent wants to run fs.write — fs.write writes a.txt: +hi (approval mode ask)')
@@ -259,9 +254,7 @@ describe.concurrent('runs list, kinds and control', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const script = dirs.file('turns.json')
-        yield* dirs.writeFile(script, JSON.stringify([{ text: ['Done.'] }]))
-        const env = { MAOCODE_SCRIPTED_MODEL: script }
+        const env = yield* withScript(dirs, [{ text: ['Done.'] }])
         const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
         const chat = yield* run(['chat', 'new', 'run filters', '--yes', '--json'])
         assert.isTrue(chat.success, chat.output)
@@ -308,12 +301,10 @@ describe.concurrent('runs list, kinds and control', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const failing = dirs.file('fails.json')
-        yield* dirs.writeFile(failing, JSON.stringify([{ fail: 'server' }]))
-        const recovering = dirs.file('recovers.json')
-        yield* dirs.writeFile(recovering, JSON.stringify([{ text: ['Recovered.'] }]))
+        const failing = yield* withScript(dirs, [{ fail: 'server' }], 'fails.json')
+        const recovering = yield* withScript(dirs, [{ text: ['Recovered.'] }], 'recovers.json')
         const run = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
-        const failedChat = yield* run(['chat', 'new', 'fails once', '--yes'], { MAOCODE_SCRIPTED_MODEL: failing })
+        const failedChat = yield* run(['chat', 'new', 'fails once', '--yes'], failing)
         assert.isFalse(failedChat.success)
         const [failed] = parse<ReadonlyArray<{ runId: string; state: string }>>((yield* run(['runs', 'list', '--json'], {})).stdout)
         assert.strictEqual(failed?.state, 'failed')
@@ -322,7 +313,7 @@ describe.concurrent('runs list, kinds and control', () => {
         const pause = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['runs', 'pause', failed?.runId ?? ''], env: {} })
         assert.strictEqual(pause.exitCode, 1)
         assert.include(pause.stderr, 'only a running run can be paused')
-        const noopResume = yield* run(['runs', 'resume', failed?.runId ?? '', '--json'], { MAOCODE_SCRIPTED_MODEL: failing })
+        const noopResume = yield* run(['runs', 'resume', failed?.runId ?? '', '--json'], failing)
         assert.isTrue(noopResume.success, noopResume.output)
         // Resuming a failed run replays it; the same failing script fails it again, and the command reports that state.
         assert.strictEqual(parse<{ state: string }>(noopResume.stdout).state, 'failed')
@@ -331,13 +322,13 @@ describe.concurrent('runs list, kinds and control', () => {
         const unknownResume = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['runs', 'resume', 'nope', '--json'], env: {} })
         assert.strictEqual(unknownResume.exitCode, 4)
 
-        const retried = yield* run(['runs', 'retry', failed?.runId ?? '', '--json'], { MAOCODE_SCRIPTED_MODEL: recovering })
+        const retried = yield* run(['runs', 'retry', failed?.runId ?? '', '--json'], recovering)
         assert.isTrue(retried.success, retried.output)
         const summary = parse<{ runId: string; state: string }>(retried.stdout)
         assert.deepStrictEqual([summary.runId, summary.state], [failed?.runId, 'completed'])
         assert.include((yield* run(['runs', 'show', failed?.runId ?? '', '--json'], {})).stdout, '"state": "completed"')
 
-        const human = yield* run(['runs', 'retry', failed?.runId ?? ''], { MAOCODE_SCRIPTED_MODEL: recovering })
+        const human = yield* run(['runs', 'retry', failed?.runId ?? ''], recovering)
         assert.isFalse(human.success, 'a completed run cannot be retried')
         assert.include(human.failure?.message ?? '', 'completed')
       }),
@@ -358,9 +349,7 @@ describe.concurrent('runs list, kinds and control', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const script = dirs.file('turns.json')
-        yield* dirs.writeFile(script, JSON.stringify([{ text: ['Done.'] }]))
-        const env = { MAOCODE_SCRIPTED_MODEL: script }
+        const env = yield* withScript(dirs, [{ text: ['Done.'] }])
         const chat = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['chat', 'new', 'watched', '--yes', '--json'], env })
         assert.isTrue(chat.success, chat.output)
         const { runId } = parse<{ runId: string }>(chat.stdout)

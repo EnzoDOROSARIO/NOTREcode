@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { messageText } from '@maocode/threads/cli/message-text'
 import { Effect, type Scope } from 'effect'
-import { recordOutput, runCliIn, runMainIn, scratch, startCli } from './harness.ts'
+import { recordOutput, runCliIn, runMainIn, scratch, startCli, withScript } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -127,9 +127,7 @@ describe.concurrent('threads steer and interrupt', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const script = dirs.file('turns.json')
-        yield* dirs.writeFile(script, JSON.stringify([{ text: ['Writing.'], toolCalls: [{ name: 'fs_write', params: { path: 'a.txt', content: 'hi' } }] }]))
-        const env = { MAOCODE_SCRIPTED_MODEL: script }
+        const env = yield* withScript(dirs, [{ text: ['Writing.'], toolCalls: [{ name: 'fs_write', params: { path: 'a.txt', content: 'hi' } }] }])
         const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
         // Without --yes and without a terminal, the turn parks on the fs.write approval and the command exits 1.
         const parked = yield* run(['chat', 'new', 'write a file'])
@@ -193,15 +191,10 @@ describe.concurrent('threads digest', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const script = dirs.file('turns.json')
-        yield* dirs.writeFile(
-          script,
-          JSON.stringify([
-            { text: ['Writing.'], toolCalls: [{ name: 'fs_write', params: { path: 'notes.md', content: '# notes\n' } }] },
-            { text: ['Wrote notes.md.'] },
-          ]),
-        )
-        const env = { MAOCODE_SCRIPTED_MODEL: script }
+        const env = yield* withScript(dirs, [
+          { text: ['Writing.'], toolCalls: [{ name: 'fs_write', params: { path: 'notes.md', content: '# notes\n' } }] },
+          { text: ['Wrote notes.md.'] },
+        ])
         const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
         const chat = yield* run(['chat', 'new', 'Write notes.md', '--yes', '--json'])
         assert.isTrue(chat.success, chat.output)
@@ -296,9 +289,8 @@ describe.concurrent('threads digest', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const script = dirs.file('fails.json')
-        yield* dirs.writeFile(script, JSON.stringify([{ fail: 'server' }]))
-        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env: { MAOCODE_SCRIPTED_MODEL: script } })
+        const env = yield* withScript(dirs, [{ fail: 'server' }], 'fails.json')
+        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
         assert.isFalse((yield* run(['chat', 'new', 'fails', '--yes'])).success)
         const [failedThread] = parse<{ threads: ReadonlyArray<{ id: string }> }>((yield* run(['threads', 'list', '--json'])).stdout).threads
         const failed = parse<DigestJson>((yield* run(['threads', 'digest', failedThread?.id ?? '', '--json'])).stdout)
