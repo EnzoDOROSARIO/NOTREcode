@@ -492,12 +492,16 @@ whiteboard.remove
 whiteboard.restore
 whiteboard.update
 workspace.root
+workspaces.autoLand
 workspaces.changes
 workspaces.create
 workspaces.diff
 workspaces.forgeInspection
 workspaces.get
 workspaces.integrate
+workspaces.landAll
+workspaces.landReady
+workspaces.landing
 workspaces.list
 workspaces.project
 workspaces.recipe
