@@ -629,10 +629,11 @@ export type TrackerIssue = typeof TrackerIssue.Type
 export const backlogTrackerFetch = defineOperation({
   id: 'backlog.tracker.fetch',
   kind: 'query',
-  description: 'Internal: the issues of one tracker source, open and closed. Implemented per source `kind`.',
+  description:
+    'Internal: the issues of one tracker source, open and closed, and whether that is all of them (`complete`): only a complete read may count an issue as gone. Implemented per source `kind`.',
   seam: true,
   input: Schema.Struct({ source: TrackerSource }),
-  output: Schema.Struct({ issues: Schema.Array(TrackerIssue) }),
+  output: Schema.Struct({ issues: Schema.Array(TrackerIssue), complete: Schema.Boolean }),
   error: TrackerFailure,
   matchKey: input => input.source.kind,
 })

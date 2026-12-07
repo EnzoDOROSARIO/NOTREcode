@@ -4,7 +4,7 @@
 file:
 
 ```
-gh issue list --repo <repo> --state all --limit 500 --json number,title,body,state,labels,updatedAt,url,comments
+gh issue list --repo <repo> --state all --limit 10001 --json number,title,body,state,labels,updatedAt,url,comments
 gh issue comment <number> --repo <repo> --body <text>
 ```
 

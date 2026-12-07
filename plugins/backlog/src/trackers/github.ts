@@ -64,6 +64,9 @@ const collect = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>)
       state.bytes > maxOutputBytes ? state : { text: state.text + decoder.decode(chunk, { stream: true }), bytes: state.bytes + chunk.length },
   ).pipe(Effect.map(state => state.text))
 
+/** Issues read per GitHub source: `gh issue list` pages through the API until it has this many. */
+const githubReadLimit = 10_000
+
 export const makeGithubTracker = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 
@@ -130,7 +133,7 @@ export const makeGithubTracker = Effect.gen(function* () {
         '--state',
         'all',
         '--limit',
-        '500',
+        String(githubReadLimit + 1),
         '--json',
         'number,title,body,state,labels,updatedAt,url,comments',
         ...labels,
@@ -145,7 +148,8 @@ export const makeGithubTracker = Effect.gen(function* () {
             }),
         ),
       )
-      return { issues: issues.map(issue => toIssue(repo, issue)) }
+      // `gh` pages through the API up to the limit; one more than the limit says whether anything was left unread.
+      return { issues: issues.slice(0, githubReadLimit).map(issue => toIssue(repo, issue)), complete: issues.length <= githubReadLimit && labels.length === 0 }
     })
 
   const push = (source: TrackerSource, key: string, change: TrackerChange) =>

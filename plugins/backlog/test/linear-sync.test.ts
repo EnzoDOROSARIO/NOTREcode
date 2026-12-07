@@ -2,7 +2,16 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel'
 import { Effect, Redacted, type Scope } from 'effect'
-import { backlogGet, backlogList, backlogMove, backlogReady, backlogSync, backlogTrackerPush, type TrackerSource } from '../src/contracts.ts'
+import {
+  backlogGet,
+  backlogList,
+  backlogMove,
+  backlogReady,
+  backlogSync,
+  backlogTrackerFetch,
+  backlogTrackerPush,
+  type TrackerSource,
+} from '../src/contracts.ts'
 import { fakeLinear } from './fake-linear.ts'
 import { scratch, session } from './harness.ts'
 
@@ -24,6 +33,8 @@ describe('linear sync', () => {
         },
         Effect.gen(function* () {
           const kernel = yield* Kernel
+          const read = yield* kernel.invoke(backlogTrackerFetch, { source })
+          assert.deepStrictEqual([read.complete, read.issues[0]?.id], [true, 'uuid-ENG-7'], 'every page read, the UUID carried')
           const [first] = yield* kernel.invoke(backlogSync, {})
           assert.isNull(first?.error ?? null)
           assert.deepStrictEqual(first?.started, [], 'without autoStart no run is started')

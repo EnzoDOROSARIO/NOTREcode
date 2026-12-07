@@ -126,6 +126,8 @@ export const makeLinearTracker = (options: { readonly resolveSecret: ResolveSecr
         const data = yield* call(source, linearIssuesQuery, { team: yield* teamOf(source) }, IssuesData)
         const labels = source.labels ?? []
         return {
+          // Every page was read (the client fails rather than stopping short), so the label filter is the only narrowing.
+          complete: labels.length === 0,
           issues: data.issues.nodes.filter(issue => labels.every(label => issue.labels.nodes.some(each => each.name === label))).map(toIssue),
         }
       })
