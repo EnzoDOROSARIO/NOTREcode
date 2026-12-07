@@ -415,6 +415,11 @@ export const InstallationConfigFile = Schema.Struct({
       maxFrameBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_024, maximum: 64 * 1024 * 1024 }))),
       /** Invocations and streams one transport connection may run at once. Default 256; read when the server starts. */
       maxInFlight: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))),
+      /**
+       * How long a `mao serve` that handed its port to a successor keeps watching it: a successor that dies before it
+       * binds or within this window gives the port back to this server. Default 30 s; `MAOCODE_SERVE_PROBATION_MS` overrides it.
+       */
+      probationMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3_600_000 }))),
     }),
   ),
   /** `ALIAS → VARIABLE`. The key's `u` flag lets the pattern reach the JSON Schema, so a form keeps the value type. */
@@ -470,6 +475,7 @@ export const MaocodeConfig = Schema.Struct({
     expose: Schema.Array(Schema.String),
     maxFrameBytes: Schema.optionalKey(Schema.Int),
     maxInFlight: Schema.optionalKey(Schema.Int),
+    probationMs: Schema.optionalKey(Schema.Int),
   }),
   fleet: Schema.Struct({
     enabled: Schema.Boolean,
@@ -519,6 +525,23 @@ export const invalidConfig = (options: { readonly file: string | null; readonly 
 /** Stands for the built-in default list in `server.expose`, so a config can add to it without copying it. */
 export const defaultExposure = '@default'
 const defaultPort = 7340
+
+/** The resolved `server` section, written field by field while it is built. */
+type ServerSection = { -readonly [Key in keyof MaocodeConfig['server']]: MaocodeConfig['server'][Key] }
+
+/** `server` with its defaults; the optional limits are set only when the file sets them. */
+const serverSettings = (file: InstallationConfigFile['server']): MaocodeConfig['server'] => {
+  const server: ServerSection = {
+    host: file?.host ?? '127.0.0.1',
+    port: file?.port ?? defaultPort,
+    tokens: file?.tokens ?? [],
+    expose: file?.expose ?? [defaultExposure],
+  }
+  if (file?.maxFrameBytes !== undefined) server.maxFrameBytes = file.maxFrameBytes
+  if (file?.maxInFlight !== undefined) server.maxInFlight = file.maxInFlight
+  if (file?.probationMs !== undefined) server.probationMs = file.probationMs
+  return server
+}
 /** The kernel's own default, repeated so `runtime.info` and `config.get` can show it. */
 const defaultPlanCacheCapacity = 1_024
 
@@ -608,14 +631,7 @@ export const mergeConfig = (options: {
       builtin,
       installed,
     },
-    server: {
-      host: installation.server?.host ?? '127.0.0.1',
-      port: installation.server?.port ?? defaultPort,
-      tokens: installation.server?.tokens ?? [],
-      expose: installation.server?.expose ?? [defaultExposure],
-      ...(installation.server?.maxFrameBytes === undefined ? {} : { maxFrameBytes: installation.server.maxFrameBytes }),
-      ...(installation.server?.maxInFlight === undefined ? {} : { maxInFlight: installation.server.maxInFlight }),
-    },
+    server: serverSettings(installation.server),
     fleet,
     federation: {
       enabled: installation.federation?.enabled ?? false,

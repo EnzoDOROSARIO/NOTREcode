@@ -299,6 +299,7 @@ export const runServe = (options: ServeOptions) =>
       const address = yield* Ref.make(Option.none<string>())
       const restart = yield* serveHandoff.restartWith({ home: prepared.home, address, ownerPipe: Option.isSome(ownerLoss) })
       const handoff = Option.isSome(previous) ? serveHandoff.handoffTo(previous.value) : undefined
+      const draining = yield* Ref.make(false)
       return yield* withCliRuntime(
         ({ kernel }) =>
           Effect.gen(function* () {
@@ -350,7 +351,7 @@ export const runServe = (options: ServeOptions) =>
             yield* announce({ kernel, runtime, url: running.url, out, page: options.page ?? 'app' })
             return yield* Effect.raceFirst(
               Effect.scoped(whenStopped),
-              Effect.scoped(serveHandoff.whenHandedOff({ kernel, runtime, url: running.url, out })),
+              Effect.scoped(serveHandoff.whenHandedOff({ kernel, runtime, url: running.url, out, draining })),
             ).pipe(
               Effect.ensuring(
                 Effect.gen(function* () {
@@ -365,7 +366,7 @@ export const runServe = (options: ServeOptions) =>
         {
           mode: 'server',
           pluginLoad: 'config',
-          plugins: [announcer],
+          plugins: [announcer, serveHandoff.drainGate(draining)],
           server: { host: prepared.host, port, handoff, restart },
         },
       )

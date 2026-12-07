@@ -323,6 +323,8 @@ export interface RuntimeShape {
    * the relay connection, which the successor runs; the kernel keeps running to finish its runs. Nothing elsewhere.
    */
   readonly release: Effect.Effect<void>
+  /** Binds the released address again (`ServerControl.rebind`): a takeover whose successor died gives the port back. */
+  readonly rebind: Effect.Effect<Option.Option<RunningServer>, unknown>
 }
 
 export class Runtime extends Context.Service<Runtime, RuntimeShape>()('maocode/runtime/Runtime') {}
@@ -1018,6 +1020,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           server: bootAddress,
           address,
           release: Option.isSome(serving) ? Effect.andThen(serving.value.release, Scope.close(background, Exit.void)) : Effect.void,
+          rebind: Option.isSome(serving) ? Effect.map(serving.value.rebind, Option.some) : Effect.succeedNone,
         }
         return runtime
       }).pipe(Effect.withSpan('runtime boot', { attributes: { profile } }))

@@ -8,7 +8,7 @@ import {
   type RunningServer,
   Unauthenticated,
 } from '@maocode/transport'
-import { type Duration, Effect, Exit, Layer, Option, Path, Redacted, Ref, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
+import { Duration, Effect, Exit, Layer, Option, Path, Redacted, Ref, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { artifactsRoute } from './artifacts-mount.ts'
 import { cacheRoute } from './cache-mount.ts'
@@ -90,6 +90,9 @@ export interface ServerHandoff {
   readonly within: Duration.Input
 }
 
+/** How long a rebind waits for a dead successor's listener to let the port go. */
+const handoffSettle = Duration.seconds(10)
+
 /** Node's `listen` error for a port another socket holds, decoded from the cause `ServeError` carries. */
 const AddressInUse = Schema.Struct({ cause: Schema.Struct({ code: Schema.Literal('EADDRINUSE') }) })
 const addressInUse = Schema.is(AddressInUse)
@@ -108,6 +111,11 @@ export interface ServerControl {
    * the kernel keeps running the work it holds. A server handing its port to a successor calls it.
    */
   readonly release: Effect.Effect<void>
+  /**
+   * Binds the address this server served before `release` again (its bound port, also for `--port 0`): a successor
+   * that died before or just after it bound gives the port back. Retries a moment while the dead listener lets go.
+   */
+  readonly rebind: Effect.Effect<RunningServer, unknown>
 }
 
 /** Resolves every `server.tokens` reference; a missing secret or a reused value stops the server from starting. */
@@ -427,6 +435,18 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
         }).pipe(Effect.provideContext(services), Effect.provideService(Scope.Scope, runtimeScope), Effect.withSpan('runtime server update')),
       ),
     release: lock.withPermit(Effect.flatMap(Ref.get(current), each => Scope.close(each.scope, Exit.void))).pipe(Effect.withSpan('runtime server release')),
+    rebind: lock.withPermit(
+      Effect.gen(function* () {
+        const released = yield* Ref.get(current)
+        const port = Number(new URL(released.address.url).port)
+        const config = { ...options.config, server: { ...options.config.server, host: released.host, port } }
+        const fresh = yield* bind(config, live.web).pipe(
+          Effect.retry({ while: addressInUse, schedule: Schedule.spaced('10 millis').pipe(Schedule.upTo({ duration: handoffSettle })) }),
+        )
+        yield* Ref.set(current, { ...fresh, port: released.port })
+        return fresh.address
+      }).pipe(Effect.provideContext(services), Effect.provideService(Scope.Scope, runtimeScope), Effect.withSpan('runtime server rebind')),
+    ),
   }
   return control
 })

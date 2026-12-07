@@ -857,8 +857,14 @@ installed now, writing to `<home>/logs/serve.log`. The successor boots its whole
 binds the same port once the old server lets go (SIGUSR2). The old one stops accepting, so open pages reconnect and
 resume their streams, finishes every run it drives (external CLI turns included) and exits; past
 `MAOCODE_SERVE_DRAIN_MS` (default 15 min) it interrupts the rest, and the successor resumes them from the journal. A
-build swapped in place by `mao-update` (`dist-swap.ts`) keeps the old server's lazy chunks until it exits. Proof:
-`test/serve-takeover.system.test.ts`; design: plans/03-harness.md "Zero-downtime `mao serve` restart".
+build swapped in place by `mao-update` (`dist-swap.ts`) keeps the old server's lazy chunks until it exits.
+
+The old server watches its successor for `server.probationMs` (default 30 s; `MAOCODE_SERVE_PROBATION_MS` overrides it)
+and starts no new run meanwhile. A successor that dies before it binds, or within that window, gives the port back: the
+old server binds the same address again, names itself in the lock and in `servers/served.json`, starts work again and
+takes back the runs the successor leased once their leases lapse; `mao serve restart` says the new server stopped and
+names its log. Proof: `test/serve-takeover.system.test.ts` (a successor killed at boot and just after it bound);
+design: plans/03-harness.md "Zero-downtime `mao serve` restart".
 
 ## Backup and plugin scaffolds
 

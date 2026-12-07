@@ -1,3 +1,4 @@
+import { Host } from '@maocode/host'
 import { serveRestart, type ServeRestarted } from '@maocode/runtime-contracts/serve-restart'
 import { Effect, Option, Schedule } from 'effect'
 import { cliErrors } from '../errors.ts'
@@ -9,11 +10,11 @@ import { CliSettings } from '../settings.ts'
 /** How long `mao serve restart` waits for the next server to boot and take the port over. */
 const readyWithin = '2 minutes'
 
-/** Whether the next server serves: the home's record names its pid and answers `/health`. */
-const serving = Effect.fn('serve restart ready')(function* (options: { readonly home: string; readonly pid: number }) {
+/** Where the next server is: serving (the home's record names its pid and answers `/health`), gone, or still booting. */
+const nextServer = Effect.fn('serve restart ready')(function* (options: { readonly home: string; readonly pid: number }) {
   const record = yield* served.recorded(options.home)
-  if (Option.isNone(record) || record.value.pid !== options.pid) return false
-  return Option.isSome(yield* served.liveOrigin(options.home))
+  if (Option.isSome(record) && record.value.pid === options.pid && Option.isSome(yield* served.liveOrigin(options.home))) return 'serving' as const
+  return (yield* (yield* Host).isAlive(options.pid)) ? ('booting' as const) : ('gone' as const)
 })
 
 /**
@@ -32,10 +33,16 @@ export const restartServe = Effect.gen(function* () {
       'server_unreachable',
     )
   const started: ServeRestarted = yield* ServerCalls.rendered(target.value, serveRestart, {})
-  const ready = yield* serving({ home, pid: started.nextPid }).pipe(
-    Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: done => done }),
+  const ready = yield* nextServer({ home, pid: started.nextPid }).pipe(
+    Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: state => state !== 'booting' }),
     Effect.timeoutOption(readyWithin),
   )
+  // The running server takes its port back from a successor that died, so the person learns it at once, not in 2 minutes.
+  if (Option.contains(ready, 'gone'))
+    return yield* cliErrors.failure(
+      `the next \`mao serve\` (pid ${String(started.nextPid)}) stopped before it served ${started.url}; pid ${String(started.previousPid)} keeps serving`,
+      `Read why in ${started.log}, fix what it reports, then run \`mao serve restart\` again.`,
+    )
   if (Option.isNone(ready))
     return yield* cliErrors.failure(
       `the next \`mao serve\` (pid ${String(started.nextPid)}) did not serve ${started.url} within ${readyWithin}; pid ${String(started.previousPid)} keeps serving`,

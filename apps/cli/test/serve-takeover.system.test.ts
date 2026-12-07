@@ -355,7 +355,12 @@ const restartAcrossACliTurn = (options: { readonly bundle: string }) =>
       bundle: options.bundle,
       home,
       cwd: project,
-      env: { MAOCODE_SHARED_SERVER: 'off', MAOCODE_SERVE_DRAIN_MS: '120000', PATH: `${bin}:${globalThis.process?.env.PATH ?? ''}` },
+      env: {
+        MAOCODE_SHARED_SERVER: 'off',
+        MAOCODE_SERVE_DRAIN_MS: '120000',
+        MAOCODE_SERVE_PROBATION_MS: '5000',
+        PATH: `${bin}:${globalThis.process?.env.PATH ?? ''}`,
+      },
     })
     const oldPid = served.pid
     const token = (yield* fs.readFileString(path.join(home, 'secrets', 'SERVER_OWNER'))).trim()
@@ -384,7 +389,8 @@ const restartAcrossACliTurn = (options: { readonly bundle: string }) =>
     const restarted = yield* mao({ bundle: options.bundle, home, cwd: project, args: ['serve', 'restart', '--json'] })
     assert.strictEqual(restarted.code, 0, `mao serve restart: ${restarted.stderr}${restarted.stdout}`)
     const receipt = Schema.decodeUnknownSync(Restarted)(restarted.stdout.trim().split('\n').at(-1) ?? '')
-    // The point of the keeper: the old server leaves while the CLI turn is still mid-way, instead of draining it.
+    // The point of the keeper: the old server leaves while the CLI turn is still mid-way, instead of draining it (once its
+    // successor lived through the 5 s probation this test sets).
     yield* eventually(
       Effect.map(host.isAlive(oldPid), alive => !alive),
       '30 seconds',

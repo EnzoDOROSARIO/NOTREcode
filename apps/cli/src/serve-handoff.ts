@@ -1,8 +1,9 @@
 import { Host, titleProcess } from '@maocode/host'
-import { CurrentInvocation, type KernelShape, withInvocation } from '@maocode/kernel'
-import type { RuntimeShape } from '@maocode/runtime'
+import { contribute, CurrentInvocation, definePlugin, type KernelShape, Verdict, whenLoaded, withInvocation } from '@maocode/kernel'
+import { bootRecovery, type MaocodeConfig, recoveryConcurrency, type RuntimeShape } from '@maocode/runtime'
+import { RecoveryReport, runsStart } from '@maocode/runs/contracts'
 import { ServeRestartFailed } from '@maocode/runtime-contracts/serve-restart'
-import { Config, Duration, Effect, FileSystem, Option, Path, Ref, Result, Schedule, Schema, Stream } from 'effect'
+import { Config, Duration, Effect, FileSystem, Option, Path, Queue, Ref, Result, Schedule, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
 import type { OutputShape } from './output.ts'
 import { served } from './served.ts'
@@ -26,6 +27,44 @@ const drainCap = Config.option(Config.Int('MAOCODE_SERVE_DRAIN_MS')).pipe(
   Effect.orElseSucceed(() => Option.none<number>()),
   Effect.map(Option.match({ onNone: () => Duration.minutes(15), onSome: Duration.millis })),
 )
+
+/**
+ * How long a handed-off server watches its successor before it trusts it: `server.probationMs` (default 30 s), with
+ * `MAOCODE_SERVE_PROBATION_MS` overriding it. A successor that dies before it binds or within it gets the port back.
+ */
+const probationOf = (config: MaocodeConfig) =>
+  Config.option(Config.Int('MAOCODE_SERVE_PROBATION_MS')).pipe(
+    Effect.orElseSucceed(() => Option.none<number>()),
+    Effect.map(Option.match({ onNone: () => Duration.millis(config.server.probationMs ?? 30_000), onSome: Duration.millis })),
+  )
+
+/** How often a serving server reads whether the successor its lock names died before it asked for the port. */
+const lockPoll = Schedule.spaced('1 second')
+
+/**
+ * While a server is handed off it starts nothing: its successor already runs the home's triggers, schedules and chat,
+ * and two servers starting the same work would run it twice. One guard on `runs.start` covers every way new work
+ * starts (a turn, a trigger, a chat message, a backlog dispatch); a run it already drives keeps going, children included,
+ * because those start inside the run.
+ */
+const drainGate = (draining: Ref.Ref<boolean>) =>
+  definePlugin({
+    id: 'serve-drain-gate',
+    version: '0.1.0',
+    setup: Effect.succeed([
+      whenLoaded(
+        contribute(runsStart).admit({
+          name: 'handed-off',
+          guard: () =>
+            Effect.map(Ref.get(draining), handedOff =>
+              handedOff
+                ? Verdict.deny('this `mao serve` handed its port to a successor and starts no new run; call the server at the same address again')
+                : Verdict.allow,
+            ),
+        }),
+      ),
+    ]),
+  })
 
 /** How long a successor waits for the old listener to close once asked. */
 const handoffWithin = Duration.seconds(10)
@@ -73,30 +112,121 @@ const handoffTo = (previous: number) => ({
 })
 
 /**
- * The old server's side, raced against its stop signals: on SIGUSR2 it lets the port go, retitles itself for whoever
- * reads a process list (golden rule 13: it names the server it handed over to), and returns once its runs finished or
- * the cap passed. Its caller's scope then closes as on any stop, which interrupts what is left and releases its leases.
+ * A successor that renamed the lock and then died before it asked for the port (a crash at boot): the lock names a dead
+ * pid while this server still serves. Take the lock back, so the home keeps exactly one server and `mao serve` refuses a
+ * second one. Runs only while this server holds its port.
  */
-const whenHandedOff = (options: { readonly kernel: KernelShape; readonly runtime: RuntimeShape; readonly url: string; readonly out: OutputShape }) =>
+const healLock = (options: { readonly home: string; readonly url: string; readonly out: OutputShape }) =>
   Effect.gen(function* () {
     const host = yield* Host
-    yield* host.onSignal('SIGUSR2').pipe(Stream.runHead)
-    const next = Option.match(yield* served.holder(options.runtime.config.home), { onNone: () => 'its successor', onSome: pid => `pid ${String(pid)}` })
-    yield* options.runtime.release
-    titleProcess(`mao serve :${portOf(options.url)} draining for ${next}`)
-    const cap = yield* drainCap
-    const handed = yield* handOver(options.kernel)
-    // Every other run finishes the step it is in and stops at the next one, its lease released for the successor
-    // (`runs.handover`); the drain then waits for steps, not whole turns.
-    yield* options.kernel.invokeEncoded('runs.handover', {}).pipe(Effect.ignore)
-    const own = driving(options.kernel).pipe(Effect.map(ids => ids.filter(id => !handed.has(id))))
-    const runs = yield* own
+    const holder = yield* served.holder(options.home)
+    // A successor that failed its boot cleanly removed the lock on its way out; one that crashed left its pid in it.
+    if (Option.isSome(holder) && (holder.value === host.pid || (yield* host.isAlive(holder.value)))) return
+    yield* served.reclaim(options.home)
+    const who = Option.match(holder, { onNone: () => 'the next `mao serve`', onSome: pid => `the next \`mao serve\` (pid ${String(pid)})` })
+    yield* options.out.status(`${who} stopped before it took ${options.url}; this server keeps serving it`)
+  }).pipe(
+    Effect.catchCause(cause => Effect.logWarning('serve: could not check the successor named in serve.lock', cause)),
+    Effect.repeat(lockPoll),
+    Effect.asVoid,
+  )
+
+/** What the probation watch saw: the successor died (when), or it lived through the whole window. */
+type Probation = { readonly _tag: 'Died'; readonly pid: number } | { readonly _tag: 'Kept' }
+
+/** Watches the successor for the probation window: `Died` as soon as its pid is gone, `Kept` once the window passed. */
+const watchSuccessor = (options: { readonly successor: Option.Option<number>; readonly probation: Duration.Duration }) =>
+  Effect.gen(function* () {
+    const host = yield* Host
+    if (Option.isNone(options.successor) || options.successor.value === host.pid) return { _tag: 'Kept' } satisfies Probation
+    const pid = options.successor.value
+    const died = yield* host.isAlive(pid).pipe(Effect.repeat({ schedule: drainPoll, while: alive => alive }), Effect.timeoutOption(options.probation))
+    return Option.isSome(died) ? ({ _tag: 'Died', pid } satisfies Probation) : ({ _tag: 'Kept' } satisfies Probation)
+  }).pipe(Effect.withSpan('serve handoff probation'))
+
+/**
+ * The successor died within probation: bind the address again, name this server in the lock and the served record,
+ * start work again, and take back the runs the successor leased through the journal's lease fence (each one once its
+ * dead owner's lease lapses, with a new claim epoch, so nothing it committed runs twice).
+ */
+const rollBack = (options: {
+  readonly kernel: KernelShape
+  readonly runtime: RuntimeShape
+  readonly url: string
+  readonly out: OutputShape
+  readonly draining: Ref.Ref<boolean>
+  readonly successor: number
+}) =>
+  Effect.gen(function* () {
+    const home = options.runtime.config.home
+    yield* options.runtime.rebind
+    yield* served.reclaim(home)
+    yield* served.record({ home, url: options.url })
+    yield* Ref.set(options.draining, false)
+    titleProcess(`mao serve :${portOf(options.url)}`)
     yield* options.out.status(
-      `handed ${options.url} to ${next}${handed.size === 0 ? '' : ` with ${String(handed.size)} CLI turn(s) it re-attaches to`}; finishing the current step of ${String(runs.length)} run(s) before exiting (at most ${Duration.format(cap)})`,
+      `the next \`mao serve\` (pid ${String(options.successor)}) died within its probation; ${options.url} is served by this server again`,
     )
-    if (runs.length === 0) return
-    const left = yield* own.pipe(Effect.repeat({ schedule: drainPoll, until: ids => ids.length === 0 }), Effect.timeoutOption(cap))
-    if (Option.isNone(left)) yield* options.out.status(`drain cap reached: interrupting what this server still drives; ${next} resumes it from the journal`)
+    yield* bootRecovery({
+      recover: options.kernel
+        .invokeEncoded('runs.recover', { concurrency: recoveryConcurrency })
+        .pipe(Effect.flatMap(Schema.decodeUnknownEffect(RecoveryReport))),
+    })
+  }).pipe(Effect.withSpan('serve handoff rollback'))
+
+/**
+ * The old server's side, raced against its stop signals: on SIGUSR2 it stops starting work, lets the port go, retitles
+ * itself for whoever reads a process list (golden rule 13: it names the server it handed over to), and watches its
+ * successor through probation. A successor that dies in that window gets the port back from this server (`rollBack`),
+ * which then serves on as before. Otherwise it returns once its runs finished or the cap passed; its caller's scope then
+ * closes as on any stop, which interrupts what is left and releases its leases.
+ */
+const whenHandedOff = (options: {
+  readonly kernel: KernelShape
+  readonly runtime: RuntimeShape
+  readonly url: string
+  readonly out: OutputShape
+  readonly draining: Ref.Ref<boolean>
+}) =>
+  Effect.gen(function* () {
+    const host = yield* Host
+    const home = options.runtime.config.home
+    // One subscription for the server's life: a SIGUSR2 between two takeovers is queued, never the default (exit).
+    const asked = yield* Queue.unbounded<void>()
+    yield* host.onSignal('SIGUSR2').pipe(
+      Stream.runForEach(() => Queue.offer(asked, undefined)),
+      Effect.forkScoped,
+    )
+    const probation = yield* probationOf(options.runtime.config)
+    for (;;) {
+      yield* Effect.raceFirst(Queue.take(asked), healLock({ home, url: options.url, out: options.out }))
+      const successor = yield* served.holder(home)
+      const next = Option.match(successor, { onNone: () => 'its successor', onSome: pid => `pid ${String(pid)}` })
+      yield* Ref.set(options.draining, true)
+      yield* options.runtime.release
+      titleProcess(`mao serve :${portOf(options.url)} draining for ${next}`)
+      yield* options.out.status(`handed ${options.url} to ${next}; watching it for ${Duration.format(probation)} before trusting it`)
+      const watched = yield* watchSuccessor({ successor, probation })
+      if (watched._tag === 'Died') {
+        yield* rollBack({ ...options, successor: watched.pid })
+        continue
+      }
+      const cap = yield* drainCap
+      // The successor proved itself: CLI turns move to it through their keepers, and every other run finishes the step it
+      // is in and stops at the next one, its lease released for the successor (`runs.handover`); the drain then waits for
+      // steps, not whole turns.
+      const handed = yield* handOver(options.kernel)
+      yield* options.kernel.invokeEncoded('runs.handover', {}).pipe(Effect.ignore)
+      const own = driving(options.kernel).pipe(Effect.map(ids => ids.filter(id => !handed.has(id))))
+      const runs = yield* own
+      yield* options.out.status(
+        `${next} passed its probation${handed.size === 0 ? '' : ` and re-attaches to ${String(handed.size)} CLI turn(s)`}; finishing the current step of ${String(runs.length)} run(s) before exiting (at most ${Duration.format(cap)})`,
+      )
+      if (runs.length === 0) return
+      const left = yield* own.pipe(Effect.repeat({ schedule: drainPoll, until: ids => ids.length === 0 }), Effect.timeoutOption(cap))
+      if (Option.isNone(left)) yield* options.out.status(`drain cap reached: interrupting what this server still drives; ${next} resumes it from the journal`)
+      return
+    }
   }).pipe(Effect.withSpan('serve handoff drain'))
 
 /**
@@ -207,4 +337,4 @@ const restartWith = (options: { readonly home: string; readonly address: Ref.Ref
     }).pipe(Effect.provideContext(services)),
   )
 
-export const serveHandoff = { handoffTo, whenHandedOff, recoverWhenGone, restartWith } as const
+export const serveHandoff = { handoffTo, whenHandedOff, recoverWhenGone, restartWith, drainGate } as const

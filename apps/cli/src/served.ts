@@ -283,6 +283,18 @@ const claim = (options: { readonly home: string; readonly maoCommand: string; re
   )
 
 /**
+ * Names this process in the lock again, renamed over whatever it holds: a successor that died after its takeover renamed
+ * the lock left a dead pid in it, and the server that keeps the home is this one.
+ */
+const reclaim = Effect.fn('served lock reclaim')(function* (home: string) {
+  const fs = yield* FileSystem.FileSystem
+  const host = yield* Host
+  const file = yield* lockFile(home)
+  yield* fs.writeFileString(`${file}.tmp`, JSON.stringify({ pid: host.pid }), { mode: 0o600 })
+  yield* fs.rename(`${file}.tmp`, file)
+})
+
+/**
  * The shared servers another command already started for this home, with their pids and addresses. `mao serve` runs its
  * own process and stops with it, so a daemon left over from a terminal session keeps running and keeps the home's
  * triggers and schedules: saying so is the only way a person learns that `kill` on the pid `mao serve` printed does not
@@ -303,4 +315,4 @@ const otherServers = (home: string): Effect.Effect<ReadonlyArray<{ readonly pid:
  * `liveOrigin` is the read a command that only needs the address makes (`mao threads list --remote`): what this home's
  * `mao serve` bound, and `None` when no record, a dead pid or a silent `/health` says none is running.
  */
-export const served = { requireOrigin, liveOrigin: origin, recorded, record, forget, otherServers, whereRequestsWait, claim, holder }
+export const served = { requireOrigin, liveOrigin: origin, recorded, record, forget, otherServers, whereRequestsWait, claim, holder, reclaim }
