@@ -93,21 +93,21 @@ describe('the agents screen', () => {
         )
         const threadId = open.model.selected ?? ''
         assert.notStrictEqual(threadId, '', 'the first message created the thread')
-        // `/agents` opens the screen: one row per preset, the seven built-ins in id order.
+        // `/agents` opens the screen: one row per preset, the eight built-ins in id order.
         yield* term.type('/agents')
         yield* frameMatching(frames, seen => seen.text.includes('/agents') && seen.model.focus === 'composer', 'the slash row')
         yield* term.press('return')
         const shown = yield* frameMatching(frames, inScreen, 'the agents screen')
-        assert.include(shown.text, 'Agents · 7', 'the box names the screen and how many presets it lists')
+        assert.include(shown.text, 'Agents · 8', 'the box names the screen and how many presets it lists')
         assert.include(shown.text, '○ reviewer', 'a preset the thread does not run is unmarked')
         assert.include(shown.text, '● planner', 'the preset the open thread follows is marked')
         assert.include(shown.text, 'approvals ask', 'the reviewer row says it asks before every change')
         assert.include(shown.text, '12 tools', 'each row counts the tools the preset narrows the agent to')
         yield* snapshot('agents', shown)
 
-        // Enter shows the picked preset: the cursor starts on the first row, `designer`; three rows down is `planner`.
-        assert.strictEqual(selectedOf(shown), 'designer', 'the cursor opens on the first preset')
-        yield* term.press('down', 'down', 'down')
+        // Enter shows the picked preset: the cursor starts on the first row, `coordinator`; four rows down is `planner`.
+        assert.strictEqual(selectedOf(shown), 'coordinator', 'the cursor opens on the first preset')
+        yield* term.press('down', 'down', 'down', 'down')
         yield* frameMatching(frames, seen => inScreen(seen) && selectedOf(seen) === 'planner', 'the planner row')
         yield* term.press('return')
         const detail = yield* frameMatching(frames, seen => shows(seen, 'agentPresets.show'), 'the preset detail')

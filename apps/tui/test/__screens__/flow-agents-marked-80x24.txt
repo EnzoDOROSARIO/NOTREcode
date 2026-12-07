@@ -1,15 +1,15 @@
 ┌─ threads 1 ──────────┐┌─ review the storefront change ───────────────────────┐
 │/ search              ││ you                                                  │
 │● review the storefro…││  review the storefront change                        │
-│                      ││                                                      │
-│ ┌─ Agents · 7 ─────────────────────────────────────────────────────────────┐ │
-│ │   ○ designer   model inherit · approvals inherit · all tools · 41 call … │ │
-│ │   ○ drawer     model inherit · approvals inherit · 18 tools              │ │
-│ │   ○ executor   model inherit · approvals inherit · all tools · 35 call … │ │
-│ │   ○ planner    model inherit · approvals inherit · 12 tools              │ │
-│ │   ○ qa-tester  model inherit · approvals inherit · all tools · 38 call … │ │
-│ │   ○ researcher model inherit · approvals inherit · 16 tools · 2 call ru… │ │
-│ │ › ● reviewer   model inherit · approvals ask · 12 tools · this thread    │ │
+│ ┌─ Agents · 8 ─────────────────────────────────────────────────────────────┐ │
+│ │   ○ coordinator model inherit · approvals inherit · 15 tools             │ │
+│ │   ○ designer    model inherit · approvals inherit · all tools · 41 call… │ │
+│ │   ○ drawer      model inherit · approvals inherit · 18 tools             │ │
+│ │   ○ executor    model inherit · approvals inherit · all tools · 35 call… │ │
+│ │   ○ planner     model inherit · approvals inherit · 12 tools             │ │
+│ │   ○ qa-tester   model inherit · approvals inherit · all tools · 38 call… │ │
+│ │   ○ researcher  model inherit · approvals inherit · 16 tools · 2 call r… │ │
+│ │ › ● reviewer    model inherit · approvals ask · 12 tools · this thread   │ │
 │ │                                                                          │ │
 │ │ [⏎] Show  [u] Use  [esc] close                                           │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
