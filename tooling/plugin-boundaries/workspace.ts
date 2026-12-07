@@ -26,7 +26,10 @@ const sourceNames = (directory: string, prefix = ''): Effect.Effect<ReadonlyArra
     const found = yield* Effect.forEach(entries, entry =>
       Effect.gen(function* () {
         const name = `${prefix}${entry.name}`
-        if (entry.type === 'Directory') return skipped.has(entry.name) ? [] : yield* sourceNames(`${directory}/${entry.name}`, `${name}/`)
+        // Dot directories (.runtime, .tmp, .cache) hold what tests and tools write at run time, never plugin sources;
+        // a test running beside this walk deletes them under it (the lander runs its gates in parallel).
+        if (entry.type === 'Directory')
+          return skipped.has(entry.name) || entry.name.startsWith('.') ? [] : yield* sourceNames(`${directory}/${entry.name}`, `${name}/`)
         if (entry.type !== 'File') return []
         return name.endsWith('.ts') || name.endsWith('.tsx') ? [name] : []
       }),
