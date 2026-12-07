@@ -152,6 +152,8 @@ const processReaders = [
   'bench/perf-hunt/prompt-estimate.ts',
   'bench/perf-hunt/surface-estimate.ts',
   'bench/perf-hunt/tool-schemas.ts',
+  'bench/recompute/markdown-parse.ts',
+  'bench/recompute/trust-status.ts',
   // The frame bench reads its own heap after a forced GC (`node --expose-gc`), because the heap a frame keeps is what it
   // measures: the runtime under test lives in this process.
   'bench/tui-frame/frame.ts',
