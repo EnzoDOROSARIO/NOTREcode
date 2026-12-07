@@ -7,6 +7,8 @@ import { Context, Effect, Layer, Option } from 'effect'
  * writer can set mtime back (`touch -r`), but no user-space call sets ctime, so a write always moves the stamp.
  */
 export interface FileChangeStamp {
+  /** What the entry itself is: a link is never followed. */
+  readonly kind: 'File' | 'Directory' | 'SymbolicLink' | 'Other'
   readonly dev: bigint
   readonly ino: bigint
   readonly size: bigint
@@ -19,10 +21,26 @@ export interface FileStampShape {
   readonly stamp: (path: string) => Effect.Effect<Option.Option<FileChangeStamp>>
 }
 
+const kindOf = (info: { isFile: () => boolean; isDirectory: () => boolean; isSymbolicLink: () => boolean }): FileChangeStamp['kind'] => {
+  if (info.isFile()) return 'File'
+  if (info.isDirectory()) return 'Directory'
+  if (info.isSymbolicLink()) return 'SymbolicLink'
+  return 'Other'
+}
+
 const nodeFileStamp: FileStampShape = {
   stamp: path =>
     Effect.tryPromise(() => lstat(path, { bigint: true })).pipe(
-      Effect.map(info => Option.some({ dev: info.dev, ino: info.ino, size: info.size, mtimeNs: info.mtimeNs, ctimeNs: info.ctimeNs })),
+      Effect.map(info =>
+        Option.some({
+          kind: kindOf(info),
+          dev: info.dev,
+          ino: info.ino,
+          size: info.size,
+          mtimeNs: info.mtimeNs,
+          ctimeNs: info.ctimeNs,
+        } satisfies FileChangeStamp),
+      ),
       Effect.orElseSucceed(() => Option.none<FileChangeStamp>()),
     ),
 }
@@ -33,7 +51,12 @@ const noFileStamp: FileStampShape = { stamp: () => Effect.succeedNone }
 export const FileStamp = Context.Reference<FileStampShape>('@maocode/host/FileStamp', { defaultValue: () => nodeFileStamp })
 
 export const sameFileStamp = (left: FileChangeStamp, right: FileChangeStamp) =>
-  left.dev === right.dev && left.ino === right.ino && left.size === right.size && left.mtimeNs === right.mtimeNs && left.ctimeNs === right.ctimeNs
+  left.kind === right.kind &&
+  left.dev === right.dev &&
+  left.ino === right.ino &&
+  left.size === right.size &&
+  left.mtimeNs === right.mtimeNs &&
+  left.ctimeNs === right.ctimeNs
 
 export class FileStamps {
   /** No stamps: every caller re-reads what it would have memoized. */

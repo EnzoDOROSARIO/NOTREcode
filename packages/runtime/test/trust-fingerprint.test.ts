@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { FileStamps } from '@maocode/host'
+import { FileStamp, FileStamps } from '@maocode/host'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { makeProjectTrust, TrustError, TrustLevel } from '../src/index.ts'
@@ -196,6 +196,72 @@ describe('project trust fingerprint', () => {
         yield* trust.status(dirs.project)
         yield* trust.status(dirs.project)
         assert.strictEqual(reads.count, names.length * 2)
+      }).pipe(Effect.provide(environment({}))),
+    )
+  })
+
+  describe('one stat per entry', () => {
+    /** Nested folders, links, a file above the hash cap and a declared plugin folder outside `.maocode/`. */
+    const project = Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const dirs = yield* scratch
+      const outside = path.join(dirs.project, 'outside')
+      yield* fs.makeDirectory(path.join(dirs.maocode, 'deep', 'er'), { recursive: true })
+      yield* fs.makeDirectory(outside, { recursive: true })
+      yield* fs.writeFileString(path.join(dirs.maocode, 'config.json'), JSON.stringify({ plugins: { directories: ['outside'] } }))
+      yield* Effect.forEach(['a.txt', 'deep/b.txt', 'deep/er/c.txt', 'plugins/x.plugin.ts'], name => fs.writeFileString(path.join(dirs.maocode, name), name), {
+        discard: true,
+      })
+      yield* fs.writeFileString(path.join(outside, 'y.plugin.ts'), 'y')
+      const large = path.join(dirs.maocode, 'deep', 'large.bin')
+      yield* fs.writeFileString(large, 'x')
+      yield* fs.truncate(large, 8 * 1024 * 1024)
+      yield* fs.symlink('/etc/hosts', path.join(dirs.maocode, 'deep', 'hosts'))
+      return dirs
+    })
+
+    it.live('with change stamps the walk reads in parallel and the fingerprint is byte-identical to the one without', () =>
+      Effect.gen(function* () {
+        const dirs = yield* project
+        const withStamps = yield* report(dirs)
+        const without = yield* report(dirs).pipe(Effect.provide(FileStamps.layerNone))
+        assert.strictEqual(withStamps.fingerprint, without.fingerprint)
+        assert.deepStrictEqual(withStamps.loads, without.loads)
+      }).pipe(Effect.provide(environment({}))),
+    )
+
+    it.live('a fingerprint stats each entry once', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const dirs = yield* project
+        const real = yield* FileStamp
+        const stats = { count: 0 }
+        const counted = (file: string) => {
+          if (file.startsWith(dirs.project)) stats.count += 1
+        }
+        const countingFs = FileSystem.FileSystem.of({
+          ...fs,
+          lstat: file => {
+            counted(file)
+            return fs.lstat(file)
+          },
+        })
+        const countingStamps = {
+          stamp: (file: string) => {
+            counted(file)
+            return real.stamp(file)
+          },
+        }
+        const trust = yield* makeProjectTrust({ home: dirs.home, policy: { default: 'ask', reaskOnChange: true } }).pipe(
+          Effect.provide(Digest.layerWebCrypto),
+          Effect.provideService(FileSystem.FileSystem, countingFs),
+          Effect.provideService(FileStamp, countingStamps),
+        )
+        yield* trust.status(dirs.project)
+        // The walk: 3 folders and 7 files and links in .maocode/, 1 plugin file in outside/, and one probe of the root for
+        // stamps. Outside it, as before: config.json, the outside/ folder and the three hook files.
+        assert.strictEqual(stats.count, 3 + 7 + 1 + 1 + 5)
       }).pipe(Effect.provide(environment({}))),
     )
   })

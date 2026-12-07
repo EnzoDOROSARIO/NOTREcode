@@ -217,6 +217,7 @@ const maxFingerprintFiles = 512
 const maxHashedFileBytes = 4 * 1024 * 1024
 const fingerprintEdgeBytes = 64 * 1024
 const fingerprintConcurrency = 4
+const walkConcurrency = 8
 
 interface HashedFile {
   readonly stamp: FileChangeStamp
@@ -232,7 +233,7 @@ interface Hashed {
 
 /** One thing the fingerprint covers: a regular file, a file over the cap, or a symbolic link's target path. */
 type FingerprintEntry =
-  | { readonly _tag: 'File'; readonly key: string; readonly absolute: string }
+  | { readonly _tag: 'File'; readonly key: string; readonly absolute: string; readonly stamp: Option.Option<FileChangeStamp> }
   | { readonly _tag: 'Large'; readonly key: string; readonly absolute: string; readonly size: bigint; readonly mtimeMillis: number }
   | { readonly _tag: 'Link'; readonly key: string; readonly target: string }
 
@@ -298,9 +299,8 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
    * `.maocode/`). A stamp within the racy window of the moment it was hashed is never reused: a second write in the same
    * timestamp tick would leave it unchanged. A host without stamps hashes every time.
    */
-  const hashFile = (absolute: string, hashed: Hashed) =>
+  const hashFile = (absolute: string, stamp: Option.Option<FileChangeStamp>, hashed: Hashed) =>
     Effect.gen(function* () {
-      const stamp = yield* stamps.stamp(absolute)
       const known = hashed.previous.get(absolute)
       if (Option.isSome(stamp) && known !== undefined && !known.racy && sameFileStamp(known.stamp, stamp.value)) {
         hashed.next.set(absolute, known)
@@ -315,33 +315,50 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       return digested
     })
 
-  /** One entry, by lstat: a symbolic link is never followed, so its target path is the only thing fingerprinted. */
-  const classify = (options: { readonly directory: string; readonly name: string; readonly key: string }) =>
+  /**
+   * One entry's type, size and mtime, by one lstat that never follows a link: the change stamp's when this host has
+   * stamps (its bigint lstat also keys the hash memo), else Effect's.
+   */
+  const statOf = (absolute: string) =>
     Effect.gen(function* () {
-      const absolute = path.join(options.directory, options.name)
+      const stamp = yield* stamps.stamp(absolute)
+      if (Option.isSome(stamp)) return { type: stamp.value.kind, size: stamp.value.size, mtimeMillis: Number(stamp.value.mtimeNs / 1_000_000n), stamp }
       const info = yield* fs.lstat(absolute)
-      if (info.type === 'SymbolicLink') return Option.some({ _tag: 'Link', key: options.key, target: yield* fs.readLink(absolute) } satisfies FingerprintEntry)
-      if (info.type !== 'File') return Option.none<FingerprintEntry>()
-      if (info.size <= BigInt(maxHashedFileBytes)) return Option.some({ _tag: 'File', key: options.key, absolute } satisfies FingerprintEntry)
       const mtimeMillis = Option.match(info.mtime, { onNone: () => 0, onSome: date => date.getTime() })
-      return Option.some({ _tag: 'Large', key: options.key, absolute, size: info.size, mtimeMillis } satisfies FingerprintEntry)
+      return { type: info.type, size: info.size, mtimeMillis, stamp: Option.none<FileChangeStamp>() }
     })
 
-  /** Walks `.maocode/` without following a link, refusing past the file cap instead of growing without bound. */
+  /** One entry: a symbolic link is never followed, so its target path is the only thing fingerprinted. */
+  const classify = (options: { readonly absolute: string; readonly key: string; readonly stat: Effect.Success<ReturnType<typeof statOf>> }) =>
+    Effect.gen(function* () {
+      const { absolute, key, stat } = options
+      if (stat.type === 'SymbolicLink') return Option.some({ _tag: 'Link', key, target: yield* fs.readLink(absolute) } satisfies FingerprintEntry)
+      if (stat.type !== 'File') return Option.none<FingerprintEntry>()
+      if (stat.size <= BigInt(maxHashedFileBytes)) return Option.some({ _tag: 'File', key, absolute, stamp: stat.stamp } satisfies FingerprintEntry)
+      return Option.some({ _tag: 'Large', key, absolute, size: stat.size, mtimeMillis: stat.mtimeMillis } satisfies FingerprintEntry)
+    })
+
+  /**
+   * Walks `.maocode/` without following a link, refusing past the file cap instead of growing without bound. With change
+   * stamps the entries of a directory are read eight at a time (the walk was two sequential lstats per file, most of a
+   * `config.get`); without, one at a time as before. The entries are sorted by key either way, and a count past the cap
+   * is checked as it is taken, so the refusal names the same count.
+   */
   const walkRoot = (options: { readonly root: string }) =>
     Effect.gen(function* () {
       const entries: Array<FingerprintEntry> = []
+      const concurrency = Option.isSome(yield* stamps.stamp(options.root)) ? walkConcurrency : 1
       let seen = 0
       const visit = (directory: string, prefix: string): Effect.Effect<void, PlatformError.PlatformError | TrustError> =>
-        Effect.gen(function* () {
-          yield* Effect.forEach(
-            yield* fs.readDirectory(directory),
+        Effect.flatMap(fs.readDirectory(directory), names =>
+          Effect.forEach(
+            names,
             name =>
               Effect.gen(function* () {
                 const key = prefix === '' ? name : `${prefix}/${name}`
                 const absolute = path.join(directory, name)
-                const info = yield* fs.lstat(absolute)
-                if (info.type === 'Directory') {
+                const stat = yield* statOf(absolute)
+                if (stat.type === 'Directory') {
                   // Installed dependencies, not the project's own config, hooks or plugin files: the plugin manager hashes
                   // plugin content without them for the same reason. Maocode writes its plugin API shims there too, and
                   // counting them would make a just-granted project read as changed.
@@ -354,13 +371,12 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
                     reason: `${options.root} holds ${seen} files, above the ${maxFingerprintFiles}-file limit the trust fingerprint reads`,
                     hint: `Remove generated files and caches from the project's .maocode/, or move them outside it, then trust the project again.`,
                   })
-                const entry = yield* classify({ directory, name, key })
+                const entry = yield* classify({ absolute, key, stat })
                 if (Option.isSome(entry)) entries.push(entry.value)
               }),
-            // Sequential: the file-count cap has to stop at one exact count, and directory order stays reproducible.
-            { concurrency: 1 },
-          )
-        })
+            { concurrency, discard: true },
+          ),
+        )
       yield* visit(options.root, '')
       return entries.toSorted((left, right) => left.key.localeCompare(right.key))
     })
@@ -375,7 +391,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
   const fingerprintOf = (entry: FingerprintEntry, hashed: Hashed) =>
     Effect.gen(function* () {
       if (entry._tag === 'Link') return `link:${entry.key}:${entry.target}`
-      if (entry._tag === 'File') return `file:${entry.key}:${yield* hashFile(entry.absolute, hashed)}`
+      if (entry._tag === 'File') return `file:${entry.key}:${yield* hashFile(entry.absolute, entry.stamp, hashed)}`
       // Above the cap the file is never read whole: any realistic edit changes the size, the mtime or one of the edges.
       const edges = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -462,9 +478,15 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
             if (info.type === 'SymbolicLink') return { parts: [`linkdir:${entry.directory}:${yield* fs.readLink(entry.directory)}`], entries: [] }
             if (info.type !== 'Directory') return { parts: [], entries: [] }
             const names = (yield* fs.readDirectory(entry.directory)).filter(isPluginDirectoryEntry)
-            const entries = yield* Effect.forEach(names, name => classify({ directory: entry.directory, name, key: `plugin:${entry.directory}:${name}` }), {
-              concurrency: fingerprintConcurrency,
-            })
+            const entries = yield* Effect.forEach(
+              names,
+              name =>
+                Effect.gen(function* () {
+                  const absolute = path.join(entry.directory, name)
+                  return yield* classify({ absolute, key: `plugin:${entry.directory}:${name}`, stat: yield* statOf(absolute) })
+                }),
+              { concurrency: fingerprintConcurrency },
+            )
             return { parts: [], entries: entries.flatMap(entry => (Option.isSome(entry) ? [entry.value] : [])) }
           }),
         { concurrency: fingerprintConcurrency },
