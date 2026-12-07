@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# rerun-alone-stub.sh [<land-git.sh>]: drives tooling/land-shard/rerun-alone.sh and the lander's own `triage` (sourced
+# with LAND_SOURCE_ONLY=1) against a scratch fleet: `ssh`, `rsync` and `pnpm` are stubs on PATH, each host a directory
+# with its load, and vitest's answer per host and file comes from a rules file. The loaded lander must not rerun a
+# failure; a test that passes on the least-loaded host is a flake, one that fails on two hosts is new red, and the
+# verdict line says where it reran.
+set -u
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+RA=$HERE/rerun-alone.sh
+LG=$(cd "$(dirname "${1:-${MAOCODE_FLEET_DIR:-/Users/astahmer/dev/maocode-threads}/land-git.sh}")" && pwd)/$(basename "${1:-${MAOCODE_FLEET_DIR:-/Users/astahmer/dev/maocode-threads}/land-git.sh}")
+S=$(mktemp -d "${TMPDIR:-/tmp}/rerun-alone.XXXXXX"); trap 'rm -rf "$S"' EXIT
+pass=0 fail=0
+check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
+unset FAKE_HOST
+mkdir -p "$S/bin" "$S/hosts" "$S/tree"
+export FAKE_ROOT=$S RERUN_LOCAL_LOAD=9 SHARD_HOSTS_FILE=$S/hosts.tsv
+
+cat >"$S/bin/ssh" <<'EOF'
+#!/usr/bin/env bash
+while [ $# -gt 0 ]; do case $1 in -n) shift ;; -o | -p) shift 2 ;; *) break ;; esac; done
+target=$1; shift; home=$FAKE_ROOT/hosts/$target
+[ -f "$home/load" ] || exit 255
+case "$*" in *loadavg*) echo "$(cat "$home/load") 20"; exit 0 ;; esac
+cd "$home" && FAKE_HOST=$(cat "$home/name") HOME=$home bash -c "$*"
+EOF
+cat >"$S/bin/rsync" <<'EOF'
+#!/usr/bin/env bash
+args=(); while [ $# -gt 0 ]; do case $1 in -e | --exclude) shift 2 ;; -*) shift ;; *) args+=("$1"); shift ;; esac; done
+src=${args[0]}; dest=${args[1]}
+case $dest in *:*) t=${dest%%:*}; [ -f "$FAKE_ROOT/hosts/$t/load" ] || exit 255; dest=$FAKE_ROOT/hosts/$t/${dest#*:} ;; esac
+mkdir -p "$dest" && cp -Rf "$src"/. "$dest"/
+EOF
+cat >"$S/bin/pnpm" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = install ] && exit 0
+host=${FAKE_HOST:-local}; files=()
+[ -e "$FAKE_ROOT/dies-$host" ] && { echo "Killed"; exit 137; }; for a in "$@"; do case $a in *.test.ts) files+=("$a") ;; esac; done
+echo "$host ${files[*]}" >>"$FAKE_ROOT/calls"
+red=0
+for f in "${files[@]}"; do
+  if grep -qxF "$host $f" "$FAKE_ROOT/rules" 2>/dev/null; then echo " FAIL  |unit| $f > it works"; red=$((red + 1)); else echo " ✓ |unit| $f (1 test) 3ms"; fi
+done
+echo " Test Files  $red failed | $((${#files[@]} - red)) passed (${#files[@]})"
+[ "$red" = 0 ]
+EOF
+# The stub's "remote" shells run here: a macOS host has no coreutils `timeout`, which every Linux fleet host has.
+command -v timeout >/dev/null || printf '#!/usr/bin/env bash\nshift\nexec "$@"\n' >"$S/bin/timeout"
+chmod +x "$S/bin/"*
+export PATH=$S/bin:$PATH
+host() { mkdir -p "$S/hosts/$2"; echo "$1" >"$S/hosts/$2/name"; [ -n "${3:-}" ] && echo "$3" >"$S/hosts/$2/load"; }
+host emi emi@emi 2; host cachyos me@cachyos 1
+printf '# name target port cores max-workers speed\nm1 local 22 10 4 4.8\nemi emi@emi 2222 16 8 1.2\ncachyos me@cachyos 22 12 10 1.0\n' >"$S/hosts.tsv"
+
+# 1. A file red only on the loaded lander passes on the least-loaded host (cachyos, 1/12) and is not rerun anywhere else.
+echo "local a.test.ts" >"$S/rules"; : >"$S/calls"
+out=$(bash "$RA" "$S/tree" "$S/r1.log" a.test.ts); rc=$?
+check "a lander-only failure passes alone: exit 0" '[ "$rc" = 0 ]'
+check "it reran on the least-loaded host, cachyos" '[ "$out" = "RERAN cachyos" ]'
+check "the lander ran nothing" '! grep -q "^local" "$S/calls"'
+check "the answer log names no failing test" '! grep -q FAIL "$S/r1.log"'
+
+# 2. A file red everywhere fails on two hosts; the second try runs only what the first left red.
+printf 'cachyos b.test.ts\nemi b.test.ts\nlocal b.test.ts\n' >"$S/rules"; : >"$S/calls"
+out=$(bash "$RA" "$S/tree" "$S/r2.log" a.test.ts b.test.ts); rc=$?
+check "red on every try: exit 1" '[ "$rc" = 1 ]'
+check "two tries, least loaded first" '[ "$out" = "RERAN cachyos,emi" ]'
+check "the second try ran only the file still red" 'grep -qx "emi b.test.ts" "$S/calls"'
+check "the answer names the test red on both" 'grep -q "FAIL  |unit| b.test.ts > it works" "$S/r2.log"'
+
+# 3. An unreachable host is skipped, not counted as a try.
+rm "$S/hosts/me@cachyos/load"; echo "local a.test.ts" >"$S/rules"; : >"$S/calls"
+out=$(bash "$RA" "$S/tree" "$S/r3.log" a.test.ts); rc=$?
+check "cachyos unreachable: emi reruns it" '[ "$rc" = 0 ] && echo "$out" | grep -q "^RERAN emi"'
+
+# 4. No host completes a run: exit 75 and a log naming no test, so the caller keeps every failure.
+rm "$S/hosts/emi@emi/load"; printf 'm1 local 22 10 4 4.8\n' >"$S/hosts-local.tsv"
+touch "$S/dies-local"
+out=$(SHARD_HOSTS_FILE=$S/hosts-local.tsv bash "$RA" "$S/tree" "$S/r4.log" a.test.ts); rc=$?
+rm "$S/dies-local"
+check "no completed run: exit 75" '[ "$rc" = 75 ]'
+check "and the log names no test" '! grep -q FAIL "$S/r4.log"'
+host emi emi@emi 2; host cachyos me@cachyos 1
+
+# 5. The lander's triage: a flake passes, a real red refuses, and both say where they reran.
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+git init -q --bare "$S/origin.git"; git init -q -b main "$S/w" && cd "$S/w" || exit 1
+touch a.test.ts b.test.ts && git add -A && git commit -qm base && git remote add origin "$S/origin.git" && git push -q origin main && git fetch -q origin
+mkdir -p "$S/home/fleet"; printf 'main %s now\nchecked *\n' "$(git rev-parse origin/main)" >"$S/home/fleet/known-reds.txt"
+triage_run() { # triage_run <rules> → TESTNOTE / rc / new / flakes
+  printf '%s' "$1" >"$S/rules"; rm -rf "$S/g"; mkdir -p "$S/g"
+  printf ' FAIL  |unit| a.test.ts > it works\n FAIL  |unit| b.test.ts > it works\n Test Files  2 failed (2)\n' >"$S/g/tests.log"; echo 1 >"$S/g/tests.rc"
+  HOME=$S/home LAND_SOURCE_ONLY=1 LAND_G=$S/g LAND_RERUN_ALONE=$RA bash -c ". '$LG'; MEMBERS=(line-x); TESTNOTE=''; triage tests >/dev/null; echo \"NOTE=\$TESTNOTE\"; echo \"RC=\$(cat \$G/tests.rc)\"; echo \"WHERE=\$(rerun_where tests)\"" 2>&1
+}
+out=$(triage_run $'local a.test.ts\nlocal b.test.ts\n')
+check "lander-only failures pass the gate" 'echo "$out" | grep -qx "RC=0"'
+check "the verdict note says where they passed alone" 'echo "$out" | grep -q "tests: FLAKY 2 passed alone on cachyos"'
+check "the flakes are written down" '[ "$(grep -c "line=line-x" "$S/home/fleet/flakes.txt")" = 2 ]'
+out=$(triage_run $'local a.test.ts\nlocal b.test.ts\ncachyos b.test.ts\nemi b.test.ts\n')
+check "a test red on both rerun hosts keeps the gate red" 'echo "$out" | grep -qx "RC=1"'
+check "only that test is new red" '[ "$(cat "$S/g/tests.new")" = "b.test.ts > it works" ]'
+check "the refusal can name both rerun hosts" 'echo "$out" | grep -qx "WHERE=cachyos,emi"'
+[ "${STUB_DEBUG:-0}" = 1 ] && echo "$out"
+echo "pass=$pass fail=$fail"
+[ "$fail" = 0 ]
