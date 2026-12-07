@@ -47,7 +47,7 @@ const status = (calls: StepCalls, plugin?: string) =>
       ),
     )
 
-const Adopted = Schema.Struct({ adopted: Schema.Array(Schema.Struct({ id: Schema.String })) })
+const Adopted = Schema.Struct({ adopted: Schema.Array(Schema.Struct({ id: Schema.String })), runtimesEnabled: Schema.optionalKey(Schema.Boolean) })
 const Created = Schema.Struct({ id: Schema.String, title: Schema.String })
 
 /**
@@ -69,7 +69,7 @@ const describeRun = (label: string, answers: Readonly<Record<string, string>>, o
   const detail = Option.isSome(adopted)
     ? pending
       ? 'No new CLI login to adopt — if none is signed in, sign in, then run mao setup again'
-      : adopted.value.adopted.map(account => account.id).join(', ')
+      : `${adopted.value.adopted.map(account => account.id).join(', ')}${adopted.value.runtimesEnabled === true ? '; agent runtimes turned on' : ''}`
     : Option.isSome(created)
       ? `"${created.value.title}" (${created.value.id})`
       : chosen.join(', ')

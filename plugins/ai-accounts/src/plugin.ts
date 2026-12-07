@@ -93,6 +93,7 @@ import { makeProvisionStore, provisionMigrations } from './provision-store.ts'
 import { makeStore, migrations } from './store.ts'
 import { makeUpdatePlans, updatePlanMigrations } from './update-plans.ts'
 import { subscriptionRoute } from './subscription-route.ts'
+import { adoptRuntimes } from './adopt-runtimes.ts'
 import { closeHarnessUpdateNotices, scheduledHarnessUpdateCheck } from './update-check.ts'
 import { harnessVersions } from './version-contract.ts'
 import { makeVersionInventory } from './version-inventory.ts'
@@ -933,7 +934,10 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         }),
         contribute(accountsAdd).impl({ name: 'sqlite', run: input => accounts.add(input) }),
         contribute(accountsDetect).impl({ name: 'files', run: () => reconciling.pipe(Effect.andThen(accounts.detect())) }),
-        contribute(accountsAdopt).impl({ name: 'sqlite', run: input => accounts.adopt(input) }),
+        contribute(accountsAdopt).impl({
+          name: 'sqlite',
+          run: input => Effect.map(accounts.adopt(input), adopted => ({ ...adopted, runtimesEnabled: false })),
+        }),
         contribute(accountsImportFrom).impl({
           name: 'dsh',
           run: input => importFromDsh(input).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path)),
@@ -977,6 +981,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         whenLoaded(exposeTools({ name: 'ai-accounts', entries: [...accountModelsExposures, importFromExposure] })),
         ...(dshCredentials === undefined ? [] : registerSecretBackend(dshCredentialsBackend({ ...dshCredentials, fs }))),
         subscriptionRoute({ agents, list: accounts.list({ host: localHost }), status: accounts.status }),
+        adoptRuntimes(agents),
         ...accountQuotaSource.map(whenLoaded),
       ]
     }),

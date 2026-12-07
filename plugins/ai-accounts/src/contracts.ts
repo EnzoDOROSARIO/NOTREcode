@@ -448,9 +448,14 @@ export const accountsAdopt = defineOperation({
   id: 'accounts.adopt',
   kind: 'mutation',
   description:
-    "Adds an account for each detected CLI login no account uses yet (all, or `kinds`), on the CLI's own default profile: maocode runs the official CLI as it already is, never copies or reads its tokens, and never deletes that profile. Remove one with accounts.remove. Runs only when the user asked.",
+    "Adds an account for each detected CLI login no account uses yet (all, or `kinds`), on the CLI's own default profile: maocode runs the official CLI as it already is, never copies or reads its tokens, and never deletes that profile. Turns the agent-runtimes plugin on when an adopted login's agent is not loaded (`runtimesEnabled`). Remove one with accounts.remove. Runs only when the user asked.",
   input: Schema.Struct({ kinds: Schema.optionalKey(Schema.Array(Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe']))) }),
-  output: Schema.Struct({ adopted: Schema.Array(Account), skipped: Schema.Array(Schema.Struct({ profileDir: Schema.String, reason: Schema.String })) }),
+  output: Schema.Struct({
+    adopted: Schema.Array(Account),
+    skipped: Schema.Array(Schema.Struct({ profileDir: Schema.String, reason: Schema.String })),
+    /** True when this call turned the agent-runtimes plugin on, so the adopted logins run turns as their CLIs' agents. */
+    runtimesEnabled: Schema.Boolean,
+  }),
   error: AccountsError,
 })
 

@@ -107,12 +107,11 @@ describe('mao setup: a real first run', () => {
         assert.isTrue(yes.success, 'the unattended run settles every required step: the signed-in opencode login answers turns')
         const unattended = JSON.parse(yes.stdout)
         const outcomes = Object.fromEntries(unattended.outcomes.map((each: { step: string; outcome: string }) => [each.step, each.outcome]))
-        // Each step the run settles, named one by one instead of compared as a whole map: the twelfth step
-        // (`ai-accounts/agent-runtimes`) settles 'done' because turning the runtimes on loads the opencode agent this
-        // login runs as, so the check that named it in `runtimesMissing` passes afterwards.
+        // Each step the run settles, named one by one instead of compared as a whole map. Adopting the logins turned the
+        // runtimes on in the same step (daily-drive P3), so `ai-accounts/agent-runtimes` is already satisfied: no outcome.
         const settled = {
           'ai-accounts/adopt-logins': 'done',
-          'ai-accounts/agent-runtimes': 'done',
+          'ai-accounts/agent-runtimes': undefined,
           'harness/approvals': 'done',
           // It spends the account's tokens: an unattended run leaves the first task for the person.
           'harness/first-thread': 'left',
@@ -129,11 +128,10 @@ describe('mao setup: a real first run', () => {
         assert.isTrue(unattended.report.complete)
         // Dogfooding F12: each line says what was adopted, which model and which thread, not only the action's label.
         const messages = Object.fromEntries(unattended.outcomes.map((each: { step: string; message: string }) => [each.step, each.message]))
-        assert.strictEqual(messages['ai-accounts/adopt-logins'], 'Adopt logins: claude-default, codex-default, opencode-default')
+        assert.strictEqual(messages['ai-accounts/adopt-logins'], 'Adopt logins: claude-default, codex-default, opencode-default; agent runtimes turned on')
         assert.include(messages['harness/serve-web'] ?? '', 'left for you', 'minting a credential is the owner’s decision')
-        // Turning the runtimes on loads the opencode agent, so the check that named it passes: the step is done, not
-        // "ran without taking effect".
-        assert.strictEqual(messages['ai-accounts/agent-runtimes'], 'Turn on the runtimes')
+        // The first task offers the adopted subscription, never a paid API model.
+        assert.include(messages['harness/first-thread'] ?? '', '--route opencode')
         // No turn ran: the unattended run spent no tokens, so there is no thread yet.
         // SAFETY: `threads list --json` prints `threads.list`'s own output, `{ threads, next }`.
         const page = JSON.parse((yield* mao('threads', 'list', '--json')).stdout) as { threads: ReadonlyArray<unknown> }
