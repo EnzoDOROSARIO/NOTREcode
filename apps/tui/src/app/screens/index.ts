@@ -4,7 +4,6 @@ import { accountsScreen } from './accounts.ts'
 import { elsewhereScreen } from './elsewhere.ts'
 import { healthScreen } from './health.ts'
 import { pluginsScreen } from './plugins.ts'
-import { portalsScreen } from './portals.ts'
 
 /**
  * What a screen's `when` reads: the contract's availability plus the model's `place`. `channel` is the transport — a thin
@@ -44,7 +43,7 @@ const availableOn =
  */
 export class ScreenRegistry {
   /** The screens TUI core still offers, in palette order before the plugins' ones. */
-  static readonly core: ReadonlyArray<ScreenSpec> = [healthScreen, pluginsScreen, portalsScreen, accountsScreen, elsewhereScreen]
+  static readonly core: ReadonlyArray<ScreenSpec> = [healthScreen, pluginsScreen, accountsScreen, elsewhereScreen]
 
   /** The specs whose modules already loaded, so the palette's actions, the view and a reload share one spec per screen. */
   private static readonly loaded = new Map<string, ScreenSpec>()
@@ -76,7 +75,7 @@ export class ScreenRegistry {
         title: screen.title,
         slash: screen.slash,
         operation: screen.operations[0] ?? '',
-        when: availableOn(screen.operations),
+        when: (model: ScreenPlace) => (screen.needsThread !== true || model.selected !== null) && availableOn(screen.operations)(model),
       })),
     ].filter(entry => entry.when === undefined || entry.when(model))
 }

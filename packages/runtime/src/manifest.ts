@@ -178,6 +178,8 @@ const PluginTuiScreen = Schema.Struct({
   slash: Schema.optionalKey(CommandWord),
   module: TuiModule,
   operations: OperationIds,
+  /** The screen reads the open thread: the palette and `/slash` offer it only while one is open. */
+  needsThread: Schema.optionalKey(Schema.Boolean),
 })
 
 /**

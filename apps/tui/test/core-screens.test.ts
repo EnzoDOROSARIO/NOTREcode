@@ -16,7 +16,6 @@ const coreScreens = {
   'health.ts': 'moves to plugins/observability (plugin-first-cli TUI batch)',
   'index.ts': 'keep: the screen registry, core screens plus every plugin’s declared one',
   'plugins.ts': 'keep: plugin management is core, symmetric with `mao plugins *`',
-  'portals.ts': 'moves to plugins/portals (plugin-first-cli TUI batch)',
   'spec.ts': 'keep: re-exports the `@maocode/cli-plugin/tui` contract that core and plugin screens implement',
 } satisfies Record<string, string>
 
@@ -27,6 +26,7 @@ const coreScreens = {
  */
 const pluginScreens = {
   checkpoints: { plugin: 'checkpoints', module: './tui/checkpoints', file: './src/tui/checkpoints.ts' },
+  portals: { plugin: 'portals', module: './tui/portals', file: './src/tui/portals.ts' },
   processes: { plugin: 'processes', module: './tui/processes', file: './src/tui/processes.ts' },
   setup: { plugin: 'plugin-manager', module: './tui/setup', file: './src/tui/setup.ts' },
   team: { plugin: 'team', module: './tui/team', file: './src/tui/team.ts' },
@@ -108,4 +108,22 @@ describe('core TUI screens', () => {
       }
     }).pipe(Effect.provide(NodeServices.layer)),
   )
+
+  it('lists a screen declared needsThread only while a thread is open', () => {
+    const local = { channel: 'local', tools: [] } as const
+    assert.notInclude(
+      ScreenRegistry.entries({ ...local, selected: null }).map(entry => entry.id),
+      'portals',
+      '/portals reads the open thread, so it is not offered before one is open',
+    )
+    assert.include(
+      ScreenRegistry.entries({ ...local, selected: 't1' }).map(entry => entry.id),
+      'portals',
+    )
+    assert.notInclude(
+      ScreenRegistry.entries({ channel: 'remote', selected: 't1', tools: [] }).map(entry => entry.id),
+      'portals',
+      'a server the user chose offers it only while it exposes portals.list',
+    )
+  })
 })

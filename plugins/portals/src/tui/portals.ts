@@ -1,7 +1,5 @@
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
-// The registry's own widened availability, which carries the model's `place`: this screen's gate reads whose server it is.
-import type { ScreenPlace } from './index.ts'
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
 
 const Portal = Schema.Struct({
   id: Schema.String,
@@ -43,17 +41,14 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
  * operation forms (and their guards, including the approval past `portals.maxTtlSeconds`) until a permissions-aware
  * action exists; this screen never overrides the exposure of the operations it reads.
  */
-export const portalsScreen: ScreenSpec = {
+const portalsScreen: ScreenSpec = {
   id: 'portals',
   title: 'Portals',
   slash: 'portals',
   // `portals.list` takes `thread`, not the `threadId` every other screen's operation names: the contract is not papered over.
   load: { operation: 'portals.list', input: context => ({ thread: context.thread ?? '' }) },
-  // This installation's own server runs the same plugins as `mao portals`, so the screen is listed from the first frame
-  // and says how to turn its plugin on; a server the user chose only offers what it exposes in `tools.list`. The place
-  // says whose server it is: `mao tui` reaching its own daemon is a `remote` channel and still a `local` place.
-  when: (model: ScreenPlace): boolean =>
-    model.selected !== null && ((model.place ?? model.channel) === 'local' || (model.tools ?? []).some(tool => tool.operation === 'portals.list')),
   rows,
   actions: [],
 }
+
+export default portalsScreen

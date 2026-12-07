@@ -56,23 +56,17 @@ describe('the TUI scene picker', () => {
   })
 
   it('leaves out a screen this connection refuses to open, so no row opens nothing', () => {
-    // A scene opens its screen by that screen's slash command; /portals answers one only while a thread is open, and no
-    // scene picks a thread, so the picker must not offer its rows. /elsewhere opens only while the connection offers
+    // A scene opens its screen by that screen's slash command; /elsewhere opens only while the connection offers
     // runs.elsewhere, and this one offers no tools.
     const noThread = { channel: 'local', selected: null, tools: null } as const
     assert.deepStrictEqual(
       Sandbox.openable(ScreenRegistry.core, noThread).map(screen => screen.id),
-      ScreenRegistry.core.filter(screen => screen.id !== 'portals' && screen.id !== 'elsewhere').map(screen => screen.id),
+      ScreenRegistry.core.filter(screen => screen.id !== 'elsewhere').map(screen => screen.id),
     )
     assert.include(
       Sandbox.openable(ScreenRegistry.core, { ...noThread, tools: [{ operation: 'runs.elsewhere' }] }).map(screen => screen.id),
       'elsewhere',
       'with runs.elsewhere offered the screen can open, so it is offered',
-    )
-    assert.include(
-      Sandbox.openable(ScreenRegistry.core, { ...noThread, selected: 't1' }).map(screen => screen.id),
-      'portals',
-      'with a thread open the screen can open, so it is offered',
     )
   })
 
@@ -98,7 +92,7 @@ describe('the TUI scene picker', () => {
   it('draws one header per screen, the selected scene marked, and the keys', () => {
     const frame = picker({ selected: 3 })
     const drawn = lines(frame)
-    assert.strictEqual(drawn[0], 'maocode TUI scenes · 5 screens · 6 scenes')
+    assert.strictEqual(drawn[0], 'maocode TUI scenes · 4 screens · 6 scenes')
     assert.include(frame, '  Health  /health')
     assert.match(frame, /^ {4}› health-populated +populated +Background failures, one of them recovered/mu)
     assert.include(frame, '    (no scenes declared)')

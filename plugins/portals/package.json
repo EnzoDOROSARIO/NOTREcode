@@ -16,7 +16,8 @@
     "./attach": "./src/attach.ts",
     "./gateway": "./src/gateway.ts",
     "./browser": "./src/browser.ts",
-    "./ui/portals": "./src/ui/portals.ts"
+    "./ui/portals": "./src/ui/portals.ts",
+    "./tui/portals": "./src/tui/portals.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -63,6 +64,18 @@
         "remote": {
           "localOnly": "the listener serves this machine's loopback, so running it on a server would serve the wrong machine; the browser it is for runs here"
         }
+      }
+    ],
+    "tui": [
+      {
+        "screen": "portals",
+        "title": "Portals",
+        "slash": "portals",
+        "module": "./tui/portals",
+        "operations": [
+          "portals.list"
+        ],
+        "needsThread": true
       }
     ]
   }

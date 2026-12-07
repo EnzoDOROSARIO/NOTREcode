@@ -139,11 +139,22 @@ limits from tools-core; `mcp.surface.core` setting.
 
 ## 3. Progress
 
+Verified on `main@origin` `a10132a0`, 2026-12-07 (file:line or test named per row).
+
 | slice | state |
 | --- | --- |
-| S2 usage → observability, processes → processes | landed in this run |
-| S6 toolchain → `plugins/toolchain` (R3; the `doctor` built-in still loads it and its `tools` check reads it lazily) | landed 2026-12-06 |
-| S6b toolchain as its own built-in id and setting, separate from `doctor` (`DECIDED`, lead for the owner, 2026-12-06; plans/09) | not started |
-| S1, S3–S5, S6 accounts check, S7–S9, S2 rest | not started |
+| S1 exposure entries to owners | not started: `plugins/mcp/src/harness-exposures.ts` (2,364 lines); no `runtime-contracts/src/exposure.ts` |
+| S2 usage → observability, processes → processes | landed (`5b554894`; `apps/tui/test/core-screens.test.ts`) |
+| S2 portals → portals (manifest rows gain `needsThread`: the screen is offered only while a thread is open) | done in this run; `core-screens.test.ts` |
+| S2 accounts, elsewhere, health | not started: `apps/tui/src/app/screens/{accounts,elsewhere,health}.ts` |
+| S3 `ComposerCommand` reader (C1, T2) | not started: `apps/tui/src/app/slash.ts:73-84` maps `compact`, `handoff`, `rewind`…; `apps/cli/src/repl-loop.ts:784-1040` |
+| S4 backup | not started: `packages/runtime/src/backup*.ts` (7 files) |
+| S5 declared, not listed | not started: `owner-token.ts:122` (4 ids now, `secrets.reveal` added), `notification-audience.ts:16` |
+| S6 toolchain → `plugins/toolchain` (R3) | landed 2026-12-06 (`plugins/toolchain/src`) |
+| S6b toolchain as its own built-in id and setting, separate from `doctor` (`DECIDED`, lead for the owner, 2026-12-06; plans/09) | not started: `packages/runtime/src/doctor-builtin.ts:33-48` still loads it |
+| S6 accounts check | not started: `packages/runtime/src/doctor-plugin.ts:289` |
+| S7 secrets catalog | not started: `packages/runtime/src/secrets-catalog.ts` |
+| S8 drift fixes | not started: `apps/tui/src/app/goals.ts:7`, `apps/cli/src/mentions.ts:7-17` |
+| S9 web leftovers | not started: `apps/web/src/web/shell/thread/thread-regions.ts:95-123` `core:*` items |
 
-Resume here: S2's portals, accounts, elsewhere, then health; then S1(a).
+Resume here: S2's accounts, elsewhere, then health; then S3 (it unblocks unify-duplicates D5), then S1(a).

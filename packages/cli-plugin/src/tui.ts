@@ -139,6 +139,8 @@ export interface ContributedScreen {
   readonly slash: string
   /** The operations the screen works on, first the one its load reads. */
   readonly operations: ReadonlyArray<string>
+  /** The screen reads the open thread, so it is offered only while one is open. */
+  readonly needsThread?: boolean
   /** The screen module, imported the first time the screen opens. */
   readonly load: () => Promise<ScreenSpec>
 }

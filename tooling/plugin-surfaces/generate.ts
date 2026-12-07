@@ -156,7 +156,7 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
             message: `List ${identity.load.operation} first in ${plugin.pkg.name}'s tui operations for the ${route} screen: the palette and the remote gating read that first operation.`,
           })
         return {
-          screen: { screen: identity.id, title: identity.title, slash, operations: screen.operations },
+          screen: { screen: identity.id, title: identity.title, slash, operations: screen.operations, needsThread: screen.needsThread === true },
           specifier: `${plugin.pkg.name}${screen.module.slice(1)}`,
         }
       }),
@@ -184,7 +184,7 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
   const entryLoaders = entries.map(({ name, specifier }) => `  ['${name}', () => import('${specifier}')],`)
   const screenLoaders = screens.map(
     ({ screen, specifier }) =>
-      `  { screen: ${JSON.stringify(screen.screen)}, title: ${JSON.stringify(screen.title)}, slash: ${JSON.stringify(screen.slash)}, operations: ${JSON.stringify(screen.operations)}, load: () => import('${specifier}').then(module => module.default) },`,
+      `  { screen: ${JSON.stringify(screen.screen)}, title: ${JSON.stringify(screen.title)}, slash: ${JSON.stringify(screen.slash)}, operations: ${JSON.stringify(screen.operations)},${screen.needsThread ? ' needsThread: true,' : ''} load: () => import('${specifier}').then(module => module.default) },`,
   )
   return [
     `${header}import type { PluginCliCommand } from '../../../packages/runtime/src/manifest.ts'\n\n// oxfmt-ignore\nexport const contributedIndex: ReadonlyArray<PluginCliCommand & { readonly plugin: string }> = ${JSON.stringify(rows)}\n`,
