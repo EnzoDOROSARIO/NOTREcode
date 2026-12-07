@@ -88,18 +88,22 @@ export const filesOpenCommand = {
 /**
  * Go to file from anywhere on the page (VS Code's Quick Open, ⌘P / Ctrl+P): the focused thread's Files panel opens, or
  * comes forward, with the caret in its Go to file box. The browser's print dialog never opens: the page has nothing to
- * print, and the panel's own ⌘P inside it answers first.
+ * print, and the panel's own ⌘P inside it answers first. The panel is keyed by the path it shows and this names none, so
+ * a Files panel already open for the thread is focused, keeping its file, and one opens only when none is.
  */
 export const filesGoToFileCommand = {
   _tag: 'PageCommand',
   plugin: 'tools-core',
   id: 'page.toolscore.files.goto',
   title: 'Go to file',
-  description: 'Open the focused thread’s Files panel with the caret in its Go to file box, as ⌘P / Ctrl+P does anywhere on the page.',
+  description:
+    'Open the focused thread’s Files panel with the caret in its Go to file box, as ⌘P / Ctrl+P does anywhere on the page: the Files panel already open for that thread is focused, and one opens only when none is. Read-only.',
   input: PageCommands.input(Schema.Struct({})),
   authority: 'any',
+  readOnly: true,
   needsThread: true,
   keys: ['Mod+P'],
+  palette: [{ label: 'Go to file', keywords: 'file files path quick open jump goto find', input: {} }],
   run: { _tag: 'OpenPanel', kind: 'files', params: { goto: 'file' } },
 } satisfies UiContribution
 

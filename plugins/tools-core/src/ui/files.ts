@@ -2459,9 +2459,10 @@ export const FilesNoDeps = FilesDef.make({
         LoadChanges.make({ thread }),
         LoadDrafts.make({ thread }),
       )
-      // Go to file (⌘P from anywhere): the tree pane, the caret in its box, as the panel's own ⌘P does.
-      if (goto === true) return goToFile(started)
-      return file === '' ? started : openFile(started.evolve({ pane: 'file' }), file, line)
+      // Go to file (⌘P from anywhere): a reused panel keeps the file it shows, and the caret goes to the box, as the panel's
+      // own ⌘P does.
+      const shown = file === '' ? started : openFile(started.evolve({ pane: 'file' }), file, line)
+      return goto === true ? goToFile(shown) : shown
     },
     Refused: ($, { hint }) => $.evolve({ refusal: hint }),
     ReadUrl: ($, { file, line, diff, view, changesAs }) => {

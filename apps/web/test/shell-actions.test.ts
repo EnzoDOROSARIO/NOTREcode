@@ -172,6 +172,37 @@ describe('shell actions: one list for the palette and WebMCP', () => {
     }
   })
 
+  // Files is keyed by the path it shows (`instanceKey`), so VS Code's ⌘P — a Go to file open naming no path — would add a
+  // second Files tab beside the one open. A keyless open of a keyed kind reuses the instance open for that thread, and
+  // hands it the opener's params (its own kept: the panel keeps the file it shows); none open, it opens one.
+  it('a keyless open of a kind keyed by one param reuses the instance open for that thread', async () => {
+    const actions = (await Effect.runPromise(loadShellActions))()
+    const remove = registry.registerKind({
+      id: 'test.files',
+      title: 'Files',
+      plugin: 'test',
+      multiple: true,
+      params: ['threadId', 'path'],
+      instanceKey: 'path',
+    })
+    try {
+      const opener = actions.find(action => action.name === 'panel.open')
+      const shell = withThread('')
+      const layout = Layouts.openPanel(shell.panels.layout, { kind: 'test.files', params: { threadId: 't1', path: 'src/a.ts' } })
+      const model = { ...shell, panels: { ...shell.panels, layout } }
+      const goToFile = (from: ReturnType<typeof withThread>) =>
+        opener?.run({ m: ShellMessage, model: from, input: { kind: 'test.files', params: { threadId: 't1' } }, correlationId: '' })
+      assert.deepStrictEqual(goToFile(model), [
+        ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.files', params: { threadId: 't1', path: 'src/a.ts' } } }),
+      ])
+      assert.deepStrictEqual(goToFile(shell), [
+        ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.files', params: { threadId: 't1' } } }),
+      ])
+    } finally {
+      remove()
+    }
+  })
+
   it('opens a view that declares the main area there, moving its tab out of a side area’s rail', async () => {
     const actions = (await Effect.runPromise(loadShellActions))()
     const remove = registry.registerKind({ id: 'test.dashboard', title: 'Dashboard', plugin: 'test', multiple: false, rail: true, opensIn: 'main' })

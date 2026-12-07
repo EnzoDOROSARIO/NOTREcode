@@ -456,6 +456,8 @@ interface PanelOpening {
   readonly params?: ReadonlyArray<string> | undefined
   readonly needs?: ReadonlyArray<string> | undefined
   readonly opensIn?: PanelPlacement | undefined
+  /** The param that makes two panels of this kind distinct: an open naming it twice is one tab, not two. */
+  readonly instanceKey?: string | undefined
 }
 
 /** A kind that shows one thread: it opens on the focused thread, so its palette row waits for one. */
@@ -490,6 +492,21 @@ const docked = (model: ShellModel, kind: string): boolean => {
 }
 
 /**
+ * The panel a keyless open reuses: a kind keyed by one param (`instanceKey`: Files by the path it shows) opened without
+ * that param means "this view", not "one more tab of it" (VS Code's ⌘P reuses the explorer open on another file), so the
+ * instance open for the same thread is focused. Undefined: none is open, and it opens as it declares.
+ */
+const instanceToReuse = (model: ShellModel, kind: PanelOpening, params: JsonObject): Panel | undefined => {
+  const key = kind.instanceKey
+  if (key === undefined) return undefined
+  const shown = params[key]
+  if (typeof shown === 'string' && shown !== '') return undefined
+  const panels = Object.values(model.panels.layout.panels)
+  const wanted = panels.filter(panel => panel.kind === kind.id && (params['threadId'] === undefined || panel.params['threadId'] === params['threadId']))
+  return wanted.find(panel => panel.id === model.currentPanel) ?? wanted[0]
+}
+
+/**
  * Opens a kind the way it declares: a `threadId` it reads and the caller left out is the focused thread's, and it opens
  * where `opensIn` says. The one path for the built-in islands, a plugin's `PanelKind` and a `PageCommand` that opens one.
  */
@@ -500,6 +517,10 @@ const openPanel = (call: ActionCall, kind: PanelOpening, given: JsonObject): Rea
   const threadId = focusedThreadId(call.model)
   if (fill && threadId === '') return `${kind.title} shows one thread: focus a thread tab first (page.thread.open), or pass params.threadId.`
   const params = fill ? { ...given, threadId } : given
+  // The instance already open keeps its own params (the file it shows) and takes the opener's over them, so the layout
+  // focuses that tab and its body mounts on what the opener added.
+  const reused = instanceToReuse(call.model, kind, params)
+  if (reused !== undefined) return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: kind.id, params: { ...reused.params, ...params } }) })]
   const to = placement(kind.opensIn, call.model)
   if (to === undefined) return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: kind.id, params }) })]
   // A wide view (Usage) whose one tab sits in a sidebar's rail moves to the main area: shown 240 px wide it is unreadable.
@@ -573,7 +594,7 @@ export const panelOpenAction = action({
   webmcpLocal: true,
   title: 'Open a panel',
   description:
-    'Opens a registered panel kind (`kind`, page.state lists `kinds`) in the dock layout, with `params` when given. A kind that shows one thread opens on the focused thread unless `params.threadId` names another; a kind that is open for the same thread (or a single-instance kind) is focused instead.',
+    'Opens a registered panel kind (`kind`, page.state lists `kinds`) in the dock layout, with `params` when given. A kind that shows one thread opens on the focused thread unless `params.threadId` names another; a kind that is open for the same thread (or a single-instance kind), or one keyed by a param the call leaves out, is focused instead.',
   input: Schema.Struct({ kind: Schema.String, params: Schema.optionalKey(JsonObject) }),
   run: call => {
     const kind = registry.kind(call.input.kind)

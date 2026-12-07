@@ -25,7 +25,7 @@ import { CodeHighlight } from '@maocode/web-plugin/markdown'
 import { FileIcons } from '../src/ui/file-icons.ts'
 import { FilesPackage } from '../src/ui/files-package.ts'
 import { FilesText } from '../src/ui/files-text.ts'
-import { filesMentionSource, filesOpenCommand, filesPanel, filesPathOpener } from '../src/ui-metadata.ts'
+import { filesGoToFileCommand, filesMentionSource, filesOpenCommand, filesPanel, filesPathOpener } from '../src/ui-metadata.ts'
 import { IslandEvents } from '@maocode/web-plugin'
 import { UiContribution } from '@maocode/runtime-contracts/ui'
 import { pathOpening } from '@maocode/web-plugin/path-openers'
@@ -167,6 +167,33 @@ describe('the Files panel', () => {
         .resolve(HtmlCommand.Focus, { found: true })
         .expect(Locator.attr('data-files-panel', 't1'))
         .toHaveAttribute('data-files-pane', 'tree')
+    }),
+  )
+
+  // The page's own Go to file (⌘P with the focus outside the panel, or its palette row) reuses the Files panel already open
+  // for the thread (`instanceKey: 'path'`): the opener's `goto` arrives over that panel's own params, so it keeps the file
+  // it shows and its box takes the caret.
+  it.effect('reused by Go to file, a panel keeps the file it shows and its Go to file box takes the caret', () =>
+    Effect.gen(function* () {
+      assert.deepInclude(filesGoToFileCommand, { id: 'page.toolscore.files.goto', authority: 'any', needsThread: true, readOnly: true })
+      assert.deepStrictEqual(filesGoToFileCommand.keys, ['Mod+P'])
+      assert.deepStrictEqual(filesGoToFileCommand.run, { _tag: 'OpenPanel', kind: 'files', params: { goto: 'file' } })
+      assert.strictEqual(filesPanel.instanceKey, 'path')
+      const text = 'a\n'
+      const s = yield* HtmlScene.make(FilesNoDeps, {})
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 0, diff: false, view: 'preview', changesAs: 'list', goto: true }))
+        .resolve(LoadDrafts, FilesMessage.DraftsUnavailable())
+        .resolve(LoadChanges, unchanged)
+        .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
+        .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .resolve(HtmlCommand.Select, { found: true })
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text, bytes: text.length }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'src/index.ts', text, lines: null }))
+        .expect(Locator.attr('data-files-query'))
+        .toExist()
+        .expect(Locator.attr('data-files-viewer', 'src/index.ts'))
+        .toExist()
     }),
   )
 
