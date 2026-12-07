@@ -18,6 +18,7 @@ const journalFree = (): RunScopeShape => {
   const reached = (name: string) => Effect.die(new Error(`tool-batch: scheduleTools reached scope.${name}, which this bench never drives`))
   return {
     runId: 'bench-tool-batch',
+    epoch: 0,
     mode: 'forward',
     recording: false,
     progress: () => reached('progress'),

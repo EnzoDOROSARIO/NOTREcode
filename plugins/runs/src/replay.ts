@@ -183,6 +183,8 @@ export const replayRun = (deps: { readonly journal: Journal; readonly load: (run
       )
     const scope: RunScopeShape = {
       runId,
+      // A replay drives nothing, so it holds no claim: a fence on it never holds.
+      epoch: 0,
       mode: 'replay',
       recording: false,
       progress: () => Effect.void,

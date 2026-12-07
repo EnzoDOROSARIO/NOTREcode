@@ -25,6 +25,11 @@ export interface ChildStatus {
 export interface RunScopeShape {
   readonly runId: string
   /**
+   * The claim epoch this drive holds: a body that keeps its own state passes it to `runs.fence` inside each write's
+   * transaction, so a drive another process superseded writes nothing. 0 when nothing drives (a replay, a bench).
+   */
+  readonly epoch: number
+  /**
    * `forward` drives the run. `compensate` replays it for a saga: committed activities return their results and
    * register their compensations, and the first uncommitted step ends the replay (`RunSuspended`). `replay`
    * (`runs.replay`) answers every step from the journal in its committed order and never runs an effect: the first

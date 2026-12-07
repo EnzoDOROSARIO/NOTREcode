@@ -333,14 +333,14 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
         ),
 
       /**
-       * True when `epoch` is still the run's claim, checked and stamped in one conditional statement: of two writers
+       * True when `epoch` is still the run's claim and the run is being driven, checked and stamped in one conditional statement: of two writers
        * racing with the epochs they read, only the one holding the current claim gets a row back.
        */
       fence: (options: { readonly runId: string; readonly epoch: number }) =>
         query('fence')(
           Effect.flatMap(now, at =>
             Effect.map(
-              sql`UPDATE runs SET updated_at = ${at} WHERE run_id = ${options.runId} AND epoch = ${options.epoch} RETURNING run_id`,
+              sql`UPDATE runs SET updated_at = ${at} WHERE run_id = ${options.runId} AND epoch = ${options.epoch} AND state IN ('queued', 'running') RETURNING run_id`,
               rows => rows.length === 1,
             ),
           ),

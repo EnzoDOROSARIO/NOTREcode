@@ -494,6 +494,7 @@ const makeEngine = (options: {
         journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status, error, attempt })
       return {
         runId,
+        epoch,
         mode,
         recording: options.records,
         progress: event => {
