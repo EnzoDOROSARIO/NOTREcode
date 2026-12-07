@@ -39,6 +39,7 @@ const Host = Html.component({ name: 'ThreadPanelHost', model: ThreadPanelModel, 
   view: (h, model) =>
     ThreadPanelPart.view(h, model, {
       trail: () => h.span.attr('data-trail', ''),
+      launchers: () => null,
       context: () => null,
       contextColumn: 'column',
       lead: () =>

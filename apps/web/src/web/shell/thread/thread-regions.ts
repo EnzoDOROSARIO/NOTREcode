@@ -89,6 +89,8 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.header, 'core:run-state', 600),
   // Replay this thread (`page.thread.replay`): the history as a timeline, pressed while it replays.
   coreItem(ThreadRegions.header, 'core:replay', 650),
+  // The thread's own panels (owner 2026-12-07, VS Code's editor title actions): each view declaring `threadLauncher`.
+  coreItem(ThreadRegions.header, 'core:launchers', 660),
   // DSH's top bar ends with the right panel's toggle (owner round 4, r4-img8).
   coreItem(ThreadRegions.header, 'core:trail', 700),
   coreItem(ThreadRegions.body, 'core:landing', 100),

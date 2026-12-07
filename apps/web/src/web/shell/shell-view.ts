@@ -38,6 +38,7 @@ import { HistoryMenu } from './history-menu.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { pageCommandId } from '../ui-control/palette-command.ts'
 import { modelShortName } from './model-short-name.ts'
+import { threadLaunchers } from './thread/thread-launchers.ts'
 import { PanelActions } from './panel-actions.ts'
 import { ShellRead } from './shell-read.ts'
 import { sidebarView } from './sidebar.ts'
@@ -46,6 +47,12 @@ import { contextPlace } from './thread/context-shown.ts'
 import { type ThreadPanelModel, ThreadPanelPart } from './thread/thread-panel-part.ts'
 import { composerPopoverSlot, type ThreadRegionName, ThreadRegions } from './thread/thread-regions.ts'
 import { ThreadAccess } from './thread/thread-rights.ts'
+
+/** The thread header's panel icons: a quiet group before the ⋯; a phone's header folds them (the palette opens each). */
+const launcherStyles = { strip: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.25, phone: { display: 'none' } }) }
+
+/** A launcher's icon: the mask class the registry resolved from its view's icon, else the generic panel mask. */
+const launcherIcon = (mask: string | undefined) => mask ?? iconMasks.panel
 
 /**
  * The Effect UI shell root's view (`main.ts`'s `view`): the phone's drawer, the WebMCP strip, the layout with the
@@ -249,6 +256,30 @@ export const makeShellView = (options: ShellViewOptions) => {
             toggle: toPanels(LayoutMessage.ToggledDock({ side: 'right' })),
           }),
         ),
+      // The thread's own panels at the header's end (owner 2026-12-07, VS Code's editor title actions): one icon per view a
+      // plugin declares `threadLauncher`, opening it on this thread as `page.panel.open` does; lit while it is open.
+      launchers: (): Content | null => {
+        const launchers = threadLaunchers({ kinds: registry.kinds(), panels: model.panels.layout.panels, threadId })
+        return launchers.length === 0
+          ? null
+          : h.span
+              .class(launcherStyles.strip)
+              .attr('data-part', 'thread-launchers')
+              .children(
+                ...launchers.map(launcher =>
+                  h.button
+                    .attr('type', 'button')
+                    .attr('data-thread-launcher', launcher.kind)
+                    .attr('aria-label', `Open ${launcher.title} for this thread`)
+                    .attr('aria-pressed', String(launcher.open))
+                    .attr('data-tip', launcher.title)
+                    .attr('data-tip-side', 'bottom')
+                    .class(buttonClasses.iconHeader)
+                    .on('click', ShellMessage.PressedCommand({ command: launcher.command }))
+                    .children(h.span.class(launcherIcon(launcher.icon)).attr('aria-hidden', 'true')),
+                ),
+              )
+      },
       lead: (): Content => ShellChrome.drawerButton(h, model, { id: scopedId('open-sidebar'), wrap: identity }),
       // DSH's model seat beside Send: "model · effort ⌄"; the picker opens above the card, right-aligned, from the focused tab's chip.
       model: (): Content =>

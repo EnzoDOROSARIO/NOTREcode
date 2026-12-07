@@ -45,6 +45,7 @@ export const reviewPanel = {
   icon: 'branch',
   multiple: true,
   params: ['threadId'],
+  threadLauncher: true,
   description: 'What this thread changed, file by file, with comments.',
   source: { _tag: 'Island', module: '@maocode/reviews/ui/review' },
 } satisfies UiContribution

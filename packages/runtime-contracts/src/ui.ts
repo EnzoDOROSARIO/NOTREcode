@@ -558,6 +558,11 @@ export const UiContribution = Schema.Union([
      */
     rail: Schema.optionalKey(Schema.Boolean),
     /**
+     * `true`: a view of one thread offered as an icon at the end of every thread's header (VS Code's editor title
+     * actions), opening it on that thread (`params.threadId`). Default false.
+     */
+    threadLauncher: Schema.optionalKey(Schema.Boolean),
+    /**
      * The params the body reads (`IslandParams`): `['threadId']` for a view of one thread. Opening the kind from the
      * palette or `page.panel.open` fills a declared `threadId` the caller left out from the focused thread (its palette
      * row is listed only while a thread is focused); other params are the caller's (`page.panel.open { kind, params }`).

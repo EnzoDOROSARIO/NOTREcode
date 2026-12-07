@@ -940,6 +940,8 @@ interface ThreadPanelInputs<M, RS = never> {
   readonly lead: () => View.Content<M, RS>
   /** The header's last control: the shell's right-panel toggle (DSH's top bar). */
   readonly trail: () => View.Content<M, RS>
+  /** This thread's panel icons before the trail (`thread-launchers.ts`): each view a plugin declares `threadLauncher`. */
+  readonly launchers: () => View.Content<M, RS> | null
   /** The model and effort chip in the composer's control row: it opens the shell's picker. */
   readonly model: () => View.Content<M, RS>
   /** The `thread.composer.popover` item open above this card (`page.composer.popover`), or null: none, or not the focused tab. */
@@ -1054,6 +1056,7 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
         'core:lead': () => inputs.lead(),
         // The start group, then everything after it at the bar's end as DSH's does.
         'core:lead-actions': () => h.div.class(styles.headerLead).attr('data-part', 'header-lead').children(inputs.headerLead()),
+        'core:launchers': () => inputs.launchers(),
         'core:trail': () => inputs.trail(),
         'core:title': () =>
           h.h1

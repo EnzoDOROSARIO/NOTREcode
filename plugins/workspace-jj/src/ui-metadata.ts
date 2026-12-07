@@ -127,6 +127,7 @@ export const vcsHistoryPanel = {
   icon: 'graph',
   multiple: true,
   rail: true,
+  threadLauncher: true,
   source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/vcs-history' },
 } satisfies UiContribution
 

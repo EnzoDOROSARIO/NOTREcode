@@ -23,7 +23,7 @@ import { bootShell, shellRegistry, until } from './fixtures/shell-root.ts'
 
 /** The regions, in the panel's own words: each region's built-in items, in the order they are drawn. */
 const regions = {
-  'thread.header': ['core:lead', 'core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:replay', 'core:trail'],
+  'thread.header': ['core:lead', 'core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:replay', 'core:launchers', 'core:trail'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control', 'core:review', 'core:holds'],
   'thread.composer': ['core:notices', 'core:composer', 'core:reader'],
   'thread.composer.start': ['core:attach', 'core:plan', 'core:folder'],
@@ -219,7 +219,7 @@ describe('the thread panel’s region items as data', () => {
     const ranks = new Map([
       ['thread.composer.dock', [100, 300, 400, 500]],
       // Replay sits between the run state and the trail.
-      ['thread.header', [100, 200, 300, 500, 600, 650, 700]],
+      ['thread.header', [100, 200, 300, 500, 600, 650, 660, 700]],
     ])
     const expected = Object.entries(regions).flatMap(([slot, ids]) =>
       ids.map((id, index) => ({ slot, id, rank: ranks.get(slot)?.[index] ?? 100 * (index + 1) })),

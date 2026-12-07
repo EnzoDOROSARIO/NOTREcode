@@ -30,6 +30,7 @@ export const filesPanel = {
   // `goto`: opened by Go to file (⌘P), the panel puts the caret in its Go to file box.
   params: ['threadId', 'path', 'line', 'goto'],
   instanceKey: 'path',
+  threadLauncher: true,
   description: 'Browse, read and edit the files in the thread’s workspace.',
   paletteLabel: 'Open the file tree',
   keywords: 'file tree explorer editor workspace browse code viewer',
