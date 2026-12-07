@@ -163,6 +163,14 @@ describe('two project folders with the same name in the thread list', () => {
             yield* paths.shoot(page, `g2-project-labels/01-desktop-${scheme}-groups.png`)
           }
 
+          // The project filter lists both `web` folders by name, each with the parent that tells it apart, muted after it.
+          yield* Effect.promise(() => page.locator('#thread-project').click())
+          yield* seeText(page, '#thread-project-menu', '· alpha')
+          yield* seeText(page, '#thread-project-menu', '· beta')
+          yield* paths.shoot(page, 'g2-project-labels/01b-desktop-dark-filter.png')
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
+          yield* Effect.promise(() => page.locator('#thread-project-menu').waitFor({ state: 'hidden', timeout: 5_000 }))
+
           yield* Effect.promise(() => page.setViewportSize({ width: phone.width, height: phone.height }))
           yield* Effect.promise(() => page.locator('[data-wb-root][data-phone]').waitFor({ timeout: 0 }))
           yield* openThreads(page, phone)
