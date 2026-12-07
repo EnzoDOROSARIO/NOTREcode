@@ -6,7 +6,7 @@ import * as NodeStdio from '@effect/platform-node/NodeStdio'
 import * as NodeTerminal from '@effect/platform-node/NodeTerminal'
 import { Host } from '@maocode/host'
 import type { Connection } from '@maocode/sdk/client'
-import { Console, Deferred, Effect, Layer, Stdio, Stream } from 'effect'
+import { Console, Deferred, Effect, Layer, Option, Path, Stdio, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { mouseEnabled, parseArguments, type TuiArguments, usage } from './arguments.ts'
 import { FirstFrame } from './app/first-frame.ts'
@@ -15,7 +15,7 @@ import type { Frame } from './app/view.ts'
 import { processEditor } from './editor.ts'
 import { processInput } from './input/stdin.ts'
 import { lazyConnection, TuiConnectFailed } from './lazy-connection.ts'
-import { readMouseSetting } from './mouse-setting.ts'
+import { installationHomeOf, readFileSettings } from '@maocode/runtime-contracts/cli-settings'
 import { rememberFrames } from './remember-frames.ts'
 import { type HotCandidate } from './hot/swap.ts'
 import { hotSource } from './hot/vite-source.ts'
@@ -70,7 +70,10 @@ const run = (options: TuiArguments, env: Readonly<Record<string, string | undefi
   Effect.gen(function* () {
     const ready = yield* Deferred.make<void>()
     const timings: Record<string, number> = {}
-    const setting = options.mouse === undefined ? yield* readMouseSetting({ home: options.home, env }) : undefined
+    const path = yield* Path.Path
+    const read =
+      options.mouse === undefined ? yield* Effect.option(readFileSettings({ home: installationHomeOf({ env, path, home: options.home }) })) : Option.none()
+    const setting = Option.getOrUndefined(read)?.settings.tui?.mouse
     const mouse = mouseEnabled({ flag: options.mouse, setting, env })
     // The first frame comes from the file the previous session left: one file read, then a paint. Nothing has loaded a
     // screen, a transport or a kernel, so the terminal shows the app instead of holding a blank screen.

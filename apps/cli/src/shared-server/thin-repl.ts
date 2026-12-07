@@ -6,7 +6,8 @@ import { projectPath } from '../project.ts'
 import { type ReplLoopOptions, type ReplOptions, replLoop } from '../repl-loop.ts'
 import type { CliRequirements } from '../runtime.ts'
 import type { ReplCalls } from '../turn.ts'
-import { asksOtherBoot, installationHome, readSharedServerSetting, sharedServerMode } from './setting.ts'
+import { installationHomeOf } from '@maocode/runtime-contracts/cli-settings'
+import { asksOtherBoot, readSharedServerSetting, sharedServerMode } from './setting.ts'
 import type { ReplBackend } from './thin-repl-attach.ts'
 
 /**
@@ -60,7 +61,7 @@ export const runThinRepl = (options: {
     const cwd = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
     const resolved = yield* fs.realPath(cwd).pipe(Effect.option)
     if (Option.isNone(resolved)) return false
-    const home = installationHome(env, path) ?? cwd
+    const home = installationHomeOf({ env, path }) ?? cwd
 
     return yield* Effect.scoped(
       Effect.gen(function* () {

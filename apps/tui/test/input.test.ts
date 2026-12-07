@@ -3,7 +3,8 @@ import { assert, describe, expect, it } from '@effect/vitest'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import { localConnection } from '@maocode/sdk'
 import type { Message, Thread } from '@maocode/threads/contracts'
-import { Effect, Exit, Fiber, Option } from 'effect'
+import { installationHomeOf, readFileSettings } from '@maocode/runtime-contracts/cli-settings'
+import { Effect, Exit, Fiber, Option, Path } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { mouseEnabled, parseArguments } from '../src/arguments.ts'
 import { step } from '../src/app/loop.ts'
@@ -11,7 +12,6 @@ import { type Command, type Model, type Msg, TuiModel } from '../src/app/model.t
 import { darkTheme } from '../src/app/theme.ts'
 import { type Frame, view } from '../src/app/view.ts'
 import { makeInputDecoder } from '../src/input/keys.ts'
-import { readMouseSetting } from '../src/mouse-setting.ts'
 import { Canvas } from '../src/render/screen.ts'
 import { Text } from '../src/render/text.ts'
 import { runTui } from '../src/runtime.ts'
@@ -385,11 +385,14 @@ describe('mouse setting', () => {
   it.layer(NodeServices.layer)(it => {
     it.effect('the standalone maocode-tui reads tui.mouse from --home, else MAOCODE_HOME', () =>
       Effect.gen(function* () {
+        const path = yield* Path.Path
+        const mouseOf = (home: string | undefined, env: Readonly<Record<string, string>>) =>
+          Effect.map(readFileSettings({ home: installationHomeOf({ env, path, home }) }), read => read.settings.tui?.mouse)
         const off = yield* scratchHome({ tui: { mouse: false } })
-        assert.isFalse(yield* readMouseSetting({ home: off, env: {} }))
-        assert.isFalse(yield* readMouseSetting({ home: undefined, env: { MAOCODE_HOME: off } }))
-        assert.isUndefined(yield* readMouseSetting({ home: yield* scratchHome({}), env: {} }))
-        assert.isUndefined(yield* readMouseSetting({ home: `${off}-missing`, env: {} }))
+        assert.isFalse(yield* mouseOf(off, {}))
+        assert.isFalse(yield* mouseOf(undefined, { MAOCODE_HOME: off }))
+        assert.isUndefined(yield* mouseOf(yield* scratchHome({}), {}))
+        assert.isUndefined(yield* mouseOf(`${off}-missing`, {}))
       }),
     )
 

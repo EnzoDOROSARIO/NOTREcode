@@ -1,13 +1,11 @@
 import { Host } from '@maocode/host'
-import { CliFileSettings, lastQueryRouteFile, type QueryRouteReason } from '@maocode/runtime-contracts/cli-settings'
+import { installationHomeOf, lastQueryRouteFile, type QueryRouteReason, readFileSettings } from '@maocode/runtime-contracts/cli-settings'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { projectPath } from '../project.ts'
 import { buildKey } from './build-id.ts'
 import { envKey } from './environment.ts'
-import { asksOtherBoot, installationHome, sharedServerMode } from './setting.ts'
+import { asksOtherBoot, sharedServerMode } from './setting.ts'
 import { decodeServerFile, slotPaths, writeAtomic } from './slot.ts'
-
-const ConfigFile = Schema.fromJsonString(Schema.Struct({ cli: Schema.optionalKey(CliFileSettings) }))
 
 /**
  * Where a one-shot query runs: the address and token of a running shared daemon (its URL already names this command's
@@ -34,7 +32,7 @@ const installation = Effect.gen(function* () {
   const configuredUserHome = yield* Config.option(Config.String('HOME'))
   if (Option.isSome(configuredHome)) env.MAOCODE_HOME = configuredHome.value
   if (Option.isSome(configuredUserHome)) env.HOME = configuredUserHome.value
-  return { home: installationHome(env, path), env }
+  return { home: installationHomeOf({ env, path }), env }
 })
 
 /**
@@ -49,14 +47,15 @@ export const queryRoute: Effect.Effect<QueryRoute, never, FileSystem.FileSystem 
   const path = yield* Path.Path
   const { home, env } = yield* installation
   if (home === undefined) return inProcess('no-daemon')
-  const settings = Option.flatMap(yield* readText(path.join(home, 'config.json')), text =>
-    Option.fromNullishOr(Option.getOrUndefined(Schema.decodeUnknownOption(ConfigFile)(text))?.cli),
+  const settings = yield* readFileSettings({ home }).pipe(
+    Effect.map(read => read.settings.cli),
+    Effect.orElseSucceed(() => undefined),
   )
-  if (Option.exists(settings, cli => cli.queriesViaDaemon === false)) return inProcess('setting-off')
+  if (settings?.queriesViaDaemon === false) return inProcess('setting-off')
   if (yield* asksOtherBoot) return inProcess('other-boot')
   const mode = sharedServerMode({
     env: Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_SHARED_SERVER'))),
-    file: Option.getOrUndefined(settings)?.sharedServer,
+    file: settings?.sharedServer,
   })
   if (mode === 'off') return inProcess('shared-server-off')
   // The slot name derives from the home's key; a home with no key has never run a daemon, and a read never creates one.

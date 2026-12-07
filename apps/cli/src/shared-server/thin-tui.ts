@@ -1,7 +1,8 @@
+import { installationHomeOf, readFileSettings } from '@maocode/runtime-contracts/cli-settings'
 import { Host, titleProcess } from '@maocode/host'
 import { connect, type Connection } from '@maocode/sdk/client'
 import { lazyConnection, mouseEnabled, parseArguments, processInput, rememberFrames, runTui } from '@maocode/tui'
-import { Cause, Config, Deferred, Effect, FileSystem, Layer, Logger, Option, Path, Schema, Stream } from 'effect'
+import { Cause, Config, Deferred, Effect, FileSystem, Layer, Logger, Option, Path, Stream } from 'effect'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { bufferedOutput, Output } from '../output.ts'
 import { projectPath } from '../project.ts'
@@ -36,21 +37,15 @@ const environment = (tokenEnv: string) =>
     return Object.fromEntries(values)
   }).pipe(Effect.orElseSucceed((): Readonly<Record<string, string | undefined>> => ({})))
 
-const MouseFile = Schema.fromJsonString(Schema.Struct({ tui: Schema.optionalKey(Schema.Struct({ mouse: Schema.optionalKey(Schema.Boolean) })) }))
-
 /**
  * `tui.mouse` from the installation's config.json, read here rather than through `runtimePaths`/`loadInstallation`: those
  * live in `@maocode/runtime`, which a thin client must not pull in (the import-graph test pins this).
  */
 const mouseSetting = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const host = yield* Host
-  const home = sharedServerSlots.homeOf(yield* host.env, path)
-  if (home === undefined) return undefined
-  const text = yield* fs.readFileString(path.join(home, 'config.json')).pipe(Effect.option)
-  if (Option.isNone(text)) return undefined
-  return Option.match(Schema.decodeUnknownOption(MouseFile)(text.value), { onNone: () => undefined, onSome: file => file.tui?.mouse })
+  const read = yield* readFileSettings({ home: installationHomeOf({ env: yield* host.env, path }) })
+  return read.settings.tui?.mouse
 }).pipe(Effect.orElseSucceed(() => undefined))
 
 /** An explicit `--url` server, or the slot this project may attach to: the address and token a thin client connects with. */

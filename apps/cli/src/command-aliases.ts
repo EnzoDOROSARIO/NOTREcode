@@ -1,5 +1,5 @@
-import { CliShortcuts } from '@maocode/runtime-contracts/cli-settings'
-import { Config, Effect, FileSystem, Option, Path, Schema, type PlatformError } from 'effect'
+import { installationHomeOf, readFileSettings } from '@maocode/runtime-contracts/cli-settings'
+import { Config, Effect, type FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 import { declaredLevels } from './command-aliases.gen.ts'
 import { type CommandEntry, commandGroupAlias, commandGroups, commandTable } from './command-table.ts'
 import type { Generated } from './exposed/commands.ts'
@@ -417,58 +417,34 @@ interface RefusedShortcut {
   readonly reason: string
 }
 
-/** The installation home, resolved without booting a runtime: `MAOCODE_HOME`, else `$HOME/.maocode`. */
-const installationHome = (path: Path.Path): Effect.Effect<string | undefined> =>
-  Effect.gen(function* () {
-    const read = (name: string) => Config.option(Config.String(name)).pipe(Effect.orElseSucceed(() => Option.none<string>()))
-    const explicit = Option.getOrUndefined(yield* read('MAOCODE_HOME'))
-    if (explicit !== undefined && explicit !== '') return path.resolve(explicit)
-    const home = Option.getOrUndefined(yield* read('HOME'))
-    return home === undefined || home === '' ? undefined : path.join(home, '.maocode')
-  })
-
-/** Only the keys this reads, so a setting this build does not know cannot turn every alias off. */
-const ConfigFile = Schema.fromJsonString(
-  Schema.Struct({
-    cli: Schema.optionalKey(Schema.Struct({ shortcuts: Schema.optionalKey(CliShortcuts), barePrompt: Schema.optionalKey(Schema.String) })),
-  }),
-)
+/** `MAOCODE_HOME` and `HOME` as this invocation's Config provider reads them, so a test's provider wins. */
+const homeEnv = Effect.gen(function* () {
+  const read = (name: string) => Config.option(Config.String(name)).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+  return { MAOCODE_HOME: Option.getOrUndefined(yield* read('MAOCODE_HOME')), HOME: Option.getOrUndefined(yield* read('HOME')) }
+})
 
 /**
  * This installation's alias settings, from `<home>/config.json` and nothing else: one small file read, so `mao s` and
- * `mao --help` never boot a runtime for it. A missing file means the declared letters; a file whose `cli.shortcuts` is not
- * a table means the declared letters plus a `problem` the CLI says once, with the command that fixes it. `cli.barePrompt`
- * rides along in the same read, because the refusal it decides happens before any parser or runtime exists.
+ * `mao --help` never boot a runtime for it. A missing file means the declared letters; a file that does not decode means
+ * the declared letters plus a `problem` the CLI says once, with the command that fixes it. `cli.barePrompt` rides along
+ * in the same read, because the refusal it decides happens before any parser or runtime exists.
  */
 const readConfig = (
   options: { readonly home?: string | undefined } = {},
 ): Effect.Effect<ShortcutConfig, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const home = options.home ?? (yield* installationHome(path))
-    const fallback: ShortcutConfig = { configured: undefined, problem: undefined, barePrompt: 'explicit' }
-    if (home === undefined) return fallback
-    const file = path.join(home, 'config.json')
-    const text = yield* fs.readFileString(file).pipe(
-      Effect.catchIf(
-        error => error.reason._tag === 'NotFound',
-        () => Effect.succeed(undefined),
-      ),
-    )
-    if (text === undefined) return fallback
-    const decoded = Schema.decodeUnknownOption(ConfigFile)(text)
-    if (Option.isNone(decoded))
+    const read = yield* readFileSettings({ home: installationHomeOf({ env: yield* homeEnv, path, home: options.home }) })
+    if (read.malformed !== undefined)
       return {
-        ...fallback,
-        problem: `${file} has a cli.shortcuts that is not a table of letters to command paths, such as {"s": "status"}; the declared aliases run instead. Fix it with \`mao config edit\`.`,
+        configured: undefined,
+        problem: `${read.malformed} has a cli setting of the wrong shape (cli.shortcuts is a table of letters to command paths, such as {"s": "status"}); the declared aliases run instead. Fix it with \`mao config edit\`.`,
+        barePrompt: 'explicit',
       }
     return {
-      configured: decoded.value.cli?.shortcuts,
+      configured: read.settings.cli?.shortcuts,
       problem: undefined,
-      // One value, read here rather than by a second read: anything but `chat` is the default, so a hand-edited word
-      // cannot make `mao` open a turn by accident.
-      barePrompt: decoded.value.cli?.barePrompt === 'chat' ? 'chat' : 'explicit',
+      barePrompt: read.settings.cli?.barePrompt === 'chat' ? 'chat' : 'explicit',
     }
   })
 

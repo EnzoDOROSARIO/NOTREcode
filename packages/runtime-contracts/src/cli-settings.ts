@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 
 /**
  * `cli.shortcuts`: the letters a person may type instead of a command word (`{"s": "inbox"}` makes `mao s` spell
@@ -12,7 +12,7 @@ import { Schema } from 'effect'
  * same table two different rules: every command decodes this section at boot, so one typo in a key would stop a person's
  * `mao` from running at all instead of being said out loud with the spelling that would work.
  */
-export const CliShortcuts = Schema.Record(Schema.String, Schema.NullOr(Schema.String))
+const CliShortcuts = Schema.Record(Schema.String, Schema.NullOr(Schema.String))
 
 /**
  * `<home>/config.json`'s `cli` section: what a terminal `mao` is, and how it reaches the shared server of this
@@ -57,6 +57,66 @@ export const CliFileSettings = Schema.Struct({
   shortcuts: Schema.optionalKey(CliShortcuts),
 })
 export type CliFileSettings = typeof CliFileSettings.Type
+
+/** `<home>/config.json`'s `tui` section, as far as a client reads it before any runtime exists. */
+const TuiFileSettings = Schema.Struct({
+  /** Whether the full-screen TUI captures the mouse (wheel scroll, clicks). Default on; `--mouse`/`--no-mouse` win. */
+  mouse: Schema.optionalKey(Schema.Boolean),
+})
+
+/** The sections of `<home>/config.json` an entry point reads without booting: the one Schema every fast reader shares. */
+const FileSettings = Schema.Struct({ cli: Schema.optionalKey(CliFileSettings), tui: Schema.optionalKey(TuiFileSettings) })
+type FileSettings = typeof FileSettings.Type
+
+const decodeFileSettings = Schema.decodeUnknownOption(Schema.fromJsonString(FileSettings))
+
+/**
+ * The installation home every pre-boot reader resolves: the `--home` flag, else `MAOCODE_HOME`, else `$HOME/.maocode`,
+ * always absolute. `undefined` only when none of the three is set.
+ */
+export const installationHomeOf = (options: {
+  readonly env: Readonly<Record<string, string | undefined>>
+  readonly path: Path.Path
+  readonly home?: string | undefined
+}): string | undefined => {
+  const explicit = [options.home, options.env['MAOCODE_HOME']].find(value => value !== undefined && value !== '')
+  if (explicit !== undefined) return options.path.resolve(explicit)
+  const userHome = options.env['HOME']
+  return userHome === undefined || userHome === '' ? undefined : options.path.join(userHome, '.maocode')
+}
+
+/** What a fast read found: the settings (empty when absent or malformed), and the file when it did not decode. */
+export interface FileSettingsRead {
+  readonly settings: FileSettings
+  /** The path of a config file that exists and does not decode, so a caller may say so once; the defaults apply. */
+  readonly malformed: string | undefined
+}
+
+/**
+ * `<home>/config.json`'s `cli` and `tui` sections, read without importing the runtime. A missing file is the defaults; a
+ * malformed one is the defaults plus `malformed`; a file that cannot be read for another reason fails, so a caller that
+ * must not guess (the shared-server mode) can say why.
+ */
+export const readFileSettings = (options: {
+  readonly home: string | undefined
+}): Effect.Effect<FileSettingsRead, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    if (options.home === undefined) return { settings: {}, malformed: undefined }
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const file = path.join(options.home, 'config.json')
+    const text = yield* fs.readFileString(file).pipe(
+      Effect.catchIf(
+        error => error.reason._tag === 'NotFound',
+        () => Effect.succeed(undefined),
+      ),
+    )
+    if (text === undefined) return { settings: {}, malformed: undefined }
+    return Option.match(decodeFileSettings(text), {
+      onNone: (): FileSettingsRead => ({ settings: {}, malformed: file }),
+      onSome: (settings): FileSettingsRead => ({ settings, malformed: undefined }),
+    })
+  })
 
 /**
  * Where the last one-shot query ran, and why: `daemon` (the shared server answered), or in-process because the setting

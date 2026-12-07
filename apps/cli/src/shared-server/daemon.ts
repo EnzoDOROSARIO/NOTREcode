@@ -1,4 +1,4 @@
-import { CliFileSettings } from '@maocode/runtime-contracts/cli-settings'
+import { readFileSettings } from '@maocode/runtime-contracts/cli-settings'
 import { Host, type HostShape, titleProcess } from '@maocode/host'
 import { runtimePaths } from '@maocode/runtime'
 import { makeNodeHttpServer } from '@maocode/transport'
@@ -215,8 +215,6 @@ export interface SharedServerSettings {
 /** Defaults from plans/03: idle exit 5 min, project unload 10 min, at most 16 project runtimes. */
 const defaults: SharedServerSettings = { idleMs: 5 * 60_000, projectIdleMs: 10 * 60_000, maxProjects: 16, graceMs: 10_000 }
 
-const SettingsFile = Schema.fromJsonString(Schema.Struct({ cli: Schema.optionalKey(CliFileSettings) }))
-
 /**
  * What the daemon reads once, at start: `cli.sharedServer*` from `<home>/config.json`, overridden by
  * `MAOCODE_SHARED_SERVER_IDLE_MS` / `_PROJECT_IDLE_MS` / `_GRACE_MS` for tests (the settings apply on restart, so a
@@ -224,13 +222,8 @@ const SettingsFile = Schema.fromJsonString(Schema.Struct({ cli: Schema.optionalK
  */
 const readSettings = (options: { readonly home: string; readonly env: Readonly<Record<string, string | undefined>> }) =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const text = yield* fs.readFileString(path.join(options.home, 'config.json')).pipe(Effect.catchIf(isMissing, () => Effect.succeed(undefined)))
-    const cli = Option.match(text === undefined ? Option.none() : Schema.decodeUnknownOption(SettingsFile)(text), {
-      onNone: () => undefined,
-      onSome: file => file.cli,
-    })
+    const read = yield* readFileSettings({ home: options.home })
+    const cli = read.settings.cli
     const minutes = (value: number | undefined, fallback: number) => (value === undefined ? fallback : value * 60_000)
     return {
       idleMs: millisOf(options.env['MAOCODE_SHARED_SERVER_IDLE_MS']) ?? minutes(cli?.sharedServerIdleMinutes, defaults.idleMs),

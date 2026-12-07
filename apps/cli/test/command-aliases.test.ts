@@ -355,7 +355,7 @@ describe('cli.shortcuts: this installation’s own letters', () => {
         yield* withCli(dirs, { shortcuts: { s: 5 } })
         const result = yield* mao(dirs, ['--help'])
         assert.isTrue(result.success, result.output)
-        assert.include(result.stderr, 'has a cli.shortcuts that is not a table')
+        assert.include(result.stderr, 'has a cli setting of the wrong shape')
         assert.include(result.stdout, 'threads (t)')
       }),
     bootsRuntime,

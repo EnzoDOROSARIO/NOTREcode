@@ -1,8 +1,8 @@
-import { Effect, type FileSystem, type Path } from 'effect'
+import { installationHomeOf, readFileSettings } from '@maocode/runtime-contracts/cli-settings'
+import { Effect, type FileSystem, Option, Path } from 'effect'
 import type * as Terminal from 'effect/Terminal'
 import { FirstFrame } from './app/first-frame.ts'
 import { mouseEnabled, parseArguments } from './arguments.ts'
-import { readMouseSetting } from './mouse-setting.ts'
 
 export { Paint } from './render/paint.ts'
 
@@ -21,9 +21,14 @@ export const firstPaint = (options: {
   Effect.gen(function* () {
     const parsed = parseArguments(options.argv, options.env)
     if (parsed._tag !== 'Run') return false
+    const path = yield* Path.Path
+    const read = yield* Effect.option(readFileSettings({ home: installationHomeOf({ env: options.env, path, home: parsed.options.home }) }))
     const mouse = mouseEnabled({
       flag: parsed.options.mouse,
-      setting: yield* readMouseSetting({ home: parsed.options.home, env: options.env }),
+      setting: read.pipe(
+        Option.map(found => found.settings.tui?.mouse),
+        Option.getOrUndefined,
+      ),
       env: options.env,
     })
     yield* FirstFrame.paint({
