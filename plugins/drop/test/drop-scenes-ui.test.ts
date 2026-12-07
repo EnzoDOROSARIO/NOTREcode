@@ -28,10 +28,11 @@ describe('the Drops panel from its scenes', () => {
     )
   })
 
-  it.effect('populated: one row per arrival, and Send file beside the boxes', () =>
+  it.effect('populated: one row per arrival, the screenshot with its thumbnail, and Send file beside the boxes', () =>
     Effect.gen(function* () {
       const play = yield* panelOn('drop-populated')
-      yield* play.expect(Locator.attr('data-drop')).toHaveCount(3)
+      yield* play.expect(Locator.attr('data-drop')).toHaveCount(4)
+      yield* play.expect(Locator.attr('data-drop-thumb')).toHaveCount(1)
       yield* play.expect(Locator.attr('data-drop-action', 'send-file')).toHaveText('Send file')
     }),
   )

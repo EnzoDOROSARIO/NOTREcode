@@ -206,7 +206,7 @@
         {
           "kind": "unit",
           "file": "plugins/drop/test/drop-scenes-ui.test.ts",
-          "test": "populated: one row per arrival, and Send file beside the boxes"
+          "test": "populated: one row per arrival, the screenshot with its thumbnail, and Send file beside the boxes"
         },
         {
           "kind": "unit",
