@@ -18,6 +18,9 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    `workers = min(max, cores − load1, free GB / 1.5)`; under two it is skipped, and an unreachable host is skipped. The
    lander itself (`local`) always keeps two workers, because the other gates run beside its shard. When the hosts left
    offer fewer than `SHARD_MIN_CAPACITY` (8) workers, the reachable skipped ones are taken back at two workers.
+   `SHARD_EXCLUDE=<regex>` leaves hosts out; `SHARD_RESERVE=<regex>` keeps them in reserve, used only when the others'
+   capacity is under `SHARD_MIN_CAPACITY` (main-check reserves the lander, so a run with emi down and cachyos loaded still
+   completes; `test/reserve-stub.sh [<shard-unit.sh>]`).
 2. **Weights.** `vitest list --filesOnly --project unit` names the files; each file's duration comes from
    `$SHARD_DURATIONS` (Vitest's `results.json` of the last full run, in reference-host milliseconds; an unknown file
    counts as 3 s). Files go out longest first, each to the host whose least busy worker would finish it earliest

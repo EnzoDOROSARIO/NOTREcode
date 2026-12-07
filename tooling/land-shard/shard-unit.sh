@@ -48,7 +48,10 @@ REMOTE_TMP=${SHARD_REMOTE_TMP:-${LANDER_SHARD_REMOTE_TMP:-}}
 TIMEOUT=${SHARD_TIMEOUT:-1500}
 MIN_CAP=${SHARD_MIN_CAPACITY:-8}
 # SHARD_ONLY=<regex>: only the unit files matching it (a probe or a test of this script, never a gate).
-# SHARD_EXCLUDE=<regex>: host names to leave out (main-check leaves the lander to the landings).
+# SHARD_EXCLUDE=<regex>: host names to leave out.
+# SHARD_RESERVE=<regex>: hosts used only when the others' capacity is under SHARD_MIN_CAPACITY (main-check keeps the
+# lander for the landings, but a run with emi down and cachyos loaded must still complete on the lander: 2026-12-07,
+# no main-check completed for hours at cachyos 2 workers).
 # Expanded on the remote host: its PATH and TMPDIR come from the config, or stay that host's own.
 RPATH="${REMOTE_PATH:+export PATH=\"$REMOTE_PATH\":\$PATH; }${REMOTE_TMP:+mkdir -p \"$REMOTE_TMP\" && export TMPDIR=\$(cd \"$REMOTE_TMP\" && pwd); }true"
 CACHEDIR=node_modules/.vitest/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709
@@ -77,7 +80,7 @@ probe() {
   if [ "$w" -lt 2 ]; then echo "0 load-$load-mem-${mem}G"; else echo "$w $load"; fi
 }
 
-ACTIVE=(); SKIPPED=(); SKIPNOTE=""
+ACTIVE=(); SKIPPED=(); SKIPNOTE=""; RESERVE=()
 declare -A TARGET PORT WORKERS SPEED
 while read -r name target port cores maxw speed; do
   case $name in '' | \#*) continue ;; esac
@@ -85,10 +88,17 @@ while read -r name target port cores maxw speed; do
   read -r w why < <(probe "$name" "$target" "$port" "$cores" "$maxw")
   TARGET[$name]=$target; PORT[$name]=$port; SPEED[$name]=$speed
   if [ "$w" = 0 ]; then SKIPNOTE="$SKIPNOTE $name skipped ($why);"; SKIPPED+=("$name:$why"); continue; fi
+  if [ -n "${SHARD_RESERVE:-}" ] && echo "$name" | grep -qE "^($SHARD_RESERVE)$"; then RESERVE+=("$name:$w"); SKIPNOTE="$SKIPNOTE $name reserve;"; continue; fi
   WORKERS[$name]=$w; ACTIVE+=("$name")
 done <"$HOSTS_FILE"
 # Too little capacity left (every remote host loaded): take back the reachable skipped ones at two workers.
-cap=0; for h in "${ACTIVE[@]}"; do cap=$((cap + WORKERS[$h])); done
+cap=0; for h in "${ACTIVE[@]:-}"; do [ -n "$h" ] && cap=$((cap + WORKERS[$h])); done
+if [ "$cap" -lt "$MIN_CAP" ]; then
+  for r in "${RESERVE[@]:-}"; do
+    [ -z "$r" ] && continue; h=${r%%:*}; WORKERS[$h]=${r#*:}; ACTIVE+=("$h"); cap=$((cap + WORKERS[$h]))
+    SKIPNOTE="${SKIPNOTE/ $h reserve;/ $h reserve taken (others under $MIN_CAP workers);}"
+  done
+fi
 if [ "$cap" -lt "$MIN_CAP" ]; then
   for s in "${SKIPPED[@]:-}"; do
     [ -z "$s" ] && continue; case $s in *unreachable*) continue ;; esac
