@@ -27,11 +27,14 @@ it.live(
       assert.include(there.stdout, `[profile: ${path.join(dirs.home, 'profiles', 'alex.json')}]`)
       const effective = yield* mao(['config', 'get', 'backlog.enabled'])
       assert.include(effective.stdout, 'false')
+      const undone = yield* mao(['config', 'undo'])
+      assert.isTrue(undone.success, undone.output)
+      assert.include(undone.stdout, `backlog.enabled = true  [profile: ${path.join(dirs.home, 'profiles', 'alex.json')}]`)
 
       yield* recordOutput({
         name: 'config-scope-profile',
-        command: 'mao config set backlog.enabled false --scope installation && mao config set backlog.enabled false',
-        text: `${masked.output}${there.output}`,
+        command: 'mao config set backlog.enabled false --scope installation && mao config set backlog.enabled false && mao config undo',
+        text: `${masked.output}${there.output}${undone.output}`,
         replace: [[dirs.root, '<tmp>']],
       })
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

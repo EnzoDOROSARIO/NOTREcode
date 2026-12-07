@@ -102,6 +102,25 @@
       {
         "path": [
           "config",
+          "undo"
+        ],
+        "summary": "Put back what the last config set or unset replaced, in the file it wrote (--scope: the last change in one layer).",
+        "module": "./cli/config",
+        "export": "undo",
+        "operations": [
+          "config.undo"
+        ],
+        "capabilities": [
+          "config"
+        ],
+        "json": "UndoResult {undone: SetResult | null, hint}",
+        "replaces": [
+          "config.undo"
+        ]
+      },
+      {
+        "path": [
+          "config",
           "diff"
         ],
         "alias": "d",

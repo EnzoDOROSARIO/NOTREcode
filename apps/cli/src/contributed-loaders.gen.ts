@@ -32,6 +32,7 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['config get', () => import('@maocode/config/cli/config').then(module => module.get)],
   ['config set', () => import('@maocode/config/cli/config').then(module => module.set)],
   ['config unset', () => import('@maocode/config/cli/config').then(module => module.unset)],
+  ['config undo', () => import('@maocode/config/cli/config').then(module => module.undo)],
   ['config diff', () => import('@maocode/config/cli/config').then(module => module.diff)],
   ['config search', () => import('@maocode/config/cli/config').then(module => module.search)],
   ['config schema', () => import('@maocode/config/cli/config').then(module => module.schema)],

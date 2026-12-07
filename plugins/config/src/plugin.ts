@@ -2,7 +2,7 @@ import { contribute, definePlugin, KernelHandle, type KernelHandleShape, whenLoa
 import { exposeTools } from '@maocode/mcp/contracts'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { type BuiltinPlugin, ConfigStore, type ConfigStoreShape, LiveConfig, RuntimeConfig, Secrets, TrustStore } from '@maocode/runtime'
-import { Config, ConfigProvider, Context, Effect, Layer, Option, PubSub, Schema, Stream } from 'effect'
+import { Config, ConfigProvider, Context, Effect, FileSystem, Layer, Option, Path, PubSub, Schema, Stream } from 'effect'
 import {
   configChanges,
   configDiff,
@@ -13,10 +13,12 @@ import {
   configSchema,
   configSearch,
   configSet,
+  configUndo,
   configUnset,
   configWrite,
   operations,
 } from './contracts.ts'
+import { ConfigHistory } from './history.ts'
 import { fleetSwitchCommand, portableSettingsSection, profileSettingsSection } from './ui-metadata.ts'
 import type { Applied, ConfigChange } from './contracts.ts'
 import {
@@ -111,6 +113,8 @@ export const configPlugin = (options: ConfigPluginOptions) =>
           Effect.catch(error => Effect.succeed<Applied>({ generation: null, pendingRestart: [], failed: { message: error.message, hint: error.hint } })),
         ),
       )
+      // A home on disk keeps the undo log beside its data; a store with no file system (a worker) keeps none.
+      const files = Option.all({ fs: yield* Effect.serviceOption(FileSystem.FileSystem), path: yield* Effect.serviceOption(Path.Path) })
       // The environment the runtime booted with, not the caller's: `config.get` names the variables this process sees.
       const environment = yield* ConfigProvider.ConfigProvider
       // Built on first use: a boot that never touches configuration pays nothing for the registry.
@@ -143,6 +147,12 @@ export const configPlugin = (options: ConfigPluginOptions) =>
             installedPlugins: installedFrom(handle),
             installedGrants: grantsFrom(handle),
             sections: PortableSections.fromKernel(handle.current),
+            history: Option.isNone(files)
+              ? undefined
+              : yield* ConfigHistory.file(files.value.path.join(runtime.dataDir, 'config-undo.json')).pipe(
+                  Effect.provideService(FileSystem.FileSystem, files.value.fs),
+                  Effect.provideService(Path.Path, files.value.path),
+                ),
             ...(Option.isSome(applyLive) ? { applyLive: applyLive.value } : {}),
             changes: yield* changeHubOf(store),
           })
@@ -165,6 +175,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
         contribute(configGet).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.get(input)) }),
         contribute(configSet).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.set(input)) }),
         contribute(configUnset).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.unset(input)) }),
+        contribute(configUndo).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.undo(input)) }),
         contribute(configDiff).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.diff(input)) }),
         contribute(configSearch).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.search(input)) }),
         contribute(configExport).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.export(input)) }),

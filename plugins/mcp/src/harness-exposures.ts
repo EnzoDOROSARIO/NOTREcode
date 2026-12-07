@@ -1344,6 +1344,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'config.get' },
   { _tag: 'Tool', operation: 'config.set' },
   { _tag: 'Tool', operation: 'config.unset' },
+  { _tag: 'Tool', operation: 'config.undo' },
   { _tag: 'Tool', operation: 'config.diff' },
   { _tag: 'Tool', operation: 'config.search' },
   { _tag: 'Tool', operation: 'config.schema' },

@@ -226,6 +226,25 @@ export const configUnset = defineOperation({
   error: WriteErrors,
 })
 
+export const UndoResult = Schema.Struct({
+  /** The write that put the previous value back; `null` when there was nothing to undo. */
+  undone: Schema.NullOr(SetResult),
+  hint: Schema.String,
+})
+export type UndoResult = typeof UndoResult.Type
+
+export const configUndo = defineOperation({
+  id: 'config.undo',
+  kind: 'mutation',
+  description:
+    'Puts back the value the last config.set or config.unset replaced, in the file that write changed (the last one in `scope` when given). A value changed by hand since is left alone and named. Run only when the user asked.',
+  input: Schema.Struct({
+    scope: Schema.optionalKey(WriteScope).annotate({ description: 'Undo the last change in this layer only: installation, profile, project or thread.' }),
+  }),
+  output: UndoResult,
+  error: WriteErrors,
+})
+
 export const DiffEntry = Schema.Struct({
   key: Schema.String,
   value: Schema.Json,
@@ -511,6 +530,7 @@ export const operations = [
   configGet,
   configSet,
   configUnset,
+  configUndo,
   configDiff,
   configSearch,
   configExport,

@@ -9,6 +9,7 @@ import {
   configSchema,
   configSearch,
   configSet,
+  configUndo,
   configUnset,
   configWrite,
   type ConfigScope,
@@ -679,6 +680,31 @@ export const unset = defineCliCommand({
   }),
   flags: Schema.Struct({ scope: writeScope, thread }),
   run: ({ args, flags }) => removeSetting({ key: args.key, scope: flags.scope, thread: flags.thread }),
+})
+
+export const undo = defineCliCommand({
+  args: noFields,
+  flags: Schema.Struct({
+    scope: Schema.optionalKey(
+      Schema.Literals(['installation', 'profile', 'project', 'thread']).annotate({ description: 'Undo the last change in this layer only.' }),
+    ),
+  }),
+  run: ({ flags }) =>
+    Effect.gen(function* () {
+      const caller = yield* Caller
+      const out = yield* Output
+      const result = yield* caller.invokeTyped(configUndo, flags)
+      yield* render(
+        result,
+        Effect.gen(function* () {
+          const undone = result.undone
+          if (undone === null) return yield* out.status(result.hint)
+          yield* out.line(`${undone.key} = ${undone.value === null ? '(unset)' : show(undone.value)}  [${undone.scope}: ${undone.location}]`)
+          yield* out.status(result.hint)
+          if (undone.note !== null) yield* out.status(undone.note)
+        }),
+      )
+    }),
 })
 
 export const diff = defineCliCommand({

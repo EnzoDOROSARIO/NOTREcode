@@ -15,7 +15,7 @@ export const declaredLevels: ReadonlyArray<AliasLevel> = [
   { prefix: "budgets", words: [["list", undefined], ["override", undefined], ["remove", undefined], ["resume", undefined], ["set", undefined], ["show", undefined], ["status", undefined]] },
   { prefix: "checkpoints", words: [["rewind", undefined]] },
   { prefix: "compute", words: [["list", undefined], ["providers", undefined], ["provision", undefined], ["release", undefined], ["show", undefined]] },
-  { prefix: "config", words: [["diff", "d"], ["edit", undefined], ["export", undefined], ["get", "g"], ["import", undefined], ["schema", undefined], ["search", undefined], ["set", "s"], ["unset", "u"]] },
+  { prefix: "config", words: [["diff", "d"], ["edit", undefined], ["export", undefined], ["get", "g"], ["import", undefined], ["schema", undefined], ["search", undefined], ["set", "s"], ["undo", undefined], ["unset", "u"]] },
   { prefix: "devices", words: [["confirm", undefined], ["list", undefined], ["revoke", undefined], ["self", undefined]] },
   { prefix: "drafts", words: [["watch", undefined]] },
   { prefix: "drop", words: [["accept", "a"], ["decline", undefined], ["list", "l"], ["open", "o"], ["revoke", "r"], ["send", "s"], ["targets", "t"], ["watch", "w"]] },

@@ -6,6 +6,7 @@ import { builtinPlugins, local, runtimeInfo } from '@maocode/runtime'
 import * as RuntimeSchemas from '@maocode/runtime/schemas'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Queue, Schema, Stream } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
+import { ConfigHistory } from '../src/history.ts'
 import {
   type ConfigChange,
   configChanges,
@@ -59,6 +60,7 @@ const setup = (fixture: Fixture = {}) =>
       secretExists: alias => Effect.succeed((fixture.secrets ?? []).includes(alias)),
       installedPlugins: Effect.succeed(fixture.installed ?? null),
       installedGrants: Effect.succeed(fixture.grants ?? null),
+      history: yield* ConfigHistory.file(path.join(home, 'data', 'config-undo.json')),
     })
     const readJson = (file: string) => Effect.flatMap(fs.readFileString(file), text => Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text))
     return {
@@ -609,5 +611,31 @@ describe('config plugin in a runtime', () => {
       }),
     // Boots a local runtime with the built-in registry; measured ~1 s idle, over the 2 s default on a loaded machine.
     15_000,
+  )
+
+  live('config.undo puts back what the last set or unset replaced, in the file it wrote, and leaves a value changed since alone', () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({ installation: { server: { host: '0.0.0.0' } } })
+      assert.strictEqual((yield* fixture.service.undo({})).undone, null)
+      yield* fixture.service.set({ key: 'server.port', value: 8080 })
+      yield* fixture.service.set({ key: 'backlog.enabled', value: true, scope: 'project' })
+      yield* fixture.service.set({ key: 'server.port', value: 9090 })
+
+      const last = yield* fixture.service.undo({})
+      assert.deepInclude(last.undone, { key: 'server.port', scope: 'installation', value: 8080 })
+      const project = yield* fixture.service.undo({ scope: 'project' })
+      assert.deepInclude(project.undone, { key: 'backlog.enabled', scope: 'project', value: null })
+      assert.deepStrictEqual(yield* fixture.readJson(fixture.projectFile), {})
+      const first = yield* fixture.service.undo({})
+      assert.deepInclude(first.undone, { key: 'server.port', value: null })
+      assert.deepStrictEqual(yield* fixture.readJson(fixture.installationFile), { server: { host: '0.0.0.0' } })
+      assert.strictEqual((yield* fixture.service.undo({})).undone, null, 'an undo is not itself undone')
+
+      yield* fixture.service.set({ key: 'server.port', value: 8080 })
+      yield* fixture.service.write({ document: { server: { port: 7000 } } })
+      const stale = yield* Effect.flip(fixture.service.undo({}))
+      assert.include(stale.message, 'changed in')
+      assert.deepStrictEqual(yield* fixture.readJson(fixture.installationFile), { server: { port: 7000 } })
+    }),
   )
 })

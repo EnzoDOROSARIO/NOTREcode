@@ -113,6 +113,7 @@ config.location
 config.schema
 config.search
 config.set
+config.undo
 config.unset
 config.write
 context.compact

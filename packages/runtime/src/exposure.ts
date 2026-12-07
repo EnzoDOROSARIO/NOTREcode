@@ -477,6 +477,7 @@ export const adminOperations: ReadonlyArray<string> = [
   'profiles.use',
   // Writing settings, importing a whole configuration, and the writes that touch a repository or a running process.
   'config.unset',
+  'config.undo',
   'config.import',
   // Exporting the whole configuration hands out every setting, secret references and share strings included: it is the
   // same decision as importing one. Signing a capability lets a peer act as this installation on a resource, and accepting

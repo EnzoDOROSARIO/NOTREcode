@@ -59,6 +59,7 @@ const adminWrites = [
   'processes.start',
   'processes.stop',
   'config.unset',
+  'config.undo',
   'config.set',
   'config.import',
   'memory.note',

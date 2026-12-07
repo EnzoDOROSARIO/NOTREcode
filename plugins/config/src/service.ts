@@ -20,11 +20,13 @@ import {
   type SectionName,
   type EffectiveSetting,
   type SetResult,
+  type UndoResult,
   type WriteResult,
   type WriteScope,
 } from './contracts.ts'
 import { ConfigShare, SecretReferences } from './portable.ts'
 import { PortableSections, type SectionKernel } from './sections.ts'
+import type { ConfigHistoryShape, HistoryEntry } from './history.ts'
 import { type SettingDefinition, SettingsCatalog, type SettingsRegistry } from './registry.ts'
 import { ConfigDocument, type FileLayer, type Layers, type ProfileLayer, resolveSetting, validateDocument } from './resolve.ts'
 import type { ConfigStoreShape, ConfigTarget, JsonObject } from './store.ts'
@@ -58,6 +60,8 @@ export interface ConfigServiceOptions {
   readonly changes?: PubSub.PubSub<ConfigChange>
   /** The kernel the export and import reach each section's owner through; without it every section is skipped. */
   readonly sections?: SectionKernel | undefined
+  /** Where `config.set` / `config.unset` remember what they replaced, for `config.undo`; without it nothing can be undone. */
+  readonly history?: ConfigHistoryShape | undefined
 }
 
 /** Settings that loosen or widen what agents may do: only a person changes them, at any scope. */
@@ -436,6 +440,8 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         readonly key: string
         readonly scope?: WriteScope | undefined
         readonly value: Schema.Json | undefined
+        /** False for `config.undo`'s own write, which must not become the next thing to undo. */
+        readonly record?: boolean | undefined
       },
     ) {
       const definition = yield* definitionOf(input.key)
@@ -472,6 +478,16 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
             : error,
         ),
       )
+      if (options.history !== undefined && input.record !== false && !ConfigDocument.sameJson(previous, value))
+        yield* options.history.append({
+          key: definition.info.key,
+          scope,
+          location: store.location(target),
+          before: previous,
+          after: value,
+          thread: target.scope === 'thread' ? target.thread : undefined,
+          at: yield* Clock.currentTimeMillis,
+        })
       yield* PubSub.publish(changes, { key: definition.info.key, scope, value: value ?? null })
       const applied = ConfigDocument.sameJson(previous, value) ? null : yield* applyAfter([scope === 'profile' ? 'installation' : scope])
       const layers = yield* readLayers(whereOf(target, input))
@@ -488,6 +504,68 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         effective,
         note: masked ? maskedNote({ key: definition.info.key, scope, effective, profile: layers.profile?.name ?? null }) : effective.note,
         live: applied,
+      }
+      return result
+    })
+
+    /** The file a remembered write changed, while it is still where that scope writes (another profile active is not). */
+    const undoTarget = (entry: HistoryEntry, where: Where) =>
+      Effect.gen(function* () {
+        switch (entry.scope) {
+          case 'installation':
+            return Option.some<ConfigTarget>({ scope: 'installation' })
+          case 'profile':
+            return yield* profileTarget(entry.key, where).pipe(
+              Effect.map(Option.some),
+              Effect.orElseSucceed(() => Option.none<ConfigTarget>()),
+            )
+          case 'project': {
+            const project = projectOf(where)
+            return project === null ? Option.none<ConfigTarget>() : Option.some<ConfigTarget>({ scope: 'project', project })
+          }
+          case 'thread':
+            return entry.thread === undefined ? Option.none<ConfigTarget>() : Option.some<ConfigTarget>({ scope: 'thread', thread: entry.thread })
+        }
+      }).pipe(Effect.map(Option.filter(target => store.location(target) === entry.location)))
+
+    const undo = Effect.fn('config undo')(function* (input: Where & { readonly scope?: WriteScope | undefined }) {
+      const nothing: UndoResult = { undone: null, hint: 'Nothing to undo: no change made with config set or config unset is remembered here.' }
+      if (options.history === undefined) return nothing
+      const popped = yield* options.history.pop(input.scope)
+      if (Option.isNone(popped)) return nothing
+      const entry = popped.value
+      const definition = yield* definitionOf(entry.key)
+      const target = yield* undoTarget(entry, input)
+      if (Option.isNone(target))
+        return yield* new ConfigScopeRefused({
+          key: entry.key,
+          scope: entry.scope,
+          message: `the last change to ${entry.key} was written to ${entry.location}, which is no longer where the ${entry.scope} writes`,
+          hint: `Set it yourself where you want it: \`mao config set ${entry.key} <value> --scope ${entry.scope}\`.`,
+        })
+      const current = ConfigDocument.getAt(yield* readTarget(target.value), pathIn(target.value, definition.info.path))
+      if (!ConfigDocument.sameJson(current, entry.after)) {
+        yield* options.history.append(entry)
+        return yield* new ConfigValueInvalid({
+          key: entry.key,
+          message: `${entry.key} changed in ${entry.location} since that change, so undo leaves it alone`,
+          hint: `Set it yourself: \`mao config set ${entry.key} <value> --scope ${entry.scope}\`, or \`mao config unset ${entry.key} --scope ${entry.scope}\`.`,
+        })
+      }
+      const undone = yield* change({
+        key: entry.key,
+        scope: entry.scope,
+        value: entry.before,
+        record: false,
+        thread: entry.thread,
+        project: input.project,
+      })
+      const result: UndoResult = {
+        undone,
+        hint:
+          entry.before === undefined
+            ? `Removed ${entry.key} from the ${entry.scope} again.`
+            : `Put ${entry.key} back to ${JSON.stringify(entry.before)} in the ${entry.scope}.`,
       }
       return result
     })
@@ -937,6 +1015,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       get,
       set: (input: Where & { readonly key: string; readonly value: Schema.Json; readonly scope?: WriteScope | undefined }) => change(input),
       unset: (input: Where & { readonly key: string; readonly scope?: WriteScope | undefined }) => change({ ...input, value: undefined }),
+      undo,
       diff,
       search,
       export: exportConfig,
