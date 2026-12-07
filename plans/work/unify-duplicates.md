@@ -143,8 +143,19 @@ Every slice: own jj revision, Conventional Commit, migrate every caller and dele
 
 ## 4. Progress
 
-| Slice | State       |
-| ----- | ----------- |
-| D1–D10 | not started |
+Verified on `main@origin` `39462350` (2026-12-07).
 
-Resume here: D1 (smallest, removes a hang risk), then D2a.
+| Slice | State                                                                                                                                                                                                                                         |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1    | ✓ landed `70e6222c`, `5f410c9b`: `RunStates` (`plugins/runs/src/contracts.ts:222`), `plugins/runs/test/run-states.test.ts`                                                                                                                   |
+| D2    | ✓ landed `f0cae654`, `671caf87`, `5ca3cd27`, `e048f60b`: `TextKit` (`packages/runtime-contracts/src/text.ts`). ⚠ residue: inline `=== 1 ? '' : 's'` in 25 src files; local `plural` in `meter-line-component.ts:99`, `plugin-manager/src/ui/plugin.ts:665`, `catch-up/src/ui/bar.ts:82`, `workspace-chip.ts:400`, `processes/src/supervisor-plugin.ts:17` |
+| D3    | not started: `apps/cli/src/errors.ts:241` and `plugins/mcp/src/server.ts:214` keep their own hint switches                                                                                                                                    |
+| D4    | not started                                                                                                                                                                                                                                   |
+| D5    | blocked on ownership-round-2 C1/T2 (not started)                                                                                                                                                                                              |
+| D6    | not started (`apps/tui/src/mouse-setting.ts` exists)                                                                                                                                                                                          |
+| D7    | ◐ partial: `RunStateIcons` (`plugins/runs/src/state-icons.ts`, `44274122`, `b44e065e`) in the runs CLI and TUI; goals/task-collab TUI maps and `pad` open                                                                                    |
+| D8    | not started (after PP3, partial)                                                                                                                                                                                                              |
+| D9    | not started                                                                                                                                                                                                                                   |
+| D10   | not started: 37 CLI test files write `turns.json`, 26 use `withScript`; no `apps/web/test/served-server.ts`                                                                                                                                   |
+
+Resume here: D3.
