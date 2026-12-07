@@ -1,0 +1,58 @@
+{
+  "title": "Error report across six services (research fan-out)",
+  "prompt": [
+    "Each directory under `logs/` is one service, with one log file per day.",
+    "For every service, count its `ERROR` lines across all its files (`WARN` lines are not errors) and find its most frequent error code among those ERROR lines (on a tie, the lowest code).",
+    "Write `report.json` as `{ \"<service>\": { \"errors\": <count>, \"topCode\": \"<code>\" } }` with all six services. Change nothing else."
+  ],
+  "fixture": "fixtures/dl-service-errors",
+  "scorers": [
+    {
+      "type": "json-schema",
+      "path": "report.json",
+      "schema": {
+        "type": "object",
+        "minProperties": 6,
+        "additionalProperties": {
+          "type": "object",
+          "required": ["errors", "topCode"],
+          "properties": {
+            "errors": {
+              "type": "integer"
+            },
+            "topCode": {
+              "type": "string",
+              "pattern": "^E[0-9]{3}$"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "command",
+      "run": "node -e \"const a=JSON.parse(require('fs').readFileSync('report.json','utf8')),e={\\\"auth\\\": {\\\"errors\\\": 70, \\\"topCode\\\": \\\"E606\\\"}, \\\"billing\\\": {\\\"errors\\\": 67, \\\"topCode\\\": \\\"E505\\\"}, \\\"cart\\\": {\\\"errors\\\": 75, \\\"topCode\\\": \\\"E606\\\"}, \\\"mail\\\": {\\\"errors\\\": 68, \\\"topCode\\\": \\\"E101\\\"}, \\\"queue\\\": {\\\"errors\\\": 79, \\\"topCode\\\": \\\"E404\\\"}, \\\"search\\\": {\\\"errors\\\": 65, \\\"topCode\\\": \\\"E101\\\"}};const k=Object.keys(e);if(Object.keys(a).sort().join()!==k.sort().join())process.exit(1);for(const s of k)if(a[s].errors!==e[s].errors||a[s].topCode!==e[s].topCode)process.exit(1)\"",
+      "weight": 3
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 120000,
+    "output": 5000
+  },
+  "script": [
+    {
+      "toolCalls": [
+        {
+          "id": "c1",
+          "name": "shell_run",
+          "params": {
+            "command": "printf '%s\\n' '{\"auth\": {\"errors\": 70, \"topCode\": \"E606\"}, \"billing\": {\"errors\": 67, \"topCode\": \"E505\"}, \"cart\": {\"errors\": 75, \"topCode\": \"E606\"}, \"mail\": {\"errors\": 68, \"topCode\": \"E101\"}, \"queue\": {\"errors\": 79, \"topCode\": \"E404\"}, \"search\": {\"errors\": 65, \"topCode\": \"E101\"}}' > report.json"
+          }
+        }
+      ]
+    },
+    {
+      "text": ["Wrote report.json."]
+    }
+  ]
+}

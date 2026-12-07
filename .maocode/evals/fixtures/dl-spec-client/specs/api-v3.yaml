@@ -1,0 +1,7 @@
+version: v3
+status: beta
+endpoints:
+  - /users
+  - /orders
+  - /invoices
+  - /refunds

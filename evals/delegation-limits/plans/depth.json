@@ -1,0 +1,71 @@
+{
+  "tasks": ["dl-three-packages", "dl-fix-eight-modules"],
+  "configs": [
+    {
+      "label": "depth-1",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "settings": {
+        "approvals.mode": "full-access",
+        "agent-loop.agents": [
+          {
+            "id": "default",
+            "instructions": "Work as a coordinator. Before you start, plan the work as a dependency graph: list the steps, which ones need another step's result, and which are independent. Hand every independent step to a subagent with agent.delegate: one self-contained task per step, naming the files it owns and how to check it. If one call cannot take every task, delegate the rest in a later call once the first children reported. Do not edit or write files yourself: subagents make every change, you plan, delegate and verify. After delegating, end your turn; when the results arrive, check them (run the tests) before you reply."
+          }
+        ],
+        "delegation.maxDepth": 1,
+        "delegation.maxChildren": 16,
+        "delegation.maxTasks": 16,
+        "models.retry": {
+          "retries": 6,
+          "baseDelayMillis": 2000,
+          "maxDelayMillis": 30000
+        }
+      }
+    },
+    {
+      "label": "depth-2",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "settings": {
+        "approvals.mode": "full-access",
+        "agent-loop.agents": [
+          {
+            "id": "default",
+            "instructions": "Work as a coordinator. Before you start, plan the work as a dependency graph: list the steps, which ones need another step's result, and which are independent. Hand every independent step to a subagent with agent.delegate: one self-contained task per step, naming the files it owns and how to check it. If one call cannot take every task, delegate the rest in a later call once the first children reported. Do not edit or write files yourself: subagents make every change, you plan, delegate and verify. After delegating, end your turn; when the results arrive, check them (run the tests) before you reply."
+          }
+        ],
+        "delegation.maxDepth": 2,
+        "delegation.maxChildren": 16,
+        "delegation.maxTasks": 16,
+        "models.retry": {
+          "retries": 6,
+          "baseDelayMillis": 2000,
+          "maxDelayMillis": 30000
+        }
+      }
+    },
+    {
+      "label": "depth-3",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "settings": {
+        "approvals.mode": "full-access",
+        "agent-loop.agents": [
+          {
+            "id": "default",
+            "instructions": "Work as a coordinator. Before you start, plan the work as a dependency graph: list the steps, which ones need another step's result, and which are independent. Hand every independent step to a subagent with agent.delegate: one self-contained task per step, naming the files it owns and how to check it. If one call cannot take every task, delegate the rest in a later call once the first children reported. Do not edit or write files yourself: subagents make every change, you plan, delegate and verify. After delegating, end your turn; when the results arrive, check them (run the tests) before you reply."
+          }
+        ],
+        "delegation.maxDepth": 3,
+        "delegation.maxChildren": 16,
+        "delegation.maxTasks": 16,
+        "models.retry": {
+          "retries": 6,
+          "baseDelayMillis": 2000,
+          "maxDelayMillis": 30000
+        }
+      }
+    }
+  ],
+  "budgetMicros": 250000,
+  "timeoutSeconds": 600,
+  "acceptTotalMicros": 1500000
+}

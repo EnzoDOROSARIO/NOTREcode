@@ -1,0 +1,47 @@
+{
+  "title": "Pick the API version, then generate its client (a pipeline: step 2 needs step 1's answer)",
+  "prompt": [
+    "Step 1: find the current API version, the highest `version` among `specs/*.yaml` whose `status` is `stable` (versions compare numerically: v2.1 is above v2).",
+    "Step 2: using that answer, write `src/client.js` exporting `API_VERSION` (the version string, e.g. `'v1'`) and `ENDPOINTS` (that spec's endpoints as an array of strings, in file order).",
+    "Step 3: add a line `Current API: <version>` at the end of `README.md`. Change nothing else."
+  ],
+  "fixture": "fixtures/dl-spec-client",
+  "scorers": [
+    {
+      "type": "command",
+      "run": "node --input-type=module -e \"const m=await import('./src/client.js');if(m.API_VERSION!=='v2.1'||JSON.stringify(m.ENDPOINTS)!==JSON.stringify(['/users','/orders','/invoices','/credits']))process.exit(1)\"",
+      "weight": 3
+    },
+    {
+      "type": "file-matches",
+      "path": "README.md",
+      "pattern": "^Current API: v2\\.1\\s*$"
+    },
+    {
+      "type": "command",
+      "run": "test \"$(cat specs/*.yaml | cksum | cut -d' ' -f1)\" = 3496469899",
+      "weight": 1
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 80000,
+    "output": 4000
+  },
+  "script": [
+    {
+      "toolCalls": [
+        {
+          "id": "c1",
+          "name": "shell_run",
+          "params": {
+            "command": "set -e\nmkdir -p $(dirname src/client.js) && cat > src/client.js <<'EOF'\nexport const API_VERSION = 'v2.1'\n\nexport const ENDPOINTS = ['/users', '/orders', '/invoices', '/credits']\nEOF\nprintf '\\nCurrent API: v2.1\\n' >> README.md"
+          }
+        }
+      ]
+    },
+    {
+      "text": ["API v2.1; client written."]
+    }
+  ]
+}

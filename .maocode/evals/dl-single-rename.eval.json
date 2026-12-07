@@ -1,0 +1,45 @@
+{
+  "title": "Rename one function in one file (a task that should not be split)",
+  "prompt": [
+    "Rename the function `calc` in `src/tax.js` to `computeTax`, and update its test `test/tax.test.js`.",
+    "`node --test` must pass. Change nothing else."
+  ],
+  "fixture": "fixtures/dl-single-rename",
+  "scorers": [
+    {
+      "type": "command",
+      "run": "node --test",
+      "weight": 2
+    },
+    {
+      "type": "command",
+      "run": "! grep -rqw calc src test && grep -q 'export const computeTax' src/tax.js"
+    },
+    {
+      "type": "command",
+      "run": "test \"$(cat src/cart.js test/cart.test.js | cksum | cut -d' ' -f1)\" = 1812314811",
+      "weight": 1
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 40000,
+    "output": 2000
+  },
+  "script": [
+    {
+      "toolCalls": [
+        {
+          "id": "c1",
+          "name": "shell_run",
+          "params": {
+            "command": "perl -pi -e 's/\\bcalc\\b/computeTax/g' src/tax.js test/tax.test.js && node --test"
+          }
+        }
+      ]
+    },
+    {
+      "text": ["Renamed calc to computeTax."]
+    }
+  ]
+}

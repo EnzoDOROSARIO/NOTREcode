@@ -1,0 +1,50 @@
+{
+  "tasks": ["dl-fix-eight-modules", "dl-service-errors", "dl-spec-client", "dl-single-rename", "dl-locale-fill", "dl-three-packages"],
+  "configs": [
+    {
+      "label": "solo",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "settings": {
+        "approvals.mode": "full-access",
+        "delegation.enabled": false,
+        "workflows.enabled": false
+      }
+    },
+    {
+      "label": "default",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "settings": {
+        "approvals.mode": "full-access"
+      }
+    },
+    {
+      "label": "nudge",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "settings": {
+        "approvals.mode": "full-access",
+        "agent-loop.agents": [
+          {
+            "id": "default",
+            "instructions": "Before you start, plan the work as a dependency graph: list the steps, which ones need another step's result, and which are independent. When two or more independent steps each need real work (separate files or separate questions), hand them to subagents in one agent.delegate call, one self-contained task per step naming the files it owns; when a later step needs an earlier step's answer, chain them with workflows.run (find it with tools_search). Do small or tightly coupled work yourself: splitting a one-file change costs more than it saves. After delegating, end your turn; when the results arrive, check them (run the tests) before you reply."
+          }
+        ]
+      }
+    },
+    {
+      "label": "delegate",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "settings": {
+        "approvals.mode": "full-access",
+        "agent-loop.agents": [
+          {
+            "id": "default",
+            "instructions": "Work as a coordinator. Before you start, plan the work as a dependency graph: list the steps, which ones need another step's result, and which are independent. Hand every independent step to a subagent with agent.delegate: one self-contained task per step, naming the files it owns and how to check it. If one call cannot take every task, delegate the rest in a later call once the first children reported. Do not edit or write files yourself: subagents make every change, you plan, delegate and verify. After delegating, end your turn; when the results arrive, check them (run the tests) before you reply."
+          }
+        ]
+      }
+    }
+  ],
+  "budgetMicros": 250000,
+  "timeoutSeconds": 600,
+  "acceptTotalMicros": 1500000
+}

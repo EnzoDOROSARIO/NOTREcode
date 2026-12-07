@@ -1,0 +1,6 @@
+version: v2
+status: stable
+endpoints:
+  - /users
+  - /orders
+  - /invoices

@@ -1,0 +1,120 @@
+2026-12-03T00:00:00Z WARN billing code=E606 retrying (not an error)
+2026-12-03T00:07:00Z INFO billing handled request 7146
+2026-12-03T00:14:00Z ERROR billing code=E505 request failed
+2026-12-03T00:21:00Z INFO billing handled request 8413
+2026-12-03T00:28:00Z INFO billing handled request 2724
+2026-12-03T00:35:00Z INFO billing handled request 1635
+2026-12-03T01:42:00Z INFO billing handled request 5313
+2026-12-03T01:49:00Z WARN billing code=E303 retrying (not an error)
+2026-12-03T01:56:00Z WARN billing code=E606 retrying (not an error)
+2026-12-03T01:03:00Z INFO billing handled request 9572
+2026-12-03T01:10:00Z ERROR billing code=E404 request failed
+2026-12-03T01:17:00Z ERROR billing code=E606 request failed
+2026-12-03T02:24:00Z INFO billing handled request 9313
+2026-12-03T02:31:00Z INFO billing handled request 5265
+2026-12-03T02:38:00Z ERROR billing code=E606 request failed
+2026-12-03T02:45:00Z INFO billing handled request 3608
+2026-12-03T02:52:00Z WARN billing code=E303 retrying (not an error)
+2026-12-03T02:59:00Z INFO billing handled request 7368
+2026-12-03T03:06:00Z INFO billing handled request 4918
+2026-12-03T03:13:00Z INFO billing handled request 9787
+2026-12-03T03:20:00Z INFO billing handled request 9693
+2026-12-03T03:27:00Z WARN billing code=E101 retrying (not an error)
+2026-12-03T03:34:00Z INFO billing handled request 4831
+2026-12-03T03:41:00Z INFO billing handled request 6042
+2026-12-03T04:48:00Z WARN billing code=E404 retrying (not an error)
+2026-12-03T04:55:00Z WARN billing code=E101 retrying (not an error)
+2026-12-03T04:02:00Z INFO billing handled request 3810
+2026-12-03T04:09:00Z INFO billing handled request 1440
+2026-12-03T04:16:00Z INFO billing handled request 3651
+2026-12-03T04:23:00Z INFO billing handled request 3323
+2026-12-03T05:30:00Z WARN billing code=E101 retrying (not an error)
+2026-12-03T05:37:00Z INFO billing handled request 1698
+2026-12-03T05:44:00Z WARN billing code=E606 retrying (not an error)
+2026-12-03T05:51:00Z INFO billing handled request 6954
+2026-12-03T05:58:00Z INFO billing handled request 9747
+2026-12-03T05:05:00Z ERROR billing code=E101 request failed
+2026-12-03T06:12:00Z ERROR billing code=E606 request failed
+2026-12-03T06:19:00Z ERROR billing code=E202 request failed
+2026-12-03T06:26:00Z INFO billing handled request 2834
+2026-12-03T06:33:00Z INFO billing handled request 2433
+2026-12-03T06:40:00Z ERROR billing code=E505 request failed
+2026-12-03T06:47:00Z INFO billing handled request 2636
+2026-12-03T07:54:00Z INFO billing handled request 4358
+2026-12-03T07:01:00Z INFO billing handled request 6513
+2026-12-03T07:08:00Z INFO billing handled request 1342
+2026-12-03T07:15:00Z INFO billing handled request 5630
+2026-12-03T07:22:00Z INFO billing handled request 7029
+2026-12-03T07:29:00Z ERROR billing code=E505 request failed
+2026-12-03T08:36:00Z WARN billing code=E404 retrying (not an error)
+2026-12-03T08:43:00Z ERROR billing code=E505 request failed
+2026-12-03T08:50:00Z INFO billing handled request 7765
+2026-12-03T08:57:00Z INFO billing handled request 9497
+2026-12-03T08:04:00Z WARN billing code=E303 retrying (not an error)
+2026-12-03T08:11:00Z INFO billing handled request 1788
+2026-12-03T09:18:00Z INFO billing handled request 4548
+2026-12-03T09:25:00Z WARN billing code=E101 retrying (not an error)
+2026-12-03T09:32:00Z INFO billing handled request 5704
+2026-12-03T09:39:00Z INFO billing handled request 1021
+2026-12-03T09:46:00Z INFO billing handled request 5724
+2026-12-03T09:53:00Z WARN billing code=E101 retrying (not an error)
+2026-12-03T10:00:00Z INFO billing handled request 9041
+2026-12-03T10:07:00Z INFO billing handled request 4023
+2026-12-03T10:14:00Z ERROR billing code=E505 request failed
+2026-12-03T10:21:00Z ERROR billing code=E505 request failed
+2026-12-03T10:28:00Z INFO billing handled request 3603
+2026-12-03T10:35:00Z INFO billing handled request 4517
+2026-12-03T11:42:00Z ERROR billing code=E303 request failed
+2026-12-03T11:49:00Z INFO billing handled request 2325
+2026-12-03T11:56:00Z INFO billing handled request 2713
+2026-12-03T11:03:00Z WARN billing code=E303 retrying (not an error)
+2026-12-03T11:10:00Z INFO billing handled request 7465
+2026-12-03T11:17:00Z ERROR billing code=E505 request failed
+2026-12-03T12:24:00Z INFO billing handled request 1412
+2026-12-03T12:31:00Z INFO billing handled request 5966
+2026-12-03T12:38:00Z INFO billing handled request 9928
+2026-12-03T12:45:00Z INFO billing handled request 7214
+2026-12-03T12:52:00Z ERROR billing code=E505 request failed
+2026-12-03T12:59:00Z ERROR billing code=E202 request failed
+2026-12-03T13:06:00Z INFO billing handled request 1555
+2026-12-03T13:13:00Z INFO billing handled request 6352
+2026-12-03T13:20:00Z INFO billing handled request 8377
+2026-12-03T13:27:00Z WARN billing code=E606 retrying (not an error)
+2026-12-03T13:34:00Z INFO billing handled request 8588
+2026-12-03T13:41:00Z INFO billing handled request 5214
+2026-12-03T14:48:00Z INFO billing handled request 3065
+2026-12-03T14:55:00Z INFO billing handled request 4898
+2026-12-03T14:02:00Z INFO billing handled request 5382
+2026-12-03T14:09:00Z INFO billing handled request 3532
+2026-12-03T14:16:00Z WARN billing code=E202 retrying (not an error)
+2026-12-03T14:23:00Z WARN billing code=E505 retrying (not an error)
+2026-12-03T15:30:00Z INFO billing handled request 3636
+2026-12-03T15:37:00Z INFO billing handled request 4101
+2026-12-03T15:44:00Z INFO billing handled request 2667
+2026-12-03T15:51:00Z INFO billing handled request 2665
+2026-12-03T15:58:00Z INFO billing handled request 3473
+2026-12-03T15:05:00Z ERROR billing code=E505 request failed
+2026-12-03T16:12:00Z WARN billing code=E404 retrying (not an error)
+2026-12-03T16:19:00Z INFO billing handled request 2790
+2026-12-03T16:26:00Z WARN billing code=E101 retrying (not an error)
+2026-12-03T16:33:00Z INFO billing handled request 7362
+2026-12-03T16:40:00Z INFO billing handled request 1206
+2026-12-03T16:47:00Z INFO billing handled request 8152
+2026-12-03T17:54:00Z WARN billing code=E505 retrying (not an error)
+2026-12-03T17:01:00Z ERROR billing code=E404 request failed
+2026-12-03T17:08:00Z INFO billing handled request 5214
+2026-12-03T17:15:00Z WARN billing code=E404 retrying (not an error)
+2026-12-03T17:22:00Z INFO billing handled request 4969
+2026-12-03T17:29:00Z ERROR billing code=E404 request failed
+2026-12-03T18:36:00Z INFO billing handled request 7900
+2026-12-03T18:43:00Z ERROR billing code=E505 request failed
+2026-12-03T18:50:00Z WARN billing code=E606 retrying (not an error)
+2026-12-03T18:57:00Z WARN billing code=E202 retrying (not an error)
+2026-12-03T18:04:00Z WARN billing code=E606 retrying (not an error)
+2026-12-03T18:11:00Z INFO billing handled request 8086
+2026-12-03T19:18:00Z INFO billing handled request 2603
+2026-12-03T19:25:00Z ERROR billing code=E303 request failed
+2026-12-03T19:32:00Z INFO billing handled request 3563
+2026-12-03T19:39:00Z INFO billing handled request 7939
+2026-12-03T19:46:00Z INFO billing handled request 1322
+2026-12-03T19:53:00Z WARN billing code=E404 retrying (not an error)

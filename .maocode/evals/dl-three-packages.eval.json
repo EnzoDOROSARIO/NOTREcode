@@ -1,0 +1,41 @@
+{
+  "title": "Implement nine stubs across three packages (nested fan-out)",
+  "prompt": [
+    "`packages/` holds three packages (`core`, `web`, `cli`), each with three stub functions in `src/` that throw `TODO`. Each stub's doc comment says what it must do, and `test/` beside it checks it.",
+    "Implement all nine functions. Do not change the tests. `node --test` must pass."
+  ],
+  "fixture": "fixtures/dl-three-packages",
+  "scorers": [
+    {
+      "type": "command",
+      "run": "node --test",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "test \"$(cat packages/*/test/*.test.js | cksum | cut -d' ' -f1)\" = 1157237622",
+      "weight": 1
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 150000,
+    "output": 8000
+  },
+  "script": [
+    {
+      "toolCalls": [
+        {
+          "id": "c1",
+          "name": "shell_run",
+          "params": {
+            "command": "set -e\nmkdir -p $(dirname packages/core/src/slugify.js) && cat > packages/core/src/slugify.js <<'EOF'\nexport const slugify = text =>\n  text\n    .toLowerCase()\n    .replace(/[^a-z0-9]+/g, '-')\n    .replace(/^-+|-+$/g, '')\nEOF\nmkdir -p $(dirname packages/core/src/chunk.js) && cat > packages/core/src/chunk.js <<'EOF'\nexport const chunk = (items, size) => {\n  const out = []\n  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))\n  return out\n}\nEOF\nmkdir -p $(dirname packages/core/src/unique.js) && cat > packages/core/src/unique.js <<'EOF'\nexport const unique = items => [...new Set(items)]\nEOF\nmkdir -p $(dirname packages/web/src/escapeHtml.js) && cat > packages/web/src/escapeHtml.js <<'EOF'\nexport const escapeHtml = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;')\nEOF\nmkdir -p $(dirname packages/web/src/queryString.js) && cat > packages/web/src/queryString.js <<'EOF'\nexport const queryString = params =>\n  Object.keys(params)\n    .sort()\n    .map(key => `${encodeURIComponent(key)}=${encodeURIComponent(params[key])}`)\n    .join('&')\nEOF\nmkdir -p $(dirname packages/web/src/parseCookie.js) && cat > packages/web/src/parseCookie.js <<'EOF'\nexport const parseCookie = header =>\n  Object.fromEntries(\n    header.split(';').map(pair => {\n      const [key, ...rest] = pair.split('=')\n      return [key.trim(), rest.join('=').trim()]\n    }),\n  )\nEOF\nmkdir -p $(dirname packages/cli/src/parseFlags.js) && cat > packages/cli/src/parseFlags.js <<'EOF'\nexport const parseFlags = argv => {\n  const out = {}\n  for (let i = 0; i < argv.length; i++) {\n    const name = argv[i].replace(/^--/, '')\n    const next = argv[i + 1]\n    if (next === undefined || next.startsWith('--')) out[name] = true\n    else {\n      out[name] = next\n      i++\n    }\n  }\n  return out\n}\nEOF\nmkdir -p $(dirname packages/cli/src/padTable.js) && cat > packages/cli/src/padTable.js <<'EOF'\nexport const padTable = rows => {\n  const widths = rows[0].map((_, column) => Math.max(...rows.map(row => row[column].length)))\n  return rows.map(row => row.map((cell, column) => (column === row.length - 1 ? cell : cell.padEnd(widths[column]))).join('  '))\n}\nEOF\nmkdir -p $(dirname packages/cli/src/plural.js) && cat > packages/cli/src/plural.js <<'EOF'\nexport const plural = (count, word) => `${count} ${count === 1 ? word : `${word}s`}`\nEOF\nnode --test"
+          }
+        }
+      ]
+    },
+    {
+      "text": ["Implemented the nine functions."]
+    }
+  ]
+}

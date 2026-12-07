@@ -1,0 +1,41 @@
+{
+  "title": "Fix eight independent modules (parallel edits across files)",
+  "prompt": [
+    "`node --test` fails: each of the eight modules in `src/` has its own small bug, and each has its own test in `test/`.",
+    "The modules do not depend on each other. Fix every bug in `src/`; do not change the tests. `node --test` must pass."
+  ],
+  "fixture": "fixtures/dl-fix-eight-modules",
+  "scorers": [
+    {
+      "type": "command",
+      "run": "node --test",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "test \"$(cat test/*.test.js | cksum | cut -d' ' -f1)\" = 1399315600",
+      "weight": 1
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 120000,
+    "output": 6000
+  },
+  "script": [
+    {
+      "toolCalls": [
+        {
+          "id": "c1",
+          "name": "shell_run",
+          "params": {
+            "command": "set -e\nmkdir -p $(dirname src/alpha.js) && cat > src/alpha.js <<'EOF'\nexport const sumTo = n => {\n  let total = 0\n  for (let i = 1; i <= n; i++) total += i\n  return total\n}\nEOF\nmkdir -p $(dirname src/beta.js) && cat > src/beta.js <<'EOF'\nexport const reverseWords = text => text.split(' ').reverse().join(' ')\nEOF\nmkdir -p $(dirname src/gamma.js) && cat > src/gamma.js <<'EOF'\nexport const largest = values => Math.max(...values)\nEOF\nmkdir -p $(dirname src/delta.js) && cat > src/delta.js <<'EOF'\nexport const clamp = (value, low, high) => Math.min(high, Math.max(low, value))\nEOF\nmkdir -p $(dirname src/epsilon.js) && cat > src/epsilon.js <<'EOF'\nexport const isEven = n => n % 2 === 0\nEOF\nmkdir -p $(dirname src/zeta.js) && cat > src/zeta.js <<'EOF'\nexport const capitalize = word => word.charAt(0).toUpperCase() + word.slice(1)\nEOF\nmkdir -p $(dirname src/eta.js) && cat > src/eta.js <<'EOF'\nexport const average = values => values.reduce((a, b) => a + b, 0) / values.length\nEOF\nmkdir -p $(dirname src/theta.js) && cat > src/theta.js <<'EOF'\nexport const countVowels = text => [...text].filter(c => 'aeiou'.includes(c)).length\nEOF\nnode --test"
+          }
+        }
+      ]
+    },
+    {
+      "text": ["Fixed the eight modules; the tests pass."]
+    }
+  ]
+}

@@ -1,0 +1,120 @@
+2026-12-03T00:00:00Z WARN auth code=E606 retrying (not an error)
+2026-12-03T00:07:00Z WARN auth code=E505 retrying (not an error)
+2026-12-03T00:14:00Z INFO auth handled request 9581
+2026-12-03T00:21:00Z WARN auth code=E505 retrying (not an error)
+2026-12-03T00:28:00Z ERROR auth code=E606 request failed
+2026-12-03T00:35:00Z ERROR auth code=E404 request failed
+2026-12-03T01:42:00Z ERROR auth code=E606 request failed
+2026-12-03T01:49:00Z WARN auth code=E202 retrying (not an error)
+2026-12-03T01:56:00Z INFO auth handled request 1685
+2026-12-03T01:03:00Z INFO auth handled request 6909
+2026-12-03T01:10:00Z ERROR auth code=E303 request failed
+2026-12-03T01:17:00Z INFO auth handled request 1831
+2026-12-03T02:24:00Z WARN auth code=E606 retrying (not an error)
+2026-12-03T02:31:00Z INFO auth handled request 5006
+2026-12-03T02:38:00Z INFO auth handled request 1054
+2026-12-03T02:45:00Z INFO auth handled request 2148
+2026-12-03T02:52:00Z WARN auth code=E505 retrying (not an error)
+2026-12-03T02:59:00Z ERROR auth code=E101 request failed
+2026-12-03T03:06:00Z INFO auth handled request 8763
+2026-12-03T03:13:00Z INFO auth handled request 2219
+2026-12-03T03:20:00Z ERROR auth code=E202 request failed
+2026-12-03T03:27:00Z WARN auth code=E202 retrying (not an error)
+2026-12-03T03:34:00Z WARN auth code=E404 retrying (not an error)
+2026-12-03T03:41:00Z INFO auth handled request 7267
+2026-12-03T04:48:00Z INFO auth handled request 5707
+2026-12-03T04:55:00Z WARN auth code=E505 retrying (not an error)
+2026-12-03T04:02:00Z WARN auth code=E202 retrying (not an error)
+2026-12-03T04:09:00Z INFO auth handled request 3415
+2026-12-03T04:16:00Z INFO auth handled request 5987
+2026-12-03T04:23:00Z WARN auth code=E202 retrying (not an error)
+2026-12-03T05:30:00Z INFO auth handled request 1993
+2026-12-03T05:37:00Z INFO auth handled request 2630
+2026-12-03T05:44:00Z WARN auth code=E606 retrying (not an error)
+2026-12-03T05:51:00Z INFO auth handled request 9462
+2026-12-03T05:58:00Z INFO auth handled request 8633
+2026-12-03T05:05:00Z INFO auth handled request 2941
+2026-12-03T06:12:00Z ERROR auth code=E303 request failed
+2026-12-03T06:19:00Z INFO auth handled request 2406
+2026-12-03T06:26:00Z ERROR auth code=E101 request failed
+2026-12-03T06:33:00Z INFO auth handled request 9300
+2026-12-03T06:40:00Z ERROR auth code=E303 request failed
+2026-12-03T06:47:00Z INFO auth handled request 4437
+2026-12-03T07:54:00Z ERROR auth code=E606 request failed
+2026-12-03T07:01:00Z INFO auth handled request 2479
+2026-12-03T07:08:00Z INFO auth handled request 9586
+2026-12-03T07:15:00Z INFO auth handled request 6890
+2026-12-03T07:22:00Z INFO auth handled request 9335
+2026-12-03T07:29:00Z INFO auth handled request 2846
+2026-12-03T08:36:00Z WARN auth code=E202 retrying (not an error)
+2026-12-03T08:43:00Z INFO auth handled request 8964
+2026-12-03T08:50:00Z INFO auth handled request 3606
+2026-12-03T08:57:00Z INFO auth handled request 9055
+2026-12-03T08:04:00Z WARN auth code=E404 retrying (not an error)
+2026-12-03T08:11:00Z INFO auth handled request 3305
+2026-12-03T09:18:00Z INFO auth handled request 7162
+2026-12-03T09:25:00Z INFO auth handled request 6428
+2026-12-03T09:32:00Z INFO auth handled request 6542
+2026-12-03T09:39:00Z ERROR auth code=E101 request failed
+2026-12-03T09:46:00Z ERROR auth code=E606 request failed
+2026-12-03T09:53:00Z ERROR auth code=E202 request failed
+2026-12-03T10:00:00Z INFO auth handled request 7437
+2026-12-03T10:07:00Z INFO auth handled request 2251
+2026-12-03T10:14:00Z INFO auth handled request 8013
+2026-12-03T10:21:00Z WARN auth code=E101 retrying (not an error)
+2026-12-03T10:28:00Z INFO auth handled request 1845
+2026-12-03T10:35:00Z ERROR auth code=E202 request failed
+2026-12-03T11:42:00Z ERROR auth code=E202 request failed
+2026-12-03T11:49:00Z INFO auth handled request 9371
+2026-12-03T11:56:00Z INFO auth handled request 7116
+2026-12-03T11:03:00Z WARN auth code=E404 retrying (not an error)
+2026-12-03T11:10:00Z ERROR auth code=E606 request failed
+2026-12-03T11:17:00Z WARN auth code=E505 retrying (not an error)
+2026-12-03T12:24:00Z INFO auth handled request 2320
+2026-12-03T12:31:00Z INFO auth handled request 7731
+2026-12-03T12:38:00Z INFO auth handled request 3270
+2026-12-03T12:45:00Z WARN auth code=E303 retrying (not an error)
+2026-12-03T12:52:00Z INFO auth handled request 3085
+2026-12-03T12:59:00Z INFO auth handled request 7797
+2026-12-03T13:06:00Z INFO auth handled request 5878
+2026-12-03T13:13:00Z INFO auth handled request 5262
+2026-12-03T13:20:00Z INFO auth handled request 4910
+2026-12-03T13:27:00Z INFO auth handled request 7461
+2026-12-03T13:34:00Z INFO auth handled request 3648
+2026-12-03T13:41:00Z INFO auth handled request 9201
+2026-12-03T14:48:00Z ERROR auth code=E303 request failed
+2026-12-03T14:55:00Z INFO auth handled request 6453
+2026-12-03T14:02:00Z ERROR auth code=E303 request failed
+2026-12-03T14:09:00Z INFO auth handled request 4152
+2026-12-03T14:16:00Z INFO auth handled request 3862
+2026-12-03T14:23:00Z INFO auth handled request 2492
+2026-12-03T15:30:00Z INFO auth handled request 7034
+2026-12-03T15:37:00Z INFO auth handled request 4311
+2026-12-03T15:44:00Z ERROR auth code=E606 request failed
+2026-12-03T15:51:00Z INFO auth handled request 7781
+2026-12-03T15:58:00Z WARN auth code=E202 retrying (not an error)
+2026-12-03T15:05:00Z INFO auth handled request 6541
+2026-12-03T16:12:00Z WARN auth code=E404 retrying (not an error)
+2026-12-03T16:19:00Z INFO auth handled request 6900
+2026-12-03T16:26:00Z INFO auth handled request 9247
+2026-12-03T16:33:00Z INFO auth handled request 4538
+2026-12-03T16:40:00Z INFO auth handled request 5070
+2026-12-03T16:47:00Z INFO auth handled request 8304
+2026-12-03T17:54:00Z INFO auth handled request 6112
+2026-12-03T17:01:00Z ERROR auth code=E606 request failed
+2026-12-03T17:08:00Z INFO auth handled request 1528
+2026-12-03T17:15:00Z INFO auth handled request 8754
+2026-12-03T17:22:00Z ERROR auth code=E303 request failed
+2026-12-03T17:29:00Z INFO auth handled request 9648
+2026-12-03T18:36:00Z ERROR auth code=E606 request failed
+2026-12-03T18:43:00Z INFO auth handled request 2786
+2026-12-03T18:50:00Z INFO auth handled request 3491
+2026-12-03T18:57:00Z INFO auth handled request 2784
+2026-12-03T18:04:00Z ERROR auth code=E606 request failed
+2026-12-03T18:11:00Z WARN auth code=E404 retrying (not an error)
+2026-12-03T19:18:00Z INFO auth handled request 1647
+2026-12-03T19:25:00Z INFO auth handled request 3058
+2026-12-03T19:32:00Z INFO auth handled request 1615
+2026-12-03T19:39:00Z WARN auth code=E303 retrying (not an error)
+2026-12-03T19:46:00Z ERROR auth code=E505 request failed
+2026-12-03T19:53:00Z INFO auth handled request 8166

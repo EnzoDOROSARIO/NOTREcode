@@ -1,0 +1,143 @@
+{
+  "tasks": ["dl-fix-eight-modules", "dl-service-errors"],
+  "configs": [
+    {
+      "label": "tasks-4",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "settings": {
+        "approvals.mode": "full-access",
+        "agent-loop.agents": [
+          {
+            "id": "default",
+            "instructions": "Work as a coordinator. Before you start, plan the work as a dependency graph: list the steps, which ones need another step's result, and which are independent. Hand every independent step to a subagent with agent.delegate: one self-contained task per step, naming the files it owns and how to check it. If one call cannot take every task, delegate the rest in a later call once the first children reported. Do not edit or write files yourself: subagents make every change, you plan, delegate and verify. After delegating, end your turn; when the results arrive, check them (run the tests) before you reply."
+          }
+        ],
+        "delegation.maxTasks": 4,
+        "models.retry": {
+          "retries": 6,
+          "baseDelayMillis": 2000,
+          "maxDelayMillis": 30000
+        }
+      }
+    },
+    {
+      "label": "tasks-8-children-8",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "settings": {
+        "approvals.mode": "full-access",
+        "agent-loop.agents": [
+          {
+            "id": "default",
+            "instructions": "Work as a coordinator. Before you start, plan the work as a dependency graph: list the steps, which ones need another step's result, and which are independent. Hand every independent step to a subagent with agent.delegate: one self-contained task per step, naming the files it owns and how to check it. If one call cannot take every task, delegate the rest in a later call once the first children reported. Do not edit or write files yourself: subagents make every change, you plan, delegate and verify. After delegating, end your turn; when the results arrive, check them (run the tests) before you reply."
+          }
+        ],
+        "delegation.maxTasks": 8,
+        "delegation.maxChildren": 8,
+        "models.retry": {
+          "retries": 6,
+          "baseDelayMillis": 2000,
+          "maxDelayMillis": 30000
+        }
+      }
+    },
+    {
+      "label": "tasks-16-children-16",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "settings": {
+        "approvals.mode": "full-access",
+        "agent-loop.agents": [
+          {
+            "id": "default",
+            "instructions": "Work as a coordinator. Before you start, plan the work as a dependency graph: list the steps, which ones need another step's result, and which are independent. Hand every independent step to a subagent with agent.delegate: one self-contained task per step, naming the files it owns and how to check it. If one call cannot take every task, delegate the rest in a later call once the first children reported. Do not edit or write files yourself: subagents make every change, you plan, delegate and verify. After delegating, end your turn; when the results arrive, check them (run the tests) before you reply."
+          }
+        ],
+        "delegation.maxTasks": 16,
+        "delegation.maxChildren": 16,
+        "models.retry": {
+          "retries": 6,
+          "baseDelayMillis": 2000,
+          "maxDelayMillis": 30000
+        }
+      }
+    },
+    {
+      "label": "wf-1",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "settings": {
+        "approvals.mode": "full-access",
+        "agent-loop.agents": [
+          {
+            "id": "default",
+            "instructions": "Work as a coordinator. Before you start, plan the work as a dependency graph: list the steps, which ones need another step's result, and which are independent. Run the steps with one workflows.run call (find it with tools_search): one step per independent part, each a self-contained prompt naming the files it owns, and dependsOn plus {{steps.<id>.answer}} for a step that needs an earlier answer. Do not edit or write files yourself: the workflow's steps make every change, you plan, run it and verify. When the workflow returns, check the result (run the tests) before you reply."
+          }
+        ],
+        "workflows.concurrency": 1,
+        "models.retry": {
+          "retries": 6,
+          "baseDelayMillis": 2000,
+          "maxDelayMillis": 30000
+        }
+      }
+    },
+    {
+      "label": "wf-2",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "settings": {
+        "approvals.mode": "full-access",
+        "agent-loop.agents": [
+          {
+            "id": "default",
+            "instructions": "Work as a coordinator. Before you start, plan the work as a dependency graph: list the steps, which ones need another step's result, and which are independent. Run the steps with one workflows.run call (find it with tools_search): one step per independent part, each a self-contained prompt naming the files it owns, and dependsOn plus {{steps.<id>.answer}} for a step that needs an earlier answer. Do not edit or write files yourself: the workflow's steps make every change, you plan, run it and verify. When the workflow returns, check the result (run the tests) before you reply."
+          }
+        ],
+        "workflows.concurrency": 2,
+        "models.retry": {
+          "retries": 6,
+          "baseDelayMillis": 2000,
+          "maxDelayMillis": 30000
+        }
+      }
+    },
+    {
+      "label": "wf-4",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "settings": {
+        "approvals.mode": "full-access",
+        "agent-loop.agents": [
+          {
+            "id": "default",
+            "instructions": "Work as a coordinator. Before you start, plan the work as a dependency graph: list the steps, which ones need another step's result, and which are independent. Run the steps with one workflows.run call (find it with tools_search): one step per independent part, each a self-contained prompt naming the files it owns, and dependsOn plus {{steps.<id>.answer}} for a step that needs an earlier answer. Do not edit or write files yourself: the workflow's steps make every change, you plan, run it and verify. When the workflow returns, check the result (run the tests) before you reply."
+          }
+        ],
+        "workflows.concurrency": 4,
+        "models.retry": {
+          "retries": 6,
+          "baseDelayMillis": 2000,
+          "maxDelayMillis": 30000
+        }
+      }
+    },
+    {
+      "label": "wf-8",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "settings": {
+        "approvals.mode": "full-access",
+        "agent-loop.agents": [
+          {
+            "id": "default",
+            "instructions": "Work as a coordinator. Before you start, plan the work as a dependency graph: list the steps, which ones need another step's result, and which are independent. Run the steps with one workflows.run call (find it with tools_search): one step per independent part, each a self-contained prompt naming the files it owns, and dependsOn plus {{steps.<id>.answer}} for a step that needs an earlier answer. Do not edit or write files yourself: the workflow's steps make every change, you plan, run it and verify. When the workflow returns, check the result (run the tests) before you reply."
+          }
+        ],
+        "workflows.concurrency": 8,
+        "models.retry": {
+          "retries": 6,
+          "baseDelayMillis": 2000,
+          "maxDelayMillis": 30000
+        }
+      }
+    }
+  ],
+  "budgetMicros": 250000,
+  "timeoutSeconds": 600,
+  "acceptTotalMicros": 1500000
+}

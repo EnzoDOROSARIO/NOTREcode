@@ -43,7 +43,7 @@ const sh = (command: string, cwd: string) =>
     }),
   )
 
-// Each task runs `node --test` and shell checks a few times: about 3 s on an Apple M4.
+// Each task runs `node --test` and shell checks a few times: about 6 s for the sixteen tasks on an Apple M4.
 const timeout = 60_000
 
 describe('the repository’s eval tasks', () => {
@@ -56,6 +56,12 @@ describe('the repository’s eval tasks', () => {
         const loaded = yield* loadTaskFiles({ fs, path, directories: [directory] })
         assert.deepStrictEqual(loaded.skipped, [])
         assert.deepStrictEqual(loaded.tasks.map(entry => entry.task.id).sort(), [
+          'dl-fix-eight-modules',
+          'dl-locale-fill',
+          'dl-service-errors',
+          'dl-single-rename',
+          'dl-spec-client',
+          'dl-three-packages',
           'fix-failing-test',
           'fix-pagination',
           'license-headers',

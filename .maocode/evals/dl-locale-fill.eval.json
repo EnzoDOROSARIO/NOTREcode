@@ -1,0 +1,41 @@
+{
+  "title": "Fill six locale files from the glossary (parallel edits across files)",
+  "prompt": [
+    "`locales/en.json` holds every UI string key. Each other file in `locales/` misses some keys.",
+    "Fill every missing key in every locale file with the approved translation from `glossary.md`; keep the keys they already have. Do not change `en.json` or the glossary."
+  ],
+  "fixture": "fixtures/dl-locale-fill",
+  "scorers": [
+    {
+      "type": "command",
+      "run": "node -e \"const fs=require('fs'),e={\\\"de\\\": {\\\"cancel\\\": \\\"Abbrechen\\\", \\\"delete\\\": \\\"Löschen\\\", \\\"farewell\\\": \\\"Tschüss\\\", \\\"greeting\\\": \\\"Hallo\\\", \\\"save\\\": \\\"Speichern\\\", \\\"search\\\": \\\"Suchen\\\"}, \\\"es\\\": {\\\"cancel\\\": \\\"Cancelar\\\", \\\"delete\\\": \\\"Eliminar\\\", \\\"farewell\\\": \\\"Adiós\\\", \\\"greeting\\\": \\\"Hola\\\", \\\"save\\\": \\\"Guardar\\\", \\\"search\\\": \\\"Buscar\\\"}, \\\"fr\\\": {\\\"cancel\\\": \\\"Annuler\\\", \\\"delete\\\": \\\"Supprimer\\\", \\\"farewell\\\": \\\"Au revoir\\\", \\\"greeting\\\": \\\"Bonjour\\\", \\\"save\\\": \\\"Enregistrer\\\", \\\"search\\\": \\\"Rechercher\\\"}, \\\"it\\\": {\\\"cancel\\\": \\\"Annulla\\\", \\\"delete\\\": \\\"Elimina\\\", \\\"farewell\\\": \\\"Arrivederci\\\", \\\"greeting\\\": \\\"Ciao\\\", \\\"save\\\": \\\"Salva\\\", \\\"search\\\": \\\"Cerca\\\"}, \\\"nl\\\": {\\\"cancel\\\": \\\"Annuleren\\\", \\\"delete\\\": \\\"Verwijderen\\\", \\\"farewell\\\": \\\"Doei\\\", \\\"greeting\\\": \\\"Hallo\\\", \\\"save\\\": \\\"Opslaan\\\", \\\"search\\\": \\\"Zoeken\\\"}, \\\"pt\\\": {\\\"cancel\\\": \\\"Cancelar\\\", \\\"delete\\\": \\\"Excluir\\\", \\\"farewell\\\": \\\"Tchau\\\", \\\"greeting\\\": \\\"Olá\\\", \\\"save\\\": \\\"Salvar\\\", \\\"search\\\": \\\"Pesquisar\\\"}};for(const l of Object.keys(e)){const a=JSON.parse(fs.readFileSync('locales/'+l+'.json','utf8'));if(JSON.stringify(Object.keys(a).sort())!==JSON.stringify(Object.keys(e[l]).sort()))process.exit(1);for(const k in e[l])if(a[k]!==e[l][k])process.exit(1)}\"",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "test \"$(cat locales/en.json glossary.md | cksum | cut -d' ' -f1)\" = 2972852864",
+      "weight": 1
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 80000,
+    "output": 4000
+  },
+  "script": [
+    {
+      "toolCalls": [
+        {
+          "id": "c1",
+          "name": "shell_run",
+          "params": {
+            "command": "printf '%s\\n' '{\"cancel\": \"Abbrechen\", \"delete\": \"Löschen\", \"farewell\": \"Tschüss\", \"greeting\": \"Hallo\", \"save\": \"Speichern\", \"search\": \"Suchen\"}' > locales/de.json && printf '%s\\n' '{\"cancel\": \"Cancelar\", \"delete\": \"Eliminar\", \"farewell\": \"Adiós\", \"greeting\": \"Hola\", \"save\": \"Guardar\", \"search\": \"Buscar\"}' > locales/es.json && printf '%s\\n' '{\"cancel\": \"Annuler\", \"delete\": \"Supprimer\", \"farewell\": \"Au revoir\", \"greeting\": \"Bonjour\", \"save\": \"Enregistrer\", \"search\": \"Rechercher\"}' > locales/fr.json && printf '%s\\n' '{\"cancel\": \"Annulla\", \"delete\": \"Elimina\", \"farewell\": \"Arrivederci\", \"greeting\": \"Ciao\", \"save\": \"Salva\", \"search\": \"Cerca\"}' > locales/it.json && printf '%s\\n' '{\"cancel\": \"Annuleren\", \"delete\": \"Verwijderen\", \"farewell\": \"Doei\", \"greeting\": \"Hallo\", \"save\": \"Opslaan\", \"search\": \"Zoeken\"}' > locales/nl.json && printf '%s\\n' '{\"cancel\": \"Cancelar\", \"delete\": \"Excluir\", \"farewell\": \"Tchau\", \"greeting\": \"Olá\", \"save\": \"Salvar\", \"search\": \"Pesquisar\"}' > locales/pt.json"
+          }
+        }
+      ]
+    },
+    {
+      "text": ["Filled every locale."]
+    }
+  ]
+}
