@@ -2,7 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Schema } from 'effect'
 import { Created, drawn, jjIdentity, makeProject, panelsOf, pluginsOffByDefault, stateOf } from './all-kinds-session.ts'
-import { openSession, platform, seeAttached, type Viewport, webmcpBrowser } from './dev-session.ts'
+import { behindCheckout } from './checkout-fixture.ts'
+import { maoCli, openSession, platform, seeAttached, seeText, type Viewport, webmcpBrowser } from './dev-session.ts'
 import { pairedTools } from './paired-page.ts'
 
 /**
@@ -49,12 +50,16 @@ describe('web: every panel kind', () => {
         Effect.gen(function* () {
           const off = yield* pluginsOffByDefault
           const project = yield* makeProject
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), {
+          const checkout = yield* behindCheckout(['feat: one', 'fix: two', 'docs: three'])
+          const { paths, open, pageErrors, home } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), {
             browserArgs: webmcpBrowser,
             devArgs: ['--project', project],
             // `federation` is installation config rather than a built-in: the Team view needs it.
             env: { MAOCODE_WEB_ENABLE: [...off, 'federation'].join(','), ...jjIdentity },
           })
+          // Update maocode and the fork card read a fixture three revisions behind, not this repository's own state.
+          yield* maoCli(home, ['plugins', 'configure', 'plugin-manager', JSON.stringify({ updates: { checkout } })])
+          yield* maoCli(home, ['config', 'set', 'fork-sync.checkout', checkout])
           if (globalThis.process?.env.MAOCODE_SCREENSHOTS === '1')
             yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/panels`, { recursive: true })
           const failures: Array<string> = []
@@ -97,6 +102,7 @@ describe('web: every panel kind', () => {
               if (how === 'blank') failures.push(`${label}: blank or still loading: ${JSON.stringify((yield* textOf(page, panel.id)).slice(0, 120))}`)
               if (how.startsWith('refused: ')) failures.push(`${label}: ${how}`)
               if (how === 'frame' && !(yield* frameDrawn(page, panel.id))) failures.push(`${label}: its frame drew nothing`)
+              if (kind.id === 'maocode-update') yield* seeText(page, '#update-headline', '3 new revisions for maocode: review them, then Update')
               yield* paths.shoot(page, `panels/${kind.id}-${viewport.name}.png`)
               const errors = pageErrors.slice(errorsBefore)
               if (errors.length > 0) failures.push(`${label}: page errors: ${errors.join(' | ').slice(0, 400)}`)

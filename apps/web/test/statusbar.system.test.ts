@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { expect, type Page } from '@playwright/test'
-import { Effect, FileSystem, Path, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Effect, FileSystem, Path } from 'effect'
+import { behindCheckout, git } from './checkout-fixture.ts'
 import { click, maoCli, openMenu, openSession, openThreads, platform, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
@@ -20,47 +20,6 @@ const viewports: ReadonlyArray<Viewport> = [
 const chip = '[data-maocode-update="chip"]'
 const incoming = ['feat: one', 'fix: two', 'docs: three']
 
-const git = (cwd: string, ...args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    return yield* Effect.scoped(
-      Effect.gen(function* () {
-        const handle = yield* spawner.spawn(
-          ChildProcess.make('git', ['-c', 'user.name=Ada', '-c', 'user.email=ada@example.invalid', '-c', 'commit.gpgsign=false', ...args], {
-            cwd,
-            extendEnv: true,
-            stdin: 'ignore',
-          }),
-        )
-        const [code, output] = yield* Effect.all([handle.exitCode, handle.all.pipe(Stream.decodeText, Stream.mkString)], { concurrency: 'unbounded' })
-        if (Number(code) !== 0) return yield* Effect.die(new Error(`git ${args.join(' ')} exited ${code}: ${output}`))
-        return output.trim()
-      }),
-    )
-  })
-
-/** An origin that gained three revisions after the checkout was cloned, and a checkout that fetched them. */
-const fixture = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-statusbar-' })
-  const origin = path.join(root, 'origin')
-  const checkout = path.join(root, 'maocode')
-  yield* fs.makeDirectory(origin)
-  yield* git(origin, 'init', '--quiet', '--initial-branch=main')
-  yield* fs.writeFileString(path.join(origin, 'README.md'), 'maocode\n')
-  yield* git(origin, 'add', '.')
-  yield* git(origin, 'commit', '--quiet', '-m', 'chore: first revision')
-  yield* git(root, 'clone', '--quiet', origin, checkout)
-  for (const [index, message] of incoming.entries()) {
-    yield* fs.writeFileString(path.join(origin, `file-${index}.txt`), `${message}\n`)
-    yield* git(origin, 'add', '.')
-    yield* git(origin, 'commit', '--quiet', '-m', message)
-  }
-  yield* git(checkout, 'fetch', '--quiet', 'origin', 'main')
-  return checkout
-})
-
 /** The status row: a phone opens the drawer that carries the thread list. */
 const openStatusRow = (page: Page, viewport: Viewport) =>
   Effect.gen(function* () {
@@ -76,7 +35,7 @@ describe('web: status bar update chip and rail foot', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const checkout = yield* fixture
+          const checkout = yield* behindCheckout(incoming)
           const { open, paths, pageErrors, home } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
           // The running server reloads on the config change and follows the fixture from its next generation.
           yield* maoCli(home, ['plugins', 'configure', 'plugin-manager', JSON.stringify({ updates: { checkout } })])
@@ -109,6 +68,8 @@ describe('web: status bar update chip and rail foot', () => {
             yield* seeText(page, '#update-headline', 'maocode is up to date with origin/main')
             // The chip follows what the panel learned: nothing waits any more.
             yield* Effect.promise(() => expect(page.locator(chip)).toHaveCount(0))
+            // What finishes it: Restart server (`serve.restart`), not pressed here, which would hand this dev server's port over.
+            yield* seeText(page, '#update-applied [data-update-action="restart"]', 'Restart server')
             yield* shoot('03-updated')
             assert.strictEqual(yield* git(checkout, 'rev-parse', 'HEAD'), yield* git(checkout, 'rev-parse', 'origin/main'))
             // Back behind for the next viewport.
