@@ -336,6 +336,11 @@ export interface ExternalProtocol {
    * another config directory. Absent when the CLI has no such switch (Codex always reads `$CODEX_HOME/AGENTS.md`).
    */
   readonly withoutGlobalInstructions?: (scratch: string) => Readonly<Record<string, string>>
+  /**
+   * The environment that hands the CLI maocode's MCP gateway, for a CLI that takes an MCP server only from its
+   * environment (OpenCode's inline config). Absent when `args` carries the gateway or the CLI takes no MCP config.
+   */
+  readonly gatewayEnvironment?: (gateway: McpGatewayServer) => Readonly<Record<string, string>>
 }
 
 /**

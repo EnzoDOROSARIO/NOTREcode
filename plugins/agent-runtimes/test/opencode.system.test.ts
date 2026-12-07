@@ -6,6 +6,7 @@ import { runsWatch } from '@maocode/runs'
 import { messagesSend, messagesWatch, type Message } from '@maocode/threads/contracts'
 import { approvalsPlugin } from '@maocode/tools-core'
 import { Deferred, Effect, Fiber, FileSystem, Stream } from 'effect'
+import { McpGateway, McpGatewayServers } from '../src/index.ts'
 import {
   accountIn,
   detailOf,
@@ -87,6 +88,40 @@ describe.concurrent('opencode run --format json', () => {
           assert.include(textOf(yield* messagesOf(threadId)), 'config:global claude-prompt:on')
         }),
       ),
+    spawns(1),
+  )
+
+  live(
+    "hands OpenCode maocode's MCP gateway as a local server in its inline config, scoped to the turn's thread and run",
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const gateway = McpGatewayServers.for({ home: dirs.home, host: { execPath: '/opt/mao', script: undefined } })
+        const seen = yield* session(
+          { ...dirs, mode: 'opencode' },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('read the readme')
+            const run = yield* kernel.invoke(agentRun, { threadId, agent: 'opencode', wait: true })
+            assert.strictEqual(run.state, 'completed')
+            return { threadId, runId: run.runId, text: textOf(yield* messagesOf(threadId)) }
+          }),
+        ).pipe(Effect.provideService(McpGateway, gateway))
+        const inline = /mcp:(\{.*\})/u.exec(seen.text)?.[1]
+        assert.isDefined(inline, `OpenCode got no OPENCODE_CONFIG_CONTENT: ${seen.text}`)
+        assert.deepStrictEqual(JSON.parse(inline ?? 'null'), {
+          mcp: {
+            servers: {
+              maocode: {
+                type: 'local',
+                command: ['/opt/mao', ...gateway.args],
+                environment: { MAOCODE_HOME: dirs.home, MAO_THREAD_ID: seen.threadId, MAO_RUN_ID: seen.runId },
+                timeout: { startup: 60_000 },
+              },
+            },
+          },
+        })
+      }),
     spawns(1),
   )
 

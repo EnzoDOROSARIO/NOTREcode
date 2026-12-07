@@ -597,7 +597,7 @@ const AgentRuntimesConfig = Schema.Struct({
   }),
   mcpGateway: Schema.Boolean.annotate({
     description:
-      "Hand each Claude Code and Codex turn on this machine maocode's own MCP server (`mao mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
+      "Hand each Claude Code, Codex and OpenCode turn on this machine maocode's own MCP server (`mao mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
     default: true,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   globalInstructions: Schema.Boolean.annotate({
@@ -664,7 +664,7 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
         // Command Code is keyed: it leases an `api/commandcode` account and never runs on an ambient key or `cmd login`,
         // so it takes neither the subscription `auth` mode nor a worker (`remoteSetup`): its key is set in the child here.
         homed(withSetupServices<EventBus, PlatformServices>(commandcodeRuntime(turnOptions), platform), false),
-        homed(withSetupServices<EventBus, PlatformServices>(opencodeRuntime({ ...turnOptions, ...setup }), platform), false),
+        homed(withSetupServices<EventBus, PlatformServices>(opencodeRuntime({ ...turnOptions, ...setup }), platform), true),
         homed(withSetupServices<EventBus, PlatformServices>(piRuntime({ ...turnOptions, ...setup }), platform), false),
         homed(withSetupServices<EventBus, PlatformServices>(vibeRuntime({ auth, ...turnOptions, ...setup }), platform), false),
         // The keeper registry these runtimes share: the draining `mao serve` hands their CLI turns over through it.

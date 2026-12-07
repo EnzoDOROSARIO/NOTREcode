@@ -146,7 +146,9 @@ export const runExternalProcess = <E>(
         return (yield* kernel.value.invoke(shellEnvironment, {}).pipe(Effect.mapError(environmentUnresolved))).env
       })
       const profile = yield* resolveProfile(request.environment)
-      const environment = terminal === undefined ? profile : { ...terminal, ...profile }
+      const gateway =
+        request.mcpGateway == null || request.protocol.gatewayEnvironment === undefined ? {} : request.protocol.gatewayEnvironment(request.mcpGateway)
+      const environment = terminal === undefined ? { ...profile, ...gateway } : { ...terminal, ...profile, ...gateway }
       const stderr = yield* Ref.make<ReadonlyArray<string>>([])
       const unhandled = yield* Ref.make(0)
       const seen = yield* Ref.make(0)

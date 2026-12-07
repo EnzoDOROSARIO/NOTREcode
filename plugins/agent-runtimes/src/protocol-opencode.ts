@@ -116,4 +116,16 @@ export const opencodeProtocol: ExternalProtocol = {
   // OpenCode reads its global AGENTS.md from its config directory (and `~/.claude/CLAUDE.md` when that is missing); its
   // login lives in the data directory, so an empty config directory keeps the account and drops the instructions.
   withoutGlobalInstructions: scratch => ({ OPENCODE_CONFIG_DIR: scratch, OPENCODE_DISABLE_CLAUDE_CODE_PROMPT: '1' }),
+  // OpenCode 2.4 reads OPENCODE_CONFIG_CONTENT as one more config layer in its `--standalone` server (measured 2026-12-07:
+  // the background service ignores it). `timeout.startup` covers `mao mcp serve` booting every capability, 5–9 s on a busy
+  // Mac: with the default the first step's catalog was built before the server answered, and the agent saw no maocode.
+  gatewayEnvironment: gateway => ({
+    OPENCODE_CONFIG_CONTENT: JSON.stringify({
+      mcp: {
+        servers: {
+          [gateway.name]: { type: 'local', command: [gateway.command, ...gateway.args], environment: gateway.env, timeout: { startup: 60_000 } },
+        },
+      },
+    }),
+  }),
 }

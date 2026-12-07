@@ -58,7 +58,7 @@ const run = prompt => {
   })
   answer(
     sessionID,
-    `prompt:${prompt} session:${flag('--session') ?? 'none'} dir:${directory} profile:${profile} auto:${argv.includes('--auto')} config:${process.env.OPENCODE_CONFIG_DIR ?? 'global'} claude-prompt:${process.env.OPENCODE_DISABLE_CLAUDE_CODE_PROMPT ?? 'on'}`,
+    `prompt:${prompt} session:${flag('--session') ?? 'none'} dir:${directory} profile:${profile} auto:${argv.includes('--auto')} config:${process.env.OPENCODE_CONFIG_DIR ?? 'global'} claude-prompt:${process.env.OPENCODE_DISABLE_CLAUDE_CODE_PROMPT ?? 'on'} mcp:${process.env.OPENCODE_CONFIG_CONTENT ?? 'none'}`,
   )
   answer(sessionID, 'done')
   write({
