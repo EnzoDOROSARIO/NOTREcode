@@ -266,6 +266,14 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
 
 gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
   rm -rf "$G"; mkdir -p "$G"; GATESTART=$(date +%s)
+  # The gate runs its helpers from the gated tree, never from hand-copied host files (2026-12-07: cachyos had a land-git
+  # but no shard-unit/rerun-alone/set-budgets, so a failover batch died at 127 mid-gate). main supplies them.
+  local tool missing=""
+  for tool in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.sh tooling/land-shard/rerun-alone.sh tooling/land-line/set-budgets.sh tooling/land-queue/gates.ts; do
+    [ -f "$W/$tool" ] || missing="$missing $tool"
+  done
+  if [ -n "$missing" ]; then FAILGATE=host; FAILLINE="missing gate scripts in the gated tree:$missing"; return 1; fi
+  RERUN_ALONE=${LAND_RERUN_ALONE:-$W/tooling/land-shard/rerun-alone.sh}
   timeout 900 pnpm install --frozen-lockfile --prefer-offline >"$G/install.log" 2>&1; IRC=$?; echo $(($(date +%s) - GATESTART)) >"$G/install.secs"
   [ "$IRC" = 0 ] || { FAILGATE=install; FAILLINE=$(grep -m1 -E 'ERR|rror' "$G/install.log" | cut -c1-200); return 1; }
   if [ "${REGEN:-0}" = 1 ]; then

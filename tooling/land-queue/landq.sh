@@ -121,12 +121,13 @@ probe_lander() {
     ssh -n -o ConnectTimeout=5 -o BatchMode=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$h" true >/dev/null 2>&1 \
       || { printf '%s|%s\n' "$(date +%s)" unreachable >"$PROBE_DIR/$h" 2>/dev/null; echo "unreachable"; return 1; }
   fi
-  why=$(rssh "$h" "bash -lc 'cd \$HOME/dev/maocode || { echo no-clone; exit 1; }; command -v node >/dev/null && command -v pnpm >/dev/null && command -v git >/dev/null || { echo no-node-pnpm; exit 1; }; git rev-parse --verify -q origin/main >/dev/null || { echo no-origin-main; exit 1; }; $proof >/dev/null 2>&1 || { echo $fail; exit 1; }'" 2>&1) \
+  why=$(rssh "$h" "bash -lc 'cd \$HOME/dev/maocode || { echo no-clone; exit 1; }; command -v node >/dev/null && command -v pnpm >/dev/null && command -v git >/dev/null || { echo no-node-pnpm; exit 1; }; git rev-parse --verify -q origin/main >/dev/null || { echo no-origin-main; exit 1; }; for t in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.sh tooling/land-shard/rerun-alone.sh tooling/land-line/set-budgets.sh; do git show origin/main:\$t >/dev/null 2>&1 || { echo missing-scripts:\$t; exit 1; }; done; $proof >/dev/null 2>&1 || { echo $fail; exit 1; }'" 2>&1) \
     || {
       why=${why:-$fail}
       case $why in
         no-clone*) why="no-clone (run tooling/land-queue/setup-lander.sh $h)";;
         no-node-pnpm*) why="no-node-pnpm (install node+pnpm on $h)";;
+        missing-scripts*) why="$why (deploy main: the gate runs its helpers from the gated tree)";;
       esac
       printf '%s|%s\n' "$(date +%s)" "$(printf '%s' "$why" | tr '\n' ' ')" >"$PROBE_DIR/$h.tmp" && mv "$PROBE_DIR/$h.tmp" "$PROBE_DIR/$h"
       echo "$why"; return 1

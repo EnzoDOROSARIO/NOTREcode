@@ -17,7 +17,8 @@ case "\$cmd" in
   true) dead && exit 255; exit 0 ;;
   *"timeout "*) exit 127 ;;
   *"push --dry-run"*) dead && exit 255; [ -f "$T/cannot-push-\$host" ] && exit 1; exit 0 ;;
-  *"fetch --dry-run"*) echo "\$host" >>"$T/probe-count"; dead && exit 255; [ -f "$T/cannot-fetch-\$host" ] && exit 1; exit 0 ;;
+  *"git show origin/main:"*) echo "\$host" >>"$T/probe-count"; dead && exit 255; [ -f "$T/no-scripts-\$host" ] && { echo "missing-scripts: tooling/land-shard/shard-unit.sh"; exit 1; }; [ -f "$T/cannot-fetch-\$host" ] && exit 1; exit 0 ;;
+  *"fetch --dry-run"*) dead && exit 255; [ -f "$T/cannot-fetch-\$host" ] && exit 1; exit 0 ;;
   "kill -0 "*) [ "\$host" = gonehost ] && exit 255; exit 0 ;;
   *select.note*) [ -e "$T/note_full" ] ;;
   *land-git.lock/pid*) echo kill >>"$T/kills"; exit 0 ;;
@@ -148,6 +149,12 @@ LANDQ_LANDERS="flaky cachyos" bash "$LQ" enqueue f1 >/dev/null; LANDQ_LANDERS="f
 ok "a silent lander is a host failure and the next candidate lands" '[ "$(st f1)" = pushed ] && grep -q "	f1	host-failed	lander flaky answered nothing" "$LANDQ_DIR/ledger.tsv"'
 ok "the silent host is skipped for the rest of the run" 'grep -q "	f1	queued	lander flaky skipped: down after a failed batch" "$LANDQ_DIR/ledger.tsv"'
 rm -f "$T/silent-flaky"
+
+# A host whose main lacks the gate's own helper scripts is skipped at probe time, never halfway through a gate.
+touch "$T/no-scripts-noscripts"
+LANDQ_LANDERS="noscripts cachyos" bash "$LQ" enqueue ns1 >/dev/null; LANDQ_LANDERS="noscripts cachyos" bash "$LQ" run >/dev/null 2>&1
+ok "a lander without the gate scripts is skipped at probe time" '[ "$(st ns1)" = pushed ] && grep -q "	ns1	queued	lander noscripts skipped: missing-scripts: tooling/land-shard/shard-unit.sh" "$LANDQ_DIR/ledger.tsv"'
+rm -f "$T/no-scripts-noscripts"
 
 # The queue host pushes the verified commit: the lander prints LANDED, the queue fetches that sha and pushes main.
 touch "$T/ready-r1"
