@@ -136,9 +136,14 @@ const escapeLike = (term: string): string => term.replace(/[\\%_]/g, match => `\
 export const prepareFullTextSearch = (sql: SqlClient.SqlClient) =>
   Effect.gen(function* () {
     yield* sql`CREATE VIRTUAL TABLE IF NOT EXISTS memory_notes_fts USING fts5(note_id UNINDEXED, text, tags)`
-    yield* sql`DELETE FROM memory_notes_fts WHERE note_id NOT IN (SELECT id FROM memory_notes)`
-    yield* sql`INSERT INTO memory_notes_fts (note_id, text, tags)
-      SELECT id, text, tags FROM memory_notes WHERE id NOT IN (SELECT note_id FROM memory_notes_fts)`
+    // Each write is preceded by a read: a write statement takes the database write lock even when it changes no row,
+    // so a boot behind another process's transaction would wait on it for nothing (apps/cli/test/boot-behind-writer.test.ts).
+    const orphaned = yield* sql`SELECT 1 FROM memory_notes_fts WHERE note_id NOT IN (SELECT id FROM memory_notes) LIMIT 1`
+    if (orphaned.length > 0) yield* sql`DELETE FROM memory_notes_fts WHERE note_id NOT IN (SELECT id FROM memory_notes)`
+    const missing = yield* sql`SELECT 1 FROM memory_notes WHERE id NOT IN (SELECT note_id FROM memory_notes_fts) LIMIT 1`
+    if (missing.length > 0)
+      yield* sql`INSERT INTO memory_notes_fts (note_id, text, tags)
+        SELECT id, text, tags FROM memory_notes WHERE id NOT IN (SELECT note_id FROM memory_notes_fts)`
     return true
   }).pipe(Effect.catchTag('SqlError', () => Effect.succeed(false)))
 
