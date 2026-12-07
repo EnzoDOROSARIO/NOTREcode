@@ -95,3 +95,20 @@ bursts) and a sample of the live server's slowest traces. Ranked by time saved.
 
 Not visible in spans: the CLI's and the server's plugin setup at boot (no boot spans), so "boot loading plugins" is
 unknown here; `bench/tti` measures it as a whole.
+
+## Outcome (2026-12-07 evening)
+
+Every number is in [bench/recompute](../../bench/recompute/README.md); every change has a test that failed before it.
+
+1. Done: recompute rows 1 (shared fingerprint, hash memo on change stamps, one stat per entry in the walk), 2 (Changes
+   card per operation head), 3 (one collator for the marketplace; one collect and one onboarding read per plugins call;
+   the manifests were already memoized by content hash) and 6 (editors per folder mtime); P1 (identical read-only calls
+   by id share one request, `config.get` takes `keys`) and P3 (status read beside a quota read that failed last time).
+2. Dropped after measuring: row 5 (`config.resolve`, 0.2 ms a call) and P4 (the step context reads in parallel: 2.7-13.3
+   ms before against 3.5-13.5 ms after, interleaved; the prefix stays covered by `prefix-stability.test.ts`).
+3. Not built: P5. The lookup chain the live server ran is the keychain's probe and read, then a vault read; both stores
+   can prompt, and the only store that never prompts (the file) reads in about a millisecond, so nothing may start
+   early. What remains there is a recompute, not a parallel read: every lookup re-probes every store through
+   `secrets.backends`.
+4. Still open: P6 and P7 (tens of ms), the CLI's boot (row 8), and the per-model-call context reads of row 7 at 290
+   tools.
