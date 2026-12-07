@@ -86,10 +86,7 @@
       "tip": "c914069ff07f",
       "commits": 1,
       "changes": 2,
-      "paths": [
-        "M plans/09-decisions.md",
-        "M plans/work/README.md"
-      ],
+      "paths": ["M plans/09-decisions.md", "M plans/work/README.md"],
       "answer": "76 files tree-guards+path-readers",
       "gate": 206
     },
@@ -1766,9 +1763,7 @@
       "tip": "6a9291eea2e4",
       "commits": 1,
       "changes": 1,
-      "paths": [
-        "M packages/runtime/test/server.system.test.ts"
-      ],
+      "paths": ["M packages/runtime/test/server.system.test.ts"],
       "answer": "47 files tree-guards",
       "gate": 132
     },
@@ -1900,9 +1895,7 @@
       "tip": "d81065deb4e1",
       "commits": 1,
       "changes": 1,
-      "paths": [
-        "M tooling/url-state-check/main.ts"
-      ],
+      "paths": ["M tooling/url-state-check/main.ts"],
       "answer": "47 files tree-guards",
       "gate": 132
     },
@@ -2884,12 +2877,7 @@
       "tip": "021ef8f74964",
       "commits": 1,
       "changes": 4,
-      "paths": [
-        "M plans/17-verification-debt.md",
-        "M plans/work/README.md",
-        "M plugins/webmcp/README.md",
-        "M plugins/webmcp/src/devtools.ts"
-      ],
+      "paths": ["M plans/17-verification-debt.md", "M plans/work/README.md", "M plugins/webmcp/README.md", "M plugins/webmcp/src/devtools.ts"],
       "answer": "587 files tree-guards+path-readers",
       "gate": 1082
     },
@@ -3562,11 +3550,7 @@
       "tip": "285e79376222",
       "commits": 2,
       "changes": 3,
-      "paths": [
-        "M VISION.md",
-        "M plans/31-deferred.md",
-        "M plans/work/README.md"
-      ],
+      "paths": ["M VISION.md", "M plans/31-deferred.md", "M plans/work/README.md"],
       "answer": "77 files tree-guards+path-readers",
       "gate": 206
     },
@@ -3574,11 +3558,7 @@
       "tip": "e867ac196300",
       "commits": 1,
       "changes": 3,
-      "paths": [
-        "M plans/work/cli-core-split.md",
-        "M plans/work/composability.md",
-        "M plans/work/solo-and-team.md"
-      ],
+      "paths": ["M plans/work/cli-core-split.md", "M plans/work/composability.md", "M plans/work/solo-and-team.md"],
       "answer": "76 files tree-guards+path-readers",
       "gate": 206
     },
@@ -3748,9 +3728,7 @@
       "tip": "989ef5d0f132",
       "commits": 1,
       "changes": 1,
-      "paths": [
-        "M apps/web/src/bundle-size.ts"
-      ],
+      "paths": ["M apps/web/src/bundle-size.ts"],
       "answer": "47 files tree-guards",
       "gate": 132
     },
@@ -3963,12 +3941,7 @@
       "tip": "c8e4a9d65886",
       "commits": 1,
       "changes": 4,
-      "paths": [
-        "M docs/research/README.md",
-        "A docs/research/ui-kit-viewer-2026-12-06.md",
-        "M plans/30-effect-ui.md",
-        "M plans/31-deferred.md"
-      ],
+      "paths": ["M docs/research/README.md", "A docs/research/ui-kit-viewer-2026-12-06.md", "M plans/30-effect-ui.md", "M plans/31-deferred.md"],
       "answer": "77 files tree-guards+path-readers",
       "gate": 206
     },
@@ -4341,9 +4314,7 @@
       "tip": "ed324dff31e3",
       "commits": 1,
       "changes": 1,
-      "paths": [
-        "M plugins/config/test/config.test.ts"
-      ],
+      "paths": ["M plugins/config/test/config.test.ts"],
       "answer": "48 files tree-guards",
       "gate": 133
     },
@@ -4405,10 +4376,7 @@
       "tip": "1cba99f6f7db",
       "commits": 2,
       "changes": 2,
-      "paths": [
-        "M apps/web/src/web/shell-actions.ts",
-        "M plugins/agent-plan/src/ui-metadata.ts"
-      ],
+      "paths": ["M apps/web/src/web/shell-actions.ts", "M plugins/agent-plan/src/ui-metadata.ts"],
       "answer": "557 files tree-guards",
       "gate": 899
     },
@@ -4659,10 +4627,7 @@
       "tip": "2c983bbda160",
       "commits": 1,
       "changes": 2,
-      "paths": [
-        "M apps/cli/artifacts/render-parity/b1-ops-explain-guarded.txt",
-        "M packages/sdk/test/browser-bundle-size.test.ts"
-      ],
+      "paths": ["M apps/cli/artifacts/render-parity/b1-ops-explain-guarded.txt", "M packages/sdk/test/browser-bundle-size.test.ts"],
       "answer": "Full unrecorded-input apps/cli/artifacts/render-parity/b1-ops-explain-guarded.txt",
       "gate": null
     },
@@ -4727,9 +4692,7 @@
       "tip": "88c520081b2b",
       "commits": 1,
       "changes": 1,
-      "paths": [
-        "M docs/test/catalog-projection.test.ts"
-      ],
+      "paths": ["M docs/test/catalog-projection.test.ts"],
       "answer": "48 files tree-guards",
       "gate": 230
     },
@@ -4830,9 +4793,7 @@
       "tip": "2e2bea39930d",
       "commits": 1,
       "changes": 1,
-      "paths": [
-        "M apps/web/src/bundle-size.ts"
-      ],
+      "paths": ["M apps/web/src/bundle-size.ts"],
       "answer": "47 files tree-guards",
       "gate": 132
     },
@@ -4840,10 +4801,7 @@
       "tip": "140c988e17ad",
       "commits": 1,
       "changes": 2,
-      "paths": [
-        "M packages/runtime/src/local-sign-in.ts",
-        "M packages/runtime/test/web-sign-in.test.ts"
-      ],
+      "paths": ["M packages/runtime/src/local-sign-in.ts", "M packages/runtime/test/web-sign-in.test.ts"],
       "answer": "572 files tree-guards",
       "gate": 900
     },
@@ -4851,9 +4809,7 @@
       "tip": "0f6300268306",
       "commits": 1,
       "changes": 1,
-      "paths": [
-        "M packages/runtime/src/chat-bridge-builtin.ts"
-      ],
+      "paths": ["M packages/runtime/src/chat-bridge-builtin.ts"],
       "answer": "575 files tree-guards",
       "gate": 900
     },
