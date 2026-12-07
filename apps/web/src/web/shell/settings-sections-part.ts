@@ -321,7 +321,6 @@ export const shellSections: ReadonlyArray<SettingsSection> = [
 
 /** Where each built-in Settings island sits and its one line; one not named here is Advanced, so it is never dropped. */
 const islandSections = new Map<string, { readonly category: SettingsCategory; readonly description: string }>([
-  ['backup', { category: 'data', description: 'Back up and restore this installation.' }],
   ['health', { category: 'advanced', description: 'What works, what does not, and how to fix it.' }],
 ])
 

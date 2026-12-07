@@ -106,7 +106,7 @@ describe('islands registry', () => {
   it('lists only views the core answers: a plugin’s view is its plugin’s own panel kind or Settings section', () => {
     assert.deepStrictEqual(
       islands.map(each => each.id),
-      ['health', 'backup', 'discover'],
+      ['health', 'discover'],
     )
   })
 

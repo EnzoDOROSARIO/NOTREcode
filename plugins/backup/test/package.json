@@ -1,0 +1,18 @@
+{
+  "name": "@maocode/backup-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@maocode/backup": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/runtime": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "effect": "catalog:",
+    "happy-dom": "catalog:"
+  }
+}

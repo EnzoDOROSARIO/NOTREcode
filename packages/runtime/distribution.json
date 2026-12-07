@@ -18,6 +18,7 @@
     "@maocode/artifacts",
     "@maocode/assist",
     "@maocode/backlog",
+    "@maocode/backup",
     "@maocode/best-of",
     "@maocode/budgets",
     "@maocode/cache",

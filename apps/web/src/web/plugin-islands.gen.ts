@@ -20,6 +20,7 @@ export const pluginIslands = {
   '@maocode/artifacts/ui/media': () => import('@maocode/artifacts/ui/media'),
   '@maocode/backlog/ui/board': () => import('@maocode/backlog/ui/board'),
   '@maocode/backlog/ui/ready': () => import('@maocode/backlog/ui/ready'),
+  '@maocode/backup/ui/backup': () => import('@maocode/backup/ui/backup'),
   '@maocode/best-of/ui/best-of': () => import('@maocode/best-of/ui/best-of'),
   '@maocode/budgets/ui/budgets': () => import('@maocode/budgets/ui/budgets'),
   '@maocode/budgets/ui/chip': () => import('@maocode/budgets/ui/chip'),

@@ -1,12 +1,13 @@
+import { stagedDatabase } from '@maocode/runtime-contracts/backup'
 import { Effect, FileSystem } from 'effect'
-
-/** Where `installation.restore` stages a database for the runtime that has it open. */
-export const stagedDatabase = (sqlite: string) => `${sqlite}.restore`
 
 /**
  * Swaps in a database `installation.restore` staged for this home's open database. Runs at boot before SQLite opens;
  * the previous database's WAL is dropped with it, since it belongs to the replaced file. Kept apart from `backup.ts` so
  * every boot pays for this check only, not for the archive code.
+ *
+ * Backup composition kept in the runtime (ownership round 2, S4): the swap runs before SQLite opens and on a build that
+ * does not ship the backup package, so it cannot be the plugin's.
  */
 export const applyStagedRestore = Effect.fn('installation restore staged')(function* (sqlite: string) {
   const fs = yield* FileSystem.FileSystem

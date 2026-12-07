@@ -56,27 +56,27 @@ and a new signature. Nothing re-signs an older version behind a person's back.
 
 ## Operations
 
-| operation                                        | what it does                                                                                        |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| `team.create {project, name?}`                   | reads the project's remote, signs roster v1; this installation owns it                              |
-| `team.invite {team, ttlMs?}`                     | mints a single-use code (7 days by default), stored hashed — here, or through the owner when joined |
-| `team.join {link\|url+code, name?, person?}`     | calls `team.peer.join` on the owner, verifies and stores the signed roster                          |
-| `team.link {team}`                               | the `mao://<owner key>/team/<uuid>?at=<url>` link a teammate pastes; an `open` team takes it alone  |
-| `team.list {}`                                   | every team here, with whether its signature verifies, and its members grouped by person             |
-| `team.leave {team}`                              | forgets a joined team; the owner ends its own once it is the only member                            |
-| `team.remove {team, member, confirm: true}`      | drops a member, bumps the version, re-signs (here, or through the owner)                            |
-| `team.promote` / `team.demote {team, member}`    | several admins; the last admin cannot be demoted (here, or through the owner)                       |
-| `team.repos {team, add\|remove}`                 | shares one more repository (or stops sharing one); the last one cannot be removed                   |
-| `team.policy {team, joinPolicy}`                 | `invite`, `request` (the default of a new team) or `open`                                           |
-| `team.visibility {team, project\|thread, level}` | `private` (default), `team` or `steerable` on a shared repo or a thread; reconciles the grants      |
-| `team.feed {team?}`                              | one signed call per teammate: the threads the caller may see, plus its invitations                  |
-| `team.comment {thread, text}`                    | a comment stored with the thread's owner, never a message the agent reads                           |
-| `team.comments {thread}`                         | the comments on one thread, read from its owner where they are stored                               |
-| `team.peer.feed {team}`                          | served to peers: the visible threads of this installation and the caller's invitations              |
-| `team.peer.join {code, url, participant, name}`  | served to peers: checks the code, adds the member, answers the signed roster                        |
-| `team.peer.roster {team}`                        | served to peers: the signed roster, to member installations only                                    |
-| `team.peer.admin {team, action, input}`          | served to peers: an admin of a joined team changes the roster, the owner applies it                 |
-| `team.resolve {ref, project?}`                   | a commit or a thread link → `{thread, access, title, hint}`; backs `mao thread-of`                  |
+| operation                                        | what it does                                                                                           |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `team.create {project, name?}`                   | reads the project's remote, signs roster v1; this installation owns it                                 |
+| `team.invite {team, ttlMs?}`                     | mints a single-use code (7 days by default), stored hashed — here, or through the owner when joined    |
+| `team.join {link\|url+code, name?, person?}`     | calls `team.peer.join` on the owner, verifies and stores the signed roster                             |
+| `team.link {team}`                               | the `mao://<owner key>/team/<uuid>?at=<url>` link a teammate pastes; an `open` team takes it alone     |
+| `team.list {}`                                   | every team here, with whether its signature verifies, and its members grouped by person                |
+| `team.leave {team}`                              | forgets a joined team; the owner ends its own once it is the only member                               |
+| `team.remove {team, member, confirm: true}`      | drops a member, bumps the version, re-signs (here, or through the owner)                               |
+| `team.promote` / `team.demote {team, member}`    | several admins; the last admin cannot be demoted (here, or through the owner)                          |
+| `team.repos {team, add\|remove}`                 | shares one more repository (or stops sharing one); the last one cannot be removed                      |
+| `team.policy {team, joinPolicy}`                 | `invite`, `request` (the default of a new team) or `open`                                              |
+| `team.visibility {team, project\|thread, level}` | `private` (default), `team` or `steerable` on a shared repo or a thread; reconciles the grants         |
+| `team.feed {team?}`                              | one signed call per teammate: the threads the caller may see, plus its invitations                     |
+| `team.comment {thread, text}`                    | a comment stored with the thread's owner, never a message the agent reads                              |
+| `team.comments {thread}`                         | the comments on one thread, read from its owner where they are stored                                  |
+| `team.peer.feed {team}`                          | served to peers: the visible threads of this installation and the caller's invitations                 |
+| `team.peer.join {code, url, participant, name}`  | served to peers: checks the code, adds the member, answers the signed roster                           |
+| `team.peer.roster {team}`                        | served to peers: the signed roster, to member installations only                                       |
+| `team.peer.admin {team, action, input}`          | served to peers: an admin of a joined team changes the roster, the owner applies it                    |
+| `team.resolve {ref, project?}`                   | a commit or a thread link → `{thread, access, title, hint}`; backs `mao thread-of`                     |
 | `notifications.audience {audience, …}` (around)  | a `Team` audience → its signed roster's members (one role if asked); other audiences pass on; Internal |
 
 ## Commit links

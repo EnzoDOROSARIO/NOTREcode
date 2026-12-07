@@ -1,0 +1,27 @@
+{
+  "name": "@maocode/backup",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contracts": "./src/backup-contracts.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/backup": "./src/ui/backup.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@maocode/design": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/transport": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "backup"
+  }
+}

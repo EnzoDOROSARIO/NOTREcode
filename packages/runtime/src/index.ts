@@ -120,8 +120,6 @@ export {
   type TrustStoreShape,
 } from './trust.ts'
 export { HomeSecrets, layerEnvSecrets, type LocatedSecret, SecretNotFound, Secrets, type SecretsShape } from './secrets.ts'
-export { BackupFailed, BackupManifest, installationBackup, installationRestore, installationRestorePreview, RestorePlan } from './backup-contracts.ts'
-export { ArchiveInvalid } from './backup-archive-error.ts'
 export { Runtime, runtimeLayer, type ProfileOptions, type RuntimeShape } from './profiles.ts'
 
 /**

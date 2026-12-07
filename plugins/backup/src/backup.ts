@@ -3,7 +3,7 @@ import { SqlClient } from 'effect/sql'
 import { type ArchiveFile, BackupArchive } from './backup-archive.ts'
 import { ArchiveInvalid } from './backup-archive-error.ts'
 import { BackupFailed, type BackupFile, type BackupInput, BackupManifest, type BackupResult, Migration, type RestorePlan, Skipped } from './backup-contracts.ts'
-import { stagedDatabase } from './backup-staged.ts'
+import { stagedDatabase } from '@maocode/runtime-contracts/backup'
 
 const homeFiles = ['config.json', 'plugins.lock.json', 'trust.json', 'onboarding.json']
 const homeDirectories = ['plugins', 'packs', 'skills', 'profiles']

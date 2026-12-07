@@ -2,7 +2,8 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Kernel } from '@maocode/kernel'
 import { ConfigProvider, Effect, Layer } from 'effect'
-import { installationBackup, installationRestorePreview, local } from '../../src/index.ts'
+import { local } from '@maocode/runtime'
+import { installationBackup, installationRestorePreview } from '../../src/backup-contracts.ts'
 
 /**
  * Backs up one home, or previews a restore of that archive, and prints the report — for a test that runs it under a heap

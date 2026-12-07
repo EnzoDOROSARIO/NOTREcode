@@ -2,9 +2,9 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { BackupResult, RestorePlan } from '@maocode/runtime/backup-contracts'
 import { Effect } from 'effect'
-import { AskConfirm, BackUp, BackupMessage, BackupNoDeps, PreviewRestore, Restore } from '../src/web/views/islands/backup-component.ts'
+import type { BackupResult, RestorePlan } from '../src/backup-contracts.ts'
+import { AskConfirm, BackUp, BackupMessage, BackupNoDeps, PreviewRestore, Restore } from '../src/ui/backup.ts'
 
 /**
  * The Backup section (`plans/work/ui-parity.md` §4.12): back up the installation now (`installation.backup`), and restore an

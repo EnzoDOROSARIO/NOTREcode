@@ -43,13 +43,6 @@ export const islands: ReadonlyArray<IslandEntry> = [
     load: islandLoader('health'),
   },
   {
-    id: 'backup',
-    label: 'Backup',
-    icon: iconMasks.install,
-    place: 'settings',
-    load: islandLoader('backup'),
-  },
-  {
     id: 'discover',
     label: 'Discover',
     icon: iconMasks.search,

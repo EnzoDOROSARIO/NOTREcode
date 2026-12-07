@@ -257,14 +257,13 @@ describe('command palette rows', () => {
         'action:settings.section:setup',
         'action:settings.tab',
         'action:island.health',
-        'action:island.backup',
         'action:thread.replay',
       ],
     )
     // A registered Settings island is listed for a query naming it, and never at rest: the strip has enough tabs.
-    assert.deepStrictEqual(
-      rowsOf({ query: 'backup', context }).map(row => [row.key, row.label]),
-      [['action:island.backup', 'Settings: Backup']],
+    assert.include(
+      rowsOf({ query: 'health', context }).map(row => row.key),
+      'action:island.health',
     )
     assert.deepStrictEqual(rowsOf({ query: 'dark', context }).map(row => row.key)[0], 'action:theme.choose:dark')
   })
@@ -272,7 +271,7 @@ describe('command palette rows', () => {
   // Owner round 35 #8: ⌘K "plugin" listed Open settings, Open Packs and files, never Settings › Plugins. Each scenario is a
   // query a person types and the row Raycast's or VS Code's ranking would put first for it.
   describe('ranking scenarios', () => {
-    const on = { ...context, pluginsLoaded: true, enabledPlugins: ['plugin-manager', 'members', 'ai-accounts', 'usage'] }
+    const on = { ...context, pluginsLoaded: true, enabledPlugins: ['plugin-manager', 'members', 'ai-accounts', 'usage', 'backup'] }
     const first = (query: string) => rowsOf({ query, context: on }).find(row => row.group !== 'This thread')?.label
     const scenarios: ReadonlyArray<readonly [query: string, label: string]> = [
       ['plugin', 'Settings: Plugins'],
@@ -298,6 +297,14 @@ describe('command palette rows', () => {
       it(`“${query}” puts ${label} first`, () => {
         const removes = [
           pageRegistry.registerSettingsSection({ plugin: 'members', id: 'members', title: 'Members', group: 'harness', keywords: 'roles invite' }),
+          // The backup plugin's own section, as `plugins/backup` contributes it.
+          pageRegistry.registerSettingsSection({
+            plugin: 'backup',
+            id: 'backup.settings',
+            title: 'Backup',
+            group: 'harness',
+            keywords: 'restore archive installation',
+          }),
           pageRegistry.registerSettingsSection({
             plugin: 'ai-accounts',
             id: 'harnesses',

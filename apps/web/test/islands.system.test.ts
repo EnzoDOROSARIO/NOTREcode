@@ -177,12 +177,12 @@ const door = (page: Page) =>
  * A built-in Settings island's own row, by its section value: since fa6801be4 the Plugins group also lists the health
  * plugin's settings form as a second "Health" row (`config:health`), so the label alone names two tabs.
  */
-const islandSection = (page: Page, id: string) =>
+const settingsSection = (page: Page, value: string) =>
   Effect.promise(async () => {
     const dialog = page.getByRole('dialog')
     const back = dialog.locator('#settings-section-back')
     if (await back.isVisible()) await back.click()
-    const row = dialog.locator(`[role="tab"][data-settings-section="island:${id}"]`)
+    const row = dialog.locator(`[role="tab"][data-settings-section="${value}"]`)
     await row.waitFor({ state: 'visible', timeout: 30_000 })
     await row.click()
   })
@@ -356,7 +356,7 @@ describe('web: registry islands', () => {
             // stop it before the dismissal (the phone pass turns it on again).
             yield* call('config.set', { key: 'tracing.enabled', value: false })
             yield* openSettings(page, viewport)
-            yield* islandSection(page, 'health')
+            yield* settingsSection(page, 'island:health')
             yield* seeAttached(page, '#health-list')
             yield* seeText(page, '#health-list', 'could not be posted')
             yield* shoot('health-01-panel')
@@ -371,7 +371,7 @@ describe('web: registry islands', () => {
             yield* shoot('health-02-doctor')
 
             // Backup: an archive of this installation, its restore preview, and the confirm cancelled (same dialog).
-            yield* islandSection(page, 'backup')
+            yield* settingsSection(page, 'plugin:backup.settings')
             yield* seeAttached(page, '#backup-panel')
             yield* shoot('backup-01-panel')
             yield* clickSelector(page, '[data-action="backup"]')
@@ -405,36 +405,36 @@ describe('web: registry islands', () => {
 })
 
 /**
- * The two Settings islands: Health and Backup are things you configure, so each opens as its own Settings tab. Two hosts
- * in one dialog is where Foldkit's `h.submodel` crashes on a duplicate slotId, so the shell gives each entry its own
- * (`main.ts`: `children.islandHost.viewIn(`island:${entry.id}`)`), and opening one after the other changes nothing.
+ * The Settings island host: Health is the core's one left (`island:health`), Backup the backup plugin's own section
+ * (`plugin:backup.settings`), and each opens as its own Settings tab through its own host — two hosts in one dialog is
+ * where Foldkit's `h.submodel` crashes on a duplicate slotId. Opening one after the other changes nothing.
  */
 describe('web: Settings islands', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'opens Health and Backup one after the other in Settings, each tab drawing only its own island',
+      "opens Health and the backup plugin's section one after the other in Settings, each tab drawing only its own view",
       () =>
         Effect.gen(function* () {
           const { open, pageErrors } = yield* openSession(script)
           const page = yield* open(desktop)
 
           yield* openSettings(page, desktop)
-          yield* islandSection(page, 'health')
+          yield* settingsSection(page, 'island:health')
           yield* seeAttached(page, '#health-panel')
           yield* seeAttached(page, '[data-health-empty]')
           // The kit's empty state, and the Run doctor action is the panel's one write-free action.
           yield* seeText(page, '[data-health-empty]', 'No background failures')
           yield* seeAttached(page, '[data-action="doctor"]')
 
-          // The second island: its own tab, its own host slot, and the first one is no longer drawn.
-          yield* islandSection(page, 'backup')
+          // The plugin's section: its own tab, its own host, and the first one is no longer drawn.
+          yield* settingsSection(page, 'plugin:backup.settings')
           yield* seeAttached(page, '#backup-panel')
           yield* seeAttached(page, '#backup-empty')
           yield* seeGone(page, '#health-panel')
           yield* seeAttached(page, '[data-action="backup"]')
 
           // Back to the first one: the shell re-draws it rather than reusing the other island's slot.
-          yield* islandSection(page, 'health')
+          yield* settingsSection(page, 'island:health')
           yield* seeAttached(page, '#health-panel')
           yield* seeGone(page, '#backup-panel')
 

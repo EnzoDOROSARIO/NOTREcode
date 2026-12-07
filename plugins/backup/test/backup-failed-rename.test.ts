@@ -3,7 +3,8 @@ import { Kernel } from '@maocode/kernel'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { BackupArchive } from '../src/backup-archive.ts'
 import { BackupFailed } from '../src/backup-contracts.ts'
-import { installationBackup, local, type ProfileOptions, type Runtime } from '../src/index.ts'
+import { local, type ProfileOptions, type Runtime } from '@maocode/runtime'
+import { installationBackup } from '../src/backup-contracts.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 const profile: ProfileOptions = { pluginLoad: 'off' }

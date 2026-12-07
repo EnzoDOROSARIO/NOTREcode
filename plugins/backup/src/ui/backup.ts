@@ -1,16 +1,16 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { BackupResult, installationBackup, installationRestore, installationRestorePreview, RestorePlan } from '@maocode/runtime/backup-contracts'
-import { Effect, Layer, Schema } from 'effect'
+import { css } from '@maocode/design/css'
 import { askPerson } from '@maocode/web-plugin/ask-person'
+import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { PageDialog } from '@maocode/web-plugin/dialog'
-import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
-import { css } from '../../design/css.ts'
-import { IslandEvents } from '../../effect-ui/island.ts'
-import { describeError } from '../../errors.ts'
-import { KernelClient } from '../../kernel-client.ts'
-import { buttonClasses } from '../../ui/button-classes.ts'
+import { describeError } from '@maocode/web-plugin/errors'
+import { Effect, Layer, Schema } from 'effect'
+import { BackupResult, installationBackup, installationRestore, installationRestorePreview, RestorePlan } from '../backup-contracts.ts'
 
 /**
  * The Backup section (`plans/work/ui-parity.md` §4.12): back up the whole installation (`installation.backup`), and restore
@@ -366,10 +366,13 @@ export const BackupNoDeps = BackupDef.make({
   },
 })
 
-/** What the section tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
+/** What the section tells the shell: the one upward event an island has. */
 export const BackupEvents = IslandEvents
 
 /** Backup on Effect UI: its Commands read and write through the page's connection. */
 export const Backup = BackupNoDeps.pipe(
   Component.provide([BackUp.layer, PreviewRestore.layer, Restore.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer))]),
 )
+
+/** The plugin island `@maocode/backup/ui/backup`: its component and the events it emits. */
+export default { component: Backup, events: BackupEvents } satisfies IslandModule

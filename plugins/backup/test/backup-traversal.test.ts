@@ -1,8 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@maocode/kernel'
 import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
-import { ArchiveInvalid, BackupManifest, installationRestorePreview, local, type ProfileOptions, type Runtime } from '../src/index.ts'
+import { local, type ProfileOptions, type Runtime } from '@maocode/runtime'
 import { BackupArchive } from '../src/backup-archive.ts'
+import { ArchiveInvalid } from '../src/backup-archive-error.ts'
+import { BackupManifest, installationRestorePreview } from '../src/backup-contracts.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /**
