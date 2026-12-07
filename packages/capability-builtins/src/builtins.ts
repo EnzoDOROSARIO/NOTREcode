@@ -613,6 +613,7 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
     load: async config => {
       const {
         claudeCodeRuntime,
+        CliLedger,
         codexRuntime,
         commandcodeRuntime,
         copilotRuntime,
@@ -636,28 +637,30 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
           : { globalInstructions: config.globalInstructions, remoteTurnTimeoutMs: config.remoteTurnTimeoutMs }
       // The config Schema decodes `auth` with `oidc` as its default, so a profile that sets nothing bills the subscription.
       const auth = config.auth
-      // The gateway reaches this installation, whose home is known only once the runtime resolved it at setup.
-      const gatewayed = <R>(plugin: Plugin<R>): Plugin<R | RuntimeConfig> =>
-        config.mcpGateway
-          ? definePlugin({
-              id: plugin.id,
-              version: plugin.version,
-              operations: plugin.operations ?? [],
-              setup: Effect.flatMap(RuntimeConfig, runtimeConfig =>
-                Effect.provideService(plugin.setup, McpGateway, mcpGatewayFor({ home: runtimeConfig.home })),
-              ),
-            })
-          : plugin
+      // The gateway reaches this installation, whose home is known only once the runtime resolved it at setup; the CLI
+      // processes a turn starts are written down under the same home, so the next start stops what a killed server left.
+      const homed = <R>(plugin: Plugin<R>, gateway: boolean): Plugin<R | RuntimeConfig> =>
+        definePlugin({
+          id: plugin.id,
+          version: plugin.version,
+          operations: plugin.operations ?? [],
+          setup: Effect.flatMap(RuntimeConfig, runtimeConfig =>
+            plugin.setup.pipe(
+              Effect.provideService(CliLedger, { home: runtimeConfig.home }),
+              gateway && config.mcpGateway ? Effect.provideService(McpGateway, mcpGatewayFor({ home: runtimeConfig.home })) : effect => effect,
+            ),
+          ),
+        })
       return [
-        gatewayed(withSetupServices<EventBus, PlatformServices>(claudeCodeRuntime({ ...turnOptions, ...setup }), platform)),
-        gatewayed(withSetupServices<EventBus, PlatformServices>(codexRuntime({ ...turnOptions, ...setup }), platform)),
-        withSetupServices<EventBus, PlatformServices>(copilotRuntime({ ...turnOptions, ...setup }), platform),
+        homed(withSetupServices<EventBus, PlatformServices>(claudeCodeRuntime({ ...turnOptions, ...setup }), platform), true),
+        homed(withSetupServices<EventBus, PlatformServices>(codexRuntime({ ...turnOptions, ...setup }), platform), true),
+        homed(withSetupServices<EventBus, PlatformServices>(copilotRuntime({ ...turnOptions, ...setup }), platform), false),
         // Command Code is keyed: it leases an `api/commandcode` account and never runs on an ambient key or `cmd login`,
         // so it takes neither the subscription `auth` mode nor a worker (`remoteSetup`): its key is set in the child here.
-        withSetupServices<EventBus, PlatformServices>(commandcodeRuntime(turnOptions), platform),
-        withSetupServices<EventBus, PlatformServices>(opencodeRuntime({ ...turnOptions, ...setup }), platform),
-        withSetupServices<EventBus, PlatformServices>(piRuntime({ ...turnOptions, ...setup }), platform),
-        withSetupServices<EventBus, PlatformServices>(vibeRuntime({ auth, ...turnOptions, ...setup }), platform),
+        homed(withSetupServices<EventBus, PlatformServices>(commandcodeRuntime(turnOptions), platform), false),
+        homed(withSetupServices<EventBus, PlatformServices>(opencodeRuntime({ ...turnOptions, ...setup }), platform), false),
+        homed(withSetupServices<EventBus, PlatformServices>(piRuntime({ ...turnOptions, ...setup }), platform), false),
+        homed(withSetupServices<EventBus, PlatformServices>(vibeRuntime({ auth, ...turnOptions, ...setup }), platform), false),
       ]
     },
   })

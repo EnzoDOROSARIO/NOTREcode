@@ -39,6 +39,7 @@ import { cliModel, Protocols } from './protocols.ts'
 import { McpGateway } from './mcp-gateway.ts'
 import { externalTurnBody } from './turn.ts'
 import { cliInstalled } from './cli-installed.ts'
+import { makeCliLedger } from './cli-ledger.ts'
 import { RunStates } from '@maocode/runs/contracts'
 
 const activeStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused'] as const
@@ -211,6 +212,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       // Probed at most once a minute: a CLI installed while maocode runs shows up without a restart.
       const installed = yield* Effect.cachedWithTTL(cliInstalled({ fs: fileSystem, path })(binary), '1 minute')
       const kind = externalTurnKindOf(definition.id)
+      // Before any turn of this boot: groups a killed server left running are stopped, and every new one is written down.
+      const ledger = yield* makeCliLedger({ fs: fileSystem, path, runtime: definition.id, scope: forkScope })
       const body = externalTurnBody({
         binary,
         args,
@@ -230,9 +233,13 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         path,
         register: run => {
           kills.set(run.runId, run.started.kill)
-          if (run.started.pid !== null) cliProcesses.set(run.runId, { pid: run.started.pid, agent: definition.id, thread: run.thread, runId: run.runId })
+          if (run.started.pid === null) return
+          cliProcesses.set(run.runId, { pid: run.started.pid, agent: definition.id, thread: run.thread, runId: run.runId })
+          ledger.record(run.started.pid, run.runId)
         },
         unregister: runId => {
+          const pid = cliProcesses.get(runId)?.pid
+          if (pid !== undefined) ledger.forget(pid)
           kills.delete(runId)
           cliProcesses.delete(runId)
         },

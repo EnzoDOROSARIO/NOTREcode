@@ -31,6 +31,7 @@ export {
 } from './protocols.ts'
 export { externalAgentPlugin } from './plugin.ts'
 export { McpGateway, mcpGatewayFor } from './mcp-gateway.ts'
+export { CliLedger } from './cli-ledger.ts'
 export { vibeDefaultModel } from './protocol-vibe.ts'
 export { piReadOnlyTools } from './protocol-pi.ts'
 export { commandcodeAgentId } from './protocol-commandcode.ts'
