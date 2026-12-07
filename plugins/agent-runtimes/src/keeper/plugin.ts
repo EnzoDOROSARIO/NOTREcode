@@ -7,7 +7,7 @@ import { KeeperTurns } from './turns.ts'
  * process follows through a keeper is marked handed over, so its scope detaches instead of stopping the CLI, and the
  * draining server stops waiting for those runs: the successor re-attaches to their keepers once this process is gone.
  */
-export const agentExternalHandover = defineOperation({
+const agentExternalHandover = defineOperation({
   id: 'agent.external.handover',
   kind: 'mutation',
   description:

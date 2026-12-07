@@ -95,12 +95,6 @@ const start = Effect.fn('keeper start')(function* (
   return listening.value
 })
 
-export interface KeeperExit {
-  readonly exitCode: number | null
-  readonly signal: string | null
-  readonly stderr: string
-}
-
 /**
  * Attaches to a keeper and reads its CLI's lines in order. `onLine` gets each one with `replay: true` when an earlier
  * server already acknowledged it (rebuild state, repeat nothing) and `false` when it is new; each is acknowledged once

@@ -11,7 +11,7 @@ import { WorkId } from './markdown.ts'
  */
 
 /** What a revision decided for the changelog: its user-facing sentences, an explicit none, or nothing at all. */
-export type ChangelogDecision = { readonly _tag: 'Lines'; readonly lines: ReadonlyArray<string> } | { readonly _tag: 'None' } | { readonly _tag: 'Missing' }
+type ChangelogDecision = { readonly _tag: 'Lines'; readonly lines: ReadonlyArray<string> } | { readonly _tag: 'None' } | { readonly _tag: 'Missing' }
 
 export interface RevisionLinks {
   readonly items: ReadonlyArray<WorkId>

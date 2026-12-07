@@ -42,13 +42,12 @@ export const KeeperRecord = Schema.Struct({
 export type KeeperRecord = typeof KeeperRecord.Type
 
 /** What a server sends: who it is and the last line it already has, then an ack per line handled, a kill, or done. */
-export const ClientFrame = Schema.Union([
+const ClientFrame = Schema.Union([
   Schema.TaggedStruct('Hello', { token: Schema.String, after: Schema.Int }),
   Schema.TaggedStruct('Ack', { seq: Schema.Int }),
   Schema.TaggedStruct('Kill', {}),
   Schema.TaggedStruct('Done', {}),
 ])
-export type ClientFrame = typeof ClientFrame.Type
 
 /** What the keeper sends: the last line a server acknowledged, every stdout line in order, then how the CLI ended. */
 export const KeeperFrame = Schema.Union([

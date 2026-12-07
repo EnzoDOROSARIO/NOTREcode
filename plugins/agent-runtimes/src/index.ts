@@ -32,7 +32,7 @@ export {
 export { externalAgentPlugin } from './plugin.ts'
 export { McpGateway, mcpGatewayFor } from './mcp-gateway.ts'
 export { CliLedger } from './cli-ledger.ts'
-export { agentExternalHandover, keeperPlugin } from './keeper/plugin.ts'
+export { keeperPlugin } from './keeper/plugin.ts'
 export { vibeDefaultModel } from './protocol-vibe.ts'
 export { piReadOnlyTools } from './protocol-pi.ts'
 export { commandcodeAgentId } from './protocol-commandcode.ts'
