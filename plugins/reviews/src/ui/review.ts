@@ -1101,7 +1101,7 @@ const editorView = ReviewDef.fragment((h, model: ReviewModel) =>
 )
 
 /** The comment input and the comments of one line, drawn under it; nothing at all for a line with neither. */
-const lineFoot = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, line: LineRow, diff: ThreadDiff) => {
+const lineFoot = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, line: LineRow) => {
   const comments = commentsOn(model.comments ?? [], file, line)
   const editing = isEditing(model, file, line)
   if (!editing && comments.length === 0) return []
@@ -1205,25 +1205,25 @@ const splitCell = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, entr
 })
 
 /** A hunk's rows: one line each when unified; when split, its runs paired old beside new. */
-const hunkRows = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, hunk: HunkRow, diff: ThreadDiff) => {
+const hunkRows = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, hunk: HunkRow) => {
   const ranges = wordRanges(hunk)
   if (model.layout === 'unified')
     return hunk.lines.map((line, index) =>
-      h.div.class(styles.row).children(lineButton(h, model, file, line, ranges.get(index)), ...lineFoot(h, model, file, line, diff)),
+      h.div.class(styles.row).children(lineButton(h, model, file, line, ranges.get(index)), ...lineFoot(h, model, file, line)),
     )
   return splitRows(hunk).map(row =>
     h.div
       .class(styles.row)
       .children(
         h.div.class(styles.splitRow).children(splitCell(h, model, file, row.old, 'old', ranges), splitCell(h, model, file, row.new, 'new', ranges)),
-        ...(row.old !== null && row.old.line.kind === 'delete' ? lineFoot(h, model, file, row.old.line, diff) : []),
-        ...(row.new === null ? [] : lineFoot(h, model, file, row.new.line, diff)),
+        ...(row.old !== null && row.old.line.kind === 'delete' ? lineFoot(h, model, file, row.old.line) : []),
+        ...(row.new === null ? [] : lineFoot(h, model, file, row.new.line)),
       ),
   )
 })
 
 /** One hunk: its header (marked while `n`/`p` are on it) and its rows. */
-const hunkView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, hunk: HunkRow, index: number, diff: ThreadDiff) => {
+const hunkView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, hunk: HunkRow, index: number) => {
   const active = model.file === file.path && index === model.hunk
   return h.div
     .attr('data-hunk', String(index))
@@ -1234,7 +1234,7 @@ const hunkView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, hunk:
         .attr('data-hunk-head', '')
         .class(active ? styles.hunkHeadOn : styles.hunkHead)
         .children(hunk.header),
-      ...hunkRows(h, model, file, hunk, diff),
+      ...hunkRows(h, model, file, hunk),
     )
 })
 
@@ -1305,7 +1305,7 @@ const bodyView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, fi
     .attr('tabindex', '0')
     .class(styles.fileBody)
     .children(
-      ...file.hunks.flatMap((hunk, index) => [...gapView(h, model, file, index), hunkView(h, model, file, hunk, index, diff)]),
+      ...file.hunks.flatMap((hunk, index) => [...gapView(h, model, file, index), hunkView(h, model, file, hunk, index)]),
       ...gapView(h, model, file, file.hunks.length),
       ...strandedComments(model.comments ?? [], file).map(comment => commentView(h, comment)),
     )

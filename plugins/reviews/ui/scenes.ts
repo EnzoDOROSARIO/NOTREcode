@@ -327,22 +327,14 @@ export default defineScenes({
       label: 'A thread’s change set: a file tree over two hunks, a rename, a binary file and a pending comment',
       state: 'populated',
       viewport: 'desktop',
-      fixtures: [
-        { operation: 'reviews.threadDiff', reply: answer },
-        { operation: 'fs.readImage', reply: { ok: true, output: logo } },
-        pendingComment,
-      ],
+      fixtures: [{ operation: 'reviews.threadDiff', reply: answer }, { operation: 'fs.readImage', reply: { ok: true, output: logo } }, pendingComment],
     },
     {
       id: 'reviews-thread-diff-phone',
       label: 'The same change set at 390 px, one column',
       state: 'phone',
       viewport: 'phone',
-      fixtures: [
-        { operation: 'reviews.threadDiff', reply: answer },
-        { operation: 'fs.readImage', reply: { ok: true, output: logo } },
-        pendingComment,
-      ],
+      fixtures: [{ operation: 'reviews.threadDiff', reply: answer }, { operation: 'fs.readImage', reply: { ok: true, output: logo } }, pendingComment],
     },
     {
       id: 'reviews-changed-image',
