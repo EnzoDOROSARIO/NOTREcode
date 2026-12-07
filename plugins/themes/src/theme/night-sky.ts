@@ -103,8 +103,18 @@ const layer = (parts: ReadonlyArray<{ readonly image: string; readonly size: str
   return element
 }
 
-const twinkle = (element: HTMLElement, duration: number, delay: number) =>
-  element.animate([{ opacity: 0.15 }, { opacity: 1 }], { duration, delay, easing: 'ease-in-out', iterations: Number.POSITIVE_INFINITY, direction: 'alternate' })
+const twinkle = (element: HTMLElement, duration: number, delay: number) => {
+  const animation = element.animate([{ opacity: 0.15 }, { opacity: 1 }], {
+    duration,
+    delay,
+    easing: 'ease-in-out',
+    iterations: Number.POSITIVE_INFINITY,
+    direction: 'alternate',
+  })
+  // Taking the sky down cancels the twinkle, which rejects `finished`; browsers mark that rejection handled, happy-dom does not.
+  animation.finished.catch(() => undefined)
+  return animation
+}
 
 export default defineThemeDecoration(({ host, moving }) => {
   const base = layer([
