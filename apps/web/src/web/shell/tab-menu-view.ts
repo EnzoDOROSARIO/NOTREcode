@@ -11,6 +11,10 @@ import { PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
  * A tab's menu as drawn (DSH's, owner round 4): Pin tab and Edit title, a thread's @Mention thread, Change status › and
  * Copy ›, then Close tab, Close other tabs, Close tabs to the right, and Layout ›, each with its icon. Every entry runs a
  * typed page command (`page.tab.*`, `page.thread.*`): the palette, WebMCP and a test run the same ones without a mouse.
+ *
+ * A main-area tab also offers Add to left sidebar and Add to right sidebar before Close: the same `page.tab.layout`
+ * `toLeft` / `toRight` that Layout › and the panel's own Move to … menu run, so the panel lands in that rail's dock (as a
+ * stacked panel when the rail already holds one) without a submenu in the way.
  * A tab that is not a thread offers what applies to any tab: Pin, Close… and Layout; a sidebar's rail item adds Collapse,
  * Remove from strip and Organize rail…
  *
@@ -164,6 +168,16 @@ const sectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<ReadonlyArr
           entry => ({ value: entry.value, label: entry.label, icon: entry.icon !== undefined && isMask(entry.icon) ? entry.icon : 'command' }) satisfies Entry,
         ),
       ]),
+  // A main-area tab may be added to either rail straight from its menu; a tab already in one, or floated, has no such row
+  // (a floating group docks before it can join a rail). Layout › keeps the same two actions among the other moves.
+  ...(facts.place === 'main'
+    ? [
+        [
+          { value: 'sidebar:left', label: 'Add to left sidebar', icon: 'panel' },
+          { value: 'sidebar:right', label: 'Add to right sidebar', icon: 'panel' },
+        ] satisfies ReadonlyArray<Entry>,
+      ]
+    : []),
   [
     { value: 'close', label: 'Close tab', icon: 'close' },
     { value: 'close-others', label: 'Close other tabs', icon: 'close', disabled: !facts.othersClosable },
@@ -211,6 +225,8 @@ const commandOf = (facts: TabFacts, value: string): PaletteCommand | undefined =
       return option === '' ? undefined : run('thread.copy', { ...thread, what: option })
     case 'layout':
       return option === '' ? undefined : run('tab.layout', { ...tab, action: option })
+    case 'sidebar':
+      return option === '' ? undefined : run('tab.layout', { ...tab, action: option === 'left' ? 'toLeft' : 'toRight' })
     case 'plugin': {
       const entry = facts.pluginEntries.find(each => each.value === value)
       return entry === undefined ? undefined : { id: entry.command, input: entry.input }

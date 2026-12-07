@@ -1794,7 +1794,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: "Move or split a tab's group",
     description:
-      "Shows a tab, then runs one of its group's layout actions, as its menu's Layout › does: `splitRight`, `splitDown`, `float`, `dock`, `maximize`, `zen`, `toLeft` / `toRight` (into a sidebar), `toMain`, `openCopy` (Open another in a tab: a second instance of the tab's view, with its own state and the same params, among the main area's tabs; a thread, one tab per thread, is only shown), `close` (closes the whole group).",
+      "Shows a tab, then runs one of its group's layout actions, as its menu's Layout › does: `splitRight`, `splitDown`, `float`, `dock`, `maximize`, `zen`, `toLeft` / `toRight` (into a sidebar, as the tab menu's Add to left sidebar / Add to right sidebar do), `toMain`, `openCopy` (Open another in a tab: a second instance of the tab's view, with its own state and the same params, among the main area's tabs; a thread, one tab per thread, is only shown), `close` (closes the whole group).",
     input: Schema.Struct({ ...tabInput.fields, action: GroupAction }),
     run: call =>
       onTab(call, call.input.panel, tab => {
