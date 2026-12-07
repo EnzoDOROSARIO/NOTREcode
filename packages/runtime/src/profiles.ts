@@ -14,7 +14,26 @@ import type { PluginHost, PluginHostOptions, PluginSource } from '@maocode/plugi
 import { makeConnectionRegistry, type RunningServer } from '@maocode/transport'
 import { ServerConnections } from '@maocode/server-clients/contracts'
 import { settingsFrom } from '@maocode/server-clients/settings'
-import { Cause, Clock, Config, Context, type Duration, Effect, FileSystem, Layer, Option, Path, PubSub, Redacted, Ref, Semaphore, Schema, Stream } from 'effect'
+import {
+  Cause,
+  Clock,
+  Config,
+  Context,
+  type Duration,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  PubSub,
+  Redacted,
+  Ref,
+  Scope,
+  Semaphore,
+  Schema,
+  Stream,
+} from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type BuiltinPlugin, builtinPlugins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
@@ -299,7 +318,10 @@ export interface RuntimeShape {
   /** The address at boot (server profile). `address` follows a rebind after `server.host` / `server.port` change. */
   readonly server: Option.Option<RunningServer>
   readonly address: Effect.Effect<Option.Option<RunningServer>>
-  /** Closes the server profile's listener and keeps the kernel running (`ServerControl.release`); nothing elsewhere. */
+  /**
+   * Closes the server profile's listener (`ServerControl.release`) and stops the trigger supervisor, the chat listener and
+   * the relay connection, which the successor runs; the kernel keeps running to finish its runs. Nothing elsewhere.
+   */
   readonly release: Effect.Effect<void>
 }
 
@@ -861,6 +883,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
                 .pipe(Effect.tapCause(cause => Effect.logWarning('boot recovery of runs failed; call runs.recover again or inspect runs.list', cause))),
             })
           : undefined
+        // The trigger supervisor, the chat listener and the relay connection belong to whoever holds the address: `release`
+        // (a successor took the port over) stops them with the listener, so a draining server fires and answers nothing twice.
+        const background = yield* Scope.fork(yield* Effect.scope)
         if (profile === 'server') {
           const module = yield* serverModule
           const hosted = yield* Ref.get(hostedRef)
@@ -876,30 +901,33 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           yield* Ref.set(serverRef, Option.some(control))
           // A served installation keeps its triggers firing for as long as it serves (`plugins.builtin.triggers.config.supervise`).
           if (TriggersRuntime.supervise(config) && operations.some(operation => operation.id === 'triggers.run'))
-            yield* Effect.forkScoped(
+            yield* Effect.forkIn(
               shape.streamEncoded('triggers.run', {}).pipe(
                 Stream.runDrain,
                 Effect.catchCause(cause => Effect.logWarning('the trigger supervisor stopped; restart mao serve, or run mao triggers run', cause)),
               ),
+              background,
             )
         }
         // A served installation with the chat bridge on keeps its chat connection (the Discord Gateway) while it serves.
         if (profile === 'server' && operations.some(operation => operation.id === 'chatBridge.serve'))
-          yield* Effect.forkScoped(
+          yield* Effect.forkIn(
             shape.streamEncoded('chatBridge.serve', {}).pipe(
               Stream.runDrain,
               Effect.catchCause(cause => Effect.logWarning('the chat bridge stopped listening; run mao chat-bridge status, then restart mao serve', cause)),
             ),
+            background,
           )
         // A served installation with the relay built-in on keeps its outbound relay connection while it serves.
         if (profile === 'server' && operations.some(operation => operation.id === 'relay.serve'))
-          yield* Effect.forkScoped(
+          yield* Effect.forkIn(
             shape.streamEncoded('relay.serve', {}).pipe(
               Stream.runDrain,
               Effect.catchCause(cause =>
                 Effect.logWarning('the relay connection stopped; check plugins.builtin.relay.config.url, then restart mao serve', cause),
               ),
             ),
+            background,
           )
         const watchConfig = options.watchConfig ?? (profile === 'server' || load === 'watch')
         if (watchConfig && profile !== 'worker')
@@ -989,7 +1017,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           recovery: recovery === undefined ? Effect.succeedNone : Effect.map(recovery.first, Option.some),
           server: bootAddress,
           address,
-          release: Option.isSome(serving) ? serving.value.release : Effect.void,
+          release: Option.isSome(serving) ? Effect.andThen(serving.value.release, Scope.close(background, Exit.void)) : Effect.void,
         }
         return runtime
       }).pipe(Effect.withSpan('runtime boot', { attributes: { profile } }))
