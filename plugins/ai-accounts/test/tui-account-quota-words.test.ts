@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import { accountsScreen } from '../src/app/screens/accounts.ts'
+import accountsScreen from '../src/tui/accounts.ts'
 
 type Quota = { state: 'known' | 'unreported' | 'unknown'; windows: []; exhausted: boolean; remainingPercent: number | null; reason: null }
 

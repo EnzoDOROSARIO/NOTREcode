@@ -1,5 +1,5 @@
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
 
 const AuthStatus = Schema.Struct({
   account: Schema.String,
@@ -128,7 +128,7 @@ const statusText = (output: Schema.Json): string => {
  * in, `r` re-reads the quota each enabled one has left, `l` shows the command to sign one in, `a` adopts the logins
  * already here.
  */
-export const accountsScreen: ScreenSpec = {
+const accountsScreen: ScreenSpec = {
   id: 'accounts',
   title: 'Accounts',
   slash: 'accounts',
@@ -174,3 +174,5 @@ export const accountsScreen: ScreenSpec = {
     },
   ],
 }
+
+export default accountsScreen

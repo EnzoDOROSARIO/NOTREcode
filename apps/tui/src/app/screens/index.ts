@@ -1,6 +1,5 @@
 import type { ScreenAvailability, ScreenSpec } from '@maocode/cli-plugin/tui'
 import { contributedScreens } from '../screens.gen.ts'
-import { accountsScreen } from './accounts.ts'
 import { elsewhereScreen } from './elsewhere.ts'
 import { healthScreen } from './health.ts'
 import { pluginsScreen } from './plugins.ts'
@@ -43,7 +42,7 @@ const availableOn =
  */
 export class ScreenRegistry {
   /** The screens TUI core still offers, in palette order before the plugins' ones. */
-  static readonly core: ReadonlyArray<ScreenSpec> = [healthScreen, pluginsScreen, accountsScreen, elsewhereScreen]
+  static readonly core: ReadonlyArray<ScreenSpec> = [healthScreen, pluginsScreen, elsewhereScreen]
 
   /** The specs whose modules already loaded, so the palette's actions, the view and a reload share one spec per screen. */
   private static readonly loaded = new Map<string, ScreenSpec>()

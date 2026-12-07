@@ -14,6 +14,7 @@
     "./provision-contracts": "./src/provision-contracts.ts",
     "./panel-contracts": "./src/panel-contracts.ts",
     "./tui/harnesses": "./src/tui/harnesses.ts",
+    "./tui/accounts": "./src/tui/accounts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/status": "./src/ui/status.ts",
     "./ui/route-chip": "./src/ui/route-chip.ts",
@@ -133,6 +134,19 @@
       }
     ],
     "tui": [
+      {
+        "screen": "accounts",
+        "title": "Accounts",
+        "slash": "accounts",
+        "module": "./tui/accounts",
+        "operations": [
+          "accounts.list",
+          "accounts.status",
+          "accounts.refresh",
+          "accounts.login",
+          "accounts.adopt"
+        ]
+      },
       {
         "screen": "harnesses",
         "title": "Harnesses",
