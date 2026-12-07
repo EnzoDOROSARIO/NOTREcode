@@ -199,7 +199,10 @@ export const repairStackConflict = (deps: StackRepairDependencies, request: Stac
 
     // 4. The exact conflicts of the rebased unit, decoded from the diff template rather than scanned from the file.
     const listed = yield* deps.jj
-      .text(['diff', '--from', request.parent, '--to', request.tip, '--template', 'if(target.conflict(), json(path) ++ "\n")'], { cwd: root.value })
+      .text(['diff', '--from', request.parent, '--to', request.tip, '--template', 'if(target.conflict(), json(path) ++ "\n")'], {
+        cwd: root.value,
+        ignoreWorkingCopy: true,
+      })
       .pipe(Effect.option)
     if (Option.isNone(listed)) return refused(`the conflicts of ${request.tip} could not be listed`)
     const paths = listed.value
@@ -233,7 +236,7 @@ export const repairStackConflict = (deps: StackRepairDependencies, request: Stac
     }
 
     // 7. One scratch workspace, at the rebased tip: the repair is validated there and dropped whatever happens.
-    const listedWorkspaces = yield* deps.jj.text(['workspace', 'list', '-T', 'name ++ "\n"'], { cwd: root.value }).pipe(Effect.option)
+    const listedWorkspaces = yield* deps.jj.text(['workspace', 'list', '-T', 'name ++ "\n"'], { cwd: root.value, ignoreWorkingCopy: true }).pipe(Effect.option)
     if (Option.isNone(listedWorkspaces)) return refused("the project's workspaces could not be listed")
     const name = scratchName(request.thread)
     if (listedWorkspaces.value.split('\n').some(line => line.trim() === name))
@@ -307,8 +310,8 @@ export const repairStackConflict = (deps: StackRepairDependencies, request: Stac
         if (verified.exitCode !== 0) return refused(`the regenerated candidate is not what \`${regen}\` writes: ${verified.output}`)
       }
 
-      // 9. Snapshot the scratch, then reject any path outside the conflict and any conflict left in its tree.
-      yield* deps.jj.text(['status'], { cwd: directory }).pipe(Effect.option)
+      // 9. The scratch's diff records it (this request's one snapshotting read), then reject any path outside the
+      // conflict and any conflict left in its tree; the reads below see that record.
       const changed = yield* deps.jj.text(['diff', '--name-only', '--from', request.tip, '--to', '@'], { cwd: directory }).pipe(Effect.option)
       if (Option.isNone(changed)) return refused("the scratch workspace's changes could not be read")
       const touched = changed.value
@@ -319,26 +322,36 @@ export const repairStackConflict = (deps: StackRepairDependencies, request: Stac
       if (outside.length > 0) return refused(`the repair would change ${outside.join(', ')}, which the conflict does not name`)
       if (touched.length === 0) return refused('the repair changed nothing, so there is nothing to squash')
       const conflicted = yield* deps.jj
-        .text(['log', '--no-graph', '-r', '@', '-T', 'if(conflict, "conflict", "clear")'], { cwd: directory })
+        .text(['log', '--no-graph', '-r', '@', '-T', 'if(conflict, "conflict", "clear")'], { cwd: directory, ignoreWorkingCopy: true })
         .pipe(Effect.option)
       if (Option.isNone(conflicted) || conflicted.value.trim() !== 'clear') return refused('the repaired candidate still holds a conflict')
 
       // 10. Preflight: the scratch is this project's, on this unit, whose parent is still the one it was rebased onto.
       // One repository has one root commit: comparing them is what proves the scratch is this project's workspace.
-      const scratchRoot = yield* deps.jj.text(['log', '--no-graph', '-r', 'root()', '-T', 'commit_id'], { cwd: directory }).pipe(Effect.option)
-      const projectRoot = yield* deps.jj.text(['log', '--no-graph', '-r', 'root()', '-T', 'commit_id'], { cwd: root.value }).pipe(Effect.option)
+      const scratchRoot = yield* deps.jj
+        .text(['log', '--no-graph', '-r', 'root()', '-T', 'commit_id'], { cwd: directory, ignoreWorkingCopy: true })
+        .pipe(Effect.option)
+      const projectRoot = yield* deps.jj
+        .text(['log', '--no-graph', '-r', 'root()', '-T', 'commit_id'], { cwd: root.value, ignoreWorkingCopy: true })
+        .pipe(Effect.option)
       if (Option.isNone(scratchRoot) || Option.isNone(projectRoot) || scratchRoot.value.trim() !== projectRoot.value.trim())
         return refused('the scratch workspace does not belong to this project')
-      const scratchId = yield* deps.jj.text(['log', '--no-graph', '-r', '@', '-T', 'change_id'], { cwd: directory }).pipe(Effect.option)
-      const scratchParent = yield* deps.jj.text(['log', '--no-graph', '-r', '@-', '-T', 'change_id'], { cwd: directory }).pipe(Effect.option)
+      const scratchId = yield* deps.jj
+        .text(['log', '--no-graph', '-r', '@', '-T', 'change_id'], { cwd: directory, ignoreWorkingCopy: true })
+        .pipe(Effect.option)
+      const scratchParent = yield* deps.jj
+        .text(['log', '--no-graph', '-r', '@-', '-T', 'change_id'], { cwd: directory, ignoreWorkingCopy: true })
+        .pipe(Effect.option)
       if (Option.isNone(scratchId) || Option.isNone(scratchParent) || scratchParent.value.trim() !== request.tip)
         return refused('the scratch workspace did not branch from this unit')
       const tipParent = yield* deps.jj
-        .text(['log', '--no-graph', '-r', request.tip, '-T', 'parents.map(|p| p.commit_id()).join(" ")'], { cwd: root.value })
+        .text(['log', '--no-graph', '-r', request.tip, '-T', 'parents.map(|p| p.commit_id()).join(" ")'], { cwd: root.value, ignoreWorkingCopy: true })
         .pipe(Effect.option)
       if (Option.isNone(tipParent) || tipParent.value.trim() !== request.parentCommit)
         return refused("the unit's parent moved since the rebase, so the repair would land on a different tree")
-      const candidate = yield* deps.jj.text(['log', '--no-graph', '-r', '@', '-T', 'commit_id'], { cwd: directory }).pipe(Effect.option)
+      const candidate = yield* deps.jj
+        .text(['log', '--no-graph', '-r', '@', '-T', 'commit_id'], { cwd: directory, ignoreWorkingCopy: true })
+        .pipe(Effect.option)
       if (Option.isNone(candidate)) return refused("the repaired candidate's commit could not be read")
 
       // 11. One squash of the exact allowed paths; the unit must then hold exactly the tree the scratch verified.
@@ -346,7 +359,9 @@ export const repairStackConflict = (deps: StackRepairDependencies, request: Stac
         .text(['squash', '--from', scratchId.value.trim(), '--into', request.tip, '--use-destination-message', '--', ...allowed], { cwd: directory })
         .pipe(Effect.option)
       if (Option.isNone(squashed)) return refused('the repair could not be squashed into the unit')
-      const drift = yield* deps.jj.text(['diff', '--name-only', '--from', candidate.value.trim(), '--to', request.tip], { cwd: root.value }).pipe(Effect.option)
+      const drift = yield* deps.jj
+        .text(['diff', '--name-only', '--from', candidate.value.trim(), '--to', request.tip], { cwd: root.value, ignoreWorkingCopy: true })
+        .pipe(Effect.option)
       if (Option.isNone(drift) || drift.value.trim() !== '') return refused('the unit does not hold the tree the scratch workspace verified')
       return { _tag: 'repaired', paths: allowed } satisfies StackRepairOutcome
     }).pipe(Effect.ensuring(dropScratch))

@@ -109,7 +109,9 @@ export const startContributions = ({ sql, jj, git, fs, path, base }: StartDepend
     return Exit.isSuccess(answer) ? answer.value.root : ''
   })
 
-  // A repository whose refs cannot be read still starts a workspace from the plugin's base.
+  // A repository whose refs cannot be read still starts a workspace from the plugin's base. The picker lists bookmarks
+  // and workspaces, which a working-copy edit never moves: `--ignore-working-copy` keeps opening the New Thread sheet from
+  // writing an operation per call.
   const jjBases = (cwd: string): Effect.Effect<ReadonlyArray<StartBase>> =>
     jj
       .text(
@@ -124,7 +126,7 @@ export const startContributions = ({ sql, jj, git, fs, path, base }: StartDepend
           '-T',
           jjBookmarkTemplate,
         ],
-        { cwd },
+        { cwd, ignoreWorkingCopy: true },
       )
       .pipe(
         Effect.map(text =>
@@ -165,7 +167,7 @@ export const startContributions = ({ sql, jj, git, fs, path, base }: StartDepend
   const real = (folder: string) => fs.realPath(folder).pipe(Effect.orElseSucceed(() => folder))
 
   const jjWorkspaces = (cwd: string): Effect.Effect<ReadonlyArray<StartWorkspace>> =>
-    jj.text(['workspace', 'list', '-T', jjWorkspaceTemplate], { cwd }).pipe(
+    jj.text(['workspace', 'list', '-T', jjWorkspaceTemplate], { cwd, ignoreWorkingCopy: true }).pipe(
       Effect.flatMap(text =>
         Effect.forEach(rows(text), cells => Effect.map(real(cells[1] ?? ''), path => ({ name: cells[0] ?? '', path, ...revisionAt(cells, 2) }))),
       ),

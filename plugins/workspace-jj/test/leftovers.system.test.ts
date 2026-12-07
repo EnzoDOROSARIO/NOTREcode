@@ -118,10 +118,19 @@ const faultyJj = Effect.gen(function* () {
     [
       `#!${sh}`,
       `mode=$(cat '${mode}' 2>/dev/null)`,
-      `if [ "$mode" = fail-log ] && [ "$1" = log ]; then echo 'injected: jj log failed' >&2; exit 1; fi`,
-      `if [ "$mode" = fail-file-list ] && [ "$1" = file ]; then echo 'injected: jj file list failed' >&2; exit 1; fi`,
-      `if [ "$mode" = truncate-file-list ] && [ "$1" = file ]; then printf '… (9 bytes dropped)\\nREADME.md\\n'; exit 0; fi`,
-      `if [ "$mode" = bad-date ] && [ "$1" = workspace ] && [ "$2" = list ]; then '${real}' "$@" | '${sed}' 's/\x1f[^\x1f]*$/\x1fnot-a-date/'; exit 0; fi`,
+      // The subcommand is the first argument that is not a global option: every call carries `--no-pager --color=never`
+      // and the reads that skip the snapshot carry `--ignore-working-copy`, so `$1` is an option, not `log`.
+      `sub=`,
+      `sub2=`,
+      `for argument in "$@"; do`,
+      `  case "$argument" in -*) continue ;; esac`,
+      `  if [ -z "$sub" ]; then sub=$argument; elif [ -z "$sub2" ]; then sub2=$argument; fi`,
+      `  if [ -n "$sub2" ]; then break; fi`,
+      `done`,
+      `if [ "$mode" = fail-log ] && [ "$sub" = log ]; then echo 'injected: jj log failed' >&2; exit 1; fi`,
+      `if [ "$mode" = fail-file-list ] && [ "$sub" = file ]; then echo 'injected: jj file list failed' >&2; exit 1; fi`,
+      `if [ "$mode" = truncate-file-list ] && [ "$sub" = file ]; then printf '… (9 bytes dropped)\\nREADME.md\\n'; exit 0; fi`,
+      `if [ "$mode" = bad-date ] && [ "$sub" = workspace ] && [ "$sub2" = list ]; then '${real}' "$@" | '${sed}' 's/\x1f[^\x1f]*$/\x1fnot-a-date/'; exit 0; fi`,
       `exec '${real}' "$@"`,
       '',
     ].join('\n'),

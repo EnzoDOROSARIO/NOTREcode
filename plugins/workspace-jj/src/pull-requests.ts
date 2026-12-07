@@ -49,14 +49,14 @@ export const makeForgeInspection =
       let branch: string | null = null
       let clean: boolean
       if (workspace.vcs === 'jj') {
-        const remotes = yield* deps.jj.text(['git', 'remote', 'list'], { cwd })
+        const remotes = yield* deps.jj.text(['git', 'remote', 'list'], { cwd, ignoreWorkingCopy: true })
         remote = remotes
           .split('\n')
           .find(line => line.startsWith('origin '))
           ?.slice('origin '.length)
           .trim()
         clean = (yield* deps.jj.text(['log', '--no-graph', '-r', '@', '-T', 'empty'], { cwd })) === 'true'
-        const bookmarks = yield* deps.jj.text(['bookmark', 'list', '-r', '@-', '-T', 'name ++ "\\n"'], { cwd })
+        const bookmarks = yield* deps.jj.text(['bookmark', 'list', '-r', '@-', '-T', 'name ++ "\\n"'], { cwd, ignoreWorkingCopy: true })
         const names = [
           ...new Set(
             bookmarks

@@ -94,11 +94,15 @@ export const landingContributions = (deps: {
           changedAt: newest === '' ? null : Number(newest) * 1000,
         }
       }
+      // Two reads of one working copy: the first records it, the second sees that snapshot. Before, each wrote its own
+      // operation, which the landing board paid once per repository every refresh.
       const pending = parsePending(yield* jj.text(['log', '-r', `(${repo.base})..@`, '--no-graph', '-T', pendingTemplate], { cwd: repo.path }))
-      const behind = yield* jj.text(['log', '-r', `(@..(${repo.base})) ~ empty()`, '--no-graph', '-T', '"x"'], { cwd: repo.path }).pipe(
-        Effect.map(marks => marks.length),
-        Effect.orElseSucceed(() => null),
-      )
+      const behind = yield* jj
+        .text(['log', '-r', `(@..(${repo.base})) ~ empty()`, '--no-graph', '-T', '"x"'], { cwd: repo.path, ignoreWorkingCopy: true })
+        .pipe(
+          Effect.map(marks => marks.length),
+          Effect.orElseSucceed(() => null),
+        )
       return { ...pending, behind }
     }).pipe(Effect.orElseSucceed((): RepoFacts => ({ pending: 0, conflicted: 0, undescribed: 0, behind: null, changedAt: null })))
 

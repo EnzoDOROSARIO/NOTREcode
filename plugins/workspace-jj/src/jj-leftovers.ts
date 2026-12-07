@@ -79,7 +79,7 @@ interface JjWorkspaceEntry {
  * the checkout the person uses. A path that is not a JJ repository (a folder of them, a `.code-workspace` file) has none.
  */
 const listIn = (jj: Jj, project: string) =>
-  jj.text(['workspace', 'list', '-T', listTemplate], { cwd: project }).pipe(
+  jj.text(['workspace', 'list', '-T', listTemplate], { cwd: project, ignoreWorkingCopy: true }).pipe(
     Effect.map(output =>
       parseLines(output)
         .map(([name = '', root = '', _changeId = '', stamp = '']): JjWorkspaceEntry => ({ name, root, at: epochOf(stamp) }))
@@ -91,7 +91,7 @@ const listIn = (jj: Jj, project: string) =>
 /** The changes a forgotten workspace would leave unreachable (see `heldRevset`). */
 const heldOf = (jj: Jj, project: string, name: string) =>
   jj
-    .text(['log', '--no-graph', '-r', heldRevset(name), '-T', heldTemplate], { cwd: project })
+    .text(['log', '--no-graph', '-r', heldRevset(name), '-T', heldTemplate], { cwd: project, ignoreWorkingCopy: true })
     .pipe(
       Effect.map(output => parseLines(output).map(([changeId = '', _commitId = '', description = '']) => `${changeId} ${description || '(no description)'}`)),
     )
@@ -110,8 +110,8 @@ type Inspection =
 const nothingIgnored: IgnoredFiles = { _tag: 'Checked', ignored: [] }
 
 /**
- * Reads what removing a workspace would lose. Its folder is snapshotted first (`jj status` run inside it): `jj log` from
- * the project does not see an edit the other working copy has not recorded yet, and would call it empty. The ignored
+ * Reads what removing a workspace would lose. Its file list records the folder on its way in: `jj log`
+ * from the project does not see an edit the other working copy has not recorded yet, and would call it empty. The ignored
  * files are the ones that snapshot never records and `jj log` never sees: deleting the folder would still lose them.
  */
 const inspect = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; readonly path: Path.Path }, project: string, entry: JjWorkspaceEntry) =>
@@ -119,14 +119,8 @@ const inspect = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; re
     const present = yield* Effect.result(deps.fs.exists(entry.root))
     if (Result.isFailure(present))
       return { _tag: 'Doubt', reason: `Could not check whether ${entry.root} exists: ${present.failure.message}` } satisfies Inspection
-    if (present.success) {
-      const snapshot = yield* Effect.result(deps.jj.text(['status'], { cwd: entry.root }))
-      if (Result.isFailure(snapshot))
-        return {
-          _tag: 'Doubt',
-          reason: `Could not record the edits in ${entry.root}: ${commandText(snapshot.failure)}. Run \`jj status\` in that folder (\`jj workspace update-stale\` first when it says the working copy is stale), then run leftovers.list again.`,
-        } satisfies Inspection
-    }
+    // The file list below is this scan's one snapshotting read: it records the edits the folder holds before comparing
+    // them, so a separate `jj status` (or `jj util snapshot`) would only be a second process.
     const ignored = present.success ? yield* ignoredFilesIn(deps, entry.root) : nothingIgnored
     if (ignored._tag === 'Doubt') return { _tag: 'Doubt', reason: ignored.reason } satisfies Inspection
     const held = yield* Effect.result(heldOf(deps.jj, project, entry.name))

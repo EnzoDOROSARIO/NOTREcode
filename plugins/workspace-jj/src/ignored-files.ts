@@ -53,10 +53,10 @@ const walk = (deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Pa
   })
 
 /**
- * The files a stale workspace folder holds that `jj` ignores. `jj status` snapshots every file it does not ignore into the
- * workspace's `@`, so a file on disk that `jj file list` does not name is one no change carries: a recipe-copied `.env`, a
- * local config. Regenerable folders never count, and anything the walk or the file list cannot settle is a doubt, never
- * "no ignored file".
+ * The files a stale workspace folder holds that `jj` ignores. `jj file list` records every file it does not ignore into
+ * the workspace's `@` on its way in, so a file on disk that it does not name is one no change carries: a recipe-copied
+ * `.env`, a local config. Regenerable folders never count, and anything the walk or the file list cannot settle is a
+ * doubt, never "no ignored file".
  */
 export const ignoredFilesIn = (
   deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; readonly path: Path.Path },

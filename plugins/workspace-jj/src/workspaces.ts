@@ -289,11 +289,19 @@ export const workspaceContributions = ({
     jj,
     git,
   }) /** The workspace's own revisions above its base in log order (newest first), for one repository. */
-  const revisionsOf = (repo: WorkspaceRepo): Effect.Effect<ReadonlyArray<Revision>, JjCommandFailed | GitCommandFailed> =>
-    isGit(repo) ? git.revisions({ cwd: repo.path, base: repo.base }) : jj.log(`(${repo.base})..@`, { cwd: repo.path })
+  const revisionsOf = (
+    repo: WorkspaceRepo,
+    options: { readonly ignoreWorkingCopy?: boolean } = {},
+  ): Effect.Effect<ReadonlyArray<Revision>, JjCommandFailed | GitCommandFailed> =>
+    isGit(repo)
+      ? git.revisions({ cwd: repo.path, base: repo.base })
+      : jj.log(`(${repo.base})..@`, { cwd: repo.path, ignoreWorkingCopy: options.ignoreWorkingCopy === true })
 
   /** What a repository changed against its base, working copy and untracked files included, as VS Code's Changes list reads it. */
-  const changedFiles = (repo: WorkspaceRepo): Effect.Effect<ReadonlyArray<VcsFileChange>, JjCommandFailed | GitCommandFailed> =>
+  const changedFiles = (
+    repo: WorkspaceRepo,
+    options: { readonly ignoreWorkingCopy?: boolean } = {},
+  ): Effect.Effect<ReadonlyArray<VcsFileChange>, JjCommandFailed | GitCommandFailed> =>
     Effect.gen(function* () {
       const files = isGit(repo)
         ? [
@@ -303,7 +311,12 @@ export const workspaceContributions = ({
               .filter(path => path.trim() !== '')
               .map(path => ({ path, status: FileChanges.statusOf('A') })),
           ]
-        : FileChanges.fromJjSummary(yield* jj.text(['diff', '--summary', '--color=never', '--from', repo.base, '--to', '@'], { cwd: repo.path }))
+        : FileChanges.fromJjSummary(
+            yield* jj.text(['diff', '--summary', '--from', repo.base, '--to', '@'], {
+              cwd: repo.path,
+              ignoreWorkingCopy: options.ignoreWorkingCopy === true,
+            }),
+          )
       return files.map(file => ({ ...file, additions: null, deletions: null }))
     })
 
@@ -671,7 +684,9 @@ export const workspaceContributions = ({
    */
   const conflictSources = (options: { readonly cwd: string; readonly side: string; readonly other: string }) =>
     Effect.gen(function* () {
-      const parent = yield* jj.text(['log', '--no-graph', '-r', `${options.side}-`, '-T', 'change_id'], { cwd: options.cwd }).pipe(Effect.option)
+      const parent = yield* jj
+        .text(['log', '--no-graph', '-r', `${options.side}-`, '-T', 'change_id'], { cwd: options.cwd, ignoreWorkingCopy: true })
+        .pipe(Effect.option)
       if (Option.isNone(parent)) return new Map<string, OriginalBytes>()
       const mergeBase = parent.value.trim()
       const listed = yield* jj.text(['diff', '--name-only', '--from', mergeBase, '--to', options.side], { cwd: options.cwd }).pipe(Effect.option)
@@ -720,7 +735,9 @@ export const workspaceContributions = ({
       // An empty working-copy child inherits the conflict, which `conflicts()` reports too: only the content matters.
       const offending = options.conflicts.filter(conflict => !conflict.empty)
       if (offending.length !== 1 || offending[0]?.changeId !== options.tip) return false
-      const parentCommit = yield* jj.text(['log', '--no-graph', '-r', options.parent, '-T', 'commit_id'], { cwd: options.project }).pipe(Effect.option)
+      const parentCommit = yield* jj
+        .text(['log', '--no-graph', '-r', options.parent, '-T', 'commit_id'], { cwd: options.project, ignoreWorkingCopy: true })
+        .pipe(Effect.option)
       if (Option.isNone(parentCommit)) return false
       const outcome = yield* repairStackConflict(
         { jj, fs, path, spawner },
@@ -877,7 +894,8 @@ export const workspaceContributions = ({
           const workspace = yield* load(input.thread)
           yield* requireDirectory(workspace)
           const repos = workspaceRepos(workspace)
-          // One status command per repository, reported in workspace order.
+          // One status command per repository, reported in workspace order. The status read is the request's snapshot:
+          // the revisions and files after it read that record instead of walking the working copy twice more.
           const perRepo: ReadonlyArray<WorkspaceRepoStatus> = yield* Effect.forEach(
             repos,
             repo =>
@@ -888,8 +906,8 @@ export const workspaceContributions = ({
                   vcs: repo.vcs,
                   path: repo.path,
                   status,
-                  revisions: yield* revisionsOf(repo),
-                  files: yield* changedFiles(repo),
+                  revisions: yield* revisionsOf(repo, { ignoreWorkingCopy: true }),
+                  files: yield* changedFiles(repo, { ignoreWorkingCopy: true }),
                 } satisfies WorkspaceRepoStatus
               }),
             { concurrency: 1 },
@@ -913,8 +931,18 @@ export const workspaceContributions = ({
           const workspace = yield* load(input.thread)
           yield* requireDirectory(workspace)
           const repos = workspaceRepos(workspace)
-          const revisions = (yield* Effect.forEach(repos, revisionsOf, { concurrency: 1 })).flat()
-          const files = (yield* Effect.forEach(repos, changedFiles, { concurrency: 1 })).flat()
+          // The first read of each repository records its working copy; the second reads that record.
+          const perRepo = yield* Effect.forEach(
+            repos,
+            repo =>
+              Effect.gen(function* () {
+                const revisions = yield* revisionsOf(repo)
+                return { revisions, files: yield* changedFiles(repo, { ignoreWorkingCopy: true }) }
+              }),
+            { concurrency: 1 },
+          )
+          const revisions = perRepo.flatMap(entry => entry.revisions)
+          const files = perRepo.flatMap(entry => entry.files)
           // A bookmark is a forge's notion: a multi-repo workspace or one with several has none to name.
           const forge = yield* inspectForge(input.thread).pipe(Effect.option)
           return {
@@ -1037,7 +1065,7 @@ export const workspaceContributions = ({
           yield* requireDirectory(workspace)
           const integrateJj = (repo: WorkspaceRepo) =>
             Effect.gen(function* () {
-              const baseCommit = yield* jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project })
+              const baseCommit = yield* jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project, ignoreWorkingCopy: true })
               const head = yield* jj.changeId('@', { cwd: repo.path })
               const range = `(${repo.base})..(${head})`
               const pending = yield* jj.log(range, { cwd: repo.path })
@@ -1083,7 +1111,10 @@ export const workspaceContributions = ({
                   pending.filter(revision => !revision.empty),
                   revision =>
                     Effect.gen(function* () {
-                      const current = yield* jj.text(['log', '--no-graph', '-r', revision.changeId, '-T', 'description'], { cwd: repo.path })
+                      const current = yield* jj.text(['log', '--no-graph', '-r', revision.changeId, '-T', 'description'], {
+                        cwd: repo.path,
+                        ignoreWorkingCopy: true,
+                      })
                       if (current.trim().length === 0) return
                       const next = withTrailers({ message: current, trailers })
                       if (next === current) return
@@ -1118,7 +1149,7 @@ export const workspaceContributions = ({
                 yield* jj.text(['workspace', 'update-stale'], { cwd: repo.path })
                 return { ...none, note: null } satisfies WorkspaceRepoIntegration
               }
-              const bookmarks = (yield* jj.text(['bookmark', 'list', '-T', 'name ++ "\n"'], { cwd: repo.project }))
+              const bookmarks = (yield* jj.text(['bookmark', 'list', '-T', 'name ++ "\n"'], { cwd: repo.project, ignoreWorkingCopy: true }))
                 .split('\n')
                 .map(line => line.trim())
                 .filter(line => line.length > 0)
@@ -1251,7 +1282,7 @@ export const workspaceContributions = ({
             yield* jj.text(['git', 'fetch', '--remote', fetch.remote, '--branch', repo.base], { cwd: repo.project })
             // A landing nobody pushed leaves the local base and the fetched one on different histories, so the bookmark
             // is conflicted: stacking on either side would gate a tree the remote does not have. Say how to resolve it.
-            yield* jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project }).pipe(
+            yield* jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project, ignoreWorkingCopy: true }).pipe(
               Effect.mapError(
                 error =>
                   new JjCommandFailed({
@@ -1263,7 +1294,7 @@ export const workspaceContributions = ({
               ),
             )
           }
-          const baseCommit = yield* jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project })
+          const baseCommit = yield* jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project, ignoreWorkingCopy: true })
           // Each unit's own revisions, read before anything moves: a change id survives every rewrite below.
           // A pinned unit's working copy is read here too, from the workspace itself: the stored revision is the last
           // snapshot's answer, and what a person reviewed is whether the working copy still sits at that commit.
@@ -1292,7 +1323,7 @@ export const workspaceContributions = ({
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each unit must leave the stack before the next one is read
           for (const index of flattenable.toReversed())
             yield* jj.text(['rebase', '-r', `${anchor(index)}..(${heads[index]?.head ?? repo.base})`, '-d', repo.base], { cwd: repo.project })
-          const bookmarks = (yield* jj.text(['bookmark', 'list', '-T', 'name ++ "\n"'], { cwd: repo.project }))
+          const bookmarks = (yield* jj.text(['bookmark', 'list', '-T', 'name ++ "\n"'], { cwd: repo.project, ignoreWorkingCopy: true }))
             .split('\n')
             .map(line => line.trim())
             .filter(line => line.length > 0)
@@ -1372,7 +1403,7 @@ export const workspaceContributions = ({
               stacked.push({ thread: entry.workspace.thread, changeId: current.head, commitId: tip.commitId, revisions, conflicts, upToDate: false })
               continue
             }
-            destination = yield* jj.text(['log', '--no-graph', '-r', tip.changeId, '-T', 'commit_id'], { cwd: repo.project })
+            destination = yield* jj.text(['log', '--no-graph', '-r', tip.changeId, '-T', 'commit_id'], { cwd: repo.project, ignoreWorkingCopy: true })
             topCommit = destination
             topChangeId = tip.changeId
             yield* jj.text(['bookmark', 'set', input.bookmark, '-r', tip.changeId], { cwd: repo.project })
@@ -1405,7 +1436,7 @@ export const workspaceContributions = ({
           const workspace = yield* load(input.thread)
           yield* requireDirectory(workspace)
           const repo = yield* stackRepo(workspace)
-          const baseCommit = yield* jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project })
+          const baseCommit = yield* jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project, ignoreWorkingCopy: true })
           const expected = input.expectedBaseCommit
           if (expected !== undefined && expected !== baseCommit)
             return {
@@ -1417,11 +1448,14 @@ export const workspaceContributions = ({
               pushed: false,
               pushNote: null,
             }
-          const landedCommit = yield* jj.text(['log', '--no-graph', '-r', input.revision, '-T', 'commit_id'], { cwd: repo.project })
+          const landedCommit = yield* jj.text(['log', '--no-graph', '-r', input.revision, '-T', 'commit_id'], {
+            cwd: repo.project,
+            ignoreWorkingCopy: true,
+          })
           yield* jj.text(['bookmark', 'set', repo.base, '-r', input.revision], { cwd: repo.project })
           const push = input.push
           if (push === undefined) return { base: repo.base, baseCommit, landedCommit, baseAdvanced: true, baseMoved: false, pushed: false, pushNote: null }
-          const baseOf = jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project })
+          const baseOf = jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project, ignoreWorkingCopy: true })
           const pushed = yield* Effect.result(jj.text(['git', 'push', '--remote', push.remote, '--bookmark', repo.base], { cwd: repo.project }))
           if (pushed._tag === 'Success')
             return { base: repo.base, baseCommit, landedCommit, baseAdvanced: true, baseMoved: false, pushed: true, pushNote: null }
@@ -1453,7 +1487,9 @@ export const workspaceContributions = ({
               baseMoved: false,
               pushNote: `${why(pushed.failure)} The remote could not be read back either (${why(fetched.failure)}), so nothing is published: push it with \`${pushIt}\` in ${repo.project}.`,
             })
-          const remoteTip = yield* Effect.result(jj.text(['log', '--no-graph', '-r', remote, '-T', 'commit_id'], { cwd: repo.project }))
+          const remoteTip = yield* Effect.result(
+            jj.text(['log', '--no-graph', '-r', remote, '-T', 'commit_id'], { cwd: repo.project, ignoreWorkingCopy: true }),
+          )
           if (remoteTip._tag === 'Failure')
             return yield* unpublished({
               baseMoved: false,
@@ -1478,7 +1514,7 @@ export const workspaceContributions = ({
         Effect.gen(function* () {
           const workspace = yield* load(input.thread)
           const repo = yield* stackRepo(workspace)
-          const bookmarks = (yield* jj.text(['bookmark', 'list', '-T', 'name ++ "\n"'], { cwd: repo.project }))
+          const bookmarks = (yield* jj.text(['bookmark', 'list', '-T', 'name ++ "\n"'], { cwd: repo.project, ignoreWorkingCopy: true }))
             .split('\n')
             .map(line => line.trim())
             .filter(line => line.length > 0)

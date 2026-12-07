@@ -111,7 +111,7 @@ export const shellTrailerContributions = (options: ShellTrailerOptions) => {
       const existing = environment['JJ_CONFIG']?.trim()
       if (existing !== undefined && existing.length > 0) return Option.some(existing.split(':'))
       if (userPaths !== undefined) return userPaths
-      const discovered = yield* options.jj.text(['--ignore-working-copy', 'config', 'path', '--user'], { cwd }).pipe(
+      const discovered = yield* options.jj.text(['config', 'path', '--user'], { cwd, ignoreWorkingCopy: true }).pipe(
         Effect.map(text =>
           Option.some(
             text
@@ -138,7 +138,7 @@ export const shellTrailerContributions = (options: ShellTrailerOptions) => {
   const trailersOf = (cwd: string) =>
     Effect.gen(function* () {
       if (userTrailers !== undefined) return userTrailers
-      const read = yield* options.jj.text(['--ignore-working-copy', 'config', 'get', 'templates.commit_trailers'], { cwd }).pipe(Effect.orElseSucceed(() => ''))
+      const read = yield* options.jj.text(['config', 'get', 'templates.commit_trailers'], { cwd, ignoreWorkingCopy: true }).pipe(Effect.orElseSucceed(() => ''))
       const value = read.trim()
       yield* Effect.sync(() => {
         userTrailers = value

@@ -6,6 +6,12 @@ import { JjCommandFailed, type Revision } from './contracts.ts'
 /** Keeps a command's output bounded: JJ can print a lot for a large repository. */
 const maxOutputBytes = 64 * 1024
 
+/**
+ * Every call carries these: JJ pages and colors when it thinks it writes to a terminal, and a scripted call is never one.
+ * The output of most calls is parsed, so a pager or an escape sequence would corrupt it.
+ */
+const globalArgs = ['--no-pager', '--color=never']
+
 /** What a failed `jj` command says, for a failure message that has to fit in one line. */
 export const commandText = (error: { readonly stderr: string; readonly hint: string }) => error.stderr.trim() || error.hint
 
@@ -34,6 +40,14 @@ export interface JjRunOptions {
    * and a silently truncated list would read as "these files are not tracked".
    */
   readonly maxOutputBytes?: number
+  /**
+   * Reads JJ's last snapshot instead of taking a new one (`--ignore-working-copy`). A read of history, bookmarks,
+   * another workspace's revisions or a frozen revision answers the same either way, and skipping the snapshot keeps it
+   * out of the repository's operation log: eight reads that snapshot are eight operations serialized on the repo lock
+   * (the Workspaces panel took 5.9 s that way, 0.44 s with this). A read that must see edits no JJ command has recorded
+   * yet keeps the snapshot, and it is the first read of its request: the reads after it pass this.
+   */
+  readonly ignoreWorkingCopy?: boolean
 }
 
 export interface JjOptions {
@@ -77,6 +91,9 @@ export const makeJj = (options: JjOptions = {}) =>
     // The host environment plus these overrides; an `undefined` value removes a host variable.
     const env = options.environment ?? {}
     const commandLine = (args: ReadonlyArray<string>) => [command, ...args].join(' ')
+    /** JJ's global flags first, so every command below is scripted and, when asked, snapshot-free. */
+    const argv = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
+      runOptions.ignoreWorkingCopy === true ? [...globalArgs, '--ignore-working-copy', ...args] : [...globalArgs, ...args]
 
     const failure = (args: ReadonlyArray<string>, exitCode: number, stderr: string, hint: string) =>
       new JjCommandFailed({ command: commandLine(args), exitCode, stderr, hint })
@@ -85,7 +102,7 @@ export const makeJj = (options: JjOptions = {}) =>
       Effect.scoped(
         Effect.gen(function* () {
           const handle = yield* spawner.spawn(
-            ChildProcess.make(command, args, { cwd: runOptions.cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }),
+            ChildProcess.make(command, argv(args, runOptions), { cwd: runOptions.cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }),
           )
           const out = boundedOutput({ maxBytes: runOptions.maxOutputBytes ?? maxOutputBytes })
           const err = boundedOutput({ maxBytes: maxOutputBytes })

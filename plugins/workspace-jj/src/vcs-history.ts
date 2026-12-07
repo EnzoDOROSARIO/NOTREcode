@@ -277,7 +277,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
     const pointer = yield* fs.readFileString(path.join(root, '.jj', 'repo')).pipe(Effect.option)
     const repository = Option.isSome(pointer) ? path.dirname(path.dirname(path.resolve(root, '.jj', pointer.value.trim()))) : root
     const listed = yield* jj
-      .text(['workspace', 'list', '--color=never', '-T', 'name ++ "\\t" ++ root ++ "\\n"'], { cwd: root })
+      .text(['workspace', 'list', '-T', 'name ++ "\\t" ++ root ++ "\\n"'], { cwd: root, ignoreWorkingCopy: true })
       .pipe(Effect.orElseSucceed(() => ''))
     const name = lines(listed).flatMap(line => {
       const [named = '', folder = ''] = line.split('\t')
@@ -315,7 +315,9 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
   })
 
   const jjLog = Effect.fn('vcs log jj')(function* (root: string, revset: string, limit: number) {
-    const output = yield* jj.text(['log', '--no-graph', '--color=never', '-r', revset, '--limit', String(limit + 1), '-T', jjRevisionTemplate], {
+    // The one snapshot a History refresh takes: the revset names `@`, so it has to see the edits no jj command recorded
+    // yet. Everything else that refresh reads (`vcs checkout`, the frozen revision a row shows) skips the snapshot.
+    const output = yield* jj.text(['log', '--no-graph', '-r', revset, '--limit', String(limit + 1), '-T', jjRevisionTemplate], {
       cwd: root,
       maxOutputBytes: logOutputBytes,
     })
@@ -484,11 +486,15 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
     return { changeId: workingCopyId, commitId: workingCopyId, description: uncommittedTitle, files }
   })
 
-  /** One revision's git-format patch, or one file's, cut at `patchBytes` (the bound keeps the end, so it reads one byte more). */
+  /**
+   * One revision's git-format patch, or one file's, cut at `patchBytes` (the bound keeps the end, so it reads one byte
+   * more). A frozen revision answers from JJ's last snapshot; the working copy row (`@`) is what the snapshot is for.
+   */
   const jjPatch = (root: string, revision: string, path?: string) =>
-    jj.text(['diff', '--git', '--color=never', '-r', revision, ...(path === undefined ? [] : ['--', `root-file:${JSON.stringify(path)}`])], {
+    jj.text(['diff', '--git', '-r', revision, ...(path === undefined ? [] : ['--', `root-file:${JSON.stringify(path)}`])], {
       cwd: root,
       maxOutputBytes: logOutputBytes,
+      ignoreWorkingCopy: revision !== workingCopyId,
     })
   const gitPatch = (root: string, revision: string, path?: string) =>
     git.text(['show', '--format=', '--patch', '--no-color', '-M', '--end-of-options', revision, ...(path === undefined ? [] : ['--', path])], {
@@ -497,10 +503,19 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
     })
 
   const jjShow = Effect.fn('vcs show jj')(function* (root: string, revision: string) {
-    const head = yield* jj.text(['log', '--no-graph', '--color=never', '-r', revision, '--limit', '1', '-T', jjShowTemplate], { cwd: root })
+    // A row of the graph names a frozen revision: three reads, none of which may snapshot. The uncommitted row is `@`.
+    const frozen = revision !== workingCopyId
+    const head = yield* jj.text(['log', '--no-graph', '-r', revision, '--limit', '1', '-T', jjShowTemplate], {
+      cwd: root,
+      ignoreWorkingCopy: frozen,
+    })
     const decoded = decodeJjShow(head)
     if (Option.isNone(decoded)) return yield* notFound(root, `jj printed no revision for ${revision}.`, 'Pick a revision the graph lists, or refresh it.')
-    const summary = yield* jj.text(['diff', '--summary', '--color=never', '-r', decoded.value.commitId], { cwd: root, maxOutputBytes: logOutputBytes })
+    const summary = yield* jj.text(['diff', '--summary', '-r', decoded.value.commitId], {
+      cwd: root,
+      maxOutputBytes: logOutputBytes,
+      ignoreWorkingCopy: frozen,
+    })
     const patch = yield* jjPatch(root, decoded.value.commitId)
     const files = withCounts(FileChanges.fromJjSummary(summary), patch)
     return { ...decoded.value, files }
@@ -556,7 +571,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
       run: input =>
         Effect.gen(function* () {
           const located = yield* locate(input)
-          if (located.vcs === 'jj') return written(located, yield* jj.report(['--color=never', ...backends.jj(input)], { cwd: located.root }))
+          if (located.vcs === 'jj') return written(located, yield* jj.report([...backends.jj(input)], { cwd: located.root }))
           const gitArgs = backends.git
           if (gitArgs === undefined)
             return yield* new VcsUnsupported({
@@ -638,7 +653,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
           const located = yield* locate(input)
           const remote = input.remote === undefined ? [] : [input.remote]
           if (located.vcs === 'jj') {
-            const output = yield* jj.report(['git', 'fetch', '--color=never', ...(input.remote === undefined ? [] : ['--remote', input.remote])], {
+            const output = yield* jj.report(['git', 'fetch', ...(input.remote === undefined ? [] : ['--remote', input.remote])], {
               cwd: located.root,
             })
             return written(located, output)
@@ -652,7 +667,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
         Effect.gen(function* () {
           const located = yield* locate(input)
           if (located.vcs === 'jj') {
-            const output = yield* jj.report(['git', 'push', '--color=never', ...(input.bookmark === undefined ? [] : ['--bookmark', input.bookmark])], {
+            const output = yield* jj.report(['git', 'push', ...(input.bookmark === undefined ? [] : ['--bookmark', input.bookmark])], {
               cwd: located.root,
             })
             return written(located, output)
@@ -688,7 +703,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
               message: 'Git keeps no operation log, so there is no last operation to undo.',
               hint: 'Find the previous state with `git reflog`, then move back to it with `git reset` in a terminal.',
             })
-          return written(located, yield* jj.report(['undo', '--color=never'], { cwd: located.root }))
+          return written(located, yield* jj.report(['undo'], { cwd: located.root }))
         }),
     }),
   ]
