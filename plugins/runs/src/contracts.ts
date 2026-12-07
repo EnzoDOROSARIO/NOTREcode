@@ -247,7 +247,7 @@ export const runsStart = defineOperation({
   id: 'runs.start',
   kind: 'mutation',
   description:
-    'Starts a durable run of a registered kind (see runs.kinds) and drives it until it completes, fails or parks; fork the call and use runs.watch to follow it. Idempotent on `runId`. With `exclusiveKey`, at most one run per key is live: a start while one is live answers that run instead. `timeoutMillis` cancels the run when it runs out; its saga follows the kind’s compensateOn. Runs only when the user asked.',
+    'Starts a durable run of a registered kind (see runs.kinds) and drives it until it completes, fails or parks; fork the call and use runs.watch to follow it. Idempotent on `runId`. With `exclusiveKey`, at most one run per key is driven at a time: a start while one is queued or running answers that run instead; a parked or settled one frees the key. `timeoutMillis` cancels the run when it runs out; its saga follows the kind’s compensateOn. Runs only when the user asked.',
   input: Schema.Struct({
     kind: Schema.String,
     input: Schema.Json,
@@ -263,7 +263,8 @@ export const runsStart = defineOperation({
     }),
     exclusiveKey: Schema.optionalKey(
       Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({
-        description: 'At most one live run per key (one sync pass per binding): a start while one is live answers that run; a settled one frees the key.',
+        description:
+          'At most one driven run per key (one sync pass per binding): a start while one is queued or running answers that run; a parked or settled one frees the key.',
       }),
     ),
     timeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 * 24 * 3_600_000 }))).annotate({
@@ -297,9 +298,19 @@ export const runsLease = defineOperation({
   id: 'runs.lease',
   kind: 'query',
   description:
-    'Who drives a run and under which epoch: the claim epoch, the owning process and its lease end. A plugin that keeps its own state for a run checks the epoch before writing, so a drive another process took over writes nothing. Read-only.',
+    'Who drives a run and under which epoch: the claim epoch, the owning process and its lease end. A plugin that keeps its own state for a run passes the epoch to runs.fence before each write. Read-only.',
   input: Schema.Struct({ runId: Schema.String }),
   output: RunLease,
+  error: RunError,
+})
+
+export const runsFence = defineOperation({
+  id: 'runs.fence',
+  kind: 'mutation',
+  description:
+    'Checks that `epoch` (read with runs.lease) is still a run’s claim, in one conditional write: of two drives racing, only the one holding the current claim gets `held: true`. A plugin keeping its own state for a run calls it before each write and writes nothing when it is false. Runs only from a run’s own drive.',
+  input: Schema.Struct({ runId: Schema.String, epoch: Schema.Int }),
+  output: Schema.Struct({ held: Schema.Boolean }),
   error: RunError,
 })
 

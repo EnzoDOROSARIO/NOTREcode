@@ -41,6 +41,7 @@ import {
   runsCancel,
   runsDrive,
   runsGet,
+  runsFence,
   runsLease,
   runsKinds,
   runsList,
@@ -1597,6 +1598,12 @@ const makeEngine = (options: {
       return settled
     }).pipe(Effect.withSpan('run start', { attributes: { kind: input.kind } }))
 
+  const fence = (input: { readonly runId: string; readonly epoch: number }) =>
+    Effect.andThen(
+      load(input.runId),
+      Effect.map(journal.fence(input), held => ({ held })),
+    )
+
   const lease = (runId: string) =>
     Effect.map(load(runId), row => ({ runId: row.run_id, state: row.state, epoch: row.epoch, owner: row.owner, leaseUntil: row.lease_until }))
 
@@ -1898,6 +1905,7 @@ const makeEngine = (options: {
     start,
     get,
     lease,
+    fence,
     load,
     caller,
     stopper,
@@ -1979,6 +1987,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsReject,
       runsGet,
       runsLease,
+      runsFence,
       runsList,
       runsWatch,
       runsKinds,
@@ -2255,6 +2264,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         }),
         contribute(runsGet).impl({ name: 'journal', run: input => withRunId(input.runId, engine.get) }),
         contribute(runsLease).impl({ name: 'journal', run: input => withRunId(input.runId, engine.lease) }),
+        contribute(runsFence).impl({ name: 'journal', run: input => withRunId(input.runId, runId => engine.fence({ runId, epoch: input.epoch })) }),
         replayApprovals,
         contribute(runsList).impl({
           name: 'journal',

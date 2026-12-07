@@ -55,6 +55,7 @@ export {
   TimelineEntry,
   runsCancel,
   runsGet,
+  runsFence,
   runsLease,
   runsKinds,
   runsList,

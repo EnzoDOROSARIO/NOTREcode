@@ -129,6 +129,15 @@ export const migrations: ReadonlyArray<Migration> = [
       `CREATE UNIQUE INDEX runs_exclusive_live ON runs (exclusive_key) WHERE exclusive_key IS NOT NULL AND state NOT IN ('completed', 'failed', 'cancelled')`,
     ),
   },
+  {
+    // A parked pass (waiting, waiting for approval, paused) frees its key too: one stuck pass must not block the binding.
+    // Only a run being driven, or about to be, holds it.
+    id: '010-exclusive-key-driven',
+    run: statements(
+      'DROP INDEX runs_exclusive_live',
+      `CREATE UNIQUE INDEX runs_exclusive_driven ON runs (exclusive_key) WHERE exclusive_key IS NOT NULL AND state IN ('queued', 'running')`,
+    ),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -321,12 +330,25 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
           }),
         ),
 
-      /** The live run holding an exclusive key, if any. */
+      /**
+       * True when `epoch` is still the run's claim, checked and stamped in one conditional statement: of two writers
+       * racing with the epochs they read, only the one holding the current claim gets a row back.
+       */
+      fence: (options: { readonly runId: string; readonly epoch: number }) =>
+        query('fence')(
+          Effect.flatMap(now, at =>
+            Effect.map(
+              sql`UPDATE runs SET updated_at = ${at} WHERE run_id = ${options.runId} AND epoch = ${options.epoch} RETURNING run_id`,
+              rows => rows.length === 1,
+            ),
+          ),
+        ),
+
+      /** The driven run holding an exclusive key, if any. */
       liveExclusive: (key: string) =>
         query('liveExclusive')(
-          Effect.map(
-            Effect.flatMap(sql`SELECT run_id FROM runs WHERE exclusive_key = ${key} AND state NOT IN ('completed', 'failed', 'cancelled')`, decodeRunIds),
-            rows => Option.fromUndefinedOr(rows[0]?.run_id),
+          Effect.map(Effect.flatMap(sql`SELECT run_id FROM runs WHERE exclusive_key = ${key} AND state IN ('queued', 'running')`, decodeRunIds), rows =>
+            Option.fromUndefinedOr(rows[0]?.run_id),
           ),
         ),
 
