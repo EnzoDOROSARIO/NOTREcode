@@ -160,6 +160,9 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
       console.log(Math.round(ms / 1000 / Number(process.argv[2])))' "$LANDER_TEST_MAP/results.json" "$SHARD_SPEED" $files)
     if [ "$NO_SHARD" != 1 ] && [ "${work:-0}" -gt "$SHARD_ABOVE" ]; then
       echo $files | tr ' ' '\n' >"$G/selected.files"
+      # Sharded like a full run, so the queue gives it the full budget: it reads FULL in select.note while the gate runs
+      # (2026-12-07: a 2060-file selection on cachyos alone went over the 600 s selected budget three times).
+      echo "$SELECTNOTE; ~${work}s here, sharded with the FULL budget" >"$G/select.note"
       local rc; SHARD_FILES="$G/selected.files" bash "$(helper shard-unit.sh tooling/land-shard)" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1; rc=$?
       cp "$G/shards/tests.log" "$G/tests.log" 2>/dev/null || cp "$G/shards.out" "$G/tests.log"
       SELECTNOTE="$SELECTNOTE; ~${work}s here, sharded: $(cat "$G/shards/shards.note" 2>/dev/null)"; echo "$SELECTNOTE" >"$G/select.note"

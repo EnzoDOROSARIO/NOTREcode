@@ -63,6 +63,15 @@ caps=$(LAND_SOURCE_ONLY=1 LANDER_MAX_WORKERS_UNDER_LOAD=2 LANDER_LOAD_LIMIT=-1 b
 check "load over the limit: two unit workers here and in the local shard" '[ "$caps" = "2 2" ]'
 caps=$(LAND_SOURCE_ONLY=1 LANDER_MAX_WORKERS_UNDER_LOAD=2 LANDER_LOAD_LIMIT=100000 bash -c '. "$1"; load_cap; echo "$MAX_WORKERS ${SHARD_LOCAL_MAX_WORKERS:-none}"' _ "$LG")
 check "load under the limit: the configured count stays" '[ "$caps" = "4 none" ]'
+# A selection big enough to shard runs like a full one: select.note says FULL before the shards start, so the queue
+# switches the gate to its full budget instead of failing the host at the selected one.
+mkdir -p "$T/sbin" "$T/work/tooling/land-shard" "$T/x/map"; real_node=$(command -v node)
+printf '#!/usr/bin/env bash\ncase "$1" in tooling/test-select/main.ts) echo %s ;; *) exec %s "$@" ;; esac\n' \
+  "'{\"_tag\":\"Selected\",\"files\":[\"a.test.ts\"],\"added\":[\"tree-guards\"]}'" "$real_node" >"$T/sbin/node"; chmod +x "$T/sbin/node"
+printf '{"projects":{"unit":{"files":{"a.test.ts":{"duration":9000000}}}}}' >"$T/x/map/results.json"
+printf 'cp "%s/gates/select.note" "%s/note-during-shards"\nmkdir -p "$2"; echo 0 >"$2/rc"\n' "$T" "$T" >"$T/work/tooling/land-shard/shard-unit.sh"
+LAND_SOURCE_ONLY=1 LAND_W="$T/work" PATH="$T/sbin:$PATH" bash -c '. "$1"; cd "$2" && unit_tests' _ "$LG" "$T/work" >/dev/null 2>&1
+check "a sharded selection says FULL in select.note before its shards start" 'grep -q "FULL" "$T/note-during-shards"'
 # LANDER_NO_SHARD=1 (the queue host as last resort): a refused selection runs the whole unit project here, on
 # LANDER_MAX_WORKERS workers, and never calls shard-unit.sh.
 mkdir -p "$T/nbin"; real_node=$(command -v node)
