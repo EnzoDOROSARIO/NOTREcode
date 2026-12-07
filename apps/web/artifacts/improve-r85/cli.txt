@@ -1,0 +1,471 @@
+$ mao threads new 'Refactor the settings save layer'
+<id>
+Refactor the settings save layer
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","excerpt":"shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budget/src/store.ts","operationId":"shell.run"}'
+{
+  "id": "<id>",
+  "key": "failure:shell.run:ToolFailed",
+  "kind": "failure",
+  "operationId": "shell.run",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budget/src/store.ts",
+  "durationMs": null,
+  "at": 1796687906856
+}
+[exit 0]
+
+$ mao threads new 'Retry the flaky fs.edit test'
+<id>
+Retry the flaky fs.edit test
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError","excerpt":"fs.edit failed: ENOENT, the file vanished between the read and the write","operationId":"fs.edit"}'
+{
+  "id": "<id>",
+  "key": "failure:fs.edit:EditError",
+  "kind": "failure",
+  "operationId": "fs.edit",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "fs.edit failed: ENOENT, the file vanished between the read and the write",
+  "durationMs": null,
+  "at": 1796687913717
+}
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"correction","key":"correction:messages.send:unwanted-change","excerpt":"No, only the cause. Do not rewrite that file.","operationId":"messages.send"}'
+{
+  "id": "<id>",
+  "key": "correction:messages.send:unwanted-change",
+  "kind": "correction",
+  "operationId": "messages.send",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "No, only the cause. Do not rewrite that file.",
+  "durationMs": null,
+  "at": 1796687915555
+}
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","excerpt":"tools.grep took 41 s over the plugins tree","operationId":"tools.grep"}'
+{
+  "id": "<id>",
+  "key": "slow:tools.grep:41000",
+  "kind": "slow",
+  "operationId": "tools.grep",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "tools.grep took 41 s over the plugins tree",
+  "durationMs": null,
+  "at": 1796687917703
+}
+[exit 0]
+
+$ mao threads list
+<id>	<time>	Retry the flaky fs.edit test
+<id>	<time>	Refactor the settings save layer
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts"}'
+{
+  "id": "<id>",
+  "key": "failure:shell.run:ToolFailed",
+  "kind": "failure",
+  "operationId": "shell.run",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts",
+  "durationMs": null,
+  "at": 1796687951345
+}
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError","operationId":"fs.edit","excerpt":"fs.edit failed: ENOENT, the file vanished between the read and the write"}'
+{
+  "id": "<id>",
+  "key": "failure:fs.edit:EditError",
+  "kind": "failure",
+  "operationId": "fs.edit",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "fs.edit failed: ENOENT, the file vanished between the read and the write",
+  "durationMs": null,
+  "at": 1796687955108
+}
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","operationId":"tools.grep","excerpt":"tools.grep took 41 s over the plugins tree"}'
+{
+  "id": "<id>",
+  "key": "slow:tools.grep:41000",
+  "kind": "slow",
+  "operationId": "tools.grep",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "tools.grep took 41 s over the plugins tree",
+  "durationMs": null,
+  "at": 1796687960444
+}
+[exit 0]
+
+$ mao -p --resume fbf07522-af64-458b-818f-0b9521060a57 --yes 'No, only the cause. Do not rewrite that file.'
+Scratch reply 1: the scripted model answered without spending a token.
+run <id>: completed
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts"}'
+{
+  "id": "<id>",
+  "key": "failure:shell.run:ToolFailed",
+  "kind": "failure",
+  "operationId": "shell.run",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts",
+  "durationMs": null,
+  "at": 1796687971959
+}
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError","operationId":"fs.edit","excerpt":"fs.edit failed: ENOENT, the file vanished between the read and the write"}'
+{
+  "id": "<id>",
+  "key": "failure:fs.edit:EditError",
+  "kind": "failure",
+  "operationId": "fs.edit",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "fs.edit failed: ENOENT, the file vanished between the read and the write",
+  "durationMs": null,
+  "at": 1796687977123
+}
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts"}'
+{
+  "id": "<id>",
+  "key": "failure:shell.run:ToolFailed",
+  "kind": "failure",
+  "operationId": "shell.run",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts",
+  "durationMs": null,
+  "at": 1796687980518
+}
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError","operationId":"fs.edit","excerpt":"fs.edit failed: ENOENT, the file vanished between the read and the write"}'
+{
+  "id": "<id>",
+  "key": "failure:fs.edit:EditError",
+  "kind": "failure",
+  "operationId": "fs.edit",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "fs.edit failed: ENOENT, the file vanished between the read and the write",
+  "durationMs": null,
+  "at": 1796687985355
+}
+[exit 0]
+
+$ mao improve signals
+HITS  THREADS  RECURRING  KEY
+4     1                   failure:fs.edit:EditError
+4     1                   failure:shell.run:ToolFailed
+2     1        -          slow:tools.grep:41000
+1     1        -          correction:messages.send:unwanted-change
+4 signal(s) from 11 event(s); `mao improve review` turns the recurring ones into proposals
+[exit 0]
+
+$ mao improve review
+<id>  open  test  Add a regression test for fs.edit failing with EditError  (4 hits, 1 thread(s))
+<id>  open  test  Add a regression test for shell.run failing with ToolFailed  (4 hits, 1 thread(s))
+2 open proposal(s): `mao improve apply <id> --yes` or `mao improve dismiss <id> --reason …`
+[exit 0]
+
+$ mao -p --resume ca659041-2b82-4445-9f91-e6405900d70d --yes 'No, only the cause. Do not rewrite that file; keep the diff minimal.'
+Scratch reply 1: the scripted model answered without spending a token.
+run <id>: completed
+[exit 0]
+
+$ mao -p --resume ca659041-2b82-4445-9f91-e6405900d70d --yes 'No, only the cause. Do not rewrite that file; keep the diff minimal.'
+Scratch reply 1: the scripted model answered without spending a token.
+run <id>: completed
+[exit 0]
+
+$ mao -p --resume ca659041-2b82-4445-9f91-e6405900d70d --yes 'No, only the cause. Do not rewrite that file; keep the diff minimal.'
+Scratch reply 1: the scripted model answered without spending a token.
+run <id>: completed
+[exit 0]
+
+$ mao improve signals --recurring
+HITS  THREADS  RECURRING  KEY
+4     1                   failure:fs.edit:EditError
+4     1                   failure:shell.run:ToolFailed
+2 signal(s) from 11 event(s); `mao improve review` turns the recurring ones into proposals
+[exit 0]
+
+$ mao improve signals
+HITS  THREADS  RECURRING  KEY
+5     2                   failure:shell.run:ToolFailed
+4     1                   failure:fs.edit:EditError
+3     2                   slow:tools.grep:41000
+1     1        -          correction:messages.send:unwanted-change
+1     1        -          run-retried:triggers.fire
+1     1        -          approval-rejected:fs.applyPatch
+1     1        -          slow:trace.read:9200
+1     1        -          failure:run.interrupt:RunNotFound
+8 signal(s) from 17 event(s); `mao improve review` turns the recurring ones into proposals
+[exit 0]
+
+$ mao improve review
+<id>  open  test  Add a regression test for shell.run failing with ToolFailed  (5 hits, 2 thread(s))
+<id>  open  test  Add a regression test for fs.edit failing with EditError  (4 hits, 1 thread(s))
+<id>  open  plugin-fix  Bound or speed up tools.grep  (3 hits, 2 thread(s))
+3 open proposal(s): `mao improve apply <id> --yes` or `mao improve dismiss <id> --reason …`
+[exit 0]
+
+$ mao improve review
+<id>  open  test  Add a regression test for shell.run failing with ToolFailed  (5 hits, 2 thread(s))
+<id>  open  test  Add a regression test for fs.edit failing with EditError  (4 hits, 1 thread(s))
+<id>  open  plugin-fix  Bound or speed up tools.grep  (3 hits, 2 thread(s))
+3 open proposal(s): `mao improve apply <id> --yes` or `mao improve dismiss <id> --reason …`
+[exit 0]
+
+$ mao --help
+mao: one harness for people and agents
+
+USAGE
+  mao <command> [flags]
+  mao                  the REPL (or the TUI) on a terminal
+  mao repl             the REPL; -c and --resume continue a thread
+  mao chat "<prompt>"  one turn on a new thread, streamed here
+  mao -p "<prompt>"    one headless turn: prints the answer and exits
+  mao t l              shorthand: (parentheses) mark a one-letter alias
+
+EVERYDAY
+  accounts     Provider accounts used through their official CLIs: list, add,…
+  approve      Approve one pending sign-in request: the browser’s next status…
+  chat         Send a message and run one agent turn, streaming its text; asks…
+  config (c)   Settings: what differs from the defaults and where each value…
+  doctor       Checks the health of this installation and says how to fix each…
+  plugins (p)  Plugins: list, inspect, install (directory, git, npm), update,…
+  repl         Open the interactive REPL even when stdin is not a terminal…
+  serve        Serve the transport (WebSocket + HTTP) and print its URL and…
+  setup        Guided setup: trust, a model account, a first thread and each…
+  status (s)   What the runtime booted: mode, home, participant, project,…
+  threads (t)  Threads and their messages.
+  tui          The full-screen terminal UI: threads, the timeline, approvals,…
+
+TRY
+  mao setup                      trust, a model, a first thread
+  mao repl                       the REPL, on a terminal: a session you keep
+  mao chat "what is this repo?"  one turn on a new thread, streamed here
+  mao -p "summarise the diff"    one headless turn: the answer, then exit
+  mao serve                      the web UI at its address, with a login link
+  mao ops describe threads.list  one operation, input to output
+
+GROUPS  (mao help <group> explains one)
+  accept acp activity agent agents (a) annotations approvals artifacts assist
+  backup budgets catch-up checkpoints clients code comments completions
+  compositions compute context decide decisions delegation deny devices
+  docklayout drafts drop (d) envelopes events federation fleet fork fs get-help
+  goals guide (g) handoff harness health host identity improve inbox (i)
+  installation instructions invites join keep-awake leftovers lkg logs mcp
+  members memory mode models (m) notifications onboarding operations ops orgs
+  packs page pair participants plan plans portals presence presets processes
+  profiles projects questions relay releases replay review reviews runs (r)
+  scripts secrets server servers sessions share skills terminal tests todos tool
+  toolchain toolkit tools triggers trust tunnel turns ui upgrade usage vcs
+  vision wake watchtower web webmcp worker workflows workspaces (w)
+
+  mao <path> --help has its flags, an example and its --json shape.
+  mao help <group> lists one group; mao --help --all lists every path.
+  mao ops list --json is the registry agents and scripts read.
+[exit 0]
+
+$ mao threads new 'Refactor the settings save layer'
+<id>
+Refactor the settings save layer
+[exit 0]
+
+$ mao threads new 'Retry the flaky fs.edit test'
+<id>
+Retry the flaky fs.edit test
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","operationId":"tools.grep","excerpt":"tools.grep took 41 s over the plugins tree before returning 212 matches","thread":"99ef7410-29cc-4dd9-9aff-282631380bb4\nRefactor the settings save layer"}'
+{
+  "id": "<id>",
+  "key": "slow:tools.grep:41000",
+  "kind": "slow",
+  "operationId": "tools.grep",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "tools.grep took 41 s over the plugins tree before returning 212 matches",
+  "durationMs": null,
+  "at": 1796688548532
+}
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts","thread":"99ef7410-29cc-4dd9-9aff-282631380bb4\nRefactor the settings save layer"}'
+{
+  "id": "<id>",
+  "key": "failure:shell.run:ToolFailed",
+  "kind": "failure",
+  "operationId": "shell.run",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts",
+  "durationMs": null,
+  "at": 1796688550206
+}
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError","operationId":"fs.edit","excerpt":"fs.edit failed: ENOENT, the file vanished between the read and the write","thread":"e00ca67d-70c6-4dd3-afc2-3f9d295e5c48\nRetry the flaky fs.edit test"}'
+{
+  "id": "<id>",
+  "key": "failure:fs.edit:EditError",
+  "kind": "failure",
+  "operationId": "fs.edit",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "fs.edit failed: ENOENT, the file vanished between the read and the write",
+  "durationMs": null,
+  "at": 1796688551826
+}
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 2 errors in plugins/budgets/src/engine.ts","thread":"e00ca67d-70c6-4dd3-afc2-3f9d295e5c48\nRetry the flaky fs.edit test"}'
+{
+  "id": "<id>",
+  "key": "failure:shell.run:ToolFailed",
+  "kind": "failure",
+  "operationId": "shell.run",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "shell.run failed: the build step failed again and again: tsc found 2 errors in plugins/budgets/src/engine.ts",
+  "durationMs": null,
+  "at": 1796688553682
+}
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","operationId":"tools.grep","excerpt":"tools.grep took 38 s over the plugins tree","thread":"e00ca67d-70c6-4dd3-afc2-3f9d295e5c48\nRetry the flaky fs.edit test"}'
+{
+  "id": "<id>",
+  "key": "slow:tools.grep:41000",
+  "kind": "slow",
+  "operationId": "tools.grep",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "tools.grep took 38 s over the plugins tree",
+  "durationMs": null,
+  "at": 1796688555235
+}
+[exit 0]
+
+$ mao improve review
+no proposals
+warning: no signal is recurring yet: 3 key(s) were seen in fewer than 2 threads and fewer than 3 times. `improve.signals` lists them; plugins.builtin.self-improve.config.recurring lowers the bar.
+[exit 0]
+
+$ mao threads new 'Refactor the settings save layer'
+<id>
+Refactor the settings save layer
+[exit 0]
+
+$ mao threads new 'Retry the flaky fs.edit test'
+<id>
+Retry the flaky fs.edit test
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","operationId":"tools.grep","excerpt":"tools.grep took 41 s over the plugins tree before returning 212 matches","thread":"ad9942c5-5f44-4e5e-830b-ddfe18714410"}'
+{
+  "id": "<id>",
+  "key": "slow:tools.grep:41000",
+  "kind": "slow",
+  "operationId": "tools.grep",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "tools.grep took 41 s over the plugins tree before returning 212 matches",
+  "durationMs": null,
+  "at": 1796688564175
+}
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts","thread":"ad9942c5-5f44-4e5e-830b-ddfe18714410"}'
+{
+  "id": "<id>",
+  "key": "failure:shell.run:ToolFailed",
+  "kind": "failure",
+  "operationId": "shell.run",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts",
+  "durationMs": null,
+  "at": 1796688565774
+}
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError","operationId":"fs.edit","excerpt":"fs.edit failed: ENOENT, the file vanished between the read and the write","thread":"fa8f53fd-3bb6-494e-8093-6dce1f1b3996"}'
+{
+  "id": "<id>",
+  "key": "failure:fs.edit:EditError",
+  "kind": "failure",
+  "operationId": "fs.edit",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "fs.edit failed: ENOENT, the file vanished between the read and the write",
+  "durationMs": null,
+  "at": 1796688567147
+}
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 2 errors in plugins/budgets/src/engine.ts","thread":"fa8f53fd-3bb6-494e-8093-6dce1f1b3996"}'
+{
+  "id": "<id>",
+  "key": "failure:shell.run:ToolFailed",
+  "kind": "failure",
+  "operationId": "shell.run",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "shell.run failed: the build step failed again and again: tsc found 2 errors in plugins/budgets/src/engine.ts",
+  "durationMs": null,
+  "at": 1796688568627
+}
+[exit 0]
+
+$ mao ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","operationId":"tools.grep","excerpt":"tools.grep took 38 s over the plugins tree","thread":"fa8f53fd-3bb6-494e-8093-6dce1f1b3996"}'
+{
+  "id": "<id>",
+  "key": "slow:tools.grep:41000",
+  "kind": "slow",
+  "operationId": "tools.grep",
+  "thread": null,
+  "participantKind": "human",
+  "excerpt": "tools.grep took 38 s over the plugins tree",
+  "durationMs": null,
+  "at": 1796688570088
+}
+[exit 0]
+
+$ mao improve review
+no proposals
+warning: no signal is recurring yet: 3 key(s) were seen in fewer than 2 threads and fewer than 3 times. `improve.signals` lists them; plugins.builtin.self-improve.config.recurring lowers the bar.
+[exit 0]
+
+$ mao improve review
+<id>  open  plugin-fix  Bound or speed up tools.grep  (2 hits, 2 thread(s))
+<id>  open  test  Add a regression test for shell.run failing with ToolFailed  (2 hits, 2 thread(s))
+2 open proposal(s): `mao improve apply <id> --yes` or `mao improve dismiss <id> --reason …`
+[exit 0]
+
+$ mao improve proposals
+<id>  open  test  Add a regression test for shell.run failing with ToolFailed  (2 hits, 2 thread(s))
+<id>  open  plugin-fix  Bound or speed up tools.grep  (2 hits, 2 thread(s))
+[exit 0]
+

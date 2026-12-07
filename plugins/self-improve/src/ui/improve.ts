@@ -229,9 +229,21 @@ const styles = {
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
   /** Title, then the one line under it: the finding, never the finding's type as a badge in front of it. */
-  titleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }),
+  titleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1.5, flexWrap: 'wrap' }),
   title: css.class({ flex: '1 1 auto', minWidth: '0px', margin: 0, fontSize: 'md', fontWeight: 'medium', overflowWrap: 'anywhere' }),
-  target: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs' }),
+  target: css.class({ flex: 'none', color: 'fg-muted', fontSize: '2xs', textTransform: 'uppercase', letterSpacing: 'open' }),
+  /** “3 more” after the example, in place: the same quiet link watchtower uses for Show all. */
+  more: css.class({
+    border: 0,
+    marginInlineStart: '6px',
+    padding: 0,
+    backgroundColor: 'transparent',
+    color: 'accent-ink',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { textDecoration: 'underline' },
+  }),
   facts: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
   example: css.class({ margin: 0, fontSize: 'sm', color: 'fg-muted', fontFamily: 'mono', overflowWrap: 'anywhere' }),
   actions: css.class({
@@ -286,7 +298,8 @@ const styles = {
     whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere',
   }),
-  reasons: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.75 }),
+  foldTitle: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium' }),
+  reasons: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, phone: { display: 'grid', gridTemplateColumns: '1fr 1fr' } }),
   /** The thread a row started: a quiet line with the way into it. */
   threadLine: css.class({ display: 'flex', alignItems: 'center', gap: 1, margin: 0, fontSize: 'sm', color: 'fg-muted' }),
   /** Undo rides the toast slot's corner (`rail-undo-toast.ts`'s pattern) so the last dismissal is one click back. */
@@ -377,25 +390,37 @@ const proposalRow = ImproveDef.fragment((h, model: ImproveModel, proposal: Propo
     .attr('data-proposal-status', proposal.status)
     .class(styles.row)
     .children(
-      h.div.class(styles.titleRow).children(
-        h.h3.attr('data-proposal-title', proposal.id).class(styles.title).children(proposal.title),
-        // The target is the same word in every row that shares it: quiet, after the title, never a badge in front of it.
-        h.span.attr('data-proposal-target', proposal.id).class(styles.target).children(targetWords[proposal.target]),
-      ),
+      // The target word first, as GitHub leads a Dependabot alert with its severity; then the change itself.
+      h.div
+        .class(styles.titleRow)
+        .children(
+          h.span.attr('data-proposal-target', proposal.id).class(styles.target).children(targetWords[proposal.target]),
+          h.h3.attr('data-proposal-title', proposal.id).class(styles.title).children(proposal.title),
+        ),
+      h.p.attr('data-proposal-facts', proposal.id).class(styles.facts).children(factsOf(proposal)),
       proposal.samples[0] === undefined
         ? []
         : h.p
-            .attr('data-proposal-example', proposal.id)
             .class(styles.example)
-            // Untrusted text copied from an error: rendered as text, never as a link or markup.
-            .children(`“${proposal.samples[0]}”`),
-      proposal.samples.length > 1
-        ? Button(h, { props: { type: 'button' }, onPress: ImproveMessage.Toggled({ id: proposal.id, fold: 'evidence' }) })
-            .attr('data-proposal-more', proposal.id)
-            .class(buttonClasses.ghostXs)
-            .children(open === 'evidence' ? 'Hide' : 'Show all')
-        : [],
-      h.p.attr('data-proposal-facts', proposal.id).class(styles.facts).children(factsOf(proposal)),
+            // One paragraph: the quote, then how many more the finding holds. Inline children keep the line rhythm
+            // when the quote wraps (a wrapped flex row would space its lines apart, council round 2).
+            .children(
+              h.span
+                .attr('data-proposal-example', proposal.id)
+                // Untrusted text copied from an error: rendered as text, never as a link or markup.
+                .children(`“${proposal.samples[0]}”`),
+              proposal.samples.length > 1
+                ? [
+                    ' ',
+                    h.button
+                      .attr('type', 'button')
+                      .attr('data-proposal-more', proposal.id)
+                      .class(styles.more)
+                      .on('click', () => ImproveMessage.Toggled({ id: proposal.id, fold: 'evidence' }))
+                      .children(open === 'evidence' ? 'Hide' : `${proposal.samples.length - 1} more`),
+                  ]
+                : [],
+            ),
       open === 'evidence' ? evidenceView(h, proposal) : [],
       failed === undefined ? [] : h.p.attr('data-proposal-state', proposal.id).attr('role', 'alert').class(inlineError).children(failed),
       // The thread the finding already started: its row names it and offers the way in, never a second one.
@@ -495,7 +520,7 @@ const patchView = ImproveDef.fragment((h, proposal: ProposalRow) =>
     ),
 )
 
-/** The four reasons, each its own button: one click dismisses, the notice keeps the Undo. */
+/** The four reasons and the way out: one compact row under a one-line question, Cancel last (council round 2). */
 const dismissView = ImproveDef.fragment((h, proposal: ProposalRow) =>
   h.div
     .attr('data-dismiss-menu', proposal.id)
@@ -503,7 +528,7 @@ const dismissView = ImproveDef.fragment((h, proposal: ProposalRow) =>
     .attr('aria-label', `Why dismiss ${proposal.title}`)
     .class(styles.fold)
     .children(
-      h.p.class(styles.facts).children('It comes back only if the same friction turns up again.'),
+      h.p.class(styles.foldTitle).children('Why dismiss it?'),
       h.div.class(styles.reasons).children(
         ...dismissReasons.map(reason =>
           Button(h, { props: { type: 'button' }, onPress: ImproveMessage.DismissedWith({ id: proposal.id, reason: reason.stored }) })
@@ -511,7 +536,12 @@ const dismissView = ImproveDef.fragment((h, proposal: ProposalRow) =>
             .class(buttonClasses.secondarySm)
             .children(reason.label),
         ),
+        Button(h, { props: { type: 'button' }, onPress: ImproveMessage.Toggled({ id: proposal.id, fold: 'dismiss' }) })
+          .attr('data-dismiss-reason', 'cancel')
+          .class(buttonClasses.ghostSm)
+          .children('Cancel'),
       ),
+      h.p.class(styles.facts).children('It comes back only if the same friction turns up again.'),
     ),
 )
 
@@ -659,10 +689,12 @@ const askView = ImproveDef.fragment((h, model: ImproveModel) =>
               .children('Cancel'),
           ),
         )
-    : Button(h, { props: { type: 'button' }, onPress: ImproveMessage.ClickedAsk({ take: false }) })
-        .attr('data-action', 'ask')
-        .class(buttonClasses.ghostSm)
-        .children('Ask an agent…'),
+    : h.div.class(styles.ask).children(
+        Button(h, { props: { type: 'button' }, onPress: ImproveMessage.ClickedAsk({ take: false }) })
+          .attr('data-action', 'ask')
+          .class(buttonClasses.ghostSm)
+          .children('Ask an agent…'),
+      ),
 )
 
 /** What the section tells the shell: the one upward event an island has (`effect-ui/island.ts`). */

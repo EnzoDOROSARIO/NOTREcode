@@ -65,10 +65,14 @@ describe('Settings › Improve, a finding is a decision row', () => {
         // The target reads as words after the title, never as a TEST badge in front of it.
         .expect(Locator.attr('data-proposal-target', 'p1'))
         .toHaveText('Test')
+        // The quote, then how many more the finding holds: two neighbours in one wrapping line.
         .expect(Locator.attr('data-proposal-example', 'p1'))
         .toHaveText('“fs.edit failed: ENOENT”')
         .expect(Locator.attr('data-proposal-more', 'p1'))
-        .toHaveText('Show all')
+        .toHaveText('1 more')
+        // One quote shown, the other two counted: "2 more" is the way in, and it sits with the quote it hides.
+        .expect(Locator.attr('data-proposal-more', 'p1'))
+        .toHaveText('1 more')
         .expect(Locator.attr('data-proposal-facts', 'p1'))
         .toHaveText('3 hits · 2 threads · rules')
         .expect(Locator.attr('data-proposal-evidence', 'p1'))
@@ -119,6 +123,8 @@ describe('Settings › Improve, a finding is a decision row', () => {
     }),
   )
 
+  // The proof page (`?improve-states`) was tried and dropped: no rule-made finding carries a patch, so the fold is proven
+  // here and nowhere captures it live.
   it.effect('a patch folds out in the row and the second click writes it; a finding without one has no Apply', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ImproveNoDeps, {})

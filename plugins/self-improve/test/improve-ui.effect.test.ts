@@ -62,8 +62,11 @@ describe('Settings › Improve on Effect UI', () => {
         .toExist()
         .expect(Locator.attr('data-proposal-title', 'p1'))
         .toHaveText('Cover the retry path in fs.edit')
+        // The quote, then how many more the finding holds: two neighbours in one wrapping line.
         .expect(Locator.attr('data-proposal-example', 'p1'))
         .toHaveText('“fs.edit failed: ENOENT”')
+        .expect(Locator.attr('data-proposal-more', 'p1'))
+        .toHaveText('1 more')
         .expect(Locator.attr('data-proposal-facts', 'p1'))
         .toHaveText('3 hits · 2 threads · rules')
         // One row's own controls: both offer Fix and Dismiss, so every assertion names the row it is in.

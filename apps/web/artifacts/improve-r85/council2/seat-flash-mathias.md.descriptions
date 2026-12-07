@@ -1,0 +1,430 @@
+mistral/ministral-3b-latest	1. **Type and Orientation:**
+   This is a screenshot of a software application interface (likely a monitoring or issue-tracking dashboard). The screen is roughly medium-sized, oriented in a standard portrait layout for a computer monitor.
+
+2. **Regions in Reading Order:**
+   - **Top Bar:**
+     - Left: A logo icon (green and yellow geometric shape).
+     - Center: The title "Feed" in bold text.
+     - Right: A play/pause button icon (triangle with a curved line).
+
+   - **Top Navigation Menu (left side):**
+     - Icons for "Issues," "Explore," "Dashboards," "Insights," "Settings," and a question mark icon.
+
+   - **Top Filter and Settings Bar:**
+     - Dropdowns labeled "My Projects," "All Envs," and "90D" with "My Projects" selected.
+     - Search bar with text "is unresolved" and an "X" button to close it.
+     - Dropdown labeled "Last Seen" and a "Save As" button (purple).
+
+   - **Main Table Area:**
+     - Header row with columns labeled: Issue, Last Seen, Age, Trend, 24h, 90d, Events, Users, Priority, Assignee.
+     - Rows of issues with details below each header.
+
+   - **Issue Rows (from top to bottom):**
+     - **First Row:**
+       - Issue title: "N+1 Query"
+       - SQL query: `SELECT * FROM reviews, product_bundles WHERE productId = %s`
+       - Additional details: FLASK-2 products, 50+, an icon indicating a warning or note.
+     - **Second Row:**
+       - Issue title: "Slow DB Query"
+       - SQL query: `SELECT * FROM products WHERE id IN (SELECT id from products, pg_sleep(...`
+       - Additional details: FLASK-6 products, 50+, warning icon.
+     - **Third Row:**
+       - Issue title: "Error"
+       - Error type: "500 - Internal Server Error"
+       - Additional details: REACT-614, /checkout, 50+, warning icon.
+     - **Fourth Row:**
+       - Issue title: "RuntimeException"
+       - Error message: "No inventory for item"
+       - Additional details: SPRING-BOOT-5, POST/checkout, 50+, warning icon with a green checkmark indicating it is "Unhandled."
+     - **Fifth Row:**
+       - Issue title: "Slow DB Query"
+       - SQL query: `SELECT * FROM products CROSS JOIN backorder_inventory`
+       - Additional details: EXPRESS-4, GET/products, 50+, warning icon.
+     - **Sixth Row:**
+       - Issue title: "Slow DB Query"
+       - SQL query: `SELECT * FROM reviews, weekly_promotions WHERE productId = 5`
+       - Additional details: EXPRESS-3, GET/products, 50+, warning icon.
+     - **Seventh Row:**
+       - Issue title: "Slow DB Query"
+       - SQL query: `SELECT * FROM products`
+       - Additional details: (partially cut off, incomplete).
+
+   - **Bottom Navigation Icons:**
+     - Icons for additional sections (question mark icon, a person icon, and a document icon).
+
+3. **Visible Text (Verbatim):**
+   - "Feed"
+   - "My Projects"
+   - "All Envs"
+   - "90D"
+   - "Last Seen"
+   - "is unresolved"
+   - "Issue"
+   - "Last Seen"
+   - "Age"
+   - "Trend"
+   - "24h"
+   - "90d"
+   - "Events"
+   - "Users"
+   - "Priority"
+   - "Assignee"
+   - "N+1 Query"
+   - `SELECT * FROM reviews, product_bundles WHERE productId = %s`
+   - "FLASK-2"
+   - "products"
+   - "50+"
+   - "Ongoing"
+   - "194"
+   - "462k"
+   - "111k"
+   - "Slow DB Query"
+   - `SELECT * FROM products WHERE id IN (SELECT id from products, pg_sleep(...`
+   - "FLASK-6"
+   - "132"
+   - "196k"
+   - "58k"
+   - "Error"
+   - "500 - Internal Server Error"
+   - "REACT-614"
+   - "/checkout"
+   - "No inventory for item"
+   - "SPRING-BOOT-5"
+   - "POST/checkout"
+   - "Slow DB Query"
+   - `SELECT * FROM products CROSS JOIN backorder_inventory`
+   - "EXPRESS-4"
+   - "GET/products"
+   - `SELECT * FROM reviews, weekly_promotions WHERE productId = 5`
+   - "EXPRESS-3"
+   - (Incomplete SQL query in the last row)
+
+4. **Alignment, Spacing, and Density:**
+   - The gap above the table is relatively small compared to the row height.
+   - Columns are evenly aligned with consistent spacing between headers and data rows.
+   - The dropdowns and search bar are centered above the table.
+   - The header row is bold and stands out, with each column clearly labeled.
+   - The rows are uniformly spaced with a moderate density of data.
+
+5. **Controls and States:**
+   - Dropdowns for "My Projects," "All Envs," and "Last Seen" are not selected by default but are interactive.
+   - The "Save As" button is purple and active.
+   - The search bar contains "is unresolved" and has an "X" button to clear it.
+   - The play/pause button on the top right appears to be inactive.
+   - Icons in the left navigation are clickable, with some having dropdown menus or additional details.
+   - The warning icons next to each issue are present but unselected for action.
+
+6. **Broken or Overlapping Elements:**
+   - The last SQL query in the table is truncated and unreadable.
+   - The dropdown menu for "Last Seen" and "Save As" button are not fully visible in terms of their full content.
+   - Some icons and dropdowns might be partially cut off at the bottom of the screen.
+   - The last row of the table is cut off, making the last issue details unreadable.
+
+mistral/ministral-3b-latest	1. **Type, Size, Orientation:**
+   This is a screenshot of a software application interface (likely a developer or project management tool), displayed in a window that appears to be roughly medium-sized, oriented in portrait mode.
+
+---
+
+2. **Regions in Reading Order:**
+
+   - **Top Left:**
+     - Navigation menu with icons and dropdowns labeled "Threads," "Usage," and "Plugins."
+     - Dropdowns and tabs for "All threads," "All," "Threads," and "Usage."
+     - Search bar labeled "Search" with a magnifying icon.
+     - A section titled "Idle" with two threads listed:
+       - "Retry the 'L'..." with a time of 3 minutes.
+       - "Refactor this..." with a time of 4 minutes.
+     - A dropdown labeled "All" with a count of 79 items (broken into "maocode" 24 and "Plugins" 55).
+
+   - **Top Center:**
+     - A "Settings" dropdown menu icon with a gear symbol.
+
+   - **Top Right:**
+     - A section titled "Improve" with a subtitle "Friction maocode recorded, and what to change."
+     - A search bar labeled "Search settings" and a "Modified" filter button.
+     - A "Run review" button.
+
+   - **Right Side (Main Content Area):**
+     - Three distinct sections labeled as "PLUGIN FIX," "TEST," each with error messages and options.
+
+   - **Left Middle:**
+     - A list of plugins and sections under "Plugins" including "WebMCP," "Runtime," "Threads," "Runs," "Inbox," "Decision log," "Health," and "Delegation."
+     - An "Improve" section with a dropdown menu icon.
+
+   - **Bottom Left:**
+     - Icons for "Layout," "Notifications," and a green status indicator.
+
+---
+
+3. **Visible Text, Verbatim:**
+
+   - "Threads"
+   - "All threads"
+   - "Usage"
+   - "Idle"
+   - "Retry the 'L...'" (truncated)
+   - "3 m"
+   - "PR project"
+   - "Refactor this..." (truncated)
+   - "1 m"
+   - "All ... 79"
+   - "maocode 24"
+   - "Plugins 55"
+   - "Improve"
+   - "Friction maocode recorded, and what to change."
+   - "Search settings"
+   - "Modified"
+   - "Run review"
+   - "PLUGIN FIX: Bound or speed up tools.grep"
+   - "3 hits · 2 threads · rules"
+   - "tocls.grep took 41 s over the plugins tree" (likely a typo for "tools.grep")
+   - "2 more"
+   - "Fix with an agent"
+   - "Dismiss"
+   - "TEST: Add a regression test for fs.edit failing with EditError"
+   - "4 hits · 1 thread · rules"
+   - "fs.edit failed: ENOENT, the file vanished between the read and the write"
+   - "2 more"
+   - "TEST: Add a regression test for shell.run failing with ToolFailed"
+   - "5 hits · 2 threads · rules"
+   - "shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts"
+   - "2 more"
+
+---
+
+4. **Alignment, Spacing, Density:**
+   - The top navigation bar is densely packed with icons and dropdowns, with a noticeable gap between the "Threads" and "Usage" sections.
+   - The "Improve" section on the right is aligned to the right edge of the screen, with a clean margin on the left.
+   - The search bar and filter buttons are aligned horizontally with a small gap between them.
+   - The list of threads and plugins is vertically aligned with consistent spacing between items.
+   - The error messages and options in the right panel are neatly aligned, with a small gap between each section.
+   - The "Fix with an agent" and "Dismiss" buttons are aligned horizontally within each error message section.
+
+---
+
+5. **Controls and Their States:**
+   - The "Run review" button is visible but not selected or focused.
+   - The "Search settings" input field is empty and not focused.
+   - The dropdowns for "All threads," "All," and "Usage" are not expanded.
+   - The "Fix with an agent" and "Dismiss" buttons are interactive and not disabled.
+   - The "Improve" dropdown is not expanded.
+   - The "Layout" icon at the bottom left is visible but not selected.
+
+---
+
+6. **Broken or Problematic Elements:**
+   - Text in "Retry the 'L..." and "Refactor this..." is truncated.
+   - The word "tocls" in "tocls.grep" appears to be a typo and is unreadable as intended text.
+   - The error message for the first plugin fix mentions "41 s" which seems to be a typo for seconds.
+   - The dropdowns and sections appear to be partially cut off, but no elements are visibly overlapping in a way that obscures critical information.
+   - The overall contrast is sufficient for readability, but some text is slightly obscured by the layout.
+
+mistral/ministral-3b-latest	1. **Type, Size, and Orientation:**
+   This is a screenshot of a software application interface, specifically a bug or issue tracker panel. The layout is horizontal, resembling a table or list view, likely on a desktop or large tablet screen.
+
+2. **Regions in Reading Order:**
+   - **Top Bar (Header):**
+     - Left side: Icons and buttons labeled "Open" (with a count of 4 items) and "Closed" (with a count of 0 items).
+     - Center: Dropdown menu labeled "Package" (selected).
+     - Following dropdowns: "Ecosystem," "Manifest," "Severity," "Reachability," and a "Sort" dropdown (last one highlighted).
+   - **Main Content Area:**
+     - A single row of issue details titled **"Prototype Pollution in minimist #2"**.
+     - Below the title: Metadata tags in color-coded boxes:
+       - Red box labeled "Critical."
+       - Blue box labeled "Reachable."
+       - Text: "Opened on Aug 18 • Detected in minimist (npm) • package-lock.json"
+
+3. **Visible Text:**
+   - "Open" (with a count of 4)
+   - "Closed" (with a count of 0)
+   - "Package"
+   - "Ecosystem"
+   - "Manifest"
+   - "Severity"
+   - "Reachability"
+   - "Sort"
+   - "Prototype Pollution in minimist #2"
+   - "Critical"
+   - "Reachable"
+   - "Opened on [?] 18"
+   - "Detected in minimist (npm)"
+   - "package-lock.json"
+
+4. **Alignment, Spacing, and Density:**
+   - The top bar has dropdown menus aligned horizontally with consistent spacing between each dropdown.
+   - The gap above the main issue row is relatively narrow compared to the height of the row.
+   - The issue title and metadata are aligned left within their respective containers.
+   - The metadata tags (Critical, Reachable) are placed immediately below the title, with a small vertical gap between the title and the first metadata tag.
+   - The dropdowns in the header have a slightly larger spacing between them than the metadata tags below.
+
+5. **Controls and Their States:**
+   - The "Package" dropdown is selected (highlighted).
+   - The "Sort" dropdown is highlighted (active/focused).
+   - No visible loading, disabled, or error states on the controls in this screenshot.
+
+6. **Broken or Truncated Elements:**
+   - The date in "Opened on [?] 18" appears to be cut off or unreadable.
+   - No apparent misalignment, overflow, or low contrast issues visible in this portion of the image.
+
+mistral/ministral-3b-latest	1. **Type, Size, and Orientation:**
+   This is a screenshot of a software interface (likely a bug/alert management system within a code repository platform). The layout is a typical desktop application window, roughly medium-sized, oriented in portrait mode.
+
+2. **Regions in Reading Order:**
+   - **Top-left:** A header with a title and issue identifier.
+   - **Left-middle:** A main issue card with details and instructions.
+   - **Left-bottom:** Tabbed section showing package and version information.
+   - **Right-middle:** A dismiss alert dialog box.
+
+3. **Visible Text (Verbatim):**
+   - Top-left header:
+     ```
+     High resource usage when parsing multipart form data with many fields #125
+     ```
+   - Left-middle (issue card):
+     ```
+     📁 Upgrade Werkzeug to fix 2 Dependabot alerts in pip-compile/requirements.txt
+     Upgrade Werkzeug to version 2.2.3 or later. For example:
+     ```
+     ```
+     Werkzeug>=2.2.3
+     ```
+     ```
+     🔧 Create Dependabot security update
+     ```
+   - Left-bottom (package info):
+     ```
+     Package: Werkzeug (pip)
+     Affected versions: < 2.2.3
+     Patched versions: 2.2.3
+     ```
+   - Right-middle (dialog box):
+     ```
+     Select a reason to dismiss
+     ```
+     - Radio buttons:
+       ```
+       • A fix has already been started
+       ○ No bandwidth to fix this
+       ○ Risk is tolerable to this project
+       ○ This alert is inaccurate or incorrect
+       ○ Vulnerable code is not actually used
+       ```
+     - Text field below radio buttons:
+       ```
+       Dismissal comment
+       Add a comment
+       ```
+     - Buttons:
+       ```
+       Cancel
+       Dismiss Alert
+       ```
+
+4. **Alignment, Spacing, and Density:**
+   - The gap above the main issue card is moderate, roughly the height of one line of text.
+   - The left-middle section (issue card) is dense with text, with a small gap between the title and the upgrade instructions.
+   - The left-bottom tabbed section is narrow and contains minimal vertical spacing between its rows.
+   - The right-middle dialog box is positioned to the right of the main card, with a small gap between the two sections.
+   - The radio buttons and text field in the dialog are aligned horizontally with a small vertical spacing between them.
+   - The dismiss alert button is centered below the comment field, with a small gap above it.
+
+5. **Controls and States:**
+   - The "Dismiss alert" dialog box is open and focused.
+     - The radio button "A fix has already been started" is selected.
+     - The "Dismiss Alert" button is active and green.
+     - The "Cancel" button is present but inactive.
+   - The "Create Dependabot security update" button on the left-middle section is green and active.
+   - The radio buttons in the dialog are interactive and unselected except for the first one.
+   - The comment field is empty and ready for input.
+
+6. **Broken or Overlapping Elements:**
+   - No obvious broken elements or severe misalignment.
+   - The text "Werkzeug" in the package section is not fully visible at the bottom right of the package info row.
+   - The dialog box is not cropped or cut off; it appears fully visible.
+   - The "Dismiss alert" dropdown menu icon is partially visible but not truncated.
+
+mistral/ministral-3b-latest	1. **Type and Orientation:**
+   This is a screenshot of a software application interface, specifically a dashboard or settings panel for a tool labeled "Improve." The layout is a split-screen, roughly resembling a desktop application window, oriented in portrait mode.
+
+2. **Regions in Reading Order:**
+
+   - **Top Left:**
+     - Menu bar with icons and dropdowns labeled "Threads," "Usage," and "Settings."
+     - A section titled "Threads" with dropdowns for "All threads" and "All threads" again, followed by a search bar.
+     - List of threads with labels such as "Retry the 'L' project," "Refactor this project," and their respective counts and times (e.g., "3 m" for 3 minutes).
+
+   - **Center Left:**
+     - A dropdown labeled "Usage" with a submenu showing "Leftover," "Backup," "Past sessions," and a section titled "Improve" highlighted.
+     - List of plugins with icons and names: WebMCP, Runtime, Threads, Runs, Inbox, Decision log, Health, Delegation.
+
+   - **Top Right:**
+     - A section titled "Improve" with a subtitle "Friction maocode recorded, and what to change."
+     - Search bar labeled "Search settings" and a "Modified" filter button.
+     - A button labeled "Run review."
+
+   - **Main Right Panel:**
+     - A section labeled "PLUGIN FIX Bound or speed up tools.grep" with details:
+       - "3 hits · 2 threads · rules"
+       - Message: *"tools.grep took 41 s over the plugins tree"*
+       - Buttons: "Fix with an agent," "Dismiss"
+       - Below, a note: "It comes back only if the same friction turns up again."
+       - Additional buttons: "Not a real problem," "Fixed elsewhere," "Won't fix," "Duplicate"
+
+     - **TEST Section:**
+       - "TEST Add a regression test for fs.edit failing with EditError"
+       - "4 hits · 1 thread · rules"
+       - Error message: *"fs.edit failed: ENOENT, the file vanished between the read and the write"*
+       - Buttons: "Fix with an agent," "Dismiss"
+
+     - **Next TEST Section:**
+       - "TEST Add a regression test for shell.run failing with ToolFailed"
+       - "5 hits · 2 threads · rules"
+       - Error message: *"shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts"*
+       - Buttons: "Fix with an agent," "Dismiss"
+
+3. **Visible Text, Verbatim:**
+
+   - Menu bar and dropdowns: "Threads," "Usage," "Settings," "New thread," "All 79," "maocode 24," "Plugins 55."
+   - Threads list:
+     - "Retry the 'L' project" (3)
+     - "Refactor this project" (1)
+     - "PR project" (4m)
+   - Plugin list icons and names: "WebMCP," "Runtime," "Threads," "Runs," "Inbox," "Decision log," "Health," "Delegation."
+   - Improve section:
+     - "Improve"
+     - "Friction maocode recorded, and what to change."
+     - "Search settings"
+     - "Modified"
+   - Plugin Fix:
+     - "PLUGIN FIX Bound or speed up tools.grep"
+     - "3 hits · 2 threads · rules"
+     - *"tools.grep took 41 s over the plugins tree"*
+   - TEST sections:
+     - "TEST Add a regression test for fs.edit failing with EditError"
+     - "4 hits · 1 thread · rules"
+     - *"fs.edit failed: ENOENT, the file vanished between the read and the write"*
+     - "TEST Add a regression test for shell.run failing with ToolFailed"
+     - "5 hits · 2 threads · rules"
+     - *"shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts"*
+
+4. **Alignment, Spacing, Density:**
+   - The top menu bar is aligned horizontally with icons and text evenly spaced.
+   - The dropdowns and search bar are centered within their respective sections.
+   - The left sidebar has a vertical list with consistent spacing between items.
+   - The right panel has a dense vertical layout with sections separated by subtle spacing.
+   - The gap above the main right panel content appears moderate but not overly large.
+   - The buttons and text fields are tightly aligned horizontally within their respective sections.
+
+5. **Controls and Their States:**
+   - Dropdowns: "All threads," "Usage" (some submenus expanded).
+   - Search bar: Empty, no focus indicator visible.
+   - "Run review" button: Visible but unselected.
+   - Buttons in the plugin and test sections: "Fix with an agent," "Dismiss," "Not a real problem," "Fixed elsewhere," "Won't fix," "Duplicate" — all appear interactive and clickable.
+   - The "Fix with an agent" and "Dismiss" buttons are highlighted or emphasized in the plugin and test sections.
+
+6. **Broken or Misaligned Elements:**
+   - No obvious truncation or overflow in the visible parts.
+   - Text appears legible and aligned well within its containers.
+   - The "2 more" under each error message is partially visible but not cut off.
+   - The layout seems consistent without significant misalignment or low contrast issues.
+
