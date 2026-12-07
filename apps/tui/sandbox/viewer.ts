@@ -86,12 +86,13 @@ const pick = (options: SandboxOptions & { readonly chunks: Queue.Queue<string, C
   Effect.gen(function* () {
     // A scene opens its screen by that screen's own slash command, so a screen this connection refuses takes the picker
     // nowhere: it is left out rather than offered as a row that does nothing.
-    // A plugin's screen is listed once its module is in the registry: load each one a scene declaration names.
+    // The plugin screens a scene declaration names, loaded to list them; opening one registers it, as the palette does,
+    // so the picker leaves no screen in the shared registry that nothing opened.
     const declared = yield* Effect.forEach(
       options.index,
       entry => {
         const load = ScreenRegistry.loader(entry.scenes.plugin)
-        return load === undefined ? Effect.succeed([]) : Effect.map(Effect.promise(load), spec => [ScreenRegistry.remember(spec)])
+        return load === undefined ? Effect.succeed([]) : Effect.map(Effect.promise(load), spec => [spec])
       },
       { concurrency: 'unbounded' },
     )
