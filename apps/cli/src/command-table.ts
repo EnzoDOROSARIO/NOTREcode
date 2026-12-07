@@ -383,6 +383,15 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     repl: false,
   },
   {
+    path: 'serve restart',
+    summary:
+      "Restart this home's `mao serve` on the installed build, interrupting nothing: the new server takes the port over, the old one finishes its turns.",
+    target: local('asks the running `mao serve` for serve.restart, then waits until the new one serves'),
+    json: 'ServeRestarted',
+    replaces: ['serve.restart'],
+    repl: false,
+  },
+  {
     path: 'plugins revert',
     summary: 'Serve a previous plugin version again.',
     target: ops('plugins.revert'),

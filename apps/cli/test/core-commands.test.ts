@@ -25,6 +25,8 @@ const coreCommands = {
   'repl.ts': 'keep: the REPL entry',
   'replay.ts': 'keep: `mao replay` records and plays a session offline, with no kernel reached',
   'serve-install.ts': 'keep: `mao serve install` writes the service unit',
+  'serve-restart-client.ts':
+    'keep: `mao serve restart` asks the running `mao serve` for serve.restart, which that process implements itself: no plugin owns the server it replaces',
   'serve-restart.ts':
     'keep: the managed-service restart an update owes is a module the update path calls, not a command (`mao serve install` keeps its own beside it)',
   'serve.ts': 'keep: `mao serve` entry',

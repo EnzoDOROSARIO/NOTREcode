@@ -849,6 +849,18 @@ Recorded: [artifacts/upgrade.txt](artifacts/upgrade.txt) (check with a pending m
 older than the data). `mao` does not replace a nix, npm or binary install itself: it prints the command (plans/13-cli.md
 open question 6).
 
+### Restarting `mao serve` without interrupting anything
+
+`mao serve restart` (`src/commands/serve-restart-client.ts`) asks this home's running server for `serve.restart`, the
+same operation the web Update panel's Restart server button, the palette and an agent tool call, then waits until the
+new server serves. The running server starts `mao serve --takeover` (`src/serve-handoff.ts`) from the build
+installed now, writing to `<home>/logs/serve.log`. The successor boots its whole kernel, takes `servers/serve.lock`, and
+binds the same port once the old server lets go (SIGUSR2). The old one stops accepting, so open pages reconnect and
+resume their streams, finishes every run it drives (external CLI turns included) and exits; past
+`MAOCODE_SERVE_DRAIN_MS` (default 15 min) it interrupts the rest, and the successor resumes them from the journal. A
+build swapped in place by `mao-update` (`dist-swap.ts`) keeps the old server's lazy chunks until it exits. Proof:
+`test/serve-takeover.system.test.ts`; design: plans/03-harness.md "Zero-downtime `mao serve` restart".
+
 ## Backup and plugin scaffolds
 
 `mao backup create | preview | restore` and `mao plugins create` are generated from the runtime's `installation.*`

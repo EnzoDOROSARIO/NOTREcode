@@ -1,7 +1,8 @@
 import { Kernel, Notices, type Plugin } from '@maocode/kernel'
 import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
-import { Runtime, Secrets, builtinPlugins, type BuiltinPlugin, local, withLocalParticipant, type RuntimeServices } from '@maocode/runtime'
+import { Runtime, Secrets, builtinPlugins, type BuiltinPlugin, local, withLocalParticipant, type RuntimeServices, type ServerHandoff } from '@maocode/runtime'
 import { Cause, Config, Context, Effect, Exit, FileSystem, Option, Ref, Stdio, type Terminal } from 'effect'
+import type { ServeRestarted, ServeRestartFailed } from '@maocode/runtime-contracts/serve-restart'
 import { cliErrors } from './errors.ts'
 import { diskConfig } from './disk-config.ts'
 import { type CliServices, SharedRuntime } from './shared-runtime.ts'
@@ -227,8 +228,14 @@ export interface CliRuntimeOptions {
   readonly submitOnly?: boolean
   /** New threads get their JJ workspace in `threads.create` (`mao chat new --workspace`). */
   readonly autoWorkspace?: boolean
-  /** `server.host` / `server.port` override for the transport the server profile binds (`mao serve --port`). */
-  readonly server?: { readonly host?: string; readonly port?: number }
+  /** `server.host` / `server.port` override for the transport the server profile binds (`mao serve --port`), and `--takeover`'s handoff. */
+  readonly server?: {
+    readonly host?: string
+    readonly port?: number | undefined
+    readonly handoff?: ServerHandoff | undefined
+    /** `serve.restart` in this process: the `mao serve` command starts its successor (`apps/cli/src/serve-handoff.ts`). */
+    readonly restart?: Effect.Effect<ServeRestarted, ServeRestartFailed> | undefined
+  }
 }
 
 /**

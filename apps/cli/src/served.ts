@@ -99,6 +99,13 @@ const answers = (url: string) =>
     Effect.orElseSucceed(() => false),
   )
 
+/** The record as written, alive or not: a takeover reads the port and pid of the server it replaces. */
+const recorded = Effect.fn('served record read')(function* (home: string) {
+  const fs = yield* FileSystem.FileSystem
+  const text = yield* fs.readFileString(yield* recordFile(home)).pipe(Effect.option)
+  return Option.flatMap(text, body => Schema.decodeUnknownOption(Schema.fromJsonString(ServedAddress))(body))
+})
+
 /** The live `mao serve` origin of this home, `None` when none recorded one or it no longer answers. */
 const origin = (home: string): Effect.Effect<Option.Option<string>, never, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
@@ -170,6 +177,16 @@ const whereRequestsWait: Effect.Effect<string, CliFailure, FileSystem.FileSystem
 /** `<home>/servers/serve.lock`: the pid of the one `mao serve` this home runs. Liveness is checked, never a heartbeat. */
 const ServeLock = Schema.Struct({ pid: Schema.Int })
 
+/** The pid the lock names now: after a takeover, the server a draining one handed its port to. */
+const holder = Effect.fn('served lock holder')(function* (home: string) {
+  const fs = yield* FileSystem.FileSystem
+  const text = yield* fs.readFileString(yield* lockFile(home)).pipe(Effect.option)
+  return Option.map(
+    Option.flatMap(text, body => Schema.decodeUnknownOption(Schema.fromJsonString(ServeLock))(body)),
+    lock => lock.pid,
+  )
+})
+
 const lockFile = (home: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
@@ -208,8 +225,11 @@ const heldBy = (options: { readonly home: string; readonly pid: number; readonly
  * Claims the home for this `mao serve` until the scope closes: one server per installation, because two would both run
  * the home's triggers, schedules and recorded address. `wx` on the lock decides a race; a lock whose pid died is removed
  * and claimed once. A lock that cannot be read or decoded refuses (fail closed) and names the file.
+ *
+ * `takeover` (`mao serve --takeover`) claims a home a live server holds: the lock is renamed over with this pid, and the
+ * answer is the pid it replaces, which then hands its port over and drains. `None` when nobody held it.
  */
-const claim = (options: { readonly home: string; readonly maoCommand: string }) =>
+const claim = (options: { readonly home: string; readonly maoCommand: string; readonly takeover?: boolean }) =>
   Effect.acquireRelease(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -217,7 +237,7 @@ const claim = (options: { readonly home: string; readonly maoCommand: string }) 
       const host = yield* Host
       const file = yield* lockFile(options.home)
       yield* fs.makeDirectory(path.dirname(file), { recursive: true, mode: 0o700 })
-      if (yield* writeLock(file)) return
+      if (yield* writeLock(file)) return Option.none<number>()
       const text = yield* fs.readFileString(file).pipe(Effect.option)
       const held = Option.flatMap(text, body => Schema.decodeUnknownOption(Schema.fromJsonString(ServeLock))(body))
       if (Option.isNone(held))
@@ -225,12 +245,17 @@ const claim = (options: { readonly home: string; readonly maoCommand: string }) 
           `${file} names no \`mao serve\` this command can check, so another one may already serve ${options.home}`,
           `If no \`mao serve\` runs for this home, remove ${file} and start again.`,
         )
+      if ((yield* host.isAlive(held.value.pid)) && options.takeover === true) {
+        yield* fs.writeFileString(`${file}.tmp`, JSON.stringify({ pid: host.pid }), { mode: 0o600 })
+        yield* fs.rename(`${file}.tmp`, file)
+        return Option.some(held.value.pid)
+      }
       if (yield* host.isAlive(held.value.pid)) {
         const refusal = yield* heldBy({ ...options, pid: held.value.pid, file })
         return yield* refusal
       }
       yield* fs.remove(file, { force: true })
-      if (yield* writeLock(file)) return
+      if (yield* writeLock(file)) return Option.none<number>()
       return yield* cliErrors.failure(
         `another \`mao serve\` started on ${options.home} at the same moment`,
         `Run \`${options.maoCommand} web login\` to open the one that won, or stop it and start again.`,
@@ -278,4 +303,4 @@ const otherServers = (home: string): Effect.Effect<ReadonlyArray<{ readonly pid:
  * `liveOrigin` is the read a command that only needs the address makes (`mao threads list --remote`): what this home's
  * `mao serve` bound, and `None` when no record, a dead pid or a silent `/health` says none is running.
  */
-export const served = { requireOrigin, liveOrigin: origin, record, forget, otherServers, whereRequestsWait, claim }
+export const served = { requireOrigin, liveOrigin: origin, recorded, record, forget, otherServers, whereRequestsWait, claim, holder }

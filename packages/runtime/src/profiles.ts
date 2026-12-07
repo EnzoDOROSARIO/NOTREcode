@@ -46,7 +46,8 @@ import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.
 import { layerEnvSecrets, Secrets, secretsUsed } from './secrets.ts'
 import { cacheTokensOf, type CacheTokens } from './cache-tokens.ts'
 import { backendSecretsLookup } from '@maocode/runtime-contracts/secret-backends'
-import type { MountedRoute, ServerControl } from './server.ts'
+import type { ServeRestarted, ServeRestartFailed } from '@maocode/runtime-contracts/serve-restart'
+import type { MountedRoute, ServerControl, ServerHandoff } from './server.ts'
 import { makeProjectTrust, type TrustChange, type TrustInfo, type TrustReport, TrustStore } from './trust.ts'
 import { approvalIssuers, contributionArrangers, coreScopeModel } from './vocabulary.ts'
 import { bootRecovery, recoveryConcurrency } from './boot-recovery.ts'
@@ -219,8 +220,17 @@ export interface ProfileOptions {
   readonly probationHealthBudget?: Duration.Input
   /** Overrides `plugins.load`: a one-shot CLI command passes `off`, so the plugin host is never imported. */
   readonly pluginLoad?: PluginLoad
-  /** Overrides `server.host` / `server.port` for this process (the server profile and `mao serve --port` use it). */
-  readonly server?: { readonly host?: string; readonly port?: number }
+  /**
+   * Overrides `server.host` / `server.port` for this process (the server profile and `mao serve --port` use it);
+   * `handoff` takes a taken port over from the server holding it (`mao serve --takeover`).
+   */
+  readonly server?: {
+    readonly host?: string
+    readonly port?: number | undefined
+    readonly handoff?: ServerHandoff | undefined
+    /** `serve.restart` in this process: the `mao serve` command starts its successor (`apps/cli/src/serve-handoff.ts`). */
+    readonly restart?: Effect.Effect<ServeRestarted, ServeRestartFailed> | undefined
+  }
   /**
    * Storage drivers this profile adds beside `sqlite` (`@maocode/storage-sqlite`), selected by `storage.driver`: an
    * in-memory driver in a test, a second engine in a distribution.
@@ -289,6 +299,8 @@ export interface RuntimeShape {
   /** The address at boot (server profile). `address` follows a rebind after `server.host` / `server.port` change. */
   readonly server: Option.Option<RunningServer>
   readonly address: Effect.Effect<Option.Option<RunningServer>>
+  /** Closes the server profile's listener and keeps the kernel running (`ServerControl.release`); nothing elsewhere. */
+  readonly release: Effect.Effect<void>
 }
 
 export class Runtime extends Context.Service<Runtime, RuntimeShape>()('maocode/runtime/Runtime') {}
@@ -440,7 +452,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         applied: Stream.fromPubSub(appliedHub),
       }
 
-      const ownPlugin = runtimePlugin(info, paths.project)
+      const ownPlugin = runtimePlugin(info, paths.project, options.server?.restart)
       const extraPlugins = (options.plugins ?? []).map(servicesOf)
       const baseOf = (
         resolved: ReadonlyArray<Plugin<RuntimeServices>>,
@@ -859,6 +871,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             extraExpose: hosted.expose,
             ...module.routesFor({ config, kernel: shape, federation: yield* federationRoutes, cacheTokens: yield* cacheTokensFor(config) }),
             web: webAppMount,
+            handoff: options.server?.handoff,
           })
           yield* Ref.set(serverRef, Option.some(control))
           // A served installation keeps its triggers firing for as long as it serves (`plugins.builtin.triggers.config.supervise`).
@@ -976,6 +989,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           recovery: recovery === undefined ? Effect.succeedNone : Effect.map(recovery.first, Option.some),
           server: bootAddress,
           address,
+          release: Option.isSome(serving) ? serving.value.release : Effect.void,
         }
         return runtime
       }).pipe(Effect.withSpan('runtime boot', { attributes: { profile } }))

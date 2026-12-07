@@ -1,7 +1,7 @@
 import { Effect, Schema, type Stream } from 'effect'
 
 /** The signals maocode sends or listens to. */
-export type HostSignal = 'SIGINT' | 'SIGTERM' | 'SIGKILL' | 'SIGHUP'
+export type HostSignal = 'SIGINT' | 'SIGTERM' | 'SIGKILL' | 'SIGHUP' | 'SIGUSR2'
 
 /**
  * One address a local interface holds: what a server bound to a wildcard address is reachable at. `internal` marks
@@ -55,6 +55,8 @@ export interface HostShape {
   readonly isAlive: (pid: number) => Effect.Effect<boolean>
   /** `true` while any member of the process group `pid` exists. */
   readonly isGroupAlive: (pid: number) => Effect.Effect<boolean>
+  /** Signals the one process `pid`, not its group: a `mao serve` a test spawned shares its launcher's group. */
+  readonly signal: (input: { readonly pid: number; readonly signal: HostSignal }) => Effect.Effect<void, HostSignalFailed>
   /** Signals the whole process group led by `pid`: a detached child's pid is its group id. */
   readonly signalGroup: (input: { readonly pid: number; readonly signal: HostSignal }) => Effect.Effect<void, HostSignalFailed>
   /** Emits each time this process receives `signal`; the handler is registered while the stream runs, and removed after. */

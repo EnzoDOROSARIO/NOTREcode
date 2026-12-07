@@ -292,6 +292,13 @@ const serveInstall = Command.make(
     ),
 ).pipe(described('serve install'))
 
+const serveRestartCommand = Command.make('restart', {}, () =>
+  run(
+    () => import('./commands/serve-restart-client.ts'),
+    module => module.restartServe,
+  ),
+).pipe(described('serve restart'))
+
 const serve = Command.make(
   'serve',
   {
@@ -301,13 +308,19 @@ const serve = Command.make(
         'Address to bind instead of server.host. Loopback or a tailnet address with no server.tokens mints the owner token; anything else refuses.',
       ),
     ),
+    takeover: Flag.Boolean('takeover').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        'Replace the `mao serve` this home runs on its port: boot first, take the port over, and let the old one finish its turns and exit (what `mao serve restart` starts).',
+      ),
+    ),
   },
   config =>
     run(
       () => import('./commands/serve.ts'),
-      module => module.runServe({ port: Option.getOrUndefined(config.port), host: Option.getOrUndefined(config.host) }),
+      module => module.runServe({ port: Option.getOrUndefined(config.port), host: Option.getOrUndefined(config.host), takeover: config.takeover }),
     ),
-).pipe(described('serve'), Command.withSubcommands([serveInstall]))
+).pipe(described('serve'), Command.withSubcommands([serveInstall, serveRestartCommand]))
 
 /**
  * The shared terminal server's hidden entry point: one daemon per home, build and secret set, spawned on demand by the

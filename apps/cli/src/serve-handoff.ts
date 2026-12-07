@@ -1,0 +1,171 @@
+import { Host, titleProcess } from '@maocode/host'
+import type { KernelShape } from '@maocode/kernel'
+import type { RuntimeShape } from '@maocode/runtime'
+import { ServeRestartFailed } from '@maocode/runtime-contracts/serve-restart'
+import { Config, Duration, Effect, FileSystem, Option, Path, Ref, Result, Schedule, Schema, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
+import type { OutputShape } from './output.ts'
+import { served } from './served.ts'
+
+/**
+ * A `mao serve` restart that interrupts nothing (plans/03-harness.md "Zero-downtime `mao serve` restart", VISION 7.20).
+ *
+ * The successor (`mao serve --takeover`) boots its whole kernel, renames the home's `serve.lock` over with its pid, then
+ * binds: the port is still the old server's, so it sends that pid SIGUSR2 and retries the bind until the old listener is
+ * gone (`ServerHandoff` in `@maocode/runtime`). The old server closes its listener (open WebSockets get 1001, and a page
+ * reconnects to the same address with its stream cursors), finishes the runs it drives — native and external CLI turns
+ * alike, so no child process is cut — and exits; past its drain cap it interrupts the rest, which releases their leases,
+ * and the successor resumes them from the journal once the old pid is gone. nginx's binary upgrade, pm2 `reload` and
+ * Caddy's config swap keep the same shape (new first, old drains); SO_REUSEPORT is not used: Node answers ENOTSUP on
+ * macOS, and on Linux it lets two homes share one port without a word.
+ */
+
+/** How long a handed-off server keeps finishing its runs before it interrupts them: `MAOCODE_SERVE_DRAIN_MS`, else 15 min. */
+const drainCap = Config.option(Config.Int('MAOCODE_SERVE_DRAIN_MS')).pipe(
+  Effect.orElseSucceed(() => Option.none<number>()),
+  Effect.map(Option.match({ onNone: () => Duration.minutes(15), onSome: Duration.millis })),
+)
+
+/** How long a successor waits for the old listener to close once asked. */
+const handoffWithin = Duration.seconds(10)
+
+/** How often the draining server reads its leases, and a successor reads whether the old pid is gone. */
+const drainPoll = Schedule.spaced('250 millis')
+
+const DrivingRuns = Schema.Struct({ runIds: Schema.Array(Schema.String) })
+
+/** The runs this process holds a live lease on; none when the runs plugin is off, so nothing is waited for. */
+const driving = (kernel: KernelShape) =>
+  kernel.invokeEncoded('runs.driving', {}).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(DrivingRuns)),
+    Effect.map(answer => answer.runIds),
+    Effect.orElseSucceed((): ReadonlyArray<string> => []),
+  )
+
+const portOf = (url: string) => new URL(url).port
+
+/** What a successor's bind does when the port is taken: ask the pid it replaced to let go, then retry for a while. */
+const handoffTo = (previous: number) => ({
+  ask: Effect.gen(function* () {
+    const host = yield* Host
+    yield* host.signal({ pid: previous, signal: 'SIGUSR2' })
+  }),
+  within: handoffWithin,
+})
+
+/**
+ * The old server's side, raced against its stop signals: on SIGUSR2 it lets the port go, retitles itself for whoever
+ * reads a process list (golden rule 13: it names the server it handed over to), and returns once its runs finished or
+ * the cap passed. Its caller's scope then closes as on any stop, which interrupts what is left and releases its leases.
+ */
+const whenHandedOff = (options: { readonly kernel: KernelShape; readonly runtime: RuntimeShape; readonly url: string; readonly out: OutputShape }) =>
+  Effect.gen(function* () {
+    const host = yield* Host
+    yield* host.onSignal('SIGUSR2').pipe(Stream.runHead)
+    const next = Option.match(yield* served.holder(options.runtime.config.home), { onNone: () => 'its successor', onSome: pid => `pid ${String(pid)}` })
+    yield* options.runtime.release
+    titleProcess(`mao serve :${portOf(options.url)} draining for ${next}`)
+    const cap = yield* drainCap
+    const runs = yield* driving(options.kernel)
+    yield* options.out.status(`handed ${options.url} to ${next}; finishing ${String(runs.length)} run(s) before exiting (at most ${Duration.format(cap)})`)
+    if (runs.length === 0) return
+    const left = yield* driving(options.kernel).pipe(Effect.repeat({ schedule: drainPoll, until: ids => ids.length === 0 }), Effect.timeoutOption(cap))
+    if (Option.isNone(left)) yield* options.out.status(`drain cap reached: interrupting what this server still drives; ${next} resumes it from the journal`)
+  }).pipe(Effect.withSpan('serve handoff drain'))
+
+/**
+ * The successor's side once it serves: when the replaced pid is gone, recover the runs it interrupted at its cap. A run
+ * it finished needs nothing, and one it still leased was skipped by this server's boot recovery.
+ */
+const recoverWhenGone = (options: { readonly kernel: KernelShape; readonly previous: number }) =>
+  Effect.gen(function* () {
+    const host = yield* Host
+    yield* host.isAlive(options.previous).pipe(Effect.repeat({ schedule: drainPoll, while: alive => alive }))
+    yield* options.kernel
+      .invokeEncoded('runs.recover', {})
+      .pipe(Effect.catchCause(cause => Effect.logWarning('serve takeover: runs.recover failed; run `mao runs recover`', cause)))
+  }).pipe(Effect.withSpan('serve takeover recover'))
+
+/** `mao serve` as the running build starts it: the source entry in a checkout, the bundle's script, or the binary. */
+const serveWords = Effect.gen(function* () {
+  const host = yield* Host
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const entry = yield* path.fromFileUrl(new URL('./main.ts', import.meta.url)).pipe(Effect.option)
+  if (Option.isSome(entry) && (yield* fs.exists(entry.value).pipe(Effect.orElseSucceed(() => false)))) return [host.execPath, entry.value]
+  if (host.script !== undefined && /\.[cm]?[jt]s$/u.test(host.script) && !host.script.includes('/$bunfs/')) return [host.execPath, host.script]
+  return [host.execPath]
+})
+
+/** The environment a successor inherits: this server's, without the unset entries a snapshot may hold. */
+const inherited = (env: Readonly<Record<string, string | undefined>>) =>
+  Object.fromEntries(Object.entries(env).flatMap(([key, value]) => (value === undefined ? [] : [[key, value] as const])))
+
+/**
+ * Starts `mao serve --takeover` on this server's address as a detached child, appending what it prints to
+ * `<home>/logs/serve.log` by shell redirection (never a pipe: it outlives this process). Under the test owner pipe the
+ * child inherits this server's stdin, so the launcher that owns this server owns its successor too.
+ */
+const startSuccessor = (options: { readonly home: string; readonly url: string; readonly ownerPipe: boolean }) =>
+  Effect.gen(function* () {
+    const host = yield* Host
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const address = new URL(options.url)
+    const log = path.join(options.home, 'logs', 'serve.log')
+    yield* fs.makeDirectory(path.dirname(log), { recursive: true, mode: 0o700 })
+    const words = [...(yield* serveWords), 'serve', '--takeover', '--port', address.port, '--host', address.hostname.replace(/^\[|\]$/gu, '')]
+    const command = Result.getOrThrow(CommandLine.join(words, { format: 'posix' }))
+    const quotedLog = Result.getOrThrow(CommandLine.quote(log, { format: 'posix' }))
+    const env = inherited(yield* host.env)
+    const pid = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const child = yield* spawner.spawn(
+          ChildProcess.make(`exec ${command} >>${quotedLog} 2>&1`, {
+            shell: '/bin/sh',
+            cwd: path.resolve('.'),
+            env,
+            extendEnv: false,
+            detached: true,
+            stdin: options.ownerPipe ? 'inherit' : 'ignore',
+            stdout: 'ignore',
+            stderr: 'ignore',
+            windowsHide: true,
+          }),
+        )
+        yield* child.unref
+        return Number(child.pid)
+      }),
+    )
+    return { previousPid: host.pid, nextPid: pid, url: options.url, log }
+  }).pipe(
+    Effect.mapError(
+      error =>
+        new ServeRestartFailed({
+          message: `the next \`mao serve\` could not be started: ${error.message}`,
+          hint: 'Check that the installation home is writable, then run `mao serve restart` again; this server keeps serving meanwhile.',
+        }),
+    ),
+    Effect.withSpan('serve restart start'),
+  )
+
+/**
+ * `serve.restart` in the `mao serve` process (the runtime plugin defines it everywhere and answers "no server here"
+ * elsewhere): start the successor on the address this server bound. Its services are captured once, so the effect the
+ * runtime holds needs none.
+ */
+const restartWith = (options: { readonly home: string; readonly address: Ref.Ref<Option.Option<string>>; readonly ownerPipe: boolean }) =>
+  Effect.map(Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>(), services =>
+    Effect.gen(function* () {
+      const url = yield* Ref.get(options.address)
+      if (Option.isNone(url))
+        return yield* new ServeRestartFailed({
+          message: 'this server has not bound its address yet',
+          hint: 'Wait for `mao serve` to print its address, then run `mao serve restart` again.',
+        })
+      return yield* startSuccessor({ home: options.home, url: url.value, ownerPipe: options.ownerPipe })
+    }).pipe(Effect.provideContext(services)),
+  )
+
+export const serveHandoff = { handoffTo, whenHandedOff, recoverWhenGone, restartWith } as const

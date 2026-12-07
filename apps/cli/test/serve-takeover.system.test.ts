@@ -1,0 +1,286 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { agentEvents } from '@maocode/agent-loop/contracts'
+import { Host } from '@maocode/host'
+import { connect } from '@maocode/transport/client'
+import { type Cause, Deferred, Effect, FileSystem, Option, Path, Queue, Ref, Result, Schedule, Schema, type Scope, Stream } from 'effect'
+import { ChildProcess, CommandLine } from 'effect/process'
+import { Socket } from 'effect/socket'
+import { servedBundle } from '../../web/test/served-app.ts'
+import { publishDist } from '../dist-swap.ts'
+
+/**
+ * VISION 7.20: restarting `mao serve` interrupts nothing (plans/03-harness.md "Zero-downtime `mao serve` restart").
+ *
+ * A real bundle serves a scratch home on an ephemeral port. A scripted turn runs a shell tool that blocks on a gate file,
+ * so the turn is in flight when `mao serve restart` hands the port to a new server. A page-like client follows the
+ * thread's `agent.events` over the WebSocket the whole time: the old server's listener closes under it, it reconnects to
+ * the same address and resumes from its cursor. The gate opens only after the takeover, so the turn finishes in the old,
+ * draining server; its events reach the client through the new one. Every server is owned by the test's stdin pipe
+ * (`MAOCODE_TEST_OWNER_PIPE`), the successor included, so closing it leaves no process.
+ */
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
+
+const Restarted = Schema.fromJsonString(Schema.Struct({ previousPid: Schema.Int, nextPid: Schema.Int, url: Schema.String, log: Schema.String }))
+const Created = Schema.Struct({ id: Schema.String })
+const Started = Schema.Struct({ runId: Schema.String })
+const Served = Schema.fromJsonString(Schema.Struct({ pid: Schema.Int, url: Schema.String }))
+
+/** A scratch installation: its home, a project to serve from, the turn's gate files and the script that uses them. */
+const scratchHome = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-takeover-' })
+  const home = path.join(root, 'home')
+  const project = path.join(root, 'project')
+  yield* fs.makeDirectory(home, { recursive: true })
+  yield* fs.makeDirectory(project, { recursive: true })
+  // A shell tool runs without asking, so the turn reaches the gate on its own.
+  yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ approvals: { mode: 'full-access' } }))
+  const started = path.join(root, 'started')
+  const gate = path.join(root, 'gate')
+  const script = path.join(root, 'turns.json')
+  yield* fs.writeFileString(
+    script,
+    JSON.stringify([
+      {
+        match: 'across the restart',
+        text: ['Waiting for the gate.'],
+        toolCalls: [{ name: 'shell_run', params: { command: `touch ${started}; while [ ! -e ${gate} ]; do sleep 0.05; done; echo gate-open` } }],
+      },
+      { match: 'across the restart', text: ['Finished after the handoff.'] },
+    ]),
+  )
+  return { root, home, project, started, gate, script }
+})
+
+/** One operation over HTTP with the owner token `mao serve` minted into the home. */
+const invoke = (options: { readonly url: string; readonly token: string; readonly id: string; readonly input: Schema.Json }) =>
+  Effect.gen(function* () {
+    const response = yield* Effect.tryPromise(() =>
+      fetch(`${options.url}/invoke/${options.id}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(options.input),
+      }),
+    )
+    const body = yield* Effect.tryPromise(() => response.text())
+    if (response.status !== 200) return yield* Effect.die(new Error(`${options.id} answered ${response.status}: ${body}`))
+    return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(body)
+  })
+
+/** `mao <args>` from the bundle against the scratch home; its exit code and both outputs. */
+const mao = (options: { readonly bundle: string; readonly home: string; readonly cwd: string; readonly args: ReadonlyArray<string> }) =>
+  Effect.gen(function* () {
+    const host = yield* Host
+    const child = yield* ChildProcess.make(host.execPath, [options.bundle, ...options.args], {
+      cwd: options.cwd,
+      env: { HOME: options.home, MAOCODE_HOME: options.home, MAOCODE_OPEN: '0', MAOCODE_SHARED_SERVER: 'off' },
+      extendEnv: true,
+      stdin: 'ignore',
+    })
+    const [stdout, stderr, code] = yield* Effect.all(
+      [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
+      { concurrency: 'unbounded' },
+    )
+    return { code: Number(code), stdout, stderr }
+  })
+
+/** Waits on a fact another process makes true, reading it every 50 ms, for at most `within`. */
+const eventually = <E, R>(fact: Effect.Effect<boolean, E, R>, within: `${number} seconds`, what: string) =>
+  fact.pipe(
+    Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: done => done }),
+    Effect.timeoutOption(within),
+    Effect.flatMap(Option.match({ onNone: () => Effect.die(new Error(`timed out waiting for ${what}`)), onSome: () => Effect.void })),
+  )
+
+type Delivery = { readonly cursor: number; readonly tag: string }
+
+const Lock = Schema.fromJsonString(Schema.Struct({ pid: Schema.Int }))
+
+/**
+ * `mao serve --port 0` from the bundle behind the test owner pipe, with `cat` holding the pipe's other end: Node closes a
+ * child's stdin when that child exits, so a pipe written straight to the old server would end with it and take the
+ * successor (which inherits it) down too. Here the pipe lives until the test closes the queue `cat` reads, the way a
+ * launcher that owns a server and its successor would. Its stderr is kept for a failure message.
+ */
+const startOwnedServe = (options: { readonly bundle: string; readonly home: string; readonly cwd: string; readonly env: Readonly<Record<string, string>> }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const host = yield* Host
+    const owner = yield* Queue.unbounded<Uint8Array, Cause.Done>()
+    const command = Result.getOrThrow(CommandLine.join([host.execPath, options.bundle, 'serve', '--port', '0'], { format: 'posix' }))
+    const child = yield* ChildProcess.make(`cat | ${command}`, {
+      shell: '/bin/sh',
+      cwd: options.cwd,
+      env: { ...options.env, HOME: options.home, MAOCODE_HOME: options.home, MAOCODE_OPEN: '0', MAOCODE_TEST_OWNER_PIPE: '1' },
+      extendEnv: true,
+      stdin: { stream: Stream.fromQueue(owner), endOnDone: true },
+    })
+    const stderr = yield* Ref.make('')
+    yield* child.stderr.pipe(
+      Stream.decodeText,
+      Stream.runForEach(text => Ref.update(stderr, all => all + text)),
+      Effect.forkScoped,
+    )
+    const url = yield* Deferred.make<string>()
+    yield* child.stdout.pipe(
+      Stream.decodeText,
+      Stream.splitLines,
+      Stream.runForEach(line => (line.startsWith('http://') ? Deferred.succeed(url, line).pipe(Effect.asVoid) : Effect.void)),
+      Effect.forkScoped,
+    )
+    const bound = yield* Deferred.await(url).pipe(Effect.timeoutOption('120 seconds'))
+    if (Option.isNone(bound)) return yield* Effect.die(new Error(`mao serve printed no address:\n${yield* Ref.get(stderr)}`))
+    const lock = Schema.decodeUnknownSync(Lock)(yield* fs.readFileString(path.join(options.home, 'servers', 'serve.lock')))
+    return { url: bound.value, pid: lock.pid, stderr: Ref.get(stderr), closeOwnerPipe: Queue.end(owner) }
+  })
+
+/**
+ * Serves `bundle`, starts the gated turn, restarts the server while the turn waits, opens the gate, and checks what the
+ * restart must keep: the turn finishes, the followed stream lost and repeated nothing, and both servers end with the pipe.
+ */
+const restartAcrossATurn = (options: { readonly bundle: string; readonly beforeRestart?: Effect.Effect<void, unknown, FileSystem.FileSystem | Path.Path> }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const host = yield* Host
+    const dirs = yield* scratchHome
+    const served = yield* startOwnedServe({
+      bundle: options.bundle,
+      home: dirs.home,
+      cwd: dirs.project,
+      env: { MAOCODE_SCRIPTED_MODEL: dirs.script, MAOCODE_SHARED_SERVER: 'off', MAOCODE_SERVE_DRAIN_MS: '120000' },
+    })
+    const oldPid = served.pid
+    const token = (yield* fs.readFileString(path.join(dirs.home, 'secrets', 'SERVER_OWNER'))).trim()
+    const call = (id: string, input: Schema.Json) => invoke({ url: served.url, token, id, input })
+
+    const thread = yield* Effect.flatMap(call('threads.create', { title: 'restart under a turn' }), Schema.decodeUnknownEffect(Created))
+    // The page's follower: one connection that reconnects on its own and resumes `agent.events` from its cursor.
+    const client = yield* connect(served.url.replace(/^http/u, 'ws'), { token }).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
+    const seen = yield* Ref.make<ReadonlyArray<Delivery>>([])
+    const finished = yield* Deferred.make<void>()
+    yield* client.stream(agentEvents, { threadId: thread.id }).pipe(
+      Stream.runForEach(output =>
+        output._tag === 'Lagged'
+          ? Ref.update(seen, all => [...all, { cursor: -1, tag: 'Lagged' }])
+          : Ref.update(seen, all => [...all, { cursor: output.cursor, tag: output.event._tag }]).pipe(
+              Effect.andThen(output.event._tag === 'TurnFinished' ? Deferred.succeed(finished, undefined) : Effect.void),
+            ),
+      ),
+      Effect.forkScoped,
+    )
+
+    yield* call('messages.send', { thread: thread.id, parts: [{ _tag: 'Text', text: 'Keep working across the restart.' }] })
+    const run = yield* Effect.flatMap(call('agent.run', { threadId: thread.id }), Schema.decodeUnknownEffect(Started))
+    yield* eventually(fs.exists(dirs.started), '60 seconds', 'the turn to reach its gate')
+
+    if (options.beforeRestart !== undefined) yield* options.beforeRestart
+    const restarted = yield* mao({ bundle: options.bundle, home: dirs.home, cwd: dirs.project, args: ['serve', 'restart', '--json'] })
+    assert.strictEqual(restarted.code, 0, `mao serve restart: ${restarted.stderr}${restarted.stdout}`)
+    const receipt = Schema.decodeUnknownSync(Restarted)(restarted.stdout.trim().split('\n').at(-1) ?? '')
+    assert.strictEqual(receipt.previousPid, oldPid, 'the server that answered is the one the test started')
+    assert.strictEqual(receipt.url, served.url, 'the new server serves the same address')
+    const record = Schema.decodeUnknownSync(Served)(yield* fs.readFileString(path.join(dirs.home, 'servers', 'served.json')))
+    assert.strictEqual(record.pid, receipt.nextPid, 'the home records the new server')
+    assert.isTrue(yield* host.isAlive(oldPid), 'the old server still drains the turn it drives')
+
+    yield* fs.writeFileString(dirs.gate, '')
+    const done = yield* Deferred.await(finished).pipe(Effect.timeoutOption('60 seconds'))
+    if (Option.isNone(done)) {
+      // What a failure needs to be read: who is alive, what the run says, what the follower got and what the successor printed.
+      const run_ = yield* call('runs.get', { runId: run.runId }).pipe(Effect.orElseSucceed(() => 'runs.get failed'))
+      const log = yield* fs.readFileString(receipt.log).pipe(Effect.orElseSucceed(() => '(no successor log)'))
+      return yield* Effect.die(
+        new Error(
+          [
+            'the turn did not finish after the handoff',
+            `old alive: ${String(yield* host.isAlive(oldPid))}, new alive: ${String(yield* host.isAlive(receipt.nextPid))}`,
+            `received: ${JSON.stringify(yield* Ref.get(seen))}`,
+            `old server stderr:\n${(yield* served.stderr).slice(-4_000)}`,
+            `run: ${JSON.stringify(run_).slice(0, 2_000)}`,
+            `successor log:\n${log.slice(-4_000)}`,
+          ].join('\n'),
+        ),
+      )
+    }
+    const state = yield* call('runs.get', { runId: run.runId })
+    assert.include(JSON.stringify(state), '"completed"', 'the run ended completed, not interrupted')
+    yield* eventually(
+      Effect.map(host.isAlive(oldPid), alive => !alive),
+      '30 seconds',
+      'the old server to exit once its turn finished',
+    )
+    assert.isTrue(yield* host.isAlive(receipt.nextPid), 'the new server keeps serving after the old one left')
+
+    // No event lost or repeated: what the follower received across the reconnect is exactly what a fresh reader replays.
+    const received = yield* Ref.get(seen)
+    assert.notInclude(
+      received.map(each => each.tag),
+      'Lagged',
+      'the follower never fell behind',
+    )
+    const cursors = received.map(each => each.cursor)
+    assert.deepStrictEqual(
+      cursors,
+      [...new Set(cursors)].sort((a, b) => a - b),
+      'cursors only grow: nothing was delivered twice',
+    )
+    const replay = yield* client.stream(agentEvents, { threadId: thread.id, after: 0 }).pipe(
+      Stream.takeUntil(output => output._tag === 'Delivery' && output.event._tag === 'TurnFinished'),
+      Stream.runCollect,
+      Effect.timeoutOption('30 seconds'),
+    )
+    assert.isTrue(Option.isSome(replay), 'the new server replays the thread from the shared bus')
+    const replayed = Option.getOrElse(replay, () => []).flatMap(output => (output._tag === 'Delivery' ? [output.cursor] : []))
+    assert.deepStrictEqual(
+      cursors.filter(cursor => cursor >= (replayed[0] ?? 0)),
+      replayed.filter(cursor => cursor >= (cursors[0] ?? 0)),
+      'the follower saw every event of the turn once',
+    )
+
+    // Nothing outlives its owner: closing the pipe ends the successor too.
+    yield* served.closeOwnerPipe
+    yield* eventually(
+      Effect.map(host.isAlive(receipt.nextPid), alive => !alive),
+      '30 seconds',
+      'the new server to exit with the pipe',
+    )
+  })
+
+describe('mao serve restart', () => {
+  live(
+    'hands the port to a new server: the turn in flight finishes, the followed stream resumes once, and no process is left',
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        yield* restartAcrossATurn({ bundle: path.join(yield* servedBundle, 'mao.mjs') })
+      }),
+    // A bundle build on a cold run, two server boots and a turn: the served proofs' seven-minute budget.
+    420_000,
+  )
+
+  live(
+    "after mao-update's swap the restart starts the published build, and the old server keeps serving until it hands over",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const built = yield* servedBundle
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-takeover-dist-' })
+        const dist = path.join(root, 'dist')
+        yield* fs.copy(built, dist)
+        // What `mao-update` does under a running server: build beside it into dist.next, then swap by rename.
+        const swap = Effect.gen(function* () {
+          yield* fs.copy(built, `${dist}.next`)
+          yield* publishDist({ stage: `${dist}.next`, dist })
+        })
+        yield* restartAcrossATurn({ bundle: path.join(dist, 'mao.mjs'), beforeRestart: swap })
+      }),
+    420_000,
+  )
+})

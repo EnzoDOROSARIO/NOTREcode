@@ -20,6 +20,7 @@
     "./secret-backends": "./src/secret-backends.ts",
     "./secret-reference": "./src/secret-reference.ts",
     "./secrets": "./src/secrets.ts",
+    "./serve-restart": "./src/serve-restart.ts",
     "./servers": "./src/servers.ts",
     "./settings": "./src/settings.ts",
     "./settings-category": "./src/settings-category.ts",

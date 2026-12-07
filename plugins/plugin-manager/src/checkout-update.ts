@@ -114,7 +114,7 @@ const unavailableStatus = (unavailable: string): UpdateStatus => ({
 const notCheckout =
   'This maocode does not run from a checkout, so there is nothing to fetch here: `mao upgrade` names the command that updates this kind of install.'
 
-const restart = 'mao serve restart   # when no agent is working: the server keeps running the code it started with'
+const restart = 'mao serve restart   # the new build takes the port over; turns in progress finish first'
 
 /**
  * The checkout reader and updater. `checkout` is the directory maocode runs from (`null`: not a checkout); `remote` and

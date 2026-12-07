@@ -8,7 +8,7 @@ import {
   type RunningServer,
   Unauthenticated,
 } from '@maocode/transport'
-import { Effect, Exit, Layer, Option, Path, Redacted, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
+import { type Duration, Effect, Exit, Layer, Option, Path, Redacted, Ref, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { artifactsRoute } from './artifacts-mount.ts'
 import { cacheRoute } from './cache-mount.ts'
@@ -76,7 +76,23 @@ export interface StartServerOptions extends ServerSettings {
   readonly kernel: KernelShape
   /** The process's connection registry when it tracks clients (the server-clients plugin); absent keeps today's path. */
   readonly connections?: ConnectionRegistry | undefined
+  /** Take the port over from the server that holds it (`mao serve --takeover`): see `ServerHandoff`. */
+  readonly handoff?: ServerHandoff | undefined
 }
+
+/**
+ * A listener handoff: the first bind found the port taken, so `ask` tells the server holding it to stop accepting, and
+ * the bind is retried until it succeeds or `within` passes. The kernel is booted before the bind, so the port is closed
+ * only for the moments between the old listener's close and this one's listen.
+ */
+export interface ServerHandoff {
+  readonly ask: Effect.Effect<void, unknown>
+  readonly within: Duration.Input
+}
+
+/** Node's `listen` error for a port another socket holds, decoded from the cause `ServeError` carries. */
+const AddressInUse = Schema.Struct({ cause: Schema.Struct({ code: Schema.Literal('EADDRINUSE') }) })
+const addressInUse = Schema.is(AddressInUse)
 
 /**
  * The running server of the server profile. Tokens, exposure and mounts are read per request, so `update` re-keys them
@@ -87,6 +103,11 @@ export interface ServerControl {
   readonly address: Effect.Effect<RunningServer>
   /** Resolves the new token table before anything changes: a missing secret fails and keeps the running settings. */
   readonly update: (settings: ServerSettings) => Effect.Effect<{ readonly rebound: boolean; readonly address: RunningServer }, unknown>
+  /**
+   * Stops accepting: the listener closes (open WebSockets get 1001 and reconnect to whoever binds the port next) while
+   * the kernel keeps running the work it holds. A server handing its port to a successor calls it.
+   */
+  readonly release: Effect.Effect<void>
 }
 
 /** Resolves every `server.tokens` reference; a missing secret or a reused value stops the server from starting. */
@@ -367,7 +388,23 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     Stream.runForEach(options.kernel.generations, () => (live.tools ? refreshTools : Effect.void)),
     runtimeScope,
   )
-  const current = yield* Ref.make(yield* bind(options.config, first.web))
+  const handoff = options.handoff
+  const firstBind =
+    handoff === undefined
+      ? bind(options.config, first.web)
+      : bind(options.config, first.web).pipe(
+          Effect.catchIf(addressInUse, () =>
+            handoff.ask.pipe(
+              Effect.andThen(
+                bind(options.config, first.web).pipe(
+                  Effect.retry({ while: addressInUse, schedule: Schedule.spaced('10 millis').pipe(Schedule.upTo({ duration: handoff.within })) }),
+                ),
+              ),
+            ),
+          ),
+          Effect.withSpan('runtime server handoff'),
+        )
+  const current = yield* Ref.make(yield* firstBind)
   yield* Effect.addFinalizer(() => Effect.flatMap(Ref.get(current), each => Scope.close(each.scope, Exit.void)))
   const lock = yield* Semaphore.make(1)
 
@@ -389,6 +426,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
           return { rebound, address: fresh.address }
         }).pipe(Effect.provideContext(services), Effect.provideService(Scope.Scope, runtimeScope), Effect.withSpan('runtime server update')),
       ),
+    release: lock.withPermit(Effect.flatMap(Ref.get(current), each => Scope.close(each.scope, Exit.void))).pipe(Effect.withSpan('runtime server release')),
   }
   return control
 })

@@ -3,8 +3,9 @@ import { type CapabilityBuiltinsOptions, capabilityBuiltins, offlineModelFlag, t
 import { capabilities, type Capability } from './capabilities.ts'
 import { withConfigBuiltin } from '@maocode/config/builtin'
 import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
-import { builtinPlugins, local, server, type BuiltinPlugin, type RuntimeServices } from '@maocode/runtime'
+import { builtinPlugins, local, server, type BuiltinPlugin, type RuntimeServices, type ServerHandoff } from '@maocode/runtime'
 import { Effect, Layer } from 'effect'
+import type { ServeRestarted, ServeRestartFailed } from '@maocode/runtime-contracts/serve-restart'
 
 /**
  * One turn of a `MAOCODE_SCRIPTED_MODEL` script: the shape `capabilityBuiltins` hands the models entry, read off that
@@ -81,8 +82,14 @@ export interface CliRuntimeOptions {
   /** `chat new --workspace`: new threads get their JJ workspace in `threads.create`. */
   readonly autoWorkspace?: boolean
   readonly mode?: 'local' | 'server'
-  /** `server.host` / `server.port` override for the transport the server profile binds. */
-  readonly server?: { readonly host?: string; readonly port?: number }
+  /** `server.host` / `server.port` override for the transport the server profile binds, and `--takeover`'s handoff. */
+  readonly server?: {
+    readonly host?: string
+    readonly port?: number | undefined
+    readonly handoff?: ServerHandoff | undefined
+    /** `serve.restart` in this process: the `mao serve` command starts its successor (`apps/cli/src/serve-handoff.ts`). */
+    readonly restart?: Effect.Effect<ServeRestarted, ServeRestartFailed> | undefined
+  }
 }
 
 /**

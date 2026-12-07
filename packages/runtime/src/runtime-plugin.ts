@@ -10,6 +10,7 @@ import { OwnerTokens } from './owner-token.ts'
 import { OwnerTokenFailure, serverOwnerToken } from './owner-token-operation.ts'
 import { pluginSwitch } from './plugin-switch.ts'
 import { pluginsDisable, pluginsEnable, pluginsList } from './plugin-switch-contracts.ts'
+import { serveRestart, type ServeRestarted, ServeRestartFailed } from '@maocode/runtime-contracts/serve-restart'
 
 export const Profile = Schema.Literals(['local', 'server', 'worker'])
 export type Profile = typeof Profile.Type
@@ -110,8 +111,22 @@ export const operationsContracts = defineOperation({
   error: ResolutionError,
 })
 
-/** The runtime's own plugin; always loaded, like the plugin host's. */
-export const runtimePlugin = (info: Ref.Ref<RuntimeInfo>, project: string | null = null) =>
+/** What `serve.restart` answers in a process that runs no `mao serve`: the command that asks the one that does. */
+const noServerHere = new ServeRestartFailed({
+  message: 'this process runs no `mao serve`, so it has no server to restart',
+  hint: 'Run `mao serve restart`: it asks the `mao serve` this home runs; start one with `mao serve` if none is running.',
+})
+
+/**
+ * The runtime's own plugin; always loaded, like the plugin host's. `restart` is the `mao serve` process's own successor
+ * start (`apps/cli/src/serve-handoff.ts`): `serve.restart` is defined here in every process, so a run's pinned plugin
+ * identity is the same in `mao serve` and in a one-shot command that approves it.
+ */
+export const runtimePlugin = (
+  info: Ref.Ref<RuntimeInfo>,
+  project: string | null = null,
+  restart: Effect.Effect<ServeRestarted, ServeRestartFailed> = Effect.fail(noServerHere),
+) =>
   definePlugin({
     id: 'runtime',
     version: '0.1.0',
@@ -125,6 +140,7 @@ export const runtimePlugin = (info: Ref.Ref<RuntimeInfo>, project: string | null
       trustRevoke,
       configResolve,
       serverOwnerToken,
+      serveRestart,
       pluginsList,
       pluginsEnable,
       pluginsDisable,
@@ -223,6 +239,7 @@ export const runtimePlugin = (info: Ref.Ref<RuntimeInfo>, project: string | null
           run: input => Effect.flatMap(projectOf(input.project), next => trust.grant({ project: next, confirm: input.confirm })),
         }),
         contribute(trustRevoke).impl({ name: 'store', run: input => Effect.flatMap(projectOf(input.project), next => trust.revoke({ project: next })) }),
+        contribute(serveRestart).impl({ name: 'runtime', run: () => restart }),
         contribute(serverOwnerToken).impl({
           name: 'runtime',
           run: () =>

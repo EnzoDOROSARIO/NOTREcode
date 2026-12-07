@@ -95,7 +95,7 @@ export { sqliteConfigStore } from './config-store-sqlite.ts'
 export { ConfigResolveFailed, configResolve, ResolvedSetting, ResolvedSource, resolveSetting } from './config-resolve.ts'
 export { type ConfigApplied, LiveConfig, LiveConfigRules, type LiveConfigShape, PendingRestart } from './live-config.ts'
 export { type RuntimeSetting, runtimeSettings, SettingApply } from './settings.ts'
-export type { MountedApp, MountedRoute, ServerControl } from './server.ts'
+export type { MountedApp, MountedRoute, ServerControl, ServerHandoff } from './server.ts'
 export { localInvocation, withLocalParticipant, type LocalParticipantOptions } from './participant.ts'
 export { operationsContracts, operationsExplain, operationsList, PlanExplanationSchema, Profile, RuntimeInfo, runtimeInfo } from './runtime-plugin.ts'
 export {

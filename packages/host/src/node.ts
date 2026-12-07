@@ -80,6 +80,13 @@ export const nodeHost: HostShape = {
   isAlive: pid => Effect.sync(() => probe(pid)),
   // A negative pid addresses the group, which is what reaches the grandchildren of `pnpm dev`.
   isGroupAlive: pid => Effect.sync(() => probe(-pid)),
+  signal: input =>
+    Effect.try({
+      try: () => {
+        current()?.kill(input.pid, input.signal)
+      },
+      catch: error => new HostSignalFailed({ pid: input.pid, signal: input.signal, message: messageOf(error) }),
+    }),
   signalGroup: input =>
     Effect.try({
       try: () => {

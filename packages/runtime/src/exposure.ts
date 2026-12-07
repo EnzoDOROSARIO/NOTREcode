@@ -750,6 +750,8 @@ export const adminOperations: ReadonlyArray<string> = [
   'chatBridge.thread',
   'chatBridge.catchUp',
   'chatBridge.takeover',
+  // Restarting the installation's `mao serve` on the installed build (it interrupts nothing, but it is the owner's call).
+  'serve.restart',
   // Which channels the bot listens in, and what the bot can see in its servers: channel and server names of other people's spaces.
   'chatBridge.channels.list',
   'chatBridge.channels.available',

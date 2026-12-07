@@ -2,12 +2,13 @@ import { contribute, definePlugin, type KernelShape, whenLoaded } from '@maocode
 import { titleProcess } from '@maocode/host'
 import { ConfigStores, LocalSignIn, OwnerTokens, maoCommandFor, ownerAuthorityOf, Runtime, type RuntimeShape, runtimePaths, uiExposure } from '@maocode/runtime'
 import { webLogin, webRequestAccess } from '@maocode/web-auth/contracts'
-import { Config, Effect, Option, Path, Schema, Stdio, Stream } from 'effect'
+import { Config, Effect, Option, Path, Ref, Schema, Stdio, Stream } from 'effect'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { exposedManifest } from '../exposed/manifest.ts'
 import { Output, type OutputShape } from '../output.ts'
 import { withCliRuntime, type CliRequirements } from '../runtime.ts'
-import { served } from '../served.ts'
+import { served, type ServedAddress } from '../served.ts'
+import { serveHandoff } from '../serve-handoff.ts'
 import { setupLink } from '../setup-link.ts'
 import { CliSettings } from '../settings.ts'
 import { whenStopped } from '../stop.ts'
@@ -18,6 +19,8 @@ export interface ServeOptions {
   readonly host: string | undefined
   /** `setup` (from `mao setup --web`): announce the setup page (`?setup`) instead of the app, and open it from a terminal. */
   readonly page?: 'setup'
+  /** `--takeover`: replace the `mao serve` this home runs on its port, interrupting nothing (`../serve-handoff.ts`). */
+  readonly takeover?: boolean
 }
 
 /** What `web.login` answers: the one-use link, its terminal QR code, and what the person must fix before it works. */
@@ -279,10 +282,23 @@ export const runServe = (options: ServeOptions) =>
     const serving = Effect.gen(function* () {
       // The token/config check runs before the runtime boots: a public bind with no tokens refuses at once.
       const prepared = yield* prepareServe(options)
-      // One server per home: a second one would run its triggers and schedules twice, so it refuses before booting.
+      // One server per home: a second one would run its triggers and schedules twice, so it refuses before booting. A
+      // takeover claims it from the live holder instead, and binds that server's port once its own kernel is up.
       const maoCommand = yield* maoCommandFor({ home: prepared.home })
-      yield* served.claim({ home: prepared.home, maoCommand })
+      const previous = yield* served.claim({ home: prepared.home, maoCommand, takeover: options.takeover === true })
+      const previousRecord = Option.isSome(previous) ? yield* served.recorded(prepared.home) : Option.none<ServedAddress>()
+      const port =
+        options.port ??
+        Option.getOrUndefined(
+          Option.map(
+            Option.filter(previousRecord, record => Option.contains(previous, record.pid)),
+            record => Number(new URL(record.url).port),
+          ),
+        )
       const announcer = accessRequestAnnouncer({ out: yield* Output, maoCommand })
+      const address = yield* Ref.make(Option.none<string>())
+      const restart = yield* serveHandoff.restartWith({ home: prepared.home, address, ownerPipe: Option.isSome(ownerLoss) })
+      const handoff = Option.isSome(previous) ? serveHandoff.handoffTo(previous.value) : undefined
       return yield* withCliRuntime(
         ({ kernel }) =>
           Effect.gen(function* () {
@@ -296,6 +312,11 @@ export const runServe = (options: ServeOptions) =>
                 'the server profile did not bind an address',
                 'Set server.port with `mao config set server.port <n>`, or pass --port to bind another port.',
               )
+            yield* Ref.set(address, Option.some(running.url))
+            if (Option.isSome(previous)) {
+              yield* out.status(`took ${running.url} over from pid ${String(previous.value)}, which finishes its runs and exits`)
+              yield* Effect.forkChild(serveHandoff.recoverWhenGone({ kernel, previous: previous.value }))
+            }
             yield* announceEndpoints({ out, url: running.url, wsUrl: running.wsUrl })
             // The address is known now: `mao serve :7340` is what a system monitor should show, not `mao serve`.
             titleProcess(serveTitle(running.url))
@@ -308,13 +329,17 @@ export const runServe = (options: ServeOptions) =>
                 `a shared server (pid ${String(other.pid)}) also serves this home at ${other.url}: it keeps running after this pid stops, and \`mao server stop --yes\` stops it`,
               )
             yield* announce({ kernel, runtime, url: running.url, out, page: options.page ?? 'app' })
-            return yield* Effect.scoped(whenStopped).pipe(Effect.ensuring(served.forget(runtime.config.home)))
+            // A stop signal ends the server at once; a successor's SIGUSR2 ends it once its runs finished (or its cap).
+            return yield* Effect.raceFirst(
+              Effect.scoped(whenStopped),
+              Effect.scoped(serveHandoff.whenHandedOff({ kernel, runtime, url: running.url, out })),
+            ).pipe(Effect.ensuring(served.forget(runtime.config.home)))
           }),
         {
           mode: 'server',
           pluginLoad: 'config',
           plugins: [announcer],
-          server: { host: prepared.host, ...(options.port === undefined ? {} : { port: options.port }) },
+          server: { host: prepared.host, port, handoff, restart },
         },
       )
     }).pipe(Effect.scoped)
