@@ -40,6 +40,7 @@ const ExportAnswer = Schema.Struct({
   bytes: Schema.Int,
   redacted: Schema.Array(Schema.String),
   skipped: Schema.Array(Schema.Struct({ section: Section, reason: Schema.String })),
+  machinePaths: Schema.Array(Schema.String),
 })
 
 /** The document itself, as JSON to download: decoded whole, not narrowed. */
@@ -53,6 +54,8 @@ export const Exported = Schema.Struct({
   secrets: Schema.Array(Schema.String),
   redacted: Schema.Array(Schema.String),
   skipped: Schema.Array(Schema.Struct({ section: Section, reason: Schema.String })),
+  /** Paths outside this home, left out of the export. */
+  machinePaths: Schema.Array(Schema.String),
 })
 export type Exported = typeof Exported.Type
 
@@ -135,6 +138,7 @@ export class ExportSetup extends Command.Service<ExportSetup>()('portable-island
               secrets: result.document.secrets,
               redacted: result.redacted,
               skipped: result.skipped,
+              machinePaths: result.machinePaths,
             },
           })
         }).pipe(Effect.catch(failed))
@@ -337,6 +341,7 @@ const exportView = PortableDef.fragment((h, model: PortableModel) => {
                 exported.share === null ? 'too long for a share string: share the file' : '',
                 exported.secrets.length === 0 ? '' : `secrets as references only: ${exported.secrets.join(', ')}`,
                 exported.redacted.length === 0 ? '' : `${exported.redacted.length} value(s) that looked like credentials replaced`,
+                exported.machinePaths.length === 0 ? '' : `left out ${exported.machinePaths.join(', ')}: outside this home`,
               ]
                 .filter(part => part !== '')
                 .join(' · '),

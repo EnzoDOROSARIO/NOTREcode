@@ -61,6 +61,7 @@ const setup = (fixture: Fixture = {}) =>
       installedPlugins: Effect.succeed(fixture.installed ?? null),
       installedGrants: Effect.succeed(fixture.grants ?? null),
       history: yield* ConfigHistory.file(path.join(home, 'data', 'config-undo.json')),
+      home,
     })
     const readJson = (file: string) => Effect.flatMap(fs.readFileString(file), text => Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text))
     return {
@@ -637,5 +638,26 @@ describe('config plugin in a runtime', () => {
       assert.include(stale.message, 'changed in')
       assert.deepStrictEqual(yield* fixture.readJson(fixture.installationFile), { server: { port: 7000 } })
     }),
+  )
+
+  live(
+    'a machine path never travels: one inside the home becomes <home>/…, one outside it is left out and named, and an import puts the importing home back',
+    () =>
+      Effect.gen(function* () {
+        const source = yield* setup()
+        yield* source.service.set({ key: 'plugins.directories', value: [`${source.home}/dev/plugins`, '/opt/acme/plugins', 'local/plugins'] })
+        const exported = yield* source.service.export({})
+        assert.deepStrictEqual(exported.document.settings.find(setting => setting.key === 'plugins.directories')?.value, [
+          '<home>/dev/plugins',
+          'local/plugins',
+        ])
+        assert.deepStrictEqual(exported.document.plugins?.directories, ['<home>/dev/plugins', 'local/plugins'])
+        assert.deepStrictEqual(exported.machinePaths, ['/opt/acme/plugins'])
+        assert.notInclude(JSON.stringify(exported.document), source.home)
+
+        const target = yield* setup()
+        yield* target.service.import({ document: exported.document, apply: true, confirm: true })
+        assert.deepStrictEqual((yield* target.service.get({ key: 'plugins.directories' })).settings[0]?.value, [`${target.home}/dev/plugins`, 'local/plugins'])
+      }),
   )
 })

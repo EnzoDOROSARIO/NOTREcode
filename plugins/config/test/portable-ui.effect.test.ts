@@ -24,6 +24,7 @@ const exported: Exported = {
   secrets: ['CLI_TOKEN'],
   redacted: [],
   skipped: [{ section: 'packs', reason: 'plugin-manager is off here.' }],
+  machinePaths: [],
 }
 
 const preview: Preview = {
@@ -113,6 +114,7 @@ describe('Export and import on Effect UI', () => {
         bytes: 40,
         redacted: [],
         skipped: [],
+        machinePaths: [],
       }
       const kernel = yield* SceneKernel.make({ scene: 'portable-export', fixtures: [{ operation: 'config.export', reply: { ok: true, output: answer } }] })
       const client: typeof kernel.client = {

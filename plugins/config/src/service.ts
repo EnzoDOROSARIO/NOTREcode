@@ -62,6 +62,8 @@ export interface ConfigServiceOptions {
   readonly sections?: SectionKernel | undefined
   /** Where `config.set` / `config.unset` remember what they replaced, for `config.undo`; without it nothing can be undone. */
   readonly history?: ConfigHistoryShape | undefined
+  /** The installation home, for the machine-path rule: a path inside it travels as `<home>/…`. */
+  readonly home?: string | undefined
 }
 
 /** Settings that loosen or widen what agents may do: only a person changes them, at any scope. */
@@ -216,6 +218,37 @@ const maskedNote = (options: { readonly key: string; readonly scope: WriteScope;
       return options.effective.note
   }
 }
+
+/** Settings whose values are file paths on this machine (portability R8). */
+const pathKeys: ReadonlySet<string> = new Set(['plugins.directories'])
+
+const homePlaceholder = '<home>'
+
+const isAbsolute = (path: string) => path.startsWith('/') || /^[A-Za-z]:[\\/]/u.test(path)
+
+/**
+ * The machine-path rule for a portable document: a relative path travels as it is, an absolute one inside `home` as
+ * `<home>/…`, and one outside it is left out and named in `left` (it names nothing on another machine).
+ */
+const portablePaths = (value: Schema.Json, home: string | undefined, left: Array<string>): Schema.Json => {
+  if (!Array.isArray(value)) return value
+  return value.flatMap(item => {
+    if (typeof item !== 'string' || !isAbsolute(item)) return [item]
+    if (home !== undefined && (item === home || item.startsWith(`${home}/`))) return [`${homePlaceholder}${item.slice(home.length)}`]
+    left.push(item)
+    return []
+  })
+}
+
+/** An imported path list with `<home>` put back as this installation's home. */
+const localPaths = (value: Schema.Json, home: string | undefined): Schema.Json =>
+  !Array.isArray(value) || home === undefined
+    ? value
+    : value.map(item =>
+        typeof item === 'string' && (item === homePlaceholder || item.startsWith(`${homePlaceholder}/`))
+          ? `${home}${item.slice(homePlaceholder.length)}`
+          : item,
+      )
 
 /** What `profiles.*` shares with `config.*`: the person-only guard and the profile layer as `config.get` reads it. */
 export class ConfigAccess {
@@ -647,13 +680,16 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       const scopes = new Set<ConfigScope>(input.scopes ?? ['installation', 'project'])
       const layers = yield* readLayers({ project: input.project })
       const redacted: Array<string> = []
+      const machinePaths: Array<string> = []
+      // Paths first: a temporary home's random name must not read as a credential.
+      const portable = (key: string, value: Schema.Json) => (pathKeys.has(key) ? portablePaths(value, options.home, machinePaths) : value)
       const settings: Array<ExportedSetting> = definitions.flatMap(definition =>
         resolveSetting(definition, layers)
           .layers.filter(layer => (layer.source === 'installation' || layer.source === 'project') && scopes.has(layer.source))
           .map(layer => ({
             key: definition.info.key,
             scope: layer.source === 'project' ? ('project' as const) : ('installation' as const),
-            value: SecretReferences.redact(layer.value, `${layer.source}:${definition.info.key}`, redacted),
+            value: SecretReferences.redact(portable(definition.info.key, layer.value), `${layer.source}:${definition.info.key}`, redacted),
           })),
       )
       const grants = input.includePlugins === false ? null : yield* options.installedGrants ?? Effect.succeed(null)
@@ -689,13 +725,14 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
                 .filter(entry => chosen(entry.id) && (full || entry.enabled !== entry.enabledByDefault)),
               directories: (() => {
                 if (!everything) return []
-                const directories = effectiveValue(layers, 'plugins.directories')
+                const directories = portablePaths(effectiveValue(layers, 'plugins.directories') ?? [], options.home, [])
                 return Array.isArray(directories) ? directories.filter(item => typeof item === 'string') : []
               })(),
               installed,
             }
       const asked = input.sections ?? []
-      const portable = asked.length === 0 ? null : yield* PortableSections.export({ kernel: options.sections, sections: asked, device: input.device, redacted })
+      const sectionsRead =
+        asked.length === 0 ? null : yield* PortableSections.export({ kernel: options.sections, sections: asked, device: input.device, redacted })
       const base: ConfigExport = {
         format: 'maocode.config',
         version: 1,
@@ -706,15 +743,22 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         secrets: SecretReferences.aliases([
           ...settings.map(setting => setting.value),
           ...(installed ?? []),
-          ...(portable === null ? [] : [JSON.stringify(portable.sections)]),
+          ...(sectionsRead === null ? [] : [JSON.stringify(sectionsRead.sections)]),
         ]),
       }
-      const document: ConfigExport = portable === null ? base : { ...base, sections: portable.sections }
+      const document: ConfigExport = sectionsRead === null ? base : { ...base, sections: sectionsRead.sections }
       const share = yield* ConfigShare.encode(document)
       const limit = effectiveValue(layers, 'config.shareMaxBytes')
       const maxBytes = typeof limit === 'number' ? limit : defaultShareMaxBytes
       const bytes = share.length
-      const result: ExportResult = { document, share: bytes <= maxBytes ? share : null, bytes, redacted, skipped: portable?.skipped ?? [] }
+      const result: ExportResult = {
+        document,
+        share: bytes <= maxBytes ? share : null,
+        bytes,
+        redacted,
+        skipped: sectionsRead?.skipped ?? [],
+        machinePaths: [...new Set(machinePaths)],
+      }
       return result
     })
 
@@ -792,14 +836,15 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         const target = yield* targetOf(item.definition, item.entry.scope, where)
         const slot = yield* documentFor(target)
         const from = ConfigDocument.getAt(slot.before, item.definition.info.path)
-        slot.after = ConfigDocument.setAt(slot.after, item.definition.info.path, item.entry.value)
+        const value = pathKeys.has(item.entry.key) ? localPaths(item.entry.value, options.home) : item.entry.value
+        slot.after = ConfigDocument.setAt(slot.after, item.definition.info.path, value)
         changesList.push({
           key: item.entry.key,
           plugin: item.definition.info.plugin,
           scope: item.entry.scope,
-          action: ConfigDocument.sameJson(from, item.entry.value) ? 'unchanged' : 'set',
+          action: ConfigDocument.sameJson(from, value) ? 'unchanged' : 'set',
           from: from ?? null,
-          to: item.entry.value,
+          to: value,
           apply: item.definition.info.apply,
         })
       }

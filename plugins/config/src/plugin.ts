@@ -147,6 +147,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
             installedPlugins: installedFrom(handle),
             installedGrants: grantsFrom(handle),
             sections: PortableSections.fromKernel(handle.current),
+            home: runtime.home,
             history: Option.isNone(files)
               ? undefined
               : yield* ConfigHistory.file(files.value.path.join(runtime.dataDir, 'config-undo.json')).pipe(

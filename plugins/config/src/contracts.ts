@@ -384,6 +384,11 @@ export const ExportResult = Schema.Struct({
   redacted: Schema.Array(Schema.String),
   /** Sections asked for and left out, with why. */
   skipped: Schema.Array(SkippedSection),
+  /**
+   * Absolute paths outside this home, left out: they name nothing on another machine. A path inside the home travels as
+   * `<home>/…` and an import puts the importing home in its place.
+   */
+  machinePaths: Schema.Array(Schema.String),
 })
 export type ExportResult = typeof ExportResult.Type
 

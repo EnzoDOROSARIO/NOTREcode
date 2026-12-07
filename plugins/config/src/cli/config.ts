@@ -432,6 +432,8 @@ const exportDocument = (options: {
       yield* out.status(`secrets are exported as references only: ${result.document.secrets.map(alias => `secret:${alias}`).join(', ')}`)
     if (result.redacted.length > 0) yield* out.status(`replaced values that looked like credentials: ${result.redacted.join(', ')}`)
     for (const skipped of result.skipped) yield* out.status(`left out ${skipped.section}: ${skipped.reason}`)
+    if (result.machinePaths.length > 0)
+      yield* out.status(`left out paths outside this home, which name nothing on another machine: ${result.machinePaths.join(', ')}`)
   })
 
 /** What a written export holds, part by part: the settings, then each section it carries. */
