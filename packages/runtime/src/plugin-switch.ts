@@ -5,13 +5,13 @@ import { isBuiltinEnabled } from './builtin-enabled.ts'
 import { ConfigFile } from './config-file.ts'
 import { PluginControl, type PluginControlShape } from './plugin-control.ts'
 import {
-  type ConfigScope,
   PluginNotFound,
   pluginsDisable,
   pluginsEnable,
   pluginsList,
   type PluginStatus,
   type PluginSummary,
+  type SwitchScope,
 } from './plugin-switch-contracts.ts'
 
 /**
@@ -102,8 +102,13 @@ const summaryOf = (entry: Entry, loaded: ReadonlySet<string>): PluginSummary => 
   diagnostics: entry.reverted === undefined ? [managerHint] : [entry.reverted, managerHint],
 })
 
-const scopeFile = (control: PluginControlShape, scope: ConfigScope | undefined) =>
+const scopeFile = (control: PluginControlShape, scope: SwitchScope | undefined) =>
   Effect.gen(function* () {
+    if (scope === 'profile')
+      return yield* ConfigFile.failed(
+        'saving a plugin switch to a profile needs the plugin manager, which is off here',
+        'Enable it (`mao plugins enable plugin-manager`), or save the switch for this machine (drop --scope).',
+      )
     if (scope !== 'project') return control.files.installation
     if (control.files.project === null)
       return yield* ConfigFile.failed('this runtime has no project', 'Run the command from the project directory, or use the installation scope.')
@@ -115,7 +120,7 @@ const scopeFile = (control: PluginControlShape, scope: ConfigScope | undefined) 
 const changeOf = (info: GenerationInfo) => ({ generation: info.id, ...info.changes })
 
 /** Writes one `enabled` switch and applies it as one generation; the file is put back when the generation is rejected. */
-const setEnabled = (control: PluginControlShape, input: { readonly id: string; readonly scope?: ConfigScope | undefined; readonly enabled: boolean }) =>
+const setEnabled = (control: PluginControlShape, input: { readonly id: string; readonly scope?: SwitchScope | undefined; readonly enabled: boolean }) =>
   Effect.gen(function* () {
     const entry = (yield* entriesOf(control)).find(each => each.id === input.id)
     if (entry === undefined)
@@ -146,7 +151,7 @@ const setEnabled = (control: PluginControlShape, input: { readonly id: string; r
 export const pluginSwitch = Effect.gen(function* () {
   const control = yield* PluginControl
   const platform = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
-  const toggle = (input: { readonly id: string; readonly scope?: ConfigScope | undefined }, enabled: boolean) =>
+  const toggle = (input: { readonly id: string; readonly scope?: SwitchScope | undefined }, enabled: boolean) =>
     setEnabled(control, { ...input, enabled }).pipe(Effect.provideContext(platform))
   return [
     contribute(pluginsList).impl({

@@ -43,6 +43,7 @@ export {
   PluginStatus,
   PluginSummary,
   Requirement,
+  SwitchScope,
 } from '@maocode/runtime/plugin-switch-contracts'
 
 const Scope = { scope: Schema.optionalKey(ConfigScope) }

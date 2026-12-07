@@ -470,6 +470,7 @@ const projectTrustHint = (remote: boolean) =>
 const toggle = (options: {
   readonly id: string
   readonly project: boolean
+  readonly inProfile?: boolean
   readonly enabled: boolean
   readonly grant: ReadonlyArray<string>
   readonly yes: boolean
@@ -479,7 +480,8 @@ const toggle = (options: {
     Effect.gen(function* () {
       const caller = yield* Caller
       const out = yield* Output
-      const input = { id: options.id, ...(options.project ? { scope: 'project' as const } : {}) }
+      const scope = options.inProfile === true ? ('profile' as const) : options.project ? ('project' as const) : ('installation' as const)
+      const input = { id: options.id, scope }
       const result = options.enabled
         ? yield* withGrant(options, grant => caller.invokeTyped(pluginsEnable, { ...input, ...(grant.length === 0 ? {} : { grant }) }))
         : yield* caller.invoke(pluginsDisable, options.withDependents === true ? { ...input, withDependents: true } : input)
@@ -487,7 +489,7 @@ const toggle = (options: {
         result,
         Effect.gen(function* () {
           yield* out.line(
-            `${options.enabled ? 'enabled' : 'disabled'} ${(result.turnedOff ?? [result.id]).join(', ')}${options.project ? ' for this project' : ''}`,
+            `${options.enabled ? 'enabled' : 'disabled'} ${(result.turnedOff ?? [result.id]).join(', ')}${options.inProfile === true ? ' in your profile' : options.project ? ' for this project' : ''}`,
           )
           yield* describeChanges(result.files, result.generation)
           for (const followUp of result.followUps ?? []) yield* out.line(`${followUp.message} Next: ${followUp.next}`)
@@ -502,26 +504,47 @@ const projectScopeFlag = Schema.optionalKey(
   Schema.Boolean.annotate({ description: "Write this project's .maocode/config.json instead of the installation's." }),
 )
 
+const inProfileFlag = Schema.optionalKey(
+  Schema.Boolean.annotate({ description: "Save the switch in the active user profile's own file, so it travels with the profile." }),
+)
+
 const pluginIdArgument = Schema.String.annotate({ description: 'Plugin id (`mao plugins list`).' })
 
 export const enable = defineCliCommand({
   args: Schema.Struct({ id: pluginIdArgument }),
-  flags: Schema.Struct({ project: projectScopeFlag, grant: grantFlag, yes: yesFlag }),
+  flags: Schema.Struct({ project: projectScopeFlag, 'in-profile': inProfileFlag, grant: grantFlag, yes: yesFlag }),
   prepare: bootedProfile,
-  run: ({ args, flags }) => toggle({ id: args.id, project: flags.project === true, enabled: true, grant: flags.grant ?? [], yes: flags.yes === true }),
+  run: ({ args, flags }) =>
+    toggle({
+      id: args.id,
+      project: flags.project === true,
+      inProfile: flags['in-profile'] === true,
+      enabled: true,
+      grant: flags.grant ?? [],
+      yes: flags.yes === true,
+    }),
 })
 
 export const disable = defineCliCommand({
   args: Schema.Struct({ id: pluginIdArgument }),
   flags: Schema.Struct({
     project: projectScopeFlag,
+    'in-profile': inProfileFlag,
     'with-dependents': Schema.optionalKey(
       Schema.Boolean.annotate({ description: 'Also turn off the plugins that require it (`mao plugins impact <id>` lists them).' }),
     ),
   }),
   prepare: bootedProfile,
   run: ({ args, flags }) =>
-    toggle({ id: args.id, project: flags.project === true, enabled: false, grant: [], yes: false, withDependents: flags['with-dependents'] === true }),
+    toggle({
+      id: args.id,
+      project: flags.project === true,
+      inProfile: flags['in-profile'] === true,
+      enabled: false,
+      grant: [],
+      yes: false,
+      withDependents: flags['with-dependents'] === true,
+    }),
 })
 
 export const configure = defineCliCommand({

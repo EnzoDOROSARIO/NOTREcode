@@ -18,6 +18,7 @@ import { Base64 } from 'effect/encoding'
 import {
   type ConfigIssue,
   type ConfigScope,
+  type SwitchScope,
   type ConformanceResult,
   type FileChange,
   type GenerationChange,
@@ -724,6 +725,41 @@ export const makeManager = (options: ManagerOptions) =>
       })
 
     /**
+     * Where a switch is written, as the edit that writes it: a config file, or the active user profile's own file, whose
+     * settings sit under `config`. A built-in profile, or none, is refused with how to make one.
+     */
+    const switchEdit = (scope: SwitchScope | undefined) =>
+      Effect.gen(function* () {
+        if (scope !== 'profile') {
+          const file = yield* scopeFile(scope)
+          return (edit: (file: string) => Edit) => edit(file)
+        }
+        const active = (yield* control.read).profile
+        if (active?.source === 'builtin')
+          return yield* Store.failed(
+            `${active.name} is a built-in profile and cannot be edited`,
+            `Create your own from it and use it (\`mao profiles create <name> --extends ${active.name}\`, then \`mao profiles use <name>\`), then try again.`,
+          )
+        if (active === undefined || active.source === 'missing' || active.file === null)
+          return yield* Store.failed(
+            'no profile is active, so there is no profile to save the switch to',
+            'Create one and use it (`mao profiles create <name>`, then `mao profiles use <name>`), or save it for this machine (drop --scope).',
+          )
+        const file = active.file
+        return (edit: (file: string) => Edit): Edit => {
+          const inner = edit(file)
+          return {
+            file,
+            change: `config.${inner.change}`,
+            update: document => {
+              const config = document['config']
+              return { ...document, config: inner.update(isJsonObject(config) ? config : {}) }
+            },
+          }
+        }
+      })
+
+    /**
      * Writes config edits, applies them as one generation, and puts every file back when the generation is rejected:
      * the files never describe plugins that are not serving.
      */
@@ -781,7 +817,7 @@ export const makeManager = (options: ManagerOptions) =>
 
     const setEnabled = (input: {
       readonly id: string
-      readonly scope?: ConfigScope | undefined
+      readonly scope?: SwitchScope | undefined
       readonly enabled: boolean
       readonly grant?: ReadonlyArray<string> | undefined
       readonly withDependents?: boolean | undefined
@@ -833,8 +869,8 @@ export const makeManager = (options: ManagerOptions) =>
         if (input.enabled && lock !== undefined) yield* checkGrant({ id: known.id, manifest: known.manifest, granted, retry: `mao plugins enable ${known.id}` })
         const regrant = lock !== undefined && !sameTokens(lock.grant, granted)
         const extra = regrant ? yield* place([{ id: known.id, entry: { ...lock, grant: granted } }]) : []
-        const file = yield* scopeFile(input.scope)
-        const result = yield* transact({ edits: [settingEdit({ file, known, key: 'enabled', value: input.enabled })], extra })
+        const target = yield* switchEdit(input.scope)
+        const result = yield* transact({ edits: [target(file => settingEdit({ file, known, key: 'enabled', value: input.enabled }))], extra })
         const grantFiles = regrant ? [Store.describeChange(lockFile, `${known.id}: grant ${granted.join(', ') || '(none)'}`)] : []
         return { id: known.id, files: [...grantFiles, ...result.files], generation: changeOf(result.info) }
       })
@@ -843,14 +879,14 @@ export const makeManager = (options: ManagerOptions) =>
      * Turns `known` off with every turned-on plugin that requires it, directly or transitively, as one generation: one
      * config edit per plugin, applied together, so nothing is ever left on without what it needs.
      */
-    const disableWithDependents = (collected: Collected, known: Known, scope: ConfigScope | undefined) =>
+    const disableWithDependents = (collected: Collected, known: Known, scope: SwitchScope | undefined) =>
       Effect.gen(function* () {
         const registry = yield* registryOf(collected.kernel)
         const reach = reachOf(collected, known, registry.byPlugin)
         const going = [known, ...reach.dependents.turnsOff.flatMap(id => collected.known.filter(each => each.id === id))]
         yield* Effect.forEach(going, toggleable, { discard: true })
-        const file = yield* scopeFile(scope)
-        const result = yield* transact({ edits: going.map(each => settingEdit({ file, known: each, key: 'enabled', value: false })) })
+        const target = yield* switchEdit(scope)
+        const result = yield* transact({ edits: going.map(each => target(file => settingEdit({ file, known: each, key: 'enabled', value: false }))) })
         const nodes = collected.known.map(each => ({
           id: each.id,
           configured: each.configured,
@@ -1436,9 +1472,9 @@ export const makeManager = (options: ManagerOptions) =>
       sync,
       remove,
       permissions,
-      enable: (input: { readonly id: string; readonly scope?: ConfigScope | undefined; readonly grant?: ReadonlyArray<string> | undefined }) =>
+      enable: (input: { readonly id: string; readonly scope?: SwitchScope | undefined; readonly grant?: ReadonlyArray<string> | undefined }) =>
         setEnabled({ ...input, enabled: true }),
-      disable: (input: { readonly id: string; readonly scope?: ConfigScope | undefined; readonly withDependents?: boolean | undefined }) =>
+      disable: (input: { readonly id: string; readonly scope?: SwitchScope | undefined; readonly withDependents?: boolean | undefined }) =>
         setEnabled({ ...input, enabled: false }),
       configure,
       ...packs,
