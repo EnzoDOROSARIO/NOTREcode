@@ -1,7 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host } from '@maocode/host'
-import { Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio, Stream } from 'effect'
+import { Console, DateTime, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { GateCache } from '../gate-cache/cache.ts'
@@ -9,6 +9,7 @@ import { WorkspaceGraph } from '../workspace-cycles/cycles.ts'
 import { expandInclude, plan } from './affected.ts'
 import { typecheckInputs } from './inputs.ts'
 import { checkersOverride, defaultCheckerCount } from './limits.ts'
+import { MachineLock } from './machine-lock.ts'
 
 /**
  * `node --run typecheck`: typecheck what a change can affect, with a bounded amount of memory, and skip the run when
@@ -36,6 +37,8 @@ const usage = [
   'Environment:',
   '  MAOCODE_TYPECHECK_BASE      the revision the changed files are read against (default: origin/main, then main)',
   '  MAOCODE_TYPECHECK_CHECKERS  tsrs checker threads, 1 to 32 (default: 4)',
+  '  MAOCODE_TYPECHECK_LOCK      off: skip the one-typecheck-per-machine wait (CI, a machine with memory to spare)',
+  '  MAOCODE_TYPECHECK_LOCK_DIR  where that lock lives (default: $XDG_CACHE_HOME/maocode, then ~/.cache/maocode)',
 ].join('\n')
 
 class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String, hint: Schema.String }) {
@@ -157,7 +160,7 @@ const writeScopedConfig = (options: {
   })
 
 /** tsrs over one config, with the checker bound and the incremental state it keeps between runs. */
-const typecheck = (options: {
+const tsrs = (options: {
   readonly root: string
   readonly config: string
   readonly buildInfo: string
@@ -202,6 +205,28 @@ const typecheck = (options: {
       return true
     }),
   )
+
+/**
+ * tsrs behind the machine-wide lock (`machine-lock.ts`): a second typecheck on this machine waits for the first,
+ * printing who holds it, instead of starting another multi-GiB checker.
+ */
+const typecheck = Effect.fn('typecheck run')(function* (options: Parameters<typeof tsrs>[0]) {
+  const host = yield* Host
+  const env = yield* host.env
+  const directory = MachineLock.directoryOf(env)
+  if (MachineLock.disabled(env) || directory === undefined) return yield* tsrs(options)
+  const since = `${DateTime.formatIso(yield* DateTime.now).slice(11, 19)} UTC`
+  return yield* MachineLock.hold({
+    directory,
+    pid: host.pid,
+    token: `${options.root} since ${since}`,
+    isAlive: host.isAlive,
+    pollEvery: '1 second',
+    onWait: holder =>
+      Console.log(`typecheck: waiting for the typecheck already running on this machine, ${holder} (MAOCODE_TYPECHECK_LOCK=off skips the wait)`),
+    run: tsrs(options),
+  })
+})
 
 interface Arguments {
   readonly all: boolean

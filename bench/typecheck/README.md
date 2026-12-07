@@ -45,6 +45,33 @@ Read it as: the local change an agent makes most of the time costs 0.66 s and 26
 the last green run. A change the whole repository can see (the kernel, the lockfile, a root tsconfig) pays the
 whole-repository run, now at four checkers.
 
+## One typecheck per machine, and why seeding a fresh workspace does not pay (2026-12-07)
+
+Measured on the owner's Mac (Apple M4, 10 cores, 24 GiB, Node 24.11, tsrs 7.1.0-beta.tsrs4, load < 3, one run at a
+time, `/usr/bin/time -l node tooling/typecheck/main.ts --all --no-cache`):
+
+| whole-repository run                                     | wall   | peak RSS |
+| -------------------------------------------------------- | ------ | -------- |
+| cold (no `.tsbuildinfo`)                                 | 6.26 s | 2996 MiB |
+| seeded from the newest sibling workspace (same lockfile) | 7.63 s | 3109 MiB |
+| own state, nothing changed                               | 2.82 s | 811 MiB  |
+| own state copied back with an old mtime, nothing changed | 2.88 s | 809 MiB  |
+| own state, one comment line added to a leaf plugin file  | 7.38 s | 3076 MiB |
+| own state, one new file                                  | 6.48 s | 2273 MiB |
+
+tsrs reuses its incremental state only for a tree identical to the one it last checked: one changed comment re-checks
+the whole program. The state is portable (relative paths, no mtime check: the copied row), but a fresh workspace's tree
+never matches a sibling's last-checked tree (on 2026-12-07 the closest of 78 siblings differed in 369 files from
+main), so seeding the cache from a sibling was measured, found to cost as much as cold, and not shipped. The warm rows
+above are the same case: the probe file is planted again with the same content.
+
+What does bound the memory is the lock: `node --run typecheck` and `typecheck:all` take a per-user lock
+(`$XDG_CACHE_HOME/maocode/typecheck.lock`, else `~/.cache/maocode/typecheck.lock`, `tooling/typecheck/machine-lock.ts`)
+around tsrs, so a second run on the same machine prints the holder's pid and workspace and waits instead of starting
+another 3 GiB checker. A holder whose pid is gone is reclaimed; a gate-cache skip never takes the lock;
+`MAOCODE_TYPECHECK_LOCK=off` opts out (CI, a machine with memory to spare). Editor `tsrs --lsp` processes (0.9–1.1 GiB
+each loading the project) are outside it.
+
 ## What the two modes do
 
 1. `node --run typecheck` reads the changed files against `origin/main` (then `main`; `MAOCODE_TYPECHECK_BASE` names
