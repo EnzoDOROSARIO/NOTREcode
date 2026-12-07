@@ -3,7 +3,7 @@ import { Host } from '@maocode/host'
 import { Clock, Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { sharedServerSlots } from '../src/shared-server/attach.ts'
-import { scratch } from './harness.ts'
+import { scratch, withScript } from './harness.ts'
 import { spawnPty, type PtySession } from './pty.ts'
 import { daemonKnobs, eventually, platform, readServer, spawnDaemon } from './shared-server.ts'
 
@@ -121,7 +121,7 @@ describe('a turn on a real terminal', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        yield* dirs.writeFile(dirs.file('turns.json'), JSON.stringify([{ text: ['A prose ', 'answer.'] }]))
+        const scripted = yield* withScript(dirs, [{ text: ['A prose ', 'answer.'] }])
         const session = yield* Effect.acquireRelease(
           spawnPty({
             args: ['-p', 'hi'],
@@ -131,7 +131,7 @@ describe('a turn on a real terminal', () => {
               MAOCODE_HOME: dirs.home,
               MAOCODE_PROJECT: dirs.project,
               MAOCODE_SHARED_SERVER: 'off',
-              MAOCODE_SCRIPTED_MODEL: dirs.file('turns.json'),
+              ...scripted,
               PATH: globalThis.process?.env?.PATH ?? '/usr/bin:/bin',
               // A terminal that is not `dumb` and a person who did not set NO_COLOR: the CLI may redraw a line here.
               TERM: 'xterm-256color',

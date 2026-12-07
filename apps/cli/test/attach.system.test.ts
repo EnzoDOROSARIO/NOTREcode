@@ -6,7 +6,7 @@ import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { connect } from '@maocode/transport/client'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Deferred, Effect, FileSystem, Path, Queue, Stream } from 'effect'
-import { scratch } from './harness.ts'
+import { scratch, withScript } from './harness.ts'
 
 /**
  * G3 on the CLI (`plans/05-execution-durability.md`): a turn driven by `mao serve` keeps running while its clients come and
@@ -89,16 +89,15 @@ describe('attaching to a turn another process is driving', () => {
         // A FIFO makes the gate: a tool that opens it for reading blocks until the test opens it for writing.
         const fifo = yield* spawner.spawn(ChildProcess.make('mkfifo', [gate]))
         assert.strictEqual(Number(yield* fifo.exitCode), 0)
-        const script = path.join(dirs.project, 'turns.json')
-        yield* fs.writeFileString(
-          script,
-          JSON.stringify([{ text: ['before the gate '], toolCalls: [{ name: 'fs_read', params: { path: 'gate' } }] }, { text: ['after the gate'] }]),
-        )
+        const scripted = yield* withScript(dirs, [
+          { text: ['before the gate '], toolCalls: [{ name: 'fs_read', params: { path: 'gate' } }] },
+          { text: ['after the gate'] },
+        ])
         yield* serverConfig(dirs, fs, path)
         const { mao, client } = yield* liveHome({
           spawner,
           entry,
-          env: { MAOCODE_HOME: dirs.home, MAOCODE_PROJECT: dirs.project, MAOCODE_SECRET_ME: 'me-token', MAOCODE_SCRIPTED_MODEL: script },
+          env: { MAOCODE_HOME: dirs.home, MAOCODE_PROJECT: dirs.project, MAOCODE_SECRET_ME: 'me-token', ...scripted },
         })
         const thread = yield* client.invoke(threadsCreate, { title: 'attach' })
         yield* client.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Read the gate' }] })
@@ -137,13 +136,12 @@ describe('attaching to a turn another process is driving', () => {
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const entry = yield* path.fromFileUrl(main)
-        const script = path.join(dirs.project, 'turns.json')
-        yield* fs.writeFileString(script, JSON.stringify([{ text: ['finished before anyone watched'] }]))
+        const scripted = yield* withScript(dirs, [{ text: ['finished before anyone watched'] }])
         yield* serverConfig(dirs, fs, path)
         const { mao, client } = yield* liveHome({
           spawner,
           entry,
-          env: { MAOCODE_HOME: dirs.home, MAOCODE_PROJECT: dirs.project, MAOCODE_SECRET_ME: 'me-token', MAOCODE_SCRIPTED_MODEL: script },
+          env: { MAOCODE_HOME: dirs.home, MAOCODE_PROJECT: dirs.project, MAOCODE_SECRET_ME: 'me-token', ...scripted },
         })
         const thread = yield* client.invoke(threadsCreate, { title: 'finished' })
         yield* client.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Answer once' }] })
