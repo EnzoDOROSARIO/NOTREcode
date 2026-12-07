@@ -1672,5 +1672,7 @@ const packSource = (entry: LockEntry): PackSource => {
     }
     case 'Npm':
       return { source: `npm:${source.spec}` }
+    case 'Standard':
+      return { source: 'maocode:standard' }
   }
 }

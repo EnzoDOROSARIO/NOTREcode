@@ -39,7 +39,43 @@ const ScopeChain = Schema.Struct({
 export const ServerToken = Schema.Struct({ token: SecretReference, participant: ConfiguredParticipant, scope: Schema.optionalKey(ScopeChain) })
 export type ServerToken = typeof ServerToken.Type
 
-const BuiltinSettings = Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean), config: Schema.optionalKey(Schema.Json) })
+/**
+ * Where an install fetches a plugin (plans/work/cli-core-split.md S2): `maocode:standard` (the signed standard pack that
+ * ships beside the binary), `npm:<package>`, `github:<owner>/<repo>[#ref]`, or `workspace:` (this checkout's own package).
+ */
+const PluginSourceSpec = Schema.String.check(
+  Schema.isPattern(/^(?:maocode:standard|workspace:|npm:\S+|github:[\w.-]+\/[\w.-]+(?:#\S+)?)$/u, {
+    message: 'expected a plugin source: "maocode:standard", "npm:<package>", "github:<owner>/<repo>" or "workspace:"',
+  }),
+)
+
+const versionPart = String.raw`(?:0|[1-9]\d*|[xX*])(?:\.(?:0|[1-9]\d*|[xX*])){0,2}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?`
+const versionComparator = String.raw`(?:[\^~]|[<>]=?|=)?v?${versionPart}`
+const versionSet = String.raw`(?:${versionPart} - ${versionPart}|${versionComparator}(?: +${versionComparator})*)`
+
+/** An npm-style semver range (`^1.2.0`, `0.4.x`, `>=1.0.0 <2.0.0 || 3.x`): an install resolves it once and pins it in the lock. */
+const VersionRange = Schema.String.check(
+  Schema.isPattern(new RegExp(String.raw`^\s*${versionSet}(?:\s*\|\|\s*${versionSet})*\s*$`, 'u'), {
+    message: 'expected a semver range, such as "^1.2.0", "0.4.x" or ">=1.0.0 <2.0.0"',
+  }),
+)
+
+/**
+ * One plugin's entry: its switch and config, and (S2) the source and range an install fetches it from. A boot reads only
+ * `enabled` and `config`; `source` and `version` are read by an install, which pins what it resolved in `plugins.lock.json`.
+ */
+const BuiltinSettings = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.Boolean),
+  config: Schema.optionalKey(Schema.Json),
+  source: Schema.optionalKey(PluginSourceSpec),
+  version: Schema.optionalKey(VersionRange),
+}).check(
+  Schema.makeFilter(entry =>
+    entry.version !== undefined && entry.source === undefined
+      ? 'a version range needs a source to resolve it against: add "source" ("maocode:standard", "npm:<package>", "github:<owner>/<repo>" or "workspace:")'
+      : undefined,
+  ),
+)
 type BuiltinSettings = typeof BuiltinSettings.Type
 
 const Probation = Schema.Struct({

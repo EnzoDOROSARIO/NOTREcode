@@ -111,6 +111,8 @@ const describeSource = (source: PluginSource): string => {
       return `${source.url}${source.ref === undefined ? '' : `#${source.ref}`}${source.path === undefined ? '' : ` (${source.path})`}`
     case 'Npm':
       return tarballUrl.test(source.spec) ? source.spec : `npm:${source.spec}`
+    case 'Standard':
+      return `maocode:standard (${source.package})`
   }
 }
 
@@ -161,6 +163,11 @@ const fetchSource = (options: { readonly source: PluginSource; readonly stage: s
         })
         return { root: path.join(unpacked, 'package'), resolved: { version: first.version } satisfies Resolved }
       }
+      case 'Standard':
+        return yield* Store.failed(
+          `${source.package} comes from the standard pack, which is installed together with the mao binary`,
+          'Reinstall maocode with its installer (install.sh), which installs the binary and its standard pack as one pair.',
+        )
     }
   })
 

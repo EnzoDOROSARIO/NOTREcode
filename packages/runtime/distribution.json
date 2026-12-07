@@ -161,108 +161,304 @@
     "format": "maocode.profile",
     "version": 1,
     "name": "release",
-    "description": "The built-in set a release ships. Each entry keeps its own default; this profile switches nothing.",
+    "description": "The built-in set a release ships, each from the standard pack. Each entry keeps its own default; this profile switches nothing.",
     "config": {
       "plugins": {
         "builtin": {
-          "threads": {},
-          "runs": {},
-          "inbox": {},
-          "notification-routing": {},
-          "mcp": {},
-          "usage": {},
-          "decisions": {},
-          "tracing": {},
-          "health": {},
-          "budgets": {},
-          "triggers": {},
-          "delegation": {},
-          "goals": {},
-          "decide": {},
-          "plans": {},
-          "handoff": {},
-          "host-open": {},
-          "project-scripts": {},
-          "host-monitor": {},
-          "advisor": {},
-          "reviews": {},
-          "relay": {},
-          "carrier-lan": {},
-          "carrier-iroh": {},
-          "backlog": {},
-          "best-of": {},
-          "evals": {},
-          "workflows": {},
-          "agent-browser": {},
-          "integration-queue": {},
-          "cache": {},
-          "agent-mail": {},
-          "thread-notify": {},
-          "thread-titles": {},
-          "workstream": {},
-          "task-collab": {},
-          "skills": {},
-          "prompt-stash": {},
-          "whiteboard": {},
-          "ui-kit": {},
-          "launcher": {},
-          "web-tools": {},
-          "artifacts": {},
-          "share-links": {},
-          "portals": {},
-          "team": {},
-          "chat-bridge": {},
-          "backup": {},
-          "doctor": {},
-          "secrets": {},
-          "secret-stores": {},
-          "secret-vaults": {},
-          "secret-sharing": {},
-          "pr-steward": {},
-          "pools": {},
-          "discovery": {},
-          "drafts": {},
-          "spaces": {},
-          "members": {},
-          "presence": {},
-          "participants": {},
-          "server-clients": {},
-          "docklayout": {},
-          "webmcp": {},
-          "tui": {},
-          "web": {},
-          "web-app": {},
-          "web-auth": {},
-          "notification-os": {},
-          "invites": {},
-          "drop": {},
-          "tweet-context": {},
-          "compositions": {},
-          "external-hooks": {},
-          "dsh-compat": {},
-          "policies": {},
-          "references": {},
-          "agent-plan": {},
-          "project-checks": {},
-          "self-improve": {},
-          "agent-presets": {},
-          "agents": {},
-          "agent-toolkit": {},
-          "timestamps": {},
-          "diagrams": {},
-          "fork-sync": {},
-          "inspect": {},
-          "annotations": {},
-          "comments": {},
-          "keep-awake": {},
-          "starters": {},
-          "side-chat": {},
-          "leftovers": {},
-          "activity": {},
-          "catch-up": {},
-          "themes": {},
-          "tailscale": {},
-          "tunnel": {}
+          "threads": {
+            "source": "maocode:standard"
+          },
+          "runs": {
+            "source": "maocode:standard"
+          },
+          "inbox": {
+            "source": "maocode:standard"
+          },
+          "notification-routing": {
+            "source": "maocode:standard"
+          },
+          "mcp": {
+            "source": "maocode:standard"
+          },
+          "usage": {
+            "source": "maocode:standard"
+          },
+          "decisions": {
+            "source": "maocode:standard"
+          },
+          "tracing": {
+            "source": "maocode:standard"
+          },
+          "health": {
+            "source": "maocode:standard"
+          },
+          "budgets": {
+            "source": "maocode:standard"
+          },
+          "triggers": {
+            "source": "maocode:standard"
+          },
+          "delegation": {
+            "source": "maocode:standard"
+          },
+          "goals": {
+            "source": "maocode:standard"
+          },
+          "decide": {
+            "source": "maocode:standard"
+          },
+          "plans": {
+            "source": "maocode:standard"
+          },
+          "handoff": {
+            "source": "maocode:standard"
+          },
+          "host-open": {
+            "source": "maocode:standard"
+          },
+          "project-scripts": {
+            "source": "maocode:standard"
+          },
+          "host-monitor": {
+            "source": "maocode:standard"
+          },
+          "advisor": {
+            "source": "maocode:standard"
+          },
+          "reviews": {
+            "source": "maocode:standard"
+          },
+          "relay": {
+            "source": "maocode:standard"
+          },
+          "carrier-lan": {
+            "source": "maocode:standard"
+          },
+          "carrier-iroh": {
+            "source": "maocode:standard"
+          },
+          "backlog": {
+            "source": "maocode:standard"
+          },
+          "best-of": {
+            "source": "maocode:standard"
+          },
+          "evals": {
+            "source": "maocode:standard"
+          },
+          "workflows": {
+            "source": "maocode:standard"
+          },
+          "agent-browser": {
+            "source": "maocode:standard"
+          },
+          "integration-queue": {
+            "source": "maocode:standard"
+          },
+          "cache": {
+            "source": "maocode:standard"
+          },
+          "agent-mail": {
+            "source": "maocode:standard"
+          },
+          "thread-notify": {
+            "source": "maocode:standard"
+          },
+          "thread-titles": {
+            "source": "maocode:standard"
+          },
+          "workstream": {
+            "source": "maocode:standard"
+          },
+          "task-collab": {
+            "source": "maocode:standard"
+          },
+          "skills": {
+            "source": "maocode:standard"
+          },
+          "prompt-stash": {
+            "source": "maocode:standard"
+          },
+          "whiteboard": {
+            "source": "maocode:standard"
+          },
+          "ui-kit": {
+            "source": "maocode:standard"
+          },
+          "launcher": {
+            "source": "maocode:standard"
+          },
+          "web-tools": {
+            "source": "maocode:standard"
+          },
+          "artifacts": {
+            "source": "maocode:standard"
+          },
+          "share-links": {
+            "source": "maocode:standard"
+          },
+          "portals": {
+            "source": "maocode:standard"
+          },
+          "team": {
+            "source": "maocode:standard"
+          },
+          "chat-bridge": {
+            "source": "maocode:standard"
+          },
+          "backup": {
+            "source": "maocode:standard"
+          },
+          "doctor": {
+            "source": "maocode:standard"
+          },
+          "secrets": {
+            "source": "maocode:standard"
+          },
+          "secret-stores": {
+            "source": "maocode:standard"
+          },
+          "secret-vaults": {
+            "source": "maocode:standard"
+          },
+          "secret-sharing": {
+            "source": "maocode:standard"
+          },
+          "pr-steward": {
+            "source": "maocode:standard"
+          },
+          "pools": {
+            "source": "maocode:standard"
+          },
+          "discovery": {
+            "source": "maocode:standard"
+          },
+          "drafts": {
+            "source": "maocode:standard"
+          },
+          "spaces": {
+            "source": "maocode:standard"
+          },
+          "members": {
+            "source": "maocode:standard"
+          },
+          "presence": {
+            "source": "maocode:standard"
+          },
+          "participants": {
+            "source": "maocode:standard"
+          },
+          "server-clients": {
+            "source": "maocode:standard"
+          },
+          "docklayout": {
+            "source": "maocode:standard"
+          },
+          "webmcp": {
+            "source": "maocode:standard"
+          },
+          "tui": {
+            "source": "maocode:standard"
+          },
+          "web": {
+            "source": "maocode:standard"
+          },
+          "web-app": {
+            "source": "maocode:standard"
+          },
+          "web-auth": {
+            "source": "maocode:standard"
+          },
+          "notification-os": {
+            "source": "maocode:standard"
+          },
+          "invites": {
+            "source": "maocode:standard"
+          },
+          "drop": {
+            "source": "maocode:standard"
+          },
+          "tweet-context": {
+            "source": "maocode:standard"
+          },
+          "compositions": {
+            "source": "maocode:standard"
+          },
+          "external-hooks": {
+            "source": "maocode:standard"
+          },
+          "dsh-compat": {
+            "source": "maocode:standard"
+          },
+          "policies": {
+            "source": "maocode:standard"
+          },
+          "references": {
+            "source": "maocode:standard"
+          },
+          "agent-plan": {
+            "source": "maocode:standard"
+          },
+          "project-checks": {
+            "source": "maocode:standard"
+          },
+          "self-improve": {
+            "source": "maocode:standard"
+          },
+          "agent-presets": {
+            "source": "maocode:standard"
+          },
+          "agents": {
+            "source": "maocode:standard"
+          },
+          "agent-toolkit": {
+            "source": "maocode:standard"
+          },
+          "timestamps": {
+            "source": "maocode:standard"
+          },
+          "diagrams": {
+            "source": "maocode:standard"
+          },
+          "fork-sync": {
+            "source": "maocode:standard"
+          },
+          "inspect": {
+            "source": "maocode:standard"
+          },
+          "annotations": {
+            "source": "maocode:standard"
+          },
+          "comments": {
+            "source": "maocode:standard"
+          },
+          "keep-awake": {
+            "source": "maocode:standard"
+          },
+          "starters": {
+            "source": "maocode:standard"
+          },
+          "side-chat": {
+            "source": "maocode:standard"
+          },
+          "leftovers": {
+            "source": "maocode:standard"
+          },
+          "activity": {
+            "source": "maocode:standard"
+          },
+          "catch-up": {
+            "source": "maocode:standard"
+          },
+          "themes": {
+            "source": "maocode:standard"
+          },
+          "tailscale": {
+            "source": "maocode:standard"
+          },
+          "tunnel": {
+            "source": "maocode:standard"
+          }
         }
       }
     }

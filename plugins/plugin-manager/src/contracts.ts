@@ -54,6 +54,11 @@ export const PluginSource = Schema.Union([
   Schema.TaggedStruct('Git', { url: Schema.String, ref: Schema.optionalKey(Schema.String), path: Schema.optionalKey(Schema.String) }),
   /** Anything `npm pack` accepts: `name`, `name@1.2.x`, `@scope/name@latest`. */
   Schema.TaggedStruct('Npm', { spec: Schema.String }),
+  /**
+   * A first-party plugin from the signed standard pack the binary ships with (`maocode:standard` in a profile,
+   * plans/work/cli-core-split.md S2): the pack installs it with the binary, so nothing fetches it on its own.
+   */
+  Schema.TaggedStruct('Standard', { package: Schema.String }),
 ])
 export type PluginSource = typeof PluginSource.Type
 

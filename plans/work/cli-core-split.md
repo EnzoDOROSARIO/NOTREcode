@@ -64,14 +64,29 @@ change every boot past `--help` died on `Cannot find package '@maocode/relay'`, 
 generated command of a missing plugin (`mao goals list`) still hints `mao plugins enable goals`; `plugins list` shows a
 missing entry as "settings only", not "not installed"; `mao plugins sync` does not exist until C5, so the hint names a
 build that ships the plugin; the bootstrap alone (S1 without S15) still needs 18 carried packages.
-| C2 | Profile `plugins.<id>.source/version` (S2) decoded by `UserProfileFile`; `plugins.lock.json` entries for first-party sources; the distribution's default profile rewritten in that form | `packages/runtime/test/` profile decode cases (valid, missing source, bad range) | open |
+| C2 | Profile `plugins.<id>.source/version` (S2) decoded by `UserProfileFile`; `plugins.lock.json` entries for first-party sources; the distribution's default profile rewritten in that form | `packages/runtime/test/` profile decode cases (valid, missing source, bad range) | built 2026-12-07 (below) |
+
+**C2 as built (2026-12-07).** A plugin entry (`plugins.builtin.<id>` and `plugins.installed.<id>`, in a profile and in
+every config layer that shares the entry Schema) takes `source` (`maocode:standard`, `npm:<package>`,
+`github:<owner>/<repo>[#ref]`, `workspace:`) and `version` (an npm-style semver range); a range without a source is
+refused, and so is anything else (`packages/runtime/test/profile-plugin-source.test.ts`, 5 cases, failed first). A boot
+reads neither field: an install resolves them (C5). `plugins.lock.json` takes a `Standard` source (`{ package }`) next to
+`Local`, `Git` and `Npm` (`plugins/plugin-manager/test/lock-standard.test.ts`); refreshing one on its own fails with the
+installer as the hint, since the pack installs with the binary. The distribution's default profile names every built-in
+`source: "maocode:standard"` with no range: the standard pack's version is the binary's own (S13 installs them as one
+generation), so a range there would be a second record of the same fact.
+
+**Startup gate after C1 + C2 (2026-12-07, emi, load 10–19).** Node bundles of `main@origin` `9301c4c8` (before) and this
+stack (after), `node apps/cli/build.ts --no-binaries`, `bench/forge/f1-f5/measure-boot.ts --runs 30` alternating one run
+of each: paired median deltas `--help` +4.6 ms, `status` +0.3 ms, `threads list` +3.4 ms, `config get` −7.0 ms on
+380–1 980 ms walls, inside the noise; hyperfine `--version` 46.8 vs 46.2 ms. Not slower. Both bundles: 649 chunks.
 | C3 | Pack build: `tooling/composition/pack.ts` builds one built-in into a pack against the plugin-API registry; the registry grows a contract-module table generated from the `contracts` subpaths; packs carry `apiVersion` (S13) | two packs that share a real contract (one calls the other's operation) load in a runtime that bundles neither: one `effect` instance, Schema and service identity across them, an incompatible pack refused before activation, and the same locked pair through the Workers forge (S9) | open |
 | C4 | Load plan: the boot reads lock + distribution into a cached plan and imports packs by absolute path; missing pack → typed error with the install command | boot test on a scratch home with and without the pack; startup bench against the composition baseline | open |
 | C5 | `mao plugins sync [--frozen]`, `setup` and `upgrade` install the standard pack (staged, verified against `SHA256SUMS` + signature, one-generation switch, revert) | system test on a local release directory: concurrent syncs, an install interrupted after staging, revert to a bootable generation | open |
 | C6 | Release: `build.ts --targets` emits a core-only binary and `maocode-standard-<version>.tar.zst`; `release-cli.yml` and `install.sh` ship and fetch it; `apps/cli/package.json` drops the plugin dependencies the core no longer imports | release dry run on cachyos; `forge-graph.ts` before/after | open |
 | C7 | Migrate `distribution.json`: `packages` becomes the standard pack's contents, `core` the binary's, `profile` the default profile in S2 form; `tooling/composition` checks follow | `tooling/composition/test/boundary.test.ts` | open |
 
-Resume here (2026-12-07): C0 built (`vsqqklou`), C0b measured (S11 back to the owner: the pack removes 14 %), C1 built for the CLI (MCP, web, TUI and the "not installed" wording left, see C1 as built); next C2; C3, C5 and C6 wait on the owner's S11 ruling. Startup gate: [composability §3](composability.md#3-performance-gates-todays-numbers-are-the-floor).
+Resume here (2026-12-07): C0 built (`vsqqklou`), C0b measured (S11 back to the owner: the pack removes 14 %), C1 built for the CLI (MCP, web, TUI and the "not installed" wording left, see C1 as built), C2 built; next the rest of C1, then C4 (load plan); C3, C5 and C6 wait on the owner's S11 ruling. Startup gate: [composability §3](composability.md#3-performance-gates-todays-numbers-are-the-floor).
 
 ## Council
 

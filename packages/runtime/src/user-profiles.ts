@@ -582,8 +582,10 @@ const overlay = (options: {
   // spells; an entry that sets no field therefore means "shipped, default unchanged". Those keys are the registry's
   // catalog and boot order (`builtins.ts`), not an installation setting: layering them would hand every boot 67 config
   // ids to validate, including ones the entry point at hand ships no code for.
+  // `source` and `version` say where an install fetches the entry (plans/work/cli-core-split.md S2); a boot reads neither, so
+  // an entry that sets only them is as unswitched as an empty one.
   const listed = distribution.plugins?.builtin ?? {}
-  const switched = Object.fromEntries(Object.entries(listed).filter(([, settings]) => Object.keys(settings).length > 0))
+  const switched = Object.fromEntries(Object.entries(listed).filter(([, settings]) => settings.enabled !== undefined || settings.config !== undefined))
   const defaults = distribution.plugins === undefined ? distribution : { ...distribution, plugins: { ...distribution.plugins, builtin: switched } }
   const merged = layer(layer(defaults, { plugins: installation.plugins ?? {} }), options.profile?.config ?? {})
   const installationMode = installation.approvals?.mode ?? defaults.approvals?.mode
