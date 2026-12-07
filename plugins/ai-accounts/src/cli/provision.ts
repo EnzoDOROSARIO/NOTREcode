@@ -1,4 +1,4 @@
-import { Caller, CliSettings, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
+import { Caller, CliSettings, defineCliCommand, failure, Output, padToWidth, render } from '@maocode/cli-plugin'
 import { presentation } from '@maocode/cli-plugin/presentation'
 import { Effect, Schema } from 'effect'
 import {
@@ -85,7 +85,7 @@ const receiptsTable = (receipts: ReadonlyArray<ProvisionReceipt>, width: number)
       ...(index === 0 ? [] : ['']),
       ...presentation.keyValues(receiptsHeadings.map((key, column) => ({ key, value: row[column] }))),
     ])
-  const pad = (cell: string, column: number) => cell + ' '.repeat(Math.max(0, (widths[column] ?? 0) - presentation.cellWidth(cell)))
+  const pad = (cell: string, column: number) => padToWidth(cell, widths[column] ?? 0, 'left')
   return [[...receiptsHeadings], ...rows].map(cells => cells.map(pad).join('  ').trimEnd())
 }
 

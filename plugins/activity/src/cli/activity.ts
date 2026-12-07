@@ -2,7 +2,7 @@
    what the command and its test share, and folding them into a class would only rename what both call. */
 import { type ActivityEntry, activityList, type KindReport } from '@maocode/activity/contracts'
 import { presentation } from '@maocode/cli-plugin/presentation'
-import { Caller, CliSettings, defineCliCommand, Output, render, renderElement } from '@maocode/cli-plugin'
+import { Caller, CliSettings, defineCliCommand, Output, padToWidth, render, renderElement } from '@maocode/cli-plugin'
 import { Clock, Effect, Ref, Schema } from 'effect'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
@@ -68,9 +68,6 @@ const AgeWidth = 8
 /** The kind column: the longest shipped kind (`decision`) fits, and a plugin's own name keeps its row aligned. */
 const KindWidth = 8
 
-/** Pads to a count of terminal cells, not characters: a CJK or emoji title must not shift the columns. */
-const pad = (text: string, width: number) => `${text}${' '.repeat(Math.max(0, width - presentation.cellWidth(text)))}`
-
 /**
  * The word a level reads as. `info` is the timeline's normal and prints nothing, so the loud rows are the ones that
  * stand out; `warn` and `error` are named in a word (`statusLabel`), never in colour alone.
@@ -95,7 +92,7 @@ export const rowLines = (options: {
 }): ReadonlyArray<string> =>
   presentation.keyValues(
     options.entries.map(entry => ({
-      key: `${pad(TextKit.age({ now: options.now, at: entry.at, style: 'row' }), AgeWidth)}${pad(entry.kind, KindWidth)}`,
+      key: `${padToWidth(TextKit.age({ now: options.now, at: entry.at, style: 'row' }), AgeWidth, 'left')}${padToWidth(entry.kind, KindWidth, 'left')}`,
       value: `${levelOf(entry.level, options.color === true)}${entry.title}${entry.inspect === null ? '' : `  next: ${entry.inspect}`}`,
     })),
     { width: options.width },
@@ -111,7 +108,9 @@ export const emptyLines = (): ReadonlyArray<string> =>
 /** The lines beside the rows: an entry's detail and the kinds that could not be read, both diagnostics (stderr). */
 const noteLines = (page: Page): ReadonlyArray<string> => [
   ...page.entries.flatMap(entry => (entry.detail === null ? [] : [entry.detail])),
-  ...page.kinds.filter(kind => kind.state !== 'ok').map(kind => `${pad(kind.kind, 10)}${pad(kind.state, 12)}${kind.message ?? ''}`),
+  ...page.kinds
+    .filter(kind => kind.state !== 'ok')
+    .map(kind => `${padToWidth(kind.kind, 10, 'left')}${padToWidth(kind.state, 12, 'left')}${kind.message ?? ''}`),
 ]
 
 /** A page as a person reads it: rows on stdout, the details and the unreadable kinds on stderr. */

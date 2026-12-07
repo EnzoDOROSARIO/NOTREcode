@@ -19,7 +19,7 @@ import {
 } from '../contracts.ts'
 import { runsGet } from '@maocode/runs/contracts'
 import { Clock, Effect, Option, Schema, Terminal } from 'effect'
-import { Caller, type CallerShape, Output, defineCliCommand, failure, render } from '@maocode/cli-plugin'
+import { Caller, type CallerShape, Output, defineCliCommand, failure, padToWidth, render } from '@maocode/cli-plugin'
 import { presentation } from '@maocode/cli-plugin/presentation'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
@@ -77,10 +77,7 @@ const grid = (options: {
   const total = widths.reduce((sum, width) => sum + width, 0) + 2 * (options.columns.length - 1)
   const line = (row: ReadonlyArray<string>) =>
     row
-      .map((cell, index) => {
-        const blank = ' '.repeat(Math.max(0, (widths[index] ?? 0) - presentation.cellWidth(cell)))
-        return options.columns[index]?.right === true ? `${blank}${cell}` : `${cell}${blank}`
-      })
+      .map((cell, index) => padToWidth(cell, widths[index] ?? 0, options.columns[index]?.right === true ? 'right' : 'left'))
       .join('  ')
       .trimEnd()
   if (total <= options.width) return [line(options.columns.map(column => column.label)), ...cells.map(line)]

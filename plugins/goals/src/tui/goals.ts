@@ -1,3 +1,4 @@
+import { presentation, type StatusRole } from '@maocode/cli-plugin/presentation'
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
 
@@ -42,8 +43,9 @@ const idOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data).id
 
 const threadOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data).threadId
 
-/** Each phase's one glyph, so a monochrome terminal reads where a goal stands from the row. */
-const marks = { active: '●', paused: '◐', blocked: '!', complete: '✓' } as const
+/** Each phase's role in the shared status vocabulary, so a goal reads with the same glyph as a run in the same state. */
+const roles = { active: 'running', paused: 'waiting', blocked: 'warning', complete: 'ok' } as const satisfies Record<string, StatusRole>
+const mark = (phase: keyof typeof roles): string => presentation.statusGlyph(roles[phase])
 
 /** The thread a goal works on, short enough to fit beside the rest: the goal id names it in the detail view. */
 const short = (threadId: string) => threadId.slice(0, 8)
@@ -58,7 +60,7 @@ const reasonPhrase = (goal: Schema.Schema.Type<typeof Goal>) => (goal.reason ===
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
   ScreenSpecs.decode(Schema.Array(Goal), output).map(goal => ({
     key: goal.id,
-    label: `${marks[goal.phase]} ${goal.objective}`,
+    label: `${mark(goal.phase)} ${goal.objective}`,
     detail: `${goal.phase} · ${goal.rounds}/${goal.maxRounds}${goal.idleRounds === 0 ? '' : ` · ${goal.idleRounds} idle`}${reasonPhrase(goal)} · ${short(goal.threadId)}`,
     section: goal.phase,
     data: { id: goal.id, threadId: goal.threadId },
@@ -113,7 +115,7 @@ const progressText = (output: Schema.Json) => {
   if (goal === null)
     return 'this goal is gone: it was removed with its thread. `mao goals list` shows the goals that are left, and `mao goals create <thread> --objective "…"` starts one.'
   const head = [
-    `${marks[goal.phase]} ${goal.objective}`,
+    `${mark(goal.phase)} ${goal.objective}`,
     `${goal.phase} · round ${goal.rounds}/${goal.maxRounds}${goal.idleRounds === 0 ? '' : ` · ${goal.idleRounds} idle`}${goal.blockReports === 0 ? '' : ` · ${goal.blockReports} block report(s)`}`,
     goal.reason === null ? null : `${goal.reason.code}: ${goal.reason.message}`,
     goal.evidence === null ? null : `evidence: ${goal.evidence}`,

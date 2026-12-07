@@ -1,4 +1,4 @@
-import { Caller, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
+import { Caller, cellWidth, defineCliCommand, failure, Output, padToWidth, render } from '@maocode/cli-plugin'
 import { Clock, Effect, Schema } from 'effect'
 import { type UsageGroup, type UsageGroupBy, UsageQuery, usageReport } from '../contracts.ts'
 import { emptyUsageLine, usageLine } from '../usage-lines.ts'
@@ -67,10 +67,10 @@ const reportLines = (groups: ReadonlyArray<UsageGroup>, groupBy: UsageGroupBy) =
   // `usageLine` appends the estimated count last, and only on rows that have one: the header follows the columns present.
   const names = [groupBy, 'calls', 'in', 'out', 'cached (hit)', 'cost', 'estimated'].slice(0, columns)
   // The group is a name and reads left; every other column is a count or a cost and reads right-aligned.
-  const widths = Array.from({ length: columns }, (_, column) => Math.max(...[...grid, names].map(cells => (cells[column] ?? '').length)))
+  const widths = Array.from({ length: columns }, (_, column) => Math.max(...[...grid, names].map(cells => cellWidth(cells[column] ?? ''))))
   const line = (cells: ReadonlyArray<string>) =>
     cells
-      .map((cell, column) => (column === 0 ? cell.padEnd(widths[column] ?? 0) : cell.padStart(widths[column] ?? 0)))
+      .map((cell, column) => padToWidth(cell, widths[column] ?? 0, column === 0 ? 'left' : 'right'))
       .join('\t')
       .trimEnd()
   return [line(names), ...grid.map(cells => line(cells))]

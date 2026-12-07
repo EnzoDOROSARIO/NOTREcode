@@ -1,4 +1,4 @@
-import { Caller, CliSettings, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
+import { Caller, CliSettings, defineCliCommand, failure, Output, padToWidth, render } from '@maocode/cli-plugin'
 import { presentation } from '@maocode/cli-plugin/presentation'
 import { Clock, Effect, Schema } from 'effect'
 import { type AttentionKind, inboxList, type InboxItem, inboxMarkAllRead, inboxMarkRead } from '../contracts.ts'
@@ -27,9 +27,6 @@ const kindRoles = {
 
 /** A title is one line: an inbox row is a row, whatever a producer put in the text. */
 const oneLine = (text: string): string => text.replace(/\s+/gu, ' ').trim()
-
-/** Pads a cell to a terminal column: `string.length` counts a CJK or emoji grapheme as one cell, and it takes two. */
-const padTo = (text: string, width: number): string => `${text}${' '.repeat(Math.max(0, width - presentation.cellWidth(text)))}`
 
 /** Cuts prose at a column boundary with `…`, so a long title never pushes the id off the line. */
 const cutTo = (text: string, width: number): string => {
@@ -82,7 +79,7 @@ const sectionLines = (rows: ReadonlyArray<Row>, width: number): ReadonlyArray<st
   const idWidth = Math.max(...rows.map(each => presentation.cellWidth(each.id)))
   const room = Math.max(readableTitle, width - (presentation.cellWidth(indent) + labelWidth + 3 * presentation.cellWidth(gap) + ageWidth + idWidth))
   return rows.flatMap(each => {
-    const line = `${indent}${padTo(each.label, labelWidth)}${gap}${padTo(cutTo(each.title, room), room)}${gap}${padTo(each.age, ageWidth)}${gap}${each.id}`
+    const line = `${indent}${padToWidth(each.label, labelWidth, 'left')}${gap}${padToWidth(cutTo(each.title, room), room, 'left')}${gap}${padToWidth(each.age, ageWidth, 'left')}${gap}${each.id}`
     return each.action === undefined ? [line] : [line, `${indent}${gap}→ ${each.action}`]
   })
 }

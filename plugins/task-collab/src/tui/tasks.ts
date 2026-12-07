@@ -1,3 +1,4 @@
+import { presentation, type StatusRole } from '@maocode/cli-plugin/presentation'
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
 import { type Task, Task as TaskSchema, Contributor, TaskDetail, TaskReceipt, VerificationResult } from '../contracts.ts'
@@ -12,7 +13,8 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 /** The same minute-precision stamp the other screens print, in UTC so a frame is the same on every machine. */
 const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
 
-const glyphs = { open: '○', verifying: '◐', completed: '✓', cancelled: '✗' } satisfies Record<Task['state'], string>
+/** Each state's role in the shared status vocabulary, so a task reads with the same glyph as a run in the same state. */
+const roles = { open: 'pending', verifying: 'waiting', completed: 'ok', cancelled: 'cancelled' } satisfies Record<Task['state'], StatusRole>
 
 /** What a row's keys read: which task it is, and whether it still takes a claim or a verification. */
 const RowKey = Schema.Struct({
@@ -45,7 +47,7 @@ const contributors = (task: Task) => `${task.activeContributors}/${task.maxContr
 
 const taskRow = (task: Task): ScreenRow => ({
   key: task.id,
-  label: `${glyphs[task.state]} ${task.title} · ${task.state}`,
+  label: `${presentation.statusGlyph(roles[task.state])} ${task.title} · ${task.state}`,
   detail: [task.activeContributors === 0 ? 'unclaimed' : contributors(task), contributions(task.contributions)].join(' · '),
   data: { task: task.id, state: task.state, contributions: task.contributions },
 })
