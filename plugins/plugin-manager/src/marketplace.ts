@@ -1,4 +1,5 @@
-import { Effect, FileSystem, Path, Schema, Struct } from 'effect'
+import { Effect, FileSystem, Path, Schema, Stream, Struct } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type MarketEntry, MarketFeature, MarketScreenshot, type PluginOperationFailed, type PluginSummary } from './contracts.ts'
 import { matchesMarketQuery } from './market-match.ts'
 import type { IndexedRelease } from './plugin-index.ts'
@@ -48,7 +49,7 @@ const screenshotsOf = (indexed: IndexedRelease | undefined) =>
  * or a plugin file ships with the installation, so it has no signature verdict; an installed one takes the index's, and
  * one the index does not list is unsigned.
  */
-const entryOf = (plugin: PluginSummary, line: MarketLine | undefined, indexed: IndexedRelease | undefined): MarketEntry => {
+const entryOf = (plugin: PluginSummary, line: MarketLine | undefined, indexed: IndexedRelease | undefined, updatedAt: number | null): MarketEntry => {
   const features = line?.features ?? []
   const screenshots = line?.screenshots ?? []
   return {
@@ -61,6 +62,7 @@ const entryOf = (plugin: PluginSummary, line: MarketLine | undefined, indexed: I
     signature: plugin.kind === 'installed' ? (indexed?.signature ?? 'unsigned') : null,
     signer: plugin.kind === 'installed' ? (indexed?.signer ?? null) : null,
     recommended: line?.recommended === true || indexed?.release.recommended === true,
+    updatedAt,
   }
 }
 
@@ -86,6 +88,8 @@ const indexEntryOf = (indexed: IndexedRelease): MarketEntry => ({
   signature: indexed.signature,
   signer: indexed.signer,
   recommended: indexed.release.recommended === true,
+  // Only a checkout's own plugins have a source history: a release the catalog lists has no commit here.
+  updatedAt: null,
 })
 
 /**
@@ -97,11 +101,13 @@ const catalog = (options: {
   readonly lines: ReadonlyMap<string, MarketLine>
   readonly releases: ReadonlyArray<IndexedRelease>
   readonly query: string
+  /** The "Updated" date per plugin id, from `updatedDates`; absent, no card shows one. */
+  readonly updated?: ReadonlyMap<string, number>
 }) => {
   const indexed = new Map(options.releases.map(each => [each.release.id, each] as const))
   const known = new Set(options.plugins.map(plugin => plugin.id))
   return [
-    ...options.plugins.map(plugin => entryOf(plugin, options.lines.get(plugin.id), indexed.get(plugin.id))),
+    ...options.plugins.map(plugin => entryOf(plugin, options.lines.get(plugin.id), indexed.get(plugin.id), options.updated?.get(plugin.id) ?? null)),
     ...[...indexed.values()].filter(each => !known.has(each.release.id)).map(indexEntryOf),
   ]
     .filter(entry => matchesMarketQuery(entry, options.query))
@@ -129,6 +135,35 @@ const checkoutRoot = Effect.fn('marketplace checkout root')(function* (from: URL
     )
   return yield* climb(path.dirname(yield* path.fromFileUrl(from)))
 })
+
+/**
+ * The commit date (not the author date) of the last commit that touched each plugin's own directory, by plugin id: the
+ * "Updated" a card shows. It is the last change this checkout ships, not a publish date, and it comes from git so a
+ * build has nothing to keep current. A plugin whose directory this checkout does not hold (installed from a package, or
+ * a release only the catalog lists) has no date, and a card then says nothing instead of guessing. A git that refuses
+ * loses the dates, never the marketplace.
+ */
+const updatedDates = (options: { readonly root: string; readonly ids: ReadonlyArray<string> }) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const dateOf = (id: string) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const handle = yield* spawner.spawn(
+            ChildProcess.make('git', ['-C', options.root, 'log', '-1', '--format=%ct', '--', `plugins/${id}`], {
+              extendEnv: true,
+              stdin: 'ignore',
+              forceKillAfter: '1 second',
+            }),
+          )
+          const [code, stdout] = yield* Effect.all([handle.exitCode, Stream.decodeText(handle.stdout).pipe(Stream.mkString)], { concurrency: 'unbounded' })
+          const seconds = Number(stdout.trim())
+          return Number(code) === 0 && Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null
+        }),
+      ).pipe(Effect.orElseSucceed(() => null))
+    const dates = yield* Effect.forEach(options.ids, id => Effect.map(dateOf(id), at => [id, at] as const), { concurrency: 8 })
+    return new Map(dates.filter((entry): entry is readonly [string, number] => entry[1] !== null))
+  }).pipe(Effect.withSpan('marketplace updated dates'))
 
 /**
  * Where a built-in's screenshot is on disk: only a file its catalog line names, and only inside the checkout, links
@@ -160,4 +195,6 @@ export class Marketplace {
   static readonly data = data
   static readonly catalog = catalog
   static readonly builtinScreenshot = builtinScreenshot
+  static readonly checkoutRoot = checkoutRoot
+  static readonly updatedDates = updatedDates
 }

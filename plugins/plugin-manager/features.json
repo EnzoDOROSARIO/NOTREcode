@@ -135,7 +135,7 @@
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/packs.test.ts",
-          "test": "export → install on a fresh home reproduces agents, skills, triggers, MCP servers and prompts; preview lists each; remove reverts each"
+          "test": "export \u2192 install on a fresh home reproduces agents, skills, triggers, MCP servers and prompts; preview lists each; remove reverts each"
         },
         {
           "kind": "unit",
@@ -212,7 +212,7 @@
     {
       "id": "publish-github",
       "title": "Publish a plugin on GitHub",
-      "summary": "`mao plugins publish` checks a plugin is ready to share — a valid manifest, a GitHub remote, a clean tree, a version tag — and names the one line others install it with (`mao plugins add github:owner/repo#v1.2.0`). It changes nothing until `--push` tags the version and pushes the tag.",
+      "summary": "`mao plugins publish` checks a plugin is ready to share \u2014 a valid manifest, a GitHub remote, a clean tree, a version tag \u2014 and names the one line others install it with (`mao plugins add github:owner/repo#v1.2.0`). It changes nothing until `--push` tags the version and pushes the tag.",
       "surfaces": ["cli", "agent"],
       "operations": ["plugins.publish"],
       "settings": [],
@@ -348,8 +348,8 @@
     },
     {
       "id": "maocode-version",
-      "title": "Which maocode runs, in Settings › General",
-      "summary": "installation.version names the version, the commit the build was made from (linked to its GitHub page) and that commit's time: a release binary from its build stamp, a source checkout from git, unknown when neither answers. Settings › General's About draws the same answer (apps/web/artifacts/config-desktop-04-about.png, config-phone-04-about.png; a web scene is still to write).",
+      "title": "Which maocode runs, in Settings \u203a General",
+      "summary": "installation.version names the version, the commit the build was made from (linked to its GitHub page) and that commit's time: a release binary from its build stamp, a source checkout from git, unknown when neither answers. Settings \u203a General's About draws the same answer (apps/web/artifacts/config-desktop-04-about.png, config-phone-04-about.png; a web scene is still to write).",
       "surfaces": ["cli", "agent", "mcp"],
       "evidence": {
         "cli": {
@@ -368,14 +368,14 @@
         {
           "kind": "unit",
           "file": "apps/web/test/config.effect.test.ts",
-          "test": "scene: General’s About shows the version, the linked commit and the release time; unknown reads as unknown"
+          "test": "scene: General\u2019s About shows the version, the linked commit and the release time; unknown reads as unknown"
         }
       ]
     },
     {
       "id": "update-maocode",
       "title": "Update maocode from the status bar",
-      "summary": "The status bar's Update · N counts the revisions the maocode checkout is behind its fetched remote branch and opens a popover with what is new, Check for updates, Update… and Open details for Update maocode: the incoming revisions (id, subject, author), the files and installs they change, Check for updates (a fetch on the person's press) and Update… (a fast-forward after the page dialog, refused for a jj checkout, local edits or a diverged history, with the commands to update by hand).",
+      "summary": "The status bar's Update \u00b7 N counts the revisions the maocode checkout is behind its fetched remote branch and opens a popover with what is new, Check for updates, Update\u2026 and Open details for Update maocode: the incoming revisions (id, subject, author), the files and installs they change, Check for updates (a fetch on the person's press) and Update\u2026 (a fast-forward after the page dialog, refused for a jj checkout, local edits or a diverged history, with the commands to update by hand).",
       "surfaces": ["web", "agent", "mcp"],
       "operations": ["installation.updates", "installation.fetchUpdates", "installation.update"],
       "proof": [
@@ -397,7 +397,7 @@
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/update-ui.effect.test.ts",
-          "test": "chip: draws nothing while the checkout is up to date, and \"Update · N\" while behind"
+          "test": "chip: draws nothing while the checkout is up to date, and \"Update \u00b7 N\" while behind"
         },
         {
           "kind": "unit",
@@ -417,7 +417,7 @@
         {
           "kind": "system",
           "file": "apps/web/test/statusbar.system.test.ts",
-          "test": "draws \"Update · 3\" while the checkout is behind, opens its popover and Update maocode, updates after the page dialog, and pairs a phone from the rail foot"
+          "test": "draws \"Update \u00b7 3\" while the checkout is behind, opens its popover and Update maocode, updates after the page dialog, and pairs a phone from the rail foot"
         },
         {
           "kind": "screenshot",
@@ -487,7 +487,7 @@
     {
       "id": "marketplace",
       "title": "Discover: the marketplace",
-      "summary": "Discover is a store: every plugin is a card led by its first screenshot, with its pitch, its state and Enable or Disable; the whole card opens its page. A search, a category or badge chip (Core, a signature verdict) and the state segment narrow it, each counting what the others leave; a grid or a list, ungrouped or grouped by category or state; all of it kept in the URL. A plugin's page leads with its summary, a screenshot strip that opens full screen, its key features as bullets and its setup steps, with what it adds, each feature in detail and its use cases folded under Technical details. Enable keeps saying Enabling… until the plugins have reloaded, then a toast names what it added, with Undo. The build carries the catalog (`plugins.catalog`), so it never waits on a docs build.",
+      "summary": "Discover is a store: every plugin is a card led by its first screenshot, with its pitch, its state and Enable or Disable; the whole card opens its page. A search, a category or badge chip (Core, a signature verdict) and the state segment narrow it, each counting what the others leave; a grid or a list, ungrouped or grouped by category or state; all of it kept in the URL. A plugin's page leads with its summary, a screenshot strip that opens full screen, its key features as bullets and its setup steps, with what it adds, each feature in detail and its use cases folded under Technical details. Enable keeps saying Enabling\u2026 until the plugins have reloaded, then a toast names what it added, with Undo. The build carries the catalog (`plugins.catalog`), so it never waits on a docs build.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["plugins.catalog", "plugins.asset", "plugins.anatomy", "plugins.impact"],
       "settings": [],
@@ -504,7 +504,7 @@
         {
           "kind": "unit",
           "file": "apps/web/test/discover.test.ts",
-          "test": "a card enables a plugin in one click and keeps saying Enabling… until the catalog shows it enabled, then a toast names what it added with Undo (owner round 34 item 5, round 36)"
+          "test": "a card enables a plugin in one click and keeps saying Enabling\u2026 until the catalog shows it enabled, then a toast names what it added with Undo (owner round 34 item 5, round 36)"
         },
         {
           "kind": "unit",
@@ -528,7 +528,17 @@
         {
           "kind": "unit",
           "file": "apps/web/test/url-state-views.test.ts",
-          "test": "Discover's search, category and state ride the URL, and a reload or Back puts them back"
+          "test": "Discover's search rides the page URL and its filter boxes this panel's own, and a reload puts them back"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/discover-filters.system.test.ts",
+          "test": "two Discover panels keep their own checkboxes in their own URL state, cards carry a version and an updated day, and a phone gets the sheet"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/r75-ui/filters-1280.png",
+          "phone": "apps/web/artifacts/r75-ui/filters-390.png"
         }
       ],
       "evidence": {
@@ -570,7 +580,7 @@
         {
           "kind": "unit",
           "file": "apps/cli/test/discover.test.ts",
-          "test": "lists built-ins with this installation’s switch and the index’s plugins, filters by every word, and prints one plugin’s page"
+          "test": "lists built-ins with this installation\u2019s switch and the index\u2019s plugins, filters by every word, and prints one plugin\u2019s page"
         },
         {
           "kind": "cli",

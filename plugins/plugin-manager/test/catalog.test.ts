@@ -35,6 +35,13 @@ describe('plugins.catalog', () => {
             const { entries } = yield* kernel.invoke(pluginsCatalog, {})
             assert.deepStrictEqual(entries.map(entry => entry.id).sort(), listed.map(plugin => plugin.id).sort())
 
+            // The date a card shows as "Updated": the commit date of the last change to the plugin's own directory, read
+            // from the checkout this build runs from; a build outside a checkout dates nothing.
+            const managerDate = entries.find(entry => entry.id === 'plugin-manager')?.updatedAt
+            assert.isNumber(managerDate)
+            assert.isAbove(managerDate ?? 0, Date.parse('2000-01-01'))
+            for (const entry of entries) if (entry.updatedAt !== null) assert.isAbove(entry.updatedAt, Date.parse('2000-01-01'))
+
             const manager = entries.find(entry => entry.id === 'plugin-manager')
             assert.include(manager?.features.map(feature => feature.id) ?? [], 'publish-github')
             assert.isNotNull(manager?.pitch)

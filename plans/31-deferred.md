@@ -707,3 +707,15 @@ Landed per [docs/research/thread-header-footer-2026-12-06.md](../docs/research/t
 | Review remembers each viewer's last reviewed snapshot and reopens on what changed since | DEFERRED | The council's extra idea (GPT Sol); needs a per-viewer review mark                                                                                  |
 | "Change model…" only where the thread can still switch                                  | DEFERRED | The header's slot input does not say whether the viewer has a composer; the picker opens with nothing to switch on such a thread                    |
 | Revert in the layouts menu disabled while the shown layout is unchanged                 | DEFERRED | The round 44 council asked; the page knows each saved layout's shape, not the layout itself, so it cannot tell an edit yet                          |
+
+## Discover's release dates (2026-12-07)
+
+| Item                                                         | Status   | Why                                                                                                                                                                                                                                                                                                      |
+| ------------------------------------------------------------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A registry release's publish time in the marketplace catalog | DEFERRED | Discover shows a plugin's version and the commit date of the last change its own source had (`Updated 7 Dec 2026`); a plugin installed from npm has no commit here, and the public catalog's releases carry no publish time. Add one to `maocode.catalog.json` and label it `Released` beside `Updated`. |
+
+## Web design tokens (2026-12-07)
+
+| Item                                                       | Status   | Why                                                                                                                                                                                                                                                                                 |
+| ---------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A safe-area design token (e.g. `safeBottom`) in the preset | DEFERRED | Six phone sheets pin `env(safe-area-inset-bottom)` in `$raw` because the spacing scale is numeric and no token can hold an `env()`; one preset token would replace all six pins, and `raw-token-debt.test.ts` would lose six rows instead of gaining one (one concern, one system). |

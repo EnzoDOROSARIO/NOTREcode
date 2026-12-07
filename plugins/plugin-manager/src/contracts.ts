@@ -1196,6 +1196,12 @@ export const MarketEntry = Schema.Struct({
   signer: Schema.NullOr(Schema.String),
   /** Offered by the first run's Recommended plugins step (marketplace-plan D11). */
   recommended: Schema.Boolean,
+  /**
+   * The commit date (ms) of the last commit that touched the plugin's own directory, which a card shows as "Updated":
+   * the last change this build ships, not a publish date. `null` when this build sits outside a checkout (a package or a
+   * release binary), for a plugin installed from a package, and for a release only the public catalog lists.
+   */
+  updatedAt: Schema.NullOr(Schema.Number),
 })
 export type MarketEntry = typeof MarketEntry.Type
 

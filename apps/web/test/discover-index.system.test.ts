@@ -138,9 +138,12 @@ describe('web: Discover with the public catalog', () => {
             const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - globalThis.innerWidth))
             assert.isAtMost(overflow, 0, `Discover does not scroll sideways (${overflow} px over)`)
 
-            yield* Effect.promise(() => page.locator('[data-discover-state="available"]').first().click())
+            // The boxes sit in the column, or behind the toolbar's Filters button on a phone.
+            if (viewport.touch === true) yield* Effect.promise(() => page.locator('#discover-filters-toggle').click())
+            yield* Effect.promise(() => page.locator('[data-filter-option="available"]:visible').first().click())
+            if (viewport.touch === true) yield* Effect.promise(() => page.locator('[data-part="discover-sheet-apply"]').click())
             yield* seeVisible(page, '#discover-plugins li[data-plugin="linear-sync"]')
-            assert.include(page.url(), 'discoverState=available', 'the state segment rides the URL')
+            assert.include(page.url(), 'states=available', 'the filter box rides the panel’s URL')
             yield* shoot('01-available')
 
             yield* Effect.promise(() => page.locator('#discover-open-linear-sync').click())

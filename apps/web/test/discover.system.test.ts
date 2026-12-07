@@ -176,11 +176,15 @@ describe('web: Discover', () => {
 
             // Another tab and back (owner round 34 item 6): the filters the address bar gets back are the ones shown.
             if (viewport.name === 'desktop') {
-              yield* click(page, '[data-tag="collaboration"]')
+              yield* click(page, '[data-filter-option="collaboration"]')
               yield* Effect.promise(() => page.locator('[data-wb-tab]', { hasText: 'New thread' }).first().click())
-              yield* Effect.promise(() => page.waitForFunction(() => !globalThis.location.search.includes('discoverTag')))
+              // The page's own Discover parameters follow the active view and leave the address bar; the panel's own
+              // filter stays with the panel, which is still in the dock (`p.discover.<panel>.categories`, plugin rule 7).
+              yield* Effect.promise(() => page.waitForFunction(() => !globalThis.location.search.includes('discoverView')))
+              const elsewhere = yield* Effect.promise(() => page.evaluate(() => globalThis.location.search))
+              assert.include(elsewhere, 'categories', "the Discover panel's own filter rides along with the panel")
               yield* Effect.promise(() => page.locator('[data-wb-tab]', { hasText: 'Discover' }).first().click())
-              yield* seeVisible(page, '[data-tag="collaboration"][aria-pressed="true"]')
+              yield* seeVisible(page, '[data-filter-option="collaboration"]:checked')
               yield* click(page, '#discover-display-toggle')
               yield* seeVisible(page, '#discover-display [data-discover-layout="list"][aria-pressed="true"]')
               yield* seeVisible(page, '#discover-plugins section[data-group="on"]')

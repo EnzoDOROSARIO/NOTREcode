@@ -37,10 +37,6 @@ export type PluginOrigin = typeof PluginOrigin.Type
 export const PluginStatusFilter = Schema.Literals(['all', 'on', 'off', 'attention'])
 export type PluginStatusFilter = typeof PluginStatusFilter.Type
 
-/** Discover's state segment: every plugin, the ones on, off, or only in the public catalog (not installed). */
-export const DiscoverStateFilter = Schema.Literals(['all', 'on', 'off', 'available'])
-export type DiscoverStateFilter = typeof DiscoverStateFilter.Type
-
 /** Discover's layout: cards in a grid (the App Store's, Steam's), or one row each (VS Code's Extensions list). */
 export const DiscoverLayout = Schema.Literals(['grid', 'list'])
 export type DiscoverLayout = typeof DiscoverLayout.Type
@@ -61,10 +57,8 @@ export interface PageUrlState {
   /** Settings' origin filter: All, maocode or Plugins. */
   readonly settingsIn: SettingsOrigin
   readonly discover: string
-  /** Discover's search, category chip (`''`: every plugin) and state segment. */
+  /** Discover's search; its filters are the panel's own (`discoverUrl`, plugin rule 7). */
   readonly discoverQ: string
-  readonly discoverTag: string
-  readonly discoverState: DiscoverStateFilter
   /** Discover's layout and grouping. */
   readonly discoverView: DiscoverLayout
   readonly discoverGroup: DiscoverGroup
@@ -94,8 +88,6 @@ const initial: PageUrlState = {
   settingsIn: 'all',
   discover: '',
   discoverQ: '',
-  discoverTag: '',
-  discoverState: 'all',
   discoverView: 'grid',
   discoverGroup: 'none',
   pluginsQ: '',
@@ -130,8 +122,6 @@ const pageOwned = new Map([
   ['configOnly', 'settings'],
   ['discover', 'discover'],
   ['discoverQ', 'discover'],
-  ['discoverTag', 'discover'],
-  ['discoverState', 'discover'],
   ['discoverView', 'discover'],
   ['discoverGroup', 'discover'],
 ])
@@ -168,8 +158,6 @@ export class PageUrl {
       settingsIn: decoded(SettingsOrigin, raw(params, 'settingsIn'), initial.settingsIn),
       discover: raw(params, 'discover'),
       discoverQ: raw(params, 'discoverQ'),
-      discoverTag: raw(params, 'discoverTag'),
-      discoverState: decoded(DiscoverStateFilter, raw(params, 'discoverState'), initial.discoverState),
       discoverView: decoded(DiscoverLayout, raw(params, 'discoverView'), initial.discoverView),
       discoverGroup: decoded(DiscoverGroup, raw(params, 'discoverGroup'), initial.discoverGroup),
       pluginsQ: raw(params, 'pluginsQ'),

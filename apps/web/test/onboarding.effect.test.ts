@@ -110,6 +110,7 @@ const catalogEntry = (id: string, over: Partial<MarketEntry> & Pick<MarketEntry,
   signature: null,
   signer: null,
   recommended: false,
+  updatedAt: null,
   ...over,
 })
 

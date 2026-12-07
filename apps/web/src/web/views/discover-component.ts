@@ -30,7 +30,7 @@ import { css } from '../design/css.ts'
 import { IslandEvents, IslandParams } from '../effect-ui/island.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { DiscoverGroup, DiscoverLayout, DiscoverStateFilter, PageUrl } from '../url-state.ts'
+import { DiscoverGroup, DiscoverLayout, PageUrl } from '../url-state.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { toastClasses } from '../ui/toast-classes.ts'
 import { DiscoverSteps } from './discover-panel.ts'
@@ -56,10 +56,21 @@ const CardSize = Schema.Literals(['small', 'medium', 'large'])
 type CardSize = typeof CardSize.Type
 
 /**
- * The card size is this panel's own (`p.discover.<panel>.size`): two Discover panels draw at their own sizes (rule 7),
- * and a link carries it. The page-wide search and filters stay in `PageUrl`.
+ * This panel's own view state: the card size and the filter column's checkboxes (`p.discover.<panel>.categories`,
+ * `.states`, `.sources`, `.badges`). Two Discover panels keep their own, as plugin rule 7 asks, and a link carries
+ * them; the page-wide search stays in `PageUrl`, since it is the same question wherever it is typed.
  */
-export const discoverUrl = PanelUrl.make({ plugin: 'discover', fields: { size: CardSize }, defaults: { size: 'medium' } })
+export const discoverUrl = PanelUrl.make({
+  plugin: 'discover',
+  fields: {
+    size: CardSize,
+    categories: PanelUrl.list,
+    states: PanelUrl.list,
+    sources: PanelUrl.list,
+    badges: PanelUrl.list,
+  },
+  defaults: { size: 'medium', categories: [], states: [], sources: [], badges: [] },
+})
 
 /** How many screenshot pairs a plugin's page reads: the strip shows these, the rest stay on the docs page. */
 const shownPairs = 4
@@ -76,21 +87,30 @@ export const DiscoverMessage = UiSchema.TaggedEnum({
   /** `onboarding.status` refused: the steps' own failure, which leaves the catalog standing. */
   StepsFailed: { message: Schema.String },
   Searched: { query: Schema.String },
-  TagPicked: { tag: Schema.String },
-  StatePicked: { state: Schema.String },
+  /** A box in the filter column: the value joins its facet, or leaves it (Steam's checkboxes, several per facet). */
+  FilterPicked: { facet: Schema.String, value: Schema.String },
+  FiltersCleared: {},
+  /** The filter sheet, on a phone: a transient view state, never in the URL. */
+  FiltersOpened: { open: Schema.Boolean },
   LayoutPicked: { layout: Schema.String },
   GroupPicked: { group: Schema.String },
   SizePicked: { size: Schema.String },
   /** Display pressed (Linear's Display): the menu holding the view, the size, the grouping and, on a phone, the filters. */
   DisplayToggled: {},
   DisplayClosed: {},
-  /** The panel's own URL state, read as it opens and on Back or Forward. */
-  SizeByUrl: { size: CardSize },
+  /** The panel's own URL state, read as it opens and on Back or Forward: its size and its filter boxes. */
+  FiltersByUrl: {
+    size: CardSize,
+    categories: Schema.Array(Schema.String),
+    states: Schema.Array(Schema.String),
+    sources: Schema.Array(Schema.String),
+    badges: Schema.Array(Schema.String),
+  },
   Selected: { id: Schema.String },
   /** Back to the list from a plugin's page. */
   Closed: {},
-  /** The address bar moved (Back or Forward): the plugin page, search, category, state, layout and grouping it names now. */
-  OpenedByUrl: { id: Schema.String, query: Schema.String, tag: Schema.String, state: Schema.String, layout: Schema.String, group: Schema.String },
+  /** The address bar moved (Back or Forward): the plugin page, the search, and the layout and grouping it names now. */
+  OpenedByUrl: { id: Schema.String, query: Schema.String, layout: Schema.String, group: Schema.String },
   AnatomyLoaded: { id: Schema.String, anatomy: PluginAnatomy },
   ImpactLoaded: { id: Schema.String, impact: PluginImpact },
   /** A detail read refused: the page still stands, the section says why. */
@@ -100,7 +120,7 @@ export const DiscoverMessage = UiSchema.TaggedEnum({
   ShotOpened: { index: Schema.Number },
   GalleryStepped: { delta: Schema.Number },
   GalleryClosed: {},
-  /** A badge or category on a plugin's page pressed: the grid, filtered by it. */
+  /** A badge or category on a plugin's page pressed: the grid, filtered by it (Steam's tags are links into the store). */
   FacetOpened: { facet: Schema.String },
   ShotFailed: { file: Schema.String, message: Schema.String },
   /** The write to run: the switch on a card or a page, or the toast's Undo (`undo`), which offers no second Undo. */
@@ -331,8 +351,13 @@ const DiscoverModel = Schema.Struct({
   stepsError: Schema.String,
   /** This panel's search and filters: two Discover panels keep their own. */
   query: Schema.String,
-  tag: Schema.String,
-  state: DiscoverStateFilter,
+  /** The filter column's boxes, per facet: none picked shows everything, several inside one facet are ORed (Steam). */
+  categories: Schema.Array(Schema.String),
+  states: Schema.Array(Schema.String),
+  sources: Schema.Array(Schema.String),
+  badges: Schema.Array(Schema.String),
+  /** Whether the filter sheet is open on a phone: transient, so never in the URL. */
+  filters: Schema.Boolean,
   layout: DiscoverLayout,
   group: DiscoverGroup,
   size: CardSize,
@@ -507,37 +532,68 @@ const styles = {
   pitchShort: css.class({ maxHeight: '2.8em' }),
   meta: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, color: 'fg-subtle', fontSize: 'xs' }),
   cardSwitch: css.class({ position: 'relative', zIndex: 1, phone: { minHeight: '44px' } }),
-  // One scrolling row on a phone (Linear's and Raycast's filter bars), wrapped rows on a desktop.
-  tags: css.class({
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 0.5,
-    minWidth: 0,
-    phone: { flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none', marginInline: -1.5, paddingInline: 1.5 },
+  // Steam's store search: the results left, Narrow by … right, at the panel's own top while the results scroll.
+  split: css.class({ display: 'flex', alignItems: 'flex-start', gap: 3, minWidth: 0 }),
+  results: css.class({ flex: '1 1 auto', minWidth: 0 }),
+  filterColumn: css.class({
+    flex: 'none',
+    width: '196px',
+    position: 'sticky',
+    top: 0,
+    maxHeight: 'calc(100dvh - 160px)',
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    paneNarrow: { display: 'none' },
+    phone: { display: 'none' },
   }),
-  tag: css.class({
-    display: 'inline-flex',
+  filters: css.class({ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }),
+  filterHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, minHeight: '28px' }),
+  filterTitle: css.class({ fontSize: 'sm', fontWeight: 'semibold', color: 'fg' }),
+  filterGroup: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
+  filterGroupTitle: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
+  // One box a row: the square, its words, its count at the end (Steam), a 44 px line on a phone.
+  filterOption: css.class({
+    display: 'flex',
     alignItems: 'center',
-    gap: 0.5,
-    minHeight: '26px',
-    paddingInline: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'transparent',
+    gap: 1,
+    minHeight: '24px',
     color: 'fg-muted',
-    font: 'inherit',
     fontSize: 'sm',
     cursor: 'pointer',
-    whiteSpace: 'nowrap',
-    flex: 'none',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    '&[aria-pressed="true"]': { backgroundColor: 'accent-subtle', borderColor: 'accent', color: 'accent-ink' },
+    _hover: { color: 'fg' },
+    '& > input': { margin: 0 },
+    '&[data-empty]': { color: 'fg-subtle' },
     phone: { minHeight: '44px' },
   }),
-  tagCount: css.class({ color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
+  filterName: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  filterCount: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  // The Filters button: only where the column does not fit (a narrow pane, a phone).
+  filtersButton: css.class({ display: 'none', paneNarrow: { display: 'inline-flex' }, phone: { display: 'inline-flex' } }),
+  scrim: css.class({ position: 'fixed', inset: 0, zIndex: 40, backgroundColor: 'backdrop' }),
+  sheet: css.class({
+    position: 'fixed',
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 41,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 2,
+    maxHeight: '80dvh',
+    minHeight: 0,
+    padding: 2,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    borderTopLeftRadius: 'lg',
+    borderTopRightRadius: 'lg',
+    backgroundColor: 'bg',
+    boxShadow: 'raised',
+    $raw: { paddingBottom: 'max(12px, env(safe-area-inset-bottom))' },
+  }),
+  sheetHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: '44px', fontWeight: 'semibold' }),
+  sheetBody: css.class({ minWidth: 0, flex: '1 1 auto', overflowY: 'auto', overscrollBehavior: 'contain' }),
+  sheetFoot: css.class({ display: 'flex', justifyContent: 'flex-end', paddingTop: 1 }),
   toastAdds: css.class({ marginInlineStart: '8px', color: 'fg-muted' }),
   row: css.class({ position: 'relative' }),
   // One switch width down the list, so Enable and Disable line up (Steam's price column).
@@ -583,13 +639,7 @@ const styles = {
   }),
   displayRow: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, minWidth: 0 }),
   displayLabel: css.class({ color: 'fg-muted', flex: 'none' }),
-  // The filters live in the toolbar on a desktop and in Display on a phone, so the results start above the fold.
   wideOnly: css.class({ phone: { display: 'none' } }),
-  phoneOnly: css.class({ display: 'none', phone: { display: 'flex' } }),
-  menuTags: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5, minWidth: 0 }),
-  // A chip nothing matches under the other filters stays in place, quiet, so the bar never reflows as they change.
-  tagEmpty: css.class({ '&[data-empty]': { opacity: 0.55 } }),
-  tagRule: css.class({ alignSelf: 'stretch', width: '1px', marginInline: 0.5, backgroundColor: 'border', flex: 'none' }),
   detail: css.class({ display: 'flex', flexDirection: 'column', gap: 2.5, minWidth: 0 }),
   hero: css.class({
     display: 'grid',
@@ -872,11 +922,20 @@ const cardTitle = (h: Html.H<DiscoverMessage>, entry: MarketEntry) =>
     .children(h.span.class(styles.openText).children(entry.name))
 
 /** The badges under a card's pitch; a small card keeps the state and the signature, the switch beside them. */
+/** A card's "Updated" day, in UTC so every reader sees the day the commit landed (Steam prints a row's date the same way). */
+const dayOf = (ms: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(ms))
+
+/**
+ * A card's foot (owner r75, the Steam search rows): the state and its badges, then the version and when the plugin's own
+ * source last changed. A plugin whose date this build cannot know (a package, a release binary) shows only the version.
+ */
 const cardMeta = (h: Html.H<DiscoverMessage>, entry: MarketEntry, options: { readonly full: boolean }) => [
   entry.core ? null : h.span.class(isOn(entry) ? panelClasses.chipSuccess : panelClasses.chip).children(stateWord(entry)),
   signatureBadge(h, entry),
   !options.full || entry.features.length === 0 ? null : h.span.children(`${entry.features.length} ${entry.features.length === 1 ? 'feature' : 'features'}`),
   !options.full || entry.tags[0] === undefined ? null : h.span.children(pluginTagTitles[entry.tags[0]]),
+  entry.version === null ? null : h.span.attr('data-plugin-version', '').children(`v${entry.version}`),
+  entry.updatedAt === null ? null : h.span.attr('data-plugin-updated', '').children(`Updated ${dayOf(entry.updatedAt)}`),
 ]
 
 const glyphTile = (h: Html.H<DiscoverMessage>, entry: MarketEntry, size: string) =>
@@ -955,13 +1014,7 @@ const rowView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: Discover
           .children(h.span.class(styles.openText).children(entry.name)),
         h.p.class(styles.rowPitch).children(InlineMarkdown(h, entry.pitch ?? entry.description)),
       ),
-      h.div
-        .class(`${styles.meta} ${styles.rowMeta}`)
-        .children(
-          entry.core ? null : h.span.class(isOn(entry) ? panelClasses.chipSuccess : panelClasses.chip).children(stateWord(entry)),
-          signatureBadge(h, entry),
-          entry.tags[0] === undefined ? null : h.span.children(pluginTagTitles[entry.tags[0]]),
-        ),
+      h.div.class(`${styles.meta} ${styles.rowMeta}`).children(...cardMeta(h, entry, { full: true })),
       switchButton(h, entry, { pending: model.pending === entry.id, page: false }),
     )
 
@@ -973,7 +1026,7 @@ const stateGroups = [
 
 /** The groups the plugins fall in: one unnamed group, their first category (in the catalog's order), or their state. */
 const groupsOf = (model: DiscoverModel, visible: ReadonlyArray<MarketEntry>) => {
-  if (model.group === 'state') return stateGroups.map(group => ({ ...group, entries: visible.filter(entry => stateMatches(group.key, entry)) }))
+  if (model.group === 'state') return stateGroups.map(group => ({ ...group, entries: visible.filter(entry => stateKeyOf(entry) === group.key) }))
   if (model.group === 'none') return [{ key: '', title: '', entries: visible }]
   const order: ReadonlyArray<string> = PluginTag.literals
   const rank = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length)
@@ -1011,7 +1064,7 @@ const pluginsView = (h: Html.H<DiscoverMessage>, model: DiscoverModel, visible: 
                 .attr('aria-label', group.title)
                 .class(panelClasses.section)
                 .children(
-                  h.h3.class(styles.groupTitle).children(group.title, h.span.class(styles.tagCount).children(String(group.entries.length))),
+                  h.h3.class(styles.groupTitle).children(group.title, h.span.class(styles.filterCount).children(String(group.entries.length))),
                   items(group.entries),
                 ),
         ),
@@ -1019,8 +1072,8 @@ const pluginsView = (h: Html.H<DiscoverMessage>, model: DiscoverModel, visible: 
 }
 
 /**
- * A badge a card wears, as a filter beside the categories (owner round 34 item 3): Core, and the public catalog's
- * signature verdicts. The URL's `discoverTag` holds a category or one of these.
+ * What a card wears that a filter narrows by (owner round 34 item 3): Core, and the public catalog's signature
+ * verdicts. The column lists them under Badges, and a plugin's page turns one into a filter when it is pressed.
  */
 const badgeFacets = [
   { key: 'core', title: 'Core', matches: (entry: MarketEntry) => entry.core },
@@ -1029,63 +1082,149 @@ const badgeFacets = [
   { key: 'mismatch', title: 'Signature mismatch', matches: (entry: MarketEntry) => entry.signature === 'mismatch' },
 ] as const
 
+/** Where a plugin comes from, as the Source facet spells it: shipped with the build, added here, or a catalog release. */
+const sourceGroups = [
+  { key: 'builtin', title: 'Built in' },
+  { key: 'installed', title: 'Installed' },
+  { key: 'index', title: 'Catalog' },
+] as const
+
 const isPluginTag = Schema.is(PluginTag)
 
 /** The facet a chip names, as words: a category's title or a badge's. */
 const facetTitle = (facet: string): string => (isPluginTag(facet) ? pluginTagTitles[facet] : (badgeFacets.find(badge => badge.key === facet)?.title ?? facet))
 
-const facetMatches = (facet: string, entry: MarketEntry) => {
-  if (facet === '') return true
-  const badge = badgeFacets.find(each => each.key === facet)
-  return badge === undefined ? entry.tags.some(tag => tag === facet) : badge.matches(entry)
-}
+/** Which state a plugin is in, as the State facet spells it: on, off, or only in the public catalog. */
+const stateKeyOf = (entry: MarketEntry): string => (entry.status === 'available' ? 'available' : isOn(entry) ? 'on' : 'off')
 
-const tagChip = (h: Html.H<DiscoverMessage>, options: { readonly facet: string; readonly title: string; readonly count: number; readonly picked: string }) =>
-  h.button
-    .key(options.facet === '' ? '(all)' : options.facet)
-    .attr('type', 'button')
-    .attr('data-tag', options.facet)
-    .attr('data-empty', options.count === 0 ? '' : undefined)
-    .attr('aria-pressed', String(options.picked === options.facet))
-    .class(`${styles.tag} ${styles.tagEmpty}`)
-    .on('click', DiscoverMessage.TagPicked({ tag: options.picked === options.facet && options.facet !== '' ? '' : options.facet }))
-    .children(options.title, h.span.class(styles.tagCount).attr('data-tag-count', '').children(String(options.count)))
+/** Where a plugin comes from, as the Source facet spells it. */
+const sourceKeyOf = (entry: MarketEntry): string => (entry.kind === 'index' ? 'index' : entry.kind === 'builtin' ? 'builtin' : 'installed')
+
+/** The facets the filter column narrows by, in the order it lists them (Steam's Narrow by … groups). */
+const filterFacets = ['categories', 'states', 'sources', 'badges'] as const
+type FilterFacet = (typeof filterFacets)[number]
+
+const isFilterFacet = (value: string): value is FilterFacet => filterFacets.some(facet => facet === value)
+
+const facetTitles = { categories: 'Category', states: 'State', sources: 'Source', badges: 'Badges' } as const satisfies Record<FilterFacet, string>
+
+/** The boxes this panel has picked, per facet: the one value every count and the grid read. */
+type FilterValues = Readonly<Record<FilterFacet, ReadonlyArray<string>>>
+const pickedOf = (model: DiscoverModel) => ({ categories: model.categories, states: model.states, sources: model.sources, badges: model.badges })
+
+const badgeMatches = (value: string, entry: MarketEntry) => badgeFacets.some(badge => badge.key === value && badge.matches(entry))
 
 /**
- * The categories bar, then the badges: one picked at a time (Raycast's store categories). The chips keep the order of
- * the whole catalog, so they never jump, and each count follows the search and the state (Steam's and Algolia's facets):
- * Collaboration says how many disabled plugins it holds once Disabled is picked.
+ * Whether an entry passes one facet: nothing picked passes everything, and the values inside a facet are ORed, so
+ * Enabled + Disabled (or two categories) widen while the facets narrow each other (Steam's checkboxes).
  */
-const tagBar = (h: Html.H<DiscoverMessage>, model: DiscoverModel, place: { readonly id: string; readonly className: string }) => {
-  const narrowed = model.entries.filter(entry => stateMatches(model.state, entry) && matchesMarketQuery(entry, model.query))
-  const totals = new Map<PluginTag, number>()
-  for (const entry of model.entries) for (const tag of entry.tags) totals.set(tag, (totals.get(tag) ?? 0) + 1)
-  const tags = [...totals.entries()].sort((left, right) => right[1] - left[1]).map(([tag]) => tag)
-  const badges = badgeFacets.filter(badge => model.entries.some(badge.matches))
-  const countOf = (facet: string) => narrowed.filter(entry => facetMatches(facet, entry)).length
-  return h.div
-    .attr('role', 'group')
-    .attr('aria-label', 'Category')
-    .attr('id', place.id)
-    .class(place.className)
-    .children(
-      tagChip(h, { facet: '', title: 'All', count: narrowed.length, picked: model.tag }),
-      ...tags.map(tag => tagChip(h, { facet: tag, title: pluginTagTitles[tag], count: countOf(tag), picked: model.tag })),
-      badges.length === 0 ? null : h.span.key('(rule)').attr('aria-hidden', 'true').class(styles.tagRule),
-      ...badges.map(badge => tagChip(h, { facet: badge.key, title: badge.title, count: countOf(badge.key), picked: model.tag })),
-    )
+const facetPasses = (facet: FilterFacet, values: ReadonlyArray<string>, entry: MarketEntry) => {
+  if (values.length === 0) return true
+  if (facet === 'categories') return values.some(value => entry.tags.some(tag => tag === value))
+  if (facet === 'states') return values.includes(stateKeyOf(entry))
+  if (facet === 'sources') return values.includes(sourceKeyOf(entry))
+  return values.some(value => badgeMatches(value, entry))
 }
 
-const stateMatches = (state: DiscoverModel['state'], entry: MarketEntry) => {
-  if (state === 'all') return true
-  if (state === 'available') return entry.status === 'available'
-  if (state === 'on') return isOn(entry)
-  return !isOn(entry) && entry.status !== 'available'
+/** What a count leaves the search and every other facet to say: an option counts under the filters beside it (Steam). */
+const passesExcept = (model: DiscoverModel, except: FilterFacet, entry: MarketEntry) =>
+  matchesMarketQuery(entry, model.query) && filterFacets.every(facet => facet === except || facetPasses(facet, pickedOf(model)[facet], entry))
+
+const visibleOf = (model: DiscoverModel) =>
+  model.entries.filter(entry => filterFacets.every(facet => facetPasses(facet, pickedOf(model)[facet], entry)) && matchesMarketQuery(entry, model.query))
+
+/** The values an entry holds in a facet: the tags it carries, one state, one source, every badge it wears. */
+const optionValuesOf = {
+  categories: entry => entry.tags,
+  states: entry => [stateKeyOf(entry)],
+  sources: entry => [sourceKeyOf(entry)],
+  badges: entry => badgeFacets.filter(badge => badge.matches(entry)).map(badge => badge.key),
+} satisfies Record<FilterFacet, (entry: MarketEntry) => ReadonlyArray<string>>
+
+/** How many plugins an option holds under the search and the filters beside it (Steam prints the count by each box). */
+const optionCount = (model: DiscoverModel, facet: FilterFacet, value: string) =>
+  model.entries.filter(entry => passesExcept(model, facet, entry) && optionValuesOf[facet](entry).some(each => each === value)).length
+
+/** The boxes one facet offers, in a stable order: the states and sources it knows, the badges worn, the categories by count. */
+const facetOptions = (model: DiscoverModel, facet: FilterFacet): ReadonlyArray<{ readonly key: string; readonly title: string }> => {
+  if (facet === 'states')
+    return stateGroups.filter(group => model.entries.some(entry => stateKeyOf(entry) === group.key)).map(group => ({ key: group.key, title: group.title }))
+  if (facet === 'sources')
+    return sourceGroups.filter(group => model.entries.some(entry => sourceKeyOf(entry) === group.key)).map(group => ({ key: group.key, title: group.title }))
+  if (facet === 'badges') return badgeFacets.filter(badge => model.entries.some(badge.matches)).map(badge => ({ key: badge.key, title: badge.title }))
+  const totals = new Map<PluginTag, number>()
+  for (const entry of model.entries) for (const tag of entry.tags) if (isPluginTag(tag)) totals.set(tag, (totals.get(tag) ?? 0) + 1)
+  return [...totals.entries()]
+    .toSorted((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+    .map(([tag]) => ({ key: tag, title: pluginTagTitles[tag] }))
 }
+
+/** Whether any box is picked: the empty state's Clear filters and the Filters button read it. */
+const anyFilter = (model: DiscoverModel) => filterFacets.some(facet => pickedOf(model)[facet].length > 0)
+
+/** One checkbox with its words and its count: Steam's Narrow by … row, a 44 px line on a phone. */
+const filterOption = (
+  h: Html.H<DiscoverMessage>,
+  model: DiscoverModel,
+  facet: FilterFacet,
+  option: { readonly key: string; readonly title: string; readonly count: number },
+) =>
+  h.label
+    .key(option.key)
+    .class(styles.filterOption)
+    .attr('data-filter-row', option.key)
+    .children(
+      h.input
+        .attr('type', 'checkbox')
+        .attr('data-filter', facet)
+        .attr('data-filter-option', option.key)
+        .attr('checked', pickedOf(model)[facet].includes(option.key) ? '' : undefined)
+        .attr('aria-label', `${option.title} (${option.count})`)
+        // A click is the one event every way of flipping a box sends (pointer, Space), and the box reads its box from the model.
+        .on('click', DiscoverMessage.FilterPicked({ facet, value: option.key })),
+      h.span.class(styles.filterName).children(option.title),
+      h.span.class(styles.filterCount).attr('data-filter-count', '').children(String(option.count)),
+    )
+
+/** The filter column: one group per facet, each box with the count it holds under the others (Steam's store search). */
+const filterColumn = (h: Html.H<DiscoverMessage>, model: DiscoverModel, place: { readonly id: string; readonly className: string; readonly head: boolean }) =>
+  h.div
+    .attr('id', place.id)
+    .attr('role', 'group')
+    .attr('aria-label', 'Filters')
+    .class(place.className)
+    .children(
+      place.head
+        ? h.div
+            .class(styles.filterHead)
+            .children(
+              h.span.class(styles.filterTitle).children('Filters'),
+              anyFilter(model)
+                ? h.button
+                    .attr('type', 'button')
+                    .attr('data-filters-clear', '')
+                    .class(buttonClasses.ghostSm)
+                    .on('click', DiscoverMessage.FiltersCleared())
+                    .children('Clear')
+                : null,
+            )
+        : null,
+      ...filterFacets.map(facet =>
+        h.div
+          .key(facet)
+          .class(styles.filterGroup)
+          .attr('data-filter-group', facet)
+          .children(
+            h.h3.class(styles.filterGroupTitle).children(facetTitles[facet]),
+            ...facetOptions(model, facet).map(option => filterOption(h, model, facet, { ...option, count: optionCount(model, facet, option.key) })),
+          ),
+      ),
+    )
 
 /**
  * The index's line above the grid: said only when it did not answer, with the fetch again. One that never answered is
- * a quiet line, since the built-in plugins below are all there is to lose; `mao plugins discover` still names its address and setting.
+ * a quiet line, since the built-in plugins below are all there is to lose; `mao plugins discover` still names its
+ * address and setting.
  */
 const indexNote = (h: Html.H<DiscoverMessage>, index: MarketIndexStatus | null) => {
   if (index === null || (index.state !== 'stale' && index.state !== 'unreachable')) return null
@@ -1128,34 +1267,45 @@ const grantView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
     )
 }
 
-const visibleOf = (model: DiscoverModel) =>
-  model.entries.filter(entry => facetMatches(model.tag, entry) && stateMatches(model.state, entry) && matchesMarketQuery(entry, model.query))
-
-/** How many plugins each state holds under the search and the category: the segment says it (owner round 34 item 2). */
-const stateCounts = (model: DiscoverModel) => {
-  const narrowed = model.entries.filter(entry => facetMatches(model.tag, entry) && matchesMarketQuery(entry, model.query))
-  const count = (state: DiscoverModel['state']) => narrowed.filter(entry => stateMatches(state, entry)).length
-  return { all: narrowed.length, on: count('on'), off: count('off'), available: count('available') }
-}
-
-/** The state segment, with each state's count: in the toolbar on a desktop, in Display on a phone. */
-const stateSegment = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
-  const counts = stateCounts(model)
-  return PanelParts.segmented(h, {
-    label: 'State',
-    value: model.state,
-    marker: 'data-discover-state',
-    options: [
-      { value: 'all', label: `All ${counts.all}` },
-      { value: 'on', label: `Enabled ${counts.on}` },
-      { value: 'off', label: `Disabled ${counts.off}` },
-      ...(model.state === 'available' || model.entries.some(entry => entry.status === 'available')
-        ? [{ value: 'available', label: `Not installed ${counts.available}` }]
-        : []),
-    ],
-    onPick: state => DiscoverMessage.StatePicked({ state }),
-  })
-}
+/**
+ * A phone has no room for a column: the same boxes in a bottom sheet behind the toolbar's Filters button (the context
+ * column's sheet), with the line saying how many plugins it leaves.
+ */
+const filterSheet = (h: Html.H<DiscoverMessage>, model: DiscoverModel) =>
+  h.div.children(
+    h.div
+      .class(styles.scrim)
+      .attr('aria-hidden', 'true')
+      .on('click', DiscoverMessage.FiltersOpened({ open: false })),
+    h.div
+      .attr('role', 'dialog')
+      .attr('aria-modal', 'true')
+      .attr('aria-label', 'Filters')
+      .attr('data-part', 'discover-sheet')
+      .class(styles.sheet)
+      .on('keydown', ({ key }: Html.KeyPayload) => (key === 'Escape' ? DiscoverMessage.FiltersOpened({ open: false }) : undefined))
+      .children(
+        h.div.class(styles.sheetHead).children(
+          h.span.children('Filters'),
+          h.button
+            .attr('type', 'button')
+            .attr('data-part', 'discover-sheet-close')
+            .attr('aria-label', 'Close')
+            .class(buttonClasses.icon)
+            .on('click', DiscoverMessage.FiltersOpened({ open: false }))
+            .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+        ),
+        h.div.class(styles.sheetBody).children(filterColumn(h, model, { id: 'discover-filters-sheet', className: styles.filters, head: false })),
+        h.div.class(styles.sheetFoot).children(
+          h.button
+            .attr('type', 'button')
+            .attr('data-part', 'discover-sheet-apply')
+            .class(buttonClasses.secondarySm)
+            .on('click', DiscoverMessage.FiltersOpened({ open: false }))
+            .children(`Show ${visibleOf(model).length} plugin${visibleOf(model).length === 1 ? '' : 's'}`),
+        ),
+      ),
+  )
 
 const displayRow = (h: Html.H<DiscoverMessage>, label: string, control: View.Input<DiscoverMessage>) =>
   h.div.class(styles.displayRow).children(h.span.class(styles.displayLabel).children(label), control)
@@ -1222,13 +1372,7 @@ const displayMenu = (h: Html.H<DiscoverMessage>, model: DiscoverModel) =>
           onEmit: { Changed: ({ value }) => DiscoverMessage.GroupPicked({ group: value }) },
         }),
       ),
-      h.div
-        .class(styles.phoneOnly)
-        .children(h.div.class(styles.menuTags).children(stateSegment(h, model), tagBar(h, model, { id: 'discover-display-tags', className: styles.menuTags }))),
     )
-
-/** Something Display narrows that the phone's toolbar does not show: a dot on the button says so. */
-const filtered = (model: DiscoverModel) => model.state !== 'all' || model.tag !== ''
 
 const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
   const visible = visibleOf(model)
@@ -1243,7 +1387,19 @@ const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
         .attr('placeholder', 'Search plugins and features')
         .value(model.query)
         .on('input', ({ value }) => DiscoverMessage.Searched({ query: value })),
-      h.div.class(styles.wideOnly).children(stateSegment(h, model)),
+      // The column's place where the pane has no room for it: the same boxes, in a sheet (context column's pattern).
+      h.button
+        .attr('type', 'button')
+        .attr('id', 'discover-filters-toggle')
+        .attr('aria-expanded', String(model.filters))
+        .attr('aria-label', anyFilter(model) ? 'Filters, some picked' : 'Filters')
+        .class(`${buttonClasses.secondarySm} ${styles.filtersButton}`)
+        .on('click', DiscoverMessage.FiltersOpened({ open: !model.filters }))
+        .children(
+          h.span.class(iconMasks.filter).attr('aria-hidden', 'true'),
+          h.span.children('Filters'),
+          anyFilter(model) ? h.span.class(styles.displayDot).attr('data-filters-active', '') : null,
+        ),
       // Escape closes the menu from its button or from inside it (K5: focus stays where it was).
       h.div
         .class(styles.displayAnchor)
@@ -1257,26 +1413,27 @@ const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
             .attr('aria-label', 'Display')
             .class(`${buttonClasses.secondarySm} ${styles.displayButton}`)
             .on('click', DiscoverMessage.DisplayToggled())
-            .children(
-              h.span.class(iconMasks.filter).attr('aria-hidden', 'true'),
-              h.span.class(styles.wideOnly).children('Display'),
-              filtered(model) ? h.span.class(`${styles.displayDot} ${styles.phoneOnly}`).attr('data-display-filtered', '') : null,
-            ),
+            .children(h.span.class(iconMasks.filter).attr('aria-hidden', 'true'), h.span.class(styles.wideOnly).children('Display')),
           model.display ? displayMenu(h, model) : null,
         ),
     ),
     indexNote(h, model.index),
-    h.div.class(styles.wideOnly).children(tagBar(h, model, { id: 'discover-tags', className: styles.tags })),
-    visible.length === 0
-      ? PanelParts.empty(h, {
-          title:
-            model.query === ''
-              ? `No ${model.state === 'off' ? 'disabled ' : model.state === 'on' ? 'enabled ' : ''}plugin in ${model.tag === '' ? 'this view' : facetTitle(model.tag)}`
-              : `No plugin matches “${model.query}”`,
-          action: { label: 'Clear filters', onPress: DiscoverMessage.TagPicked({ tag: '' }) },
-          marker: 'data-discover-empty',
-        })
-      : pluginsView(h, model, visible),
+    h.div.class(styles.split).children(
+      h.div.class(styles.results).children(
+        visible.length === 0
+          ? PanelParts.empty(h, {
+              title: model.query === '' ? 'No plugin in these filters' : `No plugin matches “${model.query}”`,
+              action: { label: 'Clear filters', onPress: DiscoverMessage.FiltersCleared() },
+              marker: 'data-discover-empty',
+            })
+          : pluginsView(h, model, visible),
+      ),
+      h.div
+        .class(styles.filterColumn)
+        .attr('data-part', 'discover-filters')
+        .children(filterColumn(h, model, { id: 'discover-filters', className: styles.filters, head: true })),
+    ),
+    model.filters ? filterSheet(h, model) : null,
   ]
 }
 
@@ -1664,8 +1821,6 @@ const settled = <R, L>($: Component.Step<DiscoverModel, DiscoverMessage, typeof 
 
 const DiscoverDef = Html.component({ name: 'Discover', model: DiscoverModel, message: DiscoverMessage, events })
 
-const stateOf = (value: string): DiscoverModel['state'] => (value === 'on' || value === 'off' || value === 'available' ? value : 'all')
-
 const groupOf = (value: string): DiscoverModel['group'] => (value === 'category' || value === 'state' ? value : 'none')
 
 export const DiscoverNoDeps = DiscoverDef.make({
@@ -1678,8 +1833,12 @@ export const DiscoverNoDeps = DiscoverDef.make({
       stepsLoaded: false,
       stepsError: '',
       query: PageUrl.read().discoverQ,
-      tag: PageUrl.read().discoverTag,
-      state: PageUrl.read().discoverState,
+      // The filter boxes come from this panel's URL state, read a Command later (`discoverUrl.load`).
+      categories: [],
+      states: [],
+      sources: [],
+      badges: [],
+      filters: false,
       layout: PageUrl.read().discoverView,
       group: PageUrl.read().discoverGroup,
       size: 'medium',
@@ -1700,7 +1859,7 @@ export const DiscoverNoDeps = DiscoverDef.make({
     }).run(
       LoadCatalog.make({ refresh: false }),
       LoadSteps.make(),
-      discoverUrl.load(values => DiscoverMessage.SizeByUrl(values)),
+      discoverUrl.load(values => DiscoverMessage.FiltersByUrl(values)),
     ),
   update: {
     CatalogLoaded: ($, { entries, catalog, select }) => {
@@ -1722,25 +1881,26 @@ export const DiscoverNoDeps = DiscoverDef.make({
     Refreshed: $ => $.run(LoadCatalog.make({ refresh: true })),
     LoadedSteps: ($, { steps }) => $.evolve({ steps, stepsLoaded: true, stepsError: '' }),
     StepsFailed: ($, { message }) => $.evolve({ stepsLoaded: true, stepsError: message }),
-    // The search, the category and the state are a link's to share: each keystroke refines the entry it is on.
+    // The search is a link's to share: each keystroke refines the entry it is on.
     Searched: ($, { query }) => {
       PageUrl.write({ discoverQ: query === '' ? null : query })
       return withThumbs($.evolve({ query }))
     },
-    // "All" (or Clear filters) starts over: no category, no state, no words.
-    TagPicked: ($, { tag }) => {
-      if (tag !== '') {
-        PageUrl.write({ discoverTag: tag })
-        return withThumbs($.evolve({ tag }))
-      }
-      PageUrl.write({ discoverTag: null, discoverQ: null, discoverState: null })
-      return withThumbs($.evolve({ tag, query: '', state: 'all' }))
+    // A box: the value joins its facet or leaves it, and the whole set is this panel's own URL state (rule 7).
+    FilterPicked: ($, { facet, value }) => {
+      if (!isFilterFacet(facet)) return $
+      const picked = pickedOf($.model)[facet]
+      const next = picked.includes(value) ? picked.filter(each => each !== value) : [...picked, value]
+      const patch = { [facet]: next } satisfies Partial<FilterValues>
+      return withThumbs($.evolve(patch).run(discoverUrl.save(patch)))
     },
-    StatePicked: ($, { state }) => {
-      const picked = stateOf(state)
-      PageUrl.write({ discoverState: picked === 'all' ? null : picked })
-      return withThumbs($.evolve({ state: picked }))
+    FiltersCleared: $ => {
+      const empty = { categories: [], states: [], sources: [], badges: [] } satisfies FilterValues
+      PageUrl.write({ discoverQ: null })
+      return withThumbs($.evolve({ ...empty, query: '' }).run(discoverUrl.save(empty)))
     },
+    FiltersOpened: ($, { open }) => $.evolve({ filters: open }),
+    FiltersByUrl: ($, { size, categories, states, sources, badges }) => withThumbs($.evolve({ size, categories, states, sources, badges })),
     LayoutPicked: ($, { layout }) => {
       const picked = layout === 'list' ? 'list' : 'grid'
       PageUrl.write({ discoverView: picked === 'grid' ? null : picked })
@@ -1755,7 +1915,6 @@ export const DiscoverNoDeps = DiscoverDef.make({
       const picked = sizeOf(size)
       return $.evolve({ size: picked }).run(discoverUrl.save({ size: picked }))
     },
-    SizeByUrl: ($, { size }) => $.evolve({ size }),
     DisplayToggled: $ => $.evolve({ display: !$.model.display }),
     DisplayClosed: $ => $.evolve({ display: false }),
     Selected: ($, { id }) => {
@@ -1773,8 +1932,8 @@ export const DiscoverNoDeps = DiscoverDef.make({
       toTop()
       return withThumbs($.evolve({ selected: null, gallery: null, notice: null }))
     },
-    OpenedByUrl: ($, { id, query, tag, state, layout, group }) => {
-      const filtered = $.evolve({ query, tag, state: stateOf(state), layout: layout === 'list' ? 'list' : 'grid', group: groupOf(group) })
+    OpenedByUrl: ($, { id, query, layout, group }) => {
+      const filtered = $.evolve({ query, layout: layout === 'list' ? 'list' : 'grid', group: groupOf(group) })
       if (id === ($.model.selected ?? '')) return withThumbs(filtered)
       const next = filtered.evolve({ selected: id === '' ? null : id, gallery: null, notice: null, anatomy: null, impact: null, detailError: '' })
       return id === ''
@@ -1815,10 +1974,14 @@ export const DiscoverNoDeps = DiscoverDef.make({
       return $.evolve({ gallery: Math.max(0, Math.min(last, ($.model.gallery ?? 0) + delta)) })
     },
     GalleryClosed: $ => $.evolve({ gallery: null }),
+    // A badge or a category pressed on a plugin's page: back to the grid narrowed to it, the other facets cleared.
     FacetOpened: ($, { facet }) => {
-      PageUrl.write({ discover: null, discoverTag: facet, discoverQ: null, discoverState: null }, 'push')
+      const picked = isPluginTag(facet)
+        ? ({ categories: [facet], states: [], sources: [], badges: [] } satisfies FilterValues)
+        : ({ categories: [], states: [], sources: [], badges: [facet] } satisfies FilterValues)
+      PageUrl.write({ discover: null, discoverQ: null }, 'push')
       toTop()
-      return withThumbs($.evolve({ selected: null, gallery: null, notice: null, tag: facet, query: '', state: 'all' }))
+      return withThumbs($.evolve({ selected: null, gallery: null, notice: null, query: '', ...picked }).run(discoverUrl.save(picked)))
     },
     ToastExpired: ($, { id }) => ($.model.toast?.id === id ? $.evolve({ toast: null }) : $),
     FailedWrite: ($, { message }) => $.evolve({ pending: null, settling: null, grant: null, notice: { tone: 'error', message } }),
@@ -1829,20 +1992,26 @@ export const DiscoverNoDeps = DiscoverDef.make({
   subscriptions: () => [
     // The open plugin's page is a place a link can name, so Back and Forward are that choice again. Read once more as it
     // starts: a tab shown again draws this view before the page puts its parameters back, and that word may come first.
-    Subscription.make('discoverSize', discoverUrl.changes.pipe(Stream.map(values => DiscoverMessage.SizeByUrl(values)))),
+    Subscription.make(
+      'discoverFilters',
+      discoverUrl.changes.pipe(
+        Stream.map(values =>
+          DiscoverMessage.FiltersByUrl({
+            size: values.size,
+            categories: values.categories,
+            states: values.states,
+            sources: values.sources,
+            badges: values.badges,
+          }),
+        ),
+      ),
+    ),
     Subscription.make(
       'discoverUrl',
       Stream.merge(Stream.make(undefined), PageUrl.changes).pipe(
         Stream.map(() => {
           const url = PageUrl.read()
-          return DiscoverMessage.OpenedByUrl({
-            id: url.discover,
-            query: url.discoverQ,
-            tag: url.discoverTag,
-            state: url.discoverState,
-            layout: url.discoverView,
-            group: url.discoverGroup,
-          })
+          return DiscoverMessage.OpenedByUrl({ id: url.discover, query: url.discoverQ, layout: url.discoverView, group: url.discoverGroup })
         }),
       ),
     ),

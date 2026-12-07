@@ -3,7 +3,7 @@ import { contribute, type Contribution, definePlugin } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { PluginControl } from '@maocode/runtime'
 import { KeyIdentities } from '@maocode/federation/identity'
-import { Context, Duration, Effect, type FileSystem, Layer, Option, Path, Schema } from 'effect'
+import { Context, Duration, Effect, type FileSystem, Layer, Option, Path, Ref, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { Base64 } from 'effect/encoding'
 import * as Signature from 'effect/crypto/Signature'
@@ -441,10 +441,29 @@ export const makePluginManagerPlugin = (options: {
         http,
         identities,
       }).pipe(Effect.provideContext(services))
+      // The "Updated" a card shows: the commit date of the last commit touching each plugin's own directory, read the
+      // first time a catalog answers and kept for the run, so a boot that never opens Discover never runs git. A build
+      // outside a checkout (a package, a release binary) has no history to read and shows no date.
+      const updated = yield* Ref.make<Option.Option<ReadonlyMap<string, number>>>(Option.none())
+      const updatedDates = Effect.gen(function* () {
+        const cached = yield* Ref.get(updated)
+        if (Option.isSome(cached)) return cached.value
+        const dates = yield* run(
+          Effect.gen(function* () {
+            const root = yield* Marketplace.checkoutRoot(new URL(import.meta.url))
+            const plugins = yield* manager.list({})
+            return yield* Marketplace.updatedDates({ root, ids: plugins.map(plugin => plugin.id) })
+          }),
+        ).pipe(Effect.orElseSucceed(() => new Map<string, number>()))
+        yield* Ref.set(updated, Option.some(dates))
+        return dates
+      })
       const catalogOf = (refresh: boolean) =>
         Effect.gen(function* () {
-          const [plugins, lines, indexed] = yield* Effect.all([manager.list({}), Marketplace.data, index.read({ refresh })], { concurrency: 'unbounded' })
-          const entries = Marketplace.catalog({ plugins, lines, releases: indexed.releases, query: '' })
+          const [plugins, lines, indexed, updated] = yield* Effect.all([manager.list({}), Marketplace.data, index.read({ refresh }), updatedDates], {
+            concurrency: 'unbounded',
+          })
+          const entries = Marketplace.catalog({ plugins, lines, releases: indexed.releases, query: '', updated })
           const recommended = options.recommended
           return {
             entries: recommended === undefined ? entries : entries.map(entry => ({ ...entry, recommended: recommended.includes(entry.id) })),

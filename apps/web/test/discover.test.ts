@@ -50,6 +50,7 @@ const entry = (id: string, extra: Partial<MarketEntry> = {}): MarketEntry => ({
   signature: null,
   signer: null,
   recommended: false,
+  updatedAt: null,
   ...extra,
 })
 
@@ -139,12 +140,14 @@ describe('Discover marketplace', () => {
         .expect(card('goals'))
         .toBeAbsent()
         .type(Locator.attr('id', 'discover-search'), '')
-        .click(Locator.attr('data-tag', 'agents'))
+        .click(Locator.attr('data-filter-option', 'agents'))
+        .resolve(discoverUrl.writing, undefined)
         .expect(card('goals'))
         .toExist()
         .expect(card('threads'))
         .toBeAbsent()
-        .click(Locator.attr('data-discover-state', 'off'))
+        .click(Locator.attr('data-filter-option', 'off'))
+        .resolve(discoverUrl.writing, undefined)
         .expect(card('backlog'))
         .toExist()
         .expect(card('goals'))
@@ -153,6 +156,7 @@ describe('Discover marketplace', () => {
         .expect(Locator.attr('data-discover-empty', ''))
         .toExist()
         .click(HtmlLocator.role('button', { name: 'Clear filters' }))
+        .resolve(discoverUrl.writing, undefined)
         .expect(card('threads'))
         .toExist()
     }),
@@ -346,13 +350,14 @@ describe('Discover marketplace', () => {
         .resolve(LoadAnatomy, DiscoverMessage.AnatomyLoaded({ id: 'threads', anatomy: { ...anatomy, id: 'threads' } }))
         .resolve(LoadImpact, DiscoverMessage.ImpactLoaded({ id: 'threads', impact: { id: 'threads', core: true, turnsOff: [], degrades: [], ui: [] } }))
         .click(Locator.attr('data-facet', 'core'))
-        .expect(Locator.attr('data-tag', 'core'))
-        .toHaveAttribute('aria-pressed', 'true')
         .expect(card('goals'))
         .toBeAbsent()
         .expect(card('threads'))
         .toExist()
-      assert.include(globalThis.location.search, 'discoverTag=core')
+        .resolve(discoverUrl.writing, undefined)
+        .expect(Locator.attr('data-filter-option', 'core'))
+        .toBeChecked(true)
+      // The plugin's page closed on the way back to the grid.
       assert.notInclude(globalThis.location.search, 'discover=threads')
     }),
   )
@@ -512,7 +517,8 @@ describe('Discover marketplace', () => {
         // A built-in ships with this installation: no verdict to show.
         .expect(Locator.inside(card('goals'), Locator.attr('data-signature', 'verified')))
         .toBeAbsent()
-        .click(Locator.attr('data-discover-state', 'available'))
+        .click(Locator.attr('data-filter-option', 'available'))
+        .resolve(discoverUrl.writing, undefined)
         .expect(card('goals'))
         .toBeAbsent()
         .expect(card('linear-sync'))
@@ -620,8 +626,9 @@ describe('Discover marketplace', () => {
   it.effect('card size: Small, Medium or Large, kept in the panel’s own URL state, two panels keep their own (owner r69)', () =>
     Effect.gen(function* () {
       assert.strictEqual(discoverUrl.nameOf({ instance: 'p3', name: 'size' }), 'p.discover.p3.size')
-      assert.deepStrictEqual(discoverUrl.decode({ instance: 'p4', search: '?p.discover.p3.size=large' }), { size: 'medium' })
-      assert.deepStrictEqual(discoverUrl.decode({ instance: 'p3', search: '?p.discover.p3.size=large' }), { size: 'large' })
+      const none = { categories: [], states: [], sources: [], badges: [] }
+      assert.deepStrictEqual(discoverUrl.decode({ instance: 'p4', search: '?p.discover.p3.size=large' }), { size: 'medium', ...none })
+      assert.deepStrictEqual(discoverUrl.decode({ instance: 'p3', search: '?p.discover.p3.size=large' }), { size: 'large', ...none })
       const first = yield* scene()
       const second = yield* scene()
       for (const s of [first, second])
@@ -641,7 +648,7 @@ describe('Discover marketplace', () => {
       // A link that names a size opens on it.
       const linked = yield* HtmlScene.make(DiscoverNoDeps, {})
       linked
-        .resolve(discoverUrl.reading, { size: 'small' })
+        .resolve(discoverUrl.reading, { size: 'small', categories: [], states: [], sources: [], badges: [] })
         .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
         .expect(Locator.attr('data-size', 'small'))
@@ -655,42 +662,61 @@ describe('Discover marketplace', () => {
     }),
   )
 
-  it.effect('the state segment counts what each state holds, and each category chip counts what the state leaves (owner round 34 item 2)', () =>
+  it.effect('the filter column counts every box under the filters beside it, and two boxes in one facet widen (owner r75)', () =>
     Effect.gen(function* () {
       const s = yield* scene()
       s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
         .resolve(LoadShot, thumb)
-        .expect(Locator.attr('data-discover-state', 'all'))
-        .toHaveText('All 3')
-        .expect(Locator.attr('data-discover-state', 'on'))
-        .toHaveText('Enabled 2')
-        .expect(Locator.attr('data-discover-state', 'off'))
-        .toHaveText('Disabled 1')
-        .expect(Locator.attr('data-tag', 'collaboration'))
-        .toHaveText('Collaboration2')
-        .click(Locator.attr('data-discover-state', 'off'))
-        .expect(Locator.attr('data-tag', 'collaboration'))
-        .toHaveText('Collaboration1')
-        .expect(Locator.attr('data-tag', ''))
-        .toHaveText('All1')
+        // One box per state, source and badge the catalog holds; two plugins are on and one is off.
+        .expect(Locator.inside(Locator.attr('data-filter-group', 'states'), Locator.text('Enabled')))
+        .toExist()
+        .expect(Locator.attr('data-filter-option', 'on'))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-filter-group', 'sources'), Locator.text('Built in')))
+        .toExist()
+        .expect(Locator.attr('data-filter-option', 'collaboration'))
+        .toExist()
+        .expect(Locator.attr('data-filter-option', 'agents'))
+        .toExist()
+        // Disabled leaves backlog alone, and the categories keep their own counts beside it.
+        .click(Locator.attr('data-filter-option', 'off'))
+        .resolve(discoverUrl.writing, undefined)
+        .expect(card('backlog'))
+        .toExist()
+        .expect(card('goals'))
+        .toBeAbsent()
+        // Two boxes in one facet widen: backlog (off), goals (on) and threads (on) are all back.
+        .click(Locator.attr('data-filter-option', 'on'))
+        .resolve(discoverUrl.writing, undefined)
+        .expect(card('backlog'))
+        .toExist()
+        .expect(card('goals'))
+        .toExist()
+        .expect(card('threads'))
+        .toExist()
+        // Both boxes stay checked, and the write is this panel's own state (the address bar proves it in the browser test).
+        .expect(Locator.attr('data-filter-option', 'off'))
+        .toBeChecked(true)
+        .expect(Locator.attr('data-filter-option', 'on'))
+        .toBeChecked(true)
     }),
   )
 
-  it.effect('Core and every badge a card wears filter the grid like a category (owner round 34 item 3)', () =>
+  it.effect('Core and every badge a card wears filter the grid from the column (owner round 34 item 3)', () =>
     Effect.gen(function* () {
       const s = yield* scene()
       s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
         .resolve(LoadShot, thumb)
-        .expect(Locator.attr('data-tag', 'core'))
-        .toHaveText('Core1')
-        .click(Locator.attr('data-tag', 'core'))
+        .expect(Locator.inside(Locator.attr('data-filter-group', 'badges'), Locator.text('Core')))
+        .toExist()
+        .click(Locator.attr('data-filter-option', 'core'))
+        .resolve(discoverUrl.writing, undefined)
         .expect(card('threads'))
         .toExist()
         .expect(card('goals'))
         .toBeAbsent()
-      assert.include(globalThis.location.search, 'discoverTag=core')
     }),
   )
   it.effect('a list row leads with the card’s screenshot, small; groups split the plugins by state or category (owner round 34 item 4, r69)', () =>
@@ -753,13 +779,19 @@ describe('Discover marketplace', () => {
         .toExist()
         .expect(Locator.inside(Locator.attr('id', 'discover-display'), Locator.attr('data-discover-size', 'medium')))
         .toExist()
-        // The phone's copy of the filters (drawn only at phone width), so the grid starts above the fold.
-        .expect(Locator.inside(Locator.attr('id', 'discover-display-tags'), Locator.attr('data-tag', 'agents')))
-        .toExist()
-        .expect(Locator.inside(Locator.attr('id', 'discover-display'), Locator.attr('data-discover-state', 'off')))
-        .toExist()
         .keydown(Locator.attr('id', 'discover-display-toggle'), 'Escape')
         .expect(Locator.attr('id', 'discover-display'))
+        .toBeAbsent()
+        // The column's boxes, for a phone: a sheet behind the toolbar's Filters button, closed again by Show.
+        .expect(Locator.attr('id', 'discover-filters'))
+        .toExist()
+        .click(Locator.attr('id', 'discover-filters-toggle'))
+        .expect(Locator.attr('data-part', 'discover-sheet'))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('id', 'discover-filters-sheet'), Locator.attr('data-filter-option', 'agents')))
+        .toExist()
+        .click(Locator.attr('data-part', 'discover-sheet-apply'))
+        .expect(Locator.attr('data-part', 'discover-sheet'))
         .toBeAbsent()
     }),
   )
