@@ -108,11 +108,13 @@ describe('artifacts.media', () => {
 
       const both = yield* kernel.invoke(artifactsMedia, {})
       assert.strictEqual(both.threads, 2)
+      // Which thread reads as newer is a clock tie when both sends land in the same millisecond (a fast host does): this
+      // test proves visibility, so it compares the set; newest-first order has its own test with distinct times.
       assert.deepStrictEqual(
-        both.items.map(item => [item.threadTitle, item.name]),
+        both.items.map(item => [item.threadTitle, item.name]).toSorted(([left], [right]) => String(left).localeCompare(String(right))),
         [
-          ['Two', 'two.png'],
           ['One', 'one.png'],
+          ['Two', 'two.png'],
         ],
       )
 
