@@ -56,11 +56,33 @@ describe('the host status items', () => {
       s.expectHas(HostStatus.read.make({ metric: 'cpu' }))
         .expect(Locator.attr('data-host-status', 'cpu'))
         .toBeAbsent()
-        .resolve(HostStatus.read, HostStatus.message.Loaded({ reading: HostStatus.readingOf('cpu', metrics) }))
+        .resolve(HostStatus.read, HostStatus.message.Loaded({ reading: HostStatus.readingOf('cpu', metrics), meters: false }))
         .expect(Locator.attr('data-host-status', 'cpu'))
         .toHaveText('CPU35%')
         .click(Locator.attr('data-host-status', 'cpu'))
         .emitted(IslandEvents.OpenPanel({ kind: 'host', params: {} }))
     }),
   )
+
+  it.effect('scene: draws the text alone by default, and the meter only once the statusMeters setting is on', () =>
+    Effect.gen(function* () {
+      const plain = yield* HtmlScene.make(HostStatus.scene('memory'), {})
+      plain
+        .resolve(HostStatus.read, HostStatus.message.Loaded({ reading: HostStatus.readingOf('memory', metrics), meters: false }))
+        .expect(Locator.attr('data-part', 'host-status-value'))
+        .toHaveText('21 GB')
+        .expect(Locator.attr('data-part', 'host-status-meter'))
+        .toBeAbsent()
+      const metered = yield* HtmlScene.make(HostStatus.scene('memory'), {})
+      metered
+        .resolve(HostStatus.read, HostStatus.message.Loaded({ reading: HostStatus.readingOf('memory', metrics), meters: true }))
+        .expect(Locator.attr('data-part', 'host-status-meter'))
+        .toExist()
+    }),
+  )
+
+  it('declares the meters setting off by default', () => {
+    assert.isFalse(HostStatus.metersByDefault)
+    assert.strictEqual(HostStatus.metersKey, 'host-monitor.statusMeters')
+  })
 })

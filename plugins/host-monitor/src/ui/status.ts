@@ -9,8 +9,8 @@ import { HostFormat } from './format.ts'
 
 /**
  * This machine in the status bar (owner round 35, r35-img7), as Stats and iStat Menus put it in the macOS menu bar: one
- * item per reading — CPU %, memory used and free disk — each a short label, a thin meter and the value, the account
- * chips' 20 px line. A press opens the Host panel. Each item is offered hidden (`hiddenByDefault`): it reads
+ * item per reading — CPU %, memory used and free disk — each a short label and the value, the account chips' 20 px line.
+ * The thin meter beside the value is opt-in (`host-monitor.statusMeters`, owner 2026-12-07): the words carry the reading. A press opens the Host panel. Each item is offered hidden (`hiddenByDefault`): it reads
  * `host.metrics` every few seconds, which starts `ps`, `df` and `vm_stat` on the server, so a person adds it from the
  * status bar's items menu.
  */
@@ -31,7 +31,8 @@ type Reading = typeof Reading.Type
 
 const Message = UiSchema.TaggedEnum({
   Ticked: {},
-  Loaded: { reading: Schema.NullOr(Reading) },
+  /** `meters`: the `host-monitor.statusMeters` setting, read with the metrics. */
+  Loaded: { reading: Schema.NullOr(Reading), meters: Schema.Boolean },
   Pressed: {},
 })
 
@@ -72,7 +73,11 @@ const readingOf = (metric: Metric, metrics: HostMetrics): Reading | null => {
  * The page's last reading, shared by its items: three items mounted together read once per tick rather than three
  * times. Module state on purpose: it is a cache of a server answer, not any item's model.
  */
-let shared: { readonly at: number; readonly metrics: HostMetrics } | undefined
+let shared: { readonly at: number; readonly metrics: HostMetrics; readonly meters: boolean } | undefined
+
+const metersKey = 'host-monitor.statusMeters'
+const metersByDefault = false
+const Configured = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
 
 class ReadHost extends Command.Service<ReadHost>()('host-monitor-status/ReadHost', { args: { metric: Metric }, success: Message, mode: 'switch' }) {
   static readonly layer = this.toLayer(
@@ -81,13 +86,22 @@ class ReadHost extends Command.Service<ReadHost>()('host-monitor-status/ReadHost
       return ({ metric }) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
-          const fresh = shared !== undefined && now - shared.at < 2_000 ? shared.metrics : undefined
-          const metrics = fresh ?? (yield* client.invoke(hostMetrics, {}))
-          if (fresh === undefined) shared = { at: now, metrics }
-          return Message.Loaded({ reading: readingOf(metric, metrics) })
+          const fresh = shared !== undefined && now - shared.at < 2_000 ? shared : undefined
+          if (fresh !== undefined) return Message.Loaded({ reading: readingOf(metric, fresh.metrics), meters: fresh.meters })
+          const [metrics, meters] = yield* Effect.all([
+            client.invoke(hostMetrics, {}),
+            // Read by id, so the item needs no dependency on the config plugin; a server without it keeps the default.
+            client.invokeById('config.get', { key: metersKey }).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(Configured)),
+              Effect.map(found => found.settings[0]?.value === true),
+              Effect.orElseSucceed(() => metersByDefault),
+            ),
+          ])
+          shared = { at: now, metrics, meters }
+          return Message.Loaded({ reading: readingOf(metric, metrics), meters })
         }).pipe(
           // A status bar reports no errors: a machine this page cannot read is an item that is not there.
-          Effect.orElseSucceed(() => Message.Loaded({ reading: null })),
+          Effect.orElseSucceed(() => Message.Loaded({ reading: null, meters: metersByDefault })),
         )
     }),
   )
@@ -142,17 +156,17 @@ const toneOf = (fill: number) => (fill >= 95 ? 'full' : fill >= 80 ? 'high' : 'o
 
 const HostStatusDef = Html.component({
   name: 'HostStatus',
-  model: Schema.Struct({ metric: Metric, reading: Schema.NullOr(Reading) }),
+  model: Schema.Struct({ metric: Metric, reading: Schema.NullOr(Reading), meters: Schema.Boolean }),
   message: Message,
   events: IslandEvents,
 })
 
 const make = (metric: Metric) =>
   HostStatusDef.make({
-    init: $ => $.set({ metric, reading: null }).run(ReadHost.make({ metric })),
+    init: $ => $.set({ metric, reading: null, meters: metersByDefault }).run(ReadHost.make({ metric })),
     update: {
       Ticked: $ => $.run(ReadHost.make({ metric: $.model.metric })),
-      Loaded: ($, { reading }) => $.evolve({ reading }),
+      Loaded: ($, { reading, meters }) => $.evolve({ reading, meters }),
       Pressed: $ => $.emit(IslandEvents.OpenPanel({ kind: 'host', params: {} })),
     },
     subscriptions: () => [Subscription.make('tick', Stream.tick(readEvery).pipe(Stream.map(() => Message.Ticked())))],
@@ -169,15 +183,20 @@ const make = (metric: Metric) =>
         .on('click', Message.Pressed())
         .children(
           h.span.class(styles.label).children(reading.label),
-          h.span
-            .class(styles.meter)
-            .attr('aria-hidden', 'true')
-            .children(
-              h.span
-                .class(styles.fill)
-                .attr('data-tone', toneOf(reading.fill))
-                .style({ width: `${Math.max(0, Math.min(100, reading.fill))}%` }),
-            ),
+          ...(model.meters
+            ? [
+                h.span
+                  .class(styles.meter)
+                  .attr('data-part', 'host-status-meter')
+                  .attr('aria-hidden', 'true')
+                  .children(
+                    h.span
+                      .class(styles.fill)
+                      .attr('data-tone', toneOf(reading.fill))
+                      .style({ width: `${Math.max(0, Math.min(100, reading.fill))}%` }),
+                  ),
+              ]
+            : []),
           h.span.attr('data-part', 'host-status-value').children(reading.value),
         )
     },
@@ -192,4 +211,6 @@ export class HostStatus {
   static readonly read = ReadHost
   static readonly message = Message
   static readonly readingOf = readingOf
+  static readonly metersKey = metersKey
+  static readonly metersByDefault = metersByDefault
 }
