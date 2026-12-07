@@ -11,7 +11,6 @@ import { ScreenRegistry } from '../src/app/screens/index.ts'
  * owning plugin — or records why the shell itself must keep it.
  */
 const coreScreens = {
-  'elsewhere.ts': 'moves to plugins/runs with the other shell screens (`runs.elsewhere` is its only read); until then it ships beside team.ts',
   'health.ts': 'moves to plugins/observability (plugin-first-cli TUI batch)',
   'index.ts': 'keep: the screen registry, core screens plus every plugin’s declared one',
   'plugins.ts': 'keep: plugin management is core, symmetric with `mao plugins *`',
@@ -26,6 +25,7 @@ const coreScreens = {
 const pluginScreens = {
   accounts: { plugin: 'ai-accounts', module: './tui/accounts', file: './src/tui/accounts.ts' },
   checkpoints: { plugin: 'checkpoints', module: './tui/checkpoints', file: './src/tui/checkpoints.ts' },
+  elsewhere: { plugin: 'runs', module: './tui/elsewhere', file: './src/tui/elsewhere.ts' },
   portals: { plugin: 'portals', module: './tui/portals', file: './src/tui/portals.ts' },
   processes: { plugin: 'processes', module: './tui/processes', file: './src/tui/processes.ts' },
   setup: { plugin: 'plugin-manager', module: './tui/setup', file: './src/tui/setup.ts' },

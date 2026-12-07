@@ -45,6 +45,7 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "devices", title: "Devices", slash: "devices", operations: ["devices.list","relay.status","devices.revoke"], load: () => import('@maocode/relay/tui/devices').then(module => module.default) },
   { screen: "review", title: "Review", slash: "review", operations: ["reviews.threadDiff"], load: () => import('@maocode/reviews/tui/review').then(module => module.default) },
   { screen: "runs", title: "Runs", slash: "runs", operations: ["runs.list","runs.timeline","runs.pause","runs.resume","runs.cancel"], load: () => import('@maocode/runs/tui/runs').then(module => module.default) },
+  { screen: "elsewhere", title: "Elsewhere", slash: "elsewhere", operations: ["runs.elsewhere"], load: () => import('@maocode/runs/tui/elsewhere').then(module => module.default) },
   { screen: "sessions", title: "Sessions", slash: "sessions", operations: ["sessions.sources","sessions.search","sessions.show","sessions.import","sessions.enable","sessions.index"], load: () => import('@maocode/sessions/tui/sessions').then(module => module.default) },
   { screen: "side-chat", title: "Side chat", slash: "side", operations: ["threads.side.open","threads.side.ask","threads.side.promote"], load: () => import('@maocode/side-chat/tui/side-chat').then(module => module.default) },
   { screen: "skills", title: "Skills", slash: "skills", operations: ["skills.list","skills.get","skills.importable","skills.import","skills.remove"], load: () => import('@maocode/skills/tui/skills').then(module => module.default) },

@@ -1,10 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import type { Schema } from 'effect'
+import elsewhereScreen from '@maocode/runs/tui/elsewhere'
 import { Effect, FileSystem, Path } from 'effect'
 import { type Model, type Msg, TuiModel } from '../src/app/model.ts'
 import { Slash } from '../src/app/slash.ts'
 import { darkTheme } from '../src/app/theme.ts'
+import { ScreenRegistry } from '../src/app/screens/index.ts'
 import { Update } from '../src/app/update.ts'
 import { view } from '../src/app/view.ts'
 import { Canvas } from '../src/render/screen.ts'
@@ -23,6 +25,9 @@ import { Canvas } from '../src/render/screen.ts'
  */
 
 const threadResource = 'mao://z6Mkowner/thread/t-1'
+
+// A plugin screen is in the registry once its module loaded, which is what opening it does.
+ScreenRegistry.remember(elsewhereScreen)
 
 const key = (id: string): Msg => ({ _tag: 'Input', event: { _tag: 'Key', key: { id, text: '' } } })
 const char = (text: string): Msg => ({ _tag: 'Input', event: { _tag: 'Key', key: { id: 'char', text } } })
@@ -152,10 +157,10 @@ const probeOf = (output: Schema.Json) => {
 }
 
 describe('the elsewhere screen', () => {
-  it('the /elsewhere name appears only while the connection offers runs.elsewhere', () => {
+  it('the /elsewhere name appears on this installation, and on a remote only while it offers runs.elsewhere', () => {
     const names = (options: { readonly exposed: boolean; readonly channel?: 'local' | 'remote' }) =>
       Slash.rows({ ...model(options), composer: { text: '/', caret: 1 } }).map(row => row.name)
-    assert.notInclude(names({ exposed: false }), 'elsewhere', 'a local install whose runs plugin is off shows no dead screen')
+    assert.include(names({ exposed: false }), 'elsewhere', 'this installation lists it, and the screen says how to turn its plugin on')
     assert.include(names({ exposed: true }), 'elsewhere')
     assert.notInclude(names({ exposed: false, channel: 'remote' }), 'elsewhere', 'a remote shows no dead screen')
     assert.include(names({ exposed: true, channel: 'remote' }), 'elsewhere')

@@ -14,7 +14,8 @@
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/elsewhere": "./src/ui/elsewhere.ts",
     "./ui/runs": "./src/ui/runs.ts",
-    "./tui/runs": "./src/tui/runs.ts"
+    "./tui/runs": "./src/tui/runs.ts",
+    "./tui/elsewhere": "./src/tui/elsewhere.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -139,6 +140,15 @@
           "runs.pause",
           "runs.resume",
           "runs.cancel"
+        ]
+      },
+      {
+        "screen": "elsewhere",
+        "title": "Elsewhere",
+        "slash": "elsewhere",
+        "module": "./tui/elsewhere",
+        "operations": [
+          "runs.elsewhere"
         ]
       }
     ]

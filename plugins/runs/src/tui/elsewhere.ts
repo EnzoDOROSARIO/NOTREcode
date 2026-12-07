@@ -1,6 +1,6 @@
-import { type ElsewherePlace, ElsewhereReport, elsewherePlaces, elsewhereProbed } from '@maocode/runs/contracts'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Option, Schema } from 'effect'
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
+import { type ElsewherePlace, ElsewhereReport, elsewherePlaces, elsewhereProbed } from '../contracts.ts'
 
 /**
  * What runs elsewhere (`plans/04-federation-multiplayer.md`, batch T): `runs.elsewhere` answers from what this installation already
@@ -162,14 +162,11 @@ const probeText = (output: Schema.Json): string => {
 }
 
 /** What runs on this installation's servers, paired machines, fleet and shared threads, with `p` to probe it all. */
-export const elsewhereScreen: ScreenSpec = {
+const elsewhereScreen: ScreenSpec = {
   id: 'elsewhere',
   title: 'Elsewhere',
   slash: 'elsewhere',
   load: { operation: 'runs.elsewhere', input: () => ({}) },
-  // Only while the connection offers its one read: a screen whose operation nobody serves is a screen that fails on the
-  // first frame, and `runs.elsewhere` is served by the runs plugin, not by the shell that draws this.
-  when: model => (model.tools ?? []).some(tool => tool.operation === 'runs.elsewhere'),
   rows,
   actions: [
     {
@@ -186,3 +183,5 @@ export const elsewhereScreen: ScreenSpec = {
   // Enter opens the thread a row's data names, and nothing on a row that names none (a server, a silent machine).
   open: row => Option.match(threadOf(row.data), { onNone: () => null, onSome: named => named.thread }),
 }
+
+export default elsewhereScreen
