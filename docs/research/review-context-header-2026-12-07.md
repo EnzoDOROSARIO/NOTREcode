@@ -108,3 +108,20 @@ Gaps left, with reasons:
 1. Review 1280 median 7.5 < 8. Every seat's top ask is syntax colour in the diff (the shared `@maocode/web-plugin/highlight` exists; tokenising per hunk and merging with word ranges is the next change). The 1280 capture also carries the scene viewer's left rail, which the seats penalised in rounds 1–2.
 2. GitHub's boxed status icons and avatar-style right-edge status in the sidebar: not copied (maocode's status letters and left dots are the shared pattern elsewhere).
 3. Remembering where each view was last placed (Sol's default): deferred.
+
+## Syntax colour (r57, 2026-12-07)
+
+Gap 1 above closed: the diff reads in the Files viewer's colours (`HighlightDiff`, one text per side per file through
+`@maocode/web-plugin/highlight`), the changed words marked over the colours, the tints unchanged. Line numbers one step
+brighter after round 1 (Opus). The council judged the same scene against GitHub as pair-5 (1280, ours B) and pair-6
+(390, ours A) of a six-pair run whose other pairs were the AI account cards; answers verbatim in
+[r57-review-council/](r57-review-council/). Captures: `apps/web/artifacts/r57-cards/review-sheet-{1280,390}.png`
+(base 04be794051c0 | after | GitHub).
+
+| Pair        | Round 1 (Opus / Sol / Flash) | Round 2       | Median r2 |
+| ----------- | ---------------------------- | ------------- | --------- |
+| Review 1280 | 8.5 / 8.5 / 7                | 8.5 / 8.6 / 8 | 8.5       |
+| Review 390  | 8 / 8 / 8                    | 8 / 8 / 8     | 8         |
+
+Left as is: the seats' phone asks (wrapped code, the scene viewer's "Back to scenes" chip over a hunk) are the r54
+layout and the capture harness, not the colours.
