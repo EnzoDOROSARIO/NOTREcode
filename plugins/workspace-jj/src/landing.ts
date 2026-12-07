@@ -94,9 +94,12 @@ export const landingContributions = (deps: {
           changedAt: newest === '' ? null : Number(newest) * 1000,
         }
       }
-      // Two reads of one working copy: the first records it, the second sees that snapshot. Before, each wrote its own
-      // operation, which the landing board paid once per repository every refresh.
-      const pending = parsePending(yield* jj.text(['log', '-r', `(${repo.base})..@`, '--no-graph', '-T', pendingTemplate], { cwd: repo.path }))
+      // A read records nothing: snapshotting each working copy wrote one jj operation per workspace, every one waiting on
+      // the repository's lock while any busy working copy was scanned (owner r70 #2). The board shows what jj last
+      // recorded; the workspace's own next jj command records newer edits.
+      const pending = parsePending(
+        yield* jj.text(['log', '-r', `(${repo.base})..@`, '--no-graph', '-T', pendingTemplate], { cwd: repo.path, ignoreWorkingCopy: true }),
+      )
       const behind = yield* jj
         .text(['log', '-r', `(@..(${repo.base})) ~ empty()`, '--no-graph', '-T', '"x"'], { cwd: repo.path, ignoreWorkingCopy: true })
         .pipe(

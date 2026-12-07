@@ -95,7 +95,13 @@ export const workspacesUrl = PanelUrl.make({
   defaults: { state: '', folded: [] },
 })
 
-/** The board: `workspaces.landing`, read with the time it answered, so a row's age is the read's. */
+/** How long the board waits for `workspaces.landing` before it says so instead of showing its skeleton forever. */
+const readDeadline = '30 seconds'
+
+/**
+ * The board: `workspaces.landing`, read with the time it answered, so a row's age is the read's. A read with no answer
+ * by the deadline is an error with Retry (owner r70 #2: the skeleton stayed while every working copy was scanned).
+ */
 export class LoadBoard extends Command.Service<LoadBoard>()('workspaces-island/LoadBoard', {
   args: {},
   success: WorkspacesMessage,
@@ -110,6 +116,16 @@ export class LoadBoard extends Command.Service<LoadBoard>()('workspaces-island/L
             Effect.map(Clock.currentTimeMillis, now => WorkspacesMessage.Loaded({ projects: board.projects, activity: board.activity, now })),
           ),
           Effect.catch(error => Effect.succeed(WorkspacesMessage.Failed({ message: describeError(error) }))),
+          Effect.timeoutOrElse({
+            duration: readDeadline,
+            orElse: () =>
+              Effect.succeed(
+                WorkspacesMessage.Failed({
+                  message:
+                    'The workspaces did not answer within 30 s. Retry; if it hangs again, `mao ops run workspaces.landing` in a terminal shows what it waits on.',
+                }),
+              ),
+          }),
         )
     }),
   )

@@ -1,9 +1,13 @@
 // @vitest-environment happy-dom
-import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
-import { Locator, Story } from '@effect/ui/testing'
+import { HtmlLocator, HtmlPlay, HtmlScene } from '@effect/ui/html/testing'
+import { Locator, Story, TestHost } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@maocode/web-plugin'
+import { KernelClient } from '@maocode/web-plugin/client'
 import { Effect } from 'effect'
+import { TestClock } from 'effect/testing'
+import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import Workspaces from '../src/ui/workspaces.ts'
 import type { LandingProject, LandingRow, LandingState } from '../src/contracts.ts'
 import { LandingModel } from '../src/landing-model.ts'
 import {
@@ -81,6 +85,30 @@ describe('Workspaces landing board on Effect UI', () => {
         .resolve(LoadBoard, loaded([]))
         .expect(Locator.text('No thread workspace yet'))
         .toExist()
+    }),
+  )
+
+  /**
+   * Owner r70 #2: the board read hung on the live install and the panel kept its skeleton forever. A read that does not
+   * answer in time is an error with the next step and Retry, never an endless skeleton (golden rule 11).
+   */
+  it.effect('a board read that does not answer in time leaves the skeleton for an error with Retry', () =>
+    Effect.gen(function* () {
+      const kernel = yield* SceneKernel.make({ scene: 'workspaces-hang', fixtures: [] })
+      const client: typeof kernel.client = {
+        ...kernel.client,
+        // The board read never answers, as a repository held by a busy working copy did.
+        invoke: (operation, input) => (operation.id === 'workspaces.landing' ? Effect.never : kernel.client.invoke(operation, input)),
+      }
+      const play = yield* HtmlPlay.make(Workspaces.component, {}).pipe(
+        Effect.provide(TestHost.layer()),
+        Effect.provideService(KernelClient, KernelClient.of(client)),
+      )
+      yield* play.expect(Locator.attr('data-workspaces-reading')).toExist()
+      yield* TestClock.adjust('30 seconds')
+      yield* play.expect(Locator.attr('data-workspaces-reading')).toBeAbsent()
+      yield* play.expect(Locator.attr('id', 'workspaces-error')).toHaveText(/did not answer within 30 s/u)
+      yield* play.expect(button('Retry')).toExist()
     }),
   )
 

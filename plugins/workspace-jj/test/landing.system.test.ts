@@ -21,7 +21,7 @@ describe('workspaces.landing and workspaces.landAll', () => {
     'groups a project’s workspaces by state, counts them, and Land all lands only the ready ones once confirmed',
     () =>
       Effect.gen(function* () {
-        const { root } = yield* initRepo
+        const { root, jj } = yield* initRepo
         const kernel = yield* workspaceKernel()
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
@@ -29,7 +29,9 @@ describe('workspaces.landing and workspaces.landAll', () => {
           Effect.gen(function* () {
             const workspace = yield* kernel.invoke(workspacesCreate, { thread, project: root })
             if (file !== '') yield* fs.writeFileString(path.join(workspace.path, file), `${thread}\n`)
-            if (message !== undefined) yield* kernel.invoke(workspacesSnapshot, { thread, message })
+            // The board reads what jj last recorded; the agent's own next jj command records an edit.
+            if (message === undefined) yield* jj.text(['status'], { cwd: workspace.path })
+            else yield* kernel.invoke(workspacesSnapshot, { thread, message })
           })
         yield* work('alpha', 'alpha.txt', 'feat: alpha')
         yield* work('delta', 'delta.txt', 'feat: delta')
@@ -67,6 +69,30 @@ describe('workspaces.landing and workspaces.landAll', () => {
         const after = (yield* kernel.invoke(workspacesLanding, {})).projects[0]
         assert.deepStrictEqual(after?.counts, { needsYou: 1, ready: 0, blocked: 0, stale: 0, clean: 3 })
         assert.strictEqual(after?.rows.find(row => row.thread === 'bravo')?.behind, 2, 'main moved past the work left behind')
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  /**
+   * Owner r70 #2: the Workspaces panel never left its skeleton on the live install (127 workspaces). The trace showed
+   * every row's `jj log` snapshotting that workspace's working copy: a read that wrote one jj operation per workspace,
+   * each waiting on the repository's lock while any one busy working copy was scanned. A board read changes nothing.
+   */
+  it.live(
+    'reading the board never snapshots a working copy, so it writes no jj operation',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'busy', project: root })
+        yield* fs.writeFileString(path.join(workspace.path, 'mid-turn.txt'), 'an edit no jj command recorded yet\n')
+        const operations = jj.text(['op', 'log', '--no-graph', '--ignore-working-copy', '-T', 'id ++ "\\n"'], { cwd: root })
+        const before = yield* operations
+        const board = yield* kernel.invoke(workspacesLanding, {})
+        assert.strictEqual(board.projects[0]?.rows[0]?.thread, 'busy')
+        assert.strictEqual(yield* operations, before)
       }).pipe(Effect.provide(services)),
     60_000,
   )
