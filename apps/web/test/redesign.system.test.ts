@@ -4,6 +4,7 @@ import { Effect } from 'effect'
 import { click, fill, openMenu, openSession, platform, press, pressKey, seeAttached, seeGone, seeText, settingsTab, type Viewport } from './dev-session.ts'
 import { lowContrast } from './fixtures/contrast.ts'
 import { openFolds } from './fixtures/folds.ts'
+import { tappableHeight } from './fixtures/targets.ts'
 
 /**
  * The redesign proof: every main view at desktop and phone, light and dark. One test per viewport, each with its own
@@ -31,10 +32,14 @@ const phase = globalThis.process?.env.MAOCODE_REDESIGN_PHASE ?? 'after'
 const isPhone = (viewport: Viewport) => viewport.width < 768
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
-/** Visible buttons, links, inputs and selects smaller than 44 px on either side, as `id or text (w×h)`. */
+/**
+ * Visible buttons, links, inputs and selects smaller than 44 px on either side, as `id or text (w×h)`. A control's
+ * target is what a thumb hits, not what it draws: `tappableHeight` counts the `::after` hit box a 24 px process line
+ * draws to be 44 px on a phone.
+ */
 const smallTargets = (page: Page) =>
-  Effect.promise(() =>
-    page.evaluate(() =>
+  Effect.promise(async () => {
+    const measured = await page.evaluate(() =>
       [...document.querySelectorAll('button, a[href], input:not([type="hidden"]), select, textarea, [role="button"], [role="tab"]')].flatMap(element => {
         const box = element.getBoundingClientRect()
         const style = getComputedStyle(element)
@@ -44,11 +49,15 @@ const smallTargets = (page: Page) =>
         // A checkbox or radio sits inside a 44 px label row; the row is the target.
         if (element instanceof HTMLInputElement && (element.type === 'checkbox' || element.type === 'radio') && element.closest('label') !== null) return []
         if (box.width >= 43.5 && box.height >= 43.5) return []
+        const after = getComputedStyle(element, '::after')
         const name = element.id === '' ? (element.textContent ?? '').trim().slice(0, 24) : `#${element.id}`
-        return [`${name} (${Math.round(box.width)}×${Math.round(box.height)})`]
+        return [{ name, width: box.width, height: box.height, after: { content: after.content, top: after.top, bottom: after.bottom } }]
       }),
-    ),
-  )
+    )
+    return measured
+      .filter(target => target.width < 43.5 || tappableHeight(target.height, target.after) < 43.5)
+      .map(target => `${target.name} (${Math.round(target.width)}×${Math.round(tappableHeight(target.height, target.after))})`)
+  })
 
 /** The page's scroll width and the elements whose right edge passes the viewport (id, part or tag). */
 const overflowX = (page: Page) =>

@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
 import { fill, maoCli, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { tappableHeight } from './fixtures/targets.ts'
 
 /**
  * The timeline's process list as dense as DSH's transcript (owner round 52): "›_ Bash · Check stuck process 2s", one
@@ -40,8 +41,8 @@ const script = JSON.stringify(
 
 /** The process lines the reader sees, top to bottom: their drawn height, their pitch and their hit area. */
 const processLines = (page: Page) =>
-  Effect.promise(() =>
-    page.evaluate(() => {
+  Effect.promise(async () => {
+    const measured = await page.evaluate(() => {
       const selector = [
         '#messages [data-part="fold"]',
         '#messages [data-part="tool-head"]',
@@ -55,12 +56,12 @@ const processLines = (page: Page) =>
         .map(element => {
           const box = element.getBoundingClientRect()
           const after = getComputedStyle(element, '::after')
-          const reach = after.content === 'none' || after.content === 'normal' ? 0 : -(Number.parseFloat(after.top) + Number.parseFloat(after.bottom))
-          return { part: element.dataset.part ?? '', top: box.top, height: box.height, hit: box.height + reach }
+          return { part: element.dataset.part ?? '', top: box.top, height: box.height, after: { content: after.content, top: after.top, bottom: after.bottom } }
         })
         .sort((left, right) => left.top - right.top)
-    }),
-  )
+    })
+    return measured.map(line => ({ ...line, hit: tappableHeight(line.height, line.after) }))
+  })
 
 const pitches = (lines: ReadonlyArray<{ readonly top: number }>) => lines.slice(1).map((line, index) => Math.round(line.top - (lines[index]?.top ?? 0)))
 
