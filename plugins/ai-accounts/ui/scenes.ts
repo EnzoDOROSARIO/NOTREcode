@@ -1,5 +1,5 @@
 import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
-import type { AccountView } from '../src/contracts.ts'
+import type { AccountView, DetectedLogin } from '../src/contracts.ts'
 import type { FleetMachine, FleetPlan, HarnessUpdatePlan, HarnessUpdateTarget } from '../src/harness.ts'
 
 /**
@@ -12,6 +12,10 @@ import type { FleetMachine, FleetPlan, HarnessUpdatePlan, HarnessUpdateTarget } 
  * The `-status` scenes are the status bar's account chips (`src/ui/status.ts`): three signed-in accounts with a known
  * quota, one of them nearly spent, as `accounts.list` and `accounts.refresh` answer them. Resets are left unread so the
  * capture does not move with the clock.
+ *
+ * The `-accounts` scenes are Settings › Accounts (`src/ui/settings-accounts.ts`): nothing found and nothing stored, the
+ * first read in flight, a detection that failed, and one signed-in account beside a login it offers to add, on a desktop
+ * and a phone. They answer `accounts.detect` and `accounts.list`; every path is synthetic and no scene answers a write.
  */
 
 const target = (patch: Partial<HarnessUpdateTarget> & Pick<HarnessUpdateTarget, 'provider'>): HarnessUpdateTarget => ({
@@ -173,6 +177,26 @@ const chips = [
   { operation: 'accounts.working', reply: ok([{ account: 'claude-work', threads: ['thr_1'] }]) },
 ]
 
+/** A login found on this machine that no account uses yet: adding it is what the populated scene offers. */
+const adoptable: DetectedLogin = {
+  kind: 'codex',
+  profileDir: '/home/sandbox/.codex',
+  adoptable: true,
+  account: null,
+  hint: 'Add it to route Codex turns through this login.',
+}
+
+/** `accounts.detect`'s answer: the logins found, and how many of them no account uses yet. */
+const detected = (logins: ReadonlyArray<DetectedLogin>) => {
+  const pending = logins.filter(login => login.adoptable && login.account === null).length
+  return {
+    operation: 'accounts.detect',
+    reply: ok({ logins, pending, adopted: logins.filter(login => login.account !== null).length, settled: pending === 0 }),
+  }
+}
+
+const found = [detected([adoptable]), { operation: 'accounts.list', reply: ok(accounts.slice(0, 1)) }]
+
 const refusal =
   'no grant on this machine covers web-dev: it can neither read nor update the CLIs here. — Its owner grants it here: `mao harness grant --recipient web-dev --yes` on this machine, then retry.'
 
@@ -218,6 +242,30 @@ export default defineScenes({
       fixtures: chips,
     },
     { id: 'ai-accounts-phone-status', label: 'The account chips on a phone', state: 'phone', viewport: 'phone', fixtures: chips },
+    {
+      id: 'ai-accounts-empty-accounts',
+      label: 'No login found and no account yet',
+      state: 'empty',
+      viewport: 'desktop',
+      fixtures: [detected([]), { operation: 'accounts.list', reply: ok([]) }],
+    },
+    // No fixture on purpose: `accounts.detect` never settles, so the scene shows the first read in flight.
+    { id: 'ai-accounts-loading-accounts', label: 'Reading the logins on this machine', state: 'loading', viewport: 'desktop', fixtures: [] },
+    {
+      id: 'ai-accounts-error-accounts',
+      label: 'The detection failed, so the section names why',
+      state: 'error',
+      viewport: 'desktop',
+      fixtures: [
+        {
+          operation: 'accounts.detect',
+          reply: { ok: false, error: 'AccountCliFailure: the claude CLI answered nothing within 5 s — run `claude auth status` by hand' },
+        },
+        { operation: 'accounts.list', reply: ok([]) },
+      ],
+    },
+    { id: 'ai-accounts-populated-accounts', label: 'One signed-in account, and one login to add', state: 'populated', viewport: 'desktop', fixtures: found },
+    { id: 'ai-accounts-phone-accounts', label: 'An account and a login to add on a phone', state: 'phone', viewport: 'phone', fixtures: found },
     {
       id: 'ai-accounts-phone-harnesses',
       label: 'The refused read on a phone',

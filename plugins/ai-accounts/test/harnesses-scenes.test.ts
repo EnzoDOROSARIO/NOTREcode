@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { accountsList } from '../src/contracts.ts'
+import { accountsDetect, accountsList } from '../src/contracts.ts'
 import { harnessFleetPlan, harnessUpdatePlan } from '../src/harness.ts'
 import scenes from '../ui/scenes.ts'
 
@@ -26,6 +26,11 @@ describe('Harnesses scenes', () => {
         'ai-accounts-populated-harnesses populated desktop',
         'ai-accounts-populated-status populated desktop',
         'ai-accounts-phone-status phone phone',
+        'ai-accounts-empty-accounts empty desktop',
+        'ai-accounts-loading-accounts loading desktop',
+        'ai-accounts-error-accounts error desktop',
+        'ai-accounts-populated-accounts populated desktop',
+        'ai-accounts-phone-accounts phone phone',
         'ai-accounts-phone-harnesses phone phone',
       ],
     )
@@ -67,5 +72,18 @@ describe('Harnesses scenes', () => {
       assert.isFalse(reply.ok)
       if (!reply.ok) assert.include(reply.error, '`mao harness grant --recipient web-dev --yes`')
     }
+  })
+
+  it('the Accounts scenes answer accounts.detect with a Detection the operation decodes: one login to add beside the account', () => {
+    const detection = fixtureOf('ai-accounts-populated-accounts', 'accounts.detect')
+    const listed = fixtureOf('ai-accounts-populated-accounts', 'accounts.list')
+    assert.isTrue(detection.ok && listed.ok)
+    if (!detection.ok || !listed.ok) return
+    const decoded = Schema.decodeUnknownSync(accountsDetect.output)(detection.output)
+    assert.deepStrictEqual([decoded.pending, decoded.settled], [1, false])
+    assert.deepStrictEqual(
+      Schema.decodeUnknownSync(accountsList.output)(listed.output).map(view => view.account.displayName),
+      ['Claude Work'],
+    )
   })
 })
