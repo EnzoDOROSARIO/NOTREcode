@@ -39,6 +39,18 @@ check "no vitest cache key: LAND_VITEST_CACHE_DIR stays unset; shard keys come f
 echo "LANDER_VITEST_CACHE_DIR=$T/vcache" >>"$T/conf/lander.conf"
 cache=$(LAND_SOURCE_ONLY=1 bash -c '. "$1"; echo "$LAND_VITEST_CACHE_DIR"' _ "$LG")
 check "LANDER_VITEST_CACHE_DIR is exported as LAND_VITEST_CACHE_DIR" '[ "$cache" = "$T/vcache" ]'
+# A precheck (2026-12-07): the same gate on an idle lander, before the line is queued. It lands nothing.
+kr_before=$(cat "$T/x/known-reds.txt")
+pout=$(LAND_SOURCE_ONLY=1 LAND_PRECHECK=1 bash -c '
+  . "$1"
+  stage() { MEMBERS=(one); }
+  gates() { GATETIME="gate 1m00s (install 0 tests 1s)"; TESTNOTE=""; return 0; }
+  land one' _ "$LG" 2>&1)
+head=$(git rev-parse HEAD)
+check "a precheck says PRECHECK OK with the verified commit" 'echo "$pout" | grep -qx "PRECHECK OK $head"'
+check "a precheck prints no LANDED line: the queue has nothing to push" '! echo "$pout" | grep -q "^LANDED "'
+check "a precheck marks its verdict precheck=1" 'echo "$pout" | grep -q "^VERDICT agent-imp-one READY (git batch of 1) $head .* precheck=1"'
+check "a precheck never rewrites the known reds" '[ "$(cat "$T/x/known-reds.txt")" = "$kr_before" ]'
 if [ "$(uname -s)" != Darwin ]; then
   check "a Linux lander says the Mac-only frames were not checked" 'echo "$out" | grep -q " frames=mac-only"'
 fi

@@ -122,6 +122,22 @@ from the gated tree.
 Deploy between batches only: `landq.sh status` must show nothing `running`. Do not copy `~/.config/maocode/cache.env`:
 a host without it gates uncached. A Linux lander cannot refresh the macOS-only TUI frames; its verdict says so.
 
+## Precheck before queueing
+
+A refused gate costs a full landing slot (374 of 620 gate-minutes on 2026-12-07) and a helper roundtrip. So a line is
+gated on an idle lander first, never on the live one:
+
+```sh
+tooling/land-queue/precheck.sh <branch>...   # the same stage, derived preflight, selected checks and tree guards
+```
+
+It picks the first candidate of `landq.conf` whose `/tmp/land-git.lock` is free, starting with `cachyos-x8664-alex`
+(`LANDQ_PRECHECK_FIRST`, or `LANDQ_PRECHECK_HOST` to force one, skipping `never`), runs `land-git.sh` there with
+`LAND_PRECHECK=1`, and prints the same verdict lines a landing prints: `PRECHECK OK <sha>` plus one `VERDICT` per line
+(`precheck=1`), or the refusal. It prints no `LANDED` line, so the queue has nothing to push, and it never touches main's
+known reds. Exit 0 every line ready, 1 a refusal, 2 no idle lander or config. Queue only after a green precheck
+(`briefs/00-rules.md`); a red precheck costs one shard host's time instead of a landing slot.
+
 ## Delete branch on merge
 
 When a batch is pushed, the queue host runs `delete-landed.sh origin <line>…` from `$LANDQ_DIR/git` (the repo it pushed

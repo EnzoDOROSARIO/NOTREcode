@@ -482,6 +482,13 @@ land() { # land <branch>...
   [ ${#MEMBERS[@]} = 0 ] && return
   if gates; then
     sha=$(git rev-parse HEAD)
+    PRECHECKNOTE=""
+    if [ "${LAND_PRECHECK:-0}" = 1 ]; then
+      # A precheck (2026-12-07): the same gate, on an idle lander, before the line is queued. It lands nothing: no
+      # LANDED line (so the queue has nothing to push), no rewrite of main's known reds, one verdict per line.
+      PRECHECKNOTE=" precheck=1"
+      echo "PRECHECK OK $sha"
+    else
     kr_drop_passed "$G/tests.log" "$G/system.log"
         # This gate ran a selection, not the whole project: the new main starts with no `checked *` line; main-check.sh
     # writes the full answer for it within ~15 min, and until then a refusal checks its own files on main.
@@ -490,10 +497,11 @@ land() { # land <branch>...
     { printf 'main %s %s\n' "$sha" "$(date '+%F %T')"
       { cat "$G/tests.failing" "$G/system.failing" 2>/dev/null | grep -xF -f "$G/reds.main" 2>/dev/null; kr_reds; } | sort -u | sed "s/^/red /"; } >"$KR.tmp"; mv "$KR.tmp" "$KR"
     echo "LANDED ${LANDQ_TOKEN:-direct} $sha"
+    fi
     gate_record "VERDICT agent-imp-${MEMBERS[0]} READY (git batch of ${#MEMBERS[@]}) $sha $GATETIME$TESTNOTE$FRAMESNOTE" >"$G/gate.out" 2>&1
     local slow; slow=$(grep -v '^GATE_RECORD ' "$G/gate.out" | head -1)
     cat "$G/gate.out"
-    for b in "${MEMBERS[@]}"; do echo "VERDICT agent-imp-$b READY (git batch of ${#MEMBERS[@]}) $sha $GATETIME$TESTNOTE$FRAMESNOTE${slow:+; $slow}"; done
+    for b in "${MEMBERS[@]}"; do echo "VERDICT agent-imp-$b READY (git batch of ${#MEMBERS[@]}) $sha $GATETIME$TESTNOTE$FRAMESNOTE$PRECHECKNOTE${slow:+; $slow}"; done
     return
   fi
   if [ "${FAILGATE:-}" = host ]; then  # the host failed, not the lines: no refusal, no bisect; the queue requeues them
