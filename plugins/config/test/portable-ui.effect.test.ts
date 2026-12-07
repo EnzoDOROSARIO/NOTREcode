@@ -32,11 +32,12 @@ const preview: Preview = {
   sections: [
     { section: 'layouts', item: 'Review', action: 'set', hint: null },
     { section: 'skills', item: 'checklist', action: 'set', hint: null },
+    { section: 'compositions', item: 'active composition', action: 'propose', hint: 'stored as a proposal' },
   ],
   unknownPlugins: [{ id: 'acme', hint: 'acme is not installed here: install it.' }],
   pendingGrants: [],
   missingSecrets: ['CLI_TOKEN'],
-  hint: 'Nothing was written. 3 changes would apply.',
+  hint: 'Nothing was written. 4 changes would apply.',
 }
 
 describe('Export and import on Effect UI', () => {
@@ -47,7 +48,7 @@ describe('Export and import on Effect UI', () => {
         .toBeAbsent()
         .click(byId('portable-part-packs'))
         .click(byId('portable-export-run'))
-        .expectExact(ExportSetup.make({ parts: ['plugins', 'layouts', 'skills'] }))
+        .expectExact(ExportSetup.make({ parts: ['plugins', 'layouts', 'skills', 'compositions'] }))
         .resolve(ExportSetup, PortableMessage.Exported({ exported }))
         .expect(byId('portable-download'))
         .toHaveAttribute('download', 'maocode-setup.json')
@@ -75,14 +76,14 @@ describe('Export and import on Effect UI', () => {
         .expect(byId('portable-preview-notes'))
         .toHaveText('acme is not installed here: install it.Provide MAOCODE_SECRET_CLI_TOKEN: the import names secret:CLI_TOKEN.')
         .expect(byId('portable-apply'))
-        .toHaveText('Apply 3 changes')
+        .toHaveText('Apply 4 changes')
         .expect(Locator.attr('data-portable-section', 'skills'))
         .toBeChecked()
         .click(Locator.attr('data-portable-section', 'skills'))
         .expect(byId('portable-apply'))
-        .toHaveText('Apply 2 changes')
+        .toHaveText('Apply 3 changes')
         .click(byId('portable-apply'))
-        .expectExact(ImportSetup.make({ text: 'mao1.abc', apply: true, sections: ['layouts'] }))
+        .expectExact(ImportSetup.make({ text: 'mao1.abc', apply: true, sections: ['layouts', 'compositions'] }))
         .resolve(ImportSetup, PortableMessage.Previewed({ preview: { ...preview, applied: true, hint: 'Wrote 2 changes.' } }))
         .expect(byId('portable-apply'))
         .toBeAbsent()
@@ -132,7 +133,10 @@ describe('Export and import on Effect UI', () => {
       const play = yield* HtmlPlay.make(Portable, {}).pipe(Effect.provide(TestHost.layer()), Effect.provideService(KernelClient, KernelClient.of(client)))
       yield* play.click(byId('portable-export-run'))
       yield* play.expect(byId('portable-download')).toHaveAttribute('download', 'maocode-setup.json')
-      assert.deepStrictEqual(calls, ['layout saved', 'config.export {"includePlugins":true,"sections":["layouts","skills","packs"],"device":"web-laptop"}'])
+      assert.deepStrictEqual(calls, [
+        'layout saved',
+        'config.export {"includePlugins":true,"sections":["layouts","skills","packs","compositions"],"device":"web-laptop"}',
+      ])
       pageLayout.provide(Effect.succeed(''))
     }),
   )

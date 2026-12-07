@@ -1,6 +1,7 @@
 import type { KernelShape } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
 import {
+  type CompositionsSection,
   ConfigImportInvalid,
   type ExportedSections,
   type LayoutsSection,
@@ -41,16 +42,22 @@ const PackRows = Schema.Array(
 )
 const SkillRows = Schema.Array(Schema.Struct({ name: Schema.String, origin: Schema.String, pack: Schema.NullOr(Schema.String) }))
 const SkillContents = Schema.Struct({ contents: Schema.NullOr(Schema.Record(Schema.String, Schema.String)) })
+const ActiveComposition = Schema.Struct({ version: Schema.NullOr(Schema.Int), document: Schema.Json })
+const ProposalId = Schema.Struct({ id: Schema.String })
 
 const owners = {
   layouts: { plugin: 'docklayout', operation: 'docklayout.presets.list' },
   packs: { plugin: 'plugin-manager', operation: 'packs.list' },
   skills: { plugin: 'skills', operation: 'skills.list' },
   themes: { plugin: 'themes', operation: 'themes.export' },
+  compositions: { plugin: 'compositions', operation: 'compositions.get' },
 } satisfies Readonly<Record<SectionName, { readonly plugin: string; readonly operation: string }>>
 
 /** The name the exporting device's own arrangement travels under: layouts stay per device, a preset travels. */
 const currentLayoutPreset = 'Current layout'
+
+/** A composition is one document per installation: the item its section lists. */
+const activeComposition = 'active composition'
 
 const offReason = (section: SectionName) =>
   section === 'themes'
@@ -112,6 +119,12 @@ const exportSkills = Effect.fn('config export skills')(function* (kernel: Sectio
   return section
 })
 
+const exportCompositions = (kernel: SectionKernel) =>
+  Effect.map(call(kernel, 'compositions.get', {}, ActiveComposition), active => {
+    const section: CompositionsSection = { version: 1, document: active.version === null ? null : active.document }
+    return section
+  })
+
 const exportSections = Effect.fn('config export sections')(function* (options: {
   readonly kernel: SectionKernel | undefined
   readonly sections: ReadonlyArray<SectionName>
@@ -121,25 +134,33 @@ const exportSections = Effect.fn('config export sections')(function* (options: {
   const kernel = options.kernel
   const sections: { -readonly [K in keyof ExportedSections]: ExportedSections[K] } = {}
   const skipped: Array<SkippedSection> = []
-  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- at most four sections, each one owner call chain
+  const readSection = (served: SectionKernel, section: Exclude<SectionName, 'themes'>) => {
+    switch (section) {
+      case 'layouts':
+        return Effect.map(exportLayouts(served, options.device), value => {
+          sections.layouts = value
+        })
+      case 'packs':
+        return Effect.map(exportPacks(served), value => {
+          sections.packs = value
+        })
+      case 'skills':
+        return Effect.map(exportSkills(served, options.redacted), value => {
+          sections.skills = value
+        })
+      case 'compositions':
+        return Effect.map(exportCompositions(served), value => {
+          sections.compositions = value
+        })
+    }
+  }
+  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- at most five sections, each one owner call chain
   for (const section of new Set(options.sections)) {
     if (kernel === undefined || section === 'themes' || !(yield* kernel.served(owners[section].operation))) {
       skipped.push({ section, reason: offReason(section) })
       continue
     }
-    const read =
-      section === 'layouts'
-        ? Effect.map(exportLayouts(kernel, options.device), value => {
-            sections.layouts = value
-          })
-        : section === 'packs'
-          ? Effect.map(exportPacks(kernel), value => {
-              sections.packs = value
-            })
-          : Effect.map(exportSkills(kernel, options.redacted), value => {
-              sections.skills = value
-            })
-    yield* read.pipe(
+    yield* readSection(kernel, section).pipe(
       Effect.catchTag('SectionCallFailed', error =>
         Effect.sync(() => skipped.push({ section, reason: `${error.message} (\`mao ops run ${error.operation}\`)` })),
       ),
@@ -196,8 +217,44 @@ const planSkills = (kernel: SectionKernel, section: SkillsSection) =>
     }),
   )
 
+/**
+ * A composition changes which code runs, so an import never applies one: it stores the document as a proposal and a
+ * person approves it (`compositions.approve`), as an agent's change is.
+ */
+const planCompositions = (kernel: SectionKernel, section: CompositionsSection) =>
+  Effect.map(call(kernel, 'compositions.get', {}, ActiveComposition), (active): ReadonlyArray<PlannedChange> => {
+    const document = section.document
+    // The other side had none: an import never removes this side's composition (a rollback does).
+    if (document === null) return []
+    if (active.version !== null && ConfigDocument.sameJson(active.document, document))
+      return [{ change: { section: 'compositions', item: activeComposition, action: 'unchanged', hint: null }, apply: null }]
+    return [
+      {
+        change: {
+          section: 'compositions',
+          item: activeComposition,
+          action: 'propose',
+          hint: 'stored as a proposal; nothing runs differently until a person approves it: `mao compositions proposals`, then `mao compositions approve <id> --confirm`',
+        },
+        apply: Effect.flatMap(
+          kernel.invoke('compositions.propose', { reason: 'Imported with the configuration (config.import).', document }),
+          Schema.decodeUnknownEffect(ProposalId),
+        ).pipe(
+          Effect.mapError(
+            error =>
+              new SectionCallFailed({
+                operation: 'compositions.propose',
+                message: error.message,
+                hint: 'Run `mao compositions proposals` to see what is pending, then try again.',
+              }),
+          ),
+        ),
+      },
+    ]
+  })
+
 const sectionNames = (sections: ExportedSections): ReadonlyArray<SectionName> =>
-  (['layouts', 'packs', 'skills'] as const).filter(name => sections[name] !== undefined)
+  (['layouts', 'packs', 'skills', 'compositions'] as const).filter(name => sections[name] !== undefined)
 
 const itemsOf = (sections: ExportedSections, name: SectionName): ReadonlyArray<string> => {
   switch (name) {
@@ -207,6 +264,8 @@ const itemsOf = (sections: ExportedSections, name: SectionName): ReadonlyArray<s
       return (sections.packs?.packs ?? []).map(pack => pack.name)
     case 'skills':
       return (sections.skills?.skills ?? []).map(skill => skill.name)
+    case 'compositions':
+      return sections.compositions?.document == null ? [] : [activeComposition]
     case 'themes':
       return []
   }
@@ -217,6 +276,7 @@ const planOf = (kernel: SectionKernel, sections: ExportedSections, name: Section
   if (name === 'layouts' && sections.layouts !== undefined) return planLayouts(kernel, sections.layouts)
   if (name === 'packs' && sections.packs !== undefined) return planPacks(kernel, sections.packs)
   if (name === 'skills' && sections.skills !== undefined) return planSkills(kernel, sections.skills)
+  if (name === 'compositions' && sections.compositions !== undefined) return planCompositions(kernel, sections.compositions)
   return Effect.succeed([])
 }
 
@@ -229,7 +289,7 @@ const planSections = Effect.fn('config import sections')(function* (options: {
   const kernel = options.kernel
   const wanted = options.wanted === undefined ? null : new Set(options.wanted)
   const planned: Array<PlannedChange> = []
-  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- at most three sections, each read through its owner
+  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- at most four sections, each read through its owner
   for (const name of sectionNames(options.sections).filter(each => wanted === null || wanted.has(each))) {
     if (kernel === undefined || !(yield* kernel.served(owners[name].operation))) {
       planned.push(

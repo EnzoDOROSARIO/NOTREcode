@@ -671,7 +671,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       const missingSecrets = yield* Effect.filter(referenced, alias => Effect.map(options.secretExists(alias), exists => !exists))
 
       const portable = yield* PortableSections.plan({ kernel: options.sections, sections: document.sections ?? {}, wanted: input.sections })
-      const sectionWrites = portable.changes.filter(item => item.action === 'set' || item.action === 'install').length
+      const sectionWrites = portable.changes.filter(item => item.action === 'set' || item.action === 'install' || item.action === 'propose').length
       const effective = changesList.filter(item => item.action !== 'unchanged')
       const restartRequired = effective.some(item => item.apply === 'restart')
       const applied = input.apply === true

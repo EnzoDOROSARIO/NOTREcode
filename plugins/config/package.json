@@ -29,6 +29,7 @@
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/compositions": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
     "@maocode/skills": "workspace:*",

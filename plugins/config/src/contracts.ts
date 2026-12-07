@@ -262,7 +262,7 @@ export const ExportedPlugins = Schema.Struct({
 export type ExportedPlugins = typeof ExportedPlugins.Type
 
 /** The parts of a setup beyond settings, each owned by the plugin that stores it and carrying its own version. */
-export const SectionName = Schema.Literals(['layouts', 'themes', 'packs', 'skills'])
+export const SectionName = Schema.Literals(['layouts', 'themes', 'packs', 'skills', 'compositions'])
 export type SectionName = typeof SectionName.Type
 
 /** Named panel layout presets (docklayout), with the exporting device's own arrangement as one more preset. */
@@ -286,10 +286,18 @@ export const SkillsSection = Schema.Struct({
 })
 export type SkillsSection = typeof SkillsSection.Type
 
+/** The installation's active stored composition (compositions): an import proposes it, a person approves it. */
+export const CompositionsSection = Schema.Struct({
+  version: Schema.Literal(1),
+  document: Schema.NullOr(Schema.Json),
+})
+export type CompositionsSection = typeof CompositionsSection.Type
+
 export const ExportedSections = Schema.Struct({
   layouts: Schema.optionalKey(LayoutsSection),
   packs: Schema.optionalKey(PacksSection),
   skills: Schema.optionalKey(SkillsSection),
+  compositions: Schema.optionalKey(CompositionsSection),
 })
 export type ExportedSections = typeof ExportedSections.Type
 
@@ -297,11 +305,14 @@ export type ExportedSections = typeof ExportedSections.Type
 export const SkippedSection = Schema.Struct({ section: SectionName, reason: Schema.String })
 export type SkippedSection = typeof SkippedSection.Type
 
-/** One item of a section an import writes through its owner: a preset saved, a pack installed, a skill added. */
+/**
+ * One item of a section an import writes through its owner: a preset saved, a pack installed, a skill added, a
+ * composition proposed for a person to approve.
+ */
 export const SectionChange = Schema.Struct({
   section: SectionName,
   item: Schema.String,
-  action: Schema.Literals(['set', 'install', 'unchanged', 'skipped']),
+  action: Schema.Literals(['set', 'install', 'propose', 'unchanged', 'skipped']),
   hint: Schema.NullOr(Schema.String),
 })
 export type SectionChange = typeof SectionChange.Type
@@ -351,7 +362,8 @@ export const configExport = defineOperation({
     /** Default false: only switches that differ from their default and non-built-in plugins, so share strings stay short. `true` lists every built-in and every `plugins.list` row. */
     full: Schema.optionalKey(Schema.Boolean),
     sections: Schema.optionalKey(Schema.Array(SectionName)).annotate({
-      description: 'Parts beyond settings to add, each read through the plugin that owns it: layouts (presets), packs, skills, themes. Default: none.',
+      description:
+        'Parts beyond settings to add, each read through the plugin that owns it: layouts (presets), packs, skills, compositions, themes. Default: none.',
     }),
     device: Schema.optionalKey(Schema.String).annotate({
       description: 'With the layouts section: this device’s own arrangement travels as the "Current layout" preset (another device’s never does).',
@@ -405,7 +417,7 @@ export const configImport = defineOperation({
     share: Schema.optionalKey(Schema.String),
     plugins: Schema.optionalKey(Schema.Array(Schema.String)),
     sections: Schema.optionalKey(Schema.Array(SectionName)).annotate({
-      description: 'Which of the document’s sections to import (layouts, packs, skills). Default: every section it carries.',
+      description: 'Which of the document’s sections to import (layouts, packs, skills, compositions). Default: every section it carries.',
     }),
     mode: Schema.optionalKey(Schema.Literals(['merge', 'replace'])),
     apply: Schema.optionalKey(Schema.Boolean),

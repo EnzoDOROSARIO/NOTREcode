@@ -13,20 +13,26 @@ import { Effect, Option, Schema } from 'effect'
 
 /**
  * Settings › Export and import, the config plugin's `SettingsSection`: VS Code's Profiles export and import, folded into
- * one page. Export: tick the parts (settings always, then plugins, layouts, skills, packs), export, then download the
+ * one page. Export: tick the parts (settings always, then plugins, layouts, skills, packs, compositions), export, then download the
  * file or copy the share string. Import: drop or pick a file, or paste, preview every change part by part, untick the
  * parts to leave out, then apply. It reads and writes through `config.export` / `config.import` only, by operation id
  * with the fields it reads decoded here, so the island never carries the config contracts.
  */
 
 /** The parts beyond settings an export can carry; `plugins` is the built-in switches and installed plugins with theirs. */
-const Part = Schema.Literals(['plugins', 'layouts', 'skills', 'packs'])
+const Part = Schema.Literals(['plugins', 'layouts', 'skills', 'packs', 'compositions'])
 type Part = typeof Part.Type
-const parts: ReadonlyArray<Part> = ['plugins', 'layouts', 'skills', 'packs']
-const Section = Schema.Literals(['layouts', 'themes', 'packs', 'skills'])
+const parts: ReadonlyArray<Part> = ['plugins', 'layouts', 'skills', 'packs', 'compositions']
+const Section = Schema.Literals(['layouts', 'themes', 'packs', 'skills', 'compositions'])
 type Section = typeof Section.Type
 
-const partLabel = { plugins: 'Plugins and their settings', layouts: 'Layout presets', skills: 'Your skills', packs: 'Packs' } satisfies Record<Part, string>
+const partLabel = {
+  plugins: 'Plugins and their settings',
+  layouts: 'Layout presets',
+  skills: 'Your skills',
+  packs: 'Packs',
+  compositions: 'Operation compositions',
+} satisfies Record<Part, string>
 
 const ExportAnswer = Schema.Struct({
   document: Schema.Struct({ settings: Schema.Array(Schema.Unknown), secrets: Schema.Array(Schema.String) }),
@@ -59,7 +65,7 @@ const SettingChange = Schema.Struct({
 const SectionChange = Schema.Struct({
   section: Section,
   item: Schema.String,
-  action: Schema.Literals(['set', 'install', 'unchanged', 'skipped']),
+  action: Schema.Literals(['set', 'install', 'propose', 'unchanged', 'skipped']),
   hint: Schema.NullOr(Schema.String),
 })
 
@@ -354,7 +360,9 @@ const previewView = PortableDef.fragment((h, model: PortableModel, preview: Prev
   ]
   const writes =
     settings.length +
-    preview.sections.filter(change => (change.action === 'set' || change.action === 'install') && !model.leftOut.includes(change.section)).length
+    preview.sections.filter(
+      change => (change.action === 'set' || change.action === 'install' || change.action === 'propose') && !model.leftOut.includes(change.section),
+    ).length
   return h.div
     .attr('id', 'portable-preview')
     .class(styles.parts)

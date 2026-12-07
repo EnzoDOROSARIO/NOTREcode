@@ -3,12 +3,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { layoutGet, layoutPresetsList, layoutPresetsSave, layoutSet } from '@maocode/docklayout/contracts'
 import { emptyLayout, type LayoutDocument, Layouts } from '@maocode/docklayout/tree'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { makeKernel } from '@maocode/kernel'
+import { compositionsApprove, compositionsPlugin, compositionsProposals, operationsConfigure } from '@maocode/compositions'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { builtinPlugins } from '@maocode/runtime'
 import { skillsPlugin } from '@maocode/skills'
 import { skillsAdd, skillsGet } from '@maocode/skills/contracts'
-import { Effect, FileSystem, Layer, Path, Scope } from 'effect'
+import { Effect, FileSystem, Layer, Path, Schema, Scope } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { ConfigStores, makeConfigService, SettingsCatalog } from '../src/index.ts'
 import { PortableSections } from '../src/sections.ts'
@@ -21,6 +22,19 @@ const twoColumns = (): LayoutDocument => {
 }
 const onePanel = (): LayoutDocument => ({ version: 2, layout: Layouts.openPanel(emptyLayout, { kind: 'thread' }), states: {} })
 
+const greet = defineOperation({ id: 'greet', kind: 'query', input: Schema.Struct({ name: Schema.String }), output: Schema.String })
+
+/** An operation a composition rearranges: switching its finalizer off is visible in the answer. */
+const greeter = definePlugin({
+  id: 'greeter',
+  version: '1',
+  operations: [greet],
+  setup: Effect.succeed([
+    contribute(greet).impl({ name: 'impl', run: input => Effect.succeed(`hi ${input.name}`) }),
+    contribute(greet).finalize({ name: 'tag', map: output => Effect.succeed(`${output}!`) }),
+  ]),
+})
+
 const skillMd = '---\nname: checklist\ndescription: Keep a checklist per change.\n---\n\nTick every box.\n'
 
 /** One side of a round trip: its own home, database, docklayout and skills plugins, and the config service over them. */
@@ -30,10 +44,15 @@ const side = (name: string, options: { readonly owners: boolean } = { owners: tr
     const path = yield* Path.Path
     const home = yield* fs.makeTempDirectoryScoped({ prefix: `maocode-sections-${name}-` })
     const database = yield* Layer.build(Layer.provideMerge(temporaryDatabase(`${name}.db`), NodeServices.layer))
-    const kernel = yield* makeKernel([
-      layoutPlugin(),
-      skillsPlugin({ installed: path.join(home, 'skills'), harnessHome: home, expose: false, slash: false }),
-    ]).pipe(Effect.provide(database))
+    const kernel = yield* makeKernel(
+      [
+        layoutPlugin(),
+        skillsPlugin({ installed: path.join(home, 'skills'), harnessHome: home, expose: false, slash: false }),
+        greeter,
+        compositionsPlugin({ home, project: null }),
+      ],
+      { arrangers: ['compositions'] },
+    ).pipe(Effect.provide(database))
     const service = yield* makeConfigService({
       registry,
       store: yield* ConfigStores.file({ home, dataDir: path.join(home, 'data') }),
@@ -108,6 +127,38 @@ describe('config export sections (portability R2)', () => {
       const skipped = yield* ownerless.service.import({ document: exported.document, apply: true, confirm: true })
       assert.isTrue(skipped.sections.every(change => change.action === 'skipped'))
       assert.include(skipped.sections[0]?.hint, 'mao plugins enable docklayout')
+    }),
+  )
+
+  live('the active composition travels and arrives as a proposal a person approves, never applied by the import', () =>
+    Effect.gen(function* () {
+      const source = yield* side('compose-source')
+      yield* source.kernel.invoke(operationsConfigure, { changes: [{ contribution: 'greeter/tag', enabled: false, reason: 'quiet' }], message: 'quiet' })
+      const exported = yield* source.service.export({ sections: ['compositions'] })
+      assert.deepInclude(exported.document.sections?.compositions?.document, {
+        contributions: [{ contribution: 'greeter/tag', enabled: false, reason: 'quiet' }],
+      })
+
+      const target = yield* side('compose-target')
+      assert.strictEqual(yield* target.kernel.invoke(greet, { name: 'ada' }), 'hi ada!')
+      const preview = yield* target.service.import({ document: exported.document })
+      assert.deepStrictEqual(
+        preview.sections.map(change => [change.section, change.item, change.action]),
+        [['compositions', 'active composition', 'propose']],
+      )
+      assert.include(preview.sections[0]?.hint, 'mao compositions approve')
+      yield* target.service.import({ document: exported.document, apply: true, confirm: true })
+      const pending = (yield* target.kernel.invoke(compositionsProposals, { status: 'pending' })).proposals
+      assert.lengthOf(pending, 1)
+      assert.strictEqual(yield* target.kernel.invoke(greet, { name: 'ada' }), 'hi ada!', 'an import never changes which code runs')
+
+      yield* target.kernel.invoke(compositionsApprove, { id: pending[0]?.id ?? '', confirm: true })
+      assert.strictEqual(yield* target.kernel.invoke(greet, { name: 'ada' }), 'hi ada')
+      const again = yield* target.service.import({ document: exported.document })
+      assert.deepStrictEqual(
+        again.sections.map(change => change.action),
+        ['unchanged'],
+      )
     }),
   )
 })

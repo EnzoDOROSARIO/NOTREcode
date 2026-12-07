@@ -428,9 +428,10 @@ const exportedParts = (document: ConfigExport) => [
   ...(document.sections?.layouts === undefined ? [] : [TextKit.plural({ count: document.sections.layouts.presets.length, one: 'layout' })]),
   ...(document.sections?.packs === undefined ? [] : [TextKit.plural({ count: document.sections.packs.packs.length, one: 'pack' })]),
   ...(document.sections?.skills === undefined ? [] : [TextKit.plural({ count: document.sections.skills.skills.length, one: 'skill' })]),
+  ...(document.sections?.compositions === undefined ? [] : [document.sections.compositions.document === null ? 'no composition' : 'the active composition']),
 ]
 
-const allSections: ReadonlyArray<SectionName> = ['layouts', 'packs', 'skills', 'themes']
+const allSections: ReadonlyArray<SectionName> = ['layouts', 'packs', 'skills', 'compositions', 'themes']
 
 /** `--section layouts,skills` (or `all`), checked against the sections an export knows. */
 const sectionNames = (names: ReadonlyArray<string>) =>
@@ -444,7 +445,7 @@ const sectionNames = (names: ReadonlyArray<string>) =>
   ).pipe(Effect.map(lists => [...new Set(lists.flat())]))
 
 const sectionLine = (change: SectionChange) =>
-  `${change.action === 'unchanged' ? 'same' : change.action.padEnd(6)} ${change.section}: ${change.item}${change.hint === null ? '' : `  (${change.hint})`}`
+  `${(change.action === 'unchanged' ? 'same' : change.action).padEnd(6)} ${change.section}: ${change.item}${change.hint === null ? '' : `  (${change.hint})`}`
 
 const actionLine = (change: ImportChange) => {
   switch (change.action) {
@@ -513,7 +514,7 @@ const importDocument = (options: {
     if (!options.apply) return yield* render(preview, describeImport(preview))
     const pending =
       preview.changes.filter(change => change.action !== 'unchanged').length +
-      preview.sections.filter(change => change.action === 'set' || change.action === 'install').length
+      preview.sections.filter(change => change.action === 'set' || change.action === 'install' || change.action === 'propose').length
     if (pending === 0) return yield* render(preview, describeImport({ ...preview, hint: 'Nothing was written: no applicable changes.' }))
     if (!options.yes) {
       const out = yield* Output
@@ -691,7 +692,9 @@ export const exportConfig = defineCliCommand({
     share: toggle('Print the short mao1. share string instead of JSON.'),
     noPlugins: toggle('Leave out the built-in switches and installed plugin list.'),
     full: toggle('List every built-in switch and plugin row, not only what differs from the defaults.'),
-    section: Schema.optionalKey(Schema.String.annotate({ description: 'Comma-separated parts beyond settings: layouts, packs, skills, themes, or all.' })),
+    section: Schema.optionalKey(
+      Schema.String.annotate({ description: 'Comma-separated parts beyond settings: layouts, packs, skills, compositions, themes, or all.' }),
+    ),
     all: toggle('The whole setup: every section (same as --section all).'),
   }),
   run: ({ flags }) =>

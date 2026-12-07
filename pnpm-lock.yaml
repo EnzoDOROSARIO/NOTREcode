@@ -4316,6 +4316,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@maocode/compositions':
+        specifier: workspace:*
+        version: link:../compositions
       '@maocode/docklayout':
         specifier: workspace:*
         version: link:../../packages/docklayout

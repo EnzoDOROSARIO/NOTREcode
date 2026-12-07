@@ -1,5 +1,5 @@
 $ mao config export --all --out <tmp>/setup.json && mao config import <tmp>/setup.json
-wrote <tmp>/setup.json: 0 settings, 0 layouts, 0 packs, 1 skill (384 bytes)
+wrote <tmp>/setup.json: 0 settings, 0 layouts, 0 packs, 1 skill, no composition (407 bytes)
 left out themes: User themes are not stored as data yet: the theme in use travels as the web.theme setting, and a plugin’s themes with that plugin.
 set    skills: checklist
 Nothing was written. 1 change would apply: re-run with apply and confirm (`mao config import <file> --apply --yes`).
