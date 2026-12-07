@@ -226,6 +226,20 @@ const settle = <R>(calls: ReplCalls, runId: string, decide: Decide<R>) =>
               .invoke(runsReject, { runId: run.runId, approval: pending.key, reason: 'rejected by the operator from the CLI' })
               .pipe(Effect.mapError(cliErrors.renderError))
       run = signalled.run
+      // A live wait (an agent CLI asking mid-turn) hands the answer to the drive that asked, which keeps going on its
+      // own: follow the journal past the answered wait to the next rest instead of reading a run that has not moved yet.
+      if (pending.live === true) {
+        yield* RunStates.untilResting(
+          calls
+            .stream(runsWatch, { runId: run.runId })
+            .pipe(
+              Stream.dropUntil(
+                entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval' && entry.event.pendingApproval?.key === pending.key,
+              ),
+            ),
+        ).pipe(Effect.mapError(cliErrors.renderError))
+        run = yield* calls.invoke(runsGet, { runId: run.runId }).pipe(Effect.mapError(cliErrors.renderError))
+      }
     }
     return run
   })
