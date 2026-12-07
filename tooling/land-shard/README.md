@@ -34,7 +34,9 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    prints in its VERDICT: `sharded 3m40s: m1 4w 803f i0s 2m31s; emi 8w 1189f i29s 3m38s; cachyos skipped (load-37…)`.
 6. **Record.** With `--record`, every shard runs with `--experimental.recordDependencies`; the per-host
    `dependencies.json` files are merged (module lists re-interned) and so are the `results.json` durations, scaled by
-   each host's speed so the next plan keeps one unit.
+   each host's speed so the next plan keeps one unit. Each shard also runs with `MAOCODE_TRACE_READS=1` (off with
+   `SHARD_TRACE=0`), and the per-file read traces it ships back are merged into `reads.json`, the trace
+   [test-select](../test-select/README.md#read-traces-package-consumers-and-the-fallback) answers data paths from.
 
 Measured on 2026-12-07 (the lander m1-perso M1 Pro, emi-fixe Ryzen 7 3800X under WSL, cachyos Ryzen 5 2600):
 
@@ -78,7 +80,12 @@ stages two such lines through the lander's own `stage` in a scratch repository (
 (once per batch) run; the lander keeps a copy in `~/fleet/bin`.
 
 `SHARD_ONLY=<regex>` limits a run to the unit files matching it, for a probe of the script itself, never for a gate;
-`SHARD_EXCLUDE=<regex>` leaves hosts out by name.
+`SHARD_EXCLUDE=<regex>` leaves hosts out by name. `SHARD_FILES=<file>` runs only the unit files it lists: the lander
+shards a selection whose recorded work is over about 60 s on m1 alone (results.json reference seconds / 12.7;
+`LAND_SHARD_ABOVE`, `LAND_SHARD_SPEED`), because 400-900 selected files took 180-520 s there against about 215 s for the
+whole project sharded. m1 keeps its 4 workers for the lander's own shard. Since 2026-12-07 (`land-git.sh.bak-r67`) the
+lander's gate folder is `~/fleet/land-git-gates` (was `/tmp`, which a reboot wipes), it restores main-check's
+`reads.json` beside the map, and the VERDICT names every `fallback:` path the selector answered by owning package.
 
 ## Rerunning a new red alone, elsewhere (2026-12-07)
 

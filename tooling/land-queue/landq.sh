@@ -29,7 +29,8 @@ HB_STALE=${LANDQ_HEARTBEAT_STALE:-300}
 MAX_SELECTED=${LANDQ_MAX_SELECTED:-600}
 MAX_FULL=${LANDQ_MAX_FULL:-1500}
 POLL=${LANDQ_POLL:-30}
-LANDER_GATES=${LANDQ_LANDER_GATES:-/tmp/land-git-gates}
+# The lander's gate folder, expanded on the lander (land-git.sh's G; 2026-12-07: was /tmp, which a reboot wipes).
+LANDER_GATES=${LANDQ_LANDER_GATES:-'~/fleet/land-git-gates'}
 BATCH=${LANDQ_BATCH:-4}
 # A line whose own change trips the selector's toolchain rule runs the whole unit project: it is gated alone, so the
 # lines around it keep their selection and no batch pays its full run (council 2026-12-07, Sol and DeepSeek Flash).

@@ -6,7 +6,10 @@
 #   shards.note    one line: per host, workers, files, install and run seconds, retries, skipped hosts and why
 #   rc             0 green, 1 a test failed (every shard complete), 75 a shard never completed (host failure)
 # --record adds `--experimental.recordDependencies` and merges every shard's dependencies.json and results.json into
-# <out-dir>/dependencies.json and <out-dir>/results.json (main-check keeps them as the selector's map).
+# <out-dir>/dependencies.json and <out-dir>/results.json (main-check keeps them as the selector's map). It also traces
+# what each file reads, lists and probes (MAOCODE_TRACE_READS=1, tooling/vitest/trace-reads.ts; SHARD_TRACE=0 turns
+# that off) and merges the traces into <out-dir>/reads.json, which the selector reads beside the record.
+# SHARD_FILES=<file>: only the unit files it lists, one per line (the lander's large selections), never the whole project.
 #
 # Hosts come from $SHARD_HOSTS_FILE (default ~/fleet/shard-hosts.tsv), one per line:
 #   <name> <ssh-target|local> <port> <cores> <max-workers> <speed>
@@ -20,6 +23,8 @@ set -uo pipefail
 TREE=${1:?usage: shard-unit.sh <tree> <out-dir> [--tag <name>] [--record]}; OUT=${2:?out-dir}; shift 2
 TAG=lander; RECORD=0
 while [ $# -gt 0 ]; do case $1 in --tag) TAG=${2:?}; shift 2 ;; --record) RECORD=1; shift ;; *) echo "shard-unit: unknown $1" >&2; exit 64 ;; esac; done
+TRACE=0; [ "$RECORD" = 1 ] && TRACE=${SHARD_TRACE:-1}
+READS=node_modules/.vitest/reads
 HOSTS_FILE=${SHARD_HOSTS_FILE:-$HOME/fleet/shard-hosts.tsv}
 DUR=${SHARD_DURATIONS:-$HOME/fleet/test-map/results.json}
 TIMEOUT=${SHARD_TIMEOUT:-1500}
@@ -78,7 +83,8 @@ node -e '
 const fs = require("fs"), [list, dur, hostsFile, out, root] = process.argv.slice(1);
 const known = (() => { try { return JSON.parse(fs.readFileSync(dur, "utf8")).projects.unit.files } catch { return {} } })();
 const only = process.env.SHARD_ONLY ? new RegExp(process.env.SHARD_ONLY) : undefined;
-const files = JSON.parse(fs.readFileSync(list, "utf8")).map((f) => f.file.startsWith(root + "/") ? f.file.slice(root.length + 1) : f.file).filter((f) => !only || only.test(f));
+const picked = process.env.SHARD_FILES ? new Set(fs.readFileSync(process.env.SHARD_FILES, "utf8").split("\n").filter(Boolean)) : undefined;
+const files = JSON.parse(fs.readFileSync(list, "utf8")).map((f) => f.file.startsWith(root + "/") ? f.file.slice(root.length + 1) : f.file).filter((f) => (!only || only.test(f)) && (!picked || picked.has(f)));
 const hosts = fs.readFileSync(hostsFile, "utf8").trim().split("\n").map((l) => { const [name, w, s] = l.split(" "); return { name, cap: Number(w) * Number(s), lanes: Array(Number(w)).fill(0), speed: Number(s), files: [], ms: 0 } });
 const ms = (f) => known[f]?.duration ?? 3000;
 // Longest first; each file goes to the host whose least busy worker would finish it earliest.
@@ -98,7 +104,7 @@ run_shard() {
   local h=$1 files=$2 log=$3 w=$4 t0 t1 rc dir="fleet/ci/shard-$TAG"
   t0=$(date +%s); t1=$t0
   if [ "${TARGET[$h]}" = local ]; then
-    (cd "$TREE" && timeout "$TIMEOUT" pnpm exec vitest run --project unit --maxWorkers="$w" $REC $(cat "$files")) >"$log" 2>&1; rc=$?
+    (cd "$TREE" && rm -rf "$READS" && MAOCODE_TRACE_READS=$TRACE timeout "$TIMEOUT" pnpm exec vitest run --project unit --maxWorkers="$w" $REC $(cat "$files")) >"$log" 2>&1; rc=$?
   else
     local ssh_e="ssh -p ${PORT[$h]} -o ConnectTimeout=6 -o BatchMode=yes"
     # The ignored build and scratch folders stay home: tests create and delete them while the tree ships (2026-12-07,
@@ -111,13 +117,15 @@ run_shard() {
       && rsync -a -e "$ssh_e" "$files" "${TARGET[$h]}:fleet/ci/shard-$TAG.files" >>"$log" 2>&1 \
       && rssh "${TARGET[$h]}" "${PORT[$h]}" "$RPATH; cd $dir && git init -q 2>/dev/null; timeout 900 pnpm install --frozen-lockfile --prefer-offline >../shard-$TAG.install.log 2>&1" >>"$log" 2>&1; then
       t1=$(date +%s)
-      rssh "${TARGET[$h]}" "${PORT[$h]}" "$RPATH; cd $dir && timeout $TIMEOUT pnpm exec vitest run --project unit --maxWorkers=$w $REC \$(cat ../shard-$TAG.files)" >"$log" 2>&1; rc=$?
+      rssh "${TARGET[$h]}" "${PORT[$h]}" "$RPATH; cd $dir && rm -rf $READS && MAOCODE_TRACE_READS=$TRACE timeout $TIMEOUT pnpm exec vitest run --project unit --maxWorkers=$w $REC \$(cat ../shard-$TAG.files)" >"$log" 2>&1; rc=$?
       [ "$RECORD" = 1 ] && rsync -a -e "$ssh_e" "${TARGET[$h]}:$dir/$CACHEDIR/dependencies.json" "${TARGET[$h]}:$dir/$CACHEDIR/results.json" "$log.cache/" >/dev/null 2>&1
+      [ "$TRACE" = 1 ] && rsync -a -e "$ssh_e" "${TARGET[$h]}:$dir/$READS/" "$log.cache/reads/" >/dev/null 2>&1
     else
       rc=75; echo "shard-unit: shipping the tree to $h or installing there failed" >>"$log"; t1=$(date +%s)
     fi
   fi
   if [ "${TARGET[$h]}" = local ] && [ "$RECORD" = 1 ]; then mkdir -p "$log.cache"; cp "$TREE/$CACHEDIR/dependencies.json" "$TREE/$CACHEDIR/results.json" "$log.cache/" 2>/dev/null; fi
+  if [ "${TARGET[$h]}" = local ] && [ "$TRACE" = 1 ] && [ -d "$TREE/$READS" ]; then mkdir -p "$log.cache"; cp -R "$TREE/$READS" "$log.cache/reads"; fi
   echo "$rc" >"$log.rc"; echo "$((t1 - t0)) $(($(date +%s) - t1))" >"$log.secs"; mkdir -p "$log.cache"; echo "${SPEED[$h]}" >"$log.cache/speed"
 }
 # complete <log> <files>: the run's own summary is its LAST `Test Files` line and counts every file the shard was given;
@@ -170,6 +178,14 @@ for (const d of dirs) {
 }
 for (const v of Object.values(deps.projects)) delete v.index;
 fs.writeFileSync(`${out}/dependencies.json`, JSON.stringify(deps)); fs.writeFileSync(`${out}/results.json`, JSON.stringify(results));
+// The traces, merged into the TraceFile test-select decodes: {version: 1, files: {<test>: {read, listed, probed}}}, keys sorted.
+const traced = {};
+for (const d of dirs) for (const name of (() => { try { return fs.readdirSync(`${d}/reads`) } catch { return [] } })()) {
+  const t = read(`${d}/reads/${name}`);
+  if (t && typeof t.file === "string") traced[t.file] = { read: t.read ?? [], listed: t.listed ?? [], probed: t.probed ?? [] };
+}
+const keys = Object.keys(traced).sort();
+if (keys.length > 0) fs.writeFileSync(`${out}/reads.json`, JSON.stringify({ version: 1, files: Object.fromEntries(keys.map((k) => [k, traced[k]])) }));
 ' "$OUT" $(for log in "${FINAL[@]}"; do echo "$log.cache"; done)
 fi
 echo "$rc" >"$OUT/rc"

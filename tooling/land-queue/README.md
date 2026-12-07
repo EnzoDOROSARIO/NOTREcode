@@ -39,18 +39,27 @@ verdict or sat in its own wait.
    lander's output to `land-queue.log`, which `auto-fix.sh` reads. After a push it starts `main-check.sh` and copies the
    lander's `known-reds.txt` and `flakes.txt`.
 
-| Variable            | Meaning                                                                 |
-| ------------------- | ----------------------------------------------------------------------- |
-| `MAOCODE_FLEET_DIR` | the fleet folder (`land-queue.log`, `main-check.sh`, `land-remote.txt`) |
-| `LANDQ_DIR`         | the queue's state; default `$MAOCODE_FLEET_DIR/landq`                   |
-| `LANDQ_BATCH`       | lines per batch, default 4; 1 lands one line at a time                  |
-| `LANDQ_STALE`       | seconds after which a live-looking lock is stale, default 5400          |
-| `LANDQ_LANDER`      | ssh host running `land-git.sh`                                          |
-| `LANDQ_LAND_CMD`    | the lander command, default `bash ~/fleet/bin/land-git.sh`              |
-| `LANDQ_NO_START`    | `1`: `enqueue` does not start a consumer (tests)                        |
+| Variable             | Meaning                                                                 |
+| -------------------- | ----------------------------------------------------------------------- |
+| `MAOCODE_FLEET_DIR`  | the fleet folder (`land-queue.log`, `main-check.sh`, `land-remote.txt`) |
+| `LANDQ_DIR`          | the queue's state; default `$MAOCODE_FLEET_DIR/landq`                   |
+| `LANDQ_BATCH`        | lines per batch, default 4; 1 lands one line at a time                  |
+| `LANDQ_STALE`        | seconds after which a live-looking lock is stale, default 5400          |
+| `LANDQ_LANDER`       | ssh host running `land-git.sh`                                          |
+| `LANDQ_LAND_CMD`     | the lander command, default `bash ~/fleet/bin/land-git.sh`              |
+| `LANDQ_NO_START`     | `1`: `enqueue` does not start a consumer (tests)                        |
+| `LANDQ_LANDER_GATES` | the lander's gate folder, default `~/fleet/land-git-gates`              |
 
 `test/landq-stub.sh` runs it against a fake lander: states, requeue caps, cancel, stale and unreachable owners, the
 heartbeat, batch budgets, import, lanes.
+
+## Delete branch on merge
+
+When a batch is pushed, `land-git.sh` runs `delete-landed.sh origin <line>…` (the lander keeps a copy in `~/fleet/bin`):
+each landed line's branch and its `autofix-<line>`, `agent-imp-<line>` and `relay-autofix-<line>` companions are deleted on
+origin, like GitHub's "delete branch on merge" (owner, 2026-12-07). A refused line keeps its branches. Branches origin no
+longer has are skipped, `main` never goes, and a failure is logged in `~/fleet/delete-landed.log` without touching the
+verdict. `test/delete-landed-stub.sh` drives it against a scratch bare origin.
 
 ## Gate records
 
