@@ -112,6 +112,13 @@ export interface TransportClient {
 
 export interface ConnectOptions {
   readonly token: string
+  /**
+   * Asked when the server refuses the token on a reconnect, never on the first dial: a server that replaced the one this
+   * client first reached (`mao serve --takeover`) may hand out per-process credentials, such as the loopback page's
+   * `/web/local` token. `Some` dials again with the new token, and streams resume from their cursors as after any drop;
+   * `None` ends the client as a refusal does without it.
+   */
+  readonly renewToken?: Effect.Effect<Option.Option<string>>
   /** What this client is, for the server's opt-in connection registry. Self-reported: it labels the session, grants nothing. */
   readonly client?: ClientInfo | undefined
   /** Delay between reconnect attempts. Default: exponential from 100 ms, capped at 5 s, forever. */
@@ -290,6 +297,7 @@ export const connect = Effect.fn('client connect')(function* (
   // Each press of Retry now bumps it; a delay waiting on the schedule ends at the next bump.
   const retries = yield* SubscriptionRef.make(0)
   let current: Connection | undefined
+  let token = options.token
   let terminal: Unauthenticated | ProtocolError | Disconnected | undefined
   let nextId = 0
   let negotiated = 1
@@ -459,11 +467,18 @@ export const connect = Effect.fn('client connect')(function* (
         yield* SubscriptionRef.set(status, 'reconnecting')
       }),
     )
-    yield* send({ _tag: 'Hello', token: options.token, protocol: range, client: options.client })
+    yield* send({ _tag: 'Hello', token, protocol: range, client: options.client })
     const readRaw = pull.pipe(Effect.mapError(error => dropped(error.message)))
     const [firstRaw, ...rest] = yield* readRaw
     const first = yield* decodeServerFrame(firstRaw).pipe(Effect.mapError(invalidValue('handshake')))
-    if (first._tag === 'Rejected') return yield* new Unauthenticated({ reason: first.reason })
+    if (first._tag === 'Rejected') {
+      // No renewal, or the same token again, is the refusal it always was.
+      const renewed = options.renewToken !== undefined && (yield* Deferred.isDone(welcomed)) ? Option.getOrElse(yield* options.renewToken, () => token) : token
+      if (renewed === token) return yield* new Unauthenticated({ reason: first.reason })
+      token = renewed
+      // The reconnect loop dials again with the renewed token; its log says why the old one went.
+      return yield* dropped(first.reason)
+    }
     if (first._tag === 'Incompatible')
       return yield* versionMismatch(
         `no transport protocol version in common: the server speaks ${first.supported.min}–${first.supported.max}, this client ${range.min}–${range.max}`,

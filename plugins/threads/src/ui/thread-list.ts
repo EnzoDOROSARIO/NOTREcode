@@ -1473,11 +1473,13 @@ const makeThreadList = (compact: boolean) =>
         ] as const,
         readFacts,
       ),
-      // The server's own feed: a thread created anywhere (another client, a phone) is `Upserted` as it is made.
+      // The server's own feed: a thread created anywhere (another client, a phone) is `Upserted` as it is made. The first
+      // snapshot is the list this page already read; a later one is the feed restarting after a reconnect (a takeover's
+      // new server), and what changed while the page was away is only in it.
       Subscription.make(
         'threads',
         Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(threadsWatch, {})))).pipe(
-          Stream.filter(event => event._tag !== 'Snapshot'),
+          Stream.drop(1),
           Stream.map(() => ThreadListMessage.Refresh()),
           Stream.catch(error => Stream.make(ThreadListMessage.Failed({ message: describeError(error) }))),
         ),
