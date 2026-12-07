@@ -22,6 +22,7 @@ import { piProtocol } from './protocol-pi.ts'
 import { vibeProtocol } from './protocol-vibe.ts'
 import { codexFailureMessage } from './codex-failure.ts'
 import { jsonOf, short } from './protocol-lines.ts'
+import { cliActivity, codexToolViews } from './tool-views.ts'
 
 export { copilotProtocol, opencodeProtocol, piProtocol, vibeProtocol }
 
@@ -479,6 +480,22 @@ export const claudeCodeProtocol: ExternalProtocol = {
   images: true,
   parseLine: claudeEvents,
   permissionPrompt: claudePermissionPrompt,
+  // Claude Code's tool names and inputs (claude 2.1.314).
+  toolViews: [
+    { tool: 'Read', label: 'Read', summary: ['{input.file_path}'], activity: cliActivity.read },
+    { tool: 'Write', label: 'Write', summary: ['{input.file_path}'], activity: cliActivity.wrote },
+    { tool: 'Edit', label: 'Edit', summary: ['{input.file_path}'], activity: cliActivity.edited },
+    { tool: 'MultiEdit', label: 'Edit', summary: ['{input.file_path}'], activity: cliActivity.edited },
+    { tool: 'NotebookEdit', label: 'Edit', summary: ['{input.notebook_path}'], activity: cliActivity.edited },
+    { tool: 'Bash', label: 'Run', summary: ['{input.command}'], activity: cliActivity.ran },
+    { tool: 'Glob', label: 'Glob', summary: ['{input.pattern} in {input.path}', '{input.pattern}'], activity: cliActivity.searched },
+    { tool: 'Grep', label: 'Grep', summary: ['{input.pattern} in {input.path}', '{input.pattern}'], activity: cliActivity.searched },
+    { tool: 'WebFetch', label: 'Fetch', summary: ['{input.url}'] },
+    { tool: 'WebSearch', label: 'Search the web', summary: ['{input.query}'], activity: cliActivity.searched },
+    { tool: 'Agent', label: 'Subagent', summary: ['{input.description}'], result: ['{output.status}'] },
+    { tool: 'Task', label: 'Subagent', summary: ['{input.description}'] },
+    { tool: 'TodoWrite', label: 'Plan' },
+  ],
   // `--setting-sources project,local` still reads `~/.claude/CLAUDE.md` (claude 2.1.314, measured): this switch drops every
   // CLAUDE.md, the project's included, and keeps the OAuth login that `--bare` would refuse.
   withoutGlobalInstructions: () => ({ CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1' }),
@@ -537,6 +554,7 @@ export const codexProtocol: ExternalProtocol = {
   stdin: () => null,
   images: true,
   parseLine: codexEvents,
+  toolViews: codexToolViews,
 }
 
 /** The protocol adapters this package ships; a distribution registers its own beside them. */

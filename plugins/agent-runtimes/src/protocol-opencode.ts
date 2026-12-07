@@ -1,6 +1,7 @@
 import { Option, Schema } from 'effect'
 import { type ExternalEvent, type ExternalProtocol, type ExternalProtocolArgs, opencodeProtocolId } from '@maocode/agent-runtime-contracts'
 import { jsonOf, short } from './protocol-lines.ts'
+import { cliActivity } from './tool-views.ts'
 
 const OpencodeText = Schema.Struct({ type: Schema.Literal('text'), text: Schema.String })
 const OpencodeReasoning = Schema.Struct({ type: Schema.Literal('reasoning'), text: Schema.String })
@@ -116,6 +117,17 @@ export const opencodeProtocol: ExternalProtocol = {
   // OpenCode reads its global AGENTS.md from its config directory (and `~/.claude/CLAUDE.md` when that is missing); its
   // login lives in the data directory, so an empty config directory keeps the account and drops the instructions.
   withoutGlobalInstructions: scratch => ({ OPENCODE_CONFIG_DIR: scratch, OPENCODE_DISABLE_CLAUDE_CODE_PROMPT: '1' }),
+  // OpenCode's tool names and inputs (`shell` is the newer `bash`; a file is `filePath`, or `path` in newer releases).
+  toolViews: [
+    { tool: 'bash', label: 'Run', summary: ['{input.command}'], activity: cliActivity.ran },
+    { tool: 'shell', label: 'Run', summary: ['{input.command}'], activity: cliActivity.ran },
+    { tool: 'read', label: 'Read', summary: ['{input.filePath}', '{input.path}'], activity: cliActivity.read },
+    { tool: 'write', label: 'Write', summary: ['{input.filePath}', '{input.path}'], activity: cliActivity.wrote },
+    { tool: 'edit', label: 'Edit', summary: ['{input.filePath}', '{input.path}'], activity: cliActivity.edited },
+    { tool: 'glob', label: 'Glob', summary: ['{input.pattern} in {input.path}', '{input.pattern}'], activity: cliActivity.searched },
+    { tool: 'grep', label: 'Grep', summary: ['{input.pattern} in {input.path}', '{input.pattern}'], activity: cliActivity.searched },
+    { tool: 'webfetch', label: 'Fetch', summary: ['{input.url}'] },
+  ],
   // OpenCode 2.4 reads OPENCODE_CONFIG_CONTENT as one more config layer in its `--standalone` server (measured 2026-12-07:
   // the background service ignores it). `timeout.startup` covers `mao mcp serve` booting every capability, 5–9 s on a busy
   // Mac: with the default the first step's catalog was built before the server answered, and the agent saw no maocode.

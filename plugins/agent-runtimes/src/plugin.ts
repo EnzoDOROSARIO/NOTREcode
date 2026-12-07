@@ -18,6 +18,7 @@ import { messagesSend, ThreadArchived, threadsGet } from '@maocode/threads/contr
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { Config, Effect, FileSystem, Option, Path, Schema, Semaphore, Stream } from 'effect'
 import {
   type ExternalAgentDefinition,
@@ -38,6 +39,7 @@ import {
 import { ExternalThreadHistory } from './history.ts'
 import { cliModel, Protocols } from './protocols.ts'
 import { McpGateway } from './mcp-gateway.ts'
+import { cliToolViews } from './tool-views.ts'
 import { externalTurnBody } from './turn.ts'
 import { cliInstalled } from './cli-installed.ts'
 import { CliLedger, makeCliLedger } from './cli-ledger.ts'
@@ -366,7 +368,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           return { runId: run.runId, started: true, state: run.state }
         })
 
+      // The CLI's own tools read like maocode's in the timeline: this runtime declares its protocol's rows.
+      const views = cliToolViews(`agent-runtimes-${options.id}`, protocol)
       return [
+        ...(views.length === 0 ? [] : [contributeUi({ plugin: `agent-runtimes-${options.id}`, entries: views })]),
         whenLoaded(
           contribute(harnessProcesses).finalize({
             name: definition.id,

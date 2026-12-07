@@ -110,6 +110,8 @@ choose browser sign-in.
    - a Claude Code subagent (its `Agent` tool, run in the background): the subagent's tool calls become rows, its
      narration and thinking are not posted as the agent's answer, and the `Agent` call's answer is the subagent's
      outcome (`task_notification`: status and summary), never the launch metadata the CLI says not to quote;
+   - each protocol declares its CLI's tool rows as data (`toolViews`: `Write a.ts`, `Run pnpm test`, grouped as "Ran 2
+     commands" with maocode's own tools); a tool it does not declare reads generically;
    - tool use → a `ToolCall` part; tool result / command output / file change → a `ToolResult` part. These are
      informational: **the external CLI executes its own tools**; maocode does not re-run them and does not apply
      approvals to them.

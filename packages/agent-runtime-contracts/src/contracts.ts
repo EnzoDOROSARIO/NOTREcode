@@ -399,6 +399,20 @@ export interface ExternalProtocol {
   readonly gatewayEnvironment?: (gateway: McpGatewayServer) => Readonly<Record<string, string>>
   /** How the CLI asks permission mid-turn on its stdin; absent when it cannot (`asks` is then never set). */
   readonly permissionPrompt?: ExternalPermissionPrompt
+  /** How the timeline reads the CLI's own tools (its tool names), like maocode's tools read; undeclared ones read generically. */
+  readonly toolViews?: ReadonlyArray<ExternalToolView>
+}
+
+/**
+ * One CLI tool's row, as data (`ToolView` without its plugin and id): the label, the templates that sum up the call and
+ * its answer (`{input.file_path}`), and the group a run of calls counts in (`Ran` 2 `commands`).
+ */
+export interface ExternalToolView {
+  readonly tool: string
+  readonly label: string
+  readonly summary?: ReadonlyArray<string>
+  readonly result?: ReadonlyArray<string>
+  readonly activity?: { readonly verb: string; readonly one: string; readonly many: string }
 }
 
 /**

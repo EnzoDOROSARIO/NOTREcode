@@ -4,6 +4,7 @@ import { Cause, Effect, Option, Queue, Ref, Schema, type Scope, Stream } from 'e
 import type { PermissionRequest, ProcessRequest, StartedCli } from './process.ts'
 import { codexFailureMessage } from './codex-failure.ts'
 import { jsonOf, short } from './protocol-lines.ts'
+import { codexToolViews } from './tool-views.ts'
 
 /**
  * Codex's app-server protocol: one `codex app-server` process per thread, JSON-RPC over stdio, `thread/start` once and
@@ -264,6 +265,7 @@ const permissionOf = (message: ServerMessage): PermissionRequest => {
  */
 export const codexAppServerProtocol: ExternalProtocol = {
   id: codexAppServerProtocolId,
+  toolViews: codexToolViews,
   binary: 'codex',
   defaultModel: 'codex',
   args: () => ['app-server'],
