@@ -124,6 +124,9 @@ describe('the terminal panel', () => {
         .toExist()
         .expect(Locator.text('Open the page as the owner (mao serve prints the owner’s link).'))
         .toExist()
+        // A refused terminal is settled: nothing still says it is opening.
+        .expect(Locator.attr('aria-busy', 'true'))
+        .toBeAbsent()
     }),
   )
 })

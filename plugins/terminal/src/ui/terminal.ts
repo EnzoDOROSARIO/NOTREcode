@@ -361,7 +361,10 @@ export const TerminalNoDeps = TerminalDef.make({
                 .children(model.restart === 'restarting' ? 'Restarting supervisor…' : 'Restart supervisor'),
             ),
         model.name === ''
-          ? h.div.class(styles.screen).attr('aria-busy', 'true')
+          ? // Busy while the shell opens; a refusal settles it, and the error above is the whole panel.
+            model.error === ''
+            ? h.div.class(styles.screen).attr('aria-busy', 'true')
+            : null
           : h.div
               .key(`${model.name}#${String(model.run)}`)
               .class(styles.screen)
