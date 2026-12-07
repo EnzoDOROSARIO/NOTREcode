@@ -60,7 +60,7 @@
           "memory.list",
           "memory.search",
           "memory.note",
-          "memory.forget"
+          "memory.archive"
         ]
       }
     ]

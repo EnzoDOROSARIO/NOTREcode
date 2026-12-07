@@ -607,7 +607,7 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
               yield* detach(page, '[data-skill="imported"]')
             }
 
-            // Memory: `memory.list` first, then the form's `memory.note`, the ranked `memory.search` and Forget.
+            // Memory: `memory.list` first, then the form's `memory.note`, the ranked `memory.search` and Archive.
             yield* sectionTab(page, 'Memory')
             yield* attach(page, '[data-memory-empty]')
             if (phone(viewport)) yield* Effect.forEach(memoryActions, selector => seeTouchTarget(page, selector), { discard: true })
@@ -633,12 +633,15 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
               yield* detach(page, '[data-search-hit]')
             }
 
-            // Forget asks first; a phone pays the 44 px targets, and both viewports leave the store empty.
-            yield* clickSelector(page, '[data-note] [data-note-action="forget"]')
-            yield* attach(page, '#page-dialog')
-            yield* shoot('memory-04-confirm')
-            yield* clickSelector(page, '#page-dialog-confirm')
+            // Archive needs no confirmation: the note moves to Archived, the notice offers Undo, and both viewports leave
+            // no active note behind (the archived one stays findable, never deleted).
+            yield* clickSelector(page, '[data-note] [data-note-action="archive"]')
             yield* detach(page, '[data-note]')
+            yield* attach(page, '[data-action="undo-archive"]')
+            yield* shoot('memory-04-archived')
+            yield* clickSelector(page, '[data-view-tab="archived"]')
+            yield* attach(page, '[data-archived-list] [data-note-archived]')
+            yield* clickSelector(page, '[data-view-tab="notes"]')
             yield* attach(page, '[data-memory-empty]')
 
             // Instructions: `runtime.info`'s project, then `instructions.resolve` in it, outermost first.

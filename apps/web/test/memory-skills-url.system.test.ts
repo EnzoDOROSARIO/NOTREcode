@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Story } from '@effect/ui/testing'
 import type { SkillDetail, SkillSummary } from '@maocode/skills/contracts'
 import { Effect } from 'effect'
-import { LoadNotes, MemoryMessage, MemoryNoDeps, Search as SearchNotes } from '@maocode/memory/ui/memory'
+import { LoadNotes, LoadProposals, MemoryMessage, MemoryNoDeps, Search as SearchNotes } from '@maocode/memory/ui/memory'
 import { LoadDetail, LoadSkills, SkillsMessage, SkillsNoDeps } from '@maocode/skills/ui/skills'
 
 /**
@@ -44,7 +44,8 @@ describe('Memory and Skills keep their search and their open item in the address
       const panel = yield* Story.make(MemoryNoDeps, {})
       panel
         .resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
-        .expectExact(SearchNotes.make({ query: 'release notes' }))
+        .resolve(LoadProposals, MemoryMessage.LoadedProposals({ proposals: [] }))
+        .expectExact(SearchNotes.make({ query: 'release notes', archived: false }))
         .resolve(SearchNotes, MemoryMessage.Searched({ query: 'release notes', hits: [] }))
       assert.strictEqual(panel.model.query, 'release notes', 'a reload boots on the search the URL names')
       assert.isFalse(panel.model.busy)
@@ -55,7 +56,7 @@ describe('Memory and Skills keep their search and their open item in the address
 
       // Back: the address bar names no search again, and the island draws the newest notes.
       at('')
-      panel.send(MemoryMessage.SearchedByUrl({ value: '' }))
+      panel.send(MemoryMessage.ReadUrl({ q: '', view: 'notes' }))
       assert.strictEqual(panel.model.query, '')
       assert.isNull(panel.model.hits)
     }),
@@ -101,9 +102,15 @@ describe('Memory and Skills keep their search and their open item in the address
     Effect.gen(function* () {
       at('?p.memory.q=release+notes')
       const first = yield* Story.make(MemoryNoDeps, {})
-      first.resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] })).resolve(SearchNotes, MemoryMessage.Searched({ query: 'release notes', hits: [] }))
+      first
+        .resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
+        .resolve(LoadProposals, MemoryMessage.LoadedProposals({ proposals: [] }))
+        .resolve(SearchNotes, MemoryMessage.Searched({ query: 'release notes', hits: [] }))
       const second = yield* Story.make(MemoryNoDeps, {})
-      second.resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] })).resolve(SearchNotes, MemoryMessage.Searched({ query: 'release notes', hits: [] }))
+      second
+        .resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
+        .resolve(LoadProposals, MemoryMessage.LoadedProposals({ proposals: [] }))
+        .resolve(SearchNotes, MemoryMessage.Searched({ query: 'release notes', hits: [] }))
       assert.strictEqual(second.model.query, 'release notes', 'both panels open on the search the link names')
 
       second.send(MemoryMessage.TypedQuery({ value: 'build notes' }))

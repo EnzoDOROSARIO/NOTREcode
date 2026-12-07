@@ -44,7 +44,7 @@ export const Note = Schema.Struct({
   redactions: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /**
    * Ids of older notes a judge said this note contradicts and replaces. Advisory only: the note stays, the older ones
-   * stay too, and a person removes one with `memory.forget`. Absent when nothing was suggested.
+   * stay too, and a person archives one (`memory.archive`, or an applied proposal). Absent when nothing was suggested.
    */
   supersedes: Schema.optionalKey(Schema.Array(Schema.String)),
   /**
@@ -53,8 +53,17 @@ export const Note = Schema.Struct({
    */
   supersededBy: Schema.optionalKey(Schema.String),
   createdAt: Millis,
+  /** When the note was archived: it left search and the digest, stays listable and searchable on request, and `memory.unarchive` brings it back. */
+  archivedAt: Schema.optionalKey(Millis),
+  /** Why it was archived, in a person's or proposal's words. */
+  archiveReason: Schema.optionalKey(Schema.String),
 })
 export type Note = typeof Note.Type
+
+/** Which notes a list shows: the active ones (default), the archived ones, or both. */
+const noteStatuses = ['active', 'archived', 'all'] as const
+export const NoteStatus = Schema.Literals(noteStatuses)
+export type NoteStatus = typeof NoteStatus.Type
 
 export const SearchHit = Schema.Struct({
   note: Note,
@@ -79,6 +88,22 @@ export class MemoryNoteNotFound extends Schema.TaggedError<MemoryNoteNotFound>()
 }) {}
 
 export class MemoryStorageFailure extends Schema.TaggedError<MemoryStorageFailure>()('MemoryStorageFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class MemoryProposalNotFound extends Schema.TaggedError<MemoryProposalNotFound>()('MemoryProposalNotFound', {
+  id: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class MemoryProposalInvalid extends Schema.TaggedError<MemoryProposalInvalid>()('MemoryProposalInvalid', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** Applying a proposal is a person's decision, like approving: an agent proposes, a person applies. */
+export class MemoryApplyRefused extends Schema.TaggedError<MemoryApplyRefused>()('MemoryApplyRefused', {
   message: Schema.String,
   hint: Schema.String,
 }) {}
@@ -120,6 +145,9 @@ export const memorySearch = defineOperation({
     includeSuperseded: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'Also return notes a newer note corrected, each with supersededBy set. Off by default.',
     }),
+    includeArchived: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Also return archived notes, each with archivedAt set. Off by default: archived notes are out of retrieval.',
+    }),
   }),
   output: Schema.Array(SearchHit),
   error: MemoryStorageFailure,
@@ -128,8 +156,9 @@ export const memorySearch = defineOperation({
 export const memoryList = defineOperation({
   id: 'memory.list',
   kind: 'query',
-  description: 'List stored notes, newest first, optionally narrowed by scope, kind or project.',
+  description: 'List stored notes, newest first, optionally narrowed by scope, kind, project or status (active by default, archived, all).',
   input: Schema.Struct({
+    status: Schema.optionalKey(NoteStatus).annotate({ description: 'active (default), archived or all.' }),
     scope: Schema.optionalKey(AnyNoteScope),
     kind: Schema.optionalKey(NoteKind),
     project: Schema.optionalKey(Schema.String),
@@ -168,4 +197,168 @@ export const memoryDigest = defineOperation({
   error: MemoryStorageFailure,
 })
 
-export const operations = [memoryNote, memorySearch, memoryList, memoryForget, memoryDigest] as const
+const NoteIds = Schema.Array(Schema.String)
+  .check(Schema.isMinLength(1), Schema.isMaxLength(50))
+  .annotate({ description: 'The note ids (memory.list and memory.search name them), at most 50.' })
+
+export const memoryArchive = defineOperation({
+  id: 'memory.archive',
+  kind: 'mutation',
+  description:
+    'Archive notes: they leave memory.search and memory.digest, stay listed under status archived and searchable with includeArchived, and memory.unarchive brings them back. Nothing is deleted. Runs only when the user asked.',
+  input: Schema.Struct({
+    ids: NoteIds,
+    reason: Schema.optionalKey(NonEmptyText(300)).annotate({ description: 'Why the notes are archived, shown next to them.' }),
+  }),
+  output: Schema.Array(Note),
+  error: Schema.Union([MemoryNoteNotFound, MemoryStorageFailure]),
+})
+
+export const memoryUnarchive = defineOperation({
+  id: 'memory.unarchive',
+  kind: 'mutation',
+  description: 'Bring archived notes back into search and the digest. Runs only when the user asked.',
+  input: Schema.Struct({ ids: NoteIds }),
+  output: Schema.Array(Note),
+  error: Schema.Union([MemoryNoteNotFound, MemoryStorageFailure]),
+})
+
+/** What one proposed change does: archive notes, rewrite or shorten one note's text, or merge several into one. */
+const changeActions = ['archive', 'rewrite', 'shorten', 'merge'] as const
+const ChangeAction = Schema.Literals(changeActions)
+type ChangeAction = typeof ChangeAction.Type
+
+export const ProposedChange = Schema.Struct({
+  action: ChangeAction.annotate({ description: 'archive, rewrite, shorten or merge.' }),
+  notes: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(8)).annotate({
+    description: 'The notes the change touches: one for rewrite and shorten, two or more for merge, any for archive.',
+  }),
+  text: Schema.optionalKey(NoteText).annotate({ description: 'The new text for rewrite, shorten and merge; absent for archive.' }),
+  reason: NonEmptyText(300).annotate({ description: 'Why, in one line the reviewer reads next to the change.' }),
+})
+export type ProposedChange = typeof ProposedChange.Type
+
+/** A note as the proposal saw it: applying refuses an item whose note changed since. */
+const NoteBefore = Schema.Struct({ id: Schema.String, kind: NoteKind, scope: AnyNoteScope, text: Schema.String })
+type NoteBefore = typeof NoteBefore.Type
+
+const itemStates = ['pending', 'applied', 'skipped', 'stale'] as const
+const ItemState = Schema.Literals(itemStates)
+type ItemState = typeof ItemState.Type
+
+export const ProposalItem = Schema.Struct({
+  id: Schema.String,
+  action: ChangeAction,
+  before: Schema.Array(NoteBefore),
+  /** The text the change writes; `null` for archive. Redacted like a note. */
+  text: Schema.NullOr(Schema.String),
+  reason: Schema.String,
+  state: ItemState,
+  /** The note a rewrite, shorten or merge wrote once applied. */
+  result: Schema.NullOr(Schema.String),
+  decidedAt: Schema.NullOr(Millis),
+})
+export type ProposalItem = typeof ProposalItem.Type
+
+export const Proposal = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  /** What produced it: clean, purify, distill, or any name an agent gives its pass. */
+  source: Schema.String,
+  proposedBy: Schema.Struct({ id: Schema.String, kind: Schema.String }),
+  createdAt: Millis,
+  items: Schema.Array(ProposalItem),
+})
+export type Proposal = typeof Proposal.Type
+
+const proposalErrors = Schema.Union([MemoryProposalNotFound, MemoryProposalInvalid, MemoryNoteNotFound, MemoryStorageFailure])
+
+export const memoryPropose = defineOperation({
+  id: 'memory.propose',
+  kind: 'mutation',
+  description:
+    'Store a reviewable change set for notes (archive, rewrite, shorten, merge), each item with its reason. Changes no note: a person reviews it in Settings › Memory › Review and applies the items they pick with memory.apply. Use it for purify, distill or clean-up passes. Runs only when the user or agent asked.',
+  input: Schema.Struct({
+    title: NonEmptyText(120).annotate({ description: 'What the person sees on the proposal card.' }),
+    source: Schema.optionalKey(NonEmptyText(32)).annotate({ description: 'The pass that produced it (purify, distill…); defaults to agent.' }),
+    items: Schema.Array(ProposedChange)
+      .check(Schema.isMinLength(1), Schema.isMaxLength(100))
+      .annotate({ description: 'The changes, each with its action, notes, new text and reason.' }),
+  }),
+  output: Proposal,
+  error: proposalErrors,
+})
+
+export const memoryClean = defineOperation({
+  id: 'memory.clean',
+  kind: 'mutation',
+  description:
+    'Look over the active notes without a model and store a proposal: archive notes a newer note replaced and older copies of the same text, shorten very long notes. Changes no note; returns the proposal, or null when there is nothing to suggest. Runs only when the user or agent asked.',
+  input: Schema.Struct({ project: Schema.optionalKey(Schema.String).annotate({ description: 'Only notes filed from this project.' }) }),
+  output: Schema.Struct({ proposal: Schema.NullOr(Proposal), hint: Schema.String }),
+  error: proposalErrors,
+})
+
+export const memoryProposals = defineOperation({
+  id: 'memory.proposals',
+  kind: 'query',
+  description: 'The stored memory proposals, newest first: open ones (an item still pending) by default, or all.',
+  input: Schema.Struct({
+    state: Schema.optionalKey(Schema.Literals(['open', 'all'])).annotate({
+      description: 'open (default): the proposals with an item still pending; all: every stored one.',
+    }),
+  }),
+  output: Schema.Array(Proposal),
+  error: MemoryStorageFailure,
+})
+
+export const memoryApply = defineOperation({
+  id: 'memory.apply',
+  kind: 'mutation',
+  description:
+    'Apply picked items of a memory proposal (items, which win over all) or every pending one (all: true). Without either it returns what it would do and changes nothing. An item whose note changed since is marked stale and left alone. Nothing is deleted: dropped and replaced notes are archived. Only a person applies. Runs only when the user asked.',
+  input: Schema.Struct({
+    proposal: Schema.String.annotate({ description: 'The proposal id, as memory.proposals lists it.' }),
+    items: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMinLength(1))).annotate({
+      description: 'The item ids to apply; they win over all.',
+    }),
+    all: Schema.optionalKey(Schema.Literal(true)).annotate({ description: 'Apply every pending item.' }),
+  }),
+  output: Schema.Struct({
+    proposal: Proposal,
+    /** True when nothing was picked: the call only described the pending items. */
+    preview: Schema.Boolean,
+    applied: Schema.Int,
+    stale: Schema.Int,
+  }),
+  error: Schema.Union([MemoryProposalNotFound, MemoryApplyRefused, MemoryNoteNotFound, MemoryStorageFailure]),
+})
+
+export const memoryDismiss = defineOperation({
+  id: 'memory.dismiss',
+  kind: 'mutation',
+  description: 'Skip pending items of a memory proposal (the picked items, or every pending one). Changes no note. Runs only when the user asked.',
+  input: Schema.Struct({
+    proposal: Schema.String.annotate({ description: 'The proposal id, as memory.proposals lists it.' }),
+    items: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMinLength(1))).annotate({
+      description: 'The item ids to skip; every pending one when absent.',
+    }),
+  }),
+  output: Proposal,
+  error: Schema.Union([MemoryProposalNotFound, MemoryStorageFailure]),
+})
+
+export const operations = [
+  memoryNote,
+  memorySearch,
+  memoryList,
+  memoryForget,
+  memoryDigest,
+  memoryArchive,
+  memoryUnarchive,
+  memoryPropose,
+  memoryClean,
+  memoryProposals,
+  memoryApply,
+  memoryDismiss,
+] as const

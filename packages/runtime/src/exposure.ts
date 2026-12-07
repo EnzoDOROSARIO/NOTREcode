@@ -584,11 +584,18 @@ export const adminOperations: ReadonlyArray<string> = [
   'memory.note',
   // Settings › Memory, Skills and Instructions read and change local content: the notes this installation keeps, the
   // skill folders another harness keeps on this machine, the instruction files that apply to a directory (paths in all
-  // three), and `memory.forget`/`skills.remove` delete. Rule 11 keeps those reads on @admin; the panels run as the owner.
-  // `skills.list`/`skills.get` stay a @default read: they name the skills the installed pack ships.
+  // three), and `skills.remove` deletes. Memory never deletes from the panel: it archives and unarchives, and its Review
+  // tab applies or dismisses proposed changes (`memory.apply` refuses anyone but a person). Rule 11 keeps those reads on
+  // @admin; the panels run as the owner. `skills.list`/`skills.get` stay a @default read: they name the skills the
+  // installed pack ships.
   'memory.list',
   'memory.search',
-  'memory.forget',
+  'memory.archive',
+  'memory.unarchive',
+  'memory.proposals',
+  'memory.clean',
+  'memory.apply',
+  'memory.dismiss',
   'skills.importable',
   'skills.import',
   'skills.remove',

@@ -19,7 +19,7 @@ const Note = Schema.Struct({
   createdAt: Schema.Int,
 })
 
-const Forgotten = Schema.Struct({ id: Schema.String, forgotten: Schema.Boolean })
+const Archived = Schema.Array(Schema.Struct({ id: Schema.String, text: Schema.String }))
 
 /** `memory.search`: the same notes, ranked by the plugin, with the score the ranking gave each one. */
 const SearchHit = Schema.Struct({ note: Note, score: Schema.Number })
@@ -85,7 +85,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
 
 /**
  * The query's own rows: `memory.search`'s hits in the order the ranking returned them, not in the scope order the list
- * uses, because a search is answerable only in its own order; `x` on a hit forgets the note it names like any other row.
+ * uses, because a search is answerable only in its own order; `x` on a hit archives the note it names like any other row.
  */
 const searchRows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const hits = ScreenSpecs.decode(Schema.Array(SearchHit), output)
@@ -93,15 +93,17 @@ const searchRows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   return hits.map(hit => rowOf(hit.note))
 }
 
-const forgottenText = (output: Schema.Json): string => {
-  const forgotten = ScreenSpecs.decode(Forgotten, output)
-  return forgotten.forgotten ? `forgot ${forgotten.id}` : `${forgotten.id} was already gone`
-}
+/** The archived note by its first line, never its id: Settings › Memory › Archived or `mao memory list --status archived` finds it. */
+const archivedText = (output: Schema.Json): string =>
+  ScreenSpecs.decode(Archived, output)
+    .map(note => `archived: ${firstLine(note.text)}`)
+    .join('\n')
 
 /**
  * The notes this installation keeps: `/memory` lists them, `/` narrows that same list through `memory.search`, `n` writes
- * one and `x` forgets one, on a filtered row as on any other. Every key runs an operation the kernel exposes, so the same
- * screen works on a remote connection that offers them; `x` asks before it runs, because a forgotten note is gone for good.
+ * one and `x` archives one, on a filtered row as on any other. Every key runs an operation the kernel exposes, so the same
+ * screen works on a remote connection that offers them; `x` asks before it runs. An archived note leaves search and the
+ * digest but is never deleted: `mao memory unarchive <id>` or Settings › Memory › Archived brings it back.
  */
 const memoryScreen: ScreenSpec = {
   id: 'memory',
@@ -121,16 +123,16 @@ const memoryScreen: ScreenSpec = {
     },
     {
       key: 'x',
-      label: 'Forget',
-      operation: 'memory.forget',
+      label: 'Archive',
+      operation: 'memory.archive',
       input: row => {
-        if (row.key === 'empty') throw new Error('there is no note to forget yet: press n to write one')
+        if (row.key === 'empty') throw new Error('there is no note to archive yet: press n to write one')
         if (row.key === 'no-match') throw new Error('no note matches the filter: press esc to clear it, then pick one')
-        return { id: keyOf(row), confirm: true }
+        return { ids: [keyOf(row)] }
       },
       confirm: true,
       after: 'result',
-      format: forgottenText,
+      format: archivedText,
     },
   ],
 }

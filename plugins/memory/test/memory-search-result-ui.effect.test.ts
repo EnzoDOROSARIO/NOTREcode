@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { LoadNotes, MemoryMessage, MemoryNoDeps, memoryUrl, Search } from '../src/ui/memory.ts'
+import { LoadNotes, LoadProposals, MemoryMessage, MemoryNoDeps, memoryUrl, Search } from '../src/ui/memory.ts'
 
 const at = (search: string) => globalThis.history.replaceState(null, '', search === '' ? '/' : `/${search}`)
 
@@ -14,6 +14,7 @@ describe('Memory search answers follow the query asked', () => {
       const scene = yield* HtmlScene.make(MemoryNoDeps, {}).pipe(Effect.map(s => s.resolve(memoryUrl.reading, memoryUrl.defaults)))
       scene
         .resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
+        .resolve(LoadProposals, MemoryMessage.LoadedProposals({ proposals: [] }))
         .type(Locator.attr('id', 'memory-search'), 'alpha')
         .resolve(memoryUrl.writing, undefined)
         .click(HtmlLocator.role('button', { name: 'Search' }))
@@ -42,13 +43,14 @@ describe('Memory search answers follow the query asked', () => {
       const scene = yield* HtmlScene.make(MemoryNoDeps, {}).pipe(Effect.map(s => s.resolve(memoryUrl.reading, memoryUrl.defaults)))
       scene
         .resolve(LoadNotes, MemoryMessage.Loaded({ notes: [note] }))
+        .resolve(LoadProposals, MemoryMessage.LoadedProposals({ proposals: [] }))
         .type(Locator.attr('id', 'memory-search'), 'alpha')
         .resolve(memoryUrl.writing, undefined)
         .click(HtmlLocator.role('button', { name: 'Search' }))
         .keepPending(Search)
       at('')
       scene
-        .subscription('memoryUrl', MemoryMessage.SearchedByUrl({ value: '' }))
+        .subscription('memoryUrl', MemoryMessage.ReadUrl({ q: '', view: 'notes' }))
         .resolve(Search, MemoryMessage.Searched({ query: 'alpha', hits: [{ note, score: 1 }] }))
         .expect(Locator.attr('data-search-list'))
         .toBeAbsent()

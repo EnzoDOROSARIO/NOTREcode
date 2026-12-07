@@ -1616,7 +1616,7 @@
         ]
       }
     },
-    "memory/forget": {
+    "memory/archive": {
       "web": {
         "files": [
           "apps/web/artifacts/generated/settings-memory-desktop.png",
@@ -1639,6 +1639,17 @@
       }
     },
     "memory/panel": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-memory-desktop.png",
+          "apps/web/artifacts/generated/settings-memory-phone.png"
+        ],
+        "from": [
+          "settings:memory"
+        ]
+      }
+    },
+    "memory/review": {
       "web": {
         "files": [
           "apps/web/artifacts/generated/settings-memory-desktop.png",

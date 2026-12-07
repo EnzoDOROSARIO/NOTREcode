@@ -2,7 +2,7 @@ import type { Migration } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
-import { type Note, NoteKind, AnyNoteScope, MemoryNoteNotFound, MemoryStorageFailure } from './contracts.ts'
+import { type Note, NoteKind, type NoteStatus, AnyNoteScope, MemoryNoteNotFound, MemoryStorageFailure, Proposal, ProposalItem } from './contracts.ts'
 
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -47,9 +47,36 @@ export const migrations: ReadonlyArray<Migration> = [
       yield* sql`ALTER TABLE memory_notes ADD COLUMN superseded_by TEXT`
     }),
   },
+  {
+    // Archive instead of delete: a null archived_at is an active note.
+    id: '004-memory-archive',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(memory_notes)`
+      if (columns.some(column => column.name === 'archived_at')) return
+      yield* sql`ALTER TABLE memory_notes ADD COLUMN archived_at INTEGER`
+      yield* sql`ALTER TABLE memory_notes ADD COLUMN archive_reason TEXT`
+    }),
+  },
+  {
+    // A proposal is small (at most 100 items) and read whole, so its items ride as one JSON column.
+    id: '005-memory-proposals',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE IF NOT EXISTS memory_proposals (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          source TEXT NOT NULL,
+          proposed_by TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          items TEXT NOT NULL
+        )`,
+      ),
+    ),
+  },
 ]
 
-const noteColumns = 'id, scope, kind, text, tags, project, thread, redactions, supersedes, superseded_by, created_at'
+const noteColumns = 'id, scope, kind, text, tags, project, thread, redactions, supersedes, superseded_by, created_at, archived_at, archive_reason'
 
 const TagsJson = Schema.fromJsonString(Schema.Array(Schema.String))
 const SupersedesJson = Schema.fromJsonString(Schema.Array(Schema.String))
@@ -66,6 +93,8 @@ const NoteFields = {
   supersedes: SupersedesJson,
   superseded_by: Schema.NullOr(Schema.String),
   created_at: Schema.Number,
+  archived_at: Schema.NullOr(Schema.Number),
+  archive_reason: Schema.NullOr(Schema.String),
 }
 
 const NoteRow = Schema.Struct(NoteFields)
@@ -75,6 +104,20 @@ const decodeNotes = Schema.decodeUnknownEffect(Schema.Array(NoteRow))
 const decodeRankedNotes = Schema.decodeUnknownEffect(Schema.Array(RankedNoteRow))
 const encodeTags = Schema.encodeEffect(TagsJson)
 const encodeSupersedes = Schema.encodeEffect(SupersedesJson)
+
+const ItemsJson = Schema.fromJsonString(Schema.Array(ProposalItem))
+const ProposerJson = Schema.fromJsonString(Proposal.fields.proposedBy)
+const ProposalRow = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  source: Schema.String,
+  proposed_by: ProposerJson,
+  created_at: Schema.Number,
+  items: ItemsJson,
+})
+const decodeProposals = Schema.decodeUnknownEffect(Schema.Array(ProposalRow))
+const encodeItems = Schema.encodeEffect(ItemsJson)
+const encodeProposer = Schema.encodeEffect(ProposerJson)
 
 const storageFailure = (cause: { readonly message: string }) =>
   new MemoryStorageFailure({
@@ -97,7 +140,11 @@ const toNote = (row: typeof NoteRow.Type): Note => {
     createdAt: row.created_at,
   }
   const withSupersedes = row.supersedes.length === 0 ? note : { ...note, supersedes: row.supersedes }
-  return row.superseded_by === null ? withSupersedes : { ...withSupersedes, supersededBy: row.superseded_by }
+  const withSupersededBy = row.superseded_by === null ? withSupersedes : { ...withSupersedes, supersededBy: row.superseded_by }
+  if (row.archived_at === null) return withSupersededBy
+  return row.archive_reason === null
+    ? { ...withSupersededBy, archivedAt: row.archived_at }
+    : { ...withSupersededBy, archivedAt: row.archived_at, archiveReason: row.archive_reason }
 }
 
 export interface NewNote {
@@ -125,6 +172,8 @@ export interface SearchOptions {
   readonly limit: number
   /** Default false: a note a newer one corrected is left out unless the caller asks for history. */
   readonly includeSuperseded?: boolean | undefined
+  /** Default false: an archived note is out of retrieval unless the caller asks. */
+  readonly includeArchived?: boolean | undefined
 }
 
 const escapeLike = (term: string): string => term.replace(/[\\%_]/g, match => `\\${match}`)
@@ -160,7 +209,12 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
   )
   const scoped = (scope: Note['scope'] | undefined) => sql.and(scope === undefined ? [] : [sql`n.scope = ${scope}`])
   /** A note a newer one corrected is history: the search hides it (and so does the digest) unless the caller asks. */
-  const current = (includeSuperseded: boolean | undefined) => (includeSuperseded === true ? [] : [sql`n.superseded_by IS NULL`])
+  const current = (input: { readonly includeSuperseded?: boolean | undefined; readonly includeArchived?: boolean | undefined }) => [
+    ...(input.includeSuperseded === true ? [] : [sql`n.superseded_by IS NULL`]),
+    ...(input.includeArchived === true ? [] : [sql`n.archived_at IS NULL`]),
+  ]
+  const statusOf = (status: NoteStatus | undefined) =>
+    status === 'all' ? [] : status === 'archived' ? [sql`n.archived_at IS NOT NULL`] : [sql`n.archived_at IS NULL`]
 
   const notes = (query: Effect.Effect<ReadonlyArray<unknown>, SqlError>) =>
     query.pipe(
@@ -206,16 +260,72 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           supersedes: [],
           superseded_by: null,
           created_at: note.createdAt,
+          archived_at: null,
+          archive_reason: null,
         })
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
-    listNotes: (input: SearchOptions & { readonly kind?: Note['kind'] | undefined; readonly project?: string | undefined }) =>
+    listNotes: (
+      input: SearchOptions & {
+        readonly kind?: Note['kind'] | undefined
+        readonly project?: string | undefined
+        readonly status?: NoteStatus | undefined
+      },
+    ) =>
       notes(
         sql`SELECT ${noteFields} FROM memory_notes n WHERE ${sql.and([
+          ...statusOf(input.status),
           ...(input.scope === undefined ? [] : [sql`n.scope = ${input.scope}`]),
           ...(input.kind === undefined ? [] : [sql`n.kind = ${input.kind}`]),
           ...(input.project === undefined ? [] : [sql`n.project = ${input.project}`]),
-        ])} ORDER BY n.created_at DESC, n.rowid DESC LIMIT ${input.limit}`,
+        ])} ORDER BY COALESCE(n.archived_at, n.created_at) DESC, n.rowid DESC LIMIT ${input.limit}`,
+      ),
+
+    notesById: (ids: ReadonlyArray<string>) =>
+      ids.length === 0 ? Effect.succeed<ReadonlyArray<Note>>([]) : notes(sql`SELECT ${noteFields} FROM memory_notes n WHERE ${sql.in('n.id', ids)}`),
+
+    /** Sets or clears `archived_at` on every id, or fails with the first unknown id and changes nothing. */
+    setArchived: (input: { readonly ids: ReadonlyArray<string>; readonly at: number | null; readonly reason: string | null }) =>
+      Effect.gen(function* () {
+        const found = yield* sql<{ readonly id: string }>`SELECT id FROM memory_notes WHERE ${sql.in('id', input.ids)}`
+        const missing = input.ids.find(id => !found.some(row => row.id === id))
+        if (missing !== undefined)
+          return yield* Effect.fail(new MemoryNoteNotFound({ id: missing, hint: 'check the id; `mao memory list --status all` lists every note' }))
+        return yield* notes(
+          sql`UPDATE memory_notes SET archived_at = ${input.at}, archive_reason = ${input.reason} WHERE ${sql.in('id', input.ids)} RETURNING ${noteFields}`,
+        )
+      }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
+
+    insertProposal: (proposal: Proposal) =>
+      Effect.gen(function* () {
+        const items = yield* encodeItems(proposal.items).pipe(Effect.mapError(storageFailure))
+        const proposer = yield* encodeProposer(proposal.proposedBy).pipe(Effect.mapError(storageFailure))
+        yield* sql`INSERT INTO memory_proposals (id, title, source, proposed_by, created_at, items)
+          VALUES (${proposal.id}, ${proposal.title}, ${proposal.source}, ${proposer}, ${proposal.createdAt}, ${items})`
+        return proposal
+      }).pipe(Effect.catchTag('SqlError', failStorage)),
+
+    updateItems: (id: string, items: ReadonlyArray<ProposalItem>) =>
+      Effect.flatMap(encodeItems(items).pipe(Effect.mapError(storageFailure)), encoded =>
+        sql`UPDATE memory_proposals SET items = ${encoded} WHERE id = ${id}`.pipe(Effect.asVoid, Effect.catchTag('SqlError', failStorage)),
+      ),
+
+    proposals: (input: { readonly id?: string | undefined }) =>
+      sql`SELECT id, title, source, proposed_by, created_at, items FROM memory_proposals WHERE ${sql.and(
+        input.id === undefined ? [] : [sql`id = ${input.id}`],
+      )} ORDER BY created_at DESC, rowid DESC LIMIT 200`.pipe(
+        Effect.flatMap(decodeProposals),
+        Effect.mapError(storageFailure),
+        Effect.map(rows =>
+          rows.map((row): Proposal => ({
+            id: row.id,
+            title: row.title,
+            source: row.source,
+            proposedBy: row.proposed_by,
+            createdAt: row.created_at,
+            items: row.items,
+          })),
+        ),
       ),
 
     /** Records which older notes a judge said this one replaces. The older notes are untouched: a suggestion, not a delete. */
@@ -246,7 +356,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       sql`SELECT ${rankedFields}, bm25(memory_notes_fts) AS bm25
           FROM memory_notes_fts
           JOIN memory_notes n ON n.id = memory_notes_fts.note_id
-          WHERE memory_notes_fts MATCH ${input.match} AND ${scoped(input.scope)} AND ${sql.and(current(input.includeSuperseded))}
+          WHERE memory_notes_fts MATCH ${input.match} AND ${scoped(input.scope)} AND ${sql.and(current(input))}
           ORDER BY bm25(memory_notes_fts)
           LIMIT ${input.limit}`.pipe(
         Effect.flatMap(decodeRankedNotes),
@@ -264,7 +374,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             }),
           ),
           ...(input.scope === undefined ? [] : [sql`n.scope = ${input.scope}`]),
-          ...current(input.includeSuperseded),
+          ...current(input),
         ])} ORDER BY n.created_at DESC, n.rowid DESC LIMIT ${input.limit}`,
       ),
 
@@ -290,6 +400,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           ]),
           roleScope === undefined ? sql`n.scope NOT LIKE 'role:%'` : sql`(n.scope NOT LIKE 'role:%' OR n.scope = ${roleScope})`,
           sql`n.superseded_by IS NULL`,
+          sql`n.archived_at IS NULL`,
         ])} ORDER BY n.created_at DESC, n.rowid DESC LIMIT ${input.limit}`,
       )
     },

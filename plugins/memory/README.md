@@ -1,18 +1,41 @@
 # @maocode/memory
 
-Durable notes, ranked search and prompt-ready digests over SQLite, behind five operations in the kernel. It is the
+Durable notes, ranked search and prompt-ready digests over SQLite, behind operations in the kernel. It is the
 storage-and-retrieval half of the `@dshfiles/memory` prototype: the agent loop saves what a future thread could not
 cheaply rediscover, searches it when a task touches earlier work, and appends a bounded digest to a prompt.
 
 ## What it provides
 
-| Operation       | Kind     | Input                                                  | Output                                           |
-| --------------- | -------- | ------------------------------------------------------ | ------------------------------------------------ |
-| `memory.note`   | mutation | `{ scope, kind, text, tags?, replaces? }`              | the stored `Note`, after redaction               |
-| `memory.search` | query    | `{ query, scope?, role?, limit?, includeSuperseded? }` | ranked `{ note, score }` hits                    |
-| `memory.list`   | query    | `{ scope?, kind?, project?, limit? }`                  | notes, newest first                              |
-| `memory.forget` | mutation | `{ id, confirm: true }`                                | `{ id, forgotten: true }`                        |
-| `memory.digest` | query    | `{ project?, thread?, role?, limit?, maxBytes? }`      | `{ text, bytes, notes, truncated }` prompt block |
+| Operation                             | Kind     | Input                                                                    | Output                                                 |
+| ------------------------------------- | -------- | ------------------------------------------------------------------------ | ------------------------------------------------------ |
+| `memory.note`                         | mutation | `{ scope, kind, text, tags?, replaces? }`                                | the stored `Note`, after redaction                     |
+| `memory.search`                       | query    | `{ query, scope?, role?, limit?, includeSuperseded?, includeArchived? }` | ranked `{ note, score }` hits                          |
+| `memory.list`                         | query    | `{ status?, scope?, kind?, project?, limit? }`                           | notes, newest first (`status`: active, archived, all)  |
+| `memory.archive` / `memory.unarchive` | mutation | `{ ids, reason? }` / `{ ids }`                                           | the notes, archived or back                            |
+| `memory.propose`                      | mutation | `{ title, source?, items: [{ action, notes, text?, reason }] }`          | the stored `Proposal`; changes no note                 |
+| `memory.clean`                        | mutation | `{ project? }`                                                           | `{ proposal \| null, hint }`: a deterministic proposal |
+| `memory.proposals`                    | query    | `{ state?: open \| all }`                                                | proposals, newest first                                |
+| `memory.apply`                        | mutation | `{ proposal, items? , all? }` (person only)                              | `{ proposal, preview, applied, stale }`                |
+| `memory.dismiss`                      | mutation | `{ proposal, items? }`                                                   | the proposal, picked items skipped                     |
+| `memory.forget`                       | mutation | `{ id, confirm: true }`                                                  | `{ id, forgotten: true }`                              |
+| `memory.digest`                       | query    | `{ project?, thread?, role?, limit?, maxBytes? }`                        | `{ text, bytes, notes, truncated }` prompt block       |
+
+## Nothing changes without review, nothing is deleted
+
+A memory clean-up never acts on a click. `memory.clean` (no model: replaced notes and older copies → archive, near
+duplicates → merge, overlong notes → their first sentences) and any agent pass (`memory.propose`, the purify and distill
+passes of `plans/work/memory-hygiene.md`) store a **proposal**: items `archive`, `rewrite`, `shorten` or `merge`, each with
+the text its notes had when proposed and a reason. Settings › Memory › Review shows each item as a removed and an added
+line (GitHub's suggested changes), with Apply and Skip per item and Apply all / Skip all per proposal; `mao memory apply
+<proposal> --yes` (all) or `--items <id>` does the same from the CLI.
+
+- **Only a person applies.** `memory.apply` refuses a principal that is not human; agents propose.
+- **A stale item is left alone.** An item whose note changed or was archived since is marked `stale`, never written over.
+- **Archive, not delete.** Applying archives the dropped note; a rewrite, shorten or merge writes a new note that
+  `replaces` the old ones and archives them with the reason. Archived notes leave search and the digest, stay in
+  `memory.list { status: 'archived' }` and `memory.search { includeArchived: true }`, and `memory.unarchive` brings them
+  back. The panel's and the TUI's per-note action is Archive (with Undo); `memory.forget` stays the explicit hard delete
+  for a note that should never have been stored.
 
 `scope` is `personal`, `project`, `team` or `role:<preset id>`; `kind` is `user`, `feedback`, `project` or `reference`,
 the four note categories the prototype ported from Claude Code. `Note` also carries `project`, `thread`, `redactions`
@@ -61,8 +84,8 @@ the three closest older notes, and records the ones it named as `supersedes` on 
 three judge calls per saved note, so the advice has to earn them.
 
 - **Suggestion, never a delete.** The older notes stay, the new note stores their ids, and `memory.list` and
-  `memory.search` return them as `supersedes: [<id>]`. Removing an old note is still a person's `memory.forget` with
-  `confirm: true`; nothing here authorizes, waives or removes anything.
+  `memory.search` return them as `supersedes: [<id>]`. Retiring an old note is still a person's Archive or an applied
+  proposal; nothing here authorizes, waives or removes anything.
 - **The same seam, by id.** It is the `decide.ask` operation read through `invokeEncoded`, so it works with whatever
   implementation is loaded and depends on no decide package. Without one, a note is saved with no suggestion.
 - **Bounded.** One save asks about the three closest hits for the new note's own text, never about the note itself. Only

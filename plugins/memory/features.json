@@ -45,7 +45,7 @@
         {
           "kind": "unit",
           "file": "plugins/memory/test/memory-ui.effect.test.ts",
-          "test": "scene: a note names its kind, its scope, its text and its moment, and Forget asks before deleting it"
+          "test": "scene: a note names its kind, its scope, its text and its moment, and Archive moves it out with an Undo"
         },
         {
           "kind": "screenshot",
@@ -84,26 +84,106 @@
       ]
     },
     {
+      "id": "archive",
+      "title": "Archive a note instead of deleting it, and unarchive it later",
+      "summary": "Archive moves a note out of search and the digest without a confirmation and the notice offers Undo; the Archived tab lists archived notes with when and why, search finds them there, and Unarchive brings one back. `mao memory archive --ids <id>`, `mao memory unarchive --ids <id>`.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["memory.archive", "memory.unarchive", "memory.list", "memory.search"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/proposals.test.ts",
+          "test": "an archived note leaves retrieval, stays findable on request and comes back on unarchive"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/memory-ui.effect.test.ts",
+          "test": "scene: Archived lists archived notes with when and why, and Unarchive brings one back"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/r66-memory/desktop-04-archived.png",
+          "phone": "apps/web/artifacts/r66-memory/phone-04-archived.png"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/memory-review.system.test.ts",
+          "test": "Suggest clean-up proposes, Review applies one item, Archived keeps the dropped note and Unarchive brings it back"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/memory-review.txt"
+        },
+        {
+          "kind": "system",
+          "file": "apps/tui/test/screen-memory.test.ts",
+          "test": "lists the notes by scope, narrows them with a filter, writes one and archives one after a second press"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/memory-review.txt"]
+        }
+      }
+    },
+    {
+      "id": "review",
+      "title": "Review proposed memory changes before any is made",
+      "summary": "Suggest clean-up (`memory.clean`) and agents' passes (`memory.propose`) store a proposal and change no note; Settings › Memory › Review shows each item as a removed and an added line with its reason, and Apply or Skip one item or all of them. Only a person applies; an item whose note changed since is left alone; dropped and replaced notes are archived, never deleted. `mao memory proposals`, `mao memory apply <proposal> --yes`.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["memory.propose", "memory.clean", "memory.proposals", "memory.apply", "memory.dismiss"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/proposals.test.ts",
+          "test": "a proposal changes nothing until a person applies it, item by item"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/proposals.test.ts",
+          "test": "an item whose note changed since the proposal is marked stale and left alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/memory-ui.effect.test.ts",
+          "test": "scene: Review shows each change as a removed and an added line, and applies or skips one item or all of them"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/memory-review.system.test.ts",
+          "test": "Suggest clean-up proposes, Review applies one item, Archived keeps the dropped note and Unarchive brings it back"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/r66-memory/desktop-03-applied.png",
+          "phone": "apps/web/artifacts/r66-memory/phone-05-selected.png"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/memory-review.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/memory-review.txt"]
+        }
+      }
+    },
+    {
       "id": "forget",
-      "title": "Forget a note, only after a confirmation",
-      "summary": "`memory.forget` changes nothing without `confirm: true` and then removes the note with it; the panel's Forget asks first, and Cancel keeps the note. `mao ops run memory.forget '{\"id\":\"<note>\",\"confirm\":true}'`.",
-      "surfaces": ["web", "agent"],
+      "title": "Forget a note for good, only from the CLI or an agent and only with confirm",
+      "summary": "`memory.forget` changes nothing without `confirm: true` and then removes the note with it: the privacy escape hatch for a note that should never have been stored. The panel and the TUI archive instead. `mao ops run memory.forget '{\"id\":\"<note>\",\"confirm\":true}'`.",
+      "surfaces": ["agent"],
       "operations": ["memory.forget"],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/memory/test/memory.test.ts",
           "test": "changes nothing without confirm and removes the note with it"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/memory/test/memory-ui.effect.test.ts",
-          "test": "scene: a note names its kind, its scope, its text and its moment, and Forget asks before deleting it"
-        },
-        {
-          "kind": "screenshot",
-          "desktop": "apps/web/artifacts/memory-04-confirm-desktop.png",
-          "phone": "apps/web/artifacts/memory-04-confirm-phone.png"
         }
       ]
     },

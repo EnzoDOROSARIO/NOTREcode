@@ -10,7 +10,7 @@ import { frameMatching } from './screen-frames.ts'
 /**
  * The Memory screen (VISION 3.24, the TUI half): the notes a future thread could not cheaply rediscover. `/memory` lists
  * them newest first under the scope each one lives in, `/` narrows that list in place through `memory.search`, `n`
- * writes one and `x` forgets one after a second press. Nothing is mocked: the real memory plugin answers over SQLite, and the notes this test reads were written
+ * writes one and `x` archives one after a second press. Nothing is mocked: the real memory plugin answers over SQLite, and the notes this test reads were written
  * through the same `memory.note` the form calls.
  */
 
@@ -47,7 +47,7 @@ const reminder = 'Pnpm 12 needs a frozen lockfile in a detached checkout.'
 
 describe('the memory screen', () => {
   live(
-    'lists the notes by scope, narrows them with a filter, writes one and forgets one after a second press',
+    'lists the notes by scope, narrows them with a filter, writes one and archives one after a second press',
     () =>
       Effect.gen(function* () {
         const home = yield* scratchHome(config)
@@ -75,7 +75,7 @@ describe('the memory screen', () => {
         assert.include(shown.text, `◇ ${kubernetes.slice(0, 20)}`, 'the project note follows it')
         assert.include(shown.text, 'user · personal', 'each row says what the note is and where it lives')
         assert.include(shown.text, 'project · project')
-        assert.include(shown.text, '[n] Add a note  [x] Forget twice  [/] filter  [esc] close', 'every key the screen answers is in the footer')
+        assert.include(shown.text, '[n] Add a note  [x] Archive twice  [/] filter  [esc] close', 'every key the screen answers is in the footer')
         yield* snapshot('memory', shown)
 
         // `n` opens the note form on the real operation; Enter runs it once and the note it wrote comes back.
@@ -115,7 +115,7 @@ describe('the memory screen', () => {
         yield* term.press('escape')
         yield* frameMatching(frames, seen => memory(seen)?.rows.length === 3 && memory(seen)?.filtering === false, 'the whole list again')
 
-        // `x` asks first, runs nothing on the first press, and forgets the note on the second — a filtered note too: the
+        // `x` asks first, runs nothing on the first press, and archives the note on the second — a filtered note too: the
         // query narrows the written note to the one row, Enter keeps that answer and leaves the line to the screen's keys.
         yield* term.type('/')
         yield* frameMatching(frames, seen => memory(seen)?.filtering === true, 'the filter line again')
@@ -127,34 +127,38 @@ describe('the memory screen', () => {
         const armed = yield* frameMatching(
           frames,
           seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming?.action === 'x',
-          'the armed forget',
+          'the armed archive',
         )
         assert.include(armed.text, 'press x again to run it · any other key cancels')
         // SAFETY: `memory.list` answers an array of notes; this test counts them and looks for one text.
         const before = (yield* connection.invokeEncoded('memory.list', {})) as ReadonlyArray<{ readonly text: string }>
-        assert.strictEqual(before.length, 3, 'the first press forgot nothing')
-        yield* snapshot('memory-forget-armed', armed)
+        assert.strictEqual(before.length, 3, 'the first press archived nothing')
+        yield* snapshot('memory-archive-armed', armed)
 
         yield* term.type('x')
         const forgotten = yield* frameMatching(
           frames,
-          seen => seen.model.overlay._tag === 'OpResult' && seen.text.includes('forgot ') && settled(seen),
-          'the forget result',
+          seen => seen.model.overlay._tag === 'OpResult' && seen.text.includes('archived: ') && settled(seen),
+          'the archive result',
         )
-        assert.include(forgotten.text, 'memory.forget', 'the result names the operation it ran')
-        yield* snapshot('memory-forgotten', forgotten)
+        assert.include(forgotten.text, 'memory.archive', 'the result names the operation it ran')
+        yield* snapshot('memory-archived', forgotten)
 
-        // Esc goes back to the list, which reloads without the note the forget reported.
+        // Esc goes back to the list, which reloads without the note the archive reported.
         yield* term.press('escape')
         const shortened = yield* frameMatching(
           frames,
           seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.rows.length === 2,
-          'the list without the forgotten note',
+          'the list without the archived note',
         )
-        assert.notInclude(shortened.text, reminder.slice(0, 20), 'the forgotten note left the screen')
-        // SAFETY: the same `memory.list` output, read once more: the note is gone from the store, not just the frame.
+        assert.notInclude(shortened.text, reminder.slice(0, 20), 'the archived note left the screen')
+        // SAFETY: the same `memory.list` output, read once more: the note left the active list, not just the frame.
         const after = (yield* connection.invokeEncoded('memory.list', {})) as ReadonlyArray<{ readonly text: string }>
-        assert.deepStrictEqual(after.map(note => note.text).toSorted(), [kubernetes, sourdough].toSorted(), 'the note is gone and the other two are untouched')
+        assert.deepStrictEqual(
+          after.map(note => note.text).toSorted(),
+          [kubernetes, sourdough].toSorted(),
+          'the note is archived and the other two are untouched',
+        )
 
         yield* term.press('escape', 'ctrl+q')
         yield* Fiber.join(tui)
@@ -224,10 +228,10 @@ describe('the memory screen', () => {
         yield* frameMatching(frames, seen => memory(seen)?.filtering === false && memory(seen)?.rows.length === 1, 'the kept empty answer')
         yield* term.type('x')
         const refused = yield* frameMatching(frames, seen => (memory(seen)?.error ?? '') !== '', 'the refusal on the empty answer')
-        assert.isNull(memory(refused)?.confirming ?? null, 'a refused forget never arms')
+        assert.isNull(memory(refused)?.confirming ?? null, 'a refused archive never arms')
         // SAFETY: `memory.list` answers an array of notes; this test counts them and looks for the two texts.
         const kept = (yield* connection.invokeEncoded('memory.list', {})) as ReadonlyArray<{ readonly text: string }>
-        assert.deepStrictEqual(kept.map(note => note.text).toSorted(), [sourdough, kubernetes].toSorted(), 'x on the hint forgot nothing')
+        assert.deepStrictEqual(kept.map(note => note.text).toSorted(), [sourdough, kubernetes].toSorted(), 'x on the hint archived nothing')
 
         yield* term.press('escape', 'ctrl+q')
         yield* Fiber.join(tui)

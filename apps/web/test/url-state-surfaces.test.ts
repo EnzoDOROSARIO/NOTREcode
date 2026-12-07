@@ -13,7 +13,7 @@ import { LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/w
 import { DiscoverMessage, DiscoverNoDeps, discoverUrl, LoadCatalog, LoadSteps } from '../src/web/views/discover-component.ts'
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps, tracesUrl } from '@maocode/observability/ui/traces'
 import { LoadTeam, TeamMessage, TeamNoDeps, teamUrl } from '@maocode/team/ui/team'
-import { LoadNotes, MemoryMessage, MemoryNoDeps, memoryUrl, Search as SearchNotes } from '@maocode/memory/ui/memory'
+import { LoadNotes, LoadProposals, MemoryMessage, MemoryNoDeps, memoryUrl, Search as SearchNotes } from '@maocode/memory/ui/memory'
 import { ActivityMessage, ActivityNoDeps, activityUrl, LoadActivity } from '@maocode/activity/ui/activity'
 import { LoadSkills, SkillsMessage, SkillsNoDeps, skillsUrl } from '@maocode/skills/ui/skills'
 
@@ -358,16 +358,19 @@ const memory = (): Surface => {
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(MemoryNoDeps, {})
-        panel = panel.resolve(memoryUrl.reading, Effect.runSync(memoryUrl.read)).resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
+        panel = panel
+          .resolve(memoryUrl.reading, Effect.runSync(memoryUrl.read))
+          .resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
+          .resolve(LoadProposals, MemoryMessage.LoadedProposals({ proposals: [] }))
         if (parameter('p.memory.q') !== '') panel = panel.resolve(SearchNotes, MemoryMessage.Searched({ query: parameter('p.memory.q').trim(), hits: [] }))
         // Typing is debounced: the address bar takes the search now, and `Search` asks once the person stops.
         choose = () => {
           panel = panel.send(MemoryMessage.TypedQuery({ value: 'release notes' }))
-          Effect.runSync(memoryUrl.write({ q: 'release notes' }))
+          Effect.runSync(memoryUrl.write({ q: 'release notes', view: 'notes' }))
           panel = panel.resolve(memoryUrl.writing, undefined)
         }
         readUrl = () => {
-          panel = panel.send(MemoryMessage.SearchedByUrl({ value: parameter('p.memory.q') }))
+          panel = panel.send(MemoryMessage.ReadUrl({ q: parameter('p.memory.q'), view: 'notes' }))
           if (parameter('p.memory.q') !== '') panel = panel.resolve(SearchNotes, MemoryMessage.Searched({ query: parameter('p.memory.q').trim(), hits: [] }))
         }
         chosen = () => panel.model.query

@@ -1,6 +1,6 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
-│/┌─ memory.forget ──────────────────────────────────────────────────────────┐ │
-│ │ forgot <id>                              │ │
+│/┌─ memory.archive ─────────────────────────────────────────────────────────┐ │
+│ │ archived: Pnpm 12 needs a frozen lockfile in a detached checkout.        │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

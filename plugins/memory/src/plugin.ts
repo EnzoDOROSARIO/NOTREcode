@@ -1,11 +1,35 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { memorySettingsSection } from './ui-metadata.ts'
-import { contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, principalOf } from '@maocode/kernel'
 import { DecisionAdvice, type DecisionQuestion, DecisionCallers } from '@maocode/runtime-contracts/decision-advice'
 import { migrate } from '@maocode/storage'
 import { Clock, Effect, Option } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type AnyNoteScope, type Note, memoryDigest, memoryForget, memoryList, memoryNote, memorySearch, operations } from './contracts.ts'
+import {
+  type AnyNoteScope,
+  MemoryApplyRefused,
+  MemoryNoteNotFound,
+  MemoryProposalInvalid,
+  MemoryProposalNotFound,
+  type Note,
+  type Proposal,
+  type ProposalItem,
+  type ProposedChange,
+  memoryApply,
+  memoryArchive,
+  memoryClean,
+  memoryDigest,
+  memoryDismiss,
+  memoryForget,
+  memoryList,
+  memoryNote,
+  memoryProposals,
+  memoryPropose,
+  memorySearch,
+  memoryUnarchive,
+  operations,
+} from './contracts.ts'
+import { cleanChanges } from './review.ts'
 import { redactText } from './redaction.ts'
 import { MemoryScoring } from './scoring.ts'
 import { makeStore, migrations, prepareFullTextSearch } from './store.ts'
@@ -28,7 +52,7 @@ export interface MemoryOptions {
    * `off` (default) saves a note and suggests nothing. `decide` asks a judge — the same `decide.ask` seam, by operation
    * id — whether the new note contradicts and replaces each of the three closest older notes, and records the ones it
    * named as `supersedes` on the new note; `memory.list` and `memory.search` show them. Nothing is ever deleted for the
-   * user: a person removes an old note with `memory.forget`. It spends up to three judge calls per note saved, so it
+   * user: a person archives an old note or applies a proposal. It spends up to three judge calls per note saved, so it
    * stays off until a measurement shows it pays.
    */
   readonly supersedeAdvice?: 'off' | 'decide'
@@ -114,11 +138,12 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
         limit: number,
         includeSuperseded = false,
         role?: string | undefined,
+        includeArchived = false,
       ) =>
         Effect.gen(function* () {
           const match = MemoryScoring.ftsMatchExpression(terms)
           if (match === undefined) return []
-          const candidates = yield* store.searchFullText({ match, scope, limit: candidateLimit(limit), includeSuperseded })
+          const candidates = yield* store.searchFullText({ match, scope, limit: candidateLimit(limit), includeSuperseded, includeArchived })
           return candidates
             .map(({ note, rank }) => ({ note, score: MemoryScoring.rankNote({ note, now, matchScore: MemoryScoring.reciprocalRank(rank), role }) }))
             .sort(MemoryScoring.compareRanked)
@@ -133,9 +158,10 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
         limit: number,
         includeSuperseded = false,
         role?: string | undefined,
+        includeArchived = false,
       ) =>
         Effect.gen(function* () {
-          const found = yield* store.searchLike({ terms, scope, limit: candidateLimit(limit), includeSuperseded })
+          const found = yield* store.searchLike({ terms, scope, limit: candidateLimit(limit), includeSuperseded, includeArchived })
           return found
             .map(note => ({ note, score: MemoryScoring.rankNote({ note, now, matchScore: MemoryScoring.likeMatchScore(note, terms), role }) }))
             .filter(hit => hit.score > 0)
@@ -173,6 +199,106 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
             { concurrency: 1 },
           )
           return candidates.filter((_, index) => verdicts[index] === true).map(hit => hit.note.id)
+        })
+
+      const proposalOf = (id: string) =>
+        Effect.flatMap(store.proposals({ id }), ([found]) =>
+          found === undefined
+            ? Effect.fail(new MemoryProposalNotFound({ id, hint: 'check the id; `mao memory proposals --state all` lists every proposal' }))
+            : Effect.succeed(found),
+        )
+
+      /** Checks each change's shape and that its notes exist, and stores it with the text each note has now. */
+      const storeProposal = (input: { readonly title: string; readonly source: string; readonly items: ReadonlyArray<ProposedChange> }) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          const ids = [...new Set(input.items.flatMap(item => item.notes))]
+          const found = new Map((yield* store.notesById(ids)).map(note => [note.id, note] as const))
+          const missing = ids.find(id => !found.has(id))
+          if (missing !== undefined)
+            return yield* Effect.fail(new MemoryNoteNotFound({ id: missing, hint: 'check the id; `mao memory list` lists the active notes' }))
+          const items = yield* Effect.forEach(input.items, (change, index) =>
+            Effect.gen(function* () {
+              const invalid = (message: string) =>
+                Effect.fail(
+                  new MemoryProposalInvalid({
+                    message: `item ${index + 1}: ${message}`,
+                    hint: 'archive takes no text; rewrite and shorten take one note and a text; merge takes two or more notes and a text',
+                  }),
+                )
+              if (change.action === 'archive' && change.text !== undefined) return yield* invalid('archive takes no text')
+              if (change.action !== 'archive' && change.text === undefined) return yield* invalid(`${change.action} needs the new text`)
+              if ((change.action === 'rewrite' || change.action === 'shorten') && change.notes.length !== 1)
+                return yield* invalid(`${change.action} takes one note`)
+              if (change.action === 'merge' && new Set(change.notes).size < 2) return yield* invalid('merge takes two or more notes')
+              const item: ProposalItem = {
+                id: crypto.randomUUID(),
+                action: change.action,
+                before: [...new Set(change.notes)].flatMap(id => {
+                  const note = found.get(id)
+                  return note === undefined ? [] : [{ id: note.id, kind: note.kind, scope: note.scope, text: note.text }]
+                }),
+                text: change.text === undefined ? null : redactText(change.text, redactLiterals).text,
+                reason: change.reason,
+                state: 'pending',
+                result: null,
+                decidedAt: null,
+              }
+              return item
+            }),
+          )
+          const proposal: Proposal = {
+            id: crypto.randomUUID(),
+            title: input.title,
+            source: input.source,
+            proposedBy: { id: invocation.participant.id, kind: invocation.participant.kind },
+            createdAt: yield* Clock.currentTimeMillis,
+            items,
+          }
+          return yield* store.insertProposal(proposal)
+        })
+
+      /** What the archived note says about why: an archive's own reason, or what replaced it. */
+      const reasonOf = (item: ProposalItem) =>
+        item.action === 'archive' ? item.reason : `${{ rewrite: 'Rewritten', shorten: 'Shortened', merge: 'Merged' }[item.action]}: ${item.reason}`
+
+      /** One picked item: stale when a note changed since; otherwise the new note is written and the old ones archived. */
+      const applyItem = (item: ProposalItem, now: number) =>
+        Effect.gen(function* () {
+          const current = new Map((yield* store.notesById(item.before.map(before => before.id))).map(note => [note.id, note] as const))
+          const unchanged = item.before.every(before => {
+            const note = current.get(before.id)
+            return note !== undefined && note.archivedAt === undefined && note.text === before.text
+          })
+          if (!unchanged) return { ...item, state: 'stale', decidedAt: now } satisfies ProposalItem
+          const ids = item.before.map(before => before.id)
+          if (item.action === 'archive' || item.text === null) {
+            yield* store.setArchived({ ids, at: now, reason: reasonOf(item) })
+            return { ...item, state: 'applied', decidedAt: now } satisfies ProposalItem
+          }
+          const sources = item.before.flatMap(before => {
+            const note = current.get(before.id)
+            return note === undefined ? [] : [note]
+          })
+          const [first] = sources
+          if (first === undefined) return { ...item, state: 'stale', decidedAt: now } satisfies ProposalItem
+          const redacted = redactText(item.text, redactLiterals)
+          const written = yield* store.insertNote(
+            {
+              id: crypto.randomUUID(),
+              scope: first.scope,
+              kind: first.kind,
+              text: redacted.text,
+              tags: [...new Set(sources.flatMap(note => note.tags))],
+              project: first.project,
+              thread: first.thread,
+              redactions: redacted.count,
+              createdAt: now,
+            },
+            ids,
+          )
+          yield* store.setArchived({ ids, at: now, reason: reasonOf(item) })
+          return { ...item, state: 'applied', result: written.id, decidedAt: now } satisfies ProposalItem
         })
 
       return [
@@ -250,8 +376,8 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               const now = yield* Clock.currentTimeMillis
               const includeSuperseded = input.includeSuperseded ?? false
               const ranked = store.fullTextSearch
-                ? yield* searchFullText(input.scope, terms, now, limit, includeSuperseded, input.role)
-                : yield* searchLike(input.scope, terms, now, limit, includeSuperseded, input.role)
+                ? yield* searchFullText(input.scope, terms, now, limit, includeSuperseded, input.role, input.includeArchived)
+                : yield* searchLike(input.scope, terms, now, limit, includeSuperseded, input.role, input.includeArchived)
               if ((options.rerank ?? 'off') === 'off' || ranked.length < 2) return ranked
               const kernel = yield* Kernel
               if (Option.isNone(yield* Effect.option(kernel.operation(DecisionAdvice.id)))) return ranked
@@ -269,10 +395,107 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
           strength: 'default',
           run: input =>
             store.listNotes({
+              status: input.status,
               scope: input.scope,
               kind: input.kind,
               project: input.project,
               limit: input.limit ?? defaultListLimit,
+            }),
+        }),
+
+        contribute(memoryArchive).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input => Effect.flatMap(Clock.currentTimeMillis, at => store.setArchived({ ids: input.ids, at, reason: input.reason ?? null })),
+        }),
+
+        contribute(memoryUnarchive).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input => store.setArchived({ ids: input.ids, at: null, reason: null }),
+        }),
+
+        contribute(memoryPropose).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input => storeProposal({ title: input.title, source: input.source ?? 'agent', items: input.items }),
+        }),
+
+        contribute(memoryClean).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const active = yield* store.listNotes({ status: 'active', project: input.project, limit: 500 })
+              const open = yield* store.proposals({})
+              const busy = new Set(
+                open.flatMap(proposal => proposal.items.filter(item => item.state === 'pending').flatMap(item => item.before.map(before => before.id))),
+              )
+              const changes = cleanChanges(active, busy)
+              if (changes.length === 0) return { proposal: null, hint: 'Nothing to clean: no replaced, repeated or overlong note outside an open proposal.' }
+              const proposal = yield* storeProposal({ title: 'Clean up notes', source: 'clean', items: changes })
+              return {
+                proposal,
+                hint: `Review the ${changes.length} suggested change(s) in Settings › Memory › Review, or \`mao memory apply ${proposal.id} --yes\`.`,
+              }
+            }),
+        }),
+
+        contribute(memoryProposals).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.map(store.proposals({}), proposals =>
+              input.state === 'all' ? proposals : proposals.filter(proposal => proposal.items.some(item => item.state === 'pending')),
+            ),
+        }),
+
+        contribute(memoryApply).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const proposal = yield* proposalOf(input.proposal)
+              // Picked items win over `all`: the CLI's --yes sends the opt-in with every call, picks included.
+              const picked = input.items
+              if (picked === undefined && input.all !== true) return { proposal, preview: true, applied: 0, stale: 0 }
+              const principal = principalOf((yield* CurrentInvocation).participant)
+              if (principal.kind !== 'human')
+                return yield* Effect.fail(
+                  new MemoryApplyRefused({
+                    message: `${principal.kind} ${principal.id} may not apply a memory proposal: only a person applies one`,
+                    hint: 'Ask the person to review it in Settings › Memory › Review, or to run `mao memory apply <proposal> --yes`.',
+                  }),
+                )
+              const now = yield* Clock.currentTimeMillis
+              const items = yield* Effect.forEach(proposal.items, item =>
+                item.state === 'pending' && (picked === undefined || picked.includes(item.id)) ? applyItem(item, now) : Effect.succeed(item),
+              )
+              yield* store.updateItems(proposal.id, items)
+              const changed = items.filter((item, index) => item !== proposal.items[index])
+              return {
+                proposal: { ...proposal, items },
+                preview: false,
+                applied: changed.filter(item => item.state === 'applied').length,
+                stale: changed.filter(item => item.state === 'stale').length,
+              }
+            }),
+        }),
+
+        contribute(memoryDismiss).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const proposal = yield* proposalOf(input.proposal)
+              const now = yield* Clock.currentTimeMillis
+              const items = proposal.items.map(item =>
+                item.state === 'pending' && (input.items === undefined || input.items.includes(item.id))
+                  ? { ...item, state: 'skipped' as const, decidedAt: now }
+                  : item,
+              )
+              yield* store.updateItems(proposal.id, items)
+              return { ...proposal, items }
             }),
         }),
 
