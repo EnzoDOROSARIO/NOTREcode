@@ -63,8 +63,8 @@ describe('models from the CLI', () => {
 
         const recommended = yield* mao(['models', 'recommend'], secrets)
         assert.isTrue(recommended.success, recommended.output)
-        // The plan's rows are available too, so the recommendation is one of them, never a provider with no account.
-        assert.match(JSON.parse(recommended.stdout).recommended, /^opencode-go\//)
+        // Every row of the OpenCode Go plan costs the same, so its curated model leads, not its cheapest catalog row.
+        assert.strictEqual(JSON.parse(recommended.stdout).recommended, 'opencode-go/deepseek-v4.1-flash')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
   )

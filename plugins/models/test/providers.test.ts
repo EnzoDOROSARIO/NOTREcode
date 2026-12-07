@@ -3,7 +3,7 @@ import { makeKernel } from '@maocode/kernel'
 import { memoryUsageStore, usagePlugin } from '@maocode/observability'
 import { Effect } from 'effect'
 import { FetchHttpClient } from 'effect/http'
-import { modelsList } from '../src/contracts.ts'
+import { modelsList, modelsRecommend } from '../src/contracts.ts'
 import { modelsProviders } from '../src/providers-contracts.ts'
 import { knownProviderIds, modelProviderPlugins, modelsPlugins } from '../src/providers.ts'
 
@@ -89,6 +89,28 @@ describe('model providers from settings', () => {
       expect(new Set(plan.map(model => model.id)).size).toBe(plan.length)
       const scoped = yield* kernel.invoke(modelsList, { provider: 'mistral' })
       expect(scoped.some(model => model.provider === 'opencode-go')).toBe(false)
+    }),
+  )
+
+  // Round 51 follow-up: the plan's catalog rows carry pay-as-you-go list prices, and the cheapest of them (a contributor
+  // preview) became the recommendation. Inside a flat plan every row costs the same: the curated row leads.
+  it.effect('a flat plan recommends its curated model, never its cheapest catalog row', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin, ...modelsPlugins({ accounts: [account('opencode-go', 'alex')] }, FetchHttpClient.layer)]).pipe(
+        Effect.provide(memoryUsageStore),
+      )
+      const plan = (yield* kernel.invoke(modelsList, {})).filter(model => model.provider === 'opencode-go')
+      expect(plan.filter(model => model.plan === 'curated').map(model => model.id)).toEqual(['opencode-go/deepseek-v4.1-flash'])
+      expect(plan.every(model => model.plan !== undefined)).toBe(true)
+      const recommendation = yield* kernel.invoke(modelsRecommend, {})
+      expect(recommendation.recommended).toBe('opencode-go/deepseek-v4.1-flash')
+      // The catalog rows follow by capability tier: the dearer list price first.
+      const catalog = recommendation.choices.filter(id => plan.some(model => model.id === id && model.plan === 'catalog'))
+      const listPrice = (id: string) => {
+        const price = plan.find(model => model.id === id)?.price
+        return price === null || price === undefined ? 0 : price.inputPerMillion + price.outputPerMillion
+      }
+      expect(catalog.map(listPrice)).toEqual(catalog.map(listPrice).toSorted((left, right) => right - left))
     }),
   )
 

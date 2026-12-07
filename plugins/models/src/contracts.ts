@@ -289,6 +289,11 @@ export const ModelInfo = Schema.Struct({
   maxOutputTokens: Schema.optionalKey(PositiveCount),
   /** The variable its provider's key is conventionally read from (`ANTHROPIC_API_KEY`); absent when it needs none. */
   keyVariable: Schema.optionalKey(Schema.String),
+  /**
+   * Set on a row of a flat-price plan (OpenCode Go), where every model costs the account the same: `curated` for the
+   * provider's own row, `catalog` for one the bundled catalog added. Absent for a model billed by the token.
+   */
+  plan: Schema.optionalKey(Schema.Literals(['curated', 'catalog'])),
 })
 export type ModelInfo = typeof ModelInfo.Type
 

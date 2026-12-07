@@ -146,13 +146,34 @@ const providersOf = (models: ReadonlyArray<ModelInfo>): ReadonlyArray<ModelProvi
 }
 
 /**
- * The cheapest available real model (priced ones first, then by id), else a loaded test fallback (scripted, offline),
- * else none: a live install never offers the offline demo, it names how to add an account instead.
+ * What a model costs the account. Every row of a flat-price plan costs what its curated row costs, so a plan's catalog
+ * rows never win on their pay-as-you-go list price.
+ */
+const costOf = (models: ReadonlyArray<ModelInfo>) => {
+  const planCost = new Map<string, number>()
+  for (const model of models)
+    if (model.plan === 'curated') planCost.set(model.provider, Math.min(planCost.get(model.provider) ?? Number.POSITIVE_INFINITY, priceOf(model)))
+  return (model: ModelInfo) => (model.plan === undefined ? priceOf(model) : (planCost.get(model.provider) ?? priceOf(model)))
+}
+
+/**
+ * Within one cost: a plan's curated row first, then its catalog rows by capability tier. The catalog's list price is the
+ * only tier it records, so the dearer row ranks higher there.
+ */
+const planOrder = (left: ModelInfo, right: ModelInfo) =>
+  Number(left.plan === 'catalog') - Number(right.plan === 'catalog') ||
+  (left.plan === 'catalog' && right.plan === 'catalog' ? priceOf(right) - priceOf(left) : 0)
+
+/**
+ * The cheapest available real model (priced ones first; a flat plan's rows at one cost, its curated row first; then by
+ * id), else a loaded test fallback (scripted, offline), else none: a live install never offers the offline demo, it
+ * names how to add an account instead.
  */
 const recommend = (models: ReadonlyArray<ModelInfo>): ModelRecommendation => {
+  const cost = costOf(models)
   const real = models
     .filter(model => model.available && !isFallback(model))
-    .toSorted((left, right) => priceOf(left) - priceOf(right) || left.id.localeCompare(right.id))
+    .toSorted((left, right) => cost(left) - cost(right) || planOrder(left, right) || left.id.localeCompare(right.id))
   const fallbacks = fallbackProviders.flatMap(provider => models.filter(model => model.available && model.provider === provider).map(model => model.id))
   const choices = [...real.map(model => model.id), ...fallbacks]
   const starts = real.map(model => ({ id: model.id, name: model.id, pitch: providerLabels.get(model.provider) ?? model.provider }))
@@ -399,8 +420,8 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
             .map(([id]) => id)
             .map((id): ModelInfo =>
               sibling.keyVariable === undefined
-                ? { id, provider, available: sibling.available, price: null }
-                : { id, provider, available: sibling.available, price: null, keyVariable: sibling.keyVariable },
+                ? { id, provider, available: sibling.available, price: null, plan: 'catalog' }
+                : { id, provider, available: sibling.available, price: null, keyVariable: sibling.keyVariable, plan: 'catalog' },
             )
         })
 
@@ -421,7 +442,8 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
               // `null` means the catalog lists no output limit: omit the field rather than report one.
               return row.limits.maxOutputTokens === null ? filled : { ...filled, maxOutputTokens: row.limits.maxOutputTokens }
             }
-            return [...models, ...planModels(models, rows)].map(filledOf)
+            const curated = models.map((model): ModelInfo => (planProviders.includes(model.provider) ? { ...model, plan: 'curated' } : model))
+            return [...curated, ...planModels(models, rows)].map(filledOf)
           }),
       })
 
