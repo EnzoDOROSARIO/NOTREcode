@@ -109,6 +109,11 @@ type StartInput = { -readonly [Key in keyof typeof runsStart.input.Type]: (typeo
 
 const pinOf = (row: RunRow): PinRef => ({ identity: row.pin_identity, plugins: row.pin_plugins })
 
+/** The agent fields a turn run's input carries; a run of any other kind decodes to none. */
+const decodeTurnAgent = Schema.decodeUnknownOption(
+  Schema.Struct({ agent: Schema.String, model: Schema.optionalKey(Schema.String), selectedModel: Schema.optionalKey(Schema.String) }),
+)
+
 const summary = (row: RunRow): RunSummary => {
   const view = RunLifecycle.read(row.snapshot)
   const base: SummaryFields = {
@@ -126,6 +131,8 @@ const summary = (row: RunRow): RunSummary => {
   if (row.compensation !== null) base.compensation = { state: row.compensation, error: row.compensation_error }
   if (row.timeout_millis !== null) base.timeoutMillis = row.timeout_millis
   if (view.stoppedBy !== null) base.stoppedBy = view.stoppedBy
+  const turn = decodeTurnAgent(row.input)
+  if (Option.isSome(turn)) base.agent = { id: turn.value.agent, model: turn.value.model ?? turn.value.selectedModel ?? null }
   return base
 }
 

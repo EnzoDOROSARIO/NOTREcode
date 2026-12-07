@@ -145,6 +145,11 @@ export const RunSummary = Schema.Struct({
   timeoutMillis: Schema.optionalKey(Schema.Number),
   /** Who cancelled or paused it: a person, an agent, its deadline, its parent or a service. Absent otherwise. */
   stoppedBy: Schema.optionalKey(StoppedBy),
+  /**
+   * The agent and model a turn ran, from its input's `agent` and `model` (else `selectedModel`): what a composer reopens a
+   * thread on after a restart. Absent when the input names no agent; `model` null when it names none.
+   */
+  agent: Schema.optionalKey(Schema.Struct({ id: Schema.String, model: Schema.NullOr(Schema.String) })),
 })
 export type RunSummary = typeof RunSummary.Type
 

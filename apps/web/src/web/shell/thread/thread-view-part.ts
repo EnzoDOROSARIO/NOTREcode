@@ -173,6 +173,8 @@ export const ThreadViewModel = Schema.Struct({
   /** The participant this page is signed in as, and the agent choice for this thread: set by the picker. */
   me: Schema.String,
   agent: Schema.Struct({ id: Schema.String, model: Schema.String }),
+  /** The agent was picked on this page: the last run's agent and model no longer replace it. */
+  agentPicked: Schema.Boolean,
   /** The reasoning effort picked for this thread's turns (`low`, `medium`, `high`); `''` sends none and the provider decides. */
   effort: Schema.String,
   /** The installation's default agent, which a thread with no picker choice runs with. */
@@ -398,7 +400,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
    * The thread's most recent run, read when the view opens (a reload shows the run state it ended in). `active`: it is
    * still queued, running or parked on a person, so the thread is working (Stop, the working line) until it settles.
    */
-  ReceivedLastRun: { runId: Schema.String, active: Schema.Boolean },
+  ReceivedLastRun: { runId: Schema.String, active: Schema.Boolean, agent: Schema.String, model: Schema.String },
   /** `threads.access` answered for the open thread: the rights it names, null on a server without the members plugin. */
   ReceivedAccess: { thread: Schema.String, rights: ThreadRights },
   /** `agents.ofThread` answered for the open thread: its agent's id and name (`''` when it has none). */
@@ -1589,10 +1591,13 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         defaultAgent: { id: message.agentId, model: message.model },
         agent: model.agent.id === '' ? { id: message.agentId, model: message.model } : model.agent,
       })
-    case 'ReceivedLastRun':
+    case 'ReceivedLastRun': {
+      // The thread keeps the agent and model its last run recorded across a restart or a reload, unless picked here.
+      const resumed = message.agent === '' || model.agentPicked ? model : { ...model, agent: { id: message.agent, model: message.model } }
       return message.runId === '' || model.busy
-        ? only(model)
-        : { model: { ...model, runId: message.runId, busy: message.active }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
+        ? only(resumed)
+        : { model: { ...resumed, runId: message.runId, busy: message.active }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
+    }
     case 'ReceivedAccess':
       return message.thread === model.threadId ? only({ ...model, rights: message.rights }) : only(model)
     case 'ReceivedThreadAgent':
@@ -1694,7 +1699,12 @@ const readLastRun = (threadId: string): Stream.Stream<ThreadViewMessage, never, 
   Stream.fromEffect(
     KernelClient.use(client => client.invoke(runsList, { threadId, limit: 1 })).pipe(
       Effect.map(runs =>
-        ThreadViewMessage.ReceivedLastRun({ runId: runs[0]?.runId ?? '', active: runs[0] !== undefined && !RunStates.isTerminal(runs[0].state) }),
+        ThreadViewMessage.ReceivedLastRun({
+          runId: runs[0]?.runId ?? '',
+          active: runs[0] !== undefined && !RunStates.isTerminal(runs[0].state),
+          agent: runs[0]?.agent?.id ?? '',
+          model: runs[0]?.agent?.model ?? '',
+        }),
       ),
       Effect.catch(failed),
     ),
@@ -1892,6 +1902,7 @@ const emptyModel: ThreadViewModel = {
   errorTag: '',
   me: '',
   agent: { id: '', model: '' },
+  agentPicked: false,
   effort: '',
   defaultAgent: { id: '', model: '' },
   steers: {},
@@ -1974,6 +1985,7 @@ export const openThread = (
     agentNames: current.agentNames,
     defaultAgent: current.defaultAgent,
     agent: choice === undefined ? current.defaultAgent : { id: choice.id, model: choice.model },
+    agentPicked: choice !== undefined,
     effort: choice?.effort ?? '',
     threadId,
     title,

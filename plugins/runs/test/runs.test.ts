@@ -497,6 +497,14 @@ describe.concurrent('runs operations', () => {
             const invalid = yield* session.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: 1 }, runId: 'bad' })
             assert.strictEqual(invalid.state, 'failed')
             assert.match(invalid.reason ?? '', /invalid input for fixture.lines/)
+            assert.isUndefined(invalid.agent, 'an input that names no agent summarizes to none')
+            // A turn's input names its agent and model: the summary carries them, so a composer reopens the thread on them.
+            const turn = yield* session.kernel.invoke(runsStart, {
+              kind: 'fixture.lines',
+              input: { agent: 'codex', selectedModel: 'gpt-6.2-sol' },
+              runId: 'turn',
+            })
+            assert.deepStrictEqual(turn.agent, { id: 'codex', model: 'gpt-6.2-sol' })
 
             const encoded = yield* session.kernel.invokeEncoded('runs.start', { ...lines(file, 'A'), threadId: 'thread-1' }).pipe(inProject('/pa'))
             yield* session.kernel
@@ -514,12 +522,9 @@ describe.concurrent('runs operations', () => {
               ['run-1'],
               "a project filter leaves another project's run out",
             )
-            assert.deepStrictEqual((yield* session.kernel.invoke(runsList, {})).map(run => run.runId).sort(), ['bad', 'run-1', 'run-2'])
+            assert.deepStrictEqual((yield* session.kernel.invoke(runsList, {})).map(run => run.runId).sort(), ['bad', 'run-1', 'run-2', 'turn'])
             const failed = yield* session.kernel.invoke(runsList, { states: ['failed'] })
-            assert.deepStrictEqual(
-              failed.map(run => run.runId),
-              ['bad'],
-            )
+            assert.deepStrictEqual(failed.map(run => run.runId).sort(), ['bad', 'turn'])
             const missing = yield* Effect.flip(session.kernel.invoke(runsGet, { runId: 'missing' }))
             assert.strictEqual(missing._tag, 'RunNotFound')
           }),

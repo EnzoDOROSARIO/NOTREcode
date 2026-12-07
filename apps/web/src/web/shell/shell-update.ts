@@ -844,7 +844,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const threads =
           item === undefined
             ? model.threads
-            : { ...model.threads, [model.currentPanel]: { ...item, threadView: { ...item.threadView, agent: { id: choice.id, model: choice.model } } } }
+            : {
+                ...model.threads,
+                [model.currentPanel]: { ...item, threadView: { ...item.threadView, agent: { id: choice.id, model: choice.model }, agentPicked: true } },
+              }
         return step({ ...model, picker: pickerClosed(model.picker), threads, agentChoices: { ...model.agentChoices, [choiceKey]: choice } }, [focusChip(model)])
       }
       // The effort row keeps the picker open: the model is the next thing a person often changes.
