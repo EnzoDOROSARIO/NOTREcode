@@ -104,6 +104,17 @@ describe('web: groups of tool calls and subagent notices in the timeline', () =>
             }
             yield* shoot('02-lines')
 
+            // The turn's line (GitHub's review-thread line) runs down past the calls it holds, so the lines read as one
+            // group; the calls head keeps its own fold control and tab stop.
+            const line = yield* Effect.promise(() =>
+              page.locator('[data-part="fold-guide"]').evaluate(element => ({
+                height: element.getBoundingClientRect().height,
+                rows: element.parentElement?.querySelector('[data-part="calls-body"]')?.getBoundingClientRect().height ?? 0,
+              })),
+            )
+            assert.isAtLeast(line.height, line.rows, 'the line runs past the calls it marks')
+            yield* shoot('02b-calls-guide')
+
             // A line opens that call's whole row where it was, scrolled into view: its body shows what the command printed.
             yield* clickOn(page, `[data-call-line="${viewport.name}-1"]`)
             const row = `[data-call="${viewport.name}-1"]`

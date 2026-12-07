@@ -233,6 +233,34 @@ const foldLine = {
   '&[aria-expanded="true"] > [data-part="fold-chevron"]': { transform: 'rotate(90deg)' },
 } as const
 
+/**
+ * A group's indent guide, before its side: a 1 px rule (2 px under a pointer) in the gutter a group's rows hang from, in
+ * a band wide enough to press. It starts under the group's collapse control (a 24 px header) and runs to the group's end.
+ */
+const guideBand = {
+  position: 'absolute',
+  top: '24px',
+  bottom: 0,
+  width: '18px',
+  margin: 0,
+  padding: 0,
+  border: 0,
+  backgroundColor: 'transparent',
+  cursor: 'pointer',
+  zIndex: 1,
+  '&::before': {
+    content: '""',
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: '50%',
+    width: '1px',
+    marginLeft: '-0.5px',
+    backgroundColor: 'border',
+  },
+  phone: { width: '44px' },
+} as const
+
 const styles = {
   // `web.fontSize`, set on the thread panel: prose and code follow it, the meta lines keep their own fixed sizes. A phone
   // reads it at 15 px or more, DSH's phone prose step (dshfiles `--dshx-density-text-prose`).
@@ -657,6 +685,23 @@ const styles = {
   workingClock: css.class({ flex: 'none', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
   workingThought: css.class({ minWidth: 0, color: 'fg-subtle', fontStyle: 'italic' }),
   /** The fold and thought rows: one quiet line, a chevron that turns when open. */
+  /** A group's box, so its indent guide can span the rows it holds. */
+  group: css.class({ position: 'relative' }),
+  /**
+   * A group's indent guide (GitHub's review-thread line, VS Code's indent guide): one quiet 1 px rule from the group's
+   * collapse control down through the rows it folds, so the rows that belong to the group read as one block, and pressing
+   * the line folds the group where the reading is. The band is 18 px around the line under a pointer and 44 px on a phone
+   * while the drawn line stays 1 px; hover widens it to 2 px. The button takes no tab stop and is hidden from a reader:
+   * the group's own control stays the one keyboard path (and the one screen-reader path).
+   */
+  groupGuide: css.class({
+    ...guideBand,
+    left: '-2px',
+    // A pointer widens the drawn rule; a tap on a phone must not, so it rides the `hoverable` media (a condition key
+    // cannot reach a pseudo-element: `_hover` composes `&::before` into `::before:is(:hover)`, which never matches).
+    hoverable: { '&:hover::before': { width: '2px', marginLeft: '-1px', backgroundColor: 'border-strong' } },
+    phone: { ...guideBand.phone, left: '-15px' },
+  }),
   /** An open turn's work: the box its sticky header is held in, so the header lets go once the turn scrolls past. */
   foldGroup: css.class({ display: 'flex', flexDirection: 'column', gap: 'inherit', minWidth: 0 }),
   /**
@@ -1755,7 +1800,7 @@ export const Timeline = TimelineDef.make({
                     // Collapse row after them folds the turn back without scrolling up to it (VS Code's sticky scroll).
                     h.div
                       .key(`group:${entry.fold.key}`)
-                      .class(styles.foldGroup)
+                      .class(classes(styles.foldGroup, styles.group))
                       .attr('data-part', 'fold-group')
                       .attr('data-run', entry.fold.runId)
                       .children(
@@ -1767,6 +1812,15 @@ export const Timeline = TimelineDef.make({
                           .attr('data-part', 'fold-collapse')
                           .on('click', TimelineMessage.ToggledTool({ callId: entry.fold.key }))
                           .children(h.span.class(iconMasks.chevron).attr('data-part', 'fold-chevron').attr('aria-hidden', 'true'), 'Collapse'),
+                        // The turn's line, from its header down to the work's end: pressing it folds the turn back, and the
+                        // header keeps the one tab stop and the one name a reader hears (GitHub's thread line).
+                        h.button
+                          .attr('type', 'button')
+                          .attr('tabindex', '-1')
+                          .attr('aria-hidden', 'true')
+                          .attr('data-part', 'fold-guide')
+                          .class(styles.groupGuide)
+                          .on('click', () => TimelineMessage.ToggledTool({ callId: entry.fold.key })),
                       ),
                   ],
             ),

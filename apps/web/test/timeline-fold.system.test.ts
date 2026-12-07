@@ -112,6 +112,40 @@ describe('web: an expanded turn folds back in one press', () => {
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="fold-group"]').count()), 0, 'the work is folded away')
             assert.isTrue(yield* Effect.promise(() => page.getByText(answer).first().isVisible()), 'the answer stays in view')
             yield* shoot('03-folded')
+
+            // The open turn hangs from one quiet line (GitHub's review-thread line, VS Code's indent guide): it runs from
+            // the header to the work's end so the rows read as one group, it thickens under the pointer, it takes no tab
+            // stop (the header keeps the one control), and pressing it folds the turn back like Collapse does.
+            yield* Effect.promise(() => page.locator('[data-part="fold"][aria-expanded="false"]').first().click())
+            yield* seeAttached(page, '[data-part="fold-group"]')
+            const guide = page.locator('[data-part="fold-guide"]')
+            const line = yield* Effect.promise(() =>
+              guide.evaluate(element => ({
+                tabindex: element.getAttribute('tabindex'),
+                hidden: element.getAttribute('aria-hidden'),
+                width: element.getBoundingClientRect().width,
+                height: element.getBoundingClientRect().height,
+                group: element.parentElement?.getBoundingClientRect().height ?? 0,
+                drawn: getComputedStyle(element, '::before').width,
+              })),
+            )
+            assert.strictEqual(line.tabindex, '-1', 'the line takes no tab stop: the header keeps the one control')
+            assert.strictEqual(line.hidden, 'true', 'a reader hears the header, not the line')
+            assert.strictEqual(line.drawn, '1px', 'the drawn line stays 1 px wide')
+            assert.isAtLeast(line.height, line.group / 2, 'the line runs most of the group it marks')
+            if (viewport.touch === true) assert.isAtLeast(line.width, 44, 'the line keeps a 44 px hit area on a phone')
+            else assert.isAtLeast(line.width, 9, 'the line has a pointer-sized band')
+            yield* Effect.promise(() => guide.hover())
+            const thick = yield* Effect.promise(() => guide.evaluate(element => getComputedStyle(element, '::before').width))
+            // A pointer widens the drawn line without moving it; a finger must not, because a tap fires `:hover` and the
+            // wider line would stay (plans/17 WB6), which is why the rule sits under `@media (hover: hover)`.
+            if (viewport.touch === true) assert.strictEqual(thick, '1px', `a tap leaves the line 1 px on the phone (${viewport.name})`)
+            else assert.strictEqual(thick, '2px', `hover thickens the line without moving it (${viewport.name})`)
+            yield* shoot('04-guide')
+            yield* Effect.promise(() => guide.click())
+            yield* seeAttached(page, '[data-part="fold"][aria-expanded="false"]')
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="fold-group"]').count()), 0, 'pressing the line folds the group')
+            yield* shoot('05-folded-from-line')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])
