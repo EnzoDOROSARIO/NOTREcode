@@ -188,6 +188,14 @@ describe('the thread list tells the shell what was picked', () => {
     }),
   )
 
+  it.effect('a section another plugin draws under the list opens its rows through the list (a DSH session)', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('a', 2)])
+      const open = IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'dsh:session-1', title: 'From DSH' } })
+      s.send(ThreadListMessage.SectionAsked({ event: open })).emitted(open)
+    }),
+  )
+
   it.effect("a project's + starts a thread in that folder; Add project groups by project; Remove forgets the folder only", () =>
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2)])

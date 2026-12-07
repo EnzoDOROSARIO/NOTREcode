@@ -226,6 +226,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ToastExpired: { id: Schema.Int },
   DismissedToast: {},
   ToggledProject: { project: Schema.String },
+  /** A `sidebar.sections` item asked the page to run a command or open a panel (a DSH session's row opens it): passed on. */
+  SectionAsked: { event: IslandEvents },
 })
 export type ThreadListMessage = typeof ThreadListMessage.Type
 
@@ -739,21 +741,38 @@ const ageBase = {
   wide: { _groupHover: { visibility: 'hidden' }, _groupFocusWithin: { visibility: 'hidden' } },
 } as const
 
+const listBase = {
+  position: 'relative',
+  display: 'flex',
+  flexDirection: 'column',
+  minHeight: 0,
+  overflowY: 'auto',
+  paddingTop: 0,
+  paddingInline: 1,
+  paddingBottom: 1,
+} as const
+
 const styles = {
   /** The panel's body: the list fills it, the other plugins' sections sit under it. */
   host: css.class({ display: 'flex', flex: 1, flexDirection: 'column', height: '100%', minHeight: 0, minWidth: 0 }),
-  sidebarSlot: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, paddingInline: 1, paddingBlock: 1 }),
-  list: css.class({
-    position: 'relative',
+  /**
+   * Other plugins' sections under the rows (a DSH group): right after the last row when the list is short, never pushed
+   * out of view by a long one (at most 45% of the panel, scrolling on its own), as Slack keeps its sections in reach.
+   */
+  sidebarSlot: css.class({
     display: 'flex',
     flexDirection: 'column',
-    flex: 1,
+    flex: '0 1 auto',
+    gap: 0.5,
     minHeight: 0,
+    maxHeight: '45%',
     overflowY: 'auto',
-    paddingTop: 0,
     paddingInline: 1,
-    paddingBottom: 1,
+    paddingBlock: 1,
   }),
+  /** With sections under it, the list takes only its rows' height, so a short list leaves no gap above them. */
+  listShrinks: css.class(listBase, { flex: '0 1 auto' }),
+  list: css.class(listBase, { flex: 1 }),
   searchBox: css.class({ position: 'sticky', top: 0, zIndex: 2, flex: 'none', marginBottom: 1, color: 'fg-subtle' }),
   searchIcon: css.class({ position: 'absolute', top: 0, bottom: 0, left: '10px', display: 'flex', alignItems: 'center', pointerEvents: 'none' }),
   search: css.class({
@@ -1771,6 +1790,7 @@ const makeThreadList = (compact: boolean) =>
       },
       ToastExpired: ($, { id }) => ($.model.toast?.id === id ? $.evolve({ toast: null }) : $.evolve({})),
       DismissedToast: $ => $.evolve({ toast: null }),
+      SectionAsked: ($, { event }) => $.emit(event),
       ToggledProject: ($, { project }) => {
         const collapsed = $.model.collapsed.includes(project) ? $.model.collapsed.filter(key => key !== project) : [...$.model.collapsed, project]
         // A folded group's rows are not drawn, so they leave the batch with the screen.
@@ -2851,11 +2871,23 @@ const makeThreadList = (compact: boolean) =>
 
       /** What other plugins put under the list in its dock (`sidebar.sections`); the phone's landing draws only the rows. */
       const sidebarSections = () =>
-        model.compact ? [] : [h.div.class(styles.sidebarSlot).children(...slotItems(h, { slot: 'sidebar.sections', params: {}, key: 'sidebar' }))]
+        model.compact || pageSlots.ordered('sidebar.sections', {}).length === 0
+          ? []
+          : [
+              h.div.class(styles.sidebarSlot).children(
+                ...slotItems(h, {
+                  slot: 'sidebar.sections',
+                  params: {},
+                  key: 'sidebar',
+                  onEmit: event => (event._tag === 'RunCommand' || event._tag === 'OpenPanel' ? ThreadListMessage.SectionAsked({ event }) : undefined),
+                }),
+              ),
+            ]
 
+      const sections = sidebarSections()
       const list = h.div
         .attr('id', 'thread-list')
-        .class(styles.list)
+        .class(sections.length === 0 ? styles.list : styles.listShrinks)
         .children(
           h.div.class(styles.searchBox).children(
             h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
@@ -2903,7 +2935,7 @@ const makeThreadList = (compact: boolean) =>
         .attr('id', 'thread-list-island')
         .attr('data-threads-panel', model.compact ? undefined : '')
         .class(classes(styles.host, phoneTargets))
-        .children(list, ...(pageSlots.ordered('sidebar.sections', {}).length === 0 ? [] : sidebarSections()))
+        .children(list, ...sections)
     },
   })
 
