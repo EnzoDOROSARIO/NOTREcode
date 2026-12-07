@@ -8,6 +8,7 @@ import {
   type ExternalEvent,
   type ExternalProtocol,
   type ExternalImage,
+  type ExternalPermissionPrompt,
   type ExternalProtocolArgs,
   type ExternalRateLimitWindow,
   type McpGatewayServer,
@@ -377,11 +378,14 @@ const claudeGatewayArgs = (gateway: McpGatewayServer | null | undefined) =>
       ]
 
 /**
- * Claude Code's own permission mode for a headless turn, which cannot park a call for a person: `bypassPermissions` on a
- * full-access thread, else `dontAsk`, which runs the read tools and refuses every call that would prompt. Without a mode
- * the CLI refused every write even on a full-access thread (daily-drive 2026-12-06 B1).
+ * Claude Code's own permission mode: `bypassPermissions` on a full-access thread; when the person answers its asks
+ * (`asks`), the mode that asks (`default`, or `acceptEdits` when file edits run unasked); else `dontAsk`, which runs the
+ * read tools and refuses every call that would prompt. Without a mode the CLI refused every write even on a full-access
+ * thread (daily-drive 2026-12-06 B1).
  */
-const claudePermissionMode = (fullAccess: boolean) => (fullAccess ? 'bypassPermissions' : 'dontAsk')
+const askingModes = { all: 'default', commands: 'acceptEdits' } as const
+const claudePermissionMode = (fullAccess: boolean, asks: 'all' | 'commands' | null | undefined) =>
+  fullAccess ? 'bypassPermissions' : asks == null ? 'dontAsk' : askingModes[asks]
 
 const claudeArgs = (input: ExternalProtocolArgs) => [
   '-p',
@@ -391,7 +395,8 @@ const claudeArgs = (input: ExternalProtocolArgs) => [
   'stream-json',
   '--verbose',
   '--permission-mode',
-  claudePermissionMode(input.fullAccess),
+  claudePermissionMode(input.fullAccess, input.asks),
+  ...(input.fullAccess || input.asks == null ? [] : ['--permission-prompt-tool', 'stdio']),
   ...claudeGatewayArgs(input.mcpGateway),
   ...(input.effort == null ? [] : ['--effort', input.effort]),
   ...(input.model == null ? [] : ['--model', input.model]),
@@ -411,6 +416,57 @@ const claudeStdin = (prompt: string, images: ReadonlyArray<ExternalImage> = []) 
     },
   })}\n`
 
+/** A permission ask Claude Code writes with `--permission-prompt-tool stdio` (recorded, claude 2.1.314). */
+const ClaudePermissionAsk = Schema.Struct({
+  type: Schema.Literal('control_request'),
+  request_id: Schema.String,
+  request: Schema.Struct({
+    subtype: Schema.Literal('can_use_tool'),
+    tool_name: Schema.String,
+    input: Schema.Json,
+    tool_use_id: Schema.optionalKey(Schema.String),
+  }),
+})
+const decodeClaudePermissionAsk = Schema.decodeUnknownOption(ClaudePermissionAsk)
+
+/** The lines that move a turn's end: a result, and the background subagents still running when it came. */
+const ClaudeTurnLine = Schema.Struct({ type: Schema.String, subtype: Schema.optionalKey(Schema.String) })
+const decodeClaudeTurnLine = Schema.decodeUnknownOption(ClaudeTurnLine)
+
+/**
+ * Asks over stdin (the Agent SDK's `canUseTool`): each `can_use_tool` request is answered with `allow` and the input it
+ * asked about, or `deny`. The turn ends at a result with no background subagent left: one still running makes the CLI
+ * print another result once it is done.
+ */
+const claudePermissionPrompt: ExternalPermissionPrompt = {
+  request: line =>
+    Option.map(Option.flatMap(jsonOf(line), decodeClaudePermissionAsk), asked => ({
+      id: asked.request_id,
+      callId: asked.request.tool_use_id ?? asked.request_id,
+      tool: asked.request.tool_name,
+      input: asked.request.input,
+    })),
+  answer: (asked, allowed) =>
+    `${JSON.stringify({
+      type: 'control_response',
+      response: {
+        subtype: 'success',
+        request_id: asked.id,
+        response: allowed ? { behavior: 'allow', updatedInput: asked.input } : { behavior: 'deny', message: 'The person declined this call in maocode.' },
+      },
+    })}\n`,
+  turnEnds: () => {
+    let running = 0
+    return line => {
+      const decoded = Option.flatMap(jsonOf(line), decodeClaudeTurnLine)
+      if (Option.isNone(decoded)) return false
+      if (decoded.value.type === 'system' && decoded.value.subtype === 'task_started') running += 1
+      if (decoded.value.type === 'system' && decoded.value.subtype === 'task_notification') running = Math.max(0, running - 1)
+      return decoded.value.type === 'result' && running === 0
+    }
+  },
+}
+
 /** `claude -p --output-format stream-json --input-format stream-json --verbose [--model <id>] [--resume <s>]`, prompt on stdin. */
 export const claudeCodeProtocol: ExternalProtocol = {
   id: claudeCodeProtocolId,
@@ -420,6 +476,7 @@ export const claudeCodeProtocol: ExternalProtocol = {
   stdin: claudeStdin,
   images: true,
   parseLine: claudeEvents,
+  permissionPrompt: claudePermissionPrompt,
   // `--setting-sources project,local` still reads `~/.claude/CLAUDE.md` (claude 2.1.314, measured): this switch drops every
   // CLAUDE.md, the project's included, and keeps the OAuth login that `--bare` would refuse.
   withoutGlobalInstructions: () => ({ CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1' }),

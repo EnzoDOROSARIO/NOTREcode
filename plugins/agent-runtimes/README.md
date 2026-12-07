@@ -103,8 +103,8 @@ choose browser sign-in.
      CLI reported (else the profile's `model`, else the protocol's default), so a long thread names its model on each of
      its messages and not only on the one that changed it; `threads.model` still records the change itself once, as
      `agent.model`;
-   - a Codex app-server turn on a thread that is not full-access asks the person about each command or file change the
-     server asks about, on the run's own approval card (`awaitApproval(…, { live: true })` in `@maocode/runs`): the run
+   - a Claude Code turn (`--permission-prompt-tool stdio`, stdin kept open until the turn's last result) and a Codex
+     app-server turn on a thread that is not full-access ask the person about each call the CLI asks about, on the run's own approval card (`awaitApproval(…, { live: true })` in `@maocode/runs`): the run
      shows `waitingApproval`, the server waits, and `runs.approve` / `runs.reject` answers that process; `ask` mode opens
      the thread `untrusted` and read-only, `auto-edit` `on-request` and writable (t3code's mapping);
    - a Claude Code subagent (its `Agent` tool, run in the background): the subagent's tool calls become rows, its
@@ -466,9 +466,9 @@ turn that had opened a new session would have posted a second marker with anothe
 8. **No images, attachments or structured output.** Only `Text` parts become the prompt; attachments are ignored.
 9. **Codex defaults.** `codex exec --skip-git-repo-check --sandbox workspace-write`, resuming with `exec resume`; a
    different sandbox/trust profile is passed through `args`. Project trust is whatever `codex` has on this machine.
-10. **Claude permissions.** No `--allowedTools` or `--permission-mode` is added; under a non-interactive run, calls that
-    need approval are denied by Claude Code. Pass those flags through `args` (for example
-    `args: ['--permission-mode', 'acceptEdits']`).
+10. **Claude permissions.** A full-access thread runs `bypassPermissions`; any other thread runs the mode that asks
+    (`default`, or `acceptEdits` under `auto-edit`) and answers each ask on the run's approval card. Without the approvals
+    plugin nothing can answer, so the turn runs `dontAsk` and a call that would prompt is refused.
 11. **One CLI process per turn.** No streaming input for follow-ups inside a running turn, no parallel external turns on
     the same thread, and the per-thread lock is process-local.
 12. **Cost precision.** Claude's cost is the conversation total the CLI reports (not just this turn) and Codex's is 0;

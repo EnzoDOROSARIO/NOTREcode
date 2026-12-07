@@ -3,7 +3,8 @@ import { agentInterrupt, agentRun, agentsGet, agentSteer, agentsList } from '@ma
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { inboxList } from '@maocode/inbox/contracts'
 import { usageReport } from '@maocode/observability'
-import { JournalError, runsGet, runsList, runsStart, runsWatch } from '@maocode/runs'
+import { JournalError, runsApprove, runsGet, runsList, runsStart, runsWatch } from '@maocode/runs'
+import { approvalsPlugin } from '@maocode/tools-core'
 import { messagesSend, messagesWatch, type Message, threadsModel } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Stream } from 'effect'
 import { harnessProcesses } from '../src/index.ts'
@@ -158,6 +159,37 @@ describe.concurrent('external agent runtimes', () => {
           const empty = yield* Effect.flip(kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true }))
           assert.strictEqual(empty._tag, 'NothingToRun')
         }),
+      ),
+    spawns(1),
+  )
+
+  live(
+    'asks the person before a Write on the run’s approval card, and the answer reaches the CLI that asked',
+    () =>
+      withSession(
+        'claude',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('write hello')
+            const started = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code' })
+            yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(
+              Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval'),
+              Stream.take(1),
+              Stream.runDrain,
+            )
+            const parked = yield* kernel.invoke(runsGet, { runId: started.runId })
+            assert.strictEqual(parked.pendingApproval?.request?.tool, 'Write')
+            yield* kernel.invoke(runsApprove, { runId: started.runId })
+            yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(
+              Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'completed'),
+              Stream.take(1),
+              Stream.runDrain,
+            )
+            // The CLI ran in the mode that asks, got `allow` on its stdin, and only then finished its turn.
+            assert.include(textOf(yield* messagesOf(threadId)), 'permission:allow mode:default')
+          }),
+        { plugins: [approvalsPlugin({ defaultMode: 'ask' })] },
       ),
     spawns(1),
   )

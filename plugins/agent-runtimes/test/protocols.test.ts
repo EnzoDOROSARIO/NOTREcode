@@ -302,6 +302,62 @@ describe('claude code arguments', () => {
     assert.notInclude(claudeCodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, effort: null }), '--effort')
   })
 
+  // Recorded from claude 2.1.314 (2026-12-07) with `--permission-prompt-tool stdio`.
+  describe('asking the person mid-turn', () => {
+    const recorded = {
+      type: 'control_request',
+      request_id: 'b87da9d9-948d-4128-98d6-cf6a255379b3',
+      request: {
+        subtype: 'can_use_tool',
+        tool_name: 'Write',
+        display_name: 'Write',
+        input: { file_path: '/work/probe.txt', content: 'hi' },
+        description: 'probe.txt',
+        tool_use_id: 'toolu_01D1rvcdXEE3B4zuKTqMrhtG',
+      },
+    }
+    const prompt = claudeCodeProtocol.permissionPrompt
+
+    it('runs in the mode that asks, through stdio, instead of the one that refuses', () => {
+      const modeAndTool = (asks: 'all' | 'commands' | null) => {
+        const args = claudeCodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, asks })
+        return [
+          args[args.indexOf('--permission-mode') + 1],
+          args.includes('--permission-prompt-tool') ? args[args.indexOf('--permission-prompt-tool') + 1] : null,
+        ]
+      }
+      assert.deepStrictEqual(modeAndTool('all'), ['default', 'stdio'])
+      assert.deepStrictEqual(modeAndTool('commands'), ['acceptEdits', 'stdio'])
+      assert.deepStrictEqual(modeAndTool(null), ['dontAsk', null])
+    })
+
+    it('reads the ask and answers it on stdin, allowing with the input it asked about or denying', () => {
+      const asked = Option.getOrThrow(prompt?.request(JSON.stringify(recorded)) ?? Option.none())
+      assert.deepStrictEqual(asked, {
+        id: 'b87da9d9-948d-4128-98d6-cf6a255379b3',
+        callId: 'toolu_01D1rvcdXEE3B4zuKTqMrhtG',
+        tool: 'Write',
+        input: { file_path: '/work/probe.txt', content: 'hi' },
+      })
+      assert.deepStrictEqual(JSON.parse(prompt?.answer(asked, true) ?? 'null'), {
+        type: 'control_response',
+        response: { subtype: 'success', request_id: asked.id, response: { behavior: 'allow', updatedInput: asked.input } },
+      })
+      assert.include(JSON.parse(prompt?.answer(asked, false) ?? 'null').response.response, { behavior: 'deny' })
+      const notAsked = prompt?.request(JSON.stringify({ type: 'assistant', session_id: 's', message: { content: [] } }))
+      assert.isTrue(notAsked !== undefined && Option.isNone(notAsked))
+    })
+
+    it('ends the turn on the result line, but not while a background subagent still runs', () => {
+      const ended = prompt?.turnEnds() ?? (() => false)
+      const result = JSON.stringify({ type: 'result', subtype: 'success', is_error: false, session_id: 's' })
+      assert.isFalse(ended(JSON.stringify({ type: 'system', subtype: 'task_started', task_id: 'a1', tool_use_id: 't' })))
+      assert.isFalse(ended(result), 'the subagent still runs: the CLI prints another result once it is done')
+      assert.isFalse(ended(JSON.stringify({ type: 'system', subtype: 'task_notification', task_id: 'a1', tool_use_id: 't', status: 'completed' })))
+      assert.isTrue(ended(result))
+    })
+  })
+
   it('uses stream-json on both sides and resumes when given a session', () => {
     assert.deepStrictEqual(claudeCodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), [
       '-p',

@@ -149,6 +149,62 @@ if (mode === 'hang') {
   write({ type: 'assistant', session_id: 'sess-hang', message: { content: [{ type: 'text', text: 'working' }] } })
   // Keep running until the adapter kills the process group.
   setInterval(() => {}, 1_000)
+} else if (argv.includes('--permission-prompt-tool')) {
+  // `--permission-prompt-tool stdio` (recorded, claude 2.1.314): stdin stays open; the CLI asks before a Write and waits
+  // for the control_response line, then finishes the turn with what it was told. It exits once stdin closes.
+  let buffer = ''
+  let pending = null
+  const session = flag('--resume') ?? 'sess-1'
+  const start = () => {
+    write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-sonnet-4-5' })
+    write({
+      type: 'assistant',
+      session_id: session,
+      message: { content: [{ type: 'tool_use', id: 'toolu-w', name: 'Write', input: { file_path: 'hello.txt', content: 'hi' } }] },
+    })
+    pending = response => {
+      const behavior = response.response?.response?.behavior ?? 'none'
+      write({
+        type: 'user',
+        session_id: session,
+        message: { content: [{ type: 'tool_result', tool_use_id: 'toolu-w', content: behavior, is_error: behavior !== 'allow' }] },
+      })
+      write({
+        type: 'assistant',
+        session_id: session,
+        message: { content: [{ type: 'text', text: `permission:${behavior} mode:${flag('--permission-mode')}` }] },
+      })
+      write({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: session, usage: { input_tokens: 10, output_tokens: 5 } })
+    }
+    write({
+      type: 'control_request',
+      request_id: 'req-1',
+      request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'hello.txt', content: 'hi' }, tool_use_id: 'toolu-w' },
+    })
+  }
+  process.stdin.setEncoding('utf8')
+  process.stdin.on('data', chunk => {
+    buffer += chunk
+    let at = buffer.indexOf('\n')
+    while (at >= 0) {
+      const line = JSON.parse(buffer.slice(0, at))
+      buffer = buffer.slice(at + 1)
+      if (line.type === 'user') {
+        const text = (Array.isArray(line.message?.content) ? line.message.content : [])
+          .filter(block => block.type === 'text')
+          .map(block => block.text)
+          .join('\n')
+        // Only this prompt asks; any other turn plays the recorded one, with its stdin still open until the result.
+        if (text.includes('write hello')) start()
+        else claude(text)
+      }
+      if (line.type === 'control_response' && pending !== null) {
+        pending(line)
+        pending = null
+      }
+      at = buffer.indexOf('\n')
+    }
+  })
 } else {
   let input = ''
   process.stdin.setEncoding('utf8')

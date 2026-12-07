@@ -4,7 +4,7 @@ import { makeOscScanner, type TerminalNotification } from '@maocode/inbox/osc'
 import { shellEnvironment } from '@maocode/tools-core/contracts'
 import { Secrets } from '@maocode/runtime-contracts/secrets'
 import { Host } from '@maocode/host'
-import { Effect, type FileSystem, Option, type Path, PlatformError, Redacted, Ref, type Schema, Stream } from 'effect'
+import { Cause, Effect, type FileSystem, Option, type Path, PlatformError, Queue, Redacted, Ref, type Schema, Stream } from 'effect'
 import {
   ExternalAgentFailure,
   type ExternalEvent,
@@ -149,6 +149,9 @@ export const runExternalProcess = <E>(
     Effect.gen(function* () {
       const images = request.images ?? []
       const stdin = request.protocol.stdin(request.prompt, images)
+      // A CLI that asks permission on its stdin, on a turn someone can answer: its stdin stays open for the answers.
+      const ask = request.askPermission
+      const prompt = ask === undefined || stdin === null ? undefined : request.protocol.permissionPrompt
       const args = request.protocol.args({
         prompt: request.prompt,
         sessionId: request.sessionId,
@@ -158,6 +161,7 @@ export const runExternalProcess = <E>(
         mcpGateway: request.mcpGateway ?? null,
         images,
         effort: request.effort ?? null,
+        asks: prompt === undefined ? null : request.editsAllowed === true ? 'commands' : 'all',
       })
       // The account's profile variables select its CLI session; the base is the calling thread's terminal environment, so
       // a shared server runs this CLI with the terminal that started the turn, not with its own allowlist alone. The lease
@@ -173,6 +177,53 @@ export const runExternalProcess = <E>(
       const gateway =
         request.mcpGateway == null || request.protocol.gatewayEnvironment === undefined ? {} : request.protocol.gatewayEnvironment(request.mcpGateway)
       const environment = terminal === undefined ? { ...profile, ...gateway } : { ...terminal, ...profile, ...gateway }
+      const handle = yield* spawner
+        .spawn(
+          ChildProcess.make(request.binary, [...request.extraArgs, ...args], {
+            cwd: request.cwd,
+            // PWD too: a CLI that reads PWD instead of its own cwd (opencode does) would otherwise start in the terminal's
+            // directory. No account profile names it: a profile selects a login, never a directory.
+            env: { ...environment, PWD: request.cwd },
+            stdin: stdin === null ? 'ignore' : 'pipe',
+            stdout: 'pipe',
+            stderr: 'pipe',
+            extendEnv: terminal === undefined,
+            forceKillAfter: '1 second',
+          }),
+        )
+        .pipe(
+          Effect.mapError(
+            error =>
+              new ExternalAgentFailure({
+                message: `could not start ${request.binary}: ${error.message}`,
+                hint: `Install it and make sure "${request.binary}" is on PATH, or point the runtime at it with { binary: "/absolute/path" }.`,
+              }),
+          ),
+        )
+      request.register({ kill: Effect.ignore(handle.kill()), pid: handle.pid })
+      yield* Effect.addFinalizer(() => Effect.sync(request.unregister))
+      const encoder = new TextEncoder()
+      const answers = yield* Queue.unbounded<string, Cause.Done>()
+      const turnEnded = prompt?.turnEnds()
+      if (stdin !== null && prompt !== undefined) {
+        yield* Queue.offer(answers, stdin)
+        yield* Effect.forkScoped(
+          Stream.run(Stream.fromQueue(answers).pipe(Stream.map(line => encoder.encode(line))), handle.stdin).pipe(
+            Effect.catchIf(PlatformError.isPlatformError, error =>
+              Effect.logWarning('the external agent closed its input while it could still ask; reading what it produced', { error: error.message }),
+            ),
+          ),
+        )
+      }
+      if (stdin !== null && prompt === undefined) {
+        yield* Stream.run(Stream.make(encoder.encode(stdin)), handle.stdin).pipe(
+          Effect.catchIf(PlatformError.isPlatformError, error =>
+            Effect.logWarning('the external agent closed its input before the prompt was written; reading what it produced', {
+              error: error.message,
+            }),
+          ),
+        )
+      }
       const stderr = yield* Ref.make<ReadonlyArray<string>>([])
       const unhandled = yield* Ref.make(0)
       const seen = yield* Ref.make(0)
@@ -181,6 +232,16 @@ export const runExternalProcess = <E>(
       const answered = yield* Ref.make(false)
       const handleLine = (line: string, replay = false) =>
         Effect.gen(function* () {
+          if (prompt !== undefined && ask !== undefined) {
+            const asked = prompt.request(line)
+            if (Option.isSome(asked)) {
+              // The CLI waits on this answer: the person decides on the run's approval card.
+              const allowed = yield* ask({ callId: asked.value.callId, tool: asked.value.tool, input: asked.value.input })
+              yield* Queue.offer(answers, prompt.answer(asked.value, allowed))
+              return
+            }
+            if (turnEnded?.(line) === true) yield* Queue.end(answers)
+          }
           const parsed = request.protocol.parseLine(line)
           if (parsed._tag === 'None') {
             yield* Ref.update(unhandled, count => count + 1)

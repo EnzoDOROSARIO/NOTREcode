@@ -294,6 +294,33 @@ export interface ExternalProtocolArgs {
   readonly images?: ReadonlyArray<ExternalImage>
   /** The reasoning effort the turn asks for; absent or null leaves the CLI's own default. */
   readonly effort?: ExternalReasoningEffort | null
+  /**
+   * The person answers each call the CLI asks about mid-turn (`ExternalProtocol.permissionPrompt`), so the CLI runs in its
+   * mode that asks: `all` asks before every change, `commands` lets file edits run unasked (`auto-edit`). Absent or null
+   * when nobody can answer, and on a full-access thread.
+   */
+  readonly asks?: 'all' | 'commands' | null
+}
+
+/** One call a CLI asks permission for on its own stdin protocol: the request to answer, and the row's call. */
+interface ExternalPermissionAsk {
+  readonly id: string
+  readonly callId: string
+  readonly tool: string
+  readonly input: Schema.Json
+}
+
+/**
+ * A CLI that asks permission for a call mid-turn over its stdin and stdout (Claude Code's `--permission-prompt-tool
+ * stdio`): its stdin stays open while the turn runs, each ask is answered on it, and it closes once the turn ended.
+ */
+export interface ExternalPermissionPrompt {
+  /** The ask a stdout line carries, if it is one. */
+  readonly request: (line: string) => Option.Option<ExternalPermissionAsk>
+  /** The stdin line that answers it. */
+  readonly answer: (ask: ExternalPermissionAsk, allowed: boolean) => string
+  /** A fresh reader for one process: true on the line after which the turn has ended and stdin may close. */
+  readonly turnEnds: () => (line: string) => boolean
 }
 
 /**
@@ -359,6 +386,8 @@ export interface ExternalProtocol {
    * environment (OpenCode's inline config). Absent when `args` carries the gateway or the CLI takes no MCP config.
    */
   readonly gatewayEnvironment?: (gateway: McpGatewayServer) => Readonly<Record<string, string>>
+  /** How the CLI asks permission mid-turn on its stdin; absent when it cannot (`asks` is then never set). */
+  readonly permissionPrompt?: ExternalPermissionPrompt
 }
 
 /**
