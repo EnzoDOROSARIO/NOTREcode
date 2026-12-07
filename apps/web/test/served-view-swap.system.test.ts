@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Locator, type Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { ChildProcess } from 'effect/process'
-import { tableViewsOf, viewManifestPath } from '../src/view-manifest.ts'
+import { ViewManifests } from '../src/view-manifest.ts'
 import { platform } from './dev-session.ts'
 import { runMao, setupLeft, startOwnedServe } from './served-app.ts'
 
@@ -56,7 +56,7 @@ const nextBuild = (options: { readonly from: string; readonly to: string; readon
     yield* fs.copy(options.from, options.to)
     const tableFile = path.join(options.to, 'views', 'plugin-islands.js')
     const table = yield* fs.readFileString(tableFile)
-    const view = tableViewsOf({ code: table, fileName: 'views/plugin-islands.js' }).find(entry => entry.key === threadList)
+    const view = ViewManifests.tableViewsOf({ code: table, fileName: 'views/plugin-islands.js' }).find(entry => entry.key === threadList)
     if (view === undefined) return yield* Effect.die(new Error(`the plugin table names no ${threadList}`))
     const renamed = view.fileName.replace(/-[\w-]{8}\.js$/u, `-${options.id.padEnd(8, '0').slice(0, 8)}.js`)
     const code = yield* fs.readFileString(path.join(options.to, view.fileName))
@@ -64,16 +64,105 @@ const nextBuild = (options: { readonly from: string; readonly to: string; readon
     if (options.broken !== true) yield* fs.writeFileString(path.join(options.to, renamed), code.replaceAll('All threads', 'Every thread'))
     yield* fs.remove(path.join(options.to, view.fileName))
     yield* fs.writeFileString(tableFile, table.replaceAll(path.basename(view.fileName), path.basename(renamed)))
-    const manifest = Schema.decodeUnknownSync(Manifest)(yield* fs.readFileString(path.join(options.to, viewManifestPath)))
+    const manifest = Schema.decodeUnknownSync(Manifest)(yield* fs.readFileString(path.join(options.to, ViewManifests.path)))
     const next = {
       ...manifest,
       build: options.id,
       shell: options.shell === true ? `${manifest.shell}-changed` : manifest.shell,
       views: { ...manifest.views, [`plugin:${threadList}`]: options.id },
     }
-    yield* fs.writeFileString(path.join(options.to, viewManifestPath), JSON.stringify(next))
+    yield* fs.writeFileString(path.join(options.to, ViewManifests.path), JSON.stringify(next))
     const index = path.join(options.to, 'index.html')
     yield* fs.writeFileString(index, (yield* fs.readFileString(index)).replace(`content="${manifest.build}"`, `content="${options.id}"`))
+  })
+
+/**
+ * The manifest a build writes, worked out again from its files with the build's own function: every chunk under
+ * `assets/` and `views/`, the entry and the stylesheet `index.html` names, and the two tables' entries.
+ */
+const manifestOf = (directory: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const html = yield* fs.readFileString(path.join(directory, 'index.html'))
+    const entry = /<script\b[^>]*type="module"[^>]*src="\/([^"]+)"/u.exec(html)?.[1]
+    const stylesheet = /<link\b[^>]*rel="stylesheet"[^>]*href="\/([^"]+\.css)"/u.exec(html)?.[1] ?? null
+    const files = [
+      ...(yield* fs.readDirectory(path.join(directory, 'assets'))).map(name => `assets/${name}`),
+      ...(yield* fs.readDirectory(path.join(directory, 'views'))).map(name => `views/${name}`),
+    ].filter(fileName => fileName.endsWith('.js'))
+    const tables = yield* Effect.forEach(
+      [
+        { kind: 'island' as const, fileName: 'views/island-loaders.js' },
+        { kind: 'plugin' as const, fileName: 'views/plugin-islands.js' },
+      ],
+      table =>
+        Effect.map(fs.readFileString(path.join(directory, table.fileName)), code => ({
+          ...table,
+          views: ViewManifests.tableViewsOf({ code, fileName: table.fileName }),
+        })),
+    )
+    return yield* Effect.promise(() =>
+      ViewManifests.of({ chunks: files.map(fileName => ({ fileName, isEntry: fileName === entry })), tables, stylesheet, hash: ViewManifests.contentHash }),
+    )
+  })
+
+/** The chunks whose code imports `fileName` (`from"./x.js"`, `import("./x.js")`), by file name. */
+const importersOf = (options: { readonly directory: string; readonly fileName: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const name = path.basename(options.fileName)
+    const files = (yield* fs.readDirectory(path.join(options.directory, 'assets'))).filter(file => file.endsWith('.js')).map(file => `assets/${file}`)
+    const importing = yield* Effect.forEach(files, file =>
+      Effect.map(fs.readFileString(path.join(options.directory, file)), code =>
+        new RegExp(`(?:from|import\\()\\s*["']\\./${name.replaceAll('.', '\\.')}["']`, 'u').test(code) ? [file] : [],
+      ),
+    )
+    return importing.flat()
+  })
+
+/**
+ * The next build where only a chunk that the thread list and another view both import changed (a contracts or client
+ * module views share, not one the entry imports): new content under a new name, every importer pointed there, and the
+ * manifest worked out again from the files. Swapping the thread list alone would run two copies of that module.
+ */
+const sharedBuild = (options: { readonly from: string; readonly to: string; readonly id: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.copy(options.from, options.to)
+    const own = yield* manifestOf(options.to)
+    const emitted = Schema.decodeUnknownSync(Manifest)(yield* fs.readFileString(path.join(options.to, ViewManifests.path)))
+    assert.deepStrictEqual(own, emitted, 'the files say what the build wrote: the manifest is worked out the same way here')
+    const table = yield* fs.readFileString(path.join(options.to, 'views', 'plugin-islands.js'))
+    const views = ViewManifests.tableViewsOf({ code: table, fileName: 'views/plugin-islands.js' })
+    const threadListFile = views.find(view => view.key === threadList)?.fileName
+    const viewFiles = new Set(views.map(view => view.fileName))
+    const html = yield* fs.readFileString(path.join(options.to, 'index.html'))
+    const entry = /<script\b[^>]*type="module"[^>]*src="\/([^"]+)"/u.exec(html)?.[1] ?? ''
+    const threadListCode = yield* fs.readFileString(path.join(options.to, threadListFile ?? ''))
+    const imported = [...threadListCode.matchAll(/from\s*["']\.\/([^"']+\.js)["']/gu)].map(match => `assets/${match[1] ?? ''}`)
+    const candidates = yield* Effect.forEach(imported, fileName =>
+      Effect.map(importersOf({ directory: options.to, fileName }), importers => ({
+        fileName,
+        importers,
+        shared: importers.some(importer => importer !== threadListFile && viewFiles.has(importer)) && !importers.includes(entry),
+      })),
+    )
+    const shared = candidates.find(candidate => candidate.shared)
+    if (shared === undefined) return yield* Effect.die(new Error(`no chunk the thread list shares with another view only: ${JSON.stringify(candidates)}`))
+    const renamed = shared.fileName.replace(/-[\w-]{8}\.js$/u, `-${options.id.padEnd(8, '0').slice(0, 8)}.js`)
+    yield* fs.writeFileString(path.join(options.to, renamed), `${yield* fs.readFileString(path.join(options.to, shared.fileName))}\n// changed\n`)
+    yield* fs.remove(path.join(options.to, shared.fileName))
+    for (const importer of shared.importers) {
+      const file = path.join(options.to, importer)
+      yield* fs.writeFileString(file, (yield* fs.readFileString(file)).replaceAll(path.basename(shared.fileName), path.basename(renamed)))
+    }
+    const next = yield* manifestOf(options.to)
+    assert.notStrictEqual(next.shell, own.shell, 'a chunk only views share is shell code')
+    yield* fs.writeFileString(path.join(options.to, ViewManifests.path), JSON.stringify(next))
+    yield* fs.writeFileString(path.join(options.to, 'index.html'), html.replace(`content="${own.build}"`, `content="${next.build}"`))
   })
 
 interface Opened {
@@ -142,7 +231,7 @@ declare global {
 describe('web: a new build swaps the views it can, in place', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'a changed view swaps without a reload; a changed shell or a view that cannot load offers Reload to update and keeps the page',
+      'a changed view swaps without a reload; a changed shell, a changed chunk views share, or a view that cannot load offers Reload to update and keeps the page',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -153,6 +242,7 @@ describe('web: a new build swaps the views it can, in place', () => {
           yield* nextBuild({ from: own, to: path.join(scratch, 'build-view'), id: 'viewswap' })
           yield* nextBuild({ from: own, to: path.join(scratch, 'build-shell'), id: 'shellchg', shell: true })
           yield* nextBuild({ from: own, to: path.join(scratch, 'build-broken'), id: 'brokenvw', broken: true })
+          yield* sharedBuild({ from: own, to: path.join(scratch, 'build-shared'), id: 'sharedch' })
 
           // Only the thread list changed: it draws from the new build, and nothing else moved.
           const swapped = yield* servedThenRestarted({ root: path.join(scratch, 'view'), own, next: path.join(scratch, 'build-view') })
@@ -175,9 +265,25 @@ describe('web: a new build swaps the views it can, in place', () => {
           yield* seen(broken.page.locator('#connection-notice[data-status="update"]', { hasText: 'Reload to update' }), 'the Reload to update bar')
           yield* keptThePage(broken)
           assert.isAbove(yield* Effect.promise(() => broken.page.getByText('All threads').count()), 0, 'the old thread list stays, never a blank panel')
+
+          // A chunk the drawn thread list and another, undrawn view share changed: no swap, so no view ever holds a second
+          // copy of it; the bar offers the reload, the drawn view stays old, and no table of the new build was even read.
+          const shared = yield* servedThenRestarted({ root: path.join(scratch, 'shared'), own, next: path.join(scratch, 'build-shared') })
+          yield* seen(shared.page.locator('#connection-notice[data-status="update"]', { hasText: 'Reload to update' }), 'the Reload to update bar')
+          yield* keptThePage(shared)
+          assert.isAbove(yield* Effect.promise(() => shared.page.getByText('All threads').count()), 0, 'the drawn view keeps the page’s own build')
+          const adopted = yield* Effect.promise(() =>
+            shared.page.evaluate(() =>
+              performance
+                .getEntriesByType('resource')
+                .filter(entry => entry.name.includes('?build='))
+                .map(entry => entry.name),
+            ),
+          )
+          assert.deepStrictEqual(adopted, [], 'neither view table of the new build was loaded, so no view moved to it')
         }).pipe(Effect.scoped),
-      // One `vite build` of the web app, three servers from source, each restarted once, and three browsers.
-      600_000,
+      // One `vite build` of the web app, four servers from source, each restarted once, and four browsers.
+      780_000,
     )
   })
 })
