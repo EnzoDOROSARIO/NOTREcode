@@ -35,8 +35,10 @@ const fallbacks = {
   ResolutionError: ({ operationId = 'it' }, channel) =>
     `Enable the plugin that defines ${operationId} (${step(channel, 'plugins enable <plugin>', 'plugins.enable')}); ${step(channel, `ops explain ${operationId}`, 'operations.explain')} shows how it resolves.`,
   InvalidInput: ({ operationId = 'it' }, channel) => `${step(channel, `ops describe ${operationId}`, 'tools.list')} shows the input it takes.`,
-  PlanDrift: ({ removed = [] }, channel) => `Reinstall ${removed.join(', ') || 'the removed plugins'} (${step(channel, 'plugins revert <plugin>', 'plugins.revert')}), or re-pin the run.`,
-  OperationFailed: ({ operationId = 'it' }, channel) => `${step(channel, `ops describe ${operationId}`, 'tools.list')} lists its errors; fix the input or environment, then retry.`,
+  PlanDrift: ({ removed = [] }, channel) =>
+    `Reinstall ${removed.join(', ') || 'the removed plugins'} (${step(channel, 'plugins revert <plugin>', 'plugins.revert')}), or re-pin the run.`,
+  OperationFailed: ({ operationId = 'it' }, channel) =>
+    `${step(channel, `ops describe ${operationId}`, 'tools.list')} lists its errors; fix the input or environment, then retry.`,
 } satisfies Record<string, (fields: ErrorFields, channel: HintChannel) => string>
 
 const isTableTag = (tag: string | undefined): tag is keyof typeof fallbacks => tag !== undefined && Object.hasOwn(fallbacks, tag)
