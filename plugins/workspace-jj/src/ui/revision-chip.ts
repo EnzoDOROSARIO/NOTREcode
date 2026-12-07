@@ -4,7 +4,7 @@ import { PreviewCard } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { truncate } from '@maocode/web-plugin/design'
+import { classes, idText, truncate } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import { VcsKind, VcsRevision, vcsLog, vcsShow } from '../vcs-contracts.ts'
@@ -141,9 +141,7 @@ const styles = {
   rowBody: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, flex: '1 1 auto', minWidth: 0 }),
   shortId: css.class({
     flex: 'none',
-    width: '4.5ch',
     color: 'fg-muted',
-    fontFamily: 'mono',
     '[aria-current="true"] &': { color: 'fg', fontWeight: 'semibold' },
   }),
   note: css.class({ margin: 0, color: 'fg-muted' }),
@@ -195,7 +193,11 @@ const graphRows = <M>(h: Html.H<M>, found: Found, rows: ReadonlyArray<VcsRevisio
             RevisionRow.graph(h, revision),
             h.span
               .class(styles.rowBody)
-              .children(h.span.class(styles.shortId).children(revision.shortId), RevisionRow.badges(h, revision), RevisionRow.summary(h, revision)),
+              .children(
+                h.span.class(classes(styles.shortId, idText)).attr('data-short-id', '').children(revision.shortId),
+                RevisionRow.badges(h, revision),
+                RevisionRow.summary(h, revision),
+              ),
           ),
       ),
     )
@@ -213,7 +215,12 @@ const cardBody = <M>(h: Html.H<M>, model: Model) => {
   }
   return [
     h.p.class(styles.title).children(`Revision graph · ${found.commitId.slice(0, 9)}`),
-    h.p.class(styles.ids).children(h.span.children(`Commit ID: ${found.commitId.slice(0, 8)}`), h.span.children(`Change ID: ${found.changeId.slice(0, 12)}`)),
+    h.p
+      .class(styles.ids)
+      .children(
+        h.span.class(idText).children(`Commit ID: ${found.commitId.slice(0, 8)}`),
+        h.span.class(idText).children(`Change ID: ${found.changeId.slice(0, 12)}`),
+      ),
     graph(),
   ]
 }

@@ -19,6 +19,13 @@ export const inlineError = css.class({ marginTop: 0, marginInline: 0, marginBott
 /** One line that ends in an ellipsis instead of wrapping. */
 export const truncate = css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' })
 
+/**
+ * A short commit, change or run id, kept on one line: an id broken across two lines reads as two ids (owner r75, the
+ * revision graph's change-id column at 4.5ch). Every id chip draws with this one class, so a narrow pane tightens the
+ * row instead of splitting the id.
+ */
+export const idText = css.class({ fontFamily: 'mono', whiteSpace: 'nowrap' })
+
 /** The element and every control inside grow to a 44 px touch target on a phone (DESIGN.md, "Phone"). */
 export const phoneTargets = css.class({
   phone: {

@@ -7,6 +7,7 @@ import { PageDialog } from '@maocode/web-plugin/dialog'
 import { headerChip } from '@maocode/web-plugin/header-chip'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { describeError } from '@maocode/web-plugin/errors'
+import { classes, idText } from '@maocode/web-plugin/design'
 import { messagesWatch } from '@maocode/threads/contracts'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { Effect, Layer, Queue, Schema, Stream } from 'effect'
@@ -206,7 +207,7 @@ const styles = {
     overflowY: 'auto',
   }),
   revision: css.class({ display: 'flex', gap: 1, minWidth: 0, fontSize: 'xs' }),
-  changeId: css.class({ flex: 'none', fontFamily: 'mono', color: 'fg-subtle' }),
+  changeId: css.class({ flex: 'none', color: 'fg-subtle' }),
   title: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
   error: css.class({ color: 'danger', fontSize: 'xs' }),
   landed: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'fg-subtle', fontSize: 'xs' }),
@@ -387,7 +388,7 @@ export const TurnLandNoDeps = Def.make({
                     .class(styles.revision)
                     .attr('data-turn-land-revision', revision.changeId)
                     .children(
-                      h.span.class(styles.changeId).children(revision.changeId.slice(0, 8)),
+                      h.span.class(classes(styles.changeId, idText)).children(revision.changeId.slice(0, 8)),
                       h.span.class(styles.title).children(firstLine(revision.description) || '(no description)'),
                     ),
                 ),

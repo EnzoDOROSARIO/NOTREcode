@@ -64,6 +64,22 @@ const placed = (page: Page, selector: string) =>
 const answerOf = (changeId: string) =>
   `Landed in \`jj:${changeId.slice(0, 8)}\`. The rail before ([screenshot](shots/before.png)) and after: \`shots/after.png\`.`
 
+/**
+ * How many line boxes an element's own text takes. An id chip is one line (owner r75, `commit-id-wrap.webp`): the revision
+ * graph used to draw its change id in a 4.5 ch column with no `white-space`, so `lppny` wrapped to `lppn` and `y` at every
+ * width. A Range counts the line boxes of the text, which a flex item's own client rects cannot (they report the block once).
+ */
+const textLines = (page: Page, selector: string) =>
+  Effect.promise(() =>
+    page.locator(selector).evaluateAll(elements =>
+      elements.map(element => {
+        const range = document.createRange()
+        range.selectNodeContents(element)
+        return { text: element.textContent ?? '', lines: range.getClientRects().length, whiteSpace: getComputedStyle(element).whiteSpace }
+      }),
+    ),
+  )
+
 describe('web: revisions and images an answer names', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -103,6 +119,24 @@ describe('web: revisions and images an answer names', () => {
           yield* Effect.promise(() => page.locator(chip).last().waitFor({ state: 'visible', timeout: 30_000 }))
           assert.strictEqual(yield* Effect.promise(() => page.locator(chip).last().innerText()), 'feat(web): the turn rail, a pill of turns with cards')
 
+          // A 360 px pane (owner r75, commit-id-wrap.webp): every short id stays one line, and it is nowrap by the shared
+          // id class (`@maocode/web-plugin/design`) rather than by a column wide enough for it, so no id can split.
+          yield* Effect.promise(() => page.setViewportSize({ width: 360, height: 800 }))
+          yield* Effect.promise(() => page.mouse.move(0, 0))
+          yield* Effect.promise(() => page.locator(chip).last().hover())
+          yield* seeVisible(page, '[data-revision-card] [data-revision-graph]', 15_000)
+          yield* placed(page, '[data-revision-card]')
+          const ids = yield* textLines(page, '[data-revision-card] [data-short-id]')
+          assert.isAtLeast(ids.length, 1, 'the narrow card draws its graph rows')
+          for (const id of ids) {
+            assert.strictEqual(id.lines, 1, `the change id ${id.text} stays on one line at 360 px (it takes ${id.lines})`)
+            assert.strictEqual(id.whiteSpace, 'nowrap', `the change id ${id.text} draws with the shared id class`)
+          }
+          yield* paths.shoot(page, 'chat-refs/narrow-01-revision-card.png')
+          yield* Effect.promise(() => page.setViewportSize({ width: 1280, height: 860 }))
+
+          // At the desktop's width, the same card around the same revision.
+          yield* Effect.promise(() => page.mouse.move(0, 0))
           yield* Effect.promise(() => page.locator(chip).last().hover())
           yield* seeVisible(page, '[data-revision-card] [data-revision-graph]', 15_000)
           yield* placed(page, '[data-revision-card]')

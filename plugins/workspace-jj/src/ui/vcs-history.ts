@@ -8,7 +8,7 @@ import { ReachEdge } from '@maocode/web-plugin/reach-edge'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, phoneTargets, settingsNote, srOnly, truncate } from '@maocode/web-plugin/design'
+import { classes, idText, inlineError, phoneTargets, settingsNote, srOnly, truncate } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { headerChip } from '@maocode/web-plugin/header-chip'
@@ -525,7 +525,7 @@ const styles = {
   }),
   cardItem: css.class({ display: 'flex', gap: 1, minWidth: 0 }),
   cardItemText: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
-  cardItemId: css.class({ flex: 'none', fontFamily: 'mono', color: 'fg-muted' }),
+  cardItemId: css.class({ flex: 'none', color: 'fg-muted' }),
   cardSummary: css.class({ margin: 0, color: 'fg-muted' }),
   cardNote: css.class({
     margin: 0,
@@ -596,7 +596,6 @@ const styles = {
     width: '40px',
     textAlign: 'right',
     color: 'fg-subtle',
-    fontFamily: 'mono',
     fontSize: '3xs',
     // DSH round ten 10b: the change id is a reference, not content; it shows on the row a pointer or the keyboard is on.
     opacity: 0,
@@ -801,7 +800,10 @@ const confirmCard = VcsHistoryDef.fragment((h, model: VcsHistoryModel, preview: 
                 h.li
                   .key(revision.id)
                   .class(styles.cardItem)
-                  .children(h.span.class(styles.cardItemText).children(revision.description), h.code.class(styles.cardItemId).children(revision.id)),
+                  .children(
+                    h.span.class(styles.cardItemText).children(revision.description),
+                    h.code.class(classes(styles.cardItemId, idText)).children(revision.id),
+                  ),
               ),
               preview.more === 0 ? null : h.li.key('more').class(styles.cardWord).children(`and ${preview.more} more`),
             ),
@@ -916,7 +918,8 @@ const detailView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: 
             h.p
               .class(styles.meta)
               .children(
-                `${revision.author === '' ? 'no author' : revision.author} · Changed ${TextKit.age({ now: model.now, at: revision.timestamp, style: 'detail' })} · ${revision.commitId.slice(0, 12)}`,
+                `${revision.author === '' ? 'no author' : revision.author} · Changed ${TextKit.age({ now: model.now, at: revision.timestamp, style: 'detail' })} · `,
+                h.span.class(idText).children(revision.commitId.slice(0, 12)),
               ),
             h.div.class(styles.detailActions).children(
               Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ToggledPatch({ path: '' }) })
@@ -1013,7 +1016,7 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
               .attr('data-tip', TextKit.timestamp({ at: revision.timestamp }))
               .class(styles.age)
               .children(TextKit.age({ now: model.now, at: revision.timestamp, style: 'row' })),
-            h.span.attr('data-change-id', '').attr('aria-hidden', 'true').class(styles.changeId).children(revision.shortId),
+            h.span.attr('data-change-id', '').attr('aria-hidden', 'true').class(classes(styles.changeId, idText)).children(revision.shortId),
           ),
         ),
       model.draft?.changeId === revision.changeId ? draftForm(h, model, model.draft) : null,
