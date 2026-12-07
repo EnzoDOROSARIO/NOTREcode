@@ -1,4 +1,4 @@
-import { CurrentInvocation } from '@maocode/kernel'
+import { CurrentInvocation, principalOf } from '@maocode/kernel'
 import { ConfigLayers, InstallationConfigFile, ProjectConfigFile } from '@maocode/runtime'
 import { Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import {
@@ -20,13 +20,16 @@ import {
   type SectionName,
   type EffectiveSetting,
   type SetResult,
+  type HistoryEntry,
+  type HistoryRow,
+  type RevertResult,
   type UndoResult,
   type WriteResult,
   type WriteScope,
 } from './contracts.ts'
 import { ConfigShare, SecretReferences } from './portable.ts'
 import { PortableSections, type SectionKernel } from './sections.ts'
-import type { ConfigHistoryShape, HistoryEntry } from './history.ts'
+import type { ConfigHistoryShape } from './history.ts'
 import { type SettingDefinition, SettingsCatalog, type SettingsRegistry } from './registry.ts'
 import { ConfigDocument, type FileLayer, type Layers, type ProfileLayer, resolveSetting, validateDocument } from './resolve.ts'
 import type { ConfigStoreShape, ConfigTarget, JsonObject } from './store.ts'
@@ -70,6 +73,12 @@ export interface ConfigServiceOptions {
 const humanOnlyKeys = new Set(['approvals.mode', 'trust.default', 'trust.reaskOnChange'])
 
 /** Refuses a non-human caller: approval and trust settings (and profiles that carry them) change only for a person. */
+/** Who a remembered change names: the principal behind the call, a person or the agent that made it. */
+const changedBy = Effect.map(CurrentInvocation, invocation => {
+  const principal = principalOf(invocation.participant)
+  return { kind: principal.kind, id: principal.id }
+})
+
 const ensureHuman = (key: string, scope: ConfigScope | 'profile', force = false) =>
   Effect.gen(function* () {
     if (!force && !humanOnlyKeys.has(key)) return
@@ -473,8 +482,10 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         readonly key: string
         readonly scope?: WriteScope | undefined
         readonly value: Schema.Json | undefined
-        /** False for `config.undo`'s own write, which must not become the next thing to undo. */
-        readonly record?: boolean | undefined
+        /** How the history names this change; a set or an unset unless a revert or an undo says otherwise. */
+        readonly via?: 'revert' | 'undo' | undefined
+        /** The change a revert or undo puts back. */
+        readonly revertOf?: string | undefined
       },
     ) {
       const definition = yield* definitionOf(input.key)
@@ -511,19 +522,24 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
             : error,
         ),
       )
-      if (options.history !== undefined && input.record !== false && !ConfigDocument.sameJson(previous, value))
+      yield* PubSub.publish(changes, { key: definition.info.key, scope, value: value ?? null })
+      const applied = ConfigDocument.sameJson(previous, value) ? null : yield* applyAfter([scope === 'profile' ? 'installation' : scope])
+      const layers = yield* readLayers(whereOf(target, input))
+      if (options.history !== undefined && !ConfigDocument.sameJson(previous, value))
         yield* options.history.append({
+          id: crypto.randomUUID(),
           key: definition.info.key,
           scope,
           location: store.location(target),
+          profile: scope === 'profile' ? layers.profile?.name : undefined,
           before: previous,
           after: value,
           thread: target.scope === 'thread' ? target.thread : undefined,
           at: yield* Clock.currentTimeMillis,
+          by: yield* changedBy,
+          via: input.via ?? (value === undefined ? 'unset' : 'set'),
+          revertOf: input.revertOf,
         })
-      yield* PubSub.publish(changes, { key: definition.info.key, scope, value: value ?? null })
-      const applied = ConfigDocument.sameJson(previous, value) ? null : yield* applyAfter([scope === 'profile' ? 'installation' : scope])
-      const layers = yield* readLayers(whereOf(target, input))
       const effective = resolveSetting(definition, layers)
       const masked = value !== undefined && effective.source !== scope && !ConfigDocument.sameJson(effective.value, value)
       const result: SetResult = {
@@ -561,46 +577,101 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         }
       }).pipe(Effect.map(Option.filter(target => store.location(target) === entry.location)))
 
-    const undo = Effect.fn('config undo')(function* (input: Where & { readonly scope?: WriteScope | undefined }) {
-      const nothing: UndoResult = { undone: null, hint: 'Nothing to undo: no change made with config set or config unset is remembered here.' }
-      if (options.history === undefined) return nothing
-      const popped = yield* options.history.pop(input.scope)
-      if (Option.isNone(popped)) return nothing
-      const entry = popped.value
+    /** Puts back what one remembered change replaced, as a new change in the same file; refused when the value moved on. */
+    const putBack = Effect.fn('config put back')(function* (entry: HistoryEntry, where: Where, via: 'revert' | 'undo') {
       const definition = yield* definitionOf(entry.key)
-      const target = yield* undoTarget(entry, input)
+      const target = yield* undoTarget(entry, where)
       if (Option.isNone(target))
         return yield* new ConfigScopeRefused({
           key: entry.key,
           scope: entry.scope,
-          message: `the last change to ${entry.key} was written to ${entry.location}, which is no longer where the ${entry.scope} writes`,
+          message: `that change to ${entry.key} was written to ${entry.location}, which is no longer where the ${entry.scope} writes`,
           hint: `Set it yourself where you want it: \`mao config set ${entry.key} <value> --scope ${entry.scope}\`.`,
         })
       const current = ConfigDocument.getAt(yield* readTarget(target.value), pathIn(target.value, definition.info.path))
-      if (!ConfigDocument.sameJson(current, entry.after)) {
-        yield* options.history.append(entry)
+      if (!ConfigDocument.sameJson(current, entry.after))
         return yield* new ConfigValueInvalid({
           key: entry.key,
-          message: `${entry.key} changed in ${entry.location} since that change, so undo leaves it alone`,
+          message: `${entry.key} changed in ${entry.location} since that change, so it is left alone`,
           hint: `Set it yourself: \`mao config set ${entry.key} <value> --scope ${entry.scope}\`, or \`mao config unset ${entry.key} --scope ${entry.scope}\`.`,
         })
-      }
-      const undone = yield* change({
+      return yield* change({
         key: entry.key,
         scope: entry.scope,
         value: entry.before,
-        record: false,
+        via,
+        revertOf: entry.id,
         thread: entry.thread,
-        project: input.project,
+        project: where.project,
       })
-      const result: UndoResult = {
-        undone,
-        hint:
-          entry.before === undefined
-            ? `Removed ${entry.key} from the ${entry.scope} again.`
-            : `Put ${entry.key} back to ${JSON.stringify(entry.before)} in the ${entry.scope}.`,
-      }
+    })
+
+    /** What a revert or undo did, in the words of the button pressed. */
+    const backTo = (entry: HistoryEntry) =>
+      `Reverted ${entry.key} to ${entry.before === undefined ? 'not set' : JSON.stringify(entry.before)} (${entry.scope}).`
+
+    /** The newest set or unset (in one layer when asked) that no later change reverted: what Undo puts back. */
+    const undo = Effect.fn('config undo')(function* (input: Where & { readonly scope?: WriteScope | undefined }) {
+      const nothing: UndoResult = { undone: null, hint: 'Nothing to undo: no change made with config set or config unset is remembered here.' }
+      if (options.history === undefined) return nothing
+      const entries = yield* options.history.list
+      const reverted = new Set(entries.flatMap(entry => (entry.revertOf === undefined ? [] : [entry.revertOf])))
+      const last = entries.findLast(
+        entry => (entry.via === 'set' || entry.via === 'unset') && !reverted.has(entry.id) && (input.scope === undefined || entry.scope === input.scope),
+      )
+      if (last === undefined) return nothing
+      const result: UndoResult = { undone: yield* putBack(last, input, 'undo'), hint: backTo(last) }
       return result
+    })
+
+    const revert = Effect.fn('config revert')(function* (input: Where & { readonly id: string }) {
+      const entries = options.history === undefined ? [] : yield* options.history.list
+      const entry = entries.find(each => each.id === input.id)
+      if (entry === undefined)
+        return yield* new ConfigValueInvalid({
+          key: null,
+          message: `no remembered change has the id ${input.id}`,
+          hint: 'List them with `mao config history`; the history keeps the newest 500 changes.',
+        })
+      const result: RevertResult = { reverted: yield* putBack(entry, input, 'revert'), hint: backTo(entry) }
+      return result
+    })
+
+    /** The value a change's file holds now for its key; `Option.none()` when that file is no longer where its layer writes. */
+    const currentOf = (entry: HistoryEntry, where: Where) =>
+      Effect.gen(function* () {
+        const definition = yield* definitionOf(entry.key)
+        const target = yield* undoTarget(entry, where)
+        if (Option.isNone(target)) return Option.none<Schema.Json | undefined>()
+        return Option.some(ConfigDocument.getAt(yield* readTarget(target.value), pathIn(target.value, definition.info.path)))
+      }).pipe(Effect.orElseSucceed(() => Option.none<Schema.Json | undefined>()))
+
+    const history = Effect.fn('config history')(function* (
+      input: Where & {
+        readonly key?: string | undefined
+        readonly scope?: WriteScope | undefined
+        readonly profile?: string | undefined
+        readonly limit?: number | undefined
+      },
+    ) {
+      const entries = options.history === undefined ? [] : yield* options.history.list
+      const revertedBy = new Map(entries.flatMap(entry => (entry.revertOf === undefined ? [] : [[entry.revertOf, entry.id] as const])))
+      const picked = entries
+        .filter(
+          entry =>
+            (input.key === undefined || entry.key.includes(input.key)) &&
+            (input.scope === undefined || entry.scope === input.scope) &&
+            (input.profile === undefined || entry.profile === input.profile),
+        )
+        .toReversed()
+        .slice(0, input.limit ?? 100)
+      return yield* Effect.forEach(picked, entry =>
+        Effect.map(currentOf(entry, input), (now): HistoryRow => {
+          const revertable = Option.isSome(now) && ConfigDocument.sameJson(now.value, entry.after)
+          const row: HistoryRow = { ...entry, revertedBy: revertedBy.get(entry.id) ?? null, revertable }
+          return Option.isSome(now) && !revertable && now.value !== undefined ? { ...row, current: now.value } : row
+        }),
+      )
     })
 
     const diff = Effect.fn('config diff')(function* (input: Where & { readonly plugins?: ReadonlyArray<string> | undefined }) {
@@ -761,6 +832,33 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       }
       return result
     })
+
+    /** Remembers the keys a whole-document write changed (an import or `config.write`), one history entry per key. */
+    const recordWrites = (input: {
+      readonly via: 'import' | 'write'
+      readonly items: ReadonlyArray<ImportChange>
+      readonly locationOf: (scope: ConfigScope) => string | undefined
+    }) =>
+      Effect.gen(function* () {
+        if (options.history === undefined) return
+        const at = yield* Clock.currentTimeMillis
+        const by = yield* changedBy
+        for (const item of input.items) {
+          const location = input.locationOf(item.scope)
+          if (location === undefined || item.action === 'unchanged') continue
+          yield* options.history.append({
+            id: crypto.randomUUID(),
+            key: item.key,
+            scope: item.scope,
+            location,
+            before: item.from ?? undefined,
+            after: item.action === 'unset' ? undefined : (item.to ?? undefined),
+            at,
+            by,
+            via: input.via,
+          })
+        }
+      })
 
     const planImport = Effect.fn('config import plan')(function* (input: {
       readonly document?: Schema.Json | undefined
@@ -932,6 +1030,14 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       if (applied) {
         for (const slot of targets.values()) if (!ConfigDocument.sameJson(slot.before, slot.after)) yield* store.write(slot.target, slot.after)
         for (const item of effective) yield* PubSub.publish(changes, { key: item.key, scope: item.scope, value: item.to })
+        yield* recordWrites({
+          via: 'import',
+          items: effective,
+          locationOf: scope => {
+            const slot = [...targets.values()].find(each => each.target.scope === scope)
+            return slot === undefined ? undefined : store.location(slot.target)
+          },
+        })
         yield* portable.apply
       }
       const total = effective.length + sectionWrites + installs.length
@@ -1038,6 +1144,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       if (input.dryRun !== true) {
         yield* store.write(target, after)
         for (const item of changed) yield* PubSub.publish(changes, { key: item.key, scope, value: item.to })
+        yield* recordWrites({ via: 'write', items: changed, locationOf: () => store.location(target) })
       }
       const result: WriteResult = {
         scope,
@@ -1061,6 +1168,8 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       set: (input: Where & { readonly key: string; readonly value: Schema.Json; readonly scope?: WriteScope | undefined }) => change(input),
       unset: (input: Where & { readonly key: string; readonly scope?: WriteScope | undefined }) => change({ ...input, value: undefined }),
       undo,
+      revert,
+      history,
       diff,
       search,
       export: exportConfig,

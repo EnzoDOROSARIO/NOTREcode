@@ -1,34 +1,20 @@
-import { Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { WriteScope } from './contracts.ts'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import { HistoryEntry } from './contracts.ts'
 
 /**
- * The undo log of `config.set` / `config.unset` (portability R13): each write remembers the value it replaced in the
- * file it wrote, so `config.undo` puts back the last one. Kept as one small JSON file next to the installation's data,
- * newest last and capped, because one-shot `mao` commands are separate processes.
+ * The change history of the settings (portability R13, owner 2026-12-07): every write remembers the value it replaced
+ * in the file it wrote, who made it and how. One small JSON file next to the installation's data, newest last and capped
+ * at `keep` entries (the retention bound), because one-shot `mao` commands are separate processes.
  */
-export const HistoryEntry = Schema.Struct({
-  key: Schema.String,
-  scope: WriteScope,
-  /** The written file, as the store names it: the entry undoes only while that file is still the target. */
-  location: Schema.String,
-  /** The value before the write; absent when the key was not set there. */
-  before: Schema.optional(Schema.Json),
-  /** The value the write left; absent for an unset. */
-  after: Schema.optional(Schema.Json),
-  /** The thread a thread-scoped write named. */
-  thread: Schema.optional(Schema.String),
-  at: Schema.Number,
-})
-export type HistoryEntry = typeof HistoryEntry.Type
+const HistoryFile = Schema.Struct({ version: Schema.Literal(2), entries: Schema.Array(HistoryEntry) })
 
-const HistoryFile = Schema.Struct({ version: Schema.Literal(1), entries: Schema.Array(HistoryEntry) })
-
-const keep = 100
+/** The retention bound: the newest entries this many deep are kept, older ones fall off as new ones arrive. */
+const keep = 500
 
 export interface ConfigHistoryShape {
   readonly append: (entry: HistoryEntry) => Effect.Effect<void>
-  /** Removes and returns the newest entry (of one scope when given). */
-  readonly pop: (scope: WriteScope | undefined) => Effect.Effect<Option.Option<HistoryEntry>>
+  /** Every kept entry, oldest first: the file order, so two changes in one millisecond keep the order they were made in. */
+  readonly list: Effect.Effect<ReadonlyArray<HistoryEntry>>
 }
 
 const file = Effect.fn('config history file')(function* (location: string) {
@@ -37,27 +23,22 @@ const file = Effect.fn('config history file')(function* (location: string) {
   const read = fs.readFileString(location).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(HistoryFile))),
     Effect.map(document => document.entries),
-    // A missing or hand-broken log only means nothing to undo; it never blocks a write.
+    // A missing or hand-broken log only means no history; it never blocks a write.
     Effect.orElseSucceed((): ReadonlyArray<HistoryEntry> => []),
   )
   const write = (entries: ReadonlyArray<HistoryEntry>) =>
     fs.makeDirectory(path.dirname(location), { recursive: true }).pipe(
-      Effect.andThen(fs.writeFileString(location, `${JSON.stringify({ version: 1, entries }, null, 2)}\n`)),
-      Effect.catch(error => Effect.logWarning(`the config undo log ${location} could not be written: ${error.message}`)),
+      Effect.andThen(fs.writeFileString(location, `${JSON.stringify({ version: 2, entries }, null, 2)}\n`)),
+      Effect.catch(error => Effect.logWarning(`the config history ${location} could not be written: ${error.message}`)),
     )
   const shape: ConfigHistoryShape = {
     append: entry => Effect.flatMap(read, entries => write([...entries, entry].slice(-keep))),
-    pop: scope =>
-      Effect.flatMap(read, entries => {
-        const index = entries.findLastIndex(entry => scope === undefined || entry.scope === scope)
-        const found = entries[index]
-        if (found === undefined) return Effect.succeed(Option.none())
-        return Effect.as(write(entries.filter((_, each) => each !== index)), Option.some(found))
-      }),
+    list: read,
   }
   return shape
 })
 
 export class ConfigHistory {
   static readonly file = file
+  static readonly keep = keep
 }

@@ -296,6 +296,13 @@
     },
     {
       "kind": "settings",
+      "plugin": "config",
+      "id": "history",
+      "title": "History",
+      "threadView": false
+    },
+    {
+      "kind": "settings",
       "plugin": "self-improve",
       "id": "improve",
       "title": "Improve",
@@ -985,12 +992,32 @@
     "config/diff-from-defaults": {
       "web": {
         "files": [
+          "apps/web/artifacts/generated/settings-history-desktop.png",
+          "apps/web/artifacts/generated/settings-history-phone.png",
           "apps/web/artifacts/generated/settings-portable-desktop.png",
           "apps/web/artifacts/generated/settings-portable-phone.png",
           "apps/web/artifacts/generated/settings-profile-desktop.png",
           "apps/web/artifacts/generated/settings-profile-phone.png"
         ],
         "from": [
+          "settings:history",
+          "settings:portable",
+          "settings:profile"
+        ]
+      }
+    },
+    "config/history": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-history-desktop.png",
+          "apps/web/artifacts/generated/settings-history-phone.png",
+          "apps/web/artifacts/generated/settings-portable-desktop.png",
+          "apps/web/artifacts/generated/settings-portable-phone.png",
+          "apps/web/artifacts/generated/settings-profile-desktop.png",
+          "apps/web/artifacts/generated/settings-profile-phone.png"
+        ],
+        "from": [
+          "settings:history",
           "settings:portable",
           "settings:profile"
         ]
@@ -1037,12 +1064,15 @@
     "config/settings-browser": {
       "web": {
         "files": [
+          "apps/web/artifacts/generated/settings-history-desktop.png",
+          "apps/web/artifacts/generated/settings-history-phone.png",
           "apps/web/artifacts/generated/settings-portable-desktop.png",
           "apps/web/artifacts/generated/settings-portable-phone.png",
           "apps/web/artifacts/generated/settings-profile-desktop.png",
           "apps/web/artifacts/generated/settings-profile-phone.png"
         ],
         "from": [
+          "settings:history",
           "settings:portable",
           "settings:profile"
         ]
@@ -1051,12 +1081,15 @@
     "config/settings-shell": {
       "web": {
         "files": [
+          "apps/web/artifacts/generated/settings-history-desktop.png",
+          "apps/web/artifacts/generated/settings-history-phone.png",
           "apps/web/artifacts/generated/settings-portable-desktop.png",
           "apps/web/artifacts/generated/settings-portable-phone.png",
           "apps/web/artifacts/generated/settings-profile-desktop.png",
           "apps/web/artifacts/generated/settings-profile-phone.png"
         ],
         "from": [
+          "settings:history",
           "settings:portable",
           "settings:profile"
         ]
@@ -1075,12 +1108,15 @@
       },
       "web": {
         "files": [
+          "apps/web/artifacts/generated/settings-history-desktop.png",
+          "apps/web/artifacts/generated/settings-history-phone.png",
           "apps/web/artifacts/generated/settings-portable-desktop.png",
           "apps/web/artifacts/generated/settings-portable-phone.png",
           "apps/web/artifacts/generated/settings-profile-desktop.png",
           "apps/web/artifacts/generated/settings-profile-phone.png"
         ],
         "from": [
+          "settings:history",
           "settings:portable",
           "settings:profile"
         ]

@@ -29,6 +29,20 @@ export const portableSettingsSection = {
   source: { _tag: 'Island', module: '@maocode/config/ui/portable' },
 } satisfies UiContribution
 
+/** Settings › History: every remembered settings change, who made it, before and after, and Revert as a new change. */
+export const historySettingsSection = {
+  _tag: 'SettingsSection',
+  plugin: 'config',
+  id: 'history',
+  title: 'History',
+  group: 'harness',
+  category: 'models',
+  icon: 'history',
+  keywords: 'history changes undo revert restore log audit settings changed who when before after',
+  description: 'Every settings change and who made it, with Revert.',
+  source: { _tag: 'Island', module: '@maocode/config/ui/history' },
+} satisfies UiContribution
+
 /**
  * Turn on Fleet from the palette while it is off (Tailscale's and Coder's admin pages start "add your first machine" from
  * one switch): `fleet.enabled` is a runtime setting, not a plugin, so neither Discover nor Settings › Plugins can offer

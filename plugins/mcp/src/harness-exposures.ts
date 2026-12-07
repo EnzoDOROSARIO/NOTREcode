@@ -1345,6 +1345,30 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'config.set' },
   { _tag: 'Tool', operation: 'config.unset' },
   { _tag: 'Tool', operation: 'config.undo' },
+  {
+    _tag: 'Tool',
+    operation: 'config.revert',
+    cli: { positional: ['id'] },
+    render: { _tag: 'Text', lines: ['{reverted.key} = {reverted.value|default:(unset)}  [{reverted.scope}]', { status: '{hint}' }] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'config.history',
+    cli: { positional: ['key'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: [
+            '{at|time}\t{key}\t{before|default:(unset)} → {after|default:(unset)}\t{scope}[[ {profile}]]\t{via} by {by.kind} {by.id}[[\treverted by {revertedBy}]]',
+            '\t{id}',
+          ],
+          empty: 'no settings change is remembered yet: `mao config set <key> <value>` makes one.',
+        },
+      ],
+    },
+  },
   { _tag: 'Tool', operation: 'config.diff' },
   { _tag: 'Tool', operation: 'config.search' },
   { _tag: 'Tool', operation: 'config.schema' },

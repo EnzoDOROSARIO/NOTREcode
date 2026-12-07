@@ -108,8 +108,10 @@ config.changes
 config.diff
 config.export
 config.get
+config.history
 config.import
 config.location
+config.revert
 config.schema
 config.search
 config.set

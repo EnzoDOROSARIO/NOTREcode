@@ -60,7 +60,7 @@ const setup = (fixture: Fixture = {}) =>
       secretExists: alias => Effect.succeed((fixture.secrets ?? []).includes(alias)),
       installedPlugins: Effect.succeed(fixture.installed ?? null),
       installedGrants: Effect.succeed(fixture.grants ?? null),
-      history: yield* ConfigHistory.file(path.join(home, 'data', 'config-undo.json')),
+      history: yield* ConfigHistory.file(path.join(home, 'data', 'config-history.json')),
       home,
     })
     const readJson = (file: string) => Effect.flatMap(fs.readFileString(file), text => Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text))
@@ -637,6 +637,80 @@ describe('config plugin in a runtime', () => {
       const stale = yield* Effect.flip(fixture.service.undo({}))
       assert.include(stale.message, 'changed in')
       assert.deepStrictEqual(yield* fixture.readJson(fixture.installationFile), { server: { port: 7000 } })
+    }),
+  )
+
+  live('config.history lists each change with who, where and before → after; a revert is a new change and the history stays', () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({ installation: { server: { host: '0.0.0.0' } } })
+      yield* fixture.service.set({ key: 'server.port', value: 8080 })
+      yield* fixture.service.set({ key: 'backlog.enabled', value: true, scope: 'project' })
+      yield* fixture.service.set({ key: 'server.port', value: 9090 }).pipe(withInvocation(agentCaller('agent:tuner')))
+
+      const history = yield* fixture.service.history({})
+      assert.deepStrictEqual(
+        history.map(entry => [entry.key, entry.scope, entry.before ?? null, entry.after ?? null, entry.by.kind, entry.via]),
+        [
+          ['server.port', 'installation', 8080, 9090, 'agent', 'set'],
+          ['backlog.enabled', 'project', null, true, 'human', 'set'],
+          ['server.port', 'installation', null, 8080, 'human', 'set'],
+        ],
+        'newest first, with the layer, the values on both sides and who made it',
+      )
+      assert.deepStrictEqual(
+        (yield* fixture.service.history({ key: 'server.port' })).map(entry => entry.after),
+        [9090, 8080],
+      )
+      assert.deepStrictEqual(
+        (yield* fixture.service.history({ scope: 'project' })).map(entry => entry.key),
+        ['backlog.enabled'],
+      )
+
+      const [newest, , oldest] = history
+      if (newest === undefined || oldest === undefined) return assert.fail('three changes')
+      assert.deepInclude(newest, { revertable: true }, 'the file still holds what the newest change left')
+      assert.deepInclude(oldest, { revertable: false, current: 9090 }, 'a change whose value moved on names the value there now')
+      const stale = yield* Effect.flip(fixture.service.revert({ id: oldest.id }))
+      assert.include(stale.message, 'changed in', 'a change whose value moved on since is not reverted over it')
+
+      const reverted = yield* fixture.service.revert({ id: newest.id })
+      assert.deepInclude(reverted.reverted, { key: 'server.port', value: 8080 })
+      assert.deepStrictEqual(yield* fixture.readJson(fixture.installationFile), { server: { host: '0.0.0.0', port: 8080 } })
+      const after = yield* fixture.service.history({})
+      assert.lengthOf(after, 4, 'the revert is one more change; nothing was removed')
+      assert.deepInclude(after[0], { key: 'server.port', via: 'revert', revertOf: newest.id, before: 9090, after: 8080 })
+      assert.strictEqual(after[1]?.revertedBy, after[0]?.id, 'the reverted change names the change that reverted it')
+
+      // Undo takes the newest change nobody reverted yet, and keeps its own entry too.
+      const undone = yield* fixture.service.undo({})
+      assert.deepInclude(undone.undone, { key: 'backlog.enabled', scope: 'project', value: null })
+      assert.deepInclude((yield* fixture.service.history({}))[0], { key: 'backlog.enabled', via: 'undo' })
+    }),
+  )
+
+  live('the change history keeps the newest entries only', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-config-history-' })
+      const history = yield* ConfigHistory.file(`${root}/config-history.json`)
+      yield* Effect.forEach(
+        Array.from({ length: ConfigHistory.keep + 5 }, (_, index) => index),
+        index =>
+          history.append({
+            id: `c${index}`,
+            key: 'server.port',
+            scope: 'installation',
+            location: 'config.json',
+            after: index,
+            at: index,
+            by: { kind: 'human', id: 'local' },
+            via: 'set',
+          }),
+        { discard: true },
+      )
+      const kept = yield* history.list
+      assert.lengthOf(kept, ConfigHistory.keep)
+      assert.strictEqual(kept.at(-1)?.id, `c${ConfigHistory.keep + 4}`, 'the oldest entries go first')
     }),
   )
 

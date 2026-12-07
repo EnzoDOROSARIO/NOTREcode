@@ -28,6 +28,8 @@ export const webExpose: ReadonlyArray<string> = [
   'config.set',
   'config.unset',
   'config.undo',
+  'config.history',
+  'config.revert',
   'config.diff',
   'config.search',
   'config.export',

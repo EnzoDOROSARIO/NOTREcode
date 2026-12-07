@@ -226,6 +226,76 @@ export const configUnset = defineOperation({
   error: WriteErrors,
 })
 
+/** How a change was made: a set or unset, a revert or undo of an earlier change, an import, or a whole-file write. */
+const changeVias = ['set', 'unset', 'revert', 'undo', 'import', 'write'] as const
+export const ChangeVia = Schema.Literals(changeVias)
+
+/**
+ * One remembered settings change: Settings › History lists them and `config.revert` puts one back as a new change.
+ * Values only, never secrets: a secret setting holds a `secret:ALIAS` reference.
+ */
+export const HistoryEntry = Schema.Struct({
+  id: Schema.String,
+  key: Schema.String,
+  scope: WriteScope,
+  /** The written file, as the store names it: a revert puts the value back only while that file is still the target. */
+  location: Schema.String,
+  /** The profile a profile-scoped change wrote. */
+  profile: Schema.optional(Schema.String),
+  /** The value before the change; absent when the key was not set there. */
+  before: Schema.optional(Schema.Json),
+  /** The value the change left; absent for an unset. */
+  after: Schema.optional(Schema.Json),
+  /** The thread a thread-scoped change named. */
+  thread: Schema.optional(Schema.String),
+  at: Schema.Number,
+  /** Who made it: the principal's kind (`human`, `agent`…) and id. */
+  by: Schema.Struct({ kind: Schema.String, id: Schema.String }),
+  via: ChangeVia,
+  /** The change a revert or undo put back. */
+  revertOf: Schema.optional(Schema.String),
+})
+export type HistoryEntry = typeof HistoryEntry.Type
+
+/** A change as `config.history` lists it: the entry, and the later change that reverted it, if one did. */
+export const HistoryRow = Schema.Struct({
+  ...HistoryEntry.fields,
+  revertedBy: Schema.NullOr(Schema.String),
+  /** Whether Revert can put the old value back: the file still holds the value this change left. */
+  revertable: Schema.Boolean,
+  /** The value there now, when it moved on since this change (so Revert would overwrite it); absent otherwise. */
+  current: Schema.optional(Schema.Json),
+})
+export type HistoryRow = typeof HistoryRow.Type
+
+export const configHistory = defineOperation({
+  id: 'config.history',
+  kind: 'query',
+  description:
+    'The settings changes this installation remembers, newest first: each with its key, layer (installation, profile, project or thread), the value before and after, who made it and how (set, unset, revert, undo, import, write), and the change that reverted it. Filter by key, layer or profile.',
+  input: Schema.Struct({
+    key: Schema.optionalKey(Schema.String).annotate({ description: 'Only the changes whose setting key contains this text.' }),
+    scope: Schema.optionalKey(WriteScope).annotate({ description: 'Only the changes written to this layer.' }),
+    profile: Schema.optionalKey(Schema.String).annotate({ description: 'Only the changes written to this profile.' }),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
+  }),
+  output: Schema.Array(HistoryRow),
+  error: WriteErrors,
+})
+
+export const RevertResult = Schema.Struct({ reverted: SetResult, hint: Schema.String })
+export type RevertResult = typeof RevertResult.Type
+
+export const configRevert = defineOperation({
+  id: 'config.revert',
+  kind: 'mutation',
+  description:
+    'Put back the value one remembered change replaced (its id from config.history), as a new change in the same file; the history keeps both. A value changed again since is left alone and named. Run only when the user asked.',
+  input: Schema.Struct({ id: Schema.String.annotate({ description: 'The change to revert, as config.history lists it.' }) }),
+  output: RevertResult,
+  error: WriteErrors,
+})
+
 export const UndoResult = Schema.Struct({
   /** The write that put the previous value back; `null` when there was nothing to undo. */
   undone: Schema.NullOr(SetResult),
@@ -536,6 +606,8 @@ export const operations = [
   configSet,
   configUnset,
   configUndo,
+  configHistory,
+  configRevert,
   configDiff,
   configSearch,
   configExport,

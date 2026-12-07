@@ -18,6 +18,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'config.diff',
   'config.search',
   'config.schema',
+  // Settings › History: the remembered changes, values and references only like the reads above.
+  'config.history',
   // Effective settings for a thread (references and variable names only, never a secret value).
   'config.resolve',
   'installation.doctor',
@@ -478,6 +480,7 @@ export const adminOperations: ReadonlyArray<string> = [
   // Writing settings, importing a whole configuration, and the writes that touch a repository or a running process.
   'config.unset',
   'config.undo',
+  'config.revert',
   'config.import',
   // Exporting the whole configuration hands out every setting, secret references and share strings included: it is the
   // same decision as importing one. Signing a capability lets a peer act as this installation on a resource, and accepting

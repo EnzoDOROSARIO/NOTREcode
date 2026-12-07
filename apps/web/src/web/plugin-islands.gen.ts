@@ -32,6 +32,7 @@ export const pluginIslands = {
   '@maocode/comments/ui/bar': () => import('@maocode/comments/ui/bar'),
   '@maocode/comments/ui/message': () => import('@maocode/comments/ui/message'),
   '@maocode/compositions/ui/compositions': () => import('@maocode/compositions/ui/compositions'),
+  '@maocode/config/ui/history': () => import('@maocode/config/ui/history'),
   '@maocode/config/ui/portable': () => import('@maocode/config/ui/portable'),
   '@maocode/config/ui/profiles': () => import('@maocode/config/ui/profiles'),
   '@maocode/decide/ui/decisions': () => import('@maocode/decide/ui/decisions'),

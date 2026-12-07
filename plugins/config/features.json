@@ -128,7 +128,10 @@
           "file": "apps/web/test/portable-settings.system.test.ts",
           "test": "exports the setup to a file and a share string, and previews that file as an import, at 1280 and 390 px"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/config-session.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/config-session.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/portable-desktop-02-exported.png",
@@ -163,7 +166,10 @@
           "file": "packages/runtime/test/live-config.test.ts",
           "test": "config.resolve: a thread value overrides the project and installation for that thread only"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/config-live.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/config-live.txt"
+        }
       ]
     },
     {
@@ -192,7 +198,10 @@
           "file": "plugins/config/test/profiles.test.ts",
           "test": "full leaves out the plugins that act on remote services on their own"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/profiles-session.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/profiles-session.txt"
+        },
         {
           "kind": "system",
           "file": "apps/tui/test/screen-profiles.test.ts",
@@ -203,7 +212,55 @@
           "file": "apps/cli/test/config-live.system.test.ts",
           "test": "mao profile use switches the running server live, and a thread open on it keeps its messages"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/profile-switch-live.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/profile-switch-live.txt"
+        }
+      ]
+    },
+    {
+      "id": "history",
+      "title": "A history of settings changes, each one revertable",
+      "summary": "Every settings change (set, unset, import, a whole-file write, a revert, an undo) is remembered with when, the key, the layer and profile, the value before and after, and who made it; Settings › History lists them newest first by day, filtered by key or layer, and Revert puts one change's old value back as a new change, never over a value that moved on since. `mao config history [key]`, `mao config revert <id>`.",
+      "surfaces": ["web", "cli", "agent"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/config-history.txt"]
+        }
+      },
+      "operations": ["config.history", "config.revert", "config.undo"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/config/test/config.test.ts",
+          "test": "config.history lists each change with who, where and before → after; a revert is a new change and the history stays"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/config/test/config.test.ts",
+          "test": "the change history keeps the newest entries only"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/config/test/history-ui.effect.test.ts",
+          "test": "scene: changes group by day with their layer, before and after and who; Revert is a new change and the list reads again"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/config-history.system.test.ts",
+          "test": "every change has its key, before and after and who; Revert is a new change and the history keeps both"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/config-history.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/r66-memory/history-desktop-02-reverted.png",
+          "phone": "apps/web/artifacts/r66-memory/history-phone-01-list.png"
+        }
       ]
     }
   ]

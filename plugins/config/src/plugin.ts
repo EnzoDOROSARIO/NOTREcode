@@ -13,13 +13,15 @@ import {
   configSchema,
   configSearch,
   configSet,
+  configHistory,
+  configRevert,
   configUndo,
   configUnset,
   configWrite,
   operations,
 } from './contracts.ts'
 import { ConfigHistory } from './history.ts'
-import { fleetSwitchCommand, portableSettingsSection, profileSettingsSection } from './ui-metadata.ts'
+import { fleetSwitchCommand, historySettingsSection, portableSettingsSection, profileSettingsSection } from './ui-metadata.ts'
 import type { Applied, ConfigChange } from './contracts.ts'
 import {
   profileOperations,
@@ -150,7 +152,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
             home: runtime.home,
             history: Option.isNone(files)
               ? undefined
-              : yield* ConfigHistory.file(files.value.path.join(runtime.dataDir, 'config-undo.json')).pipe(
+              : yield* ConfigHistory.file(files.value.path.join(runtime.dataDir, 'config-history.json')).pipe(
                   Effect.provideService(FileSystem.FileSystem, files.value.fs),
                   Effect.provideService(Path.Path, files.value.path),
                 ),
@@ -177,6 +179,8 @@ export const configPlugin = (options: ConfigPluginOptions) =>
         contribute(configSet).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.set(input)) }),
         contribute(configUnset).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.unset(input)) }),
         contribute(configUndo).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.undo(input)) }),
+        contribute(configRevert).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.revert(input)) }),
+        contribute(configHistory).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.history(input)) }),
         contribute(configDiff).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.diff(input)) }),
         contribute(configSearch).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.search(input)) }),
         contribute(configExport).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.export(input)) }),
@@ -195,7 +199,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
         contribute(profilesUpdate).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.update(input)) }),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         ...[exposeTools({ name: 'profiles', entries: profileExposures })].map(whenLoaded),
-        contributeUi({ plugin: 'config', entries: [profileSettingsSection, portableSettingsSection, fleetSwitchCommand] }),
+        contributeUi({ plugin: 'config', entries: [profileSettingsSection, portableSettingsSection, historySettingsSection, fleetSwitchCommand] }),
       ]
     }),
   })

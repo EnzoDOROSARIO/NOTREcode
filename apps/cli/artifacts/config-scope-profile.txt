@@ -5,4 +5,4 @@ A running `mao serve` or web app re-reads the config and applies it as its next 
 backlog.enabled = false  [profile: <tmp>/home/profiles/alex.json]
 A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 backlog.enabled = true  [profile: <tmp>/home/profiles/alex.json]
-Put backlog.enabled back to true in the profile.
+Reverted backlog.enabled to true (profile).
