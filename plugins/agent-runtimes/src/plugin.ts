@@ -222,6 +222,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         remoteSetup: definition.remoteSetup,
         /** Four hours: a worker turn survives a long build, and a lost worker still leaves a limit that ends it. */
         remoteTurnTimeoutMs: definition.remoteTurnTimeoutMs ?? 14_400_000,
+        globalInstructions: definition.globalInstructions ?? true,
         mcpGateway: yield* McpGateway,
         publish: event => bus.publish(agentEventsTopic, event),
         spawner,

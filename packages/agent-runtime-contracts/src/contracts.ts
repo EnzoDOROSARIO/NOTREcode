@@ -64,6 +64,11 @@ export const ExternalRuntimeOptions = Schema.Struct({
    * limit of its own: this is the remote one, where a lost worker leaves nothing to interrupt.
    */
   remoteTurnTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /**
+   * Whether the CLI loads the person's own global instructions (`~/.claude/CLAUDE.md`, `~/.config/opencode/AGENTS.md`).
+   * Defaults to true; false runs a local turn with only the thread's instructions, where the CLI has a switch for it.
+   */
+  globalInstructions: Schema.optionalKey(Schema.Boolean),
 })
 export type ExternalRuntimeOptions = typeof ExternalRuntimeOptions.Type
 
@@ -308,6 +313,12 @@ export interface ExternalProtocol {
    * catalog does not know, when the runtime asks for a model by default).
    */
   readonly failureHint?: string
+  /**
+   * The environment that keeps the CLI from loading the person's own global instruction files, for a turn whose runtime
+   * sets `globalInstructions: false`. `scratch` is an empty directory the attempt owns, for a CLI whose only switch is
+   * another config directory. Absent when the CLI has no such switch (Codex always reads `$CODEX_HOME/AGENTS.md`).
+   */
+  readonly withoutGlobalInstructions?: (scratch: string) => Readonly<Record<string, string>>
 }
 
 /**

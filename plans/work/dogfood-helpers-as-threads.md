@@ -50,7 +50,7 @@ Tooltip row), its diff was correct, but main had fixed the same row in a review 
 | G5 | `accounts status` on OpenCode answers `unknown`: `opencode auth list --standalone` took 6.6 s cold against the 5 s `probeTimeoutMs` | status detail "did not answer within 5s" | ai-accounts `probeTimeoutMs` default 15 s, or a cold-start allowance | S | open |
 | G6 | `mao usage thread` says `0 turn(s) · cache hit 775%` for an external turn | DF-a | observability `usage.thread`: count external runs as turns, cap the hit rate at reads ÷ input | S | open |
 | G7 | An external CLI runs its own tools: maocode approvals do not apply, only the thread mode (full-access → `--auto`); a person cannot approve call by call | agent-runtimes README "How one turn works" 4 | a per-call approval bridge per protocol (OpenCode permission events, Claude `--permission-prompt-tool` through `mcpGateway`) | L | open |
-| G8 | The external CLI loads the host's own global instructions (`~/.config/opencode/AGENTS.md`): the helper answered in the lead's caveman format | DF-a seq 16 | an agent-runtimes option to run the CLI with a profile that holds only the thread's instructions | M | open |
+| G8 | The external CLI loads the host's own global instructions (`~/.config/opencode/AGENTS.md`): the helper answered in the lead's caveman format | DF-a seq 16 | an agent-runtimes option to run the CLI with a profile that holds only the thread's instructions | M | fixed: `agent-runtimes.globalInstructions` (DF6); Codex has no switch |
 | G9 | The result lives in another repository on another host: the lead needs `jj diff --git` + `git apply` and redescribes it | §2.1 | `threads changes --patch` / a `workspaces export` that writes a jj-importable bundle, or run the instance on the lead's own repository | M | open |
 | G10 | Nothing tells the lead when the thread ends; `chat` blocks, `threads tail` follows, no notice reaches a DSH session | — | DF3 (dsh-compat or MCP bridge) | M | open |
 | G11 | `approvals set-mode --level thread` prints `next: mao config set approvals.mode <mode> keeps it past this run`; a thread mode set in one CLI process is gone in the next | the hint; `chat.test.ts` could not read it back in-process | approvals: persist thread and project modes, or say they last for the server's life | S | ⚠ not traced |
@@ -65,6 +65,7 @@ Tooltip row), its diff was correct, but main had fixed the same row in a review 
 | DF3 | A DSH ↔ maocode result bridge (G10) through `dsh-compat` or MCP rather than a new channel. | `CANDIDATE` |
 | DF4 | Helpers run on cachyos with the OpenCode free models while the Claude and Codex plans are spent; Opus/Sol through the same recipe once a plan has room (`mao accounts quota <id>`). | `PREFERRED` |
 | DF5 | The repository declares `pnpm install --frozen-lockfile --prefer-offline` as its thread workspace setup step (`.maocode/workspace.json`); it runs only in a trusted project. | `DECIDED` (owner, 2026-12-07) |
+| DF6 | An agent-runtimes setting `globalInstructions`, default on, decides whether a local Claude Code or OpenCode turn loads the person's own global instructions; off sets `CLAUDE_CODE_DISABLE_CLAUDE_MDS` (every CLAUDE.md) or an empty `OPENCODE_CONFIG_DIR`. Codex has no switch for `$CODEX_HOME/AGENTS.md`. | `DECIDED` (owner, 2026-12-07) |
 
 ## 5. Recipe for the lead (cachyos, one helper)
 

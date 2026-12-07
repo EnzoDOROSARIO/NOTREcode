@@ -146,6 +146,8 @@ export interface TurnDeps {
   readonly remoteSetup: ReadonlyArray<string> | undefined
   /** How long a turn on a fleet worker may run before the worker kills its process group. */
   readonly remoteTurnTimeoutMs: number
+  /** Whether a local CLI loads the person's own global instructions; false applies `protocol.withoutGlobalInstructions`. */
+  readonly globalInstructions: boolean
   /** maocode's MCP server, handed to each CLI turn that runs on this machine; absent when the gateway is off. */
   readonly mcpGateway: McpGatewayServer | undefined
   readonly publish: (event: AgentEvent) => Effect.Effect<void>
@@ -518,6 +520,32 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             dir => Effect.ignore(deps.fileSystem.remove(dir, { recursive: true })),
           )
 
+    const isolate = deps.globalInstructions ? undefined : deps.protocol.withoutGlobalInstructions
+
+    /**
+     * The environment that keeps a local CLI off the person's global instructions, in a directory removed however the
+     * attempt ends; nothing when they load (the default), the CLI has no switch, or the turn runs on a worker.
+     */
+    const withInstructionScope = <A, E, R>(
+      local: boolean,
+      use: (environment: Readonly<Record<string, string>>) => Effect.Effect<A, E, R>,
+    ): Effect.Effect<A, E | ExternalAgentFailure, R> =>
+      isolate === undefined || !local
+        ? use({})
+        : Effect.acquireUseRelease(
+            deps.fileSystem.makeTempDirectory({ prefix: 'maocode-agent-instructions-' }).pipe(
+              Effect.mapError(
+                error =>
+                  new ExternalAgentFailure({
+                    message: `could not create a directory to run the CLI without global instructions: ${error.message}`,
+                    hint: 'Check that the system temporary directory is writable (TMPDIR), or run `mao config set plugins.builtin.agent-runtimes.config.globalInstructions true`, then retry agent.run.',
+                  }),
+              ),
+            ),
+            dir => use(isolate(dir)),
+            dir => Effect.ignore(deps.fileSystem.remove(dir, { recursive: true })),
+          )
+
     /** One CLI process per account, until one is not refused or the attempts run out. */
     const attempts = Effect.gen(function* () {
       const failed: Array<string> = []
@@ -560,14 +588,18 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         yield* Ref.set(sessionId, resumable)
         yield* Ref.set(failure, null)
         const producedBefore = yield* Ref.get(produced)
-        const attempt = (exportDir: string | null) =>
+        // A lease naming a worker means the profile (and its quota) lives there: the CLI runs in that worker's snapshot.
+        const host = leased.host
+        const local = host === undefined || host === 'local'
+        const attempt = (exportDir: string | null, instructions: Readonly<Record<string, string>>) =>
           Effect.gen(function* () {
+            const leasedEnvironment =
+              deps.protocol.id === vibeProtocolId && deps.auth === 'oidc' ? { ...leased.environment, ...vibeSubscriptionEnvironment } : leased.environment
             const request = {
               binary: deps.binary,
               extraArgs: deps.args,
               cwd: root.root,
-              environment:
-                deps.protocol.id === vibeProtocolId && deps.auth === 'oidc' ? { ...leased.environment, ...vibeSubscriptionEnvironment } : leased.environment,
+              environment: { ...leasedEnvironment, ...instructions },
               protocol: deps.protocol,
               prompt,
               sessionId: resumable,
@@ -581,9 +613,6 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               onEvents,
               onNotifications,
             }
-            // A lease naming a worker means the profile (and its quota) lives there: the CLI runs in that worker's snapshot.
-            const host = leased.host
-            const local = host === undefined || host === 'local'
             if (!local && deps.protocol.promptOnSession === true)
               return yield* new ExternalAgentFailure({
                 message: `${deps.protocol.id} keeps a server per thread, which a worker cannot run for this turn (account ${leased.account ?? 'none'} lives on ${host})`,
@@ -628,7 +657,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             if (report !== undefined && exportDir !== null) yield* readReport(exportDir, report, outcome.signal !== null)
             return outcome
           })
-        const ran = yield* withReportDir(attempt).pipe(
+        const ran = yield* withReportDir(exportDir => withInstructionScope(local, instructions => attempt(exportDir, instructions))).pipe(
           Effect.map((result): AttemptOutcome => ({ _tag: 'Ran', result })),
           // Only the one positively classified refusal may re-lease: nothing ran, so nothing repeats.
           Effect.catchTag('RemoteTurnNotDispatched', refusal => Effect.succeed<AttemptOutcome>({ _tag: 'Absent', refusal })),

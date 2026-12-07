@@ -346,6 +346,9 @@ export const claudeCodeProtocol: ExternalProtocol = {
   args: claudeArgs,
   stdin: claudeStdin,
   parseLine: claudeEvents,
+  // `--setting-sources project,local` still reads `~/.claude/CLAUDE.md` (claude 2.1.314, measured): this switch drops every
+  // CLAUDE.md, the project's included, and keeps the OAuth login that `--bare` would refuse.
+  withoutGlobalInstructions: () => ({ CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1' }),
 }
 
 /**

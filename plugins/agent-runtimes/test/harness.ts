@@ -114,7 +114,7 @@ export interface SessionOptions {
   readonly mode: RuntimeMode | 'protocols'
   readonly vibeAuth?: 'cli' | 'oidc'
   /** Runtime options every CLI this boot loads takes: the limits a turn runs under. */
-  readonly runtimeOptions?: { readonly remoteTurnTimeoutMs?: number } | undefined
+  readonly runtimeOptions?: { readonly remoteTurnTimeoutMs?: number; readonly globalInstructions?: boolean } | undefined
   /**
    * In `protocols` mode: the providers this boot loads, each with the definition a distribution ships (its agent id, the
    * protocol id it names, its binary and args) and the protocols its boot resolves, which the harness provides as the
@@ -147,7 +147,11 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   if (options.mode === 'codex' || options.mode === 'both' || options.mode === 'hang-with-codex')
     runtimes.push(withSpawner(codexRuntime(fake(['--fake-codex'])), NodeServices.layer))
   if (options.mode === 'opencode' || options.mode === 'opencode-hang') {
-    const opencode = { binary: process.execPath, args: [options.fakeOpencode, ...(options.mode === 'opencode-hang' ? ['--fake-hang'] : [])] }
+    const opencode = {
+      binary: process.execPath,
+      args: [options.fakeOpencode, ...(options.mode === 'opencode-hang' ? ['--fake-hang'] : [])],
+      ...options.runtimeOptions,
+    }
     runtimes.push(withSpawner(opencodeRuntime(opencode), NodeServices.layer))
   }
   if (options.mode === 'copilot' || options.mode === 'copilot-hang') {

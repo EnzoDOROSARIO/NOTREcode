@@ -111,4 +111,7 @@ export const opencodeProtocol: ExternalProtocol = {
   args: opencodeArgs,
   stdin: prompt => prompt,
   parseLine: opencodeEvents,
+  // OpenCode reads its global AGENTS.md from its config directory (and `~/.claude/CLAUDE.md` when that is missing); its
+  // login lives in the data directory, so an empty config directory keeps the account and drops the instructions.
+  withoutGlobalInstructions: scratch => ({ OPENCODE_CONFIG_DIR: scratch, OPENCODE_DISABLE_CLAUDE_CODE_PROMPT: '1' }),
 }

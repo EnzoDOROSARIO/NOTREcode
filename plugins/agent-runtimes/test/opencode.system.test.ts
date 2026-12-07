@@ -5,8 +5,8 @@ import { usageReport } from '@maocode/observability'
 import { runsWatch } from '@maocode/runs'
 import { messagesSend, messagesWatch, type Message } from '@maocode/threads/contracts'
 import { approvalsPlugin } from '@maocode/tools-core'
-import { Deferred, Effect, Fiber, Stream } from 'effect'
-import { accountIn, detailOf, findPart, live, messagesOf, partsOf, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
+import { Deferred, Effect, Fiber, FileSystem, Stream } from 'effect'
+import { accountIn, detailOf, findPart, live, messagesOf, partsOf, scratch, session, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
 
 describe.concurrent('opencode run --format json', () => {
   live(
@@ -59,6 +59,46 @@ describe.concurrent('opencode run --format json', () => {
           assert.strictEqual(empty._tag, 'NothingToRun')
         }),
       ),
+    spawns(1),
+  )
+
+  live(
+    "loads the person's global instructions by default: OpenCode keeps its own config directory",
+    () =>
+      withSession('opencode', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('read the readme')
+          yield* kernel.invoke(agentRun, { threadId, agent: 'opencode', wait: true })
+          assert.include(textOf(yield* messagesOf(threadId)), 'config:global claude-prompt:on')
+        }),
+      ),
+    spawns(1),
+  )
+
+  live(
+    'globalInstructions: false runs OpenCode without its global AGENTS.md or ~/.claude/CLAUDE.md, in a directory the turn removes',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { ...dirs, mode: 'opencode', runtimeOptions: { globalInstructions: false } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const fs = yield* FileSystem.FileSystem
+            const threadId = yield* threadWith('read the readme')
+            const run = yield* kernel.invoke(agentRun, { threadId, agent: 'opencode', wait: true })
+            assert.strictEqual(run.state, 'completed')
+            const text = textOf(yield* messagesOf(threadId))
+            const config = /config:(\S+) claude-prompt:(\S+)/.exec(text)
+            assert.isNotNull(config, text)
+            if (config === null) return
+            assert.notStrictEqual(config[1], 'global')
+            assert.strictEqual(config[2], '1')
+            assert.isFalse(yield* fs.exists(config[1] ?? ''), 'the scratch config directory outlives its turn')
+          }),
+        )
+      }),
     spawns(1),
   )
 

@@ -595,6 +595,11 @@ const AgentRuntimesConfig = Schema.Struct({
       "Hand each Claude Code and Codex turn on this machine maocode's own MCP server (`mao mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
     default: true,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  globalInstructions: Schema.Boolean.annotate({
+    description:
+      "Let Claude Code and OpenCode load your own global instructions (`~/.claude/CLAUDE.md`, `~/.config/opencode/AGENTS.md`) in a turn on this machine. Off runs them with the thread's instructions only (Claude Code then skips every CLAUDE.md); Codex has no switch and always reads `$CODEX_HOME/AGENTS.md`. Default true.",
+    default: true,
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
 })
 
 const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
@@ -623,8 +628,12 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
       const platform = Layer.merge(options.platform, protocolsLayer)
       // Opt-in for every runtime: the same install runs on whichever worker holds the turn's account, and none by default.
       const setup = config.remoteSetup === undefined ? {} : { remoteSetup: [...config.remoteSetup] }
-      // Every one of them runs a remote turn under the same limit; unset leaves each runtime's own default.
-      const turnLimits = config.remoteTurnTimeoutMs === undefined ? {} : { remoteTurnTimeoutMs: config.remoteTurnTimeoutMs }
+      // Every one of them runs a remote turn under the same limit (unset leaves each runtime's own default) and loads the
+      // person's global instructions or not alike.
+      const turnOptions =
+        config.remoteTurnTimeoutMs === undefined
+          ? { globalInstructions: config.globalInstructions }
+          : { globalInstructions: config.globalInstructions, remoteTurnTimeoutMs: config.remoteTurnTimeoutMs }
       // The config Schema decodes `auth` with `oidc` as its default, so a profile that sets nothing bills the subscription.
       const auth = config.auth
       // The gateway reaches this installation, whose home is known only once the runtime resolved it at setup.
@@ -640,15 +649,15 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
             })
           : plugin
       return [
-        gatewayed(withSetupServices<EventBus, PlatformServices>(claudeCodeRuntime({ ...turnLimits, ...setup }), platform)),
-        gatewayed(withSetupServices<EventBus, PlatformServices>(codexRuntime({ ...turnLimits, ...setup }), platform)),
-        withSetupServices<EventBus, PlatformServices>(copilotRuntime({ ...turnLimits, ...setup }), platform),
+        gatewayed(withSetupServices<EventBus, PlatformServices>(claudeCodeRuntime({ ...turnOptions, ...setup }), platform)),
+        gatewayed(withSetupServices<EventBus, PlatformServices>(codexRuntime({ ...turnOptions, ...setup }), platform)),
+        withSetupServices<EventBus, PlatformServices>(copilotRuntime({ ...turnOptions, ...setup }), platform),
         // Command Code is keyed: it leases an `api/commandcode` account and never runs on an ambient key or `cmd login`,
         // so it takes neither the subscription `auth` mode nor a worker (`remoteSetup`): its key is set in the child here.
-        withSetupServices<EventBus, PlatformServices>(commandcodeRuntime(turnLimits), platform),
-        withSetupServices<EventBus, PlatformServices>(opencodeRuntime({ ...turnLimits, ...setup }), platform),
-        withSetupServices<EventBus, PlatformServices>(piRuntime({ ...turnLimits, ...setup }), platform),
-        withSetupServices<EventBus, PlatformServices>(vibeRuntime({ auth, ...turnLimits, ...setup }), platform),
+        withSetupServices<EventBus, PlatformServices>(commandcodeRuntime(turnOptions), platform),
+        withSetupServices<EventBus, PlatformServices>(opencodeRuntime({ ...turnOptions, ...setup }), platform),
+        withSetupServices<EventBus, PlatformServices>(piRuntime({ ...turnOptions, ...setup }), platform),
+        withSetupServices<EventBus, PlatformServices>(vibeRuntime({ auth, ...turnOptions, ...setup }), platform),
       ]
     },
   })
