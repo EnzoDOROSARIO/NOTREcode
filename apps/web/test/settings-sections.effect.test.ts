@@ -150,6 +150,20 @@ describe('web: Settings sections island', () => {
     }),
   )
 
+  /**
+   * Owner r70 council: a phone stacked "Search settings" over "Filter sections", two fields for one search. As VS Code's
+   * single settings search does, the phone keeps the one above the list, which already narrows the sections by their
+   * names and by the settings they hold (`SettingsGroups.matches`); the list's own filter is the wide screen's.
+   */
+  it.effect('a phone draws no second filter over its list: the settings search above it narrows the sections', () =>
+    Effect.gen(function* () {
+      const phone = yield* opened({ phone: true })
+      phone.expect(Locator.attr('id', 'settings-sections-filter')).toBeAbsent().expect(row('general')).toExist()
+      const wide = yield* opened()
+      wide.expect(Locator.attr('id', 'settings-sections-filter')).toExist()
+    }),
+  )
+
   it.effect('a phone opens a section pushed, draws Back with its title, and Back returns the focus to the row', () =>
     Effect.gen(function* () {
       const s = yield* opened({ phone: true })

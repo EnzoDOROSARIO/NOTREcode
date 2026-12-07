@@ -401,7 +401,7 @@ export const SettingsSections = SettingsSectionsDef.make({
           .children(h.span.class(classes(iconMasks.chevron, styles.backIcon)).attr('aria-hidden', 'true'), 'Back'),
         h.span.class(styles.phoneTitle).children(facts.activeLabel === '' ? 'Settings' : facts.activeLabel),
       )
-    const words = model.filter.trim().toLowerCase()
+    const words = facts.phone ? '' : model.filter.trim().toLowerCase()
     const groups = facts.groups.flatMap(group => {
       const sections = words === '' ? group.sections : group.sections.filter(section => section.label.toLowerCase().includes(words))
       return sections.length === 0 ? [] : [{ ...group, sections }]
@@ -426,20 +426,24 @@ export const SettingsSections = SettingsSectionsDef.make({
           originButton('harness', 'maocode', facts.counts.harness),
           originButton('plugins', 'Plugins', facts.counts.plugins),
         ),
-      h.label.class(styles.filterBox).children(
-        h.span.class(classes(iconMasks.search, styles.filterIcon)).attr('aria-hidden', 'true'),
-        h.input
-          .attr('id', 'settings-sections-filter')
-          .attr('type', 'search')
-          .attr('aria-label', 'Filter sections')
-          .attr('placeholder', 'Filter sections')
-          .attr('autocomplete', 'off')
-          .attr('spellcheck', 'false')
-          .class(styles.filter)
-          .value(model.filter)
-          .on('input', ({ value }) => SettingsSectionsMessage.Filtered({ value }))
-          .on('keydown', ({ key }) => (key === 'Escape' && model.filter !== '' ? SettingsSectionsMessage.Filtered({ value: '' }) : undefined)),
-      ),
+      // A phone has one search, above this list (VS Code's settings search): it narrows the sections by their names and
+      // by the settings they hold, so a second field over the list would only repeat it.
+      facts.phone
+        ? null
+        : h.label.class(styles.filterBox).children(
+            h.span.class(classes(iconMasks.search, styles.filterIcon)).attr('aria-hidden', 'true'),
+            h.input
+              .attr('id', 'settings-sections-filter')
+              .attr('type', 'search')
+              .attr('aria-label', 'Filter sections')
+              .attr('placeholder', 'Filter sections')
+              .attr('autocomplete', 'off')
+              .attr('spellcheck', 'false')
+              .class(styles.filter)
+              .value(model.filter)
+              .on('input', ({ value }) => SettingsSectionsMessage.Filtered({ value }))
+              .on('keydown', ({ key }) => (key === 'Escape' && model.filter !== '' ? SettingsSectionsMessage.Filtered({ value: '' }) : undefined)),
+          ),
       // Modified with nothing modified is not a search that missed: it says nothing differs (dogfood 2026-12-04 #16).
       flat.length === 0
         ? h.p
