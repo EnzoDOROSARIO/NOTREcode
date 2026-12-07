@@ -1,4 +1,5 @@
 import {
+  type ConfigExport,
   ConfigKeyUnknown,
   configDiff,
   configExport,
@@ -413,13 +414,21 @@ const exportDocument = (options: {
       yield* fs
         .writeFileString(options.out, `${text}\n`)
         .pipe(Effect.mapError(error => failure(`${options.out} cannot be written: ${error.message}`, 'Pick a writable path.')))
-      yield* out.status(`wrote ${options.out}: ${result.document.settings.length} settings`)
+      yield* out.status(`wrote ${options.out}: ${exportedParts(result.document).join(', ')} (${result.bytes} bytes)`)
     }
     if (result.document.secrets.length > 0)
       yield* out.status(`secrets are exported as references only: ${result.document.secrets.map(alias => `secret:${alias}`).join(', ')}`)
     if (result.redacted.length > 0) yield* out.status(`replaced values that looked like credentials: ${result.redacted.join(', ')}`)
     for (const skipped of result.skipped) yield* out.status(`left out ${skipped.section}: ${skipped.reason}`)
   })
+
+/** What a written export holds, part by part: the settings, then each section it carries. */
+const exportedParts = (document: ConfigExport) => [
+  TextKit.plural({ count: document.settings.length, one: 'setting' }),
+  ...(document.sections?.layouts === undefined ? [] : [TextKit.plural({ count: document.sections.layouts.presets.length, one: 'layout' })]),
+  ...(document.sections?.packs === undefined ? [] : [TextKit.plural({ count: document.sections.packs.packs.length, one: 'pack' })]),
+  ...(document.sections?.skills === undefined ? [] : [TextKit.plural({ count: document.sections.skills.skills.length, one: 'skill' })]),
+]
 
 const allSections: ReadonlyArray<SectionName> = ['layouts', 'packs', 'skills', 'themes']
 
