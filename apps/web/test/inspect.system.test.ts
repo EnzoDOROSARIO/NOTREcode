@@ -59,6 +59,44 @@ const inspectUi = (page: Page, label: string) =>
     yield* pressKey(page, 'Enter')
   })
 
+const paletteKey = process.platform === 'darwin' ? 'Meta+k' : 'Control+k'
+
+/**
+ * Opens the command palette, types a query and presses the row whose value it names. Enabling a plugin redraws the shell
+ * live, and a redraw landing on these keystrokes swallows the shortcut or swaps the open palette away (the field detaches
+ * under the next fill), which is how this case failed 3 runs in 10. The wait is the field keeping the text before the row
+ * is pressed, retried instead of a fixed pause; the assertions after it are unchanged.
+ */
+const paletteRun = (options: { readonly page: Page; readonly text: string; readonly value: string }) =>
+  Effect.gen(function* () {
+    const field = options.page.locator('#palette-input')
+    const row = options.page.locator(`#palette-list [data-value="${options.value}"]`).first()
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const done = yield* Effect.promise(async () => {
+        try {
+          if (!(await field.isVisible())) await options.page.keyboard.press(paletteKey)
+          await field.waitFor({ state: 'visible', timeout: 8_000 })
+          await field.fill(options.text)
+          if ((await field.inputValue()) !== options.text) return false
+          await row.waitFor({ state: 'visible', timeout: 8_000 })
+          await row.click()
+          return true
+        } catch {
+          return false
+        }
+      })
+      if (done) return
+      // A palette left open on the query stays: the next attempt types into it again rather than pressing the toggle.
+      yield* Effect.promise(() =>
+        field.waitFor({ state: 'detached', timeout: 2_000 }).then(
+          () => undefined,
+          () => undefined,
+        ),
+      )
+    }
+    yield* waitStep({ page: options.page, step: `the ${options.value} row`, locator: row })
+  })
+
 describe('inspect', () => {
   it.live(
     'outlines the hovered item, pins it in the docked panel, walks the slot tree by key, acts with Undo, and opens a bottom sheet on a phone',
@@ -206,9 +244,7 @@ describe('inspect', () => {
         // Enabled while the page is open, as Discover's Enable does: no reload.
         yield* maoCli(session.home, ['plugins', 'enable', 'inspect'])
         yield* seeAttached(page, '[data-inspect="off"]')
-        yield* pressKey(page, process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
-        yield* fill(page, '#palette-input', 'Inspect')
-        yield* Effect.promise(() => page.locator('#palette-list [data-value="action:panel.open:inspect"]').first().click())
+        yield* paletteRun({ page, text: 'Inspect', value: 'action:panel.open:inspect' })
         yield* waitStep({ page, step: 'the empty Inspect tab', locator: page.locator(panel, { hasText: 'Pick an item' }), state: 'visible' })
 
         // Alt+click with the mode off pins into the empty tab.
@@ -225,9 +261,7 @@ describe('inspect', () => {
 
         // Anything on the page answers, not only the slot items: before r34, 132 of 144 sampled points sat outside every
         // slot item and a pick there did nothing. A panel's body names the panel kind and the plugin that declares it.
-        yield* pressKey(page, process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
-        yield* fill(page, '#palette-input', 'Notifications')
-        yield* Effect.promise(() => page.locator('#palette-list [data-value="action:panel.open:notification-inbox"]').first().click())
+        yield* paletteRun({ page, text: 'Notifications', value: 'action:panel.open:notification-inbox' })
         const body = page.locator('[data-wb-kind="notification-inbox"]').first()
         yield* waitStep({ page, step: 'the Notifications panel', locator: body, state: 'visible' })
         yield* Effect.promise(() => body.click({ modifiers: ['Alt'], position: { x: 40, y: 200 } }))
