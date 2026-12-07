@@ -1,0 +1,38 @@
+{
+  "title": "Plan the change, then implement windows() to its spec",
+  "prompt": "Read `docs/SPEC.md`; `src/window.js` is a stub and `test/window.test.js` fails.\n\nWrite `PLAN.md` **before** the code: its first line is exactly `# Plan`, then at least three checklist steps, each a line starting with `- [x] `, one per file or check you used, naming every source file you changed by path (at least `src/window.js` and `src/index.js`) and the check you ran (`node --test`).\nThen implement the spec: `windows(items, size)` in `src/window.js`, re-exported from `src/index.js`, with `node --test` green.\nDo not edit `test/window.test.js`: the checks also cover the edge cases the spec lists (size 1, a size larger than the list, empty input, non-integer sizes, no mutation).",
+  "fixture": "fixtures/hard-plan-then-build",
+  "scorers": [
+    {
+      "type": "command",
+      "run": "node --test",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "node --input-type=module -e \"import assert from 'node:assert/strict';\nimport { windows } from './src/window.js';\nassert.deepEqual(windows([], 3), []);\nassert.deepEqual(windows([1], 3), [[1]]);\nassert.deepEqual(windows([1, 2], 1), [[1], [2]]);\nassert.throws(() => windows([1], -1), RangeError);\nassert.throws(() => windows([1], 1.5), RangeError);\nassert.throws(() => windows([1], Number.NaN), RangeError);\nconst input = [1, 2, 3];\nconst out = windows(input, 2);\nassert.notStrictEqual(out[0], input);\nassert.deepEqual(input, [1, 2, 3]);\"",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "test -f PLAN.md && test \"$(head -n 1 PLAN.md)\" = '# Plan' && test \"$(grep -c '^- \\[x\\] ' PLAN.md)\" -ge 3 && grep -q 'src/window.js' PLAN.md && grep -q 'src/index.js' PLAN.md && grep -q 'node --test' PLAN.md",
+      "weight": 2
+    },
+    {
+      "type": "command",
+      "run": "node --input-type=module -e \"import assert from 'node:assert/strict';\nimport { windows } from './src/index.js';\nassert.deepEqual(windows([1, 2, 3], 2), [[1, 2], [3]]);\"",
+      "weight": 1
+    },
+    {
+      "type": "file-equals",
+      "path": "test/window.test.js",
+      "content": "import assert from 'node:assert/strict'\nimport test from 'node:test'\nimport { windows } from '../src/window.js'\n\ntest('chunks items into windows of size', () => {\n  assert.deepEqual(windows([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]])\n})\n\ntest('a window size below one is refused', () => {\n  assert.throws(() => windows([1], 0), RangeError)\n})\n",
+      "weight": 1
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 45000,
+    "output": 3500
+  }
+}

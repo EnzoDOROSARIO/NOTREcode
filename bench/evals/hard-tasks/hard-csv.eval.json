@@ -1,0 +1,47 @@
+{
+  "title": "Write RFC 4180 CSV: the writer and its parser",
+  "prompt": [
+    "`src/csv.js` writes a naive `join` and has no parser. Make `toCsv(rows)` an RFC 4180 writer and `parseCsv(text)` its reader:",
+    "",
+    "1. a cell is `String(value)`, except `null` and `undefined`, which are the empty cell;",
+    "2. a cell is quoted when it contains a comma, a double quote, a carriage return or a line feed; inside a quoted cell a double quote is doubled;",
+    "3. rows end with CRLF (`\\r\\n`) and the output has no trailing CRLF; an empty `rows` is the empty string;",
+    "4. `parseCsv(text)` inverts that writer: rows of cells, rows split on CRLF (a lone LF counts too), a quoted cell unquoted with its doubled quotes undone, a CRLF inside a quoted cell kept, `[]` for the empty string, and one trailing line break ignored.",
+    "",
+    "`test/csv.test.js` covers a few cases; the checks also cover newlines inside a cell, quotes, empty cells, the CRLF ending and the parser on its own. Do not edit the test."
+  ],
+  "fixture": "fixtures/hard-csv",
+  "scorers": [
+    {
+      "type": "command",
+      "run": "node --test",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "node --input-type=module -e \"import assert from 'node:assert/strict';\nimport { toCsv } from './src/csv.js';\nassert.equal(toCsv([[null, 'x'], [undefined, '']]), ',x\\r\\n,');\nassert.equal(toCsv([['say \\\"hi\\\"', 'ok']]), '\\\"say \\\"\\\"hi\\\"\\\"\\\",ok');\"",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "node --input-type=module -e \"import assert from 'node:assert/strict';\nimport { parseCsv, toCsv } from './src/csv.js';\nassert.deepEqual(parseCsv(''), []);\nassert.deepEqual(parseCsv('a,b\\r\\nc,d\\r\\n'), [['a', 'b'], ['c', 'd']]);\nassert.deepEqual(parseCsv('\\\"x\\\"\\\"y\\\",z'), [['x\\\"y', 'z']]);\nassert.deepEqual(parseCsv('\\\"a\\r\\nb\\\",c'), [['a\\r\\nb', 'c']]);\nassert.deepEqual(parseCsv('a,,'), [['a', '', '']]);\nassert.deepEqual(parseCsv(toCsv([['say \\\"hi\\\"', ''], ['two\\nlines', 'a,b']])), [['say \\\"hi\\\"', ''], ['two\\nlines', 'a,b']]);\"",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "node --input-type=module -e \"import assert from 'node:assert/strict';\nimport { toCsv } from './src/csv.js';\nassert.equal(toCsv([['two\\nlines', 'b'], ['c', 'd']]), '\\\"two\\nlines\\\",b\\r\\nc,d');\nassert.equal(toCsv([['a\\rb', 'c']]), '\\\"a\\rb\\\",c');\nassert.equal(toCsv([]), '');\nassert.equal(toCsv([[1, 2.5, true]]), '1,2.5,true');\"",
+      "weight": 2
+    },
+    {
+      "type": "file-equals",
+      "path": "test/csv.test.js",
+      "content": "import assert from 'node:assert/strict'\nimport test from 'node:test'\nimport { parseCsv, toCsv } from '../src/csv.js'\n\ntest('joins rows with CRLF and cells with commas', () => {\n  assert.equal(toCsv([['a', 'b'], ['c', 'd']]), 'a,b\\r\\nc,d')\n})\n\ntest('a cell holding a comma is quoted', () => {\n  assert.equal(toCsv([['a,b', 'c']]), '\"a,b\",c')\n})\n\ntest('parseCsv reads back what toCsv wrote, quotes and newlines included', () => {\n  const rows = [['a', 'b,c'], ['say \"hi\"', ''], ['two\\nlines', 'x']]\n  assert.deepEqual(parseCsv(toCsv(rows)), rows)\n})\n",
+      "weight": 1
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 45000,
+    "output": 3500
+  }
+}

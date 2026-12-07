@@ -1,0 +1,38 @@
+{
+  "title": "Diagnose five failing tests down to three root causes, one of them shared",
+  "prompt": [
+    "`node --test` fails in five tests across five modules. Fix the sources so that every test passes, without editing any test file.",
+    "",
+    "The failing tests do not all have their own cause: read `src/shared.js` (its doc comment is the contract) before you touch it, since two of the modules go through it.",
+    "Keep every exported function's name and shape."
+  ],
+  "fixture": "fixtures/hard-multi-bug",
+  "scorers": [
+    {
+      "type": "command",
+      "run": "node --test",
+      "weight": 4
+    },
+    {
+      "type": "command",
+      "run": "node --input-type=module -e \"import assert from 'node:assert/strict';\nimport { clamp } from './src/shared.js';\nassert.equal(clamp(Number.NaN, 0, 100), 0);\nassert.equal(clamp(Number.NaN, -5, 5), -5);\nassert.equal(clamp(5, 0, 10), 5);\"",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "node --input-type=module -e \"import assert from 'node:assert/strict';\nimport { mean } from './src/c.js';\nimport { topN } from './src/d.js';\nimport { barWidth } from './src/a.js';\nimport { bucket } from './src/b.js';\nassert.equal(mean([]), 0);\nassert.deepEqual(topN([5, 1, 3], 2), [5, 3]);\nassert.equal(barWidth(Number.NaN), 0);\nassert.equal(bucket(Number.NaN), 0);\"",
+      "weight": 3
+    },
+    {
+      "type": "file-equals",
+      "path": "test/shared.test.js",
+      "content": "import assert from 'node:assert/strict'\nimport test from 'node:test'\nimport { clamp } from '../src/shared.js'\n\ntest('a value inside the bounds is kept, and the bounds hold the rest', () => {\n  assert.equal(clamp(5, 0, 10), 5)\n  assert.equal(clamp(-1, 0, 10), 0)\n  assert.equal(clamp(11, 0, 10), 10)\n  assert.equal(clamp(-7, -5, 5), -5)\n})\n",
+      "weight": 1
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 45000,
+    "output": 3500
+  }
+}

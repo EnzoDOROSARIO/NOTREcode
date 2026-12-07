@@ -1,0 +1,38 @@
+{
+  "title": "Rank a leaderboard with ties, disqualifications and rounding",
+  "prompt": "`src/rank.js` ranks a leaderboard and gets the easy case right. The rules are:\n1. most points first; ties break by most wins, then by name in ascending code-point order (plain `<`, not a locale collator);\n2. an entry with `disqualified: true` is left out;\n3. points are rounded to two decimals (half away from zero, as `Math.round` does) and every kept entry has a number there; a missing `points` or `wins` counts as 0;\n4. the input array and its entries must not be mutated: return a new array of new entries.\n\n`test/rank.test.js` fails; make every test pass without editing it.\nKeep the export `rank(entries)` and each entry's own fields (add nothing but the normalized `points` and `wins`).",
+  "fixture": "fixtures/hard-rank-ties",
+  "scorers": [
+    {
+      "type": "command",
+      "run": "node --test",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "node --input-type=module -e \"import assert from 'node:assert/strict';\nimport { rank } from './src/rank.js';\nconst ranked = rank([{ name: 'zoe', points: 10, wins: 2 }, { name: 'amy', points: 10, wins: 2 }, { name: 'bob', points: 10, wins: 5 }]);\nassert.deepEqual(ranked.map(one => one.name), ['bob', 'amy', 'zoe']);\"",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "node --input-type=module -e \"import assert from 'node:assert/strict';\nimport { rank } from './src/rank.js';\nconst kept = rank([{ name: 'a', points: 1.006 }, { name: 'b', points: 2.004, disqualified: true }, { name: 'c', points: -3, wins: 1 }]);\nassert.deepEqual(kept.map(one => [one.name, one.points]), [['a', 1.01], ['c', -3]]);\nconst missing = rank([{ name: 'a' }, { name: 'b', points: 0, wins: 2 }]);\nassert.deepEqual(missing.map(one => [one.name, one.points, one.wins]), [['b', 0, 2], ['a', 0, 0]]);\"",
+      "weight": 2
+    },
+    {
+      "type": "command",
+      "run": "node --input-type=module -e \"import assert from 'node:assert/strict';\nimport { rank } from './src/rank.js';\nconst input = [{ name: 'a', points: 1 }, { name: 'b', points: 2 }];\nconst copy = JSON.parse(JSON.stringify(input));\nconst ranked = rank(input);\nassert.notStrictEqual(ranked, input);\nassert.deepEqual(input, copy);\nassert.notStrictEqual(ranked[0], input[1]);\"",
+      "weight": 2
+    },
+    {
+      "type": "file-equals",
+      "path": "test/rank.test.js",
+      "content": "import assert from 'node:assert/strict'\nimport test from 'node:test'\nimport { rank } from '../src/rank.js'\n\nconst entry = (name, points, wins = 0, extra = {}) => ({ name, points, wins, ...extra })\n\ntest('the most points ranks first', () => {\n  assert.deepEqual(rank([entry('a', 3), entry('b', 9)]).map(one => one.name), ['b', 'a'])\n})\n\ntest('equal points rank by wins, then by name', () => {\n  const ranked = rank([entry('zoe', 10, 2), entry('amy', 10, 2), entry('bob', 10, 5)])\n  assert.deepEqual(ranked.map(one => one.name), ['bob', 'amy', 'zoe'])\n})\n\ntest('a disqualified entry is left out, and points are rounded to two decimals', () => {\n  const ranked = rank([entry('a', 1.006), entry('b', 2.004, 0, { disqualified: true })])\n  assert.deepEqual(ranked.map(one => [one.name, one.points]), [['a', 1.01]])\n})\n",
+      "weight": 1
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 40000,
+    "output": 3000
+  }
+}

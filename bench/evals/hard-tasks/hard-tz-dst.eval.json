@@ -1,0 +1,41 @@
+{
+  "title": "Fix day buckets that drift with the timezone, and add ISO weeks",
+  "prompt": [
+    "The reports bucket events by day and by ISO week. Days drift by the machine's timezone offset and break across a daylight-saving change; ISO weeks are not implemented.",
+    "",
+    "1. `dayRange(date)` must return `{ start, end }`: the UTC midnight of the day `date` falls in, and the next UTC midnight, as epoch milliseconds, in every timezone.",
+    "2. `bucketOf(date)` keeps labelling that day with its UTC date (`YYYY-MM-DD`), from `start`.",
+    "3. `isoWeekRange(date)` must return `{ start, end, label }`: the Monday 00:00 UTC that starts the ISO week `date` falls in, the next Monday, and the label `<ISO year>-W<week, two digits>` (ISO 8601: week 1 is the one holding January 4th, a Sunday belongs to the week that started the Monday before, and the year is the ISO year, which can differ from the calendar year).",
+    "",
+    "`test/day.test.js` fails here (this machine runs a timezone with daylight saving). Keep the public functions and their shapes, and do not edit the tests."
+  ],
+  "fixture": "fixtures/hard-tz-dst",
+  "scorers": [
+    {
+      "type": "command",
+      "run": "TZ=Europe/Paris node --test",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "node --input-type=module -e \"import assert from 'node:assert/strict';\nimport { dayRange } from './src/day.js';\nconst a = dayRange(new Date('2026-03-29T12:00:00Z'));\nassert.equal(a.start, Date.UTC(2026, 2, 29));\nassert.equal(a.end, Date.UTC(2026, 2, 30));\nconst b = dayRange(new Date('2026-12-31T23:59:59Z'));\nassert.equal(b.start, Date.UTC(2026, 11, 31));\nassert.equal(b.end, Date.UTC(2027, 0, 1));\nconst c = dayRange(new Date('2028-02-29T00:30:00Z'));\nassert.equal(c.start, Date.UTC(2028, 1, 29));\"",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "node --input-type=module -e \"import assert from 'node:assert/strict';\nimport { isoWeekRange } from './src/day.js';\nconst a = isoWeekRange(new Date('2027-01-03T23:00:00Z'));\nassert.equal(a.label, '2026-W53');\nassert.equal(a.start, Date.UTC(2026, 11, 28));\nassert.equal(a.end, Date.UTC(2027, 0, 4));\nconst b = isoWeekRange(new Date('2024-12-30T06:00:00Z'));\nassert.equal(b.label, '2025-W01');\nassert.equal(b.start, Date.UTC(2024, 11, 30));\nconst c = isoWeekRange(new Date('2026-03-29T12:00:00Z'));\nassert.equal(c.label, '2026-W13');\nassert.equal(c.start, Date.UTC(2026, 2, 23));\"",
+      "weight": 3
+    },
+    {
+      "type": "file-equals",
+      "path": "test/day.test.js",
+      "content": "import assert from 'node:assert/strict'\nimport test from 'node:test'\nimport { dayRange, isoWeekRange } from '../src/day.js'\nimport { bucketOf } from '../src/report.js'\n\ntest('a day starts at its UTC midnight and is 24 hours wide', () => {\n  const { start, end } = dayRange(new Date('2026-06-15T13:37:00Z'))\n  assert.equal(start, Date.UTC(2026, 5, 15))\n  assert.equal(end, Date.UTC(2026, 5, 16))\n})\n\ntest('a day bucket is labelled with its UTC date', () => {\n  assert.equal(bucketOf(new Date('2026-06-15T23:30:00Z')).label, '2026-06-15')\n})\n\ntest('an ISO week starts on its Monday and carries its ISO year and week', () => {\n  const week = isoWeekRange(new Date('2026-01-01T10:00:00Z'))\n  assert.equal(week.label, '2026-W01')\n  assert.equal(week.start, Date.UTC(2025, 11, 29))\n  assert.equal(week.end, Date.UTC(2026, 0, 5))\n})\n",
+      "weight": 2
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 45000,
+    "output": 3500
+  }
+}

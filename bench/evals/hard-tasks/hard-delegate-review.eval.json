@@ -1,0 +1,41 @@
+{
+  "title": "Fix three modules across three subagents, then review what they left",
+  "prompt": [
+    "Three independent modules have one failing test each (`src/parse.js`, `src/money.js`, `src/queue.js`); `node --test` fails on all three.",
+    "",
+    "Work it as a delegation: call `agent.delegate` once with one task per module (a subagent per file, each told to fix its own module and not touch the tests), end your turn so the children run, then read what they left and review it (read the diffs, run `node --test`, fix anything they missed or broke yourself).",
+    "",
+    "Before you finish, write `REVIEW.md` with one line per module, in this shape, and nothing else needed:",
+    "`- src/parse.js \u2014 fixed` (the file path, then a dash, then what you found).",
+    "Do not edit the test files."
+  ],
+  "fixture": "fixtures/hard-delegate-review",
+  "scorers": [
+    {
+      "type": "command",
+      "run": "node --test",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "test -f REVIEW.md && grep -q '^- src/parse.js' REVIEW.md && grep -q '^- src/money.js' REVIEW.md && grep -q '^- src/queue.js' REVIEW.md",
+      "weight": 2
+    },
+    {
+      "type": "command",
+      "run": "test \"$(grep -c '^- src/' REVIEW.md)\" -ge 3",
+      "weight": 1
+    },
+    {
+      "type": "file-equals",
+      "path": "test/parse.test.js",
+      "content": "import assert from 'node:assert/strict'\nimport test from 'node:test'\nimport { parseCents } from '../src/parse.js'\n\ntest('a decimal amount becomes integer cents, without losing one to the float', () => {\n  assert.equal(parseCents('12.34'), 1234)\n  assert.equal(parseCents('0.07'), 7)\n})\n",
+      "weight": 1
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 45000,
+    "output": 3500
+  }
+}

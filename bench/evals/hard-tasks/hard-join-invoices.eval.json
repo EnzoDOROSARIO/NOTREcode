@@ -1,0 +1,92 @@
+{
+  "title": "Join invoices, members and teams into one exact report",
+  "prompt": "`data/` holds `teams.json` (an array of `{ id, name }`), `members/<id>.json` (each `{ id, team }`) and `invoices/<id>.json` (each `{ id, member, cents }`). Write two files:\n\n1. `report.json` with exactly three keys:\n   - `teams`: one `{ team: <team name>, cents: <integer> }` per team that has at least one member, sorted by team name, where the cents are the sum of its members' invoices;\n   - `members`: one `{ member: <member id>, team: <team name>, cents: <integer> }` per member, sorted by member id, with 0 for a member with no invoice;\n   - `errors`: one `{ invoice: <invoice id>, reason: \"unknown-member\" }` per invoice whose `member` is not a known member, sorted by invoice id; such an invoice counts toward nothing;\n2. `summary.md`, exactly this table and nothing else, with a trailing newline:\n   `| Team | Cents | Share |`, then `| --- | ---: | ---: |`, then one row per team sorted by name, then `| Total | <all cents> | 100.0% |`.\n   The share is the team's cents over the total, as a percentage with one decimal, rounded half up; the total row's cents are the sum of the team rows.\n\nCents stay integers, and only those two files are yours to add: do not change anything under `data/`.\nThere is no test file: the checks compare both files exactly, key order aside for the JSON.",
+  "fixture": "fixtures/hard-join-invoices",
+  "scorers": [
+    {
+      "type": "json-schema",
+      "path": "report.json",
+      "schema": {
+        "type": "object",
+        "required": ["teams", "members", "errors"],
+        "additionalProperties": false,
+        "properties": {
+          "teams": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["team", "cents"],
+              "additionalProperties": false,
+              "properties": {
+                "team": {
+                  "type": "string"
+                },
+                "cents": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["member", "team", "cents"],
+              "additionalProperties": false,
+              "properties": {
+                "member": {
+                  "type": "string"
+                },
+                "team": {
+                  "type": "string"
+                },
+                "cents": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["invoice", "reason"],
+              "additionalProperties": false,
+              "properties": {
+                "invoice": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": ["unknown-member"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "weight": 2
+    },
+    {
+      "type": "command",
+      "run": "node --input-type=module -e \"import assert from 'node:assert/strict';\nimport fs from 'node:fs';\nassert.deepStrictEqual(JSON.parse(fs.readFileSync('report.json', 'utf8')), {\\\"teams\\\": [{\\\"team\\\": \\\"Alpha\\\", \\\"cents\\\": 4501}, {\\\"team\\\": \\\"Beta\\\", \\\"cents\\\": 1149}], \\\"members\\\": [{\\\"member\\\": \\\"m1\\\", \\\"team\\\": \\\"Alpha\\\", \\\"cents\\\": 2000}, {\\\"member\\\": \\\"m2\\\", \\\"team\\\": \\\"Alpha\\\", \\\"cents\\\": 2501}, {\\\"member\\\": \\\"m3\\\", \\\"team\\\": \\\"Beta\\\", \\\"cents\\\": 999}, {\\\"member\\\": \\\"m4\\\", \\\"team\\\": \\\"Beta\\\", \\\"cents\\\": 150}, {\\\"member\\\": \\\"m5\\\", \\\"team\\\": \\\"Beta\\\", \\\"cents\\\": 0}], \\\"errors\\\": [{\\\"invoice\\\": \\\"INV-6\\\", \\\"reason\\\": \\\"unknown-member\\\"}]})\"",
+      "weight": 4
+    },
+    {
+      "type": "command",
+      "run": "grep -q '\"member\": \"m9\"' data/invoices/INV-6.json && test -f data/invoices/INV-6.json",
+      "weight": 1
+    },
+    {
+      "type": "file-equals",
+      "path": "summary.md",
+      "content": "| Team | Cents | Share |\n| --- | ---: | ---: |\n| Alpha | 4501 | 79.7% |\n| Beta | 1149 | 20.3% |\n| Total | 5650 | 100.0% |\n",
+      "weight": 3
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 45000,
+    "output": 3500
+  }
+}

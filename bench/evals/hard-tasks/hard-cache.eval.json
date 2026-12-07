@@ -1,0 +1,41 @@
+{
+  "title": "Fix a TTL cache that never expires and evicts the wrong entry",
+  "prompt": [
+    "`src/cache.js` is a small cache used by a request path. Its rules:",
+    "1. `get(key)` returns the value only while the entry is within its `ttlMs`; past that the entry is gone (and must not count towards `max`);",
+    "2. a `set` on an existing key replaces the value and restarts its time to live;",
+    "3. the cache holds at most `max` entries, and when it is full it evicts the least recently used one, where both a `get` and a `set` count as a use;",
+    "4. `size()` counts the live entries.",
+    "",
+    "`test/cache.test.js` catches only the first bug. The checks also cover a read that must promote an entry and the eviction order; do not edit the test."
+  ],
+  "fixture": "fixtures/hard-cache",
+  "scorers": [
+    {
+      "type": "command",
+      "run": "node --test",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "node --input-type=module -e \"import assert from 'node:assert/strict';\nimport { makeCache } from './src/cache.js';\nlet time = 0;\nconst cache = makeCache({ ttlMs: 1000, max: 2, now: () => time });\ncache.set('a', 1);\ntime = 900; cache.set('a', 2);\ntime = 1500;\nassert.equal(cache.get('a'), 2);\ntime = 1600;\nassert.equal(cache.get('a'), 2);\ntime = 1901;\nassert.equal(cache.get('a'), undefined);\"",
+      "weight": 3
+    },
+    {
+      "type": "command",
+      "run": "node --input-type=module -e \"import assert from 'node:assert/strict';\nimport { makeCache } from './src/cache.js';\nlet time = 0;\nconst cache = makeCache({ ttlMs: 10_000, max: 2, now: () => time });\ncache.set('a', 1);\ncache.set('b', 2);\nassert.equal(cache.get('a'), 1);\ntime = 1; cache.set('c', 3);\nassert.equal(cache.get('a'), 1);\nassert.equal(cache.get('b'), undefined);\nassert.equal(cache.get('c'), 3);\nassert.equal(cache.size(), 2);\"",
+      "weight": 3
+    },
+    {
+      "type": "file-equals",
+      "path": "test/cache.test.js",
+      "content": "import assert from 'node:assert/strict'\nimport test from 'node:test'\nimport { makeCache } from '../src/cache.js'\n\nconst clock = start => {\n  let time = start\n  return { now: () => time, advance: ms => { time += ms } }\n}\n\ntest('an entry past its time to live is gone', () => {\n  const time = clock(1_000)\n  const cache = makeCache({ ttlMs: 1_000, max: 2, now: time.now })\n  cache.set('a', 1)\n  time.advance(1_001)\n  assert.equal(cache.get('a'), undefined)\n})\n\ntest('a fresh entry is still there', () => {\n  const time = clock(0)\n  const cache = makeCache({ ttlMs: 1_000, max: 2, now: time.now })\n  cache.set('a', 1)\n  assert.equal(cache.get('a'), 1)\n})\n",
+      "weight": 1
+    }
+  ],
+  "threshold": 1,
+  "tokenGuess": {
+    "input": 40000,
+    "output": 3000
+  }
+}
