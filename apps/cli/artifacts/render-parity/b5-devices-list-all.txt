@@ -2,6 +2,7 @@ $ mao devices list --all
 dev_revoked · revoked Mar 9, 2024
   name      old-phone
   grants    @default
+  standing  paired device
   last seen Nov 14, 2023
   expires   expired Jun 15, 2025
   approvals you answer them
@@ -9,6 +10,7 @@ dev_revoked · revoked Mar 9, 2024
 dev_waiting · ! awaiting confirmation
   name      pixel-waiting
   grants    @default, @ui
+  standing  paired device
   last seen unknown
   expires   on Jan 15, 2027
   approvals it may approve runs
@@ -17,6 +19,7 @@ dev_waiting · ! awaiting confirmation
 dev_a · ✓ confirmed
   name      pixel
   grants    @default
+  standing  paired device
   last seen Nov 14, 2023
   expires   never; `mao devices revoke` ends it
   approvals you answer them
