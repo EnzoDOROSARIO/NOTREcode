@@ -780,6 +780,618 @@
         ]
       },
       {
+        "id": "ai-accounts-populated-status",
+        "label": "The status bar: three accounts, one nearly spent this session",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "accounts.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "account": {
+                    "id": "claude-work",
+                    "kind": "claude",
+                    "displayName": "Claude Work",
+                    "host": "local",
+                    "profileDir": "/home/pat/.maocode/accounts/claude-work",
+                    "secret": null,
+                    "provider": null,
+                    "enabled": true,
+                    "priority": 0,
+                    "labels": [],
+                    "allowExtraUsage": false,
+                    "createdAt": 1767225600000
+                  },
+                  "auth": {
+                    "account": "claude-work",
+                    "state": "authenticated",
+                    "method": "subscription",
+                    "detail": "Signed in.",
+                    "plan": "max",
+                    "checkedAt": 1767225600000
+                  },
+                  "quota": {
+                    "account": "claude-work",
+                    "state": "known",
+                    "windows": [
+                      {
+                        "id": "five_hour",
+                        "label": "Session",
+                        "kind": "session",
+                        "usedPercent": 86,
+                        "resetsAt": null,
+                        "windowMinutes": 300
+                      }
+                    ],
+                    "extraUsage": null,
+                    "plan": "max",
+                    "exhausted": false,
+                    "exhaustedUntil": null,
+                    "remainingPercent": 14,
+                    "reason": null,
+                    "checkedAt": 1767225600000
+                  }
+                },
+                {
+                  "account": {
+                    "id": "codex-pat",
+                    "kind": "codex",
+                    "displayName": "Codex Pat",
+                    "host": "local",
+                    "profileDir": "/home/pat/.maocode/accounts/codex-pat",
+                    "secret": null,
+                    "provider": null,
+                    "enabled": true,
+                    "priority": 0,
+                    "labels": [],
+                    "allowExtraUsage": false,
+                    "createdAt": 1767225600000
+                  },
+                  "auth": {
+                    "account": "codex-pat",
+                    "state": "authenticated",
+                    "method": "subscription",
+                    "detail": "Signed in.",
+                    "plan": "plus",
+                    "checkedAt": 1767225600000
+                  },
+                  "quota": {
+                    "account": "codex-pat",
+                    "state": "known",
+                    "windows": [
+                      {
+                        "id": "primary",
+                        "label": "Session",
+                        "kind": "session",
+                        "usedPercent": 34,
+                        "resetsAt": null,
+                        "windowMinutes": 300
+                      }
+                    ],
+                    "extraUsage": null,
+                    "plan": "plus",
+                    "exhausted": false,
+                    "exhaustedUntil": null,
+                    "remainingPercent": 66,
+                    "reason": null,
+                    "checkedAt": 1767225600000
+                  }
+                },
+                {
+                  "account": {
+                    "id": "codex-team",
+                    "kind": "codex",
+                    "displayName": "Codex Team",
+                    "host": "local",
+                    "profileDir": "/home/pat/.maocode/accounts/codex-team",
+                    "secret": null,
+                    "provider": null,
+                    "enabled": true,
+                    "priority": 0,
+                    "labels": [],
+                    "allowExtraUsage": false,
+                    "createdAt": 1767225600000
+                  },
+                  "auth": {
+                    "account": "codex-team",
+                    "state": "authenticated",
+                    "method": "subscription",
+                    "detail": "Signed in.",
+                    "plan": "team",
+                    "checkedAt": 1767225600000
+                  },
+                  "quota": {
+                    "account": "codex-team",
+                    "state": "known",
+                    "windows": [
+                      {
+                        "id": "secondary",
+                        "label": "Weekly",
+                        "kind": "weekly",
+                        "usedPercent": 12,
+                        "resetsAt": null,
+                        "windowMinutes": 10080
+                      }
+                    ],
+                    "extraUsage": null,
+                    "plan": "team",
+                    "exhausted": false,
+                    "exhaustedUntil": null,
+                    "remainingPercent": 88,
+                    "reason": null,
+                    "checkedAt": 1767225600000
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "operation": "accounts.refresh",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "account": {
+                    "id": "claude-work",
+                    "kind": "claude",
+                    "displayName": "Claude Work",
+                    "host": "local",
+                    "profileDir": "/home/pat/.maocode/accounts/claude-work",
+                    "secret": null,
+                    "provider": null,
+                    "enabled": true,
+                    "priority": 0,
+                    "labels": [],
+                    "allowExtraUsage": false,
+                    "createdAt": 1767225600000
+                  },
+                  "auth": {
+                    "account": "claude-work",
+                    "state": "authenticated",
+                    "method": "subscription",
+                    "detail": "Signed in.",
+                    "plan": "max",
+                    "checkedAt": 1767225600000
+                  },
+                  "quota": {
+                    "account": "claude-work",
+                    "state": "known",
+                    "windows": [
+                      {
+                        "id": "five_hour",
+                        "label": "Session",
+                        "kind": "session",
+                        "usedPercent": 86,
+                        "resetsAt": null,
+                        "windowMinutes": 300
+                      }
+                    ],
+                    "extraUsage": null,
+                    "plan": "max",
+                    "exhausted": false,
+                    "exhaustedUntil": null,
+                    "remainingPercent": 14,
+                    "reason": null,
+                    "checkedAt": 1767225600000
+                  }
+                },
+                {
+                  "account": {
+                    "id": "codex-pat",
+                    "kind": "codex",
+                    "displayName": "Codex Pat",
+                    "host": "local",
+                    "profileDir": "/home/pat/.maocode/accounts/codex-pat",
+                    "secret": null,
+                    "provider": null,
+                    "enabled": true,
+                    "priority": 0,
+                    "labels": [],
+                    "allowExtraUsage": false,
+                    "createdAt": 1767225600000
+                  },
+                  "auth": {
+                    "account": "codex-pat",
+                    "state": "authenticated",
+                    "method": "subscription",
+                    "detail": "Signed in.",
+                    "plan": "plus",
+                    "checkedAt": 1767225600000
+                  },
+                  "quota": {
+                    "account": "codex-pat",
+                    "state": "known",
+                    "windows": [
+                      {
+                        "id": "primary",
+                        "label": "Session",
+                        "kind": "session",
+                        "usedPercent": 34,
+                        "resetsAt": null,
+                        "windowMinutes": 300
+                      }
+                    ],
+                    "extraUsage": null,
+                    "plan": "plus",
+                    "exhausted": false,
+                    "exhaustedUntil": null,
+                    "remainingPercent": 66,
+                    "reason": null,
+                    "checkedAt": 1767225600000
+                  }
+                },
+                {
+                  "account": {
+                    "id": "codex-team",
+                    "kind": "codex",
+                    "displayName": "Codex Team",
+                    "host": "local",
+                    "profileDir": "/home/pat/.maocode/accounts/codex-team",
+                    "secret": null,
+                    "provider": null,
+                    "enabled": true,
+                    "priority": 0,
+                    "labels": [],
+                    "allowExtraUsage": false,
+                    "createdAt": 1767225600000
+                  },
+                  "auth": {
+                    "account": "codex-team",
+                    "state": "authenticated",
+                    "method": "subscription",
+                    "detail": "Signed in.",
+                    "plan": "team",
+                    "checkedAt": 1767225600000
+                  },
+                  "quota": {
+                    "account": "codex-team",
+                    "state": "known",
+                    "windows": [
+                      {
+                        "id": "secondary",
+                        "label": "Weekly",
+                        "kind": "weekly",
+                        "usedPercent": 12,
+                        "resetsAt": null,
+                        "windowMinutes": 10080
+                      }
+                    ],
+                    "extraUsage": null,
+                    "plan": "team",
+                    "exhausted": false,
+                    "exhaustedUntil": null,
+                    "remainingPercent": 88,
+                    "reason": null,
+                    "checkedAt": 1767225600000
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "operation": "accounts.working",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "account": "claude-work",
+                  "threads": ["thr_1"]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "ai-accounts-phone-status",
+        "label": "The account chips on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "accounts.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "account": {
+                    "id": "claude-work",
+                    "kind": "claude",
+                    "displayName": "Claude Work",
+                    "host": "local",
+                    "profileDir": "/home/pat/.maocode/accounts/claude-work",
+                    "secret": null,
+                    "provider": null,
+                    "enabled": true,
+                    "priority": 0,
+                    "labels": [],
+                    "allowExtraUsage": false,
+                    "createdAt": 1767225600000
+                  },
+                  "auth": {
+                    "account": "claude-work",
+                    "state": "authenticated",
+                    "method": "subscription",
+                    "detail": "Signed in.",
+                    "plan": "max",
+                    "checkedAt": 1767225600000
+                  },
+                  "quota": {
+                    "account": "claude-work",
+                    "state": "known",
+                    "windows": [
+                      {
+                        "id": "five_hour",
+                        "label": "Session",
+                        "kind": "session",
+                        "usedPercent": 86,
+                        "resetsAt": null,
+                        "windowMinutes": 300
+                      }
+                    ],
+                    "extraUsage": null,
+                    "plan": "max",
+                    "exhausted": false,
+                    "exhaustedUntil": null,
+                    "remainingPercent": 14,
+                    "reason": null,
+                    "checkedAt": 1767225600000
+                  }
+                },
+                {
+                  "account": {
+                    "id": "codex-pat",
+                    "kind": "codex",
+                    "displayName": "Codex Pat",
+                    "host": "local",
+                    "profileDir": "/home/pat/.maocode/accounts/codex-pat",
+                    "secret": null,
+                    "provider": null,
+                    "enabled": true,
+                    "priority": 0,
+                    "labels": [],
+                    "allowExtraUsage": false,
+                    "createdAt": 1767225600000
+                  },
+                  "auth": {
+                    "account": "codex-pat",
+                    "state": "authenticated",
+                    "method": "subscription",
+                    "detail": "Signed in.",
+                    "plan": "plus",
+                    "checkedAt": 1767225600000
+                  },
+                  "quota": {
+                    "account": "codex-pat",
+                    "state": "known",
+                    "windows": [
+                      {
+                        "id": "primary",
+                        "label": "Session",
+                        "kind": "session",
+                        "usedPercent": 34,
+                        "resetsAt": null,
+                        "windowMinutes": 300
+                      }
+                    ],
+                    "extraUsage": null,
+                    "plan": "plus",
+                    "exhausted": false,
+                    "exhaustedUntil": null,
+                    "remainingPercent": 66,
+                    "reason": null,
+                    "checkedAt": 1767225600000
+                  }
+                },
+                {
+                  "account": {
+                    "id": "codex-team",
+                    "kind": "codex",
+                    "displayName": "Codex Team",
+                    "host": "local",
+                    "profileDir": "/home/pat/.maocode/accounts/codex-team",
+                    "secret": null,
+                    "provider": null,
+                    "enabled": true,
+                    "priority": 0,
+                    "labels": [],
+                    "allowExtraUsage": false,
+                    "createdAt": 1767225600000
+                  },
+                  "auth": {
+                    "account": "codex-team",
+                    "state": "authenticated",
+                    "method": "subscription",
+                    "detail": "Signed in.",
+                    "plan": "team",
+                    "checkedAt": 1767225600000
+                  },
+                  "quota": {
+                    "account": "codex-team",
+                    "state": "known",
+                    "windows": [
+                      {
+                        "id": "secondary",
+                        "label": "Weekly",
+                        "kind": "weekly",
+                        "usedPercent": 12,
+                        "resetsAt": null,
+                        "windowMinutes": 10080
+                      }
+                    ],
+                    "extraUsage": null,
+                    "plan": "team",
+                    "exhausted": false,
+                    "exhaustedUntil": null,
+                    "remainingPercent": 88,
+                    "reason": null,
+                    "checkedAt": 1767225600000
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "operation": "accounts.refresh",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "account": {
+                    "id": "claude-work",
+                    "kind": "claude",
+                    "displayName": "Claude Work",
+                    "host": "local",
+                    "profileDir": "/home/pat/.maocode/accounts/claude-work",
+                    "secret": null,
+                    "provider": null,
+                    "enabled": true,
+                    "priority": 0,
+                    "labels": [],
+                    "allowExtraUsage": false,
+                    "createdAt": 1767225600000
+                  },
+                  "auth": {
+                    "account": "claude-work",
+                    "state": "authenticated",
+                    "method": "subscription",
+                    "detail": "Signed in.",
+                    "plan": "max",
+                    "checkedAt": 1767225600000
+                  },
+                  "quota": {
+                    "account": "claude-work",
+                    "state": "known",
+                    "windows": [
+                      {
+                        "id": "five_hour",
+                        "label": "Session",
+                        "kind": "session",
+                        "usedPercent": 86,
+                        "resetsAt": null,
+                        "windowMinutes": 300
+                      }
+                    ],
+                    "extraUsage": null,
+                    "plan": "max",
+                    "exhausted": false,
+                    "exhaustedUntil": null,
+                    "remainingPercent": 14,
+                    "reason": null,
+                    "checkedAt": 1767225600000
+                  }
+                },
+                {
+                  "account": {
+                    "id": "codex-pat",
+                    "kind": "codex",
+                    "displayName": "Codex Pat",
+                    "host": "local",
+                    "profileDir": "/home/pat/.maocode/accounts/codex-pat",
+                    "secret": null,
+                    "provider": null,
+                    "enabled": true,
+                    "priority": 0,
+                    "labels": [],
+                    "allowExtraUsage": false,
+                    "createdAt": 1767225600000
+                  },
+                  "auth": {
+                    "account": "codex-pat",
+                    "state": "authenticated",
+                    "method": "subscription",
+                    "detail": "Signed in.",
+                    "plan": "plus",
+                    "checkedAt": 1767225600000
+                  },
+                  "quota": {
+                    "account": "codex-pat",
+                    "state": "known",
+                    "windows": [
+                      {
+                        "id": "primary",
+                        "label": "Session",
+                        "kind": "session",
+                        "usedPercent": 34,
+                        "resetsAt": null,
+                        "windowMinutes": 300
+                      }
+                    ],
+                    "extraUsage": null,
+                    "plan": "plus",
+                    "exhausted": false,
+                    "exhaustedUntil": null,
+                    "remainingPercent": 66,
+                    "reason": null,
+                    "checkedAt": 1767225600000
+                  }
+                },
+                {
+                  "account": {
+                    "id": "codex-team",
+                    "kind": "codex",
+                    "displayName": "Codex Team",
+                    "host": "local",
+                    "profileDir": "/home/pat/.maocode/accounts/codex-team",
+                    "secret": null,
+                    "provider": null,
+                    "enabled": true,
+                    "priority": 0,
+                    "labels": [],
+                    "allowExtraUsage": false,
+                    "createdAt": 1767225600000
+                  },
+                  "auth": {
+                    "account": "codex-team",
+                    "state": "authenticated",
+                    "method": "subscription",
+                    "detail": "Signed in.",
+                    "plan": "team",
+                    "checkedAt": 1767225600000
+                  },
+                  "quota": {
+                    "account": "codex-team",
+                    "state": "known",
+                    "windows": [
+                      {
+                        "id": "secondary",
+                        "label": "Weekly",
+                        "kind": "weekly",
+                        "usedPercent": 12,
+                        "resetsAt": null,
+                        "windowMinutes": 10080
+                      }
+                    ],
+                    "extraUsage": null,
+                    "plan": "team",
+                    "exhausted": false,
+                    "exhaustedUntil": null,
+                    "remainingPercent": 88,
+                    "reason": null,
+                    "checkedAt": 1767225600000
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "operation": "accounts.working",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "account": "claude-work",
+                  "threads": ["thr_1"]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
         "id": "ai-accounts-phone-harnesses",
         "label": "The refused read on a phone",
         "state": "phone",
@@ -7192,7 +7804,7 @@
       },
       {
         "id": "drop-populated",
-        "label": "A file, a sealed secret and a peer build log arrived",
+        "label": "A screenshot, a file, a sealed secret and a peer build log arrived",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -7203,6 +7815,23 @@
               "output": {
                 "drops": [
                   {
+                    "id": "drp_4d5e6f7g8h9a2b3c",
+                    "from": "MacBook",
+                    "kind": "file",
+                    "name": "login-screen.png",
+                    "size": 433,
+                    "to": "owner",
+                    "risky": false,
+                    "mediaType": "image/png",
+                    "artifact": "sha256:5c3e0a8f1b2d4c6e8a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f",
+                    "note": null,
+                    "thread": null,
+                    "status": "delivered",
+                    "createdAt": 1767225600000,
+                    "expiresAt": 1767312000000,
+                    "viewOnce": false
+                  },
+                  {
                     "id": "drp_1a2b3c4d5e6f7g8h",
                     "from": "MacBook",
                     "kind": "file",
@@ -7210,6 +7839,8 @@
                     "size": 2048,
                     "to": "owner",
                     "risky": false,
+                    "mediaType": null,
+                    "artifact": null,
                     "note": null,
                     "thread": null,
                     "status": "delivered",
@@ -7225,6 +7856,8 @@
                     "size": 0,
                     "to": "owner",
                     "risky": false,
+                    "mediaType": null,
+                    "artifact": null,
                     "note": null,
                     "thread": null,
                     "status": "delivered",
@@ -7240,6 +7873,8 @@
                     "size": 184320,
                     "to": "owner",
                     "risky": false,
+                    "mediaType": null,
+                    "artifact": null,
                     "note": null,
                     "thread": null,
                     "status": "delivered",
@@ -7287,6 +7922,43 @@
                     "secretCapable": false
                   }
                 ]
+              }
+            }
+          },
+          {
+            "operation": "artifacts.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "artifact": {
+                  "id": "sha256:5c3e0a8f1b2d4c6e8a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f",
+                  "uri": "artifact:sha256:5c3e0a8f1b2d4c6e8a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f",
+                  "mediaType": "image/png",
+                  "size": 433,
+                  "name": "login-screen.png",
+                  "createdAt": 1767225600000,
+                  "createdBy": {
+                    "id": "owner",
+                    "kind": "human"
+                  },
+                  "thread": null,
+                  "pinned": false,
+                  "expiresAt": 1767312000000
+                },
+                "handle": {
+                  "token": "scene",
+                  "path": "/artifacts/sha256:5c3e0a8f1b2d4c6e8a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f?token=scene",
+                  "expiresAt": 1767312000000
+                },
+                "text": null,
+                "truncated": false,
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAAKAAAABkBAMAAADzmCa8AAAAMFBMVEUvb97c6PudvPD/0WZMf9Xwym+Psu44c9msqpbRu4HL3Ph2kbXWvn6hpZ2YoaKdo59/WBFPAAAACXBIWXMAAAsTAAALEwEAmpwYAAABJ0lEQVRYw+3WPw4BQRTH8S0E7TaKLRUuMJnERoKG6EeiRVxBIf5EQiPRKWidQeEAW9ArHEVrC3/2qXb3/SIT3vcAn+xkZ96M40iS9ENl9y4zr0vAnsuuQMA9H/QI6AISUEAuCN/Y8KMHHw6SZEPNYvwGccB+ArAUBywmScDv/BT4tpFk2qTYQP1UYAl09OIcwj8E4T8Fvm1SNl4bfT7ivJZRYXqJ8qbq0RXjZYIn6NchYEO9akM+0LxBjfjEiYp0AoCXKFgFrDjqIdacJ6Cas8EhBTts8EDBChtcULDMBgMK+mzQUFCzQfWRfSB8yfCfAt828I0NP3rw4UDHl6qDB2wNMLFHUXBr4yUFv0ad3AZ80Tuz56Jvtj6Wwufcyugd8DknSZI13QEdoxVLzPX0tQAAAABJRU5ErkJggg==",
+                "thumbnail": {
+                  "mediaType": "image/png",
+                  "width": 256,
+                  "height": 160,
+                  "hint": null
+                }
               }
             }
           }
@@ -7305,6 +7977,23 @@
               "output": {
                 "drops": [
                   {
+                    "id": "drp_4d5e6f7g8h9a2b3c",
+                    "from": "MacBook",
+                    "kind": "file",
+                    "name": "login-screen.png",
+                    "size": 433,
+                    "to": "owner",
+                    "risky": false,
+                    "mediaType": "image/png",
+                    "artifact": "sha256:5c3e0a8f1b2d4c6e8a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f",
+                    "note": null,
+                    "thread": null,
+                    "status": "delivered",
+                    "createdAt": 1767225600000,
+                    "expiresAt": 1767312000000,
+                    "viewOnce": false
+                  },
+                  {
                     "id": "drp_1a2b3c4d5e6f7g8h",
                     "from": "MacBook",
                     "kind": "file",
@@ -7312,6 +8001,8 @@
                     "size": 2048,
                     "to": "owner",
                     "risky": false,
+                    "mediaType": null,
+                    "artifact": null,
                     "note": null,
                     "thread": null,
                     "status": "delivered",
@@ -7327,6 +8018,8 @@
                     "size": 0,
                     "to": "owner",
                     "risky": false,
+                    "mediaType": null,
+                    "artifact": null,
                     "note": null,
                     "thread": null,
                     "status": "delivered",
@@ -7342,6 +8035,8 @@
                     "size": 184320,
                     "to": "owner",
                     "risky": false,
+                    "mediaType": null,
+                    "artifact": null,
                     "note": null,
                     "thread": null,
                     "status": "delivered",
@@ -7389,6 +8084,43 @@
                     "secretCapable": false
                   }
                 ]
+              }
+            }
+          },
+          {
+            "operation": "artifacts.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "artifact": {
+                  "id": "sha256:5c3e0a8f1b2d4c6e8a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f",
+                  "uri": "artifact:sha256:5c3e0a8f1b2d4c6e8a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f",
+                  "mediaType": "image/png",
+                  "size": 433,
+                  "name": "login-screen.png",
+                  "createdAt": 1767225600000,
+                  "createdBy": {
+                    "id": "owner",
+                    "kind": "human"
+                  },
+                  "thread": null,
+                  "pinned": false,
+                  "expiresAt": 1767312000000
+                },
+                "handle": {
+                  "token": "scene",
+                  "path": "/artifacts/sha256:5c3e0a8f1b2d4c6e8a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f?token=scene",
+                  "expiresAt": 1767312000000
+                },
+                "text": null,
+                "truncated": false,
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAAKAAAABkBAMAAADzmCa8AAAAMFBMVEUvb97c6PudvPD/0WZMf9Xwym+Psu44c9msqpbRu4HL3Ph2kbXWvn6hpZ2YoaKdo59/WBFPAAAACXBIWXMAAAsTAAALEwEAmpwYAAABJ0lEQVRYw+3WPw4BQRTH8S0E7TaKLRUuMJnERoKG6EeiRVxBIf5EQiPRKWidQeEAW9ArHEVrC3/2qXb3/SIT3vcAn+xkZ96M40iS9ENl9y4zr0vAnsuuQMA9H/QI6AISUEAuCN/Y8KMHHw6SZEPNYvwGccB+ArAUBywmScDv/BT4tpFk2qTYQP1UYAl09OIcwj8E4T8Fvm1SNl4bfT7ivJZRYXqJ8qbq0RXjZYIn6NchYEO9akM+0LxBjfjEiYp0AoCXKFgFrDjqIdacJ6Cas8EhBTts8EDBChtcULDMBgMK+mzQUFCzQfWRfSB8yfCfAt828I0NP3rw4UDHl6qDB2wNMLFHUXBr4yUFv0ad3AZ80Tuz56Jvtj6Wwufcyugd8DknSZI13QEdoxVLzPX0tQAAAABJRU5ErkJggg==",
+                "thumbnail": {
+                  "mediaType": "image/png",
+                  "width": 256,
+                  "height": 160,
+                  "hint": null
+                }
               }
             }
           }
@@ -13388,7 +14120,6 @@
                   "binary": 0
                 },
                 "repos": [],
-                "comments": [],
                 "truncated": false,
                 "note": "This thread has no workspace yet: create one with `mao workspaces create --thread <thread> --project <path>` (or let the agent create one) and its change set appears here."
               }
@@ -13553,21 +14284,31 @@
                   "binary": 1
                 },
                 "repos": [],
-                "comments": [
-                  {
-                    "id": "comment-1",
-                    "file": "src/app.ts",
-                    "line": 4,
-                    "side": "new",
-                    "hunk": 0,
-                    "body": "Name the budget this retries under.",
-                    "author": "you",
-                    "at": 1766000000000,
-                    "delivered": false
-                  }
-                ],
                 "truncated": false,
                 "note": null
+              }
+            }
+          },
+          {
+            "operation": "annotations.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "thread-review-scene",
+                "annotations": [
+                  {
+                    "id": "comment-1",
+                    "index": 1,
+                    "text": "retry(budget)",
+                    "comment": "Name the budget this retries under.",
+                    "messageId": "",
+                    "path": "src/app.ts",
+                    "startLine": 4,
+                    "endLine": 4,
+                    "side": "new",
+                    "createdAt": 1766000000000
+                  }
+                ]
               }
             }
           }
@@ -13708,21 +14449,31 @@
                   "binary": 1
                 },
                 "repos": [],
-                "comments": [
-                  {
-                    "id": "comment-1",
-                    "file": "src/app.ts",
-                    "line": 4,
-                    "side": "new",
-                    "hunk": 0,
-                    "body": "Name the budget this retries under.",
-                    "author": "you",
-                    "at": 1766000000000,
-                    "delivered": false
-                  }
-                ],
                 "truncated": false,
                 "note": null
+              }
+            }
+          },
+          {
+            "operation": "annotations.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "thread-review-scene",
+                "annotations": [
+                  {
+                    "id": "comment-1",
+                    "index": 1,
+                    "text": "retry(budget)",
+                    "comment": "Name the budget this retries under.",
+                    "messageId": "",
+                    "path": "src/app.ts",
+                    "startLine": 4,
+                    "endLine": 4,
+                    "side": "new",
+                    "createdAt": 1766000000000
+                  }
+                ]
               }
             }
           }
@@ -13863,19 +14614,6 @@
                   "binary": 1
                 },
                 "repos": [],
-                "comments": [
-                  {
-                    "id": "comment-1",
-                    "file": "src/app.ts",
-                    "line": 4,
-                    "side": "new",
-                    "hunk": 0,
-                    "body": "Name the budget this retries under.",
-                    "author": "you",
-                    "at": 1766000000000,
-                    "delivered": false
-                  }
-                ],
                 "truncated": false,
                 "note": null
               }
@@ -16412,12 +17150,56 @@
                     "fingerprint": "f2",
                     "viewed": false,
                     "hunks": []
+                  },
+                  {
+                    "path": "src/queue/drain.ts",
+                    "status": "modified",
+                    "additions": 6,
+                    "deletions": 3,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f3",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "src/queue/limits.ts",
+                    "status": "modified",
+                    "additions": 2,
+                    "deletions": 2,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f4",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "test/upload.test.ts",
+                    "status": "added",
+                    "additions": 41,
+                    "deletions": 0,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f5",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "docs/old-notes.md",
+                    "status": "deleted",
+                    "additions": 0,
+                    "deletions": 18,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f6",
+                    "viewed": false,
+                    "hunks": []
                   }
                 ],
                 "stats": {
-                  "files": 2,
-                  "additions": 14,
-                  "deletions": 1,
+                  "files": 6,
+                  "additions": 63,
+                  "deletions": 24,
                   "binary": 0
                 },
                 "repos": [],
@@ -16577,12 +17359,892 @@
                     "fingerprint": "f2",
                     "viewed": false,
                     "hunks": []
+                  },
+                  {
+                    "path": "src/queue/drain.ts",
+                    "status": "modified",
+                    "additions": 6,
+                    "deletions": 3,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f3",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "src/queue/limits.ts",
+                    "status": "modified",
+                    "additions": 2,
+                    "deletions": 2,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f4",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "test/upload.test.ts",
+                    "status": "added",
+                    "additions": 41,
+                    "deletions": 0,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f5",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "docs/old-notes.md",
+                    "status": "deleted",
+                    "additions": 0,
+                    "deletions": 18,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f6",
+                    "viewed": false,
+                    "hunks": []
                   }
                 ],
                 "stats": {
-                  "files": 2,
-                  "additions": 14,
-                  "deletions": 1,
+                  "files": 6,
+                  "additions": 63,
+                  "deletions": 24,
+                  "binary": 0
+                },
+                "repos": [],
+                "comments": [],
+                "truncated": false,
+                "note": null
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "tools-core-files-markdown",
+        "label": "README.md open, rendered",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "fs.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": ".",
+                "entries": [
+                  {
+                    "name": "node_modules",
+                    "kind": "directory",
+                    "ignored": true
+                  },
+                  {
+                    "name": "src",
+                    "kind": "directory",
+                    "ignored": false
+                  },
+                  {
+                    "name": "test",
+                    "kind": "directory",
+                    "ignored": false
+                  },
+                  {
+                    "name": "README.md",
+                    "kind": "file",
+                    "ignored": false
+                  },
+                  {
+                    "name": "package.json",
+                    "kind": "file",
+                    "ignored": false
+                  },
+                  {
+                    "name": "retry.ts",
+                    "kind": "file",
+                    "ignored": false
+                  }
+                ],
+                "total": 6,
+                "truncated": false
+              }
+            }
+          },
+          {
+            "operation": "fs.mentions",
+            "reply": {
+              "ok": true,
+              "output": {
+                "paths": ["src/upload.ts", "test/upload.test.ts", "src/upload-queue.ts"],
+                "total": 3,
+                "truncated": false
+              }
+            }
+          },
+          {
+            "operation": "fs.readText",
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": "README.md",
+                "text": "# upload-retry\n\nUploads files to the team bucket and retries a dropped connection with an exponential backoff, so a flaky network never loses a file. See [the design notes](docs/design.md) or the [Effect docs](https://effect.website).\n\n## Usage\n\n```ts\nimport { uploadWithRetry } from './retry.ts'\n\nawait Effect.runPromise(uploadWithRetry('report.pdf'))\n```\n\n## Options\n\n| Option | Default | What it does |\n| --- | --- | --- |\n| `base` | `500 millis` | The first wait after a dropped connection |\n| `cap` | `1 minute` | The longest wait between two tries |\n| `while` | `ConnectionDropped` | Which errors are retried |\n\n## Development\n\n1. `pnpm install`\n2. `pnpm test` runs the suite once; `pnpm run dev` watches.\n3. Open a pull request: **one change per revision**, with a test that fails before it.\n\n> The queue keeps the path and the workspace keeps the file, so a retry never reads a half-written copy.\n",
+                "bytes": 905,
+                "modifiedAt": 1796489400000
+              }
+            }
+          },
+          {
+            "operation": "reviews.threadDiff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "scene-thread",
+                "base": "zzzzzzzz",
+                "source": "jj",
+                "files": [
+                  {
+                    "path": "retry.ts",
+                    "oldPath": null,
+                    "status": "modified",
+                    "additions": 2,
+                    "deletions": 1,
+                    "binary": false,
+                    "fingerprint": "f1",
+                    "viewed": false,
+                    "hunks": [
+                      {
+                        "header": "@@ -2,4 +2,5 @@",
+                        "oldStart": 2,
+                        "oldLines": 4,
+                        "newStart": 2,
+                        "newLines": 5,
+                        "lines": [
+                          {
+                            "kind": "context",
+                            "text": "import { upload } from './src/upload.ts'",
+                            "oldLine": 2,
+                            "newLine": 2
+                          },
+                          {
+                            "kind": "context",
+                            "text": "",
+                            "oldLine": 3,
+                            "newLine": 3
+                          },
+                          {
+                            "kind": "delete",
+                            "text": "const delay = Schedule.spaced('1 second')",
+                            "oldLine": 4,
+                            "newLine": null
+                          },
+                          {
+                            "kind": "add",
+                            "text": "/** How long a dropped upload waits before its next try, doubling up to a minute. */",
+                            "oldLine": null,
+                            "newLine": 4
+                          },
+                          {
+                            "kind": "add",
+                            "text": "const backoff = Schedule.exponential('500 millis').pipe(Schedule.upTo('1 minute'))",
+                            "oldLine": null,
+                            "newLine": 5
+                          },
+                          {
+                            "kind": "context",
+                            "text": "",
+                            "oldLine": 5,
+                            "newLine": 6
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "path": "src/upload.ts",
+                    "oldPath": null,
+                    "status": "added",
+                    "additions": 12,
+                    "deletions": 0,
+                    "binary": false,
+                    "fingerprint": "f2",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "src/queue/drain.ts",
+                    "status": "modified",
+                    "additions": 6,
+                    "deletions": 3,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f3",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "src/queue/limits.ts",
+                    "status": "modified",
+                    "additions": 2,
+                    "deletions": 2,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f4",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "test/upload.test.ts",
+                    "status": "added",
+                    "additions": 41,
+                    "deletions": 0,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f5",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "docs/old-notes.md",
+                    "status": "deleted",
+                    "additions": 0,
+                    "deletions": 18,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f6",
+                    "viewed": false,
+                    "hunks": []
+                  }
+                ],
+                "stats": {
+                  "files": 6,
+                  "additions": 63,
+                  "deletions": 24,
+                  "binary": 0
+                },
+                "repos": [],
+                "comments": [],
+                "truncated": false,
+                "note": null
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "tools-core-files-markdown-phone",
+        "label": "README.md rendered on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "fs.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": ".",
+                "entries": [
+                  {
+                    "name": "node_modules",
+                    "kind": "directory",
+                    "ignored": true
+                  },
+                  {
+                    "name": "src",
+                    "kind": "directory",
+                    "ignored": false
+                  },
+                  {
+                    "name": "test",
+                    "kind": "directory",
+                    "ignored": false
+                  },
+                  {
+                    "name": "README.md",
+                    "kind": "file",
+                    "ignored": false
+                  },
+                  {
+                    "name": "package.json",
+                    "kind": "file",
+                    "ignored": false
+                  },
+                  {
+                    "name": "retry.ts",
+                    "kind": "file",
+                    "ignored": false
+                  }
+                ],
+                "total": 6,
+                "truncated": false
+              }
+            }
+          },
+          {
+            "operation": "fs.mentions",
+            "reply": {
+              "ok": true,
+              "output": {
+                "paths": ["src/upload.ts", "test/upload.test.ts", "src/upload-queue.ts"],
+                "total": 3,
+                "truncated": false
+              }
+            }
+          },
+          {
+            "operation": "fs.readText",
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": "README.md",
+                "text": "# upload-retry\n\nUploads files to the team bucket and retries a dropped connection with an exponential backoff, so a flaky network never loses a file. See [the design notes](docs/design.md) or the [Effect docs](https://effect.website).\n\n## Usage\n\n```ts\nimport { uploadWithRetry } from './retry.ts'\n\nawait Effect.runPromise(uploadWithRetry('report.pdf'))\n```\n\n## Options\n\n| Option | Default | What it does |\n| --- | --- | --- |\n| `base` | `500 millis` | The first wait after a dropped connection |\n| `cap` | `1 minute` | The longest wait between two tries |\n| `while` | `ConnectionDropped` | Which errors are retried |\n\n## Development\n\n1. `pnpm install`\n2. `pnpm test` runs the suite once; `pnpm run dev` watches.\n3. Open a pull request: **one change per revision**, with a test that fails before it.\n\n> The queue keeps the path and the workspace keeps the file, so a retry never reads a half-written copy.\n",
+                "bytes": 905,
+                "modifiedAt": 1796489400000
+              }
+            }
+          },
+          {
+            "operation": "reviews.threadDiff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "scene-thread",
+                "base": "zzzzzzzz",
+                "source": "jj",
+                "files": [
+                  {
+                    "path": "retry.ts",
+                    "oldPath": null,
+                    "status": "modified",
+                    "additions": 2,
+                    "deletions": 1,
+                    "binary": false,
+                    "fingerprint": "f1",
+                    "viewed": false,
+                    "hunks": [
+                      {
+                        "header": "@@ -2,4 +2,5 @@",
+                        "oldStart": 2,
+                        "oldLines": 4,
+                        "newStart": 2,
+                        "newLines": 5,
+                        "lines": [
+                          {
+                            "kind": "context",
+                            "text": "import { upload } from './src/upload.ts'",
+                            "oldLine": 2,
+                            "newLine": 2
+                          },
+                          {
+                            "kind": "context",
+                            "text": "",
+                            "oldLine": 3,
+                            "newLine": 3
+                          },
+                          {
+                            "kind": "delete",
+                            "text": "const delay = Schedule.spaced('1 second')",
+                            "oldLine": 4,
+                            "newLine": null
+                          },
+                          {
+                            "kind": "add",
+                            "text": "/** How long a dropped upload waits before its next try, doubling up to a minute. */",
+                            "oldLine": null,
+                            "newLine": 4
+                          },
+                          {
+                            "kind": "add",
+                            "text": "const backoff = Schedule.exponential('500 millis').pipe(Schedule.upTo('1 minute'))",
+                            "oldLine": null,
+                            "newLine": 5
+                          },
+                          {
+                            "kind": "context",
+                            "text": "",
+                            "oldLine": 5,
+                            "newLine": 6
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "path": "src/upload.ts",
+                    "oldPath": null,
+                    "status": "added",
+                    "additions": 12,
+                    "deletions": 0,
+                    "binary": false,
+                    "fingerprint": "f2",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "src/queue/drain.ts",
+                    "status": "modified",
+                    "additions": 6,
+                    "deletions": 3,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f3",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "src/queue/limits.ts",
+                    "status": "modified",
+                    "additions": 2,
+                    "deletions": 2,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f4",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "test/upload.test.ts",
+                    "status": "added",
+                    "additions": 41,
+                    "deletions": 0,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f5",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "docs/old-notes.md",
+                    "status": "deleted",
+                    "additions": 0,
+                    "deletions": 18,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f6",
+                    "viewed": false,
+                    "hunks": []
+                  }
+                ],
+                "stats": {
+                  "files": 6,
+                  "additions": 63,
+                  "deletions": 24,
+                  "binary": 0
+                },
+                "repos": [],
+                "comments": [],
+                "truncated": false,
+                "note": null
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "tools-core-files-package",
+        "label": "package.json open: its scripts and dependencies",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "fs.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": ".",
+                "entries": [
+                  {
+                    "name": "node_modules",
+                    "kind": "directory",
+                    "ignored": true
+                  },
+                  {
+                    "name": "src",
+                    "kind": "directory",
+                    "ignored": false
+                  },
+                  {
+                    "name": "test",
+                    "kind": "directory",
+                    "ignored": false
+                  },
+                  {
+                    "name": "README.md",
+                    "kind": "file",
+                    "ignored": false
+                  },
+                  {
+                    "name": "package.json",
+                    "kind": "file",
+                    "ignored": false
+                  },
+                  {
+                    "name": "retry.ts",
+                    "kind": "file",
+                    "ignored": false
+                  }
+                ],
+                "total": 6,
+                "truncated": false
+              }
+            }
+          },
+          {
+            "operation": "fs.mentions",
+            "reply": {
+              "ok": true,
+              "output": {
+                "paths": ["src/upload.ts", "test/upload.test.ts", "src/upload-queue.ts"],
+                "total": 3,
+                "truncated": false
+              }
+            }
+          },
+          {
+            "operation": "fs.readText",
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": "package.json",
+                "text": "{\n  \"name\": \"@team/upload-retry\",\n  \"version\": \"1.4.0\",\n  \"description\": \"Uploads with an exponential backoff on dropped connections\",\n  \"type\": \"module\",\n  \"license\": \"MIT\",\n  \"scripts\": {\n    \"dev\": \"vitest\",\n    \"test\": \"vitest run\",\n    \"build\": \"tsc -b\",\n    \"lint\": \"oxlint .\",\n    \"release\": \"pnpm build && changeset publish\"\n  },\n  \"dependencies\": {\n    \"effect\": \"4.1.7\",\n    \"@effect/platform-node\": \"4.1.7\"\n  },\n  \"devDependencies\": {\n    \"typescript\": \"7.0.2\",\n    \"vitest\": \"5.1.2\",\n    \"oxlint\": \"1.86.0\",\n    \"@changesets/cli\": \"2.29.1\"\n  }\n}\n",
+                "bytes": 558,
+                "modifiedAt": 1796489400000
+              }
+            }
+          },
+          {
+            "operation": "reviews.threadDiff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "scene-thread",
+                "base": "zzzzzzzz",
+                "source": "jj",
+                "files": [
+                  {
+                    "path": "retry.ts",
+                    "oldPath": null,
+                    "status": "modified",
+                    "additions": 2,
+                    "deletions": 1,
+                    "binary": false,
+                    "fingerprint": "f1",
+                    "viewed": false,
+                    "hunks": [
+                      {
+                        "header": "@@ -2,4 +2,5 @@",
+                        "oldStart": 2,
+                        "oldLines": 4,
+                        "newStart": 2,
+                        "newLines": 5,
+                        "lines": [
+                          {
+                            "kind": "context",
+                            "text": "import { upload } from './src/upload.ts'",
+                            "oldLine": 2,
+                            "newLine": 2
+                          },
+                          {
+                            "kind": "context",
+                            "text": "",
+                            "oldLine": 3,
+                            "newLine": 3
+                          },
+                          {
+                            "kind": "delete",
+                            "text": "const delay = Schedule.spaced('1 second')",
+                            "oldLine": 4,
+                            "newLine": null
+                          },
+                          {
+                            "kind": "add",
+                            "text": "/** How long a dropped upload waits before its next try, doubling up to a minute. */",
+                            "oldLine": null,
+                            "newLine": 4
+                          },
+                          {
+                            "kind": "add",
+                            "text": "const backoff = Schedule.exponential('500 millis').pipe(Schedule.upTo('1 minute'))",
+                            "oldLine": null,
+                            "newLine": 5
+                          },
+                          {
+                            "kind": "context",
+                            "text": "",
+                            "oldLine": 5,
+                            "newLine": 6
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "path": "src/upload.ts",
+                    "oldPath": null,
+                    "status": "added",
+                    "additions": 12,
+                    "deletions": 0,
+                    "binary": false,
+                    "fingerprint": "f2",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "src/queue/drain.ts",
+                    "status": "modified",
+                    "additions": 6,
+                    "deletions": 3,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f3",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "src/queue/limits.ts",
+                    "status": "modified",
+                    "additions": 2,
+                    "deletions": 2,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f4",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "test/upload.test.ts",
+                    "status": "added",
+                    "additions": 41,
+                    "deletions": 0,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f5",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "docs/old-notes.md",
+                    "status": "deleted",
+                    "additions": 0,
+                    "deletions": 18,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f6",
+                    "viewed": false,
+                    "hunks": []
+                  }
+                ],
+                "stats": {
+                  "files": 6,
+                  "additions": 63,
+                  "deletions": 24,
+                  "binary": 0
+                },
+                "repos": [],
+                "comments": [],
+                "truncated": false,
+                "note": null
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "tools-core-files-package-phone",
+        "label": "package.json on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "fs.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": ".",
+                "entries": [
+                  {
+                    "name": "node_modules",
+                    "kind": "directory",
+                    "ignored": true
+                  },
+                  {
+                    "name": "src",
+                    "kind": "directory",
+                    "ignored": false
+                  },
+                  {
+                    "name": "test",
+                    "kind": "directory",
+                    "ignored": false
+                  },
+                  {
+                    "name": "README.md",
+                    "kind": "file",
+                    "ignored": false
+                  },
+                  {
+                    "name": "package.json",
+                    "kind": "file",
+                    "ignored": false
+                  },
+                  {
+                    "name": "retry.ts",
+                    "kind": "file",
+                    "ignored": false
+                  }
+                ],
+                "total": 6,
+                "truncated": false
+              }
+            }
+          },
+          {
+            "operation": "fs.mentions",
+            "reply": {
+              "ok": true,
+              "output": {
+                "paths": ["src/upload.ts", "test/upload.test.ts", "src/upload-queue.ts"],
+                "total": 3,
+                "truncated": false
+              }
+            }
+          },
+          {
+            "operation": "fs.readText",
+            "reply": {
+              "ok": true,
+              "output": {
+                "path": "package.json",
+                "text": "{\n  \"name\": \"@team/upload-retry\",\n  \"version\": \"1.4.0\",\n  \"description\": \"Uploads with an exponential backoff on dropped connections\",\n  \"type\": \"module\",\n  \"license\": \"MIT\",\n  \"scripts\": {\n    \"dev\": \"vitest\",\n    \"test\": \"vitest run\",\n    \"build\": \"tsc -b\",\n    \"lint\": \"oxlint .\",\n    \"release\": \"pnpm build && changeset publish\"\n  },\n  \"dependencies\": {\n    \"effect\": \"4.1.7\",\n    \"@effect/platform-node\": \"4.1.7\"\n  },\n  \"devDependencies\": {\n    \"typescript\": \"7.0.2\",\n    \"vitest\": \"5.1.2\",\n    \"oxlint\": \"1.86.0\",\n    \"@changesets/cli\": \"2.29.1\"\n  }\n}\n",
+                "bytes": 558,
+                "modifiedAt": 1796489400000
+              }
+            }
+          },
+          {
+            "operation": "reviews.threadDiff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "scene-thread",
+                "base": "zzzzzzzz",
+                "source": "jj",
+                "files": [
+                  {
+                    "path": "retry.ts",
+                    "oldPath": null,
+                    "status": "modified",
+                    "additions": 2,
+                    "deletions": 1,
+                    "binary": false,
+                    "fingerprint": "f1",
+                    "viewed": false,
+                    "hunks": [
+                      {
+                        "header": "@@ -2,4 +2,5 @@",
+                        "oldStart": 2,
+                        "oldLines": 4,
+                        "newStart": 2,
+                        "newLines": 5,
+                        "lines": [
+                          {
+                            "kind": "context",
+                            "text": "import { upload } from './src/upload.ts'",
+                            "oldLine": 2,
+                            "newLine": 2
+                          },
+                          {
+                            "kind": "context",
+                            "text": "",
+                            "oldLine": 3,
+                            "newLine": 3
+                          },
+                          {
+                            "kind": "delete",
+                            "text": "const delay = Schedule.spaced('1 second')",
+                            "oldLine": 4,
+                            "newLine": null
+                          },
+                          {
+                            "kind": "add",
+                            "text": "/** How long a dropped upload waits before its next try, doubling up to a minute. */",
+                            "oldLine": null,
+                            "newLine": 4
+                          },
+                          {
+                            "kind": "add",
+                            "text": "const backoff = Schedule.exponential('500 millis').pipe(Schedule.upTo('1 minute'))",
+                            "oldLine": null,
+                            "newLine": 5
+                          },
+                          {
+                            "kind": "context",
+                            "text": "",
+                            "oldLine": 5,
+                            "newLine": 6
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "path": "src/upload.ts",
+                    "oldPath": null,
+                    "status": "added",
+                    "additions": 12,
+                    "deletions": 0,
+                    "binary": false,
+                    "fingerprint": "f2",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "src/queue/drain.ts",
+                    "status": "modified",
+                    "additions": 6,
+                    "deletions": 3,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f3",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "src/queue/limits.ts",
+                    "status": "modified",
+                    "additions": 2,
+                    "deletions": 2,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f4",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "test/upload.test.ts",
+                    "status": "added",
+                    "additions": 41,
+                    "deletions": 0,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f5",
+                    "viewed": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "docs/old-notes.md",
+                    "status": "deleted",
+                    "additions": 0,
+                    "deletions": 18,
+                    "oldPath": null,
+                    "binary": false,
+                    "fingerprint": "f6",
+                    "viewed": false,
+                    "hunks": []
+                  }
+                ],
+                "stats": {
+                  "files": 6,
+                  "additions": 63,
+                  "deletions": 24,
                   "binary": 0
                 },
                 "repos": [],
@@ -17373,6 +19035,26 @@
                     ]
                   },
                   {
+                    "id": "drawer",
+                    "title": "Drawer",
+                    "group": "Overlays",
+                    "source": "import { Drawer } from '@effect/ui-kit'",
+                    "declaredBy": "@maocode/web-plugin/kit-entries",
+                    "covers": ["@effect/ui-kit#Drawer"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "bottom-sheet",
+                        "label": "Press to open, swipe down to close",
+                        "states": ["default", "open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "menu",
                     "title": "Menu",
                     "group": "Overlays",
@@ -17647,6 +19329,24 @@
                       {
                         "name": "danger-ink",
                         "variable": "--mao-color-danger-ink",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "info",
+                        "variable": "--mao-color-info",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "info-subtle",
+                        "variable": "--mao-color-info-subtle",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "info-ink",
+                        "variable": "--mao-color-info-ink",
                         "value": "",
                         "paints": []
                       },
@@ -17929,6 +19629,12 @@
                       {
                         "name": "6",
                         "variable": "--mao-space-6",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "-1.75",
+                        "variable": "--mao-space-neg-1-75",
                         "value": "",
                         "paints": []
                       },
@@ -18581,6 +20287,30 @@
                         "paints": []
                       },
                       {
+                        "name": "$cyan-50",
+                        "variable": "--mao-color-cyan-50",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$cyan-600",
+                        "variable": "--mao-color-cyan-600",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$cyan-400",
+                        "variable": "--mao-color-cyan-400",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$cyan-950",
+                        "variable": "--mao-color-cyan-950",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
                         "name": "$brand-anthropic",
                         "variable": "--mao-color-brand-anthropic",
                         "value": "",
@@ -18833,6 +20563,18 @@
                         "paints": []
                       },
                       {
+                        "name": "$cyan-800",
+                        "variable": "--mao-color-cyan-800",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$cyan-300",
+                        "variable": "--mao-color-cyan-300",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
                         "name": "$cobalt-700",
                         "variable": "--mao-color-cobalt-700",
                         "value": "",
@@ -19077,7 +20819,7 @@
                     "source": "import { Button } from '@effect/ui-kit'; import { buttonClasses } from '@maocode/web-plugin/button-classes'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
                     "covers": ["@effect/ui-kit#Button", "@maocode/web-plugin/button-classes"],
-                    "description": "The kit's Button (press by click, Space or Enter) dressed in one of buttonClasses: a variant and a size. At most one primary per view.",
+                    "description": "The kit's Button (press by click, Space or Enter) dressed in one of buttonClasses: a variant and a size; a press shifts its fill, never its scale. At most one primary per view.",
                     "keywords": ["action", "press", "cta", "icon button"],
                     "props": [
                       {
@@ -19648,6 +21390,26 @@
                     ]
                   },
                   {
+                    "id": "drawer",
+                    "title": "Drawer",
+                    "group": "Overlays",
+                    "source": "import { Drawer } from '@effect/ui-kit'",
+                    "declaredBy": "@maocode/web-plugin/kit-entries",
+                    "covers": ["@effect/ui-kit#Drawer"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "bottom-sheet",
+                        "label": "Press to open, swipe down to close",
+                        "states": ["default", "open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "menu",
                     "title": "Menu",
                     "group": "Overlays",
@@ -19922,6 +21684,24 @@
                       {
                         "name": "danger-ink",
                         "variable": "--mao-color-danger-ink",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "info",
+                        "variable": "--mao-color-info",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "info-subtle",
+                        "variable": "--mao-color-info-subtle",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "info-ink",
+                        "variable": "--mao-color-info-ink",
                         "value": "",
                         "paints": []
                       },
@@ -20204,6 +21984,12 @@
                       {
                         "name": "6",
                         "variable": "--mao-space-6",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "-1.75",
+                        "variable": "--mao-space-neg-1-75",
                         "value": "",
                         "paints": []
                       },
@@ -20856,6 +22642,30 @@
                         "paints": []
                       },
                       {
+                        "name": "$cyan-50",
+                        "variable": "--mao-color-cyan-50",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$cyan-600",
+                        "variable": "--mao-color-cyan-600",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$cyan-400",
+                        "variable": "--mao-color-cyan-400",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$cyan-950",
+                        "variable": "--mao-color-cyan-950",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
                         "name": "$brand-anthropic",
                         "variable": "--mao-color-brand-anthropic",
                         "value": "",
@@ -21104,6 +22914,18 @@
                       {
                         "name": "$amber-300",
                         "variable": "--mao-color-amber-300",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$cyan-800",
+                        "variable": "--mao-color-cyan-800",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$cyan-300",
+                        "variable": "--mao-color-cyan-300",
                         "value": "",
                         "paints": []
                       },
@@ -21900,6 +23722,26 @@
                     ]
                   },
                   {
+                    "id": "drawer",
+                    "title": "Drawer",
+                    "group": "Overlays",
+                    "source": "import { Drawer } from '@effect/ui-kit'",
+                    "declaredBy": "@maocode/web-plugin/kit-entries",
+                    "covers": ["@effect/ui-kit#Drawer"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "bottom-sheet",
+                        "label": "Press to open, swipe down to close",
+                        "states": ["default", "open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "menu",
                     "title": "Menu",
                     "group": "Overlays",
@@ -22690,6 +24532,72 @@
                         ]
                       },
                       {
+                        "name": "info",
+                        "variable": "--mao-color-info",
+                        "value": "#0a6a82",
+                        "paints": [
+                          {
+                            "theme": "default",
+                            "light": "#0a6a82",
+                            "dark": "#5cc4dc"
+                          },
+                          {
+                            "theme": "warm",
+                            "light": "#0a6a82",
+                            "dark": "#5cc4dc"
+                          },
+                          {
+                            "theme": "contrast",
+                            "light": "#0a6a82",
+                            "dark": "#5cc4dc"
+                          }
+                        ]
+                      },
+                      {
+                        "name": "info-subtle",
+                        "variable": "--mao-color-info-subtle",
+                        "value": "#dfecf0",
+                        "paints": [
+                          {
+                            "theme": "default",
+                            "light": "#dfecf0",
+                            "dark": "#17262b"
+                          },
+                          {
+                            "theme": "warm",
+                            "light": "#dfecf0",
+                            "dark": "#17262b"
+                          },
+                          {
+                            "theme": "contrast",
+                            "light": "#dfecf0",
+                            "dark": "#17262b"
+                          }
+                        ]
+                      },
+                      {
+                        "name": "info-ink",
+                        "variable": "--mao-color-info-ink",
+                        "value": "#0a6a82",
+                        "paints": [
+                          {
+                            "theme": "default",
+                            "light": "#0a6a82",
+                            "dark": "#5cc4dc"
+                          },
+                          {
+                            "theme": "warm",
+                            "light": "#0a6a82",
+                            "dark": "#5cc4dc"
+                          },
+                          {
+                            "theme": "contrast",
+                            "light": "#084d5f",
+                            "dark": "#93dcec"
+                          }
+                        ]
+                      },
+                      {
                         "name": "focus",
                         "variable": "--mao-color-focus",
                         "value": "#3b5bd4",
@@ -23436,6 +25344,12 @@
                         "paints": []
                       },
                       {
+                        "name": "-1.75",
+                        "variable": "--mao-space-neg-1-75",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
                         "name": "-1.5",
                         "variable": "--mao-space-neg-1-5",
                         "value": "",
@@ -24084,6 +25998,30 @@
                         "paints": []
                       },
                       {
+                        "name": "$cyan-50",
+                        "variable": "--mao-color-cyan-50",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$cyan-600",
+                        "variable": "--mao-color-cyan-600",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$cyan-400",
+                        "variable": "--mao-color-cyan-400",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$cyan-950",
+                        "variable": "--mao-color-cyan-950",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
                         "name": "$brand-anthropic",
                         "variable": "--mao-color-brand-anthropic",
                         "value": "",
@@ -24332,6 +26270,18 @@
                       {
                         "name": "$amber-300",
                         "variable": "--mao-color-amber-300",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$cyan-800",
+                        "variable": "--mao-color-cyan-800",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$cyan-300",
+                        "variable": "--mao-color-cyan-300",
                         "value": "",
                         "paints": []
                       },
@@ -25159,6 +27109,26 @@
                     ]
                   },
                   {
+                    "id": "drawer",
+                    "title": "Drawer",
+                    "group": "Overlays",
+                    "source": "import { Drawer } from '@effect/ui-kit'",
+                    "declaredBy": "@maocode/web-plugin/kit-entries",
+                    "covers": ["@effect/ui-kit#Drawer"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "bottom-sheet",
+                        "label": "Press to open, swipe down to close",
+                        "states": ["default", "open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "menu",
                     "title": "Menu",
                     "group": "Overlays",
@@ -25433,6 +27403,24 @@
                       {
                         "name": "danger-ink",
                         "variable": "--mao-color-danger-ink",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "info",
+                        "variable": "--mao-color-info",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "info-subtle",
+                        "variable": "--mao-color-info-subtle",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "info-ink",
+                        "variable": "--mao-color-info-ink",
                         "value": "",
                         "paints": []
                       },
@@ -25715,6 +27703,12 @@
                       {
                         "name": "6",
                         "variable": "--mao-space-6",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "-1.75",
+                        "variable": "--mao-space-neg-1-75",
                         "value": "",
                         "paints": []
                       },
@@ -26367,6 +28361,30 @@
                         "paints": []
                       },
                       {
+                        "name": "$cyan-50",
+                        "variable": "--mao-color-cyan-50",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$cyan-600",
+                        "variable": "--mao-color-cyan-600",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$cyan-400",
+                        "variable": "--mao-color-cyan-400",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$cyan-950",
+                        "variable": "--mao-color-cyan-950",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
                         "name": "$brand-anthropic",
                         "variable": "--mao-color-brand-anthropic",
                         "value": "",
@@ -26615,6 +28633,18 @@
                       {
                         "name": "$amber-300",
                         "variable": "--mao-color-amber-300",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$cyan-800",
+                        "variable": "--mao-color-cyan-800",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "$cyan-300",
+                        "variable": "--mao-color-cyan-300",
                         "value": "",
                         "paints": []
                       },
