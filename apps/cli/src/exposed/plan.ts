@@ -392,6 +392,20 @@ const planCommands = (options: { readonly operations: ReadonlyArray<ExposedOpera
     .map(each => commandOf({ ...each, exposed }))
 }
 
+/**
+ * The command one operation's words parse against: its generated command, or, where a hand-written command serves the
+ * operation (`mao checkpoints rewind`), the one the generator would have built at its id's path. A plugin's `/` command
+ * reads its flags and arguments with it, so typed words follow the operation's own `mao` grammar either way.
+ */
+const forOperation = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly operation: string }): GeneratedCommand | undefined => {
+  const placed = planCommands({ operations: options.operations }).find(command => command.exposed.operation === options.operation)
+  if (placed !== undefined) return placed
+  const operation = options.operations.find(each => each.operation === options.operation)
+  if (operation === undefined) return undefined
+  const exposed = new Set(options.operations.map(each => each.operation))
+  return commandOf({ operation, path: pathOf(operation.operation), aliases: [], exposed, alias: undefined })
+}
+
 /** What the clash policy left out, each with its reason and the way to run it anyway. */
 const droppedCommands = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) =>
   placeCommands(options).dropped
@@ -441,6 +455,7 @@ export const exposedPlan = {
   pathOf,
   handWritten,
   commands: planCommands,
+  forOperation,
   placed: placedCommands,
   paths: commandPaths,
   aliases: commandAliasesOf,

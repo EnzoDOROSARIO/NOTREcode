@@ -268,6 +268,22 @@ export const makePortableThreadsPlugin = (
               run: { _tag: 'Operation', operation: 'threads.archive', input: { thread: '{threadId}' } },
               needsThread: true,
             },
+            {
+              // The page opens the fork form (which message to branch at); a terminal forks the whole thread, or at
+              // `--at-seq <n>`, and moves to the branch.
+              _tag: 'ComposerCommand',
+              plugin: 'threads',
+              id: 'threads.fork',
+              slash: 'fork',
+              title: 'Fork',
+              description: 'Branch this thread and continue in the branch; the source keeps its history.',
+              icon: 'branch',
+              section: 'thread',
+              run: { _tag: 'Page', command: 'page.palette.tool', input: { operation: 'threads.fork' } },
+              terminal: { _tag: 'Operation', operation: 'threads.fork', input: { threadId: '{threadId}' } },
+              opens: 'id',
+              needsThread: true,
+            },
           ],
         }),
         contribute(threadsCreate).impl({

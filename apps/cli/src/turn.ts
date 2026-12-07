@@ -171,10 +171,12 @@ interface TurnOptions<R> {
   readonly threadId: string
   /**
    * `message`: post it and start the native loop. `answer`: answer the approval a parked run waits for (the REPL's
-   * `/approve` and `/reject`) and follow the resumed run the same way.
+   * `/approve` and `/reject`) and follow the resumed run the same way. `follow`: a run something else started (a plugin
+   * `/` command's answer, `/handoff`), followed like one this turn started.
    */
   readonly start:
     | { readonly _tag: 'message'; readonly parts: ReadonlyArray<MessagePart>; readonly attachments?: ReadonlyArray<AttachmentInput> }
+    | { readonly _tag: 'follow'; readonly runId: string }
     | {
         readonly _tag: 'answer'
         readonly runId: string
@@ -363,7 +365,7 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
 
     const start = options.start
     const opened =
-      start._tag === 'answer'
+      start._tag !== 'message'
         ? Effect.succeed({ runId: start.runId, launched: false })
         : Effect.gen(function* () {
             const attachments = start.attachments ?? []

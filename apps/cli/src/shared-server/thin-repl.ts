@@ -3,7 +3,7 @@ import { Cause, Config, Deferred, Effect, FileSystem, Option, Path, Queue, Ref, 
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output, type OutputShape } from '../output.ts'
 import { projectPath } from '../project.ts'
-import { type ReplOptions, replLoop } from '../repl-loop.ts'
+import { type ReplLoopOptions, type ReplOptions, replLoop } from '../repl-loop.ts'
 import type { CliRequirements } from '../runtime.ts'
 import type { ReplCalls } from '../turn.ts'
 import { asksOtherBoot, installationHome, readSharedServerSetting, sharedServerMode } from './setting.ts'
@@ -20,6 +20,7 @@ import type { ReplBackend } from './thin-repl-attach.ts'
 interface InProcessRepl {
   readonly calls: ReplCalls
   readonly slashFallback: (words: ReadonlyArray<string>) => Effect.Effect<void, never, CliRequirements>
+  readonly runGenerated: ReplLoopOptions['runGenerated']
   readonly start: Effect.Effect<void>
   readonly failed: Effect.Effect<void, CliFailure>
   readonly leave: Effect.Effect<void>
@@ -92,7 +93,13 @@ export const runThinRepl = (options: {
           const repl = yield* options.inProcess
           yield* Ref.set(close, repl.leave)
           yield* repl.start
-          return yield* Deferred.succeed(backend, { calls: repl.calls, slashFallback: repl.slashFallback, close: repl.leave, failed: repl.failed })
+          return yield* Deferred.succeed(backend, {
+            calls: repl.calls,
+            slashFallback: repl.slashFallback,
+            runGenerated: repl.runGenerated,
+            close: repl.leave,
+            failed: repl.failed,
+          })
         }).pipe(
           Effect.onError(cause => (Cause.hasInterruptsOnly(cause) ? Deferred.interrupt(backend) : Deferred.failCause(backend, cause))),
           Effect.withSpan('repl attach'),
@@ -115,6 +122,7 @@ export const runThinRepl = (options: {
             Effect.flatMap(ready, current => current.slashFallback(words)).pipe(
               Effect.catch(error => out.status(`error: ${error.message}\nhint: ${error.hint}`)),
             ),
+          runGenerated: call => Effect.flatMap(ready, current => current.runGenerated(call)),
           onThread: opened => Effect.flatMap(ready, current => current.onThread?.(opened) ?? Effect.void).pipe(Effect.ignore),
           onProjectSwitch: target =>
             Effect.flatMap(ready, current =>

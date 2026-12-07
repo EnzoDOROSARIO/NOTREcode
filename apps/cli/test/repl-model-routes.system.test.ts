@@ -118,6 +118,7 @@ const session = (lines: ReadonlyArray<string>) =>
       project: dirs.project,
       options: { agent: undefined, model: undefined, thread: undefined, continueLast: false, resumePick: false, initialPrompt: undefined },
       slashFallback: () => Effect.void,
+      runGenerated: () => Effect.void,
     })
     const environment = Layer.mergeAll(
       Stdio.layerTest({ stdin: Stream.make(new TextEncoder().encode(`${lines.join('\n')}\n`)), stdinIsTerminal: Effect.succeed(false) }),

@@ -14,7 +14,7 @@ import { type Connection, errorHint, OperationDenied, ResolutionError } from '@m
 import { messagesList, messagesSend, messagesWatch, type Thread, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
 import { fsMentions } from '@maocode/tools-core/contracts'
 import { tuiPairOp } from '@maocode/tui-mcp/contracts'
-import { Cause, Clock, Effect, Option, Schema, Stream } from 'effect'
+import { Cause, Clock, Effect, Option, Result, Schema, Stream } from 'effect'
 import { type Command, type Feature, type Msg, type QuestionCard, type Subscription, TuiModel } from './model.ts'
 import { ScreenRegistry } from './screens/index.ts'
 
@@ -479,13 +479,18 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
             : spec._tag === 'Formatter'
               ? Option.getOrUndefined(formatted ?? Option.none())
               : renderOutput({ spec, output: result.success, input: input.value })
+        const text = rendered === undefined ? (JSON.stringify(result.success, null, 2) ?? 'null') : rendered.lines.map(line => line.text).join('\n')
+        // A plugin `/` command that `opens` a thread (a fork, a handoff): the answer names it, or says why it does not.
+        const answer = Option.getOrElse(Schema.decodeUnknownOption(Schema.Json)(result.success), () => null)
+        const opened = command.command === undefined ? Result.succeed(undefined) : ComposerCommands.opened(command.command, answer)
         yield* emit({
           _tag: 'Invoked',
           operation: command.operation,
-          text: rendered === undefined ? (JSON.stringify(result.success, null, 2) ?? 'null') : rendered.lines.map(line => line.text).join('\n'),
-          isError: false,
+          text: Result.isFailure(opened) ? `${text}\n${opened.failure.message}\nhint: ${opened.failure.hint}` : text,
+          isError: Result.isFailure(opened),
           screen: command.screen ?? '',
           at: command.at ?? null,
+          opened: Result.getOrUndefined(opened),
         })
       })
   }

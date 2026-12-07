@@ -2,31 +2,26 @@
 import { type AgentInfo, agentInterrupt, agentSteer, agentsList } from '@maocode/agent-loop/contracts'
 import { ContextReminder } from '@maocode/agent-loop/context-reminder'
 import { agentMode, agentPlanApprove } from '@maocode/agent-loop/modes'
-import { checkpointsList, checkpointsRewind } from '@maocode/checkpoints/contracts'
 import { type ContributedSlash, ComposerCommands } from '@maocode/cli-plugin/composer-commands'
-import { inboxList } from '@maocode/inbox/contracts'
 import { modelsList } from '@maocode/models/contracts'
-import { usageReport } from '@maocode/observability/contracts'
 import { type PendingApproval, runsGet, runsWatch, RunStates } from '@maocode/runs/contracts'
-import { messagesList, threadsCreate, threadsFork, threadsGet, threadsList, type Thread, ThreadTitles } from '@maocode/threads/contracts'
-import { threadsHandoff } from '@maocode/handoff/contracts'
+import { messagesList, threadsCreate, threadsGet, threadsList, type Thread, ThreadTitles } from '@maocode/threads/contracts'
 import type { RuntimeInfo } from '@maocode/runtime'
 import { fsMentions, shellRun } from '@maocode/tools-core/contracts'
-import { Cause, Clock, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Stdio, Stream, Terminal } from 'effect'
+import { Cause, Clock, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Result, Schema, Stdio, Stream, Terminal } from 'effect'
 import type { KernelShape } from '@maocode/kernel'
 import { commandTable, replCommands } from './command-table.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
+import type { GeneratedCall } from './exposed/call.ts'
+import { generatedArgv } from './exposed/slash-argv.ts'
 import { exposedManifest } from './exposed/manifest.ts'
 import { exposedPlan } from './exposed/plan.ts'
 import { type EditorKey, type EditorState, lineEditor } from './line-editor.ts'
 import { expandMentions, mentionCandidates, mentionLimit } from './mentions.ts'
-import { itemLine } from '@maocode/inbox/lines'
 import { Output } from './output.ts'
 import type { CliRequirements } from './runtime.ts'
 import { type ReplCalls, type ShownApproval, turns, type TurnOutcome } from './turn.ts'
 import { turnRender } from './turn-render.ts'
-import { emptyUsageLine, usageLine } from '@maocode/observability/usage-lines'
-import { rewindLines } from '@maocode/checkpoints/rewind-lines'
 
 /**
  * The REPL's loop, over the four call shapes it needs (plans/03-harness.md "Shared kernel for terminal sessions", chunk
@@ -133,6 +128,8 @@ export interface ReplLoopOptions {
   readonly options: ReplOptions
   /** A table command (`/runs list <id>`, `/ops describe x`): run it here, or over the connection in a thin REPL. */
   readonly slashFallback: (words: ReadonlyArray<string>) => Effect.Effect<void, CliFailure, CliRequirements>
+  /** A plugin's `/` command as its operation's `mao` command (`callGenerated`), here or over the connection: its answer. */
+  readonly runGenerated: (call: GeneratedCall) => Effect.Effect<unknown, CliFailure, CliRequirements>
   /**
    * A thread this session is on, or the run it just started: a thin REPL binds it to the terminal's environment, and opens
    * the connection of the project the thread belongs to first (a thread of another project switches this session to it).
@@ -179,7 +176,6 @@ export class ReplInput {
 }
 
 /** The groups `/usage --by` accepts, mirroring the observability contract. */
-const usageGroupBys = ['participant', 'thread', 'model'] as const
 
 /** Slash names the REPL completes: its own commands, then the table's top-level commands it can run in-process. */
 const slashNames = [
@@ -258,11 +254,17 @@ export const superviseTriggers = Effect.fn('repl triggers supervise')(function* 
   )
 })
 
-/** The generated commands a `/help` lists: the cached manifest, never a boot (a thin client has no runtime to boot). */
-const generatedEntries = Effect.gen(function* () {
-  const operations = yield* exposedManifest.load({ mode: 'cached', boot: () => Effect.succeed([]) })
-  return exposedPlan.entries(exposedPlan.commands({ operations }))
-}).pipe(Effect.orElseSucceed(() => exposedPlan.entries([])))
+/** The exposed operations: the cached manifest (or the built-in snapshot), never a boot (a thin client has none to boot). */
+const exposedOperations = exposedManifest.load({ mode: 'cached', boot: () => Effect.succeed([]) })
+
+/** The generated commands a `/help` lists. */
+const generatedEntries = Effect.map(exposedOperations, operations => exposedPlan.entries(exposedPlan.commands({ operations })))
+
+/** The run an answer started (`threads.handoff` with `run`), which a thin terminal binds to once it moved to the thread. */
+const decodeRunId = Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String }))
+
+/** An operation's answer as the JSON it travelled as. */
+const decodeAnswer = Schema.decodeUnknownOption(Schema.Json)
 
 /** One REPL loop: a durable thread, turns streamed as they run, approvals answered with /approve, everything else a slash command. */
 export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailure, CliRequirements> =>
@@ -634,7 +636,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
       /** Follows a turn and prints it; returns true when the user asked to leave during it. */
       const drive = (start: Parameters<typeof turns.run>[0]['start'], threadId: string) =>
         Effect.gen(function* () {
-          if (start._tag === 'answer') yield* Ref.update(handledLocally, current => new Set(current).add(start.runId))
+          if (start._tag !== 'message') yield* Ref.update(handledLocally, current => new Set(current).add(start.runId))
           yield* Ref.set(turnActive, true)
           const current = yield* Ref.get(session)
           const transcript = turns.transcript()
@@ -732,15 +734,49 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           Effect.orElseSucceed(() => undefined),
         )
 
-      /** Runs it through the command the CLI generates for its operation, so its answer prints as `mao` prints it. */
-      const runContributed = (command: ContributedSlash, threadId: string | null) =>
+      /**
+       * Runs it as its operation's `mao` command: the words after the name are that command's flags and arguments over the
+       * declared input, its answer prints as `mao` prints it, and `opens` moves this session to the thread it names.
+       */
+      const runContributed = (command: ContributedSlash, words: ReadonlyArray<string>) =>
         Effect.gen(function* () {
-          const input = ComposerCommands.input(command, threadId)
+          const current = yield* Ref.get(session)
+          const input = ComposerCommands.input(command, current.threadId)
           if (input === null) return yield* out.status(`/${command.slash} acts on a thread: send a message first.`)
-          const operation = command.run.operation
-          const generated = (yield* generatedEntries).find(entry => entry.target.kind === 'operations' && entry.target.operations.includes(operation))
-          const encoded = JSON.stringify(input)
-          yield* options.slashFallback(generated === undefined ? ['ops', 'run', operation, encoded] : [...generated.path.split(' '), '--input', encoded])
+          const generated = exposedPlan.forOperation({ operations: yield* exposedOperations, operation: command.operation })
+          if (generated === undefined)
+            return yield* out.status(
+              `/${command.slash} runs ${command.operation}, which this connection does not expose; \`mao ops describe ${command.operation}\` says why.`,
+            )
+          const argv = generatedArgv(generated, words)
+          if (argv === undefined)
+            return yield* out.status(
+              `usage: /${command.slash} [flags of \`mao ${generated.path.join(' ')}\`] (\`mao ${generated.path.join(' ')} --help\` lists them)`,
+            )
+          // The plugin set the opt-in in its declaration (`/rewind <id>`: typing the id is the confirmation).
+          const confirmed = generated.confirmKey !== undefined && input[generated.confirmKey] === true
+          const output = yield* options.runGenerated({
+            command: generated,
+            values: argv.values,
+            positionals: argv.positionals,
+            input: argv.input ?? JSON.stringify(input),
+            yes: argv.yes || confirmed,
+          })
+          const target = ComposerCommands.opened(
+            command,
+            Option.getOrElse(decodeAnswer(output), () => null),
+          )
+          if (Result.isFailure(target)) return yield* cliErrors.failure(target.failure.message, target.failure.hint, 'not_found')
+          const runId = Option.getOrNull(Option.map(decodeRunId(output), answer => answer.runId))
+          const threadId = target.success ?? current.threadId
+          if (threadId !== null && threadId !== current.threadId) {
+            yield* Ref.update(session, state => carryingTo(state, threadId))
+            yield* out.status(`[now in ${threadId}${current.threadId === null ? '' : ` · /switch ${current.threadId} goes back`}]`)
+            yield* opened({ id: threadId, project: current.project }, runId)
+          }
+          // A run the answer started there (`/handoff`'s target agent) is followed in the foreground, as a sent message's is.
+          if (threadId !== null && runId !== null && command.opens !== undefined) return yield* drive({ _tag: 'follow', runId }, threadId)
+          return false
         })
 
       /** Returns true to leave the REPL. */
@@ -806,32 +842,6 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
                 )
               }
               return false
-            case 'inbox': {
-              const all = rest.length === 1 && rest[0] === '--all'
-              if (rest.length > 0 && !all) break
-              const page = yield* calls.invoke(inboxList, { status: all ? 'all' : 'unread' }).pipe(Effect.mapError(cliErrors.renderError))
-              if (page.items.length === 0) {
-                yield* out.line(all ? 'the inbox is empty.' : 'nothing unread; `/inbox --all` shows read items too.')
-                return false
-              }
-              yield* Effect.forEach(page.items, item => out.line(itemLine(item)), { discard: true })
-              return false
-            }
-            case 'usage': {
-              const words = rest[0] === 'report' ? rest.slice(1) : rest
-              const at = words.indexOf('--by')
-              const stray = at === -1 ? words : [...words.slice(0, at), ...words.slice(at + 2)]
-              const requested = at === -1 ? undefined : words[at + 1]
-              const groupBy = requested === undefined ? 'participant' : usageGroupBys.find(each => each === requested)
-              if (stray.length > 0 || groupBy === undefined || (at !== -1 && requested === undefined)) {
-                yield* out.status('usage: /usage [--by participant|thread|model]')
-                return false
-              }
-              const report = yield* calls.invoke(usageReport, { groupBy }).pipe(Effect.mapError(cliErrors.renderError))
-              if (report.groups.length === 0) yield* out.line(emptyUsageLine)
-              else yield* Effect.forEach(report.groups, group => out.line(usageLine(group)), { discard: true })
-              return false
-            }
             case 'switch': {
               if (argument.length === 0) {
                 yield* out.status('usage: /switch <threadId> (/threads lists them)')
@@ -924,53 +934,6 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
                 yield* out.status(`[run ${stopped.runId}: ${stopped.state}]`)
               }
               return false
-            case 'rewind': {
-              if (current.threadId === null) {
-                yield* out.status('no thread yet; send a message first.')
-                return false
-              }
-              if (argument.length === 0) {
-                const list = yield* calls.invoke(checkpointsList, { threadId: current.threadId, limit: 20 }).pipe(Effect.mapError(cliErrors.renderError))
-                yield* pickFrom(
-                  'checkpoints in this thread yet (one is taken at every turn start)',
-                  list,
-                  checkpoint => `${checkpoint.id}\tseq ${checkpoint.messageSeq}\t${new Date(checkpoint.createdAt).toISOString()}`,
-                )
-                if (list.length > 0) yield* out.status('/rewind <id> restores the files and continues in a fork at that point.')
-                return false
-              }
-              // Typing the id is the confirmation: the source thread keeps its history, so the conversation half is reversible.
-              const result = yield* calls
-                .invoke(checkpointsRewind, { checkpointId: argument, files: true, conversation: true, confirm: true })
-                .pipe(Effect.mapError(cliErrors.renderError))
-              for (const line of rewindLines(result)) yield* out.status(`[${line}]`)
-              const forked = result.conversation
-              if (forked !== null) {
-                yield* Ref.update(session, state => carryingTo(state, forked.threadId))
-                yield* opened({ id: forked.threadId, project: current.project })
-              }
-              return false
-            }
-            case 'fork': {
-              if (current.threadId === null) {
-                yield* out.status('no thread yet; send a message first.')
-                return false
-              }
-              const atSeq = argument.length === 0 ? undefined : Number(argument)
-              if (atSeq !== undefined && !(Number.isSafeInteger(atSeq) && atSeq >= 0)) {
-                yield* out.status('usage: /fork [seq] (a message seq from /tree or /threads messages; omitted: every message)')
-                return false
-              }
-              const forked = yield* calls
-                .invoke(threadsFork, atSeq === undefined ? { threadId: current.threadId } : { threadId: current.threadId, atSeq })
-                .pipe(Effect.mapError(cliErrors.renderError))
-              yield* Ref.update(session, state => carryingTo(state, forked.id))
-              yield* out.status(
-                `[forked at seq ${forked.forkedFrom?.seq ?? 0}: now in ${forked.id} · /tree shows the branches · /switch ${current.threadId} goes back]`,
-              )
-              yield* opened({ id: forked.id, project: current.project })
-              return false
-            }
             case 'tree':
             case 'diff':
               if (current.threadId === null) {
@@ -979,35 +942,6 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
               }
               yield* options.slashFallback(['threads', name, current.threadId, ...rest])
               return false
-            case 'handoff': {
-              const [agent, mode = 'summarize', ...noteWords] = rest
-              if (current.threadId === null || agent === undefined || (mode !== 'summarize' && mode !== 'continue')) {
-                yield* out.status(
-                  current.threadId === null
-                    ? 'no thread yet; send a message first.'
-                    : 'usage: /handoff <agent> [summarize|continue] [note] (/agent lists the agents: native ones, claude-code, codex…)',
-                )
-                return false
-              }
-              const note = noteWords.join(' ')
-              const handed = yield* calls
-                .invoke(threadsHandoff, {
-                  threadId: current.threadId,
-                  to: current.model === undefined ? { agent } : { agent, model: current.model },
-                  mode,
-                  run: false,
-                  ...(note.length === 0 ? {} : { note }),
-                })
-                .pipe(Effect.mapError(cliErrors.renderError))
-              yield* Ref.update(session, state => carryingTo(state, handed.handoff.threadId, agent))
-              yield* out.status(
-                mode === 'summarize'
-                  ? `[handoff: ${agent} continues in ${handed.handoff.threadId} from a brief of ${handed.handoff.throughSeq} message(s) · /switch ${current.threadId} goes back]`
-                  : `[handoff: ${agent} continues this thread with its history · /handoff <agent> continue switches again]`,
-              )
-              yield* opened({ id: handed.handoff.threadId, project: current.project })
-              return yield* drive({ _tag: 'message', parts: [] }, handed.handoff.threadId)
-            }
             case 'plan': {
               if (argument === 'approve') {
                 if (current.threadId === null) {
@@ -1064,8 +998,8 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
             }
           }
           const contributed = name === undefined ? undefined : yield* contributedCommand(name)
-          if (contributed !== undefined) yield* runContributed(contributed, current.threadId)
-          else yield* options.slashFallback(words)
+          if (contributed !== undefined) return (yield* runContributed(contributed, rest)) === true
+          yield* options.slashFallback(words)
           return false
         })
 

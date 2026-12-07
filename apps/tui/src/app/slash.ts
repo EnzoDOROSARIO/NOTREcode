@@ -1,4 +1,4 @@
-import { type ContributedSlash, ComposerCommands } from '@maocode/cli-plugin/composer-commands'
+import type { ContributedSlash } from '@maocode/cli-plugin/composer-commands'
 import type { ContributedScreen } from '@maocode/cli-plugin/tui'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import { rankByLabel } from './fuzzy.ts'
@@ -32,7 +32,10 @@ type SlashAction =
   | { readonly _tag: 'Screen'; readonly id: string }
   /** An exposed operation: opened like the palette does, with `threadId` filled from the open thread. */
   | { readonly _tag: 'Operation'; readonly tool: ToolDescriptor }
-  /** A plugin's `ComposerCommand`: its operation runs at once with its declared input, `{threadId}` filled. */
+  /**
+   * A plugin's `ComposerCommand`: its operation runs at once with its declared input, `{threadId}` filled, or its form
+   * opens on that input when a field is still to fill (or words follow the name); `opens` moves to the thread it answers.
+   */
   | { readonly _tag: 'Contributed'; readonly command: ContributedSlash; readonly tool: ToolDescriptor }
 
 export interface SlashRow extends Row<SlashAction> {
@@ -82,11 +85,8 @@ const commands: ReadonlyArray<Entry> = [
 /** REPL slash commands that are one exposed operation on the open thread. Shown when the connection exposes it. */
 const operationCommands: ReadonlyArray<readonly [name: string, operation: string]> = [
   ['tree', 'threads.tree'],
-  ['fork', 'threads.fork'],
   ['diff', 'threads.diff'],
-  ['handoff', 'threads.handoff'],
   ['context', 'agent.context'],
-  ['rewind', 'checkpoints.rewind'],
   ['status', 'runtime.info'],
   ['doctor', 'installation.doctor'],
 ]
@@ -133,15 +133,15 @@ const allRows = (model: Model): ReadonlyArray<SlashRow> => {
   // name is listed first (`/plan` the screen, then `/plan` the mode).
   const taken = new Set(local.map(row => row.name))
   const contributed = model.composerCommands.flatMap((command): ReadonlyArray<SlashRow> => {
-    const tool = tools.find(entry => entry.operation === command.run.operation)
-    if (tool === undefined || taken.has(command.slash) || (model.selected === null && ComposerCommands.needsThread(command))) return []
+    const tool = tools.find(entry => entry.operation === command.operation)
+    if (tool === undefined || taken.has(command.slash) || (model.selected === null && command.needsThread)) return []
     return [
       {
         key: `slash:${command.slash}`,
         name: command.slash,
         label: `/${command.slash}`,
-        detail: `${command.title} · ${command.description ?? command.run.operation}`,
-        argument: 'none',
+        detail: `${command.title} · ${command.description ?? command.operation}`,
+        argument: 'optional',
         action: { _tag: 'Contributed', command, tool },
       },
     ]

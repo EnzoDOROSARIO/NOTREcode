@@ -6,6 +6,7 @@ import { commandTable } from '../command-table.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { attachFailureLine } from './failure.ts'
 import { callGenerated } from '../exposed/call.ts'
+import { generatedArgv } from '../exposed/slash-argv.ts'
 import { exposedManifest } from '../exposed/manifest.ts'
 import { exposedPlan, type GeneratedCommand } from '../exposed/plan.ts'
 import { Output } from '../output.ts'
@@ -25,6 +26,7 @@ import { serverBind, serverDetach, serverSession } from './server-plugin.ts'
 export interface ReplBackend {
   readonly calls: ReplCalls
   readonly slashFallback: (words: ReadonlyArray<string>) => Effect.Effect<void, CliFailure, CliRequirements>
+  readonly runGenerated: ReplLoopOptions['runGenerated']
   readonly onThread?: ReplLoopOptions['onThread']
   readonly onProjectSwitch?: ReplLoopOptions['onProjectSwitch']
   readonly onDetach?: ReplLoopOptions['onDetach']
@@ -78,45 +80,6 @@ const generatedCommands = exposedManifest.load({ mode: 'cached', boot: () => Eff
   Effect.map(operations => exposedPlan.commands({ operations })),
   Effect.orElseSucceed((): ReadonlyArray<GeneratedCommand> => []),
 )
-
-/** The argv a slash line adds after the command's path, split into flags, positionals and `--input` for `callGenerated`. */
-const argvOf = (command: GeneratedCommand, words: ReadonlyArray<string>) => {
-  const values: Array<unknown> = command.fields.map(() => undefined)
-  const positionals: Array<string | ReadonlyArray<string> | undefined> = command.positionals.map(() => undefined)
-  let input: string | undefined
-  let yes = false
-  let argument = 0
-  for (let index = 0; index < words.length; index += 1) {
-    const word = words[index] ?? ''
-    if (word === '--input') {
-      input = words[index + 1]
-      index += 1
-      continue
-    }
-    if (word === '--yes') {
-      yes = true
-      continue
-    }
-    if (word.startsWith('--')) {
-      const [flag = '', inline] = word.slice(2).split('=')
-      const field = command.fields.findIndex((each, position) => each.flag === flag || ((command.flagAliases[each.flag] ?? []).includes(flag) && position >= 0))
-      if (field === -1) return undefined
-      const value = inline ?? words[(index += 1)]
-      if (value === undefined) return undefined
-      values[field] = value
-      continue
-    }
-    const positional = command.positionals[argument]
-    if (positional === undefined) return undefined
-    if (positional.variadic) {
-      positionals[argument] = [...(positionals[argument] ?? []), word]
-      continue
-    }
-    positionals[argument] = word
-    argument += 1
-  }
-  return { values, positionals, input, yes }
-}
 
 /** The generated command a slash line names: the longest path its words start with. */
 const commandOf = (commands: ReadonlyArray<GeneratedCommand>, words: ReadonlyArray<string>) =>
@@ -335,7 +298,7 @@ export const attachThin = (options: {
                 : `unknown command /${words.join(' ')}; /help lists what you can run.`,
             )
           }
-          const argv = argvOf(command, words.slice(command.path.length))
+          const argv = generatedArgv(command, words.slice(command.path.length))
           if (argv === undefined)
             return yield* out.status(`usage: /${command.path.join(' ')} … (flags are --<name> <value>; --input <json> sets the whole input)`)
           const current = yield* Ref.get(state)
@@ -351,6 +314,8 @@ export const attachThin = (options: {
           Effect.mapError(cliErrors.renderError),
           Effect.catch(error => out.status(`error: ${error.message}\nhint: ${error.hint}`)),
         ),
+
+      runGenerated: call => Effect.flatMap(Ref.get(state), current => callGenerated({ ...call, target: remoteTarget(current.live) })),
 
       onThread: ({ threadId, project, runId }) =>
         Effect.gen(function* () {

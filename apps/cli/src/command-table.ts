@@ -534,30 +534,12 @@ export const replCommands: ReadonlyArray<{ readonly name: string; readonly usage
     target: ops('agent.steer'),
   },
   { name: 'now', usage: '/now <message>', summary: 'Interrupt the step in flight and continue with this message.', target: ops('agent.steer') },
-  {
-    name: 'rewind',
-    usage: '/rewind [checkpointId]',
-    summary: "This thread's checkpoints; with an id, restore the files and continue in a fork at that point.",
-    target: ops('checkpoints.list', 'checkpoints.rewind'),
-  },
-  {
-    name: 'fork',
-    usage: '/fork [seq]',
-    summary: 'Branch this thread at a message seq (default: all of it) and continue in the branch; the source keeps its history.',
-    target: ops('threads.fork'),
-  },
   { name: 'tree', usage: '/tree', summary: "This thread's branches: forks, imports, subagents and handoffs as one tree.", target: ops('threads.tree') },
   {
     name: 'diff',
     usage: '/diff [otherThreadId]',
     summary: 'What this branch and its parent (or another thread) each have after the fork point.',
     target: ops('threads.diff'),
-  },
-  {
-    name: 'handoff',
-    usage: '/handoff <agent> [summarize|continue] [note]',
-    summary: 'Hand the thread to another agent or runtime: a new thread from a brief (summarize), or this one with its history (continue).',
-    target: ops('threads.handoff', 'agent.run'),
   },
   {
     name: 'plan',

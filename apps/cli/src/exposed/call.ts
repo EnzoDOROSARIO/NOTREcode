@@ -63,11 +63,6 @@ const baseInput = (options: { readonly input: string | undefined; readonly opera
     return object
   })
 
-const valueOf = (options: { readonly field: FieldSpec; readonly raw: unknown; readonly operationId: string }) =>
-  options.field.type === 'json' && typeof options.raw === 'string'
-    ? parseJson({ text: options.raw, what: `--${options.field.flag}`, operationId: options.operationId })
-    : Effect.succeed(options.raw)
-
 /**
  * A positional argument arrives as text; an `integer`, `number` or `boolean` field gets the value its JSON Schema
  * expects (`mao pr-steward watch owner/repo 42` sends `number: 42`), so the kernel's decode sees the same input as a flag.
@@ -95,6 +90,18 @@ const positionalValue = (options: { readonly field: FieldSpec; readonly text: st
     return options.text
   })
 
+/**
+ * A flag's value as the input wants it: a `json` field's text parsed, and a number or boolean field's text (a REPL slash
+ * line's words arrive as text, where the command line's own parser already typed them) converted like a positional.
+ */
+const valueOf = (options: { readonly field: FieldSpec; readonly raw: unknown; readonly operationId: string; readonly usage: string }) => {
+  if (typeof options.raw !== 'string') return Effect.succeed<unknown>(options.raw)
+  if (options.field.type === 'json') return parseJson({ text: options.raw, what: `--${options.field.flag}`, operationId: options.operationId })
+  if (options.field.type === 'integer' || options.field.type === 'number' || options.field.type === 'boolean')
+    return positionalValue({ field: options.field, text: options.raw, usage: options.usage })
+  return Effect.succeed<unknown>(options.raw)
+}
+
 /** The input a generated command sends: `--input`, then the flags, then the positional arguments (or their variables). */
 export const generatedInput = (options: {
   readonly command: GeneratedCommand
@@ -111,7 +118,7 @@ export const generatedInput = (options: {
       command.fields.map((field, index) => ({ field, raw: options.values[index] })),
       (): InputObject => base,
       (input, { field, raw }) =>
-        raw === undefined ? Effect.succeed(input) : Effect.map(valueOf({ field, raw, operationId }), value => setAt(input, field.key, value)),
+        raw === undefined ? Effect.succeed(input) : Effect.map(valueOf({ field, raw, operationId, usage }), value => setAt(input, field.key, value)),
     )
     return yield* Effect.reduce(
       command.positionals.map((positional, index) => ({ positional, given: options.positionals[index] })),
@@ -279,20 +286,23 @@ const terminalWidth = Effect.gen(function* () {
   return columns > 0 ? columns : 80
 })
 
-/**
- * One generated command: the input from `--input`, the positional id and the flags; required fields checked with the
- * flag that sets them; destructive calls confirmed (`--yes`, or a y/n on a terminal); then one `invokeEncoded`, so the
- * kernel validates the input against the operation's Schema exactly as for MCP and agents.
- */
-export const callGenerated = (options: {
+/** One generated call: the command, its parsed flags and arguments, `--input` and `--yes`. */
+export interface GeneratedCall {
   readonly command: GeneratedCommand
   readonly values: ReadonlyArray<unknown>
   /** One per `command.positionals`: a string, every remaining argument (variadic), or nothing. */
   readonly positionals: ReadonlyArray<string | ReadonlyArray<string> | undefined>
   readonly input: string | undefined
   readonly yes: boolean
-  readonly target?: CallTarget
-}) =>
+}
+
+/**
+ * One generated command: the input from `--input`, the positional id and the flags; required fields checked with the
+ * flag that sets them; destructive calls confirmed (`--yes`, or a y/n on a terminal); then one `invokeEncoded`, so the
+ * kernel validates the input against the operation's Schema exactly as for MCP and agents.
+ * It answers the operation's output, which a REPL reads further (a plugin `/` command's `opens`).
+ */
+export const callGenerated = (options: GeneratedCall & { readonly target?: CallTarget }) =>
   Effect.gen(function* () {
     const command = options.command
     const operationId = command.exposed.operation
@@ -468,4 +478,5 @@ export const callGenerated = (options: {
         Effect.flatMap(module => module.served.whereRequestsWait),
         Effect.flatMap(line => out.status(line)),
       )
+    return output
   })

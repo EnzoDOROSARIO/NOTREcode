@@ -706,6 +706,9 @@ export const UiContribution = Schema.Union([
    * A command the composer's `/` and `+` menus offer (DSH's slash commands): `/<slash>` with its title and a line on what
    * it does, under its `section` (`thread`: about this thread, beside it; `commands`; `mcp`: MCP servers). It runs a page
    * command (`page.*`, as the palette runs one) or an operation whose input names the focused thread as `{threadId}`.
+   * The REPL and the TUI run the operation (`run`, or `terminal` where `run` is a page command): words typed after the
+   * name are that operation's `mao` flags and arguments over the declared input, and `opens` names the answer's field
+   * holding the thread the terminal moves to (a fork, a handoff, a rewound conversation).
    */
   Schema.TaggedStruct('ComposerCommand', {
     plugin: Schema.NonEmptyString,
@@ -720,6 +723,10 @@ export const UiContribution = Schema.Union([
       Schema.TaggedStruct('Page', { command: Schema.NonEmptyString, input: Schema.Record(Schema.String, Schema.Json) }),
       Schema.TaggedStruct('Operation', { operation: Schema.NonEmptyString, input: Schema.Record(Schema.String, Schema.Json) }),
     ]),
+    /** The operation a terminal runs where `run` is a page command (`/rewind` opens a panel on the page). */
+    terminal: Schema.optionalKey(Schema.TaggedStruct('Operation', { operation: Schema.NonEmptyString, input: Schema.Record(Schema.String, Schema.Json) })),
+    /** The answer's dotted field holding the thread a terminal moves to once the operation answered (`id`, `handoff.threadId`). */
+    opens: Schema.optionalKey(FieldPath),
     /** `true`: offered only once the thread exists (an operation on it); a new thread's menu leaves it out. */
     needsThread: Schema.optionalKey(Schema.Boolean),
     /** `true`: also offered in the composer's ⋯ menu beside the model (DSH's more actions), under its `title`. */

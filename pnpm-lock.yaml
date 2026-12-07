@@ -1470,6 +1470,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../kernel
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -5156,6 +5159,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage

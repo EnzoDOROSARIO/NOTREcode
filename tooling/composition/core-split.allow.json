@@ -9,10 +9,6 @@
       "reason": "static import: plugins/agents/src/templates.ts → @maocode/ai-accounts/panel-contracts"
     },
     {
-      "package": "@maocode/checkpoints",
-      "reason": "static import: apps/cli/src/repl-loop.ts → @maocode/checkpoints/rewind-lines"
-    },
-    {
       "package": "@maocode/drop",
       "reason": "static import: plugins/secret-sharing/src/plugin.ts → @maocode/drop/seal; plugins/secret-sharing/src/sharing.ts → @maocode/drop/seal; plugins/secret-sharing/src/run.ts → @maocode/drop/seal"
     },
@@ -22,7 +18,7 @@
     },
     {
       "package": "@maocode/inbox",
-      "reason": "static import: apps/cli/src/repl-loop.ts → @maocode/inbox/lines"
+      "reason": "static import: packages/runtime/src/builtins.ts → @maocode/inbox/contracts; apps/tui/src/app/commands.ts → @maocode/inbox/contracts; apps/tui/src/app/update.ts → @maocode/inbox/contracts"
     },
     {
       "package": "@maocode/leftovers",
@@ -77,10 +73,6 @@
     {
       "package": "@maocode/ai-accounts",
       "reason": "static import: plugins/agents/src/templates.ts → @maocode/ai-accounts/panel-contracts"
-    },
-    {
-      "package": "@maocode/checkpoints",
-      "reason": "static import: apps/cli/src/repl-loop.ts → @maocode/checkpoints/rewind-lines"
     },
     {
       "package": "@maocode/drop",

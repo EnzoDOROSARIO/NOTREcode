@@ -88,7 +88,7 @@ describe('mao threads tree / diff / brief / handoff', () => {
   )
 
   live(
-    'REPL: /fork, /tree, /diff and /handoff continue, which runs the next turn on the same thread',
+    'REPL: /fork, /tree, /diff and /handoff continue, which follows the next turn on the same thread',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -99,17 +99,19 @@ describe('mao threads tree / diff / brief / handoff', () => {
           project: dirs.project,
           args: ['repl'],
           env: { MAOCODE_SCRIPTED_MODEL: scriptFile },
-          lines: ['Why does login fail after the deploy?', '/fork 1', '/tree', '/diff', '/handoff default continue keep going', '/exit'],
+          lines: ['Why does login fail after the deploy?', '/fork --at-seq 1', '/tree', '/diff', '/handoff --agent default --mode continue', '/exit'],
         })
         assert.isTrue(repl.success, repl.output)
-        assert.include(repl.stderr, '[forked at seq 1: now in')
+        // `/fork` is the threads plugin's `/` command: `mao threads fork`'s flags, and the session moves to the branch.
+        assert.include(repl.stderr, '[now in ')
         assert.match(repl.stdout, /└ \S+ {2}Why does login fail after the deploy\? \(fork\) {2}\(fork@1\) {2}1 msg/u)
         assert.include(repl.stdout, 'ancestor\t1 common message(s) through seq 1')
-        assert.include(repl.stderr, '[handoff: default continues this thread with its history')
+        // `/handoff` is the handoff plugin's: `continue` keeps this thread, and the target's turn is followed here.
         assert.include(repl.stdout, 'Continuing after the handoff.')
         yield* recordOutput({
           name: 'repl-tree-handoff',
-          command: "mao repl  (lines: 'Why does login fail after the deploy?', /fork 1, /tree, /diff, /handoff default continue keep going, /exit)",
+          command:
+            "mao repl  (lines: 'Why does login fail after the deploy?', /fork --at-seq 1, /tree, /diff, /handoff --agent default --mode continue, /exit)",
           text: repl.output,
           replace: placeholders(repl.output, [
             [dirs.home, '<home>'],

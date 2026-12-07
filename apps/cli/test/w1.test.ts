@@ -271,7 +271,7 @@ describe.concurrent('W1 wiring', () => {
   )
 
   live(
-    'REPL /rewind lists the thread checkpoints and continues in the fork',
+    'REPL /rewind <id> restores and continues in the fork, and bare /rewind names the id it needs',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -295,8 +295,10 @@ describe.concurrent('W1 wiring', () => {
           env,
         })
         assert.isTrue(second.success, second.output)
+        // `/rewind` is the checkpoints plugin's `/` command: bare, it says which id `mao checkpoints rewind` needs.
+        assert.include(second.output, 'needs <checkpoint-id>')
         assert.include(second.output, checkpoint)
-        const forked = /continue in thread ([0-9a-f-]{36})/u.exec(second.output)?.[1] ?? ''
+        const forked = /\[now in ([0-9a-f-]{36})/u.exec(second.output)?.[1] ?? ''
         assert.notStrictEqual(forked, '', second.output)
         assert.include(second.output, `thread  ${forked}`, '/status shows the session moved to the fork')
       }),

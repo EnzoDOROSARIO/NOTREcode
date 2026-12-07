@@ -84,6 +84,8 @@ export type Overlay =
       readonly error: string
       readonly screen: string
       readonly at: { readonly index: number; readonly section: number } | null
+      /** The plugin's `/` command the form runs for: its `opens` moves to the thread the answer names. */
+      readonly command?: ContributedSlash | undefined
     }
   | {
       readonly _tag: 'OpResult'
@@ -452,6 +454,8 @@ export type Msg =
       /** The screen whose form ran it, and where it was: Esc goes back there. Empty for the palette. */
       readonly screen: string
       readonly at: { readonly index: number; readonly section: number } | null
+      /** The thread the answer names, for a plugin `/` command that `opens` one: the terminal moves there. */
+      readonly opened?: string | undefined
     }
   | { readonly _tag: 'Notice'; readonly text: string }
   /** A paired agent asked for a screen (`tui.screen.open`); the registry refused an id this connection does not offer. */
@@ -547,6 +551,8 @@ export type Command =
       readonly operation: string
       readonly input: string
       readonly render?: RenderSpec | undefined
+      /** The plugin's `/` command it runs for, whose `opens` names the answer's thread. */
+      readonly command?: ContributedSlash | undefined
       readonly screen?: string | undefined
       readonly at?: { readonly index: number; readonly section: number } | undefined
     }

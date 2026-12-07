@@ -4,6 +4,7 @@ import type { Runtime, Secrets } from '@maocode/runtime'
 import { Config, Deferred, Effect, Exit, Option, Path } from 'effect'
 import { commandTable } from '../command-table.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
+import type { GeneratedCall } from '../exposed/call.ts'
 import { longLived } from '../long-lived.ts'
 import { Output } from '../output.ts'
 import { projectPath } from '../project.ts'
@@ -36,6 +37,7 @@ export const runRepl = (options: ReplOptions) =>
         project: repl.project,
         options,
         slashFallback: repl.slashFallback,
+        runGenerated: repl.runGenerated,
         onPromptShown: repl.start,
       }).pipe(Effect.ensuring(repl.leave))
       yield* Effect.raceFirst(loop, repl.failed)
@@ -100,6 +102,17 @@ export const inProcessRepl = Effect.gen(function* () {
       Effect.orElseSucceed(() => undefined),
     )
 
+  /** A plugin's `/` command, as its generated command: in this REPL's runtime, answering the operation's output. */
+  const runGenerated = (call: GeneratedCall): Effect.Effect<unknown, CliFailure, CliRequirements> =>
+    Effect.gen(function* () {
+      const bootedRuntime = yield* Deferred.await(shared)
+      const [{ callGenerated }, { SharedRuntime }] = yield* Effect.all(
+        [Effect.promise(() => import('../exposed/call.ts')), Effect.promise(() => import('../shared-runtime.ts'))] as const,
+        { concurrency: 'unbounded' },
+      )
+      return yield* callGenerated(call).pipe(Effect.provideService(SharedRuntime, bootedRuntime))
+    }).pipe(Effect.provide(environment))
+
   const boot = Effect.flatMap(
     Effect.promise(() => import('../runtime.ts')),
     runtime =>
@@ -139,6 +152,7 @@ export const inProcessRepl = Effect.gen(function* () {
     project,
     calls: pendingCalls(booted, start),
     slashFallback,
+    runGenerated,
     start,
     failed: Deferred.await(failed),
     leave: Effect.asVoid(Deferred.succeed(leaving, undefined)),

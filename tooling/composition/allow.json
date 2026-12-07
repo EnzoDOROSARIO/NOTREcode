@@ -37,21 +37,6 @@
       "file": "apps/cli/src/repl-loop.ts",
       "specifier": "@maocode/agent-loop/context-reminder",
       "reason": "The REPL prints the loop's context reminder as the one quiet line the web row and the TUI draw, through the loop's own pure formatter (a Schema and a string function, no services). It stays its own subpath, not `contracts`, so the web boot chunk that loads the loop's contracts does not carry it."
-    },
-    {
-      "file": "apps/cli/src/repl-loop.ts",
-      "specifier": "@maocode/inbox/lines",
-      "reason": "The REPL prints one inbox line per notification, through the inbox's own line formatter."
-    },
-    {
-      "file": "apps/cli/src/repl-loop.ts",
-      "specifier": "@maocode/observability/usage-lines",
-      "reason": "The REPL prints the usage line every turn, through the observability plugin's line formatter."
-    },
-    {
-      "file": "apps/cli/src/repl-loop.ts",
-      "specifier": "@maocode/checkpoints/rewind-lines",
-      "reason": "The REPL's /rewind prints the same lines as `mao checkpoints rewind`, through the checkpoints plugin's formatter: one implementation for both."
     }
   ],
   "runtimeStatic": [

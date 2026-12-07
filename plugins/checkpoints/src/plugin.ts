@@ -84,7 +84,11 @@ const buildServices = (options: CheckpointsOptions) =>
     }
   })
 
-/** DSH's "Rewind to an earlier turn…" (owner round 5): the Checkpoints panel on the focused thread, from the ⋯ menu. */
+/**
+ * DSH's "Rewind to an earlier turn…" (owner round 5): the Checkpoints panel on the focused thread, from the ⋯ menu. A
+ * terminal runs the panel's own rewind (`/rewind <checkpointId>`: files and conversation, typing the id confirms) and
+ * moves to the forked conversation.
+ */
 const rewindCommand = {
   _tag: 'ComposerCommand',
   plugin: 'checkpoints',
@@ -95,6 +99,8 @@ const rewindCommand = {
   icon: 'history',
   section: 'thread',
   run: { _tag: 'Page', command: 'page.panel.open', input: { kind: 'checkpoints' } },
+  terminal: { _tag: 'Operation', operation: 'checkpoints.rewind', input: { files: true, conversation: true, confirm: true } },
+  opens: 'conversation.threadId',
   needsThread: true,
   more: true,
 } as const

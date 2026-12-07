@@ -11,7 +11,7 @@ import {
   withInvocation,
 } from '@maocode/kernel'
 import { reportHealth } from '@maocode/observability/health'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { contributeUi, type UiContribution } from '@maocode/runtime-contracts/ui'
 import { threadFactsContribution } from './thread-facts.ts'
 import { notificationsLauncher, notificationsPanel, rowBadge } from './ui-metadata.ts'
 import { migrate } from '@maocode/storage'
@@ -220,6 +220,20 @@ const runBody = (kind: AttentionKind, run: RunSummary, thread: Thread | undefine
   if (kind === 'failed') return run.reason ?? `Run ${run.runId} (${run.kind}) failed; retry it with runs.retry.`
   return thread === undefined ? `Run ${run.runId} completed.` : `Completed in “${thread.title}”.`
 }
+
+/** `/inbox`: the Notifications panel on the page; a terminal lists what is unread (`--status all` for everything). */
+const inboxCommand = {
+  _tag: 'ComposerCommand',
+  plugin: 'inbox',
+  id: 'inbox.open',
+  slash: 'inbox',
+  title: 'Inbox',
+  description: 'What needs you: notices and questions that wait.',
+  icon: 'bell',
+  section: 'commands',
+  run: { _tag: 'Page', command: 'page.panel.open', input: { kind: 'notification-inbox' } },
+  terminal: { _tag: 'Operation', operation: 'inbox.list', input: { status: 'unread' } },
+} satisfies UiContribution
 
 /**
  * The inbox: per-participant attention rows derived from run and message events through `observe` contributions (no
@@ -867,7 +881,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         }),
         threadFactsContribution,
         // The thread list's unread pill and the rail foot's Notifications: slot items, gone with the plugin.
-        contributeUi({ plugin: 'inbox', entries: [rowBadge, notificationsLauncher, notificationsPanel] }),
+        contributeUi({ plugin: 'inbox', entries: [rowBadge, notificationsLauncher, notificationsPanel, inboxCommand] }),
         contribute(inboxList).impl({
           name: 'sqlite',
           strength: 'default',

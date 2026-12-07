@@ -677,11 +677,12 @@ Open findings of the [daily-drive walk](../docs/research/daily-drive-readiness-2
 
 Shipped [multiplayer](work/multiplayer.md) D52: the tunnel plugin, `web.publicOrigin` and Share's Make reachable. Not done:
 
-| Item                                                                 | Status   | Why                                                                                                                                         | Source                             | Date       |
-| -------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ---------- |
-| The iroh carrier as a third way to reach this server                 | DEFERRED | iroh joins two installations over QUIC: a browser guest has no iroh peer, so it gives no URL to share; worth it for installation peers only | [multiplayer](work/multiplayer.md) | 2026-12-06 |
-| A tunnel that survives a plugin reload                               | DEFERRED | a config change rebuilds the tunnel plugin's generation and its finalizer stops the tunnel; start it again after changing tunnel settings   | same                               | 2026-12-06 |
-| Funnel kept on across `mao serve` restarts (`tailscale funnel --bg`) | REJECTED | a background Funnel outlives its owner: a crash would leave the machine on the internet (golden rule 13)                                    | same                               | 2026-12-06 |
+| Item                                                                                            | Status   | Why                                                                                                                                         | Source                                         | Date       |
+| ----------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ---------- |
+| The iroh carrier as a third way to reach this server                                            | DEFERRED | iroh joins two installations over QUIC: a browser guest has no iroh peer, so it gives no URL to share; worth it for installation peers only | [multiplayer](work/multiplayer.md)             | 2026-12-06 |
+| A tunnel that survives a plugin reload                                                          | DEFERRED | a config change rebuilds the tunnel plugin's generation and its finalizer stops the tunnel; start it again after changing tunnel settings   | same                                           | 2026-12-06 |
+| Funnel kept on across `mao serve` restarts (`tailscale funnel --bg`)                            | REJECTED | a background Funnel outlives its owner: a crash would leave the machine on the internet (golden rule 13)                                    | same                                           | 2026-12-06 |
+| The web composer reads a `ComposerCommand`'s `opens` (moves to the forked or handed-off thread) | DEFERRED | terminals read it (S3(b)); the page's `/fork` and `/handoff` open the operation's form, whose answer is shown, not followed                 | [ownership-round-2](work/ownership-round-2.md) | 2026-12-07 |
 
 ## Vision for blind models (2026-12-07)
 

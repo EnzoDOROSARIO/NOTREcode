@@ -613,10 +613,24 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
   if (action._tag === 'Operation') return openOperation(model, action.tool)
   if (action._tag === 'Screen') return openScreen(model, action.id)
   if (action._tag === 'Contributed') {
-    const input = ComposerCommands.input(action.command, model.selected)
-    if (input === null) return stay({ ...model, notice: `/${action.command.slash} acts on a thread: open one first` })
-    const operation = action.command.run.operation
-    return run({ ...model, notice: `running ${operation}` }, { _tag: 'Invoke', operation, input: JSON.stringify(input), render: action.tool.render })
+    const command = action.command
+    const input = ComposerCommands.input(command, model.selected)
+    if (input === null) return stay({ ...model, notice: `/${command.slash} acts on a thread: open one first` })
+    const tool = action.tool
+    // The declared input over the form's skeleton: a field it leaves to fill (the checkpoint to rewind to, the agent to hand
+    // off to), words after the name, or a destructive call open the form on it; anything else runs at once.
+    const missing = fieldsOf(tool.inputSchema).some(field => field.required && field.key.length === 1 && !((field.key[0] ?? '') in input))
+    if (missing || argument !== '' || tool.destructive) {
+      const text = JSON.stringify({ ...skeletonOf(tool, model.selected), ...input })
+      return stay({
+        ...model,
+        overlay: { _tag: 'OpForm', tool, input: { text, caret: text.length - 1 }, confirming: false, error: '', screen: '', at: null, command },
+      })
+    }
+    return run(
+      { ...model, notice: `running ${tool.operation}` },
+      { _tag: 'Invoke', operation: tool.operation, input: JSON.stringify(input), render: tool.render, command },
+    )
   }
   switch (action.name) {
     case 'new':
@@ -736,7 +750,8 @@ type SkeletonValue = string | number | boolean | ReadonlyArray<never> | Record<s
  * and the thread in hand in the field that names it (`thread`, `threadId`) — a form never asks for an id the sidebar
  * already shows.
  */
-const inputSkeleton = (tool: ToolDescriptor, thread: string | null) => {
+/** The required top-level fields of a tool's input, each with an empty value of its type (the open thread for a thread id). */
+const skeletonOf = (tool: ToolDescriptor, thread: string | null): Record<string, SkeletonValue> => {
   const empty = (field: FieldSpec): SkeletonValue => {
     if (field.confirm) return true
     if (field.repeated) return []
@@ -746,13 +761,16 @@ const inputSkeleton = (tool: ToolDescriptor, thread: string | null) => {
     return ''
   }
   const threads = (key: string | undefined) => key === 'thread' || key === 'threadId'
-  const skeleton = fieldsOf(tool.inputSchema)
+  return fieldsOf(tool.inputSchema)
     .filter(field => field.required && field.key.length === 1)
     .reduce<Record<string, SkeletonValue>>(
       (input, field) => ({ ...input, [field.key[0] ?? '']: threads(field.key[0]) && thread !== null ? thread : empty(field) }),
       {},
     )
-  const text = JSON.stringify(skeleton)
+}
+
+const inputSkeleton = (tool: ToolDescriptor, thread: string | null) => {
+  const text = JSON.stringify(skeletonOf(tool, thread))
   return { text, caret: text === '{}' ? 1 : Math.max(1, text.indexOf('""') + 1 || text.length - 1) }
 }
 
@@ -980,6 +998,7 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
             operation: overlay.tool.operation,
             input: overlay.input.text,
             render: overlay.tool.render,
+            command: overlay.command,
           },
         )
       }
@@ -2052,6 +2071,11 @@ const update = (model: Model, msg: Msg): Next => {
           follow: false,
           patch: false,
         },
+      }
+      // A plugin `/` command that opened a thread (a fork, a handoff, a rewound conversation): the terminal moves there.
+      if (msg.opened !== undefined) {
+        const moving = openThread({ ...model, notice: `${msg.operation}: now in ${msg.opened}` }, msg.opened)
+        return run(moving.model, ...moving.commands, { _tag: 'LoadThreads' })
       }
       // The archived rows are a read of their own, so a row that just moved in or out of the archive, or left it for
       // good, is read again.

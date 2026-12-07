@@ -10,6 +10,7 @@ import {
   whenLoaded,
 } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
+import { contributeUi, type UiContribution } from '@maocode/runtime-contracts/ui'
 import { modelsInvoke } from '@maocode/models/contracts'
 import { runsList } from '@maocode/runs/contracts'
 import { type Migration, migrate } from '@maocode/storage'
@@ -134,6 +135,25 @@ const refOf = (target: HandoffTarget | undefined): AgentRef | null =>
   target === undefined ? null : { agent: target.agent ?? null, model: target.model ?? null }
 
 const handoffTitle = (title: string) => `${title.slice(0, 186)} (handoff)`
+
+/**
+ * `/handoff`: the page opens the handoff form (which agent, summarize or continue); a terminal hands off with
+ * `--agent <id>` (and `--mode continue`) and moves to the thread the target answers in.
+ */
+const handoffCommand = {
+  _tag: 'ComposerCommand',
+  plugin: 'handoff',
+  id: 'handoff.to',
+  slash: 'handoff',
+  title: 'Hand off…',
+  description: 'Hand this thread to another agent, runtime or model.',
+  icon: 'arrowRight',
+  section: 'thread',
+  run: { _tag: 'Page', command: 'page.palette.tool', input: { operation: 'threads.handoff' } },
+  terminal: { _tag: 'Operation', operation: 'threads.handoff', input: { threadId: '{threadId}', mode: 'summarize' } },
+  opens: 'handoff.threadId',
+  needsThread: true,
+} satisfies UiContribution
 
 /**
  * Hand a thread to another agent, runtime or model (G16): `continue` keeps the thread and records its new owner, which an
@@ -438,6 +458,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
 
       return [
         contribute(threadsHandoff).impl({ name: 'handoff', run: handoff }),
+        contributeUi({ plugin: 'handoff', entries: [handoffCommand] }),
         contribute(handoffBrief).impl({
           name: 'handoff',
           run: input =>

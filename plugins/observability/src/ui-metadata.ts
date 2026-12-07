@@ -19,6 +19,20 @@ export const usagePanel = {
   source: { _tag: 'Island', module: '@maocode/observability/ui/usage' },
 } satisfies UiContribution
 
+/** `/usage`: the Usage panel on the page; a terminal prints the report by participant (`--group-by thread|model`). */
+export const usageCommand = {
+  _tag: 'ComposerCommand',
+  plugin: 'usage',
+  id: 'usage.open',
+  slash: 'usage',
+  title: 'Usage',
+  description: 'Cost, tokens and requests by participant, thread or model.',
+  icon: 'chart',
+  section: 'commands',
+  run: { _tag: 'Page', command: 'page.panel.open', input: { kind: 'usage' } },
+  terminal: { _tag: 'Operation', operation: 'usage.report', input: { groupBy: 'participant' } },
+} satisfies UiContribution
+
 /** Settings › Usage: the same view as the panel. Listed while usage is on. */
 export const usageSettingsSection = {
   _tag: 'SettingsSection',

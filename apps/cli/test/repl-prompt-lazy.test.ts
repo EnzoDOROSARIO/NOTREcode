@@ -151,6 +151,7 @@ describe('the REPL prompt does not wait for the runtime', () => {
           project: dirs.project,
           options: { agent: undefined, model: undefined, thread: undefined, continueLast: false, resumePick: false, initialPrompt: undefined },
           slashFallback: () => Effect.void,
+          runGenerated: () => Effect.void,
           onPromptShown: Ref.update(log, current => [...current, 'prompt']).pipe(Effect.andThen(start)),
         })
         yield* loop.pipe(Effect.provide(yield* environment(['/exit'])))
@@ -180,6 +181,7 @@ describe('the REPL prompt does not wait for the runtime', () => {
           project: dirs.project,
           options: { agent: undefined, model: undefined, thread: undefined, continueLast: false, resumePick: false, initialPrompt: 'hello' },
           slashFallback: () => Effect.void,
+          runGenerated: () => Effect.void,
         })
         const outcome = yield* loop.pipe(
           Effect.provide(yield* environment(['/exit'])),
