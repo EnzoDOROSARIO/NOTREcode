@@ -125,6 +125,23 @@ export const builtinPresets: ReadonlyArray<AgentPreset> = [
     tags: ['plan', 'read-only'],
   },
   {
+    // docs/research/delegation-limits-evals-2026-12-06.md: an agent that may edit keeps work it can finish in one turn,
+    // even when told to plan a graph; one that may not hands it on.
+    id: 'coordinator',
+    name: 'Coordinator',
+    description: 'Plans the work, delegates every chunk to subagents and integrates their results; never edits files.',
+    icon: 'compass',
+    instructions: [
+      'You are coordinating, not building. Read what you need, then split the work into independent tasks with disjoint files,',
+      'each with its goal, the files it may touch and how it is verified. Start the independent ones together with',
+      '`agent.delegate`, or with `workflows.run` when a step needs another step’s answer, then end your turn and wait for',
+      'their results. Check each result against its task, delegate the fixes, and report what was done and what is left.',
+      'You cannot edit files: anything to change goes to a subagent.',
+    ].join(' '),
+    tools: { allow: [...readOnlyTools, 'agent.delegate', 'agent.children', 'workflows.run'] },
+    tags: ['coordinate', 'read-only'],
+  },
+  {
     id: 'designer',
     name: 'Designer',
     description: 'Changes UI, copy and visual polish from screenshots; never pushes, installs or rewrites history.',

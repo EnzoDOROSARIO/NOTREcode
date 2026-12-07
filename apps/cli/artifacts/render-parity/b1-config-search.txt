@@ -97,7 +97,7 @@ delegation.injectSettled           (plugin default)       default
   finished. Off by default: it adds prompt tokens at the moment the coordinator
   wakes, and `delegation.report` already carries the same results.
 delegation.maxChildren             (plugin default)       default
-  Children one thread may have unreported at once. Default 6.
+  Children one thread may have unreported at once. Default 8.
 discovery.peerTimeoutMillis        (plugin default)       default
   How long one peer answer may take before that source is reported as timed out.
   Default 5000.

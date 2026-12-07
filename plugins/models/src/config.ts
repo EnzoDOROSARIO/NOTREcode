@@ -11,14 +11,18 @@ export class ModelsConfig extends Context.Service<ModelsConfig, ModelsSettings>(
 export const modelsConfig = (settings: ModelsSettings): Layer.Layer<ModelsConfig, Schema.SchemaError> =>
   Layer.effect(ModelsConfig, Schema.decodeEffect(ModelsSettings)(settings))
 
-/** What `models.retry` does when the settings leave it out: two more tries, never waiting past 30 s. */
+/**
+ * What `models.retry` does when the settings leave it out: six more tries from 2 s, never waiting past 30 s — long enough
+ * to outlast a provider's rate-limit window when parallel subagents share one account
+ * (docs/research/delegation-limits-evals-2026-12-06.md: 7/7 delegating runs failed on 429s with 2 tries from 1 s).
+ */
 export interface RetrySettings {
   readonly retries: number
   readonly baseDelayMillis: number
   readonly maxDelayMillis: number
 }
 
-export const defaultRetry: RetrySettings = { retries: 2, baseDelayMillis: 1_000, maxDelayMillis: 30_000 }
+export const defaultRetry: RetrySettings = { retries: 6, baseDelayMillis: 2_000, maxDelayMillis: 30_000 }
 
 export const retrySettings = (settings: ModelsSettings): RetrySettings => ({
   retries: settings.retry?.retries ?? defaultRetry.retries,

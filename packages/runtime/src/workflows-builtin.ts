@@ -8,7 +8,7 @@ const WorkflowsConfig = Schema.Struct({
     description: 'How long one step’s subagent may run before the workflow reads its state as it stands. Default 1800000.',
   }),
   /** How many steps of one layer run at once when a workflows.run call names none. Default 4. */
-  concurrency: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 }))).annotate({
+  concurrency: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8 }))).annotate({
     description: 'How many steps of one layer run at once when a workflows.run call names none. Default 4; spend is limited by the budgets plugin.',
   }),
 })

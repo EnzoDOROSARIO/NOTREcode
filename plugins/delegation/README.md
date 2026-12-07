@@ -31,8 +31,10 @@ workers and ends its turn; the runtime wakes it when a worker reports" (OR2), DS
 4. The report posts as the trigger (participant `trigger:<id>`, kind `automation`), so the coordinator reads it as
    input; `agent.run` on a thread with an active turn joins it, so a fast child never starts a second coordinator turn.
 
-Bounds: `maxDepth` (2: a coordinator's children are depth 1, theirs 2) and `maxChildren` (6 unreported children per
-thread); both refuse with `DelegationRefused` and a hint.
+Bounds: `maxDepth` (2: a coordinator's children are depth 1, theirs 2), `maxTasksPerCall` (8 tasks in one call) and
+`maxChildren` (8 unreported children per thread, so a full call fits); each refuses with `DelegationRefused` and a hint.
+The numbers come from [the delegation-limits evals](../../docs/research/delegation-limits-evals-2026-12-06.md); the
+`coordinator` preset (agent-presets) is the role that delegates instead of editing.
 
 ## The batch is staggered on the previous child's response (`stagger`, on by default)
 

@@ -96,20 +96,20 @@ describe('backing off on a provider rate limit', () => {
     }).pipe(Effect.provide(environment)),
   )
 
-  it.effect('three rate limits in a row fail with the rate-limit error and make no fourth call', () =>
+  it.effect('seven rate limits in a row fail with the rate-limit error and make no eighth call', () =>
     Effect.gen(function* () {
       const server = yield* rateLimited(Number.POSITIVE_INFINITY, '2')
       const kernel = yield* kernelOn(server.baseUrl)
       const finished = yield* Ref.make(false)
       const call = yield* Effect.forkChild(Effect.onExit(Effect.flip(collect(kernel, ask('anthropic/claude-sonnet-4-5', 'hi'))), () => Ref.set(finished, true)))
       yield* Deferred.await(server.first)
-      const waited = yield* advanceUntil(Ref.get(finished), 120)
+      const waited = yield* advanceUntil(Ref.get(finished), 200)
       const error = yield* Fiber.join(call)
       assert(error._tag === 'ModelError')
       assert.strictEqual(error.reason, 'rate-limited')
       assert.strictEqual(error.retryAfterMillis, 2_000)
-      assert.isAtLeast(waited, 4_000, 'two waits of the retry-after the provider sent')
-      assert.strictEqual(yield* Ref.get(server.calls), 3, 'three attempts: the default budget, and no fourth call')
+      assert.isAtLeast(waited, 12_000, 'six waits of the retry-after the provider sent')
+      assert.strictEqual(yield* Ref.get(server.calls), 7, 'seven attempts: the default budget, and no eighth call')
     }).pipe(Effect.provide(environment)),
   )
 })

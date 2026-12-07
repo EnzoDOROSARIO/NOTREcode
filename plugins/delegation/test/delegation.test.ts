@@ -58,7 +58,12 @@ const router = (request: ModelRequest) => {
 
 const turns: ReadonlyArray<ScriptedStep> = Array.from({ length: 40 }, () => router)
 
-const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Scope>, fixtures: ReadonlyArray<Plugin<never>> = []) => {
+const session = <A, E>(
+  home: string,
+  use: Effect.Effect<A, E, Kernel | Scope.Scope>,
+  fixtures: ReadonlyArray<Plugin<never>> = [],
+  delegation: Parameters<typeof delegationPlugin>[0] = {},
+) => {
   const extra = [
     builtin({
       id: 'models',
@@ -89,7 +94,7 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
     project: null,
     pluginLoad: 'off',
     builtins: [...builtinPlugins.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
-    plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin(), ...fixtures],
+    plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin(delegation), ...fixtures],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home } })))
   return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
@@ -345,6 +350,7 @@ describe('coordinator and subagents', () => {
             const kernel = yield* Kernel
             const thread = yield* kernel.invoke(threadsCreate, { title: 'too much' })
             const task = (index: number) => ({ task: `Task: nothing ${index}`, agent: 'worker' })
+            // `maxChildren` is 6 here: a call of 7 is within the per-call limit but not within the open-children one.
             const tooMany = yield* Effect.flip(
               kernel.invoke(agentDelegate, {
                 threadId: thread.id,
@@ -352,13 +358,16 @@ describe('coordinator and subagents', () => {
               }),
             )
             assert.strictEqual(tooMany._tag, 'DelegationRefused')
-            // One call takes up to `maxTasksPerCall` tasks (default 16): past it the refusal names the setting to raise.
+            assert.include(tooMany._tag === 'DelegationRefused' ? tooMany.hint : '', 'maxChildren')
+            // One call takes up to `maxTasksPerCall` tasks (default 8): past it the refusal names the setting to raise.
             const tooManyAtOnce = yield* Effect.flip(
-              kernel.invoke(agentDelegate, { threadId: thread.id, tasks: [task(0), ...Array.from({ length: 16 }, (_, index) => task(index + 1))] }),
+              kernel.invoke(agentDelegate, { threadId: thread.id, tasks: [task(0), ...Array.from({ length: 8 }, (_, index) => task(index + 1))] }),
             )
             assert.strictEqual(tooManyAtOnce._tag, 'DelegationRefused')
             assert.include(tooManyAtOnce._tag === 'DelegationRefused' ? tooManyAtOnce.hint : '', 'maxTasksPerCall')
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [],
+          { maxChildren: 6 },
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     15_000,

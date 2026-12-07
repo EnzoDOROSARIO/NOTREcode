@@ -482,6 +482,7 @@ describe('agent presets', () => {
         assert.deepStrictEqual(
           trusted.presets.map(entry => [entry.id, entry.source]),
           [
+            ['coordinator', 'builtin'],
             ['designer', 'builtin'],
             ['drawer', 'builtin'],
             ['executor', 'builtin'],
@@ -503,6 +504,11 @@ describe('agent presets', () => {
         assert.include(drawerAllow, 'fs.read')
         assert.notInclude(drawerAllow, 'whiteboard.remove')
         assert.notInclude(drawerAllow, 'whiteboard.restore')
+        // The coordinator plans and hands every change to a subagent: it may delegate, never edit or run a command.
+        const coordinatorTools = source(trusted, 'coordinator')?.tools
+        const coordinatorAllow = coordinatorTools === undefined || coordinatorTools === 'inherit' ? [] : (coordinatorTools.allow ?? [])
+        assert.includeMembers([...coordinatorAllow], ['agent.delegate', 'agent.children', 'workflows.run', 'fs.read'])
+        for (const edit of ['fs.write', 'fs.edit', 'fs.applyPatch', 'shell.run']) assert.notInclude(coordinatorAllow, edit)
         assert.notInclude(drawerAllow, 'fs.write')
         assert.notInclude(drawerAllow, 'shell.run')
         assert.deepStrictEqual(source(trusted, 'reviewer')?.shadows, ['builtin'])

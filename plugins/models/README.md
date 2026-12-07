@@ -54,7 +54,7 @@ The preset offers `mistral-large-latest` (the default), `mistral-small-latest`, 
 
 ### Retries
 
-`models.retry` is on by default: 2 retries, 1 s base delay, `maxDelayMillis` 30 000. A `rate-limited`, `overloaded`, `server` or `network` failure waits `retryAfterMillis` when the provider said, else exponential backoff; a wait longer than `maxDelayMillis` fails at once (so a fallback chain still moves on), and a stream that already emitted a part is never replayed. Retries live inside the fallback chain, so each chain step retries before the next model runs. `retry: { retries: 0 }` restores one attempt per call.
+`models.retry` is on by default: 6 retries, 2 s base delay, `maxDelayMillis` 30 000. A `rate-limited`, `overloaded`, `server` or `network` failure waits `retryAfterMillis` when the provider said, else exponential backoff; a wait longer than `maxDelayMillis` fails at once (so a fallback chain still moves on), and a stream that already emitted a part is never replayed. Retries live inside the fallback chain, so each chain step retries before the next model runs. `retry: { retries: 0 }` restores one attempt per call.
 
 ## Use
 

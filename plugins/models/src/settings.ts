@@ -36,7 +36,7 @@ export const ModelsSettings = Schema.Struct({
     description: 'Where `models.catalog.refresh` reads: the models.dev JSON document.',
   }),
   /**
-   * Retry a rate-limited or overloaded call before giving up. On by default (2 retries, 1 s base, 30 s cap): a 429 that
+   * Retry a rate-limited or overloaded call before giving up. On by default (6 retries, 2 s base, 30 s cap): a 429 that
    * fails outright is worse, and a failed attempt costs no tokens. `retries: 0` turns it off.
    */
   retry: Schema.optionalKey(
@@ -47,7 +47,7 @@ export const ModelsSettings = Schema.Struct({
     }),
   ).annotate({
     description:
-      'Retry a rate-limited or overloaded call before giving up. On by default (2 retries, 1 s base, 30 s cap): a 429 that fails outright is worse, and a failed attempt costs no tokens. `retries: 0` turns it off.',
+      'Retry a rate-limited or overloaded call before giving up. On by default (6 retries, 2 s base, 30 s cap): a 429 that fails outright is worse, and a failed attempt costs no tokens. `retries: 0` turns it off.',
   }),
 })
 export type ModelsSettings = typeof ModelsSettings.Type

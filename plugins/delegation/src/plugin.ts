@@ -32,9 +32,9 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 export interface DelegationOptions {
   /** How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2. */
   readonly maxDepth?: number
-  /** Children one thread may have unreported at once. Default 6. */
+  /** Children one thread may have unreported at once. Default 8, so a full call of `maxTasksPerCall` fits. */
   readonly maxChildren?: number
-  /** Tasks one `agent.delegate` call may start. Default 16; spend is bounded by the budgets plugin, not by this count. */
+  /** Tasks one `agent.delegate` call may start. Default 8; spend is bounded by the budgets plugin, not by this count. */
   readonly maxTasksPerCall?: number
   /**
    * How the children of one `agent.delegate` call are spaced: the first starts at once and each next one as soon as the
@@ -167,8 +167,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       yield* migrate({ plugin: 'delegation', migrations })
       const sql = yield* SqlClient.SqlClient
       const maxDepth = options.maxDepth ?? 2
-      const maxChildren = options.maxChildren ?? 6
-      const maxTasksPerCall = options.maxTasksPerCall ?? 16
+      const maxChildren = options.maxChildren ?? 8
+      const maxTasksPerCall = options.maxTasksPerCall ?? 8
       const stagger = yield* makeStagger(options.stagger)
       const injectSettled = options.injectSettled ?? false
       const handbackAdvice = options.handbackAdvice ?? 'off'

@@ -2,7 +2,7 @@
 
 A workflow is a DAG of steps: each step is a prompt handed to its own subagent, a step starts once every step it
 dependsOn finished, and a prompt may embed a finished step's answer as `{{steps.<id>.answer}}`. `workflows.run` plans
-the layers, runs one layer at a time with at most `concurrency` steps in flight (default 2, max 8), and answers what
+the layers, runs one layer at a time with at most `concurrency` steps in flight (default 4, the `concurrency` setting; max 8), and answers what
 every step did: its state, its thread and its answer.
 
 A failed step skips its dependents — they report `skipped` with the step that stopped them — and the steps that do not
