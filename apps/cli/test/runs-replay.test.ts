@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema, type Scope } from 'effect'
-import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
+import { type CliResult, recordOutput, runCliIn, scratch, withScript } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
@@ -14,11 +14,9 @@ describe('mao runs record / replay / diff-records / fork / prune', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const scriptFile = dirs.file('turns.json')
-        yield* dirs.writeFile(scriptFile, JSON.stringify([{ text: ['Release notes outline ready.'] }]))
+        const scriptFile = (yield* withScript(dirs, [{ text: ['Release notes outline ready.'] }])).MAOCODE_SCRIPTED_MODEL
         // Each CLI process starts the script over; the replays get none, so a model call there would fail the replay.
-        const noModel = dirs.file('no-turns.json')
-        yield* dirs.writeFile(noModel, '[]')
+        const noModel = (yield* withScript(dirs, [], 'no-turns.json')).MAOCODE_SCRIPTED_MODEL
         const transcript: Array<string> = []
         const mao = (args: ReadonlyArray<string>, record = true, script = scriptFile) =>
           Effect.gen(function* () {

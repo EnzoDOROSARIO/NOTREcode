@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
-import { type CliResult, runCliIn, scratch, type Scratch } from './harness.ts'
+import { type CliResult, runCliIn, scratch, type Scratch, withScript } from './harness.ts'
 import { writeRecording } from './scrub.ts'
 
 /**
@@ -116,14 +116,13 @@ const artifactCases = (homes: Homes) => {
   })
 
   const runsStorage = Effect.gen(function* () {
-    const turns = homes.storage.file('turns.json')
-    yield* homes.storage.writeFile(turns, '[{"text":["Recorded."]}]\n')
+    const scripted = yield* withScript(homes.storage, [{ text: ['Recorded.'] }])
     return transcript([
       line('mao runs storage   # a fresh home', yield* storage(['runs', 'storage'])),
       line('mao runs storage --json   # a fresh home', yield* storage(['runs', 'storage', '--json'])),
       line(
         'MAOCODE_SCRIPTED_MODEL=turns.json mao -p "hi" --model scripted/default   # one scripted turn',
-        yield* storage(['-p', 'hi', '--model', 'scripted/default'], { MAOCODE_SCRIPTED_MODEL: turns }),
+        yield* storage(['-p', 'hi', '--model', 'scripted/default'], scripted),
       ),
       line('mao runs storage', yield* storage(['runs', 'storage'])),
       line('mao runs storage --json', yield* storage(['runs', 'storage', '--json'])),

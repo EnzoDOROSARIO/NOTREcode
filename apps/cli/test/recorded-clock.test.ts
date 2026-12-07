@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, type Scope } from 'effect'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn, scratch, withScript } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
@@ -18,10 +18,8 @@ describe('a recording boots on a fixed clock', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const scriptFile = dirs.file('turns.json')
-        yield* dirs.writeFile(scriptFile, script)
-        const mao = (args: ReadonlyArray<string>) =>
-          runCliIn({ home: dirs.home, project: dirs.project, args, env: { MAOCODE_SCRIPTED_MODEL: scriptFile, MAOCODE_SCREENSHOTS: '1' } })
+        const scripted = yield* withScript(dirs, script)
+        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env: { ...scripted, MAOCODE_SCREENSHOTS: '1' } })
         const chat = yield* mao(['chat', 'new', 'count the files'])
         assert.isTrue(chat.success, chat.output)
         const runId = /run ([\w-]+): completed/u.exec(chat.stderr)?.[1] ?? ''

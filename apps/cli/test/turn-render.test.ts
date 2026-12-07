@@ -5,7 +5,7 @@ import { bufferedOutput } from '../src/output.ts'
 import { CliSettings, type CliSettingsShape } from '../src/settings.ts'
 import { type TurnEvent, turns } from '../src/turn.ts'
 import { turnRender } from '../src/turn-render.ts'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn, scratch, withScript } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -87,12 +87,12 @@ describe('mao -p text mode', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        yield* dirs.writeFile(dirs.file('turns.json'), JSON.stringify([{ text: ['Quiet answer.'] }]))
+        const env = yield* withScript(dirs, [{ text: ['Quiet answer.'] }])
         const quiet = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
           args: ['-p', 'hi'],
-          env: { MAOCODE_SCRIPTED_MODEL: dirs.file('turns.json') },
+          env,
         })
         assert.isTrue(quiet.success, quiet.output)
         assert.include(quiet.stdout, 'Quiet answer.')
@@ -106,7 +106,7 @@ describe('mao -p text mode', () => {
           home: dirs.home,
           project: dirs.project,
           args: ['-p', 'hi', '--verbose'],
-          env: { MAOCODE_SCRIPTED_MODEL: dirs.file('turns.json') },
+          env,
         })
         assert.isTrue(verbose.success, verbose.output)
         assert.include(verbose.stderr, '[run activity step:1:model started]')

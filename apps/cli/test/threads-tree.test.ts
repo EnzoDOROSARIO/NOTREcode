@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema, type Scope } from 'effect'
-import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
+import { type CliResult, recordOutput, runCliIn, scratch, withScript } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
@@ -30,9 +30,7 @@ describe('mao threads tree / diff / brief / handoff', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const scriptFile = dirs.file('turns.json')
-        yield* dirs.writeFile(scriptFile, script)
-        const env = { MAOCODE_SCRIPTED_MODEL: scriptFile }
+        const env = yield* withScript(dirs, script)
         const transcript: Array<string> = []
         const mao = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
@@ -92,13 +90,12 @@ describe('mao threads tree / diff / brief / handoff', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const scriptFile = dirs.file('turns.json')
-        yield* dirs.writeFile(scriptFile, JSON.stringify([{ text: ['The cookie path is wrong.'] }, { text: ['Continuing after the handoff.'] }]))
+        const env = yield* withScript(dirs, [{ text: ['The cookie path is wrong.'] }, { text: ['Continuing after the handoff.'] }])
         const repl = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
           args: ['repl'],
-          env: { MAOCODE_SCRIPTED_MODEL: scriptFile },
+          env,
           lines: ['Why does login fail after the deploy?', '/fork --at-seq 1', '/tree', '/diff', '/handoff --agent default --mode continue', '/exit'],
         })
         assert.isTrue(repl.success, repl.output)
