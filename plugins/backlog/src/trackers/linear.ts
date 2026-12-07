@@ -65,6 +65,8 @@ const toIssue = (issue: typeof LinearIssue.Type): TrackerIssue => ({
   title: issue.title,
   body: issue.description ?? '',
   state: linearClosedStateTypes.has(issue.state.type) ? 'closed' : 'open',
+  // Linear is the one tracker that says why it closed: `canceled` is won't-do, never done.
+  resolution: issue.state.type === 'canceled' ? 'canceled' : issue.state.type === 'completed' ? 'done' : null,
   labels: issue.labels.nodes.map(label => label.name),
   version: issue.updatedAt,
   comments: issue.comments.nodes.map(comment => ({
@@ -134,6 +136,12 @@ export const makeLinearTracker = (options: { readonly resolveSecret: ResolveSecr
 
     const push = (source: TrackerSource, key: string, change: TrackerChange) =>
       Effect.gen(function* () {
+        if (change._tag === 'Create' || change._tag === 'Update')
+          return yield* new TrackerFailure({
+            source: source.id,
+            message: `the linear tracker cannot ${change._tag === 'Create' ? 'create' : 'update'} issues yet`,
+            hint: 'the Linear adapter lands with plans/work/workstream-backends.md B5; sync to GitHub Issues for now',
+          })
         if (change._tag === 'Comment') {
           const data = yield* call(source, linearCommentMutation, { issueId: key, body: change.body }, CommentData)
           return { externalId: data.commentCreate.comment.id }

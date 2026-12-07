@@ -617,6 +617,8 @@ export const TrackerIssue = Schema.Struct({
   title: Schema.String,
   body: Schema.String,
   state: Schema.Literals(['open', 'closed']),
+  /** Why a closed issue closed, when the tracker says: `done`, or `canceled` (won't do), which is never done; null when open or unsaid. */
+  resolution: Schema.NullOr(Schema.Literals(['done', 'canceled'])),
   labels: Schema.Array(Schema.String),
   /** Opaque change marker (GitHub `updatedAt`); a different value means the issue changed since the last sync. */
   version: Schema.String,
@@ -632,8 +634,18 @@ export const backlogTrackerFetch = defineOperation({
   description:
     'Internal: the issues of one tracker source, open and closed, and whether that is all of them (`complete`): only a complete read may count an issue as gone. Implemented per source `kind`.',
   seam: true,
-  input: Schema.Struct({ source: TrackerSource }),
-  output: Schema.Struct({ issues: Schema.Array(TrackerIssue), complete: Schema.Boolean }),
+  input: Schema.Struct({
+    source: TrackerSource,
+    updatedSince: Schema.optionalKey(
+      Schema.String.annotate({ description: 'Only issues changed at or after this ISO time (a pull cursor minus an overlap); such a read is never complete.' }),
+    ),
+  }),
+  output: Schema.Struct({
+    issues: Schema.Array(TrackerIssue),
+    complete: Schema.Boolean,
+    /** The tracker's immutable id of what the source names (Linear's team id): a sync binding is keyed on it, never on a key a person can rename. */
+    scope: Schema.optionalKey(Schema.Struct({ id: Schema.String, key: Schema.String })),
+  }),
   error: TrackerFailure,
   matchKey: input => input.source.kind,
 })
@@ -641,6 +653,14 @@ export const backlogTrackerFetch = defineOperation({
 export const TrackerChange = Schema.Union([
   Schema.TaggedStruct('Comment', { body: Schema.String }),
   Schema.TaggedStruct('SetState', { state: Schema.Literals(['open', 'closed']), comment: Schema.NullOr(Schema.String) }),
+  /** A new issue under the caller's UUID (the push `key`): a create whose answer was lost is read back by it, never sent twice. */
+  Schema.TaggedStruct('Create', { title: Schema.String, body: Schema.String, status: Schema.Literals(['open', 'done']) }),
+  /** A field patch of an existing issue; only the fields given are written. */
+  Schema.TaggedStruct('Update', {
+    title: Schema.optionalKey(Schema.String),
+    body: Schema.optionalKey(Schema.String),
+    status: Schema.optionalKey(Schema.Literals(['open', 'done'])),
+  }),
 ])
 export type TrackerChange = typeof TrackerChange.Type
 
@@ -648,11 +668,11 @@ export const backlogTrackerPush = defineOperation({
   id: 'backlog.tracker.push',
   kind: 'mutation',
   description:
-    'Internal: write one change to a tracker issue (comment, close, reopen). Implemented per source `kind`; called by backlog.sync. Runs only when the user asked (a sync they started or scheduled).',
+    'Internal: write one change to a tracker issue (comment, close, reopen, create under a caller UUID, field update). Implemented per source `kind`; called by backlog.sync and the workstream sync. Runs only when the user asked (a sync they started or scheduled).',
   seam: true,
   input: Schema.Struct({ source: TrackerSource, key: Schema.NonEmptyString, change: TrackerChange }),
-  /** The tracker's id of a created comment. */
-  output: Schema.Struct({ externalId: Schema.NullOr(Schema.String) }),
+  /** The tracker's id of a created comment; the issue as the tracker stored it after a create or an update. */
+  output: Schema.Struct({ externalId: Schema.NullOr(Schema.String), issue: Schema.optionalKey(TrackerIssue) }),
   error: TrackerFailure,
   matchKey: input => input.source.kind,
 })

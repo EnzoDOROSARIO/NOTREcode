@@ -43,6 +43,8 @@ const toIssue = (repo: string, issue: typeof GhIssue.Type): TrackerIssue => ({
   title: issue.title,
   body: issue.body,
   state: issue.state.toLowerCase() === 'closed' ? 'closed' : 'open',
+  // `gh issue list` does not say whether a closed issue was completed or not planned.
+  resolution: null,
   labels: issue.labels.map(label => label.name),
   version: issue.updatedAt,
   comments: issue.comments.map(comment => ({
@@ -156,6 +158,12 @@ export const makeGithubTracker = Effect.gen(function* () {
     Effect.gen(function* () {
       const repo = yield* repoOf(source)
       const number = numberOf(key)
+      if (change._tag === 'Create' || change._tag === 'Update')
+        return yield* new TrackerFailure({
+          source: source.id,
+          message: `the github tracker cannot ${change._tag === 'Create' ? 'create' : 'update'} issues yet`,
+          hint: 'sync work files to Linear for now; GitHub Issues writes come with the GitHub adapter (plans/work/workstream-backends.md B9)',
+        })
       if (change._tag === 'Comment') {
         const output = yield* gh(source, ['issue', 'comment', number, '--repo', repo, '--body', change.body])
         return { externalId: commentId(output.trim(), output.trim()) }
