@@ -54,7 +54,7 @@ Each chunk ships with failing-first tests; numbers before and after go in the ch
 | C6 | Release: `build.ts --targets` emits a core-only binary and `maocode-standard-<version>.tar.zst`; `release-cli.yml` and `install.sh` ship and fetch it; `apps/cli/package.json` drops the plugin dependencies the core no longer imports | release dry run on cachyos; `forge-graph.ts` before/after | open |
 | C7 | Migrate `distribution.json`: `packages` becomes the standard pack's contents, `core` the binary's, `profile` the default profile in S2 form; `tooling/composition` checks follow | `tooling/composition/test/boundary.test.ts` | open |
 
-Resume here (review 2026-12-06): C0 built (`vsqqklou`), S8, S11, S12 and S15 decided; next C1 then C2 (nothing waits on the owner); C5–C6 are unblocked by S11/S12 and follow C3–C4. Startup gate: [composability §3](composability.md#3-performance-gates-todays-numbers-are-the-floor).
+Resume here (2026-12-07): C0 built (`vsqqklou`), C0b measured (S11 back to the owner: the pack removes 14 %); next C1 then C2; C3, C5 and C6 wait on the owner's S11 ruling. Startup gate: [composability §3](composability.md#3-performance-gates-todays-numbers-are-the-floor).
 
 ## Council
 
@@ -93,4 +93,19 @@ skew (S13), in-process trust (S14). Left for C0's follow-up: the compiled-binary
 
 | Chunk | What | Proof | State |
 | ----- | ---- | ----- | ----- |
-| C0b | Size breakdown of the release binary on one named host: empty Bun binary, core-only (S1 + S15), today's full set, each with and without `--bytecode`, with and without the embedded `ui/` folders; the table goes in `apps/cli/bench/forge-graph.md` | a `bench/` script, no test (a measurement) | open, before C3 |
+| C0b | Size breakdown of the release binary on one named host: empty Bun binary, core-only (S1 + S15), today's full set, each with and without `--bytecode`, with and without the embedded `ui/` folders, plus startup with and without `--bytecode` | `apps/cli/bench/binary-size.ts` (+ `serve-ready.sh`, hyperfine), numbers in [binary-size.md](../../apps/cli/bench/binary-size.md) | measured 2026-12-07 on emi, Bun 1.4.5 (C0b numbers below) |
+
+**C0b numbers** (emi, Bun 1.4.5, darwin-arm64 cross-compiled; linux-x64 in [binary-size.md](../../apps/cli/bench/binary-size.md)), MiB:
+
+| binary | plain | `--bytecode` |
+| --- | ---: | ---: |
+| empty Bun | 85.0 | 85.0 |
+| full, ui (today's release is full · ui · bytecode) | 105.3 | 159.4 |
+| full, no ui | 98.1 | 144.5 |
+| core-only S1 + S15, ui | 100.7 | 137.2 |
+| core-only, no ui | 93.9 | 123.4 |
+
+1. The standard pack takes 22.2 MiB out of the release (14 %; 4.6 MiB, 4 %, without bytecode): under S16's quarter, so S11 goes back to the owner before C3, C5 and C6.
+2. `--bytecode` is +54.1 MiB, 2.6× the 20.4 MiB of JS, and the embedded UI +7.2 MiB plain / +14.9 MiB with bytecode.
+3. Dropping bytecode is not an option: on emi `--version` is 46.5 vs 471.5 ms warm and 32.7 vs 328.7 ms cold, `--help` 119.7 vs 609.9 ms, `serve` to ready 663 vs 1 547 ms (hyperfine, bytecode first).
+4. Bun 1.4.5's darwin-arm64 runtime is 85.0 MiB, 26.9 MiB more than the 62.2 MB S16 measured with Bun 1.4.2.
