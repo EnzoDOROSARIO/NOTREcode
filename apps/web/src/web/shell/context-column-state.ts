@@ -1,5 +1,6 @@
 import { Command, Component } from '@effect/ui'
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Schema } from 'effect'
+import { deviceStore } from './device-store.ts'
 
 /**
  * The context column's presentation on this device (owner round 39): whether it is shown, folded, or as the pane's width
@@ -19,16 +20,10 @@ export const contextColumnKey = 'maocode.context-column'
 
 export const contextColumnDefault: ContextColumnState = { open: null, folded: [] }
 
-const decode = Schema.decodeUnknownOption(Schema.fromJsonString(ContextColumnState))
+const store = deviceStore(contextColumnKey, ContextColumnState, contextColumnDefault)
 
 /** What this browser kept; the default when nothing is kept, the storage is refused or the value is not ours. */
-export const readContextColumn = (): ContextColumnState => {
-  try {
-    return Option.getOrElse(decode(globalThis.localStorage.getItem(contextColumnKey) ?? ''), () => contextColumnDefault)
-  } catch {
-    return contextColumnDefault
-  }
-}
+export const readContextColumn = (): ContextColumnState => store.read()
 
 /** The next state after a card is folded or unfolded. */
 export const foldedCard = (state: ContextColumnState, input: { readonly card: string; readonly folded: boolean }): ContextColumnState => ({
@@ -45,11 +40,5 @@ export const foldedCard = (state: ContextColumnState, input: { readonly card: st
 export type ContextColumnPlace = 'column' | 'folded'
 
 export const RememberContextColumn = Command.make('RememberContextColumn', { args: { state: ContextColumnState } }, ({ state }) =>
-  Effect.sync(() => {
-    try {
-      globalThis.localStorage.setItem(contextColumnKey, JSON.stringify(state))
-    } catch {
-      // No storage: the column comes back as the pane's width says.
-    }
-  }).pipe(Effect.as(Component.noop)),
+  Effect.sync(() => store.write(state)).pipe(Effect.as(Component.noop)),
 )

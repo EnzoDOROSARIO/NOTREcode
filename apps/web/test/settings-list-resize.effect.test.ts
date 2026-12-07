@@ -3,12 +3,8 @@ import { BrowserHost, Html } from '@effect/ui/html'
 import { UiSchema } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import {
-  SettingsContentHandle,
-  SettingsListSplitter,
-  SettingsSectionsMessage as SettingsSectionsPartMessage,
-  SettingsSectionsPart,
-} from '../src/web/shell/settings-sections-part.ts'
+import { SettingsSectionsMessage as SettingsSectionsPartMessage, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
+import { SettingsContentHandle, SettingsListSplitter } from '../src/web/views/settings-splitters.ts'
 import { appeared } from './fixtures/appeared.ts'
 
 /**
