@@ -1,5 +1,5 @@
 import { CurrentInvocation, defineOperation } from '@maocode/kernel'
-import { Cause, Clock, Config, Context, Effect, FileSystem, Option, Path, type PlatformError, Ref, Schema } from 'effect'
+import { Cause, Clock, Config, Context, Deferred, Effect, FileSystem, Option, Path, type PlatformError, Ref, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { isInstallationHome, PluginSourceName } from './config.ts'
 
@@ -184,6 +184,29 @@ const HooksDeclared = Schema.Struct({ hooks: Schema.Record(Schema.String, Schema
 const hookFiles = ['.claude/settings.json', '.claude/settings.local.json', '.codex/hooks.json'] as const
 
 const isPluginDirectoryEntry = (name: string) => name.endsWith('.plugin.ts') && !name.startsWith('.')
+
+/**
+ * Callers asking about one key while its answer is being computed wait for that answer instead of computing it again. A
+ * caller arriving after it finished computes a new one, so nothing is kept between calls.
+ */
+const singleFlight = <A, E>(run: (key: string) => Effect.Effect<A, E>) => {
+  const running = new Map<string, Deferred.Deferred<A, E>>()
+  return (key: string): Effect.Effect<A, E> =>
+    Effect.suspend(() => {
+      const shared = running.get(key)
+      if (shared !== undefined) return Deferred.await(shared)
+      const deferred = Deferred.makeUnsafe<A, E>()
+      running.set(key, deferred)
+      return run(key).pipe(
+        Effect.onExit(exit =>
+          Effect.sync(() => {
+            running.delete(key)
+            Deferred.doneUnsafe(deferred, exit)
+          }),
+        ),
+      )
+    })
+}
 
 /**
  * Fingerprinting bounds. A project's `.maocode/` is a cloned repository's to write, so trust may not read it all: a
@@ -481,10 +504,14 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
         )
     })
 
+  // Opening the web page asks `config.get` and `profiles.list` about two dozen times at once, each walking and hashing
+  // `.maocode/` again (bench/recompute/trust-status.ts).
+  const inspectShared = singleFlight(inspect)
+
   const statusOf = (project: string) =>
     Effect.gen(function* () {
       const current = yield* Ref.get(policy)
-      const inspected = yield* inspect(project)
+      const inspected = yield* inspectShared(project)
       const projects = yield* readStore({ fs, file: storeFile })
       const stored = Option.fromNullishOr(projects[project])
       const trustedFingerprint = Option.match(stored, { onNone: () => null, onSome: grant => grant.fingerprint })

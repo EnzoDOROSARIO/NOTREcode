@@ -93,6 +93,38 @@ describe('project trust fingerprint', () => {
     }).pipe(Effect.provide(environment({}))),
   )
 
+  it.effect('callers asking at once share one fingerprint, and a later caller takes a new one', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const dirs = yield* scratch
+      const names = ['config.json', 'a.txt', 'b.txt', 'plugins/x.plugin.ts']
+      yield* Effect.forEach(names, name => fs.writeFileString(path.join(dirs.maocode, name), '{}'), { discard: true })
+      let reads = 0
+      const counting = FileSystem.FileSystem.of({
+        ...fs,
+        readFile: file => {
+          if (file.startsWith(dirs.maocode)) reads += 1
+          return fs.readFile(file)
+        },
+      })
+      const trust = yield* makeProjectTrust({ home: dirs.home, policy: { default: 'ask', reaskOnChange: true } }).pipe(
+        Effect.provide(Digest.layerWebCrypto),
+        Effect.provideService(FileSystem.FileSystem, counting),
+      )
+
+      const reports = yield* Effect.all(
+        Array.from({ length: 8 }, () => trust.status(dirs.project)),
+        { concurrency: 'unbounded' },
+      )
+      assert.strictEqual(reads, names.length, 'eight callers at once hash each file once')
+      assert.strictEqual(new Set(reports.map(each => each.fingerprint)).size, 1)
+
+      yield* trust.status(dirs.project)
+      assert.strictEqual(reads, names.length * 2, 'a caller after the shared one finished reads the files again')
+    }).pipe(Effect.provide(environment({}))),
+  )
+
   it.effect(
     'refuses a .maocode/ holding more files than the walk accepts, with a count and a recovery hint',
     () =>
