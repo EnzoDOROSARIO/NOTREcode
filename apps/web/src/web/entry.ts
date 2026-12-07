@@ -13,6 +13,7 @@ import { layoutStoreLayer } from './shell/layout-store.ts'
 import { pageRegistry } from './shell/page-registry.ts'
 import { makeShellRoot } from './shell/root.ts'
 import { PageTheme } from './theme.ts'
+import { BootFlags } from './url-state.ts'
 import { loadShellActions } from './views/palette.ts'
 import { remoteView, viewer } from '@maocode/web-plugin/viewer'
 
@@ -203,7 +204,7 @@ const watchSession = (token: string) => {
  */
 const mountShell = (resources: Layer.Layer<KernelClient>, connected: Effect.Effect<void, never, KernelClient> = Effect.void) => {
   // `?setup` is the first run as a page of its own, on the same connection; it loads only on its path.
-  if (new URLSearchParams(globalThis.location.search).has('setup')) {
+  if (BootFlags.read(globalThis.location.search).setup) {
     Effect.runFork(Effect.promise(() => import('./setup-page.ts')).pipe(Effect.flatMap(setup => setup.mountSetupPage({ container, resources }))))
     return
   }
@@ -240,12 +241,12 @@ const mountShell = (resources: Layer.Layer<KernelClient>, connected: Effect.Effe
 const start = async () => {
   // A replay page needs no connection at all: `?replay=<url>` loads a served archive, a bare `?replay` asks for one. It
   // draws the real thread view over the recorded answers, so it loads its own chunk and never the transport.
-  if (new URLSearchParams(globalThis.location.search).has('replay')) {
+  if (BootFlags.read(globalThis.location.search).replay !== undefined) {
     const { mountReplayPage } = await import('./replay/page.ts')
     return Effect.runPromise(mountReplayPage({ container, search: globalThis.location.search }))
   }
   if (served) return servedConnection()
-  if (new URLSearchParams(globalThis.location.search).has('gallery')) {
+  if (BootFlags.read(globalThis.location.search).gallery) {
     const { mountGallery } = await import('./gallery-page.ts')
     return mountGallery(container)
   }

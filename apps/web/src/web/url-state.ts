@@ -8,9 +8,37 @@ import { Option, Schema, Stream } from 'effect'
  * down — and a view reads and writes it through `PageUrl`, never through `location` or `history` itself. Drafts,
  * secrets and transient state (an open menu, a hover, a running mutation) stay out of the URL.
  *
- * Unknown parameters are preserved: `?as=` picks a participant, `?relay=1` and `?gallery` pick a boot path, and a
+ * Unknown parameters are preserved: `?as=` picks a participant, the boot flags (`BootFlags`) pick a boot path, and a
  * plugin's own parameters (`@maocode/web-plugin`'s `PanelUrl` and `urlParams`, namespaced `p.<plugin>.…`) ride along untouched.
  */
+
+/** The flags that pick which page boots, before any view or connection exists; each is present or absent. */
+const BootSearch = Schema.Struct({
+  /** `?replay` asks for an archive file; `?replay=<url>` loads a served one. */
+  replay: Schema.optionalKey(Schema.String),
+  /** `?gallery`: the component gallery instead of the app. */
+  gallery: Schema.optionalKey(Schema.String),
+  /** `?relay=1`: connect through the relay with the credentials this browser paired with. */
+  relay: Schema.optionalKey(Schema.String),
+  /** `?setup`: the first run, as a page of its own on the same connection. */
+  setup: Schema.optionalKey(Schema.String),
+})
+
+/** The boot path a search string asks for: the one place the entry, the replay page and the connection choice read it. */
+export interface BootFlagsState {
+  /** `undefined`: no replay; `''`: pick a file; otherwise the archive URL to load. */
+  readonly replay: string | undefined
+  readonly gallery: boolean
+  readonly relay: boolean
+  readonly setup: boolean
+}
+
+export class BootFlags {
+  static readonly read = (search: string): BootFlagsState => {
+    const found = Option.getOrElse(Schema.decodeUnknownOption(BootSearch)(Object.fromEntries(new URLSearchParams(search))), (): typeof BootSearch.Type => ({}))
+    return { replay: found.replay, gallery: found.gallery !== undefined, relay: found.relay !== undefined, setup: found.setup !== undefined }
+  }
+}
 
 /** One parameter's change: a value sets it, `null` removes it, an absent name keeps its place and its value. */
 export type UrlPatch = Readonly<Record<string, string | null>>

@@ -1,3 +1,4 @@
+import { BootFlags } from './url-state.ts'
 /**
  * Which transport a page opens, decided from what the page itself declares: the served marker, `?relay=1`, and the
  * `maocode-ws`/`maocode-token` meta tags a server or a verification run injects. Kept out of `entry.ts` so the choice is
@@ -22,6 +23,6 @@ export interface PageDeclarations {
  */
 export const connectionOf = (page: PageDeclarations): 'served' | 'relay' | 'transport' => {
   if (page.served) return 'served'
-  if (new URLSearchParams(page.search).has('relay')) return 'relay'
+  if (BootFlags.read(page.search).relay) return 'relay'
   return page.ws === '' || page.token === '' ? 'relay' : 'transport'
 }

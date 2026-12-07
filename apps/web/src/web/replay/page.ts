@@ -1,3 +1,4 @@
+import { BootFlags } from '../url-state.ts'
 import { BrowserHost } from '@effect/ui/html'
 import { Effect, Schema } from 'effect'
 import { css } from '../design/css.ts'
@@ -184,9 +185,11 @@ export const mountReplayPage = (options: ReplayPageOptions) =>
   Effect.gen(function* () {
     // `?replay` alone asks for a file; `?replay=<url>` reads the one named. An empty value is the bare form, not a URL
     // to fetch, because that is what a person gets when they type the flag themselves.
-    const requested = new URLSearchParams(options.search).get('replay')
+    const requested = BootFlags.read(options.search).replay
     const loaded = yield* (
-      requested === null || requested === '' ? pickFile(options.container) : readServed(requested).pipe(Effect.map(archive => ({ name: requested, archive })))
+      requested === undefined || requested === ''
+        ? pickFile(options.container)
+        : readServed(requested).pipe(Effect.map(archive => ({ name: requested, archive })))
     ).pipe(Effect.match({ onSuccess: value => value, onFailure: error => error }))
     if (loaded instanceof ReplayOpenFailure) {
       fail(options.container, loaded)
