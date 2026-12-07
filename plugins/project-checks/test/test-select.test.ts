@@ -810,6 +810,26 @@ describe('read traces', () => {
   )
 
   it.live(
+    "answers an added module with its folder's loaders too: a folder Vite globs is listed in the main process, which no trace sees",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fixture.next
+        yield* fixture.write('lib/two.ts', moduleFile('two', 2))
+        expect(yield* selection()).toStrictEqual({
+          _tag: 'Selected',
+          files: ['a.test.ts', 'lib.test.ts'],
+          recorded: 2,
+          unrecorded: [],
+          added: ['folder-loaders', 'traced-readers'],
+        })
+        yield* fs.remove(path.join(fixture.root, 'lib/two.ts'))
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
     'answers a deleted file with its readers, the listers of its folder and the files that loaded it',
     () =>
       Effect.gen(function* () {

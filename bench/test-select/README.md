@@ -378,3 +378,32 @@ Gate time per line, modelled for the selected ones and measured for the whole pr
    of tests and an 11 m 47 s gate.
 
 So the p90 line is about 5 minutes either way, inside the 6-minute rule, before the signed cache's per-file hits.
+
+## Read traces, replayed over every pushed landing (2026-12-07)
+
+The selector now answers an added, deleted or unrecorded path from the reads, listings and probes main-check traces
+([tooling/test-select](../../tooling/test-select/README.md#read-traces-package-consumers-and-the-fallback)), a
+workspace manifest from its package's consumers, and a path no trace names from its owning package's files. Replayed
+over all 1 195 distinct commits `land-queue.log` names as PUSHED, against the lander's map of 9d5c2a99 and the traces of
+a full traced run on emi (1 796 files; the run predates the fix that also traces DOM-environment files, so its web
+readers are fewer than main-check's):
+
+| Selector          | Whole project       | Refusals                                                   | Selected files p50 / p90 | Modelled tests p50 / p90 |
+| ----------------- | ------------------- | ---------------------------------------------------------- | ------------------------ | ------------------------ |
+| main's (no trace) | 649 of 1 195 (54 %) | toolchain 178, unrecorded input 279, added 141, deleted 51 | 589 / 856                | 215 s / 255 s            |
+| traced            | 32 of 1 195 (3 %)   | toolchain 32                                               | 648 / 1 209              | 178 s / 204 s            |
+
+Planted bugs: **0 false-safe**, 7 caught of 7 scoreable (cli, kernel, spaces, data, config, newfile, pluginhost); web's
+ground-truth file left main in a refactor, so no answer against today's record can select it. The first traced replay
+missed newfile (an added module and its test): with a trace the selector had dropped the added module's folder loaders,
+and it did not count an added test file the record already named. Both are fixed and covered in
+`plugins/project-checks/test/test-select.test.ts`. 208 distinct data paths were answered by their owning package
+(`fallbacks`), each named in the lander's VERDICT.
+
+The measured baseline the change is judged against is the lander's own: 99 gates from 2026-12-06 19:24 to 2026-12-07
+10:17, 70 % of them the whole project, gate p50 4 m 44 s, p90 9 m 25 s (`landq.sh stats`). Modelled tests seconds assume a
+selection over 60 s of lander work runs sharded (`SHARD_FILES`, tooling/land-shard), as the lander now does; the static
+gates run beside them in 35-70 s.
+
+Tracing costs main-check about 1.5 % of CPU: on a 339-file subset on emi (6 workers) user + sys was 509 s and 565 s plain,
+487 s and 603 s traced; wall time moved with emi's load (10-20) more than with tracing.

@@ -179,14 +179,21 @@ const program = Effect.gen(function* () {
         answer: result.selection._tag === 'Full' ? `Full ${result.selection.reason}` : `${result.selection.files.length} files`,
         truth: bug.ground_truth.length,
         truthToday: truth.length,
-        verdict: bug.ground_truth.length === 0 ? 'no ground truth' : caught ? 'caught' : 'FALSE-SAFE',
+        // A ground-truth file main no longer has cannot be selected by any answer against today's record.
+        verdict: bug.ground_truth.length === 0 ? 'no ground truth' : truth.length === 0 ? 'no ground truth today' : caught ? 'caught' : 'FALSE-SAFE',
       }
     }),
   )
 
   if (landingsLog !== undefined) {
     const shas = pushedLandings(yield* fs.readFileString(landingsLog))
-    const answered = yield* Effect.forEach(shas.slice(1), (sha, index) => Effect.map(ask({ from: shas[index] ?? '', to: sha }), result => ({ sha, ...result })))
+    const answered = yield* Effect.forEach(
+      shas.slice(1),
+      (sha, index) => Effect.map(ask({ from: shas[index] ?? '', to: sha }), result => ({ sha, ...result })),
+      {
+        concurrency: 4,
+      },
+    )
     // A commit this clone no longer has answers an empty diff: it is no landing to score.
     const rows = answered.filter(row => row.paths.length > 0)
     const report = { ...summarize(rows), falseSafe: scored.filter(row => row.verdict === 'FALSE-SAFE').length, bugs: scored }

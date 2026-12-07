@@ -749,8 +749,10 @@ const selectedBy = (input: {
   readonly readers: ReadonlyArray<string>
 }) => {
   // A deleted module is in the record of every file that loaded it, and each of those must run: it breaks them or they
-  // no longer load it.
-  const touched = new Set(input.changed.filter(change => decides(change) || change.status === 'D').map(change => absolute(input.cwd, change.path)))
+  // no longer load it. An added test file runs too, also when a record already names it (a record newer than the base).
+  const touched = new Set(
+    input.changed.filter(change => decides(change) || change.status === 'D' || change.status === 'A').map(change => absolute(input.cwd, change.path)),
+  )
   const files: Array<string> = []
   const unrecorded: Array<string> = []
   for (const [file, loaded] of input.records) {
@@ -891,7 +893,8 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   ]
   const readers = yield* pathReaders({ root, records: records.value.files, marks, text: input.text })
   const newModules = changes.filter(change => change.status === 'A' && moduleFile(change.path) && !testFile(change.path)).map(change => change.path)
-  const loaders = Option.isSome(traced) ? [] : folderLoaders({ root, records: records.value.files, added: newModules })
+  // Also with a trace: a folder `import.meta.glob` finds is listed by Vite in the main process, which no worker trace sees.
+  const loaders = folderLoaders({ root, records: records.value.files, added: newModules })
   const captures = changes.some(change => captureInput(change.path)) ? universe.filter(file => captureReaderPatterns.some(pattern => pattern.test(file))) : []
   // The importers the lockfile edit reaches: their own unit files, and every unit file that loaded one of their modules.
   const reachedImporters = new Set([...(impact?._tag === 'Importers' ? impact.importers : []), ...packageDirs])
