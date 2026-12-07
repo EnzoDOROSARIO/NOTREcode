@@ -1091,12 +1091,13 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
             groups.map(group =>
               h.div
                 .key(group.id)
-                .class(styles.themeGroup)
+                .class(classes(styles.themeGroup, ThemeCardView.frame))
                 .attr('data-theme-group', group.id)
                 .children(
                   h.p.class(styles.themeGroupTitle).attr('aria-hidden', 'true').children(group.title),
                   h.div
                     .class(ThemeCardView.grid)
+                    .style(ThemeCardView.columns(group.cards.length))
                     .attr('role', 'radiogroup')
                     .attr('aria-label', group.title)
                     .children(

@@ -1077,16 +1077,19 @@ const themeScreen = (h: H, model: Model) => [modeCards(h, model), themeCards(h, 
 
 /** Every theme as Settings › Appearance's card, its own picture in it (owner round 37). */
 const themeCards = (h: H, model: Model) =>
-  h.div
-    .attr('id', 'setup-theme-cards')
-    .class(ThemeCardView.grid)
-    .attr('role', 'radiogroup')
-    .attr('aria-label', 'Theme')
-    .children(
-      ...model.themes.map(card =>
-        ThemeCardView.card(h, { card, chosen: model.themeName === card.id, onPick: OnboardingMessage.ThemeNamePicked({ name: card.id }) }),
+  h.div.class(ThemeCardView.frame).children(
+    h.div
+      .attr('id', 'setup-theme-cards')
+      .class(ThemeCardView.grid)
+      .style(ThemeCardView.columns(model.themes.length))
+      .attr('role', 'radiogroup')
+      .attr('aria-label', 'Theme')
+      .children(
+        ...model.themes.map(card =>
+          ThemeCardView.card(h, { card, chosen: model.themeName === card.id, onPick: OnboardingMessage.ThemeNamePicked({ name: card.id }) }),
+        ),
       ),
-    )
+  )
 
 const modeCards = (h: H, model: Model) => {
   const swatches = previewSwatches(model)

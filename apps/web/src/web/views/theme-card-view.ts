@@ -15,14 +15,32 @@ import { ThemePreviews } from './theme-preview.ts'
  * box, so moving along the list repaints nothing of the page (owner round 41: the old picker showed a 5-column grid of
  * large cards, each of which was all you could see of a theme).
  */
+/** The most cards a row takes: past this a wide pane widens the cards instead. */
+const widest = 12
+
 const styles = {
+  // The box the grid measures: the cards per row follow its width, not the window's.
+  frame: css.class({ containerType: 'inline-size', minWidth: 0 }),
+  // As many 112 px cards a row as fit (k cards and their 12 px gaps: the literal widths below, which the stylesheet
+  // extraction reads as written), then rows balanced so the last is never a lone card (owner r70 council): the view puts
+  // the balanced count for each fit in `--theme-cols-<fit>` (`columns`), and the frame's width picks the fit.
   grid: css.class({
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(112px, 1fr))',
+    gridTemplateColumns: 'repeat(var(--theme-cols-2), minmax(0, 1fr))',
     gap: 1.5,
     margin: 0,
     paddingBlock: 1,
-    phone: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
+    '@container (inline-size >= 360px)': { gridTemplateColumns: 'repeat(var(--theme-cols-3), minmax(0, 1fr))' },
+    '@container (inline-size >= 484px)': { gridTemplateColumns: 'repeat(var(--theme-cols-4), minmax(0, 1fr))' },
+    '@container (inline-size >= 608px)': { gridTemplateColumns: 'repeat(var(--theme-cols-5), minmax(0, 1fr))' },
+    '@container (inline-size >= 732px)': { gridTemplateColumns: 'repeat(var(--theme-cols-6), minmax(0, 1fr))' },
+    '@container (inline-size >= 856px)': { gridTemplateColumns: 'repeat(var(--theme-cols-7), minmax(0, 1fr))' },
+    '@container (inline-size >= 980px)': { gridTemplateColumns: 'repeat(var(--theme-cols-8), minmax(0, 1fr))' },
+    '@container (inline-size >= 1104px)': { gridTemplateColumns: 'repeat(var(--theme-cols-9), minmax(0, 1fr))' },
+    '@container (inline-size >= 1228px)': { gridTemplateColumns: 'repeat(var(--theme-cols-10), minmax(0, 1fr))' },
+    '@container (inline-size >= 1352px)': { gridTemplateColumns: 'repeat(var(--theme-cols-11), minmax(0, 1fr))' },
+    '@container (inline-size >= 1476px)': { gridTemplateColumns: 'repeat(var(--theme-cols-12), minmax(0, 1fr))' },
+    phone: { gridTemplateColumns: 'repeat(var(--theme-cols-2), minmax(0, 1fr))' },
   }),
   card: css.class({
     display: 'flex',
@@ -178,4 +196,17 @@ const pane = <M>(h: Html.H<M>, options: { readonly card: ThemeCard }) =>
       h.span.class(styles.paneNote).children(`${schemesOf(options.card)}${options.card.picture ? ' · draws a picture' : ''}`),
     )
 
-export const ThemeCardView = { card, pane, grid: styles.grid } as const
+/**
+ * The grid's inline style for `count` cards: for each number of cards a row can fit, the column count that spreads the
+ * cards over the same number of rows as evenly as it can (8 cards where 7 fit: two rows of 4, not 7 and a lone 1).
+ */
+const columns = (count: number): Record<string, string> =>
+  Object.fromEntries(
+    Array.from({ length: widest - 1 }, (_, index) => {
+      const fit = index + 2
+      const rows = Math.max(1, Math.ceil(count / fit))
+      return [`--theme-cols-${fit}`, String(Math.max(1, Math.ceil(count / rows)))]
+    }),
+  )
+
+export const ThemeCardView = { card, pane, grid: styles.grid, frame: styles.frame, columns } as const
