@@ -93,6 +93,12 @@ const indexEntryOf = (indexed: IndexedRelease): MarketEntry => ({
 })
 
 /**
+ * The catalog's order, built once: `localeCompare` with options builds a collator per comparison, which was the largest
+ * self time of `onboarding.status` (bench/recompute/plugins-list.ts).
+ */
+const byName = new Intl.Collator(undefined, { sensitivity: 'base' }).compare
+
+/**
  * Every plugin the installation lists, joined with what the build's catalog and the public catalog say about it, by id;
  * then every release of the index the installation does not have.
  */
@@ -111,7 +117,7 @@ const catalog = (options: {
     ...[...indexed.values()].filter(each => !known.has(each.release.id)).map(indexEntryOf),
   ]
     .filter(entry => matchesMarketQuery(entry, options.query))
-    .sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }))
+    .sort((left, right) => byName(left.name, right.name))
 }
 
 const notInBuildHint = 'Built-in screenshots ship with a source checkout; the docs catalog page shows them for a release.'

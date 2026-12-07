@@ -155,10 +155,12 @@ const processReaders = [
   'bench/perf-hunt/surface-estimate.ts',
   'bench/perf-hunt/tool-schemas.ts',
   'bench/recompute/accounts-refresh.ts',
+  'bench/recompute/catalog-sort.ts',
   'bench/recompute/config-get.ts',
   'bench/recompute/config-resolve.ts',
   'bench/recompute/editors-detect.ts',
   'bench/recompute/markdown-parse.ts',
+  'bench/recompute/plugins-list.ts',
   'bench/recompute/trust-status.ts',
   'bench/recompute/workspace-changes.ts',
   // The frame bench reads its own heap after a forced GC (`node --expose-gc`), because the heap a frame keeps is what it

@@ -34,6 +34,11 @@ describe('plugins.catalog', () => {
             const listed = yield* kernel.invoke(pluginsList, {})
             const { entries } = yield* kernel.invoke(pluginsCatalog, {})
             assert.deepStrictEqual(entries.map(entry => entry.id).sort(), listed.map(plugin => plugin.id).sort())
+            assert.deepStrictEqual(
+              entries.map(entry => entry.name),
+              entries.map(entry => entry.name).toSorted((left, right) => left.localeCompare(right, undefined, { sensitivity: 'base' })),
+              'by name, case and accents aside, as localeCompare orders them',
+            )
 
             // The date a card shows as "Updated": the commit date of the last change to the plugin's own directory, read
             // from the checkout this build runs from; a build outside a checkout dates nothing.

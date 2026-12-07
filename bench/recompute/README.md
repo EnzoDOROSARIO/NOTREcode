@@ -13,6 +13,8 @@ node bench/recompute/editors-detect.ts [runs=20]
 node bench/recompute/config-resolve.ts [calls=200]
 node bench/recompute/config-get.ts [project=.] [runs=20] [burst=8]
 node bench/recompute/accounts-refresh.ts [refreshes=10]
+node bench/recompute/plugins-list.ts [project=.] [runs=10]       # add --cpu-prof to see where
+node bench/recompute/catalog-sort.ts [plugins=120] [releases=200] [calls=200]
 ```
 
 ## Results
@@ -24,6 +26,7 @@ node bench/recompute/accounts-refresh.ts [refreshes=10]
 | Changes card read once per operation head               | `workspace-changes.ts 20`, unchanged workspace                  | Apple M4, macOS, Node 24, load 18-24, ×3 | 297-510 ms, 5 processes per ask                  | 68-110 ms, 1 process per ask |
 | editors re-detected only when a searched folder changes | `editors-detect.ts 20`, this Mac's PATH and apps                | Apple M4, macOS, Node 24, load 25-28, ×3 | 21-67 ms per detection (1.66 s cold, live trace) | 1.0-2.5 ms per key check     |
 | status read beside a quota read that failed last time   | `accounts-refresh.ts 10`, fake codex CLI whose quota read exits | Apple M4, macOS, Node 24, load 18-23, ×3 | 172-309 ms per refresh                           | 111-164 ms per refresh       |
+| marketplace sorted with one collator                    | `catalog-sort.ts`, 120 plugins + 200 index releases             | Apple M4, macOS, Node 24, load 22-26, ×3 | 5.8-12.7 ms per catalog                          | 0.21-0.50 ms per catalog     |
 
 After the memo a call still walks `.maocode/` and stats each file twice (the walk's `lstat` and the change stamp); the
 hashing is gone.
