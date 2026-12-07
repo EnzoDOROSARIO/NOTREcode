@@ -1,5 +1,5 @@
 import { Effect, FileSystem, Path, Schema, Struct } from 'effect'
-import { type MarketEntry, MarketFeature, MarketScreenshot, type PluginSummary } from './contracts.ts'
+import { type MarketEntry, MarketFeature, MarketScreenshot, type PluginOperationFailed, type PluginSummary } from './contracts.ts'
 import { matchesMarketQuery } from './market-match.ts'
 import type { IndexedRelease } from './plugin-index.ts'
 import { Store } from './store.ts'
@@ -108,17 +108,38 @@ const catalog = (options: {
     .sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }))
 }
 
-/** The checkout a source run sits in: built-in screenshots are repository files (`apps/web/artifacts/…`). */
-const checkoutRoot = Effect.fn('marketplace checkout root')(function* () {
+const notInBuildHint = 'Built-in screenshots ship with a source checkout; the docs catalog page shows them for a release.'
+
+/**
+ * The checkout the running code sits in, found by its workspace manifest above the module: a source run starts in
+ * `plugins/plugin-manager/src`, the bundle `mao-update` builds in `apps/cli/dist/chunks`, so no fixed depth fits both.
+ * Built-in screenshots are repository files (`apps/web/artifacts/…`).
+ */
+const checkoutRoot = Effect.fn('marketplace checkout root')(function* (from: URL) {
+  const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  return yield* path.fromFileUrl(new URL('../../../', import.meta.url))
+  const climb = (directory: string): Effect.Effect<string, PluginOperationFailed> =>
+    fs.exists(path.join(directory, 'pnpm-workspace.yaml')).pipe(
+      Effect.orElseSucceed(() => false),
+      Effect.flatMap(found => {
+        if (found) return Effect.succeed(directory)
+        const parent = path.dirname(directory)
+        return parent === directory ? Effect.fail(Store.failed('this build sits outside a maocode checkout', notInBuildHint)) : climb(parent)
+      }),
+    )
+  return yield* climb(path.dirname(yield* path.fromFileUrl(from)))
 })
 
 /**
  * Where a built-in's screenshot is on disk: only a file its catalog line names, and only inside the checkout, links
  * followed. A release binary carries the catalog text but not the images, and says so.
  */
-const builtinScreenshot = Effect.fn('marketplace screenshot locate')(function* (input: { readonly id: string; readonly file: string }) {
+const builtinScreenshot = Effect.fn('marketplace screenshot locate')(function* (input: {
+  readonly id: string
+  readonly file: string
+  /** The module the lookup starts from: this file in a source run, its chunk in a bundle. */
+  readonly from?: URL
+}) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const line = (yield* data).get(input.id)
@@ -128,14 +149,8 @@ const builtinScreenshot = Effect.fn('marketplace screenshot locate')(function* (
       `${input.file} is not a screenshot the catalog names for ${input.id}`,
       `Ask for one of the files \`mao plugins catalog --query ${input.id}\` lists under screenshots.`,
     )
-  const root = yield* checkoutRoot().pipe(Effect.flatMap(directory => fs.realPath(directory)))
-  const real = yield* fs
-    .realPath(path.join(root, input.file))
-    .pipe(
-      Effect.mapError(() =>
-        Store.failed(`${input.file} is not in this build`, 'Built-in screenshots ship with a source checkout; the docs catalog page shows them for a release.'),
-      ),
-    )
+  const root = yield* checkoutRoot(input.from ?? new URL(import.meta.url)).pipe(Effect.flatMap(directory => fs.realPath(directory)))
+  const real = yield* fs.realPath(path.join(root, input.file)).pipe(Effect.mapError(() => Store.failed(`${input.file} is not in this build`, notInBuildHint)))
   if (!real.startsWith(`${root}${path.sep}`))
     return yield* Store.failed(`${input.file} leads outside the checkout`, 'Name a screenshot file inside the repository in the catalog page or features.json.')
   return real
