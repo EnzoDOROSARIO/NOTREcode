@@ -12,6 +12,7 @@
     "./cli-settings": "./src/cli-settings.ts",
     "./config-resolve": "./src/config-resolve.ts",
     "./decision-advice": "./src/decision-advice.ts",
+    "./error-hints": "./src/error-hints.ts",
     "./kebab": "./src/kebab.ts",
     "./mention-tokens": "./src/mention-tokens.ts",
     "./notifications": "./src/notifications.ts",

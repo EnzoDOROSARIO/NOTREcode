@@ -35,7 +35,7 @@ export interface MaocodeClient extends Namespaces {
   /**
    * One unary call. With a contract object the input and output keep their decoded types; with an id the values are
    * JSON, typed from the generated registry (`pnpm run sdk:gen`) for exposed operations, `Schema.Json` otherwise.
-   * Rejects with the operation's own error class or a kernel/transport error (`errorHint(error)` says what to do).
+   * Rejects with the operation's own error class or a kernel/transport error (`errorHint({ error, channel: 'sdk' })` says what to do).
    */
   readonly call: {
     <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, ...input: InputArgs<I>): Promise<O>

@@ -1,5 +1,15 @@
 import { assert, describe, it } from '@effect/vitest'
-import { ApprovalRequired, GenerationRejected, generationRejectedMessage, InvalidInput, OperationDenied, resolutionError } from '@maocode/kernel'
+import {
+  ApprovalRequired,
+  GenerationRejected,
+  generationRejectedMessage,
+  InvalidInput,
+  OperationDenied,
+  PlanDrift,
+  ResolutionError,
+  resolutionError,
+} from '@maocode/kernel'
+import { errorHint } from '@maocode/runtime-contracts/error-hints'
 import { cliErrors } from '../src/errors.ts'
 
 /**
@@ -94,5 +104,17 @@ describe('an approval refusal names a command a person can run', () => {
       assert.strictEqual(cliErrors.exitCodeOf(failure), 1)
       assert.include(failure.message, 'fs.write')
     }
+  })
+})
+
+/** One error→hint table (plan unify-duplicates D3): a wire error without its own hint reads the shared table's CLI words. */
+describe('a hintless wire error takes the shared table', () => {
+  const hintless = [
+    new ResolutionError({ operationId: 'notes.write', kind: 'MissingImpl', involved: ['notes'], message: 'no implementation applies' }),
+    new OperationDenied({ operationId: 'notes.write', reason: 'no writes', by: 'guard/no-writes' }),
+    new PlanDrift({ expected: 'a', actual: 'b', added: [], removed: ['notes'] }),
+  ]
+  it.each(hintless)('renders $_tag with errorHint for the cli', error => {
+    assert.strictEqual(cliErrors.renderError(error).hint, errorHint({ error, channel: 'cli' }))
   })
 })

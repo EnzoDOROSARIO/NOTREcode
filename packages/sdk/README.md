@@ -23,7 +23,7 @@ try {
   })
   console.log('\n', result.state, result.threadId)
 } catch (error) {
-  console.error(error, '\n→', errorHint(error))
+  console.error(error, '\n→', errorHint({ error, channel: 'sdk' }))
 }
 ```
 
@@ -69,7 +69,7 @@ Effect programs use `client.effect` (or `localConnection` / `remoteConnection`):
 | `tools.list/search`, `events.*`           | What is exposed (with JSON Schemas); the event hub (`watch recent publish`).                                                                                                                 |
 | `chat(threadId \| 'new', text, options?)` | Posts the text, runs the agent (`agent.run { wait: true }`) and resolves `{ threadId, runId, state, text, messages }`. `onEvent` gets live agent events and every stored reply as `Message`. |
 | `participant()`, `channel`, `close()`     | Who calls run as; `'local'` or `'remote'`; closes the runtime or the socket (`await using` works).                                                                                           |
-| `errorHint(error)`                        | The recovery path for any rejection: the error's own `hint`, or what to change for kernel/transport errors (expose the operation, fix the token, enable the plugin…).                        |
+| `errorHint({ error, channel })`           | The recovery path for any rejection: the error's own `hint`, or what to change for kernel/transport errors (expose the operation, fix the token, enable the plugin…).                        |
 
 `LocalOptions`: `home` (`MAOCODE_HOME`), `project` (default: cwd; `null` for none), `env` (config variables such as `MAOCODE_SECRET_<ALIAS>`, layered over the process environment), `profile: 'server'` (also binds the transport; its address is in `runtime.info`), `server`, `pluginLoad` (default `off`), `capabilities` (subset of `models`, `agent-loop`, `instructions`, `memory`), `scripted` (scripted model turns, made the default model), `builtins`, `plugins`, `platform`. The capability ids are `mao`'s, so one `config.json` (`plugins.builtin.<id>`) configures both.
 

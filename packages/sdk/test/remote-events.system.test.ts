@@ -28,7 +28,7 @@ const serverConfig = {
 const events = (client: MaocodeClient, threadId: string, after?: number) =>
   Stream.fromAsyncIterable(
     client.agent.events(after === undefined ? { threadId } : { threadId, after }),
-    error => new Error(`the agent.events stream over the socket failed: ${String(error)} — ${errorHint(error)}`),
+    error => new Error(`the agent.events stream over the socket failed: ${String(error)} — ${errorHint({ error, channel: 'sdk' })}`),
   )
 
 /** A watcher that never receives names the wait instead of hanging the test. */

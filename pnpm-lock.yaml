@@ -2176,6 +2176,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../runtime
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
       '@maocode/threads':
         specifier: workspace:*
         version: link:../../plugins/threads

@@ -15,7 +15,7 @@ registry. A plugin author points it at an installation with their plugin (--home
 in the variable --token-env names, default MAOCODE_TOKEN) and writes an --augment file into their project.`
 
 const failed = (what: string) => (error: unknown) =>
-  new UsageError({ message: `${what}: ${error instanceof Error ? error.message : String(error)}`, hint: errorHint(error) })
+  new UsageError({ message: `${what}: ${error instanceof Error ? error.message : String(error)}`, hint: errorHint({ error, channel: 'cli' }) })
 
 class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String, hint: Schema.String }) {}
 

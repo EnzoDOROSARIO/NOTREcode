@@ -1,4 +1,5 @@
 import { GenerationRejected, InvalidInput, WireError } from '@maocode/kernel'
+import { errorHint } from '@maocode/runtime-contracts/error-hints'
 import { Cause, Option, Schema } from 'effect'
 import { commandTable } from './command-table.ts'
 
@@ -173,17 +174,6 @@ const plainTag = (tag: string, value: unknown): string => {
     : 'that operation is not provided by this installation'
 }
 
-/**
- * A recovery path is something a person types, and `approvals.setMode` is the registry's spelling of an operation: `mao
- * approvals` refuses it as an unknown group, and a mode lives in config anyway. The fallbacks name the commands that do
- * exist (`mao config set`, `mao runs approve`) for a peer built before the wire carried a `hint`.
- */
-const deniedHint =
-  'Ask a person to change the guard, or set the mode this run needs with `mao config set approvals.mode <ask|auto-edit|full-access> --thread <thread-id>`.'
-
-const approvalHint =
-  'Approve the parked call with `mao runs approve <run-id>`, or re-run with --permission-mode auto-edit (or --yes) and keep it for the thread with `mao config set approvals.mode auto-edit --thread <thread-id>`.'
-
 /** A value nothing named prints as its own JSON rather than `[object Object]`; a cycle prints as the tag it lacks. */
 const jsonOf = (value: unknown): string => {
   try {
@@ -232,22 +222,21 @@ const unknownOperationHint = (operationId: string): string => {
 }
 
 /**
- * The kernel and transports put the recovery path on the wire error (`hint`); the CLI keeps its own wording only where a
- * `mao` command says it better (unknown operations, input that fails the operation's Schema at the boundary, an answer
- * this generation cannot decode).
+ * The recovery path is `errorHint`'s, the one table every channel reads (the operation's own hint, then the wire hint,
+ * then a `mao` command). The CLI keeps its own wording only where this invocation knows more: the plugin its manifest
+ * says serves an unknown operation, the command that replaces an operation at the boundary, an answer this generation
+ * cannot decode.
  */
 const renderWireError = (error: WireError): CliFailure => {
   switch (error._tag) {
     case 'OperationDenied':
-      return failure(oneSentence(`${error.operationId} was refused by ${error.by}: ${error.reason}`), error.hint ?? deniedHint)
+      return failure(oneSentence(`${error.operationId} was refused by ${error.by}: ${error.reason}`), errorHint({ error, channel: 'cli' }))
     case 'ApprovalRequired':
-      return failure(oneSentence(`${error.operationId} needs approval from ${error.by}: ${error.reason}`), error.hint ?? approvalHint)
+      return failure(oneSentence(`${error.operationId} needs approval from ${error.by}: ${error.reason}`), errorHint({ error, channel: 'cli' }))
     case 'ResolutionError':
       return failure(
         oneSentence(`${error.operationId}: ${error.kind} — ${error.message}`),
-        error.kind === 'UnknownOperation'
-          ? unknownOperationHint(error.operationId)
-          : (error.hint ?? `Check the plugins that provide ${error.operationId} (${error.involved.join(', ') || 'none loaded'}).`),
+        error.kind === 'UnknownOperation' ? unknownOperationHint(error.operationId) : errorHint({ error, channel: 'cli' }),
         error.kind === 'UnknownOperation' ? 'not_found' : 'operation_failed',
       )
     case 'InvalidInput':
@@ -261,16 +250,13 @@ const renderWireError = (error: WireError): CliFailure => {
         'invalid_value',
       )
     case 'PlanDrift':
-      return failure(
-        `the run was pinned on different plugins (expected ${error.expected}, found ${error.actual})`,
-        error.hint ?? `Reinstall the removed plugins (${error.removed.join(', ') || 'none named'}), or resume on the current plugins.`,
-      )
+      return failure(`the run was pinned on different plugins (expected ${error.expected}, found ${error.actual})`, errorHint({ error, channel: 'cli' }))
     case 'OperationFailed':
       return isParseFailure(error.error)
         ? failure(unreadable(error.operationId), unreadableHint(error.operationId), codeOfTag(detailOf(error.error)?._tag))
         : failure(
             oneSentence(`${error.operationId} failed: ${messageOf(error.error)}`),
-            hintOf(error.error) ?? error.hint ?? 'Fix the input or the environment the operation needs, then retry.',
+            errorHint({ error, channel: 'cli' }),
             codeOfTag(detailOf(error.error)?._tag),
           )
   }
@@ -296,11 +282,7 @@ const renderCommandError = (error: WireError): CliFailure =>
   error._tag === 'OperationFailed'
     ? isParseFailure(error.error)
       ? failure(unreadable(error.operationId), unreadableHint(error.operationId), codeOfTag(detailOf(error.error)?._tag))
-      : failure(
-          oneSentence(messageOf(error.error)),
-          hintOf(error.error) ?? error.hint ?? 'Fix the input or the environment the operation needs, then retry.',
-          codeOfTag(detailOf(error.error)?._tag),
-        )
+      : failure(oneSentence(messageOf(error.error)), errorHint({ error, channel: 'cli' }), codeOfTag(detailOf(error.error)?._tag))
     : renderWireError(error)
 
 /** Narrow an unknown thrown value for main's last-resort renderer. */

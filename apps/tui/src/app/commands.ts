@@ -66,7 +66,7 @@ type ThreadsPage = { readonly threads: ReadonlyArray<Thread>; readonly next: str
 const describe = (error: unknown): string => {
   const tag = Schema.is(Schema.Struct({ _tag: Schema.String }))(error) ? error._tag : 'Error'
   const message = error instanceof Error && error.message !== '' ? error.message : tag
-  return `${message} → ${errorHint(error)}`
+  return `${message} → ${errorHint({ error, channel: 'cli' })}`
 }
 
 /** A result view's lines: the screen's own reading of the output, else the JSON the operation answered with. */

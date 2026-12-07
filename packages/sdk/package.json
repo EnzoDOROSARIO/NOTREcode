@@ -30,6 +30,7 @@
     "@maocode/presence": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/runtime": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/transport": "workspace:*",
     "effect": "catalog:"

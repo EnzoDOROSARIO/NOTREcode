@@ -80,16 +80,16 @@ describe('connectLocal', () => {
 
         const missing = yield* Effect.flip(attempt(() => client.call(threadsGet, { thread: 'nope' })))
         assert.instanceOf(missing, ThreadNotFound, 'a contract call fails with the operation’s own class')
-        assert.strictEqual(errorHint(missing), missing.hint)
+        assert.strictEqual(errorHint({ error: missing, channel: 'sdk' }), missing.hint)
 
         const encoded = yield* Effect.flip(attempt(() => client.call('threads.get', { thread: 'nope' })))
         assert.instanceOf(encoded, OperationFailed, 'a call by id wraps the encoded error like the kernel boundary')
         assert.deepInclude(encoded.error, { _tag: 'ThreadNotFound', thread: 'nope' })
-        assert.include(errorHint(encoded), 'thread')
+        assert.include(errorHint({ error: encoded, channel: 'sdk' }), 'thread')
 
         const unknown = yield* Effect.flip(attempt(() => client.call('agent.run', { threadId: 'x' })))
         assert.instanceOf(unknown, ResolutionError, 'the agent loop is off')
-        assert.include(errorHint(unknown), 'Enable the plugin')
+        assert.include(errorHint({ error: unknown, channel: 'sdk' }), 'Enable the plugin')
       }).pipe(Effect.scoped),
     )
 
@@ -99,7 +99,7 @@ describe('connectLocal', () => {
         yield* dirs.writeInstallation({ plugins: { builtin: { nope: { enabled: true } } } })
         const client = yield* scoped(() => connectLocal({ home: dirs.home, project: null, capabilities: [] }))
         const failure = yield* Effect.flip(attempt(() => client.threads.list({})))
-        assert.include(errorHint(failure), 'Use one of')
+        assert.include(errorHint({ error: failure, channel: 'sdk' }), 'Use one of')
       }).pipe(Effect.scoped),
     )
   })

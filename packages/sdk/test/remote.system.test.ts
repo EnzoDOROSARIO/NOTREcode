@@ -44,7 +44,7 @@ describe('connect over loopback', () => {
 
           const refused = yield* Effect.flip(attempt(() => connect(address.wsUrl, { token: 'guess' })))
           assert.instanceOf(refused, Unauthenticated)
-          assert.include(errorHint(refused), 'server.tokens')
+          assert.include(errorHint({ error: refused, channel: 'sdk' }), 'server.tokens')
 
           const client = yield* Effect.acquireRelease(
             attempt(() => connect(address.url, { token })),
@@ -75,11 +75,11 @@ describe('connect over loopback', () => {
 
           const missing = yield* Effect.flip(attempt(() => client.call(threadsGet, { thread: 'nope' })))
           assert.instanceOf(missing, ThreadNotFound, 'the remote error decodes to the same class as a local call')
-          assert.strictEqual(errorHint(missing), missing.hint)
+          assert.strictEqual(errorHint({ error: missing, channel: 'sdk' }), missing.hint)
 
           const hidden = yield* Effect.flip(attempt(() => client.call('runs.recover', {})))
           assert.instanceOf(hidden, OperationDenied)
-          assert.include(errorHint(hidden), 'server.expose')
+          assert.include(errorHint({ error: hidden, channel: 'sdk' }), 'server.expose')
         }).pipe(Effect.scoped),
       // Boots a server runtime with the agent loop, dials it twice and runs one scripted turn over WebSockets.
       15_000,

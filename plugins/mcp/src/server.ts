@@ -12,6 +12,7 @@ import {
   withInvocation,
 } from '@maocode/kernel'
 import { Authenticate, type Authenticated } from '@maocode/transport'
+import { errorHint } from '@maocode/runtime-contracts/error-hints'
 import { Cause, Context, Effect, Layer, Option, Predicate, Schema, Stream } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
@@ -186,8 +187,6 @@ const closestIds = (wanted: string, ids: Iterable<string>): ReadonlyArray<string
     .slice(0, 3)
     .map(near => near.id)
 
-const FALLBACK_NEXT = 'Read the tool again with tools.describe, or check the harness with `mao status`.'
-
 /** What went wrong, in the words each wire error's tag asks for; `failed` is the operation's own failure detail. */
 const whatOf = (error: WireError, failed: typeof Schema.Json.Type | undefined): string => {
   switch (error._tag) {
@@ -206,18 +205,20 @@ const whatOf = (error: WireError, failed: typeof Schema.Json.Type | undefined): 
   }
 }
 
-/** What a failed call tells the model and the user: the cause, then the one next step the error names. */
+/**
+ * What a failed call tells the model and the user: the cause, then the one next step — `errorHint`'s, the table every
+ * channel reads, except where this connection knows more (whether the client can elicit an approval, whether tool
+ * schemas are deferred behind tools.describe).
+ */
 const errorResult = (error: WireError, deferred = false, elicitation = false) => {
   const failed = error._tag === 'OperationFailed' ? Option.getOrUndefined(jsonOf(error.error)) : undefined
-  const detail = failed === undefined ? undefined : detailOf(failed)
   const what = whatOf(error, failed)
   const hintOf = () => {
-    if (error._tag === 'OperationFailed') return detail?.hint ?? error.hint ?? FALLBACK_NEXT
     if (error._tag === 'ApprovalRequired')
       return `${elicitation ? 'This client supports elicitation; if prompted, approve in the client.' : 'This client does not support elicitation; connect a client that supports elicitation to approve there.'} The owner can run \`mao tool ${error.operationId}\` in their own CLI.`
     if (error._tag === 'InvalidInput')
       return `${deferred ? `Call tools.describe with ${JSON.stringify({ operations: [error.operationId] })} for its inputSchema` : `Check tools/list for the inputSchema of ${error.operationId}`}; \`mao ops describe ${error.operationId}\` prints it.`
-    return error.hint ?? FALLBACK_NEXT
+    return errorHint({ error, channel: 'mcp' })
   }
   const hint = hintOf()
   return new McpSchema.CallToolResult({ content: [text(`${what}\nnext: ${hint}`)], structuredContent: { error: encodeWireError(error) }, isError: true })
