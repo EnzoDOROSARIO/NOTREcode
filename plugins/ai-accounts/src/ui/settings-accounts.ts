@@ -13,14 +13,14 @@ import {
   accountsStatus,
   DetectedLogin,
   LoginInstructions,
-  type QuotaWindow,
 } from '../contracts.ts'
 import { accountsImportFrom, ImportResult, type ImportRow } from '../import-contracts.ts'
 import type { IslandModule } from '@maocode/web-plugin'
-import { Context, Effect, Schema } from 'effect'
+import { Clock, Context, Effect, Schema } from 'effect'
 import { copyText, CopyUnavailable } from '@maocode/web-plugin/clipboard'
 import { AccountNames } from '../account-names.ts'
 import { AccountParts } from './parts.ts'
+import { QuotaWindowView } from './quota-window.ts'
 
 /** DSH's Add account dialog, the one the AI accounts panel opens: fetched only when Add an account is pressed. */
 const AddAccountChild = Component.lazy('AddAccountDialog', () => import('./add-account.ts').then(module => module.AddAccountDialog))
@@ -47,12 +47,7 @@ const secretExport = (account: Account): string => `export MAOCODE_SECRET_${(acc
 const loginLine = (account: Account, instructions: LoginInstructions | undefined): string =>
   account.kind === 'api' ? secretExport(account) : (instructions?.shell ?? '')
 
-const resetText = (millis: number): string => `resets ${AccountParts.momentText(millis)}`
-
 /** What is left of a money window, which is the number a cap is actually about; nothing without an amount. */
-const leftText = (used: number | undefined, limit: number | undefined, currency: string | undefined): string =>
-  used === undefined || limit === undefined || currency === undefined ? '' : `${Math.max(0, limit - used).toFixed(2)} ${currency} left`
-
 /** Why routing skips the account and what lifts it: the reset, a top-up, or another account. */
 const exhaustedText = (until: number | null): string =>
   `Quota spent, so routing skips this account${until === null ? '' : ` until ${AccountParts.momentText(until)}`}. Wait for the reset, top up, or add another account.`
@@ -116,16 +111,7 @@ const styles = {
   }),
   name: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, fontSize: 'md' }),
   meta: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
-  windows: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
-  window: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'xs', color: 'fg-muted' }),
-  left: css.class({ color: 'fg' }),
-  meter: css.class({ height: '6px', borderRadius: 'full', backgroundColor: 'bg-muted', overflow: 'hidden' }),
-  fill: css.class({
-    height: '100%',
-    backgroundColor: 'accent',
-    '&[data-state="alert"]': { backgroundColor: 'warning' },
-    '&[data-state="exhausted"]': { backgroundColor: 'danger' },
-  }),
+  windows: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, maxWidth: '480px' }),
   shell: css.class({
     margin: 0,
     paddingBlock: 1,
@@ -158,6 +144,8 @@ const AccountsModel = Schema.Struct({
   dsh: Schema.NullOr(ImportResult),
   /** The found rows (`login:<kind>`, `dsh:<source id>`) the person unticked: every other one is added. */
   unticked: Schema.Array(Schema.String),
+  /** When the accounts were read: the clock their windows' resets count down from. */
+  now: Schema.Number,
 })
 
 export const AccountsMessage = UiSchema.TaggedEnum({
@@ -166,6 +154,7 @@ export const AccountsMessage = UiSchema.TaggedEnum({
     accounts: Schema.Array(AccountView),
     instructions: Schema.Array(LoginInstructions),
     dsh: Schema.optionalKey(Schema.NullOr(ImportResult)),
+    now: Schema.Number,
   },
   Failed: { message: Schema.String },
   ClickedAddPanel: {},
@@ -214,7 +203,7 @@ const readAccounts = (client: Kernel) =>
       view => client.invoke(accountsLogin, { account: view.account.id }),
       { concurrency: 'unbounded' },
     )
-    return AccountsMessage.Loaded({ logins: detection.logins, accounts, instructions, dsh })
+    return AccountsMessage.Loaded({ logins: detection.logins, accounts, instructions, dsh, now: yield* Clock.currentTimeMillis })
   }).pipe(Effect.catch(error => failed(error)))
 
 export class LoadAccounts extends Command.Service<LoadAccounts>()('accounts/LoadAccounts', {
@@ -365,29 +354,6 @@ const foundSources = (model: Model) => {
   }
 }
 
-type H = Html.Tags<AccountsMessage>
-
-const windowBar = (h: H, { label, usedPercent, resetsAt, used, limit, currency }: QuotaWindow) => {
-  const amounts = used === undefined || limit === undefined || currency === undefined ? '' : ` · ${used.toFixed(2)} / ${limit.toFixed(2)} ${currency}`
-  const left = leftText(used, limit, currency)
-  return h.div.class(styles.window).children(
-    h.span.children(`${label}${amounts} · ${Math.round(usedPercent)}% used${resetsAt === null ? '' : ` · ${resetText(resetsAt)}`}`),
-    left === '' ? null : h.span.class(styles.left).children(left),
-    h.div.class(styles.meter).children(
-      h.div
-        .class(styles.fill)
-        .attr('data-state', usedPercent >= 100 ? 'exhausted' : usedPercent >= 80 ? 'alert' : 'ok')
-        .attr('style', `width: ${Math.min(100, Math.max(0, usedPercent))}%`),
-    ),
-  )
-}
-
-/** The card's second line: the fullest usage window (`Weekly 11% used`), else what the last check knows. */
-const cardMeta = (view: AccountView): string => {
-  const fullest = (view.quota?.windows ?? []).toSorted((left, right) => right.usedPercent - left.usedPercent)[0]
-  return fullest === undefined ? AccountParts.accountStatus(view).identity : `${fullest.label} ${Math.round(fullest.usedPercent)}% used`
-}
-
 export const AccountsNoDeps = AccountsDef.make({
   init: $ =>
     $.set({
@@ -401,12 +367,14 @@ export const AccountsNoDeps = AccountsDef.make({
       opened: [],
       dsh: null,
       unticked: [],
+      now: 0,
     }).run(LoadAccounts.make()),
   update: {
-    Loaded: ($, { logins, accounts, instructions, dsh }) =>
+    Loaded: ($, { logins, accounts, instructions, dsh, now }) =>
       $.evolve({
         logins,
         accounts,
+        now,
         dsh: dsh ?? null,
         // A load is the full truth: a sign-in that succeeded drops the line it no longer needs.
         instructions: Object.fromEntries(instructions.map(instruction => [instruction.account, instruction])),
@@ -462,7 +430,7 @@ export const AccountsNoDeps = AccountsDef.make({
                 .attr('id', id(`quota-${account.id}`))
                 .class(styles.windows)
                 .children(
-                  ...windows.map(window => windowBar(h, window)),
+                  ...windows.map(window => QuotaWindowView.row(h, { window, now: model.now })),
                   view.quota?.reason == null ? null : h.p.class(styles.note).children(view.quota.reason),
                 ),
           view.quota?.exhausted === true
@@ -493,14 +461,16 @@ export const AccountsNoDeps = AccountsDef.make({
       const account = view.account
       const open = model.opened.includes(account.id)
       const signIn = loginLine(account, model.instructions[account.id]) !== '' && view.auth?.state !== 'authenticated'
+      const quota = QuotaWindowView.compact(h, { windows: view.quota?.windows ?? [], now: model.now })
       return [
         AccountParts.accountCard(h, {
           view: { ...view, account: { ...account, displayName: AccountNames.readable(account) } },
           selected: open,
           onSelect: AccountsMessage.ToggledDetails({ account: account.id }),
           detail: 'plan',
-          meta: cardMeta(view),
           expanded: open,
+          // Open, its details carry every window in full: the card's own lines step aside so each window shows once.
+          quota: quota === null || open ? [] : [quota],
           actions: [
             h.button
               .attr('type', 'button')

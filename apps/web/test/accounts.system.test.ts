@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Schema } from 'effect'
-import { openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
+import { Clock, Effect, FileSystem, Path, Schema } from 'effect'
+import { maoCli, openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
  * Settings › Accounts against the real dev app: a scratch `HOME` holding a `.codex` login, and `codex`/`claude` on
@@ -95,7 +95,7 @@ describe('Settings › Accounts', () => {
       () =>
         Effect.gen(function* () {
           const { env } = yield* scratchLogins
-          const { paths, open, pageErrors } = yield* openSession('[]', { env })
+          const { paths, open, pageErrors, home } = yield* openSession('[]', { env })
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
@@ -128,11 +128,29 @@ describe('Settings › Accounts', () => {
             )
             yield* paths.shoot(page, `accounts-${viewport.name}-02-signed-in.png`)
 
+            // A reading the CLI reported (its rate-limit windows), so the card and its details draw the windows the
+            // AI accounts panel draws.
+            const now = yield* Clock.currentTimeMillis
+            yield* maoCli(home, [
+              'ops',
+              'run',
+              'accounts.observeRateLimits',
+              JSON.stringify({
+                account: 'codex-default',
+                windows: [
+                  { id: 'five_hour', usedPercent: 35, resetsAt: now + 3 * 3_600_000, status: 'allowed' },
+                  { id: 'seven_day', usedPercent: 90, resetsAt: now + 75 * 3_600_000, status: 'allowed' },
+                ],
+              }),
+            ])
+
             // Keyboard only: the card's Details opens its usage and Check again, and Enter asks for the status again.
             yield* Effect.promise(() => page.locator('#accounts-details-codex-default').click())
             yield* Effect.promise(() => page.locator('#accounts-check-codex-default').focus())
             yield* Effect.promise(() => page.keyboard.press('Enter'))
             yield* seeAttached(page, '#accounts [data-account-card="codex-default"][data-health="healthy"]')
+            yield* seeText(page, '#accounts [data-account-details="codex-default"]', 'left')
+            yield* paths.shoot(page, `accounts-${viewport.name}-02b-usage.png`)
 
             // Add an account opens the AI accounts panel's own dialog (DSH's provider grid), not a second form.
             yield* Effect.promise(() => page.locator('#accounts-add').click())

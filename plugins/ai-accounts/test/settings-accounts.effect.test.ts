@@ -27,6 +27,9 @@ const account = (id: string, kind: 'claude' | 'codex' | 'api', patch: Partial<Pi
   ...patch,
 })
 
+/** When the scenes' accounts were read. */
+const readAt = 1_767_225_700_000
+
 const signedOut = account('claude-1', 'claude', {
   auth: { account: 'claude-1', state: 'unauthenticated', method: null, detail: 'Not logged in', checkedAt: 1 },
   quota: {
@@ -60,7 +63,7 @@ const detection = {
   settled: false,
 }
 
-const loaded = () => AccountsMessage.Loaded({ logins: detection.logins, accounts: [signedOut], instructions: [instructions] })
+const loaded = () => AccountsMessage.Loaded({ now: readAt, logins: detection.logins, accounts: [signedOut], instructions: [instructions] })
 
 const dshRow = (patch: Partial<ImportRow>): ImportRow => ({
   sourceId: 'x',
@@ -124,8 +127,9 @@ describe('Accounts on Effect UI', () => {
       s.resolve(LoadAccounts, loaded())
         .expect(Locator.text('Sign-in expired'))
         .toExist()
-        .expect(Locator.text('Session 42% used'))
-        .toExist()
+        // The card carries the window as the panel does: its label, a bar and what is left.
+        .expect(Locator.inside(Locator.attr('data-account-card', 'claude-1'), Locator.attr('data-part', 'account-quota')))
+        .toHaveText(/Session.*58% left/)
         .expect(Locator.text(instructions.shell))
         .toBeAbsent()
         .expect(byRole('button', 'Copy'))
@@ -133,8 +137,8 @@ describe('Accounts on Effect UI', () => {
         .click(byRole('button', 'Sign in'))
         .expect(Locator.text(instructions.shell))
         .toExist()
-        .expect(Locator.text('Session · 42% used'))
-        .toExist()
+        .expect(Locator.inside(Locator.attr('data-account-details', 'claude-1'), Locator.attr('data-account-window', 'five_hour')))
+        .toHaveText(/Session.*58% left.*Reset time unavailable/)
         .expect(byRole('button', 'Copy'))
         .toExist()
         .expect(byRole('button', 'Check again'))
@@ -150,7 +154,10 @@ describe('Accounts on Effect UI', () => {
         ...work,
         account: { ...work.account, displayName: "DSH account claude_work; Claude Code's own login, adopted with `mao accounts adopt`" },
       }
-      s.resolve(LoadAccounts, AccountsMessage.Loaded({ logins: [], accounts: [named, signedOut, account('codex-alex2', 'codex')], instructions: [] }))
+      s.resolve(
+        LoadAccounts,
+        AccountsMessage.Loaded({ now: readAt, logins: [], accounts: [named, signedOut, account('codex-alex2', 'codex')], instructions: [] }),
+      )
         .expect(Locator.attr('data-provider-group', 'Claude'))
         .toExist()
         .expect(Locator.attr('data-provider-group', 'Codex'))
@@ -224,17 +231,23 @@ describe('Accounts on Effect UI', () => {
       }
       const row = account('mistral', 'api')
       const mistral = { ...row, account: { ...row.account, provider: 'mistral', secret: 'secret:MISTRAL_KEY' } }
-      s.resolve(LoadAccounts, AccountsMessage.Loaded({ logins: [], accounts: [{ ...mistral, quota }], instructions: [] }))
+      s.resolve(LoadAccounts, AccountsMessage.Loaded({ now: readAt, logins: [], accounts: [{ ...mistral, quota }], instructions: [] }))
         .click(Locator.attr('id', 'accounts-details-mistral'))
-        .expect(Locator.text('API credit · 20.45 / 25.50 EUR · 80% used'))
-        .toExist()
-        .expect(Locator.text('Vibe & Studio · 0.00 / 255.00 EUR · 0% used'))
-        .toExist()
+        // A window counted in money reads as money: what is left, then the spend of the limit.
+        .expect(Locator.attr('data-account-window', 'api-credit'))
+        .toHaveText(/API credit.*5\.05 EUR left.*20\.45 of 25\.50 EUR/)
+        .expect(Locator.attr('data-account-window', 'vibe-studio'))
+        .toHaveText(/Vibe & Studio.*255\.00 EUR left.*0\.00 of 255\.00 EUR/)
       const reason = 'Vibe & Studio is unavailable from this API key. Check both buckets at console.mistral.ai.'
       s.click(byRole('button', 'Check again'))
         .resolve(
           CheckAccount,
-          AccountsMessage.Loaded({ logins: [], accounts: [{ ...mistral, quota: { ...quota, windows: quota.windows.slice(0, 1), reason } }], instructions: [] }),
+          AccountsMessage.Loaded({
+            now: readAt,
+            logins: [],
+            accounts: [{ ...mistral, quota: { ...quota, windows: quota.windows.slice(0, 1), reason } }],
+            instructions: [],
+          }),
         )
         .expect(Locator.text(reason))
         .toExist()
@@ -270,12 +283,13 @@ describe('Accounts on Effect UI', () => {
       }
       const row = account('mistral', 'api')
       const mistral = { ...row, account: { ...row.account, provider: 'mistral', secret: 'secret:MISTRAL_KEY' } }
-      s.resolve(LoadAccounts, AccountsMessage.Loaded({ logins: [], accounts: [{ ...mistral, quota }], instructions: [] }))
+      s.resolve(LoadAccounts, AccountsMessage.Loaded({ now: readAt, logins: [], accounts: [{ ...mistral, quota }], instructions: [] }))
         .expect(Locator.text('Limit reached'))
         .toExist()
         .click(Locator.attr('id', 'accounts-details-mistral'))
-        .expect(Locator.text('0.00 EUR left'))
-        .toExist()
+        // Spent reads like every spent window, with the spend of the limit under it.
+        .expect(Locator.attr('data-account-window', 'api-credit'))
+        .toHaveText(/0% left · limit reached.*25\.50 of 25\.50 EUR/)
         .expect(Locator.text(`routing skips this account until ${untilLabel}`))
         .toExist()
         .expect(Locator.text('top up'))
@@ -286,6 +300,7 @@ describe('Accounts on Effect UI', () => {
         .resolve(
           LoadAccounts,
           AccountsMessage.Loaded({
+            now: readAt,
             logins: [],
             accounts: [
               {
@@ -313,7 +328,7 @@ describe('Accounts on Effect UI', () => {
   it.effect('scene: nothing detected and nothing added offers one action, Add an account', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AccountsNoDeps, {})
-      s.resolve(LoadAccounts, AccountsMessage.Loaded({ logins: [], accounts: [], instructions: [] }))
+      s.resolve(LoadAccounts, AccountsMessage.Loaded({ now: readAt, logins: [], accounts: [], instructions: [] }))
         .expect(Locator.text('No AI account yet'))
         .toExist()
         .expect(byRole('button', 'Add an account'))
@@ -326,7 +341,7 @@ describe('Accounts on Effect UI', () => {
   it.effect('story: Add an account opens the AI accounts panel’s own dialog; the account it added opens on its card and the rows reload', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(AccountsNoDeps, {})
-      s.resolve(LoadAccounts, AccountsMessage.Loaded({ logins: [], accounts: [], instructions: [] }))
+      s.resolve(LoadAccounts, AccountsMessage.Loaded({ now: readAt, logins: [], accounts: [], instructions: [] }))
       s.send(AccountsMessage.ClickedAddPanel())
       assert.isTrue(s.model.adding)
       // Cancel adds nothing: no reload, no event.
@@ -344,7 +359,7 @@ describe('Accounts on Effect UI', () => {
   it.effect('story: the found checklist adds every ticked login and DSH row in one press, then reloads the rows', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(AccountsNoDeps, {})
-      s.resolve(LoadAccounts, AccountsMessage.Loaded({ logins: detection.logins, accounts: [], instructions: [], dsh: dshPreview }))
+      s.resolve(LoadAccounts, AccountsMessage.Loaded({ now: readAt, logins: detection.logins, accounts: [], instructions: [], dsh: dshPreview }))
       s.send(AccountsMessage.ToggledFound({ key: 'dsh:codex-emialex' }))
       s.send(AccountsMessage.ClickedAddFound()).expectExact(AddFound.make({ kinds: ['codex'], dsh: ['claude_work_51c00034cc344e32b40449e27f2be4d9'] }))
       assert.isTrue(s.model.busy)
@@ -383,7 +398,7 @@ describe('Accounts on Effect UI', () => {
   it.effect('scene: what DSH signed in reads as a checklist of names and providers, never ids or paths (owner round 37)', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AccountsNoDeps, {})
-      s.resolve(LoadAccounts, AccountsMessage.Loaded({ logins: detection.logins, accounts: [], instructions: [], dsh: dshPreview }))
+      s.resolve(LoadAccounts, AccountsMessage.Loaded({ now: readAt, logins: detection.logins, accounts: [], instructions: [], dsh: dshPreview }))
         .expect(Locator.text('Claude LM'))
         .toExist()
         .expect(Locator.text('From DSH · Claude'))
@@ -405,7 +420,7 @@ describe('Accounts on Effect UI', () => {
   it.effect('scene: no DSH store (or nothing left to import) shows no import', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AccountsNoDeps, {})
-      s.resolve(LoadAccounts, AccountsMessage.Loaded({ logins: [], accounts: [], instructions: [], dsh: null }))
+      s.resolve(LoadAccounts, AccountsMessage.Loaded({ now: readAt, logins: [], accounts: [], instructions: [], dsh: null }))
         .expect(Locator.attr('id', 'accounts-found'))
         .toBeAbsent()
       const done = yield* HtmlScene.make(AccountsNoDeps, {})
@@ -413,6 +428,7 @@ describe('Accounts on Effect UI', () => {
         .resolve(
           LoadAccounts,
           AccountsMessage.Loaded({
+            now: readAt,
             logins: [],
             accounts: [],
             instructions: [],

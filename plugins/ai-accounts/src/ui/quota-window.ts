@@ -105,16 +105,28 @@ const tone = (window: QuotaWindow, now: number): QuotaTone => {
 /** `weekly` → `Weekly`: a provider's own window id reads as a label. */
 const labelOf = (window: QuotaWindow) => `${window.label.slice(0, 1).toUpperCase()}${window.label.slice(1)}`
 
+/** A window the provider counts in money (Mistral's API credit): its spend and its limit, in its currency. */
+const amountOf = (window: QuotaWindow) =>
+  window.used === undefined || window.limit === undefined || window.currency === undefined
+    ? undefined
+    : { used: window.used, limit: window.limit, currency: window.currency }
+
 const leftWords = (window: QuotaWindow, now: number) => {
   if (QuotaSummary.isOver(window, now)) return 'Reset'
   if (QuotaSummary.isSpent(window, now)) return '0% left · limit reached'
+  const amount = amountOf(window)
+  if (amount !== undefined) return `${Math.max(0, amount.limit - amount.used).toFixed(2)} ${amount.currency} left`
   return `${Math.round(QuotaSummary.percentLeft(window))}% left`
 }
 
+/** When it resets, after the window's spend when it is money (dshfiles' caption: "$12.34 of $50.00 · resets in 3d"). */
 const resetWords = (window: QuotaWindow, now: number) => {
+  const amount = amountOf(window)
+  const spend = amount === undefined ? undefined : `${amount.used.toFixed(2)} of ${amount.limit.toFixed(2)} ${amount.currency}`
   const reset = QuotaSummary.formatResetShort(window.resetsAt, now)
-  if (window.resetsAt === null || reset === null) return 'Reset time unavailable'
-  return QuotaSummary.isOver(window, now) ? `Reset ${QuotaSummary.resetClock(window.resetsAt)}` : `Resets in ${reset}`
+  if (window.resetsAt === null || reset === null) return spend ?? 'Reset time unavailable'
+  const when = QuotaSummary.isOver(window, now) ? `Reset ${QuotaSummary.resetClock(window.resetsAt)}` : `Resets in ${reset}`
+  return spend === undefined ? when : `${spend} · ${when}`
 }
 
 /** One window: label and what is left on a line, the bar, then its reset with the exact time on hover. */
