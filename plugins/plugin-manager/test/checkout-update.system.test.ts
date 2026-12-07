@@ -162,6 +162,8 @@ describe('Update maocode: the checkout it runs from', () => {
         const update = yield* CheckoutUpdate.make({ checkout, remote: 'origin', branch: 'main', build: ['git', 'config', 'maocode.built', 'yes'] })
         const fetched = yield* update.fetch()
         assert.strictEqual(fetched.checkout?.vcs, 'jj')
+        // jj writes no FETCH_HEAD: the check reads its own fetch from jj's operation log, not "never fetched here".
+        assert.isNotNull(fetched.fetchedAt)
         assert.strictEqual(fetched.behind, 2)
         assert.isNull(fetched.blocked)
         assert.isTrue(fetched.canApply)

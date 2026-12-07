@@ -167,9 +167,32 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       ? [`cd ${directory}`, `jj git fetch --remote ${options.remote}`, `jj new ${options.branch}@${options.remote}`, 'pnpm install', restart]
       : [`cd ${directory}`, `git fetch ${options.remote} ${options.branch}`, `git merge --ff-only ${tracking}`, 'pnpm install', restart]
 
-  /** When the remote was last fetched: git touches `FETCH_HEAD` on each fetch; jj records nothing comparable. */
-  const fetchedAtOf = (directory: string) =>
+  /** The newest `jj git fetch` in jj's operation log (epoch ms): jj writes no `FETCH_HEAD`. */
+  const jjFetchedAt = (directory: string) =>
+    provide(
+      text({
+        command: 'jj',
+        args: [
+          'op',
+          'log',
+          '--ignore-working-copy',
+          '--no-graph',
+          '-n',
+          '500',
+          '-T',
+          'if(description.starts_with("fetch from git remote"), time.end().format("%s") ++ "\\n")',
+        ],
+        cwd: directory,
+      }),
+    ).pipe(Effect.map(output => Number(output.split('\n')[0]) * 1000))
+
+  /** When the remote was last fetched: jj's own fetch operation, else the `FETCH_HEAD` git touches on each fetch. */
+  const fetchedAtOf = (vcs: UpdateCheckout['vcs'], directory: string) =>
     Effect.gen(function* () {
+      if (vcs === 'jj') {
+        const at = yield* jjFetchedAt(directory).pipe(Effect.orElseSucceed(() => 0))
+        if (at > 0) return at
+      }
       const gitDir = yield* git(directory, ['rev-parse', '--absolute-git-dir'])
       const info = yield* fs.stat(path.join(gitDir, 'FETCH_HEAD'))
       return Option.match(info.mtime, { onNone: () => null, onSome: date => date.getTime() })
@@ -221,7 +244,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       const repositoryUrl = yield* repositoryOf(directory)
       const checkout: UpdateCheckout = { directory, vcs, remote: options.remote, branch: options.branch, head, repositoryUrl }
       const commands = handCommands(vcs, directory)
-      const fetchedAt = yield* fetchedAtOf(directory)
+      const fetchedAt = yield* fetchedAtOf(vcs, directory)
       if (known.exitCode !== 0)
         return {
           ...unavailableStatus(`${tracking} is not fetched yet: Check for updates fetches it.`),
