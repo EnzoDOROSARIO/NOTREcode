@@ -97,6 +97,8 @@ const claude = prompt => {
       ],
     },
   })
+  // A prompt asking for it exits cleanly before its result line, as a CLI whose stdin closed mid-turn does.
+  if (prompt.includes('stop-early')) return
   const rest = () => {
     write({
       type: 'user',

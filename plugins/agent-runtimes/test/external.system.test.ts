@@ -579,6 +579,21 @@ describe.concurrent('external agent runtimes', () => {
   )
 
   live(
+    'a claude-code CLI that exits cleanly before its result line fails the turn instead of completing it with no answer',
+    () =>
+      withSession('claude', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('stop-early')
+          const started = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+          assert.strictEqual(started.state, 'failed', 'a turn whose result never came is not a completed turn')
+          assert.include((yield* kernel.invoke(runsGet, { runId: started.runId })).reason ?? '', 'result')
+        }),
+      ),
+    spawns(1),
+  )
+
+  live(
     'concurrent requests cannot consume the same prompt twice: a call that arrives before the journal holds the row joins the claim',
     () => {
       const entered = Deferred.makeUnsafe<string>()
