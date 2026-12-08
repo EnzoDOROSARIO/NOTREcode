@@ -1,3 +1,20 @@
 {
-  "entries": []
+  "entries": [
+    {
+      "file": "apps/web/test/styles.test.ts",
+      "name": null,
+      "owner": "web-ux lead",
+      "since": "2026-12-08",
+      "reason": "the file builds the real production bundle and scans every UI source against a 30 s wall-clock budget; alone those cases take 11-22 s, and on the shared gate host at load 27-33 the scan reached 32 s and timed out, refusing l-r74-split and l-classify-map (cachyos 2026-12-08)",
+      "issue": "plans/17-verification-debt.md Q10"
+    },
+    {
+      "file": "plugins/ui-kit/test/coverage.test.ts",
+      "name": "every shared component has a kit entry with at least one example",
+      "owner": "web-ux lead",
+      "since": "2026-12-08",
+      "reason": "it scans every shared source file and loads every kit catalog against the default 10 s budget; the 03:42 main-check of 2026-12-08 recorded it red on main when it timed out at load 27 while its sibling case passed in 5 ms",
+      "issue": "plans/17-verification-debt.md Q11"
+    }
+  ]
 }
