@@ -18,7 +18,8 @@ import { descriptionNodes, fieldId, shapeControl } from './setting-controls.ts'
 import { type Shape, SettingShape, type SourceItem } from './setting-shape.ts'
 import { SettingSource } from '@maocode/runtime-contracts/settings'
 import { TextKit } from '@maocode/runtime-contracts/text'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
+import { type UiContribution, uiContributions } from '@maocode/runtime-contracts/ui'
+import { pluginsList } from '@maocode/plugin-manager/contracts'
 import { ThemeCardView } from './theme-card-view.ts'
 import { ThemeCard, ThemeCards } from './theme-cards.ts'
 import { ThemePicker } from './theme-picker.ts'
@@ -53,6 +54,12 @@ export const ConfigMessage = UiSchema.TaggedEnum({
     version: Schema.optionalKey(InstallationVersion),
     /** The profile that applies here (`profiles.list`); absent when nothing answered. */
     profile: Schema.optionalKey(Schema.NullOr(ProfileTarget)),
+    /** The slot items the registry holds, by slot, as their plugins declare them (`ui.contributions`). */
+    slotItems: Schema.optionalKey(
+      Schema.Record(Schema.String, Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, plugin: Schema.String }))),
+    ),
+    /** Each plugin's name, by id: what a region card shows beside an item. */
+    pluginNames: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   },
   /** The Saving to picker: where the next writes go. */
   ChoseTarget: { target: SaveTarget },
@@ -124,6 +131,8 @@ export class LoadConfig extends Command.Service<LoadConfig>()('config-island/Loa
             client.invoke(configGet, {}),
             // The themes plugins contribute, for Appearance's picker; a page whose layout lists none offers the built-in ones.
             client.invoke(uiContributions, {}).pipe(Effect.orElseSucceed(() => [])),
+            // Every plugin's name, for Page regions' rows; without it an item still reads by its id.
+            client.invoke(pluginsList, {}).pipe(Effect.orElseSucceed(() => [])),
             // Which maocode this is, for General's About: the same answer the CLI and agents get.
             client.invoke(installationVersion, {}).pipe(Effect.option),
             // The profile Saving to names; without the config plugin's profiles the picker offers this machine only.
@@ -131,8 +140,15 @@ export class LoadConfig extends Command.Service<LoadConfig>()('config-island/Loa
           ],
           { concurrency: 'unbounded' },
         ).pipe(
-          Effect.map(([schema, values, entries, version, profile]) => {
-            const loaded = { plugins: schema.plugins, settings: values.settings, themes: ThemeCards.of(entries), profile }
+          Effect.map(([schema, values, entries, plugins, version, profile]) => {
+            const loaded = {
+              plugins: schema.plugins,
+              settings: values.settings,
+              themes: ThemeCards.of(entries),
+              profile,
+              slotItems: slotItemsOf(entries),
+              pluginNames: Object.fromEntries(plugins.map(plugin => [plugin.id, plugin.name] as const)),
+            }
             return Option.match(version, {
               onNone: () => ConfigMessage.Loaded(loaded),
               onSome: answer => ConfigMessage.Loaded({ ...loaded, version: answer }),
@@ -309,6 +325,10 @@ const ConfigModel = Schema.Struct({
   /** The ids each declared source listed, by source; `null`: unreadable, so its lists stay free text. */
   sources: Schema.Record(Schema.String, Schema.NullOr(Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String })))),
   settings: Schema.Array(EffectiveSetting),
+  /** The slot items the registry holds, by slot, as their plugins declare them (`ui.contributions`). */
+  slotItems: Schema.Record(Schema.String, Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, plugin: Schema.String }))),
+  /** Each plugin's name, by id: the caption beside a region item. */
+  pluginNames: Schema.Record(Schema.String, Schema.String),
   /** The themes Appearance offers: the built-in ones, then the contributed ones. */
   themes: Schema.Array(ThemeCard),
   /** The theme the picker's preview pane draws: what the pointer or the keyboard's focus is over, `null` for none. */
@@ -366,6 +386,14 @@ const shapeFor = (info: SettingInfo): Shape => {
   const shape = shapeOf(info.jsonSchema, { secret: info.secret })
   shapes.set(info, shape)
   return shape
+}
+
+/** The slot items the registry holds, by slot, in their declared order: what Page regions names its rows from. */
+const slotItemsOf = (entries: ReadonlyArray<UiContribution>) => {
+  const bySlot: Record<string, Array<{ readonly id: string; readonly title: string; readonly plugin: string }>> = {}
+  for (const entry of entries)
+    if (entry._tag === 'SlotItem') (bySlot[entry.slot] ??= []).push({ id: entry.id, title: entry.title ?? entry.id, plugin: entry.plugin })
+  return bySlot
 }
 
 /** Every source a shape declares, nested ones too. */
@@ -894,7 +922,9 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
           .attr('for', fieldId(info.key))
           .attr('data-tip', info.key)
           .children(label ?? SettingsGroups.labelOf(info.key)),
-        info.description === ''
+        // A setting drawn as cards (Page regions) carries its description in the card head, not as a paragraph beside it:
+        // the arrange surface belongs with its rows (council round 1).
+        info.description === '' || shape.kind === 'record'
           ? []
           : h.span
               .class(styles.description)
@@ -930,6 +960,8 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
           // With no default of its own, an unset setting reads Default, and picking Default unsets it again.
           optional: !info.hasDefault,
           sourceOf: sourceOf(model),
+          slotItemsOf: slot => model.slotItems[slot],
+          pluginNameOf: plugin => model.pluginNames[plugin] ?? plugin,
           layerOf: path => layerOf(setting, path),
           idOf: path => fieldId(info.key, path),
           draftOf: path => model.drafts[draftKey(info.key, path)],
@@ -1241,6 +1273,8 @@ export const ConfigNoDeps = ConfigDef.make({
       outside: [],
       version: null,
       sources: {},
+      slotItems: {},
+      pluginNames: {},
       settings: [],
       themes: ThemeCards.of([]),
       hovered: null,
@@ -1267,7 +1301,7 @@ export const ConfigNoDeps = ConfigDef.make({
         : $.run(CreateProfile.make({ name: $.model.profileDraft.trim(), from: $.model.profile })),
     ProfileCreated: ($, { error }) =>
       error === '' ? $.evolve({ profileDraft: null, profileError: '', saveTo: 'auto' }).run(LoadConfig.make()) : $.evolve({ profileError: error }),
-    Loaded: ($, { plugins, settings, themes, version, profile }) => {
+    Loaded: ($, { plugins, settings, themes, version, profile, slotItems, pluginNames }) => {
       // A plugin the registry does not list keeps the rows `plugins.info` gave it; one asked for is read once.
       const listed = new Set(plugins.map(plugin => plugin.id))
       const outside = $.model.outside.filter(id => !listed.has(id))
@@ -1282,6 +1316,8 @@ export const ConfigNoDeps = ConfigDef.make({
         profile: profile === undefined ? $.model.profile : profile,
         settings: [...settings, ...$.model.settings.filter(setting => outside.includes(setting.plugin))],
         themes,
+        slotItems: slotItems ?? {},
+        pluginNames: pluginNames ?? {},
         error: '',
         // The theme the page painted stays shown until a read has it: a read that left before its save is not the answer.
         pending: Object.fromEntries(

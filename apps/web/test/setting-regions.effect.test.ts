@@ -9,8 +9,9 @@ import { ConfigMessage, ConfigNoDeps, LoadConfig, SetConfigValue } from '../src/
 
 /**
  * Settings › General › Page regions after the r85 forms round (owner: a record keyed by region id, each region three token
- * lists of raw ids). Page regions is its own setting now (`web.regions.page`), and its schema names the slot items as
- * the page's names (`x-regions`): one card per region, the items' own names in Shown, the rest in Available, the id
+ * lists of raw ids). `web.regions` names each of the page's regions (`x-regions`: its title and slot), and the item
+ * names come from the registry (`ui.contributions`), as a plugin renaming one shows: one card per region, the names in
+ * Shown, the rest in Available, the id
  * on the caption only, and an item whose plugin is not loaded kept where it is with the id it has.
  */
 
@@ -30,8 +31,8 @@ const regionsSchema = {
     ),
   ) as Record<string, Schema.Json>),
   'x-regions': {
-    'statusbar.items': { title: 'Status bar', slot: 'statusbar.items', items: { 'host-monitor.memory': 'Memory', sessions: 'Session length' } },
-    'shell.notices': { title: 'Notices', slot: 'shell.notices', items: {} },
+    'statusbar.items': { title: 'Status bar', slot: 'statusbar.items' },
+    'shell.notices': { title: 'Notices', slot: 'shell.notices' },
   },
 } as Schema.Json
 
@@ -48,6 +49,21 @@ const info = (fields: { readonly key: string; readonly jsonSchema: Readonly<Reco
   env: null,
   ...fields,
 })
+
+/** One load, list of settings fresh drawn: `Loaded` keeps the previous list, so a case that must not double a setting builds its own. */
+/** The slot items a load carries, as `Loaded` takes them: by slot, each with its id, title and plugin. */
+type Slots = Readonly<Record<string, ReadonlyArray<{ readonly id: string; readonly title: string; readonly plugin: string }>>>
+
+const fresh = (
+  values: Readonly<Record<string, Schema.Json>>,
+  extra: { readonly slotItems?: Slots; readonly pluginNames?: Readonly<Record<string, string>> } = {},
+) =>
+  ConfigMessage.Loaded({
+    plugins: [{ id: 'web', title: 'Web', description: '', settings: infos }],
+    settings: Object.entries(values).map(([key, value]) => setting(key, value)),
+    themes: [],
+    ...extra,
+  })
 
 const setting = (key: string, value: Schema.Json): EffectiveSetting =>
   ({
@@ -70,8 +86,17 @@ const setting = (key: string, value: Schema.Json): EffectiveSetting =>
 /** `web.regions`' JSON Schema as the registry sends it: the layout record, its items' source and the page's regions. */
 const infos = [info({ key: 'web.regions', jsonSchema: regionsSchema as unknown as Readonly<Record<string, Schema.Json>> })]
 
+/** The items the registry holds for the status bar, as their plugins declare them. */
+const slotItems = [
+  { id: 'host-monitor.memory', title: 'Memory', plugin: 'host-monitor' },
+  { id: 'sessions', title: 'Session length', plugin: 'sessions' },
+  { id: 'host-monitor.cpu', title: 'CPU', plugin: 'host-monitor' },
+]
+
 const loaded = ConfigMessage.Loaded({
   plugins: [{ id: 'web', title: 'Web', description: '', settings: infos }],
+  slotItems: { 'statusbar.items': slotItems },
+  pluginNames: { 'host-monitor': 'Host monitor', sessions: 'Sessions' },
   settings: [setting('web.regions', { 'statusbar.items': { hidden: ['sessions'], shown: ['host-monitor.cpu'], order: ['host-monitor.memory'] } })],
   themes: [],
 })
@@ -81,15 +106,15 @@ const zone = (region: string, shown: 'shown' | 'available') => Locator.inside(ca
 const zoneItem = (region: string, shown: 'shown' | 'available', id: string) => Locator.inside(zone(region, shown), Locator.attr('data-region-item', id))
 
 describe('Settings › Page regions is one card per region with names, not three lists of ids', () => {
-  it('the shape keeps each region’s name and the names of its items', () => {
+  it('the shape keeps each region’s own name and slot; item names come from the registry, never from here', () => {
     const shape = SettingShape.of(infos[0]?.jsonSchema ?? null)
     assert.strictEqual(shape.kind, 'record')
     if (shape.kind !== 'record') return
     assert.deepStrictEqual(
       [...(shape.regions ?? new Map())],
       [
-        ['statusbar.items', { title: 'Status bar', slot: 'statusbar.items', items: { 'host-monitor.memory': 'Memory', sessions: 'Session length' } }],
-        ['shell.notices', { title: 'Notices', slot: 'shell.notices', items: {} }],
+        ['statusbar.items', { title: 'Status bar', slot: 'statusbar.items' }],
+        ['shell.notices', { title: 'Notices', slot: 'shell.notices' }],
       ],
     )
   })
@@ -105,7 +130,8 @@ describe('Settings › Page regions is one card per region with names, not three
         // Its own name and its id head the card; the saved order comes first and the hidden item sits in Available
         // (by its raw id until the slot answers with names).
         .expect(card('statusbar.items'))
-        .toHaveText(/^Status barstatusbar\.itemsShown \(1\)Memory/)
+        // The name the plugin declares, then the plugin's own name; the id it was declared with stays the fallback.
+        .toHaveText(/^Status barShown \(1\)MemoryHost monitor/)
         .expect(zoneItem('statusbar.items', 'shown', 'host-monitor.memory'))
         .toExist()
         .expect(zoneItem('statusbar.items', 'available', 'sessions'))
@@ -129,6 +155,43 @@ describe('Settings › Page regions is one card per region with names, not three
         )
         .resolve(SetConfigValue, ConfigMessage.Saved({ key: 'web.regions', notice: 'Saved' }))
         .resolve(LoadConfig, loaded)
+    }),
+  )
+
+  it.effect('a plugin renaming its item shows the new name, with no edit to the page', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: 'web', query: '', modifiedOnly: false })
+      s.resolve(
+        LoadConfig,
+        fresh(
+          { 'web.regions': { 'statusbar.items': { hidden: ['sessions'], shown: [], order: ['host-monitor.memory'] } } },
+          // The same item, renamed by its plugin in this build.
+          {
+            slotItems: { 'statusbar.items': slotItems.map(item => (item.id === 'host-monitor.memory' ? { ...item, title: 'Memory pressure' } : item)) },
+            pluginNames: { 'host-monitor': 'Host monitor', sessions: 'Sessions' },
+          },
+        ),
+      )
+        .expect(card('statusbar.items'))
+        .toHaveText(/Memory pressureHost monitor/)
+        // An item nobody declares (a plugin turned off) reads by its id, the generic fallback.
+        .expect(zoneItem('statusbar.items', 'shown', 'host-monitor.memory'))
+        .toExist()
+    }),
+  )
+
+  it.effect('an item the registry never declares reads by its id', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: 'web', query: '', modifiedOnly: false })
+      s.resolve(
+        LoadConfig,
+        fresh(
+          { 'web.regions': { 'statusbar.items': { hidden: [], shown: [], order: ['gone-plugin.chip'] } } },
+          { slotItems: { 'statusbar.items': [] }, pluginNames: {} },
+        ),
+      )
+        .expect(zoneItem('statusbar.items', 'shown', 'gone-plugin.chip'))
+        .toHaveText(/^gone-plugin\.chip/)
     }),
   )
 })

@@ -43,6 +43,13 @@ interface FieldContext<Msg> {
   readonly draftOf: (path: ReadonlyArray<string>) => string | undefined
   /** What an empty text field shows: the value the field takes when left empty (the palette's operation forms). */
   readonly placeholderOf?: ((path: ReadonlyArray<string>) => string | undefined) | undefined
+  /**
+   * The slot items the registry holds, by slot, as their plugins declare them (`ui.contributions`): Page regions names
+   * its rows from here, and an item nobody declares (a plugin turned off) reads by its id.
+   */
+  readonly slotItemsOf?: ((slot: string) => ReadonlyArray<{ readonly id: string; readonly title: string; readonly plugin: string }> | undefined) | undefined
+  /** Each plugin's name, by id: the caption beside a region item. */
+  readonly pluginNameOf?: ((plugin: string) => string) | undefined
   /** The known ids a declared source listed; `undefined` while unread or when it failed, and the list stays free text. */
   readonly sourceOf?: ((source: SettingSource) => ReadonlyArray<SourceItem> | undefined) | undefined
   /** What an optional choice's way back to its default reads (`Auto`); it then sits in the row as one more choice. */
@@ -501,6 +508,18 @@ const idsIn = (value: Schema.Json, field: string): ReadonlyArray<string> => {
   return Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : []
 }
 
+/** One region row: its item, and the name of the plugin that declared it when one did. */
+const pluginNamed = <Msg>(
+  context: FieldContext<Msg>,
+  region: { readonly id: string; readonly title: string },
+  _unused: { readonly id: string; readonly title: string },
+  entry: Schema.Json,
+  entryPath: ReadonlyArray<string>,
+  shown: ReadonlyArray<string>,
+  plugin: string | undefined,
+  item: SourceItem,
+) => regionRow(context, { entry, entryPath, shown, item, region, plugin: plugin === undefined ? undefined : context.pluginNameOf?.(plugin) })
+
 /** A region entry with one list replaced, the entry's other lists kept. */
 const withList = (value: Schema.Json, field: string, ids: ReadonlyArray<string>): Schema.Json => ({
   ...(typeof value === 'object' && value !== null && !Array.isArray(value) ? value : {}),
@@ -516,6 +535,8 @@ const regionRow = <Msg>(
     readonly shown: ReadonlyArray<string>
     readonly item: SourceItem
     readonly region: { readonly id: string; readonly title: string }
+    /** The plugin that declared the item, by name; absent for an item nobody declares. */
+    readonly plugin?: string | undefined
   },
 ): Control<Msg> => {
   const h = context.h
@@ -560,7 +581,7 @@ const regionRow = <Msg>(
       h.span
         .class(regionStyles.name)
         .attr('data-region-item-name', row.item.id)
-        .children(row.item.label, row.item.label === row.item.id ? [] : h.span.class(regionStyles.plugin).children(row.item.id)),
+        .children(row.item.label, row.plugin === undefined || row.plugin === row.item.label ? [] : h.span.class(regionStyles.plugin).children(row.plugin)),
       h.button
         .attr('type', 'button')
         .class(regionStyles.action)
@@ -594,8 +615,11 @@ const regionCards = <Msg>(
     .children(
       ...entries.map(([regionId, entry]) => {
         const region = regions.get(regionId) ?? { title: regionId, slot: regionId }
-        // The items the page lists for this region, by name; an id it never named reads by its raw id.
-        const known: ReadonlyArray<SourceItem> = Object.entries(region.items).map(([id, label]) => ({ id, label: String(label) }))
+        // The items the registry holds for this region's slot, under the names their plugins declare; an item nobody
+        // declares (a plugin turned off) reads by its id, the generic fallback.
+        const held = context.slotItemsOf?.(region.slot) ?? []
+        const known: ReadonlyArray<SourceItem> = held.map(item => ({ id: item.id, label: item.title }))
+        const pluginOf = new Map(held.map(item => [item.id, item.plugin] as const))
         const order = idsIn(entry, 'order')
         const hidden = idsIn(entry, 'hidden')
         const shown = [...order, ...known.map(item => item.id).filter(id => !order.includes(id) && !hidden.includes(id) && !idsIn(entry, 'shown').includes(id))]
@@ -612,16 +636,27 @@ const regionCards = <Msg>(
               h.p.class(regionStyles.zoneLabel).children(name === 'shown' ? `Shown (${ids.length})` : 'Available'),
               ids.length === 0
                 ? h.p.class(regionStyles.missing).children(name === 'shown' ? 'Nothing shown' : 'Everything shown')
-                : h.ul.class(regionStyles.list).children(...ids.map(one => regionRow(context, { entry, entryPath, shown, item: item(one), region: id }))),
+                : h.ul.class(regionStyles.list).children(
+                    ...ids.map(one => {
+                      const plugin = pluginOf.get(one)
+                      return regionRow(context, {
+                        entry,
+                        entryPath,
+                        shown,
+                        item: item(one),
+                        region: id,
+                        plugin: plugin === undefined ? undefined : context.pluginNameOf?.(plugin),
+                      })
+                    }),
+                  ),
             )
         return h.li
           .key(regionId)
           .class(regionStyles.card)
           .attr('data-region-card', regionId)
           .children(
-            h.div
-              .class(regionStyles.cardHead)
-              .children(h.h4.class(regionStyles.title).children(region.title), h.span.class(regionStyles.caption).children(regionId)),
+            // The region's own name only: its setting key is what a person never needs to read (council rounds 1 and 2).
+            h.div.class(regionStyles.cardHead).children(h.h4.class(regionStyles.title).attr('data-tip', regionId).children(region.title)),
             zone(
               'shown',
               shown.filter(one => !hidden.includes(one)),
@@ -1112,6 +1147,8 @@ export const shapeControl = <Msg>(options: {
   readonly draftOf: (path: ReadonlyArray<string>) => string | undefined
   readonly placeholderOf?: ((path: ReadonlyArray<string>) => string | undefined) | undefined
   readonly sourceOf?: ((source: SettingSource) => ReadonlyArray<SourceItem> | undefined) | undefined
+  readonly slotItemsOf?: ((slot: string) => ReadonlyArray<{ readonly id: string; readonly title: string; readonly plugin: string }> | undefined) | undefined
+  readonly pluginNameOf?: ((plugin: string) => string) | undefined
   readonly unsetLabel?: string | undefined
   readonly layerOf?: ((path: ReadonlyArray<string>) => string | undefined) | undefined
   readonly events: FieldEvents<Msg>
@@ -1127,6 +1164,8 @@ export const shapeControl = <Msg>(options: {
       draftOf: options.draftOf,
       placeholderOf: options.placeholderOf,
       sourceOf: options.sourceOf,
+      slotItemsOf: options.slotItemsOf,
+      pluginNameOf: options.pluginNameOf,
       unsetLabel: options.unsetLabel,
       layerOf: options.layerOf,
       events: options.events,

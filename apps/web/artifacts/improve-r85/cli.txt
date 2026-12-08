@@ -44542,3 +44542,8 @@ web.regions = {"statusbar.items":{"hidden":["ai-accounts.status","fork-sync.chip
 A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 [exit 0]
 
+$ mao config set web.regions '{"statusbar.items":{"hidden":["ai-accounts.status","fork-sync.chip"],"order":["host-monitor.memory","host-monitor.cpu","keep-awake.chip"],"shown":[]},"thread.header.actions":{"hidden":["reviews.diff-stat"],"order":["workspace-jj.chip","presence.watching"],"shown":[]}}'
+web.regions = {"statusbar.items":{"hidden":["ai-accounts.status","fork-sync.chip"],"order":["host-monitor.memory","host-monitor.cpu","keep-awake.chip"],"shown":[]},"thread.header.actions":{"hidden":["reviews.diff-stat"],"order":["workspace-jj.chip","presence.watching"],"shown":[]}}  [installation: <scratch>/home/config.json]
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+[exit 0]
+

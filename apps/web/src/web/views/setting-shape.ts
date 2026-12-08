@@ -66,8 +66,8 @@ export type Shape = (
   | {
       readonly kind: 'record'
       readonly value: Shape
-      /** Each region's name, slot and named items, from the record's `x-regions` (`web.regions`). */
-      readonly regions?: ReadonlyMap<string, { readonly title: string; readonly slot: string; readonly items: Readonly<Record<string, string>> }>
+      /** Each region's own name and slot, from the record's `x-regions` (`web.regions`); its items come from the registry. */
+      readonly regions?: ReadonlyMap<string, { readonly title: string; readonly slot: string }>
     }
   | {
       readonly kind: 'object'
@@ -386,7 +386,7 @@ const shapeBody = (schema: Schema.Json, options: { readonly secret: boolean } = 
   if (type === 'object' && additional !== undefined) {
     const value = shapeOf(additional)
     if (value.kind === 'json') return { kind: 'json' }
-    // A record may list each entry's known items by name (`web.regions`: its `x-regions`, one region per key).
+    // A record may name its entries' regions (`web.regions`: `x-regions`; their items come from the registry).
     const regions = shapePageRegions(object)
     return regions.size === 0 ? { kind: 'record', value } : { kind: 'record', value, regions }
   }
@@ -405,10 +405,8 @@ const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { 
 /** The JSON Schema key a record names its entries' names and slots with (`web.regions`: `{ id: { title, slot } }`). */
 const recordRegionsKey = 'x-regions'
 
-/** A record's `x-regions` read from its schema: each entry a region's name and the slot its items live in. */
-const shapePageRegions = (
-  object: Record<string, Schema.Json>,
-): ReadonlyMap<string, { readonly title: string; readonly slot: string; readonly items: Readonly<Record<string, string>> }> => {
+/** A record's `x-regions` read from its schema: each entry a region's own name and the slot its items live in. */
+const shapePageRegions = (object: Record<string, Schema.Json>): ReadonlyMap<string, { readonly title: string; readonly slot: string }> => {
   const regions = asObject(object[recordRegionsKey])
   if (regions === undefined) return new Map()
   return new Map(
@@ -416,13 +414,7 @@ const shapePageRegions = (
       const entry = asObject(value)
       const slot = entry?.['slot']
       const title = entry?.['title']
-      const items = asObject(entry?.['items'])
-      const named = Object.fromEntries(
-        Object.entries(items ?? {}).flatMap(([id, name]) => (typeof name === 'string' && name !== '' ? [[id, name] as const] : [])),
-      )
-      return typeof slot === 'string' && slot !== ''
-        ? [[key, { title: typeof title === 'string' && title !== '' ? title : key, slot, items: named }] as const]
-        : []
+      return typeof slot === 'string' && slot !== '' ? [[key, { title: typeof title === 'string' && title !== '' ? title : key, slot }] as const] : []
     }),
   )
 }

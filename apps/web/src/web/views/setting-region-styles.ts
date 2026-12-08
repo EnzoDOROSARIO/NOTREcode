@@ -17,9 +17,9 @@ export const styles = {
   card: css.class({
     display: 'flex',
     flexDirection: 'column',
-    gap: 1,
-    paddingBlock: 1.25,
-    paddingInline: 1.5,
+    gap: 0.75,
+    paddingBlock: 1,
+    paddingInline: 1.25,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
