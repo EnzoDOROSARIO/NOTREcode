@@ -421,7 +421,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
 })
 
 /** One unit's line in a typecheck report: what it was keyed by, and where its pass was served from when it did not run. */
-export interface TypecheckUnitOutcome {
+interface TypecheckUnitOutcome {
   readonly unit: string
   readonly key: string
   readonly hit: string | undefined
@@ -447,6 +447,22 @@ export const runTypecheck = Effect.fn('cache typecheck run')(function* (input: {
 }) {
   const started = yield* Clock.currentTimeMillis
   const cwd = input.context.cwd
+  // A machine with no store it could read back (no signer, no remote) keeps what the check did before this cache: its own
+  // gate cache over the affected packages. Enumerating the units would only run a whole-repository tsrs for nothing
+  // (measured: 237 s on cachyos against the affected run it replaces).
+  const readable = input.context.signer !== undefined || input.context.stores.length > 1
+  if (!readable && input.plan !== true) {
+    const result = yield* Gates.runCommand({ command: 'node', args: ['tooling/typecheck/main.ts'], cwd, timeout: '1800 seconds' })
+    const ok = result.code === 0 && !result.timedOut
+    const log = tail(`${result.stdout}\n${result.stderr}`.trim())
+    return {
+      task: 'typecheck',
+      units: [],
+      ok,
+      millis: (yield* Clock.currentTimeMillis) - started,
+      detail: ok ? 'no result store on this machine: the affected typecheck ran as before' : log,
+    }
+  }
   const tree = yield* readTree(cwd)
   const units = yield* unitsOf({ root: cwd, tree })
   const toolchain = typecheckToolchain({ tree, toolchain: yield* toolchainOf(cwd) })
@@ -482,16 +498,14 @@ export const runTypecheck = Effect.fn('cache typecheck run')(function* (input: {
   if (misses.length === 0) {
     return { task: 'typecheck', units: outcomes, ok: true, millis: (yield* Clock.currentTimeMillis) - started, detail: `${units.length} units served` }
   }
-  // A machine that cannot sign cannot store a pass a gate would read, so it keeps the typecheck's own gate cache and
-  // stores nothing: the run is then exactly what `node --run typecheck` did before this cache existed.
-  const fresh = input.context.signer !== undefined
-  const args = ['tooling/typecheck/main.ts', '--include', include.join(','), ...(fresh ? ['--no-cache'] : [])]
+  // This machine can store or read a pass, so the units that did not move are served and the rest run together.
+  const args = ['tooling/typecheck/main.ts', '--include', include.join(','), '--no-cache']
   const result = yield* Gates.runCommand({ command: 'node', args, cwd, timeout: '1800 seconds' })
   const ok = result.code === 0 && !result.timedOut
   const millis = (yield* Clock.currentTimeMillis) - started
   const log = tail(`${result.stdout}\n${result.stderr}`.trim())
   if (!ok) return { task: 'typecheck', units: outcomes, ok, millis, detail: log }
-  if (fresh) {
+  if (input.context.signer !== undefined) {
     const at = new Date().toISOString()
     for (const miss of misses)
       yield* store({ context: input.context, entry: { version: 1, key: miss.key, task: `typecheck ${miss.unit.id}`, ok: true, millis, at, log: '' } })
