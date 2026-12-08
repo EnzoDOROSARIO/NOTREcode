@@ -131,16 +131,45 @@ const openFromPalette = (page: Page, query: string) =>
     })
   })
 
-/** Opens the fixture's thread from the list: a phone shows the list from the switcher's Threads tab first. */
+/**
+ * Opens the fixture's thread, as a person does on each density. A phone's switcher needs two panels open
+ * (`panels.length < 2 && lead === null` draws none) and a shown thread panel carries no lead control, so a fresh phone
+ * layout has no switcher at all: its menu drawer (`#open-sidebar`) lists the threads and runs the same
+ * `page.thread.open` a list row does, and the pointer reaches it, where the list sits under the drawer's own controls.
+ */
 const openThread = (page: Page, viewport: Viewport, threadTitle: string) =>
   Effect.gen(function* () {
-    yield* openThreads(page, viewport)
-    yield* Effect.promise(() => page.locator('#threads li[data-thread]', { hasText: threadTitle }).first().waitFor({ timeout: 0 }))
-    yield* Effect.promise(() => page.locator('#threads li[data-thread] button', { hasText: threadTitle }).first().click())
+    if (!phone(viewport)) {
+      yield* openThreads(page, viewport)
+      yield* Effect.promise(() => page.locator('#threads li[data-thread]', { hasText: threadTitle }).first().waitFor({ timeout: 0 }))
+      yield* Effect.promise(() => page.locator('#threads li[data-thread] button', { hasText: threadTitle }).first().click())
+    } else {
+      yield* Effect.promise(() => page.locator('#open-sidebar').first().click({ timeout: 15_000 }))
+      yield* Effect.promise(() => page.locator('[data-sidebar="open"]').waitFor({ timeout: 15_000 }))
+      yield* Effect.promise(() => page.locator('#drawer-threads [data-drawer-row]', { hasText: threadTitle }).first().click())
+    }
     yield* seeText(page, '#thread-title', threadTitle)
   })
 
 const clickSelector = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().click())
+
+/**
+ * A pane narrower than 721 px folds the file tree behind the header's toggle (`data-review-tree-toggle`), and a file
+ * pick folds it back: the tree is opened by its own affordance before any row it holds is clicked. The pane's width,
+ * not the window's, decides (`@container review-pane`): a 400 px dock on a 1280 px window folds it too.
+ */
+const openTree = (page: Page) =>
+  Effect.gen(function* () {
+    if (yield* visible(page, '[data-review-tree]')) return
+    yield* clickSelector(page, '[data-review-tree-toggle]')
+  })
+
+/** Clicks a file's row in the tree, opening the tree first when the pane folds it. */
+const chooseFile = (page: Page, path: string) =>
+  Effect.gen(function* () {
+    yield* openTree(page)
+    yield* clickSelector(page, `[data-file="${path}"]`)
+  })
 
 const attribute = (page: Page, selector: string, name: string) => Effect.promise(() => page.locator(selector).first().getAttribute(name))
 
@@ -250,36 +279,38 @@ describe('web: review island', () => {
                 `${file.path} says whether it is binary`,
               )
             }
+            yield* openTree(page)
             yield* seeText(page, '[data-review-tree]', 'src/')
             yield* seeText(page, '[data-review-tree]', 'renamed.txt')
             yield* shoot('01-tree')
 
-            // Selecting a file moves the diff under the tree, and Escape-free keys walk its hunks.
+            // Selecting a file makes it the current one, opened in the list, and Escape-free keys walk its hunks.
             const hunkFile = twoHunks ?? diff.files[0]
             assert.isDefined(hunkFile, 'the change set has a file to select')
             if (hunkFile === undefined) return yield* Effect.die(new Error('no changed file'))
-            yield* clickSelector(page, `[data-file="${hunkFile.path}"]`)
-            yield* seeAttached(page, `[data-review-diff="${hunkFile.path}"][data-layout="unified"]`)
-            yield* seeAttached(page, '[data-hunk="0"][data-active="true"]')
+            yield* chooseFile(page, hunkFile.path)
+            yield* seeAttached(page, `[data-file="${hunkFile.path}"][data-selected="true"]`)
+            yield* seeAttached(page, `[data-review-file="${hunkFile.path}"][data-current="true"][data-open="true"]`)
+            yield* seeAttached(page, `[data-review-file="${hunkFile.path}"] [data-hunk="0"][data-active="true"]`)
             // The hunks take the focus, so `n` is the panel's key even though the page owns the rest.
-            yield* Effect.promise(() => page.locator('[data-review-hunks]').focus())
+            yield* Effect.promise(() => page.locator(`[data-review-file="${hunkFile.path}"] [data-review-hunks]`).focus())
             yield* pressKey(page, 'n')
-            yield* seeAttached(page, '[data-hunk="1"][data-active="true"]')
+            yield* seeAttached(page, `[data-review-file="${hunkFile.path}"] [data-hunk="1"][data-active="true"]`)
             yield* pressKey(page, 'Shift+N')
-            yield* seeAttached(page, '[data-hunk="0"][data-active="true"]')
+            yield* seeAttached(page, `[data-review-file="${hunkFile.path}"] [data-hunk="0"][data-active="true"]`)
 
             // Split is the wide screen's reading: the same hunks in two columns, and no toggle on a phone.
             if (phone(viewport)) assert.isFalse(yield* visible(page, '[data-review-layout="split"]'), 'a phone draws one column')
             if (!phone(viewport)) {
               yield* clickSelector(page, '[data-review-layout="split"]')
-              yield* seeAttached(page, `[data-review-diff="${hunkFile.path}"][data-layout="split"]`)
+              yield* seeAttached(page, '[data-review-layout="split"][aria-pressed="true"]')
               assert.isAbove(yield* Effect.promise(() => page.locator('[data-aside]').count()), 0, 'a split row names the other revision')
               yield* clickSelector(page, '[data-review-layout="unified"]')
-              yield* seeAttached(page, `[data-review-diff="${hunkFile.path}"][data-layout="unified"]`)
+              yield* seeAttached(page, '[data-review-layout="unified"][aria-pressed="true"]')
             }
 
             // A clicked line opens its one-line input; posting it adds an annotation draft on that line (`annotations.add`).
-            yield* clickSelector(page, '[data-review-hunks] [data-kind="add"]')
+            yield* clickSelector(page, `[data-review-file="${hunkFile.path}"] [data-kind="add"]`)
             yield* seeAttached(page, '[data-review-editor]')
             yield* fill(page, '#review-line-comment', 'Name the version.')
             yield* clickSelector(page, '#review-line-comment-add')
@@ -295,25 +326,27 @@ describe('web: review island', () => {
             assert.isNumber(posted[0]?.startLine)
 
             if (phone(viewport)) {
+              // The tree a file pick folded away: reopened, it stacks above the file list and keeps its 44 px rows.
+              yield* openTree(page)
               yield* seeTouchTarget(page, '[data-file]')
-              yield* seeTouchTarget(page, '[data-review-hunks] [data-line]')
-              // One column: the tree stacks above the diff, and nothing scrolls the page sideways at 390 px.
+              yield* seeTouchTarget(page, `[data-review-file="${hunkFile.path}"] [data-line]`)
+              // One column: the tree stacks above the files, and nothing scrolls the page sideways at 390 px.
               const tree = yield* Effect.promise(() => page.locator('[data-review-tree]').boundingBox())
-              const shownDiff = yield* Effect.promise(() => page.locator('[data-review-diff]').boundingBox())
+              const shownFiles = yield* Effect.promise(() => page.locator('[data-review-file]').first().boundingBox())
               assert.isNotNull(tree)
-              assert.isNotNull(shownDiff)
-              assert.isBelow((tree?.y ?? 0) + (tree?.height ?? 0), (shownDiff?.y ?? 0) + 1, 'the file tree stacks above the diff')
+              assert.isNotNull(shownFiles)
+              assert.isBelow((tree?.y ?? 0) + (tree?.height ?? 0), (shownFiles?.y ?? 0) + 1, 'the file tree stacks above the files')
               const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
               assert.isAtMost(overflow, 0, `the panel never scrolls the page sideways (overflows by ${overflow} px)`)
             }
 
-            // Viewed (GitHub's checkbox): the mark is stored for the version shown, counted, and the next file opens.
+            // Viewed (GitHub's checkbox): the mark is stored for the version shown, counted, and the next file becomes current.
             const after = yield* readThreadDiff(page, thread)
-            yield* seeText(page, '[data-review-progress]', `0/${after.files.length} viewed`)
+            yield* seeText(page, '[data-review-progress]', `0 of ${after.files.length} viewed`)
             yield* clickSelector(page, `[data-review-viewed="${hunkFile.path}"]`)
-            yield* seeText(page, '[data-review-progress]', `1/${after.files.length} viewed`)
+            yield* seeText(page, '[data-review-progress]', `1 of ${after.files.length} viewed`)
             yield* seeAttached(page, `[data-file="${hunkFile.path}"][data-viewed="true"]`)
-            yield* seeAttached(page, `[data-review-diff]:not([data-review-diff="${hunkFile.path}"])`)
+            yield* seeAttached(page, `[data-review-file]:not([data-review-file="${hunkFile.path}"])[data-current="true"]`)
             const marked = yield* readThreadDiff(page, thread)
             assert.deepStrictEqual(
               marked.files.filter(file => file.viewed).map(file => file.path),
@@ -321,7 +354,7 @@ describe('web: review island', () => {
               'the mark is on reviews.threadDiff, for that file only',
             )
             yield* shoot('03-viewed')
-            if (phone(viewport)) yield* seeTouchTarget(page, '[data-review-diff] label')
+            if (phone(viewport)) yield* seeTouchTarget(page, '[data-review-file] label')
 
             yield* Effect.promise(() => page.close())
           }
@@ -370,29 +403,44 @@ describe('web: review island', () => {
             const pane = yield* boxOf(page, '[data-review-panel]')
             assert.isAtMost(pane.width, 400, `the pane is narrow (${pane.width} px wide)`)
 
-            // The renamed path leads its row with both revisions, and the whole `old → new` text stays reachable.
-            yield* clickSelector(page, `[data-file="${nestedNew}"]`)
-            yield* seeAttached(page, `[data-review-diff="${nestedNew}"]`)
+            // The row names the new path, and the whole `old → new` text stays reachable through its tooltip.
+            yield* chooseFile(page, nestedNew)
+            yield* seeAttached(page, `[data-review-file="${nestedNew}"][data-current="true"]`)
             const renamed = yield* text(page, `[data-file="${nestedNew}"]`)
-            assert.include(renamed, '→', 'a rename names both paths in its row')
-            assert.include(renamed, nestedOld, 'the old path is readable beside the new one')
-            assert.include(renamed, nestedNew)
+            assert.include(renamed, 'a-more-descriptive-module-name.ts', 'a renamed row names its new path')
             assert.strictEqual(
               yield* attribute(page, `[data-file="${nestedNew}"]`, 'data-tip'),
               `${nestedOld} → ${nestedNew}`,
               'the full old → new text is reachable even where the row wraps',
             )
-            // Counts are only drawn when they say something: a rename that changes no line has no `+0 -0`.
-            assert.notInclude(renamed, '-0')
-            assert.notInclude(yield* text(page, '[data-file="binary.bin"]'), '-0')
-            assert.include(yield* text(page, `[data-file="${chunkPath}"]`), '+1', 'a changed file still shows its counts')
+            // Counts are only drawn when they say something, and a pane under 520 px folds them away (`headCounts`):
+            // the change set still counts the file, and the row never shows a `+0 −0`.
+            const counted = (yield* readThreadDiff(page, thread)).files.find(file => file.path === chunkPath)
+            assert.isAbove((counted?.additions ?? 0) + (counted?.deletions ?? 0), 0, 'the change set counts the changed file')
+            assert.notInclude(yield* text(page, `[data-review-file-head="${chunkPath}"]`), '−0')
             yield* shoot('01-rename')
 
-            // A 200-character line scrolls inside its own row instead of squeezing the pane or wrapping mid-token.
-            yield* clickSelector(page, `[data-file="${chunkPath}"]`)
-            yield* seeAttached(page, `[data-review-diff="${chunkPath}"]`)
-            const longLine = yield* metricsOf(page, `[data-review-diff="${chunkPath}"] [data-kind="add"] [data-line-text]`)
-            assert.isAbove(longLine.scroll, longLine.client + 100, 'the 200-character line scrolls inside its own row')
+            // A 200-character token wraps inside its own row (`pre-wrap` + `overflow-wrap: anywhere`): it never widens
+            // the row past the pane, and nothing scrolls the page or the pane sideways.
+            yield* chooseFile(page, chunkPath)
+            yield* seeAttached(page, `[data-review-file="${chunkPath}"]`)
+            const longRow = yield* boxOf(page, `[data-review-file="${chunkPath}"] [data-kind="add"]`)
+            assert.isAtMost(longRow.x + longRow.width, pane.x + pane.width + 1, 'the 200-character row stays inside the pane')
+            const longText = `[data-review-file="${chunkPath}"] [data-kind="add"] [data-line-text]`
+            assert.strictEqual(yield* text(page, longText), chunkLong.trimEnd(), 'the 200-character line is drawn whole, not cut')
+            const lineRows = yield* Effect.promise(() =>
+              page
+                .locator(longText)
+                .first()
+                .evaluate(element => {
+                  const style = getComputedStyle(element)
+                  const lineHeight = parseFloat(style.lineHeight)
+                  if (Number.isNaN(lineHeight)) throw new Error('the line has no line height to count its rows with')
+                  return Math.round(element.getBoundingClientRect().height / lineHeight)
+                }),
+            )
+            assert.isAtLeast(lineRows, 2, 'the 200-character line wraps instead of running past the pane on one row')
+            const longLine = yield* metricsOf(page, longText)
             assert.isAtMost(longLine.root, 0, 'the diff never scrolls the page sideways')
             const paneMetrics = yield* metricsOf(page, '[data-review-panel]')
             assert.isAtMost(paneMetrics.scroll - paneMetrics.client, 1, 'the pane itself never scrolls sideways')
@@ -402,15 +450,16 @@ describe('web: review island', () => {
               1,
               'the tree carries one selected-file cue',
             )
-            assert.include(yield* text(page, `[data-review-diff="${chunkPath}"] [data-kind="add"]`), '+', 'an added line keeps its sign')
-            assert.include(yield* text(page, `[data-review-diff="${chunkPath}"] [data-kind="delete"]`), '-', 'a deleted line keeps its sign')
-            // A narrow pane stacks the changed files above the diff rather than squeezing both into one row.
+            assert.include(yield* text(page, `[data-review-file="${chunkPath}"] [data-kind="add"]`), '+', 'an added line keeps its sign')
+            assert.include(yield* text(page, `[data-review-file="${chunkPath}"] [data-kind="delete"]`), '−', 'a deleted line keeps its sign')
+            // A narrow pane stacks the tree above the files rather than squeezing both into one row.
+            yield* openTree(page)
             const tree = yield* boxOf(page, '[data-review-tree]')
-            const shown = yield* boxOf(page, '[data-review-diff]')
-            assert.isBelow(tree.y + tree.height, shown.y + 1, 'the changed files sit above the diff in a narrow pane')
+            const shown = yield* boxOf(page, '[data-review-file]')
+            assert.isBelow(tree.y + tree.height, shown.y + 1, 'the tree sits above the files in a narrow pane')
 
             // The comment editor and its two controls stay inside the pane, whichever row opened them.
-            yield* clickSelector(page, `[data-review-diff="${chunkPath}"] [data-kind="add"]`)
+            yield* clickSelector(page, `[data-review-file="${chunkPath}"] [data-kind="add"]`)
             yield* seeAttached(page, '[data-review-editor]')
             const editor = yield* boxOf(page, '[data-review-editor]')
             const add = yield* boxOf(page, '#review-line-comment-add')
@@ -432,23 +481,23 @@ describe('web: review island', () => {
 
             // A deleted line's comment anchors on the old line it was written on, whichever file was looked at between.
             yield* clickSelector(page, '#review-line-comment-cancel')
-            const deleted = '[data-review-diff="gone.txt"] [data-kind="delete"]'
-            yield* clickSelector(page, '[data-file="gone.txt"]')
-            yield* seeAttached(page, '[data-review-diff="gone.txt"]')
+            const deleted = '[data-review-file="gone.txt"] [data-kind="delete"]'
+            yield* chooseFile(page, 'gone.txt')
+            yield* seeAttached(page, '[data-review-file="gone.txt"]')
             yield* clickSelector(page, deleted)
             yield* seeAttached(page, '[data-review-editor]')
             assert.strictEqual(yield* attribute(page, deleted, 'data-side'), 'old', 'a deleted line anchors on the old side')
             const deletedLine = yield* attribute(page, deleted, 'data-line')
             assert.isNotNull(deletedLine)
-            yield* clickSelector(page, `[data-file="${chunkPath}"]`)
-            yield* seeAttached(page, `[data-review-diff="${chunkPath}"]`)
-            yield* clickSelector(page, '[data-file="gone.txt"]')
-            yield* seeAttached(page, '[data-review-diff="gone.txt"]')
+            yield* chooseFile(page, chunkPath)
+            yield* seeAttached(page, `[data-review-file="${chunkPath}"]`)
+            yield* chooseFile(page, 'gone.txt')
+            yield* seeAttached(page, '[data-review-file="gone.txt"]')
             yield* clickSelector(page, deleted)
             yield* seeAttached(page, '[data-review-editor]')
             yield* fill(page, '#review-line-comment', 'Why delete this file?')
             yield* clickSelector(page, '#review-line-comment-add')
-            yield* seeText(page, '[data-review-diff="gone.txt"] [data-comment]', 'Why delete this file?')
+            yield* seeText(page, '[data-review-file="gone.txt"] [data-comment]', 'Why delete this file?')
             const posted = (yield* readLineComments(page, thread)).find(comment => comment.comment === 'Why delete this file?')
             assert.isDefined(posted, 'the comment is a draft annotation')
             assert.strictEqual(posted?.path, 'gone.txt')
@@ -487,7 +536,7 @@ describe('web: review island', () => {
             yield* openThread(page, viewport, title)
             yield* openFromPalette(page, 'Open Review')
             yield* seeAttached(page, '[data-file="artifacts/shot.png"][data-binary="true"]')
-            yield* clickSelector(page, '[data-file="artifacts/shot.png"]')
+            yield* chooseFile(page, 'artifacts/shot.png')
             yield* seeAttached(page, '[data-review-image="artifacts/shot.png"]')
             const drawn = yield* Effect.promise(() =>
               page.locator('[data-review-image]').evaluate(element => (element instanceof HTMLImageElement ? element.naturalWidth : 0)),
@@ -498,9 +547,9 @@ describe('web: review island', () => {
             const pane = yield* boxOf(page, '[data-review-panel]')
             assert.isAtMost(image.x + image.width, pane.x + pane.width + 1, 'the image stays inside the pane')
             // A binary that is not an image keeps its note.
-            yield* clickSelector(page, '[data-file="binary.bin"]')
+            yield* chooseFile(page, 'binary.bin')
             yield* seeText(page, '[data-review-no-hunks]', 'Binary file')
-            yield* clickSelector(page, '[data-file="artifacts/shot.png"]')
+            yield* chooseFile(page, 'artifacts/shot.png')
             yield* seeAttached(page, '[data-review-image="artifacts/shot.png"]')
             yield* paths.shoot(page, `${viewport.name}-review-panel-04-image.png`)
             yield* Effect.promise(() => page.close())

@@ -24,6 +24,8 @@ const viewports: ReadonlyArray<Viewport> = [
 /** One scripted turn: the agent loop answers, and nothing in it touches the workspace's files. */
 const script = JSON.stringify([{ text: ['Nothing to run here.'] }])
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
+/** The layout's phone breakpoint (`phoneQuery` in packages/docklayout): one panel at a time behind the switcher. */
+const isPhoneViewport = (viewport: Viewport) => viewport.width < 768
 
 /** The base's file: 100 lines, so an edit near each end cannot merge into one hunk. */
 const baseFile = `${Array.from({ length: 100 }, (_, index) => `line ${String(index + 1).padStart(3, '0')}`).join('\n')}\n`
@@ -105,14 +107,64 @@ const openFromPalette = (page: Page, query: string) =>
     })
   })
 
-/** Opens the fixture's thread from the list: a phone shows the list from the switcher's Threads tab first. */
+/**
+ * Opens the fixture's thread from the list, as a person does on each density. A phone's switcher needs two panels open
+ * (`panels.length < 2 && lead === null` draws none), a shown thread panel carries no lead control of its own, and a fresh
+ * phone layout is a thread panel with the list docked → `phoneLead` is null: there is no switcher to click. The thread's
+ * own holder does draw the drawer button (`id="open-sidebar"`, labelled Menu), so that is the way in.
+ */
 const openThread = (page: Page, viewport: Viewport, threadTitle: string) =>
   Effect.gen(function* () {
-    yield* openThreads(page, viewport)
-    yield* Effect.promise(() => page.locator('#threads li[data-thread]', { hasText: threadTitle }).first().waitFor({ timeout: 0 }))
-    yield* Effect.promise(() => page.locator('#threads li[data-thread] button', { hasText: threadTitle }).first().click())
+    if (!isPhoneViewport(viewport)) {
+      yield* openThreads(page, viewport)
+      yield* Effect.promise(() => page.locator('#threads li[data-thread]', { hasText: threadTitle }).first().waitFor({ timeout: 0 }))
+      yield* Effect.promise(() => page.locator('#threads li[data-thread] button', { hasText: threadTitle }).first().click())
+    } else {
+      yield* Effect.promise(() => page.locator('#open-sidebar').first().click({ timeout: 15_000 }))
+      yield* Effect.promise(() => page.locator('[data-sidebar="open"]').waitFor({ timeout: 15_000 }))
+      yield* Effect.promise(() => page.locator('#drawer-threads [data-drawer-row]', { hasText: threadTitle }).first().click())
+    }
     yield* seeText(page, '#thread-title', threadTitle)
   })
+
+/** A pane under 721 px wide folds its file tree behind the header's toggle: a pick opens it first, as a person would. */
+const openPaneTree = (pane: Locator) =>
+  Effect.gen(function* () {
+    const tree = pane.locator('[data-review-tree]').first()
+    // Past the toggle a pick folds the tree back, and the file list re-renders: the row is waited for, then clicked.
+    const drawn = yield* Effect.promise(async () => {
+      const box = await tree.boundingBox()
+      return box !== null && box.width > 0 && box.height > 0
+    })
+    if (drawn) return
+    yield* Effect.promise(() => pane.locator('[data-review-tree-toggle]').first().click())
+    yield* Effect.promise(() => tree.waitFor({ state: 'visible', timeout: 5_000 }))
+  })
+
+/** Waits for a pane's lane to stop moving: the reveal a pick asks for lands a frame after the render that asked. */
+const laneSettled = (pane: Locator) =>
+  Effect.promise(() =>
+    pane.first().evaluate(async element => {
+      const hunks = element.querySelector('[data-review-hunks]')
+      let lane: HTMLElement | null = null
+      for (let node = hunks?.parentElement ?? null; node !== null; node = node.parentElement) {
+        if (!(node instanceof HTMLElement)) continue
+        const overflowY = getComputedStyle(node).overflowY
+        if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight + 1) {
+          lane = node
+          break
+        }
+      }
+      if (lane === null) return
+      const frame = () => new Promise<void>(settle => requestAnimationFrame(() => settle()))
+      let last = lane.scrollTop
+      for (let attempt = 0; attempt < 60; attempt += 1) {
+        await frame()
+        if (lane.scrollTop === last) return
+        last = lane.scrollTop
+      }
+    }),
+  )
 
 const clickSelector = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().click())
 
@@ -213,7 +265,10 @@ const seeRevealed = (page: Page, pane: Locator) =>
           if (lane === null) return false
           const laneBox = lane.getBoundingClientRect()
           const box = header.getBoundingClientRect()
-          return box.top >= laneBox.top - 1 && box.bottom <= laneBox.bottom + 1
+          // The file's own head is sticky over the lane: a header under it is as hidden as one past the far edge.
+          const head = header.closest('[data-review-file]')?.querySelector('[data-review-file-head]') ?? null
+          const headHeight = head === null || !lane.contains(head) ? 0 : head.getBoundingClientRect().height
+          return box.top >= laneBox.top + headHeight - 1 && box.bottom <= laneBox.bottom + 1
         },
         handle,
         { timeout: 5_000 },
@@ -258,8 +313,11 @@ describe('web: review hunk keys reveal the hunk', () => {
             yield* openThread(page, viewport, title)
             yield* openFromPalette(page, 'Open Review')
             yield* seeAttached(page, '[data-review-panel]')
+            // A phone folds the file tree behind the header's own toggle (the pane is under 721 px wide): a person
+            // opens it to pick the file, and the pick folds it back.
+            if (viewport.name === 'phone') yield* clickSelector(page, '[data-review-tree-toggle]')
             yield* clickSelector(page, '[data-file="app.ts"]')
-            yield* seeAttached(page, '[data-review-diff="app.ts"]')
+            yield* seeAttached(page, '[data-review-file="app.ts"][data-open="true"]')
             yield* seeAttached(page, '[data-hunk="1"]')
 
             // The two hunks are further apart than the lane is tall: a reveal is a scroll, and a missing one shows.
@@ -274,10 +332,11 @@ describe('web: review hunk keys reveal the hunk', () => {
             if (first === undefined || second === undefined) return yield* Effect.die(new Error('no hunks'))
             assert.isAbove(second.top - first.top, lane.bottom - lane.top, 'the second hunk starts more than a viewport below the first')
 
-            // Load alone never jumps: the panel draws at the top of its lane, with the first hunk active.
+            // Picking the file scrolls its head into the lane (the redesign's reveal-on-pick), and nothing else moves:
+            // the first hunk is active before any key, and the page itself never scrolls.
             assert.strictEqual(activeOf(start).index, 0, 'the first hunk is active before any key')
-            assert.strictEqual(start.lane?.scrollTop, 0, 'loading the panel does not scroll its lane')
             assert.strictEqual(start.windowScroll, 0, 'loading the panel does not scroll the page')
+            assert.strictEqual(start.rootScroll, 0, 'loading the panel does not scroll the document')
             yield* shoot('01-first-hunk')
 
             // `n` is the panel's key: the hunks take the focus, as a reviewer clicking the diff would leave it.
@@ -309,7 +368,7 @@ describe('web: review hunk keys reveal the hunk', () => {
             assert.strictEqual(back.windowScroll, 0, 'N never scrolls the window')
 
             // A comment editor owns the letters it is given: `n` while a line comment is being typed is a letter.
-            yield* clickSelector(page, `[data-review-diff="app.ts"] [data-kind="add"]`)
+            yield* clickSelector(page, `[data-review-file="app.ts"] [data-kind="add"]`)
             yield* seeAttached(page, '[data-review-editor]')
             yield* fill(page, '#review-line-comment', 'n')
             yield* Effect.promise(() => page.locator('#review-line-comment').press('n'))
@@ -358,6 +417,7 @@ describe('web: review hunk keys reveal the hunk', () => {
           const panes = page.locator('[data-review-panel]')
           assert.strictEqual(yield* Effect.promise(() => panes.count()), 2, 'both Review panes are drawn')
           for (const index of [0, 1]) {
+            yield* openPaneTree(panes.nth(index))
             const file = panes.nth(index).locator('[data-file="app.ts"]')
             yield* Effect.promise(() => file.click())
           }
@@ -366,6 +426,8 @@ describe('web: review hunk keys reveal the hunk', () => {
           yield* shoot('01-two-panes')
 
           // The keys belong to the pane that holds the focus; the other pane's lane keeps its own place.
+          yield* laneSettled(panes.nth(0))
+          yield* laneSettled(panes.nth(1))
           const beforeLeft = yield* revealState(panes.nth(0))
           const beforeRight = yield* revealState(panes.nth(1))
           yield* Effect.promise(() => panes.nth(0).locator('[data-review-hunks]').focus())
