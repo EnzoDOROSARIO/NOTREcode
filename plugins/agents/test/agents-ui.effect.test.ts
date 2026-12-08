@@ -6,7 +6,18 @@ import type { AgentInfo } from '@maocode/agent-loop/contracts'
 import { IslandEvents } from '@maocode/web-plugin'
 import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
-import { AgentsForm, AgentsMessage, AgentsNoDeps, LoadDirectory, LoadUsage, PlanRoutes, SaveAgent } from '../src/ui/agents.ts'
+import {
+  AgentsForm,
+  AgentsMessage,
+  AgentsNoDeps,
+  LoadDirectory,
+  LoadUsage,
+  PlanRoutes,
+  ResetPreset,
+  SaveAgent,
+  SavePreset,
+  SetPresetActive,
+} from '../src/ui/agents.ts'
 
 const { accountLabel, distinctNames, draftOf, editedChoice, fallbackGroups } = AgentsForm
 
@@ -47,7 +58,42 @@ const loaded = AgentsMessage.Loaded({
     { id: 'ds-work', name: 'DeepSeek work', provider: 'deepseek' },
     { id: 'ds-home', name: 'DeepSeek home', provider: 'deepseek' },
   ],
-  presets: [{ id: 'careful', name: 'Careful' }],
+  presets: [
+    { id: 'careful', name: 'Careful' },
+    { id: 'reviewer', name: 'Reviewer' },
+  ],
+  presetRows: [
+    {
+      id: 'careful',
+      name: 'Careful',
+      description: 'Reads first.',
+      instructions: 'Read before you write.',
+      source: 'builtin' as const,
+      shadows: [],
+      active: 'active' as const,
+      tools: { allow: ['fs.read'], deny: ['shell.*'] },
+    },
+    {
+      id: 'reviewer',
+      name: 'Reviewer',
+      description: 'Reads.',
+      instructions: 'Review.',
+      source: 'builtin' as const,
+      shadows: [],
+      active: 'active' as const,
+      tools: 'inherit' as const,
+    },
+    {
+      id: 'mine',
+      name: 'Mine',
+      description: 'A copy.',
+      instructions: 'Read before you write.',
+      source: 'home' as const,
+      shadows: ['builtin'] as const,
+      active: 'disabled' as const,
+      tools: 'inherit' as const,
+    },
+  ],
   now: 1_000_000,
 })
 const usage = AgentsMessage.UsageLoaded({ handle: 'reviewer', usage: { total: 0, lastUsedAt: null, threads: [] } })
@@ -346,6 +392,67 @@ describe('the Agents panel', () => {
       one.expect(Locator.attr('data-agent-save-bar')).toExist()
       two.expect(Locator.attr('data-agents-welcome')).toExist()
       two.expect(Locator.attr('data-agent-row', 'reviewer')).toHaveAttribute('data-selected', 'false')
+    }),
+  )
+
+  it.effect('Tool presets: a built-in edits into a home copy through update, a new one through create, and Reset deletes the copy', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AgentsNoDeps, {})
+      s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
+      s.click(rowButton('reviewer'))
+      s.expectExact(LoadUsage.make({ handle: 'reviewer' })).resolve(LoadUsage, usage)
+      s.click(Locator.attr('data-agent-tab', 'presets'))
+      // The list says where each preset comes from and which one a person edited.
+      s.expect(Locator.inside(Locator.attr('data-preset', 'careful'), Locator.attr('data-preset-badge', 'builtin'))).toHaveText('Built in')
+      s.expect(Locator.inside(Locator.attr('data-preset', 'mine'), Locator.attr('data-preset-badge', 'edited'))).toHaveText('Hidden')
+      s.expect(Locator.attr('data-preset-list')).toHaveText(/Careful/)
+      // Editing a built-in writes a copy: the same update every other channel calls.
+      s.click(Locator.attr('data-preset-open', 'careful'))
+      s.expect(Locator.attr('data-agent-facts')).toHaveText('Editing it writes your copy; the built-in stays the default')
+      s.type(Locator.attr('data-agent-field', 'preset-name'), 'Cautious')
+      s.click(Locator.attr('data-preset-action', 'save'))
+      s.expectExact(
+        SavePreset.make({
+          id: 'careful',
+          creating: false,
+          draft: { name: 'Cautious', description: 'Reads first.', allow: 'fs.read', deny: 'shell.*' },
+          tools: { allow: ['fs.read'], deny: ['shell.*'] },
+          instructions: 'Read before you write.',
+        }),
+      ).resolve(SavePreset, AgentsMessage.FinishedPreset({ notice: 'Saved Cautious.' }))
+      s.expectExact(LoadDirectory.make({})).resolve(
+        LoadDirectory,
+        AgentsMessage.Loaded({
+          ...loaded,
+          presetRows: loaded.presetRows.map(row => (row.id === 'careful' ? { ...row, source: 'home' as const, shadows: ['builtin' as const] } : row)),
+        }),
+      )
+      // Reset deletes the copy, so the built-in shows again; a hidden preset is one Enable away.
+      s.click(Locator.attr('data-preset-action', 'reset'))
+      s.expectExact(ResetPreset.make({ id: 'careful' })).resolve(ResetPreset, AgentsMessage.FinishedPreset({ notice: 'Reset careful to the builtin version.' }))
+      s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
+      s.click(Locator.attr('data-preset-back'))
+      s.click(Locator.attr('data-preset-action', 'enable-mine'))
+      s.expectExact(SetPresetActive.make({ id: 'mine', active: true })).resolve(
+        SetPresetActive,
+        AgentsMessage.FinishedPreset({ notice: 'mine is a choice again.' }),
+      )
+      s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
+      // A new preset is created with an id from its name, in the same list the pickers read.
+      s.click(Locator.attr('data-preset-action', 'new'))
+      s.type(Locator.attr('data-agent-field', 'preset-name'), 'Docs Writer')
+      s.type(Locator.attr('data-agent-field', 'preset-allow'), 'fs.read\nfs.grep')
+      s.click(Locator.attr('data-preset-action', 'save'))
+      s.expectExact(
+        SavePreset.make({
+          id: 'docs-writer',
+          creating: true,
+          draft: { name: 'Docs Writer', description: '', allow: 'fs.read\nfs.grep', deny: '' },
+          tools: { allow: ['fs.read', 'fs.grep'] },
+          instructions: '',
+        }),
+      ).resolve(SavePreset, AgentsMessage.FinishedPreset({ notice: 'Created Docs Writer.' }))
+      s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
     }),
   )
 })

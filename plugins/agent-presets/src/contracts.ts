@@ -92,6 +92,11 @@ export const PresetEntry = Schema.Struct({
   file: Schema.NullOr(Schema.String),
   /** Lower layers that define the same id and are hidden by this one. */
   shadows: Schema.Array(PresetSource),
+  /**
+   * `disabled` when `agentPresets.disabled` names it: it keeps its place in the list (so it can be enabled again) and
+   * leaves every choice — the pickers, `set`, and `resolve` (a thread bound to it fails closed).
+   */
+  active: Schema.Literals(['active', 'disabled']),
 })
 export type PresetEntry = typeof PresetEntry.Type
 
@@ -122,6 +127,26 @@ export class PresetWriteFailed extends Schema.TaggedError<PresetWriteFailed>()('
 const WriteTarget = Schema.Literals(['home', 'project'])
 
 const Errors = Schema.Union([PresetNotFound, PresetWriteFailed])
+
+/** What `remove` did, or (`confirmed: false`) what it would do: the copy it deletes and what shows instead. */
+export const AgentPresetRemoval = Schema.Struct({
+  id: PresetId,
+  confirmed: Schema.Boolean,
+  /** The home or project file it deletes (or would), `null` when there is none to delete. */
+  file: Schema.NullOr(Schema.String),
+  /** What shows for that id once the copy is gone: the layer it revealed, or nothing. */
+  now: Schema.NullOr(PresetSource),
+})
+
+/** What `disable` and `enable` did to the hidden list, and the preset's state afterwards. */
+export const AgentPresetVisibility = Schema.Struct({
+  id: PresetId,
+  /** Whether the list changed: disabling a disabled preset (or enabling an enabled one) is a no-op. */
+  changed: Schema.Boolean,
+  /** Every hidden id, as the `agentPresets.disabled` setting holds them. */
+  disabled: Schema.Array(PresetId),
+  active: Schema.Literals(['active', 'disabled']),
+})
 
 export const agentPresetsList = defineOperation({
   id: 'agentPresets.list',
@@ -177,9 +202,28 @@ export const agentPresetsRemove = defineOperation({
   id: 'agentPresets.remove',
   kind: 'mutation',
   description:
-    'Deletes the home or project file of an agent preset; a lower layer with the same id shows again. Config and built-in presets cannot be removed. Run only when the user asked; `confirm: true` is required.',
-  input: Schema.Struct({ id: PresetId, confirm: Schema.Literal(true) }),
-  output: Schema.Struct({ id: PresetId, removed: Schema.String, now: Schema.NullOr(PresetSource) }),
+    'Deletes the home or project copy of an agent preset, so a lower layer with the same id shows again (the built-in it shadowed, or nothing). It never deletes a config or built-in preset. Run only when the user asked; without `confirm: true` it returns the preview of what it would delete and changes nothing.',
+  input: Schema.Struct({ id: PresetId, confirm: Schema.optionalKey(Schema.Literal(true)) }),
+  output: AgentPresetRemoval,
+  error: Errors,
+})
+
+export const agentPresetsDisable = defineOperation({
+  id: 'agentPresets.disable',
+  kind: 'mutation',
+  description:
+    'Hides an agent preset from every choice (the pickers, `set`, and `resolve`) without deleting it; it stays listed as disabled so it can be enabled again. Built-in presets can only be hidden this way. The ids live in the `agentPresets.disabled` setting, so they export with the config. Run only when the user asked; without `confirm: true` it returns the preview and changes nothing.',
+  input: Schema.Struct({ id: PresetId, confirm: Schema.optionalKey(Schema.Literal(true)) }),
+  output: AgentPresetVisibility,
+  error: Errors,
+})
+
+export const agentPresetsEnable = defineOperation({
+  id: 'agentPresets.enable',
+  kind: 'mutation',
+  description: 'Shows an agent preset a previous `agentPresets.disable` hid, so it is a choice again. Run only when the user asked.',
+  input: Schema.Struct({ id: PresetId }),
+  output: AgentPresetVisibility,
   error: Errors,
 })
 
@@ -199,4 +243,14 @@ export const agentPresetsSet = defineOperation({
   error: Errors,
 })
 
-export const operations = [agentPresetsList, agentPresetsShow, agentPresetsCreate, agentPresetsUpdate, agentPresetsRemove, agentPresetsSet, agentPresetsResolve]
+export const operations = [
+  agentPresetsList,
+  agentPresetsShow,
+  agentPresetsCreate,
+  agentPresetsUpdate,
+  agentPresetsRemove,
+  agentPresetsDisable,
+  agentPresetsEnable,
+  agentPresetsSet,
+  agentPresetsResolve,
+]

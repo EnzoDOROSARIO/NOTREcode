@@ -379,7 +379,9 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
             extra: { readonly verifiedVersion?: string | null | undefined; readonly exitCode?: number | null | undefined } = {},
           ): HarnessUpdateOutcome => outcomeOf(target, { state: 'failed', message, hint, verifiedVersion: extra.verifiedVersion, exitCode: extra.exitCode })
           if (deps.inventory.busy(target.provider)) return busyOutcome(target)
-          const reread = deps.inventory.read({ providers: [target.provider] })
+          // Both reads are `fresh`: the preview compares fingerprints with what the files hold now, and the re-read after
+          // the installer proves the version it wrote rather than the one a cached row still shows.
+          const reread = deps.inventory.fresh({ providers: [target.provider] })
           const firstRead = yield* Effect.result(reread)
           if (firstRead._tag === 'Failure') return failed(firstRead.failure.message, firstRead.failure.hint)
           const fresh = firstRead.success.find(row => row.provider === target.provider)
@@ -544,7 +546,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
       target =>
         lockFor(target.lockKey ?? `provider:${target.provider}`).withPermit(
           Effect.gen(function* () {
-            const rows = yield* deps.inventory.read({ providers: [target.provider] })
+            const rows = yield* deps.inventory.fresh({ providers: [target.provider] })
             return rows.find(row => row.provider === target.provider)
           }),
         ),

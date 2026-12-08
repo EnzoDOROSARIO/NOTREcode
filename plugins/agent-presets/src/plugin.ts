@@ -7,6 +7,8 @@ import { fileFor, loadCatalog, type PresetLocations } from './catalog.ts'
 import {
   AgentPreset,
   agentPresetsCreate,
+  agentPresetsDisable,
+  agentPresetsEnable,
   agentPresetsList,
   agentPresetsRemove,
   agentPresetsResolve,
@@ -15,7 +17,6 @@ import {
   agentPresetsUpdate,
   operations,
   PresetChoice,
-  type PresetEntry,
   PresetNotFound,
   type PresetResolution,
   PresetResolveFailed,
@@ -27,6 +28,9 @@ import { PresetPolicy } from './policy.ts'
 
 /** The setting a thread's preset and the installation default are stored in, read through `config.resolve`. */
 export const presetSetting = 'agent-presets.preset'
+
+/** The setting that hides presets: the `agentPresets.disable|enable` operations write it, so it exports with the profile. */
+export const disabledSetting = 'agent-presets.disabled'
 
 /**
  * How long after a preset file's mtime its stamp may be trusted: an edit landing in the same mtime tick as the read
@@ -41,6 +45,7 @@ const RuntimeWhere = Schema.Struct({
 })
 const decodeRuntimeWhere = Schema.decodeUnknownOption(RuntimeWhere)
 const decodeChoice = Schema.decodeUnknownOption(PresetChoice)
+const decodeDisabled = (value: unknown): ReadonlyArray<string> => (Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [])
 const encodePreset = Schema.encodeUnknownEffect(Schema.toCodecJson(AgentPreset))
 
 const registered = (operationId: string) =>
@@ -55,11 +60,14 @@ const runtimeLocations = Effect.gen(function* () {
   return { home: info.value.home, project: info.value.project, projectTrusted: info.value.trust?.status === 'trusted' } satisfies PresetLocations
 }).pipe(Effect.orElseSucceed((): PresetLocations => ({ home: null, project: null, projectTrusted: false })))
 
-const notFound = (id: string, presets: ReadonlyArray<PresetEntry>) =>
+const notFound = (id: string, presets: ReadonlyArray<{ readonly id: string; readonly active?: string }>) =>
   new PresetNotFound({
     preset: id,
-    known: presets.map(preset => preset.id),
-    hint: `Use one of ${presets.map(preset => preset.id).join(', ')} (mao presets list), or create it with mao presets create.`,
+    known: presets.filter(preset => preset.active !== 'disabled').map(preset => preset.id),
+    hint: `Use one of ${presets
+      .filter(preset => preset.active !== 'disabled')
+      .map(preset => preset.id)
+      .join(', ')} (mao presets list), or create it with mao presets create.`,
   })
 
 const writeFailed = (id: string, message: string, hint: string) => new PresetWriteFailed({ preset: id, message, hint })
@@ -91,6 +99,11 @@ const presetOwner = { thread: "thread's", agent: "agent's", default: 'default', 
 export interface AgentPresetsDependencies {
   /** Where the file layers are; default: `runtime.info` per call (home, project and its trust). */
   readonly locations?: Effect.Effect<PresetLocations, never, Kernel>
+  /**
+   * The hidden list (`agent-presets.disabled`): default, the config plugin and this plugin's own setting, so
+   * `disable`/`enable` reach every call at once. A host without config passes its own (tests do).
+   */
+  readonly disabled?: Effect.Effect<ReadonlyArray<string>, never, Kernel>
 }
 
 /**
@@ -107,6 +120,41 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const locate = dependencies.locations ?? runtimeLocations
+
+      /**
+       * Writes the hidden list through the config plugin, like `mao config set agent-presets.disabled '<json>'`: one
+       * setting at the layer that already sets it (or the profile), so a disabled built-in exports with the profile.
+       */
+      const writeDisabled = (ids: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          if (!(yield* registered('config.set')))
+            return yield* writeFailed(
+              [...ids].join(', '),
+              'config.set is not loaded, so the hidden list cannot be saved',
+              'Load the config built-in, or run mao presets disable <id> from mao.',
+            )
+          const kernel = yield* Kernel
+          yield* kernel
+            .invokeEncoded('config.set', { key: disabledSetting, value: ids })
+            .pipe(
+              Effect.mapError(error =>
+                writeFailed(
+                  [...ids].join(', '),
+                  `saving ${disabledSetting} failed: ${error._tag}`,
+                  `Check the setting with mao config get ${disabledSetting}, then retry.`,
+                ),
+              ),
+            )
+        })
+
+      /** The hidden list the `agentPresets.disable|enable` operations write, read afresh: it is config, not a file cache. */
+      const hidden = Effect.gen(function* () {
+        if (!(yield* registered(configResolve.id))) return settings.disabled ?? []
+        const kernel = yield* Kernel
+        const resolved = yield* kernel.invoke(configResolve, { key: disabledSetting }).pipe(Effect.orElseSucceed(() => ({ value: undefined })))
+        return decodeDisabled(resolved.value)
+      })
+      const configDisabled = dependencies.disabled ?? hidden
 
       /** The three strings a catalog depends on: a layer set changes with the project, its trust, or the home. */
       const keyOf = (locations: PresetLocations) => `${locations.home}\u0000${locations.project}\u0000${locations.projectTrusted}`
@@ -158,7 +206,10 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
           const stamp = yield* stampOf(cached.loaded.directories)
           if (cached.stamp === stamp.stamp && stamp.newest + racyWindowMillis <= cached.readAt) return cached.loaded
         }
-        const loaded: PresetCatalog = { locations, ...(yield* loadCatalog({ fs, path, locations, config: settings.presets ?? [] })) }
+        const loaded: PresetCatalog = {
+          locations,
+          ...(yield* loadCatalog({ fs, path, locations, config: settings.presets ?? [], disabled: yield* configDisabled })),
+        }
         cached = { key, stamp: (yield* stampOf(loaded.directories)).stamp, readAt, loaded }
         return loaded
       }).pipe(Effect.withSpan('agent presets load'))
@@ -166,7 +217,37 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
       const find = (id: string) =>
         Effect.flatMap(catalog, loaded => {
           const found = loaded.presets.find(preset => preset.id === id)
-          return found === undefined ? Effect.fail(notFound(id, loaded.presets)) : Effect.succeed({ found, loaded })
+          if (found === undefined) return Effect.fail(notFound(id, loaded.presets))
+          // A hidden preset is still listed (so it can be enabled again) but never runs: fail closed like a missing one.
+          if (found.active === 'disabled')
+            return Effect.fail(
+              new PresetNotFound({
+                preset: id,
+                known: loaded.presets.filter(preset => preset.active === 'active').map(preset => preset.id),
+                hint: `${id} is disabled: enable it with mao presets enable ${id} (or turn it on in the Agents panel's Tool presets tab).`,
+              }),
+            )
+          return Effect.succeed({ found, loaded })
+        })
+
+      const visibility = (id: string, disabled: ReadonlyArray<string>, changed: boolean) =>
+        Effect.succeed({ id, changed, disabled, active: disabled.includes(id) ? ('disabled' as const) : ('active' as const) })
+
+      /**
+       * Hides or shows a preset through the `agent-presets.disabled` setting. An agent asks a person (what a thread may do
+       * changes for every thread using it); a preset nothing defines is refused with the ids there are rather than hidden
+       * by mistake.
+       */
+      const setHidden = (input: { readonly id: string; readonly hidden: boolean; readonly confirmed: boolean }) =>
+        Effect.gen(function* () {
+          const loaded = yield* catalog
+          if (!loaded.presets.some(preset => preset.id === input.id)) return yield* Effect.fail(notFound(input.id, loaded.presets))
+          const current = yield* hidden
+          if (!input.confirmed) return yield* visibility(input.id, current, false)
+          const next = input.hidden ? (current.includes(input.id) ? current : [...current, input.id]) : current.filter(id => id !== input.id)
+          if (next.length === current.length) return yield* visibility(input.id, current, false)
+          yield* writeDisabled(next).pipe(Effect.andThen(invalidate))
+          return yield* visibility(input.id, next, true)
         })
 
       /**
@@ -411,9 +492,14 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
                 return yield* writeFailed(
                   input.id,
                   `${input.id} is a ${found.source} preset, which has no file to remove`,
-                  found.source === 'config' ? 'Remove it from plugins.builtin.agent-presets.config.presets.' : 'Shadow it with mao presets update instead.',
+                  found.source === 'config'
+                    ? `Remove it from plugins.builtin.agent-presets.config.presets, or hide it with mao presets disable ${input.id}.`
+                    : `A built-in preset cannot be removed: hide it with mao presets disable ${input.id}.`,
                 )
               const file = found.file
+              const now = found.shadows[0] ?? null
+              // Rule 17: without the opt-in nothing is deleted, and the caller reads what the removal would do.
+              if (input.confirm !== true) return { id: input.id, confirmed: false, file, now }
               yield* fs
                 .remove(file)
                 .pipe(
@@ -421,13 +507,25 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
                 )
               yield* invalidate
               const after = yield* catalog
-              return { id: input.id, removed: file, now: after.presets.find(preset => preset.id === input.id)?.source ?? null }
+              return { id: input.id, confirmed: true, file, now: after.presets.find(preset => preset.id === input.id)?.source ?? null }
             }),
+        }),
+        contribute(agentPresetsDisable).impl({
+          name: 'setting',
+          strength: 'default',
+          run: input => setHidden({ id: input.id, hidden: true, confirmed: input.confirm === true }),
+        }),
+        contribute(agentPresetsEnable).impl({
+          name: 'setting',
+          strength: 'default',
+          run: input => setHidden({ id: input.id, hidden: false, confirmed: true }),
         }),
         contribute(agentPresetsSet).admit({ name: 'agents-cannot-loosen', guard: agentSwitch }),
         contribute(agentPresetsCreate).admit({ name: 'agents-ask', guard: input => agentsAsk(`create preset ${input.preset.id}`) }),
         contribute(agentPresetsUpdate).admit({ name: 'agents-ask', guard: input => agentsAsk(`change preset ${input.id}`) }),
         contribute(agentPresetsRemove).admit({ name: 'agents-ask', guard: input => agentsAsk(`remove preset ${input.id}`) }),
+        contribute(agentPresetsDisable).admit({ name: 'agents-ask', guard: input => agentsAsk(`disable preset ${input.id}`) }),
+        contribute(agentPresetsEnable).admit({ name: 'agents-ask', guard: input => agentsAsk(`enable preset ${input.id}`) }),
         contribute(agentPresetsSet).impl({
           name: 'config',
           strength: 'default',
@@ -436,11 +534,13 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
               if (input.preset !== 'none' && input.preset !== 'inherit') yield* find(input.preset)
               const previous = yield* binding(input.threadId).pipe(Effect.orElseSucceed((): Bound => ({ id: null, selectedBy: 'none' })))
               yield* writeBinding({ threadId: input.threadId, preset: input.preset })
+              const scope = input.threadId === undefined ? ('installation' as const) : ('thread' as const)
+              yield* invalidate
               return {
                 threadId: input.threadId ?? null,
                 preset: input.preset,
                 previous: previous.id ?? (previous.selectedBy === 'opted-out' ? 'none' : null),
-                scope: input.threadId === undefined ? ('installation' as const) : ('thread' as const),
+                scope,
               }
             }),
         }),

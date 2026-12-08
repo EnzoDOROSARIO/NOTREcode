@@ -11,6 +11,8 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "agent.steer",
   "agent.tools",
   "agentPresets.create",
+  "agentPresets.disable",
+  "agentPresets.enable",
   "agentPresets.list",
   "agentPresets.remove",
   "agentPresets.resolve",
@@ -450,7 +452,9 @@ export type AgentInterruptInput = { readonly runId: string; readonly reason?: st
 export type AlwaysLoadedItem = { readonly operationId: string; readonly toolName: string }
 export type RulesItem = { readonly tool: string; readonly match: string; readonly reason: string; readonly grant: string }
 export type Tools = { readonly allow?: ReadonlyArray<string>; readonly deny?: ReadonlyArray<string>; readonly rules?: ReadonlyArray<RulesItem> }
-export type AgentPresetsCreateOutput = { readonly id: string; readonly name: string; readonly description: string; readonly icon?: string; readonly instructions: string; readonly model?: string; readonly tools?: "inherit" | Tools; readonly approvals?: "inherit" | "ask"; readonly memory?: "shared" | "own"; readonly budget?: { readonly maxSteps?: number }; readonly tags?: ReadonlyArray<string>; readonly source: "home" | "project" | "config" | "builtin"; readonly file: string | null; readonly shadows: ReadonlyArray<"home" | "project" | "config" | "builtin"> }
+export type AgentPresetsCreateOutput = { readonly id: string; readonly name: string; readonly description: string; readonly icon?: string; readonly instructions: string; readonly model?: string; readonly tools?: "inherit" | Tools; readonly approvals?: "inherit" | "ask"; readonly memory?: "shared" | "own"; readonly budget?: { readonly maxSteps?: number }; readonly tags?: ReadonlyArray<string>; readonly source: "home" | "project" | "config" | "builtin"; readonly file: string | null; readonly shadows: ReadonlyArray<"home" | "project" | "config" | "builtin">; readonly active: "active" | "disabled" }
+export type AgentPresetsDisableInput = { readonly id: string; readonly confirm?: true }
+export type AgentPresetsDisableOutput = { readonly id: string; readonly changed: boolean; readonly disabled: ReadonlyArray<string>; readonly active: "active" | "disabled" }
 export type AgentsEnableInput = { readonly handle: string; readonly enabled: boolean }
 export type AgentsEventsInput = { readonly handle: string; readonly limit?: number }
 export type Account = { readonly ids: readonly [string, ...ReadonlyArray<string>]; readonly order?: "listed" | "best"; readonly rest?: "stop" | "any" }
@@ -750,8 +754,10 @@ export interface ExposedOperations {
   readonly "agent.steer": { readonly kind: "mutation"; readonly input: { readonly runId: string; readonly text: string; readonly mode?: "next-step" | "now" }; readonly output: { readonly runId: string; readonly messageSeq: number; readonly messageId?: string; readonly mode?: "next-step" | "now"; readonly delivered: "next-step" | "new-run" } }
   readonly "agent.tools": { readonly kind: "query"; readonly input: { readonly agent?: string; readonly threadId?: string; readonly catalog?: boolean }; readonly output: { readonly agent: string; readonly mode: "none" | "eager" | "deferred"; readonly alwaysLoaded: ReadonlyArray<AlwaysLoadedItem>; readonly loaded: ReadonlyArray<AlwaysLoadedItem>; readonly catalog: { readonly size: number; readonly estimatedTokens: number; readonly operations?: ReadonlyArray<string> }; readonly offered: { readonly tools: number; readonly estimatedTokens: number } } }
   readonly "agentPresets.create": { readonly kind: "mutation"; readonly input: { readonly preset: { readonly id: string; readonly name: string; readonly description: string; readonly icon?: string; readonly instructions: string; readonly model?: string; readonly tools?: "inherit" | Tools; readonly approvals?: "inherit" | "ask"; readonly memory?: "shared" | "own"; readonly budget?: { readonly maxSteps?: number }; readonly tags?: ReadonlyArray<string> }; readonly where?: "home" | "project" }; readonly output: AgentPresetsCreateOutput }
+  readonly "agentPresets.disable": { readonly kind: "mutation"; readonly input: AgentPresetsDisableInput; readonly output: AgentPresetsDisableOutput }
+  readonly "agentPresets.enable": { readonly kind: "mutation"; readonly input: { readonly id: string }; readonly output: AgentPresetsDisableOutput }
   readonly "agentPresets.list": { readonly kind: "query"; readonly input: { readonly tag?: string }; readonly output: { readonly presets: ReadonlyArray<AgentPresetsCreateOutput>; readonly skipped: ReadonlyArray<{ readonly file: string; readonly reason: string }>; readonly default: string | null } }
-  readonly "agentPresets.remove": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: { readonly id: string; readonly removed: string; readonly now: "home" | "project" | "config" | "builtin" | null } }
+  readonly "agentPresets.remove": { readonly kind: "mutation"; readonly input: AgentPresetsDisableInput; readonly output: { readonly id: string; readonly confirmed: boolean; readonly file: string | null; readonly now: "home" | "project" | "config" | "builtin" | null } }
   readonly "agentPresets.resolve": { readonly kind: "query"; readonly input: { readonly threadId?: string; readonly agentPreset?: string }; readonly output: { readonly threadId: string | null; readonly preset: { readonly id: string; readonly name: string; readonly instructions: string; readonly model: string | null; readonly tools: { readonly allow: ReadonlyArray<string> | null; readonly deny: ReadonlyArray<string>; readonly rules?: ReadonlyArray<RulesItem> }; readonly approvals: "inherit" | "ask"; readonly memory: "shared" | "own"; readonly maxSteps: number | null } | null; readonly selectedBy: "thread" | "agent" | "default" | "opted-out" | "none"; readonly source: string | null } }
   readonly "agentPresets.set": { readonly kind: "mutation"; readonly input: { readonly threadId?: string; readonly preset: string }; readonly output: { readonly threadId: string | null; readonly preset: string; readonly previous: string | null; readonly scope: "thread" | "installation" } }
   readonly "agentPresets.show": { readonly kind: "query"; readonly input: { readonly id: string }; readonly output: AgentPresetsCreateOutput }

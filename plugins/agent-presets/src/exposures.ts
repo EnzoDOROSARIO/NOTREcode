@@ -1,6 +1,8 @@
 import type { Exposure } from '@maocode/mcp/contracts'
 import {
   agentPresetsCreate,
+  agentPresetsDisable,
+  agentPresetsEnable,
   agentPresetsList,
   agentPresetsRemove,
   agentPresetsResolve,
@@ -36,7 +38,7 @@ export const agentPresetsExposures: ReadonlyArray<Exposure> = [
     render: {
       _tag: 'Text',
       lines: [
-        { each: 'presets', lines: ['{id|pad:12}{source|pad:9}{name} · {description}'], empty: 'no presets.' },
+        { each: 'presets', lines: ['{id|pad:12}{source|pad:9}{name} · {description}[[ (disabled)]]'], empty: 'no presets.' },
         '[[default: {default}]]',
         { when: '{skipped|count|unless:0}', lines: ['', { each: 'skipped', lines: ['skipped {file}: {reason}'] }] },
       ],
@@ -72,7 +74,35 @@ export const agentPresetsExposures: ReadonlyArray<Exposure> = [
     destructive: true,
     cli: { path: ['presets', 'remove'], positional: ['id'], capabilities: [] },
     complete: { id: presetIds },
-    render: { _tag: 'Text', lines: ['removed {removed}{now|missing:; no preset {id} remains}[[; {id} now comes from {now}]]'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{confirmed|map:true=;false=removing nothing (preview); run it with --confirm}',
+        'removed {file}[[; {id} now comes from {now}]][[; no preset {id} remains]]',
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: agentPresetsDisable.id,
+    title: 'Hide agent preset',
+    cli: { path: ['presets', 'disable'], positional: ['id'], capabilities: ['config'] },
+    complete: { id: presetIds },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{confirmed|map:true=;false=preview: run it again with --confirm to hide it}',
+        '{changed|map:true={id} is now hidden|false={id} was already hidden}; hidden: {disabled|default:none}',
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: agentPresetsEnable.id,
+    title: 'Show agent preset',
+    cli: { path: ['presets', 'enable'], positional: ['id'], capabilities: ['config'] },
+    complete: { id: presetIds },
+    render: { _tag: 'Text', lines: ['{changed|map:true={id} is a choice again|false={id} was not hidden}; hidden: {disabled|default:none}'] },
   },
   {
     _tag: 'Tool',

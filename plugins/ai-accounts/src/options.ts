@@ -89,7 +89,8 @@ export const AiAccountsOptions = Schema.Struct({
       'Per executable or registry request time limit for harness versions. A Node-based launcher (GitHub Copilot CLI) measured 6.8 s cold on a machine under load, so a tighter limit reports a healthy CLI as `timeout`. Default: 10 seconds.',
   }),
   versionProbeConcurrency: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
-    description: 'How many CLIs `harness.versions` probes at once. Default: 2 (a loaded machine slows every probe down).',
+    description:
+      'How many CLIs `harness.versions` probes at once. Default: 6 (a probe is a child process start, not CPU work; turn it down on a loaded machine).',
   }),
   versionCacheTtlMs: Schema.optionalKey(Millis).annotate({
     description: 'How long harness versions reuses untrusted public registry metadata in this process. Default: 1 hour.',

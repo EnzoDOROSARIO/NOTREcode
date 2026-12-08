@@ -34,6 +34,44 @@ const inventory = (options: { readonly path: string; readonly accounts?: AiAccou
 const row = (rows: ReadonlyArray<VersionRow>, provider: string) => rows.find(each => each.provider === provider)
 
 describe('harness versions', () => {
+  it.live('a second read of unchanged executables spawns nothing, and an installer that swaps the file is read again', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { directory, file, mkdir, path, root } = yield* fixtureRoot
+        const first = directory('first')
+        yield* mkdir(first)
+        const counter = path.join(root, 'count')
+        // The counter lives outside the PATH entry, so a probe named `count` can never find it as an executable.
+        const record = `printf x >> '${path.join(root, 'count')}'`
+        yield* file(path.join(first, 'claude'), script({ pre: record, body: "printf '2.1.314 (Claude Code)\n'" }))
+        yield* file(path.join(first, 'codex'), script({ pre: record, body: "printf 'codex-cli 0.159.2\n'" }))
+        const env = { HOME: first, PATH: first, TMPDIR: first }
+        const kernel = yield* accountsKernel({ accounts: { cli: {} } }).pipe(Effect.map(accounts => accounts.kernel))
+        const read = kernel.invoke(harnessVersions, {}).pipe(withEnv(env))
+        const fs = yield* FileSystem.FileSystem
+        const first1 = yield* read
+        assert.strictEqual(yield* fs.readFileString(counter), 'xx')
+        // The panel re-reads on every open and the plan reads after it: an unchanged file is not spawned again.
+        const second = yield* read
+        assert.strictEqual(yield* fs.readFileString(counter), 'xx')
+        assert.deepStrictEqual(
+          second.map(each => [each.provider, each.version]),
+          first1.map(each => [each.provider, each.version]),
+          'the cached rows are the same rows',
+        )
+        assert.isTrue(
+          second.every(each => each.observedAt >= (row(first1, each.provider)?.observedAt ?? 0)),
+          'a cached row is read now, never an older time',
+        )
+        // An update swaps the executable behind the same path; its new mtime is what makes the row be read again.
+        yield* file(path.join(first, 'codex'), script({ pre: record, body: "printf 'codex-cli 0.175.0\n\n'" }))
+        const third = yield* read
+        assert.strictEqual(yield* fs.readFileString(counter), 'xxx')
+        assert.strictEqual(row(third, 'codex')?.version, '0.175.0')
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.live('probes each executable once, from an empty HOME, and never reads a provider profile', () =>
     Effect.scoped(
       Effect.gen(function* () {

@@ -3,13 +3,16 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentContext, agentRun, agentSteer } from '@maocode/agent-loop'
 import {
   agentPresetsCreate,
+  agentPresetsDisable,
   agentPresetsList,
+  agentPresetsEnable,
   agentPresetsRemove,
   agentPresetsResolve,
   agentPresetsSet,
   agentPresetsShow,
   agentPresetsUpdate,
   type AgentPreset,
+  type PresetList,
   builtinPresets,
   operations,
   PresetPolicy,
@@ -640,6 +643,58 @@ describe('agent presets', () => {
 
             assert.strictEqual((yield* kernel.invoke(agentPresetsCreate, { preset: preset('written') })).source, 'home')
             assert.include(yield* known, 'written', 'a write through this plugin is visible at once')
+          }),
+        )
+      }),
+    boot,
+  )
+})
+
+describe('disabled presets', () => {
+  live(
+    'disable and enable a built-in, and a user copy, without deleting either',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, workspace: dirs.workspace, agentLoop: { defaultModel: model }, turns: [] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const entry = (list: PresetList, id: string) => list.presets.find(preset => preset.id === id)
+            // A built-in has no file: disabling it is the only way to hide it, and it stays listed so Enable can show it.
+            const off = yield* kernel.invoke(agentPresetsDisable, { id: 'reviewer', confirm: true })
+            assert.deepStrictEqual([off.changed, off.disabled], [true, ['reviewer']])
+            const builtInReviewer = builtinPresets.find(preset => preset.id === 'reviewer')
+            assert.isDefined(builtInReviewer)
+            assert.deepStrictEqual(entry(yield* kernel.invoke(agentPresetsList, {}), 'reviewer'), {
+              ...builtInReviewer,
+              source: 'builtin',
+              file: null,
+              shadows: [],
+              active: 'disabled',
+            })
+            // A disabled preset is not a choice: a thread that already runs it fails closed.
+            const threadId = yield* startThread('hi')
+            // Writing the choice through this plugin refreshes the generation, which reloads presets, so the disabled
+            // list is set after it: `set` with a person's real signature, then the hide, then the resolve.
+            yield* kernel.invokeEncoded('config.set', { key: 'agent-presets.preset', value: 'reviewer', scope: 'thread', thread: threadId })
+            const offResolve = yield* Effect.exit(kernel.invoke(agentPresetsResolve, { threadId }))
+            assert.isTrue(Exit.isFailure(offResolve) && JSON.stringify(offResolve).includes('is disabled'), 'a disabled preset fails closed')
+            yield* kernel.invoke(agentPresetsSet, { threadId, preset: 'none' })
+            const again = yield* kernel.invoke(agentPresetsDisable, { id: 'reviewer', confirm: true })
+            assert.deepStrictEqual([again.changed, again.disabled], [false, ['reviewer']], 'disabling twice changes nothing')
+            const back = yield* kernel.invoke(agentPresetsEnable, { id: 'reviewer' })
+            assert.deepStrictEqual([back.changed, entry(yield* kernel.invoke(agentPresetsList, {}), 'reviewer')?.active], [true, 'active'])
+            // A user copy disables only itself: the built-in it shadows stays active once the copy is gone.
+            yield* kernel.invoke(agentPresetsUpdate, { id: 'planner', description: 'mine' })
+            yield* kernel.invoke(agentPresetsDisable, { id: 'planner', confirm: true })
+            const shadowed = entry(yield* kernel.invoke(agentPresetsList, {}), 'planner')
+            assert.deepStrictEqual([shadowed?.source, shadowed?.active, shadowed?.shadows], ['home', 'disabled', ['builtin']])
+            const restored = yield* kernel.invoke(agentPresetsEnable, { id: 'planner' })
+            assert.deepStrictEqual([restored.changed, entry(yield* kernel.invoke(agentPresetsList, {}), 'planner')?.active], [true, 'active'])
+            // Enable names an id nothing defines: it says which ids there are instead of writing a dead entry.
+            const unknown = yield* Effect.exit(kernel.invoke(agentPresetsEnable, { id: 'ghost' }))
+            assert.isTrue(Exit.isFailure(unknown) && JSON.stringify(unknown).includes('ghost'))
           }),
         )
       }),

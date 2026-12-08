@@ -63,6 +63,8 @@ export const loadCatalog = (options: {
   readonly path: Path.Path
   readonly locations: PresetLocations
   readonly config: ReadonlyArray<AgentPreset>
+  /** The ids `agentPresets.disabled` hides: they stay listed, marked disabled, and are no longer a choice. */
+  readonly disabled: ReadonlyArray<string>
 }) =>
   Effect.gen(function* () {
     type Layer = { readonly source: PresetSource; readonly presets: ReadonlyArray<{ readonly preset: AgentPreset; readonly file: string | null }> }
@@ -88,7 +90,8 @@ export const loadCatalog = (options: {
     for (const layer of layers)
       for (const { preset, file } of layer.presets) {
         const existing = byId.get(preset.id)
-        if (existing === undefined) byId.set(preset.id, { ...preset, source: layer.source, file, shadows: [] })
+        const active = options.disabled.includes(preset.id) ? ('disabled' as const) : ('active' as const)
+        if (existing === undefined) byId.set(preset.id, { ...preset, source: layer.source, file, shadows: [], active })
         else if (!existing.shadows.includes(layer.source)) byId.set(preset.id, { ...existing, shadows: [...existing.shadows, layer.source] })
       }
     return {

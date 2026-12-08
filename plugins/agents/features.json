@@ -37,6 +37,26 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/agents/editor-desktop.png",
           "phone": "apps/web/artifacts/agents/editor-phone.png"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/agents/test/agents-ui.effect.test.ts",
+          "test": "Tool presets: a built-in edits into a home copy through update, a new one through create, and Reset deletes the copy"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agents/artifacts/presets-tab-desktop.png",
+          "phone": "plugins/agents/artifacts/presets-tab-phone.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agents/artifacts/presets-edit-desktop.png",
+          "phone": "plugins/agents/artifacts/presets-edit-phone.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agents/artifacts/presets-tab-desktop-dark.png",
+          "phone": "plugins/agents/artifacts/presets-tab-phone-dark.png"
         }
       ]
     },

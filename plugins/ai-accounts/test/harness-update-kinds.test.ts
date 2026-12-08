@@ -154,6 +154,7 @@ const machine = Effect.fnUntraced(function* (
           { concurrency: 1 },
         )
       }),
+    fresh: (input: { readonly providers?: ReadonlyArray<VersionRow['provider']> | undefined }) => inventory.read(input),
     busy: () => false,
   }
   const update = makeVersionUpdate({

@@ -33,7 +33,7 @@ neither has a tool policy that can only narrow, nor a rule that an agent cannot 
 | `budget`       | `{ maxSteps }`: the lower of this and the agent's own `maxSteps` applies.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `tags`         | Free labels; `agentPresets.list { tag }` filters by one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
-Seven presets are built in: `reviewer` (read-only tools, `approvals: ask`) and `planner` (read-only tools, 30 steps), the
+Eight presets are seeded as defaults (editable and hidable, below): `reviewer` (read-only tools, `approvals: ask`), `planner` (read-only tools, 30 steps) and `coordinator` (read-only tools plus `agent.delegate`, `agent.children`, `workflows.run`), the
 roles the review gates and plan mode name (plans/09); and the restricted roles the agent templates name
 ([plugins/agents](../agents/README.md)): `executor` (all tools, but call rules refuse pushing, opening pull requests,
 configuration, plugin and account writes, installs, and secret reads, each naming how to grant it), `designer` (the
@@ -45,6 +45,20 @@ sets `memory`, so every built-in role stays shared until an eval shows per-role 
 tools already refuse paths outside the workspace; a shell command is held to it by `tools.sandbox` mode `enforce`. Any
 layer below can replace them whole.
 
+## Built in, edited, hidden
+
+The eight built-ins are defaults, not the list. `list` marks each preset `active` or `disabled` and names its source, so:
+
+1. **Built in** (`source: builtin`) is the seeded default. Editing one writes a home copy with the same id (it shadows the
+   built-in) and the entry becomes `home` with `shadows: ['builtin']`; **Reset** is `agentPresets.remove`, which deletes the
+   copy so the built-in shows again.
+2. **Hidden** is the `agentPresets.disabled` setting: a list of ids in config, so it exports with the profile. A disabled
+   preset keeps its place in `list` (a built-in has no file, so hiding is the only way to take it out) and leaves every
+   choice — the pickers, `set` — while a thread bound to it fails closed with `is disabled` and the command that shows it.
+3. The Agents panel's **Tool presets** tab is the UI: the list with its Built in / Edited / Hidden chip, New preset,
+   Duplicate, edit (name, description, the tools it keeps and the tools it never has), Reset and Delete for a copy, Hide and
+   Enable for any. It calls the same operations as `mao presets …`, agents and MCP.
+
 ## Where presets come from (resolution order)
 
 Strongest first; the first layer that defines an id wins **whole** (no field merge: half a role from each layer is a role
@@ -54,7 +68,7 @@ nobody wrote), and `list`/`show` report the layers it shadows:
 2. **Project**: `<project>/.maocode/agents/<id>.json`, only while the project is trusted (`mao trust grant`). An untrusted
    project's directory is listed under `skipped` with how to load it.
 3. **Config**: `plugins.builtin.agent-presets.config.presets` (installation, profile or trusted project config).
-4. **Built-in**: `reviewer`, `planner`, `designer`, `drawer`, `executor`, `qa-tester`, `researcher`.
+4. **Built-in**: `reviewer`, `planner`, `coordinator`, `designer`, `drawer`, `executor`, `qa-tester`, `researcher`.
 
 Why this order: it is the order user profiles already use (`packages/runtime/src/user-profiles.ts`): a person's home
 comes before what a repository suggests, so a cloned repository cannot redefine a role the person relies on, and a
@@ -77,12 +91,14 @@ from, and exporting config carries the default.
 
 | Id                     | Kind     | CLI                                               | What                                                                                                                     |
 | ---------------------- | -------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `agentPresets.list`    | query    | `mao presets list [--tag t]`                      | Every preset with its source and shadows, files skipped and why, the default.                                            |
+| `agentPresets.list`    | query    | `mao presets list [--tag t]`                      | Every preset with its source, shadows, whether it is `active` or `disabled`, files skipped and why, the default.         |
 | `agentPresets.show`    | query    | `mao presets show <id>`                           | One preset as it resolves.                                                                                               |
 | `agentPresets.resolve` | query    | `mao presets resolve [thread]`                    | What the next turn of a thread applies (contract in `@maocode/agent-loop/seams`).                                        |
 | `agentPresets.create`  | mutation | `mao presets create --preset … [--where project]` | Writes a new file (home by default); fails when that place already has the id.                                           |
 | `agentPresets.update`  | mutation | `mao presets update <id> --instructions …`        | Rewrites a home/project file in place; a config or built-in preset is copied to the home with the change (shadowing it). |
-| `agentPresets.remove`  | mutation | `mao presets remove <id> --confirm`               | Deletes the home/project file; the next layer shows again. Config and built-in presets have no file to remove.           |
+| `agentPresets.remove`  | mutation | `mao presets remove <id> [--confirm]`             | Deletes the home/project copy; the next layer shows again (Reset in the panel). Without `--confirm` it previews.         |
+| `agentPresets.disable` | mutation | `mao presets disable <id> [--confirm]`            | Hides a preset from every choice without deleting it: it stays listed as disabled. Works on a built-in. Previews first.  |
+| `agentPresets.enable`  | mutation | `mao presets enable`                              | Shows a hidden preset again.                                                                                             |
 | `agentPresets.set`     | mutation | `mao presets set <id\|inherit\|none> [thread]`    | Chooses the thread's state (above), or the default without a thread. Applies from the next turn.                         |
 
 The same declarations (`src/exposures.ts`) make them agent tools, MCP tools and web palette actions. The web thread header

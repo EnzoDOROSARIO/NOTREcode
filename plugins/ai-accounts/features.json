@@ -304,6 +304,15 @@
           "kind": "unit",
           "file": "plugins/ai-accounts/test/update-plans.test.ts",
           "test": "keeps an approved plan where the next process finds it, and prunes the stale ones"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/ai-accounts/test/harness-versions.system.test.ts",
+          "test": "a second read of unchanged executables spawns nothing, and an installer that swaps the file is read again"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/ai-accounts/artifacts/harnesses-cached.png"
         }
       ]
     },

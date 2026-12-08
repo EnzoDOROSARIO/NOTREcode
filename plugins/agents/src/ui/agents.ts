@@ -3,6 +3,7 @@ import { Html } from '@effect/ui/html'
 import { Button, Combobox, Menu, Popover } from '@effect/ui-kit'
 import { AgentInfo, agentsList } from '@maocode/agent-loop/contracts'
 import { agentPresetsList } from '@maocode/agent-presets/contracts'
+import { agentPresetsCreate, agentPresetsDisable, agentPresetsEnable, agentPresetsRemove, agentPresetsUpdate, ToolPolicy } from '@maocode/agent-presets'
 import { css } from '@maocode/design/css'
 import { accountsList } from '@maocode/ai-accounts/contracts'
 import { AccountChoice, type AccountSet, ModelRoute, modelsList } from '@maocode/models/contracts'
@@ -16,7 +17,7 @@ import { PageDialog } from '@maocode/web-plugin/dialog'
 import { describeError } from '@maocode/web-plugin/errors'
 import { headerChip } from '@maocode/web-plugin/header-chip'
 import { SelectField } from '@maocode/web-plugin/select-field'
-import { Clock, Effect, Layer, Schema } from 'effect'
+import { Clock, Effect, Layer, Schema, type Types } from 'effect'
 import {
   AgentGlyph,
   agentGlyphNames,
@@ -317,8 +318,80 @@ type PayingAccount = typeof PayingAccount.Type
 /** A model an account can call now, with the provider whose accounts pay for it. */
 const ModelChoice = Schema.Struct({ id: Schema.String, provider: Schema.String })
 type ModelChoice = typeof ModelChoice.Type
-const Tab = Schema.Literals(['settings', 'threads', 'events'])
+const Tab = Schema.Literals(['settings', 'threads', 'events', 'presets'])
 type Tab = typeof Tab.Type
+
+/** One tool preset as the Tool presets tab lists it: where it came from, whether it is a choice, and its policy. */
+/** The picker's presets and the Tool presets tab's rows, read together: a failed read (its plugin is off) is empty. */
+type PresetRead = { readonly presets: ReadonlyArray<typeof Preset.Type>; readonly presetRows: ReadonlyArray<PresetRow> }
+
+const PresetRow = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  description: Schema.String,
+  instructions: Schema.String,
+  /** `builtin` until a person edits it, which writes a home copy that then shadows it. */
+  source: Schema.Literals(['home', 'project', 'config', 'builtin']),
+  shadows: Schema.Array(Schema.String),
+  active: Schema.Literals(['active', 'disabled']),
+  tools: ToolPolicy,
+})
+type PresetRow = typeof PresetRow.Type
+
+/** What the Tool presets editor changes: name, description and the tool allow/deny lists, one per line. */
+const PresetDraft = Schema.Struct({ name: Schema.String, description: Schema.String, allow: Schema.String, deny: Schema.String })
+type PresetDraft = typeof PresetDraft.Type
+
+const emptyPresetDraft: PresetDraft = { name: '', description: '', allow: '', deny: '' }
+
+/** The lines of a textarea as tool patterns: one per line, blanks and repeats dropped. */
+const patternsOf = (text: string): ReadonlyArray<string> => [
+  ...new Set(
+    text
+      .split('\n')
+      .map(line => line.trim())
+      .filter(line => line !== ''),
+  ),
+]
+
+const presetDraftOf = (preset: PresetRow): PresetDraft => {
+  const tools = preset.tools === 'inherit' ? {} : preset.tools
+  return {
+    name: preset.name,
+    description: preset.description,
+    allow: (tools.allow ?? []).join('\n'),
+    deny: (tools.deny ?? []).join('\n'),
+  }
+}
+
+/** The tool policy a draft names: both lists empty means the preset inherits the agent's tools unchanged. */
+const presetPolicyOf = (draft: PresetDraft, current: ToolPolicy): ToolPolicy => {
+  const allow = patternsOf(draft.allow)
+  const deny = patternsOf(draft.deny)
+  const rules = current === 'inherit' ? [] : (current.rules ?? [])
+  if (allow.length === 0 && deny.length === 0 && rules.length === 0) return 'inherit'
+  const policy: Types.Mutable<ToolPolicy> = {}
+  if (allow.length > 0) policy.allow = allow
+  if (deny.length > 0) policy.deny = deny
+  if (rules.length > 0) policy.rules = rules
+  return policy
+}
+
+/** A new preset's id from its name; a taken or reserved one gets a numeric suffix. */
+const presetIdOf = (name: string, taken: ReadonlyArray<string>): string => {
+  const base =
+    name
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9]+/gu, '-')
+      .replace(/^-+|-+$/gu, '')
+      .slice(0, 56)
+      .replace(/-+$/u, '') || 'preset'
+  const reserved = base === 'none' || base === 'inherit'
+  if (!reserved && !taken.includes(base)) return base
+  let n = 2
+  while (taken.includes(`${base}-${String(n)}`) || reserved) n += 1
+  return `${base}-${String(n)}`
+}
 
 export const AgentsMessage = UiSchema.TaggedEnum({
   Loaded: {
@@ -326,6 +399,7 @@ export const AgentsMessage = UiSchema.TaggedEnum({
     models: Schema.Array(ModelChoice),
     accounts: Schema.Array(PayingAccount),
     presets: Schema.Array(Preset),
+    presetRows: Schema.Array(PresetRow),
     now: Schema.Number,
   },
   LoadFailed: { message: Schema.String },
@@ -367,6 +441,20 @@ export const AgentsMessage = UiSchema.TaggedEnum({
   PickedMenu: { handle: Schema.String, action: Schema.String },
   RemoveConfirmed: { handle: Schema.String },
   CancelledRemove: {},
+  ClickedPreset: { id: Schema.String },
+  ClickedNewPreset: {},
+  ClickedPresetBack: {},
+  ClickedDuplicatePreset: { id: Schema.String },
+  TypedPresetName: { value: Schema.String },
+  TypedPresetDescription: { value: Schema.String },
+  TypedPresetAllow: { value: Schema.String },
+  TypedPresetDeny: { value: Schema.String },
+  ClickedSavePreset: {},
+  ClickedResetPreset: { id: Schema.String },
+  ClickedDeletePreset: { id: Schema.String },
+  ClickedDisablePreset: { id: Schema.String },
+  ClickedEnablePreset: { id: Schema.String },
+  FinishedPreset: { notice: Schema.String },
   Removed: { handle: Schema.String },
   Failed: { message: Schema.String },
 })
@@ -397,15 +485,28 @@ export class LoadDirectory extends Command.Service<LoadDirectory>()('agents-pane
               Effect.orElseSucceed((): ReadonlyArray<typeof PayingAccount.Type> => []),
             ),
             client.invoke(agentPresetsList, {}).pipe(
-              Effect.map(list => list.presets.map(preset => ({ id: preset.id, name: preset.name }))),
-              Effect.orElseSucceed((): ReadonlyArray<typeof Preset.Type> => []),
+              Effect.map(list => ({
+                presets: list.presets.filter(preset => preset.active !== 'disabled').map(preset => ({ id: preset.id, name: preset.name })),
+                presetRows: list.presets.map(preset => ({
+                  id: preset.id,
+                  name: preset.name,
+                  description: preset.description,
+                  instructions: preset.instructions,
+                  source: preset.source,
+                  shadows: preset.shadows,
+                  active: preset.active,
+                  tools: preset.tools ?? 'inherit',
+                })),
+              })),
+              Effect.orElseSucceed((): PresetRead => ({ presets: [], presetRows: [] })),
             ),
             Clock.currentTimeMillis,
           ],
           { concurrency: 'unbounded' },
         ).pipe(
           Effect.match({
-            onSuccess: ([agents, models, accounts, presets, now]) => AgentsMessage.Loaded({ agents, models, accounts, presets, now }),
+            onSuccess: ([agents, models, accounts, presets, now]) =>
+              AgentsMessage.Loaded({ agents, models, accounts, presets: presets.presets, presetRows: presets.presetRows, now }),
             onFailure: error => AgentsMessage.LoadFailed({ message: describeError(error) }),
           }),
         )
@@ -572,6 +673,75 @@ export class PlanRoutes extends Command.Service<PlanRoutes>()('agents-panel/Plan
   )
 }
 
+/** Writes a tool preset through `agentPresets.create` (a new one) or `agentPresets.update` (an edit, which shadows a built-in). */
+export class SavePreset extends Command.Service<SavePreset>()('agents-panel/SavePreset', {
+  args: { id: Schema.String, creating: Schema.Boolean, draft: PresetDraft, tools: ToolPolicy, instructions: Schema.String },
+  success: AgentsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({
+        id,
+        creating,
+        draft,
+        tools,
+        instructions,
+      }: {
+        readonly id: string
+        readonly creating: boolean
+        readonly draft: PresetDraft
+        readonly tools: ToolPolicy
+        readonly instructions: string
+      }) =>
+        (creating
+          ? client.invoke(agentPresetsCreate, { preset: { id, name: draft.name.trim(), description: draft.description, instructions, tools } })
+          : client.invoke(agentPresetsUpdate, { id, name: draft.name.trim(), description: draft.description, tools })
+        ).pipe(
+          Effect.map(entry => AgentsMessage.FinishedPreset({ notice: creating ? `Created ${entry.name}.` : `Saved ${entry.name}.` })),
+          Effect.catch(error => Effect.succeed(AgentsMessage.Failed({ message: `${describeError(error)} Your edits are still here: save again.` }))),
+        )
+    }),
+  )
+}
+
+/** Deletes a person's copy, so the built-in it shadowed shows again: that is the tab's Reset. */
+export class ResetPreset extends Command.Service<ResetPreset>()('agents-panel/ResetPreset', { args: { id: Schema.String }, success: AgentsMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ id }: { readonly id: string }) =>
+        client.invoke(agentPresetsRemove, { id, confirm: true }).pipe(
+          Effect.map(removal =>
+            AgentsMessage.FinishedPreset({
+              notice: removal.now === null ? `Removed ${removal.id}.` : `Reset ${removal.id} to the ${removal.now} version.`,
+            }),
+          ),
+          Effect.catch(error => Effect.succeed(AgentsMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/** Hides or shows a preset through `agentPresets.disable|enable`, which write the exported `agentPresets.disabled` setting. */
+export class SetPresetActive extends Command.Service<SetPresetActive>()('agents-panel/SetPresetActive', {
+  args: { id: Schema.String, active: Schema.Boolean },
+  success: AgentsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ id, active }: { readonly id: string; readonly active: boolean }) =>
+        (active ? client.invoke(agentPresetsEnable, { id }) : client.invoke(agentPresetsDisable, { id, confirm: true })).pipe(
+          Effect.map(visibility =>
+            AgentsMessage.FinishedPreset({ notice: visibility.active === 'disabled' ? `${visibility.id} is hidden.` : `${visibility.id} is a choice again.` }),
+          ),
+          Effect.catch(error => Effect.succeed(AgentsMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
 const AgentsModel = Schema.Struct({
   agents: Schema.Array(AgentInfo),
   /** The CLI agents this machine can run (`agent-runtimes`): listed read-only, since their CLI owns model and tools. */
@@ -582,6 +752,7 @@ const AgentsModel = Schema.Struct({
   models: Schema.Array(ModelChoice),
   accounts: Schema.Array(PayingAccount),
   presets: Schema.Array(Preset),
+  presetRows: Schema.Array(PresetRow),
   now: Schema.Number,
   /** The agent the editor shows; `''` with `creating` false is the welcome. */
   selected: Schema.String,
@@ -592,6 +763,11 @@ const AgentsModel = Schema.Struct({
   tab: Tab,
   usage: Schema.NullOr(Usage),
   events: Schema.NullOr(Schema.Array(AgentEvent)),
+  /** The tool preset the Tool presets tab edits; `''` with `presetCreating` false is the list. */
+  presetSelected: Schema.String,
+  presetCreating: Schema.Boolean,
+  presetDraft: PresetDraft,
+  presetBase: PresetDraft,
   /** The open menu: a handle for its row menu, `header` for the editor's. */
   menu: Schema.String,
   /** What the fallback menu's search box holds. */
@@ -1198,6 +1374,52 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   eventKind: css.class({ fontWeight: 'medium' }),
+  /** One tool preset row: the whole left side opens it, Hide/Reset stay on the right (VS Code's extension list). */
+  presetItem: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    paddingRight: 0.75,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    '&:last-child': { borderBottomWidth: 0 },
+    '&[data-preset-active="disabled"]': { color: 'fg-muted' },
+  }),
+  presetOpen: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.25,
+    flex: '1',
+    minWidth: 0,
+    minHeight: '44px',
+    paddingBlock: 0.75,
+    paddingInline: 1.25,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    font: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+  }),
+  presetTitleRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, fontSize: 'sm', fontWeight: 'medium', flexWrap: 'wrap' }),
+  presetRowName: css.class({ flex: 'none', maxWidth: '50%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  /** Two wrapping lines, never cut mid-word: a long description reads instead of ellipsizing. */
+  presetDescription: css.class({ color: 'fg-muted', fontSize: 'xs', lineHeight: 'snug', display: 'flow-root' }),
+  /** The preset's name beside its description, as the agent form puts its name beside its handle. */
+  presetName: css.class({ flex: '0 0 220px', phone: { flex: '1 1 auto' }, paneNarrow: { flex: '1 1 auto' } }),
+  /** The preset's origin as a quiet chip: a small radius, DSH's scale, never a pill. */
+  presetState: css.class({
+    flex: 'none',
+    paddingInline: 0.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'xs',
+    color: 'fg-muted',
+    fontSize: 'xs',
+  }),
   notice: css.class({
     margin: 0,
     paddingBlock: 0.75,
@@ -2020,6 +2242,220 @@ const eventsView = AgentsDef.fragment((h, model: AgentsModel, agent: AgentInfo) 
     )
 })
 
+const presetStateChips = {
+  builtin: 'Built in',
+  home: 'Edited',
+  project: 'Project',
+  config: 'Config',
+} satisfies Record<PresetRow['source'], string>
+
+/** What a preset allows and never has, as counts: the full patterns are the editor's job, not a row's. */
+const presetFilterOf = (preset: PresetRow): string => {
+  const tools = preset.tools === 'inherit' ? null : preset.tools
+  if (tools === null) return 'All tools'
+  const allows = (tools.allow ?? []).length
+  const denies = (tools.deny ?? []).length
+  const rules = (tools.rules ?? []).length
+  const parts = [
+    ...(allows === 0 ? [] : [`${TextKit.plural({ count: allows, one: 'tool', many: 'tools' })} kept`]),
+    ...(denies === 0 ? [] : [`${TextKit.plural({ count: denies, one: 'tool', many: 'tools' })} never`]),
+    ...(rules === 0 ? [] : [`${TextKit.plural({ count: rules, one: 'refused call', many: 'refused calls' })}`]),
+  ]
+  return parts.length === 0 ? 'All tools' : parts.join(' · ')
+}
+
+/**
+ * One tool preset in the list, on the row grid the agents use: name, description and state on the left, the operations
+ * that shape it on the right. No tool pattern is drawn: patterns are long, the counts say how narrow a preset is, and
+ * the editor is where they are read.
+ */
+const presetRowView = AgentsDef.fragment((h, model: AgentsModel, preset: PresetRow) => {
+  const hidden = preset.active === 'disabled'
+  const edited = preset.source !== 'builtin'
+  return h.li
+    .key(preset.id)
+    .attr('data-preset', preset.id)
+    .attr('data-preset-active', preset.active)
+    .class(styles.presetItem)
+    .children(
+      h.button
+        .attr('type', 'button')
+        .attr('data-preset-open', preset.id)
+        .class(styles.presetOpen)
+        .on('click', AgentsMessage.ClickedPreset({ id: preset.id }))
+        .children(
+          h.span.class(styles.presetTitleRow).children(
+            h.span.class(styles.presetRowName).children(preset.name),
+            h.span
+              .attr('data-preset-badge', edited ? 'edited' : 'builtin')
+              .class(styles.presetState)
+              .children(hidden ? 'Hidden' : presetStateChips[preset.source]),
+            h.span.class(styles.facts).children(presetFilterOf(preset)),
+          ),
+          h.span.class(styles.presetDescription).children(preset.description),
+        ),
+      h.div.class(styles.headActions).children(
+        hidden
+          ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AgentsMessage.ClickedEnablePreset({ id: preset.id }) })
+              .attr('data-preset-action', `enable-${preset.id}`)
+              .class(buttonClasses.secondarySm)
+              .children('Enable')
+          : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AgentsMessage.ClickedDisablePreset({ id: preset.id }) })
+              .attr('data-preset-action', `disable-${preset.id}`)
+              .attr('data-tip', 'Hide it from every choice without deleting it')
+              .class(buttonClasses.ghostSm)
+              .children('Hide'),
+        edited
+          ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AgentsMessage.ClickedResetPreset({ id: preset.id }) })
+              .attr('data-preset-action', `reset-${preset.id}`)
+              .class(buttonClasses.ghostSm)
+              .children('Reset')
+          : null,
+      ),
+    )
+})
+
+/** The Tool presets tab: the list of presets, or the editor of one (a new one, an edit of a built-in that writes a copy). */
+const presetsView = AgentsDef.fragment((h, model: AgentsModel) => {
+  if (model.presetSelected === '' && !model.presetCreating)
+    return h.div.class(styles.field).children(
+      h.div.class(styles.editorHead).children(
+        h.div
+          .class(styles.editorTitle)
+          .children(
+            h.h2.attr('data-agent-presets-title', '').class(styles.editorName).children('Tool presets'),
+            h.p.class(styles.facts).children('Built-ins are defaults: editing one writes your copy, and Reset brings it back.'),
+          ),
+        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AgentsMessage.ClickedNewPreset() })
+          .attr('data-preset-action', 'new')
+          .class(buttonClasses.primarySm)
+          .children(chromeIcon(h, 'plus'), 'New preset'),
+      ),
+      model.presetRows.length === 0
+        ? h.p.attr('data-preset-empty', '').class(styles.empty).children('No preset yet. All agents run with every tool.')
+        : h.ul
+            .attr('aria-label', 'Tool presets')
+            .attr('data-preset-list', '')
+            .class(styles.routes)
+            .children(...model.presetRows.map(preset => presetRowView(h, model, preset))),
+    )
+  const base = model.presetRows.find(preset => preset.id === model.presetSelected)
+  if (!model.presetCreating && base === undefined)
+    return h.p.class(styles.empty).children(`The preset ${model.presetSelected} was removed, perhaps from another window or by an agent tool.`)
+  const draft = model.presetDraft
+  const dirty = draft.name !== model.presetBase.name || presetDraftOfLike(draft) !== presetDraftOfLike(model.presetBase)
+  const editing = model.presetCreating ? undefined : base
+  // Reset and Delete act on a person's copy: the built-in it shadows is the default, and Reset brings it back.
+  const copied = editing !== undefined && (editing.source === 'home' || editing.source === 'project')
+  const where =
+    editing === undefined
+      ? 'A new preset'
+      : editing.source === 'builtin'
+        ? 'Editing it writes your copy; the built-in stays the default'
+        : `Saved in ${editing.source}`
+  return h.div.class(styles.field).children(
+    Button(h, { props: { type: 'button' }, onPress: AgentsMessage.ClickedPresetBack() })
+      .attr('data-agent-back', '')
+      .attr('data-preset-back', '')
+      .class(buttonClasses.ghostSm)
+      .children(chromeIcon(h, 'back'), 'All presets'),
+    h.div.class(styles.editorHead).children(
+      h.div.class(styles.editorTitle).children(
+        h.h2
+          .attr('data-agent-title', '')
+          .class(styles.editorName)
+          .children(
+            model.presetCreating
+              ? draft.name.trim() === ''
+                ? 'New preset'
+                : draft.name
+              : `${base?.name ?? ''}${base?.source === 'builtin' ? '' : ' (edited)'}`,
+          ),
+        h.p.attr('data-agent-facts', '').class(styles.facts).children(where),
+      ),
+      h.div.class(styles.headActions).children(
+        editing === undefined
+          ? null
+          : Button(h, { props: { type: 'button' }, onPress: AgentsMessage.ClickedDuplicatePreset({ id: editing.id }) })
+              .attr('data-preset-action', 'duplicate')
+              .class(buttonClasses.secondarySm)
+              .children('Duplicate'),
+        copied
+          ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AgentsMessage.ClickedResetPreset({ id: editing.id }) })
+              .attr('data-preset-action', 'reset')
+              .attr('data-tip', 'Delete this copy: the built-in comes back')
+              .class(buttonClasses.ghostSm)
+              .children('Reset')
+          : null,
+      ),
+    ),
+    h.div.class(styles.form).children(
+      formRow(
+        h,
+        h.label.attr('for', 'preset-name').children('Name'),
+        h.div.class(styles.inline).children(
+          h.input
+            .attr('id', 'preset-name')
+            .attr('data-agent-field', 'preset-name')
+            .attr('maxlength', String(agentLimits.name))
+            .attr('placeholder', 'Reviewer')
+            .attr('aria-invalid', String(draft.name.trim() === ''))
+            .class(classes(styles.input, styles.presetName))
+            .value(draft.name)
+            .on('input', ({ value }) => AgentsMessage.TypedPresetName({ value })),
+          h.input
+            .attr('id', 'preset-description')
+            .attr('data-agent-field', 'preset-description')
+            .attr('aria-label', 'Description')
+            .attr('placeholder', 'What it does')
+            .class(classes(styles.input, styles.grow))
+            .value(draft.description)
+            .on('input', ({ value }) => AgentsMessage.TypedPresetDescription({ value })),
+        ),
+      ),
+      formRow(
+        h,
+        h.label.attr('for', 'preset-allow').children('Keeps'),
+        h.textarea
+          .attr('id', 'preset-allow')
+          .attr('data-agent-field', 'preset-allow')
+          .attr('rows', '5')
+          .attr('placeholder', 'fs.read\nfs.grep\ncode.*')
+          .class(styles.textarea)
+          .value(draft.allow)
+          .on('input', ({ value }) => AgentsMessage.TypedPresetAllow({ value })),
+      ),
+      formRow(
+        h,
+        h.label.attr('for', 'preset-deny').children('Never'),
+        h.textarea
+          .attr('id', 'preset-deny')
+          .attr('data-agent-field', 'preset-deny')
+          .attr('rows', '5')
+          .attr('placeholder', 'fs.*\nshell.*')
+          .class(styles.textarea)
+          .value(draft.deny)
+          .on('input', ({ value }) => AgentsMessage.TypedPresetDeny({ value })),
+      ),
+    ),
+    h.div.class(styles.headActions).children(
+      Button(h, { props: { type: 'button', disabled: model.busy || draft.name.trim() === '' || !dirty }, onPress: AgentsMessage.ClickedSavePreset() })
+        .attr('data-preset-action', 'save')
+        .class(buttonClasses.primarySm)
+        .children(model.presetCreating ? 'Create preset' : 'Save'),
+      copied
+        ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AgentsMessage.ClickedDeletePreset({ id: editing.id }) })
+            .attr('data-preset-action', 'delete')
+            .class(buttonClasses.ghostSm)
+            .children('Delete')
+        : null,
+    ),
+  )
+})
+
+/** A draft compared field by field, so Save is off while nothing changed. */
+const presetDraftOfLike = (draft: PresetDraft) => `${draft.name}\u0000${draft.description}\u0000${draft.allow}\u0000${draft.deny}`
+
 const tabButton = AgentsDef.fragment((h, model: AgentsModel, tab: Tab, label: string, count: number | null) =>
   h.button
     .attr('type', 'button')
@@ -2031,7 +2467,45 @@ const tabButton = AgentsDef.fragment((h, model: AgentsModel, tab: Tab, label: st
     .children(label, count === null ? [] : h.span.class(styles.tabCount).children(String(count))),
 )
 
+/** The panel below the header and the tab strip: the preset list's own view, or the agent's tab. */
+const agentEditorTabs = AgentsDef.fragment((h, model: AgentsModel, agent: AgentInfo | undefined) => {
+  if (agent === undefined && model.creating) return agentSettingsPanel(h, model)
+  if (agent === undefined || model.tab === 'presets') return presetsView(h, model)
+  switch (model.tab) {
+    case 'threads':
+      return h.div
+        .attr('role', 'tabpanel')
+        .attr('data-agent-panel', 'threads')
+        .children(threadsView(h, model, agent))
+    case 'events':
+      return h.div
+        .attr('role', 'tabpanel')
+        .attr('data-agent-panel', 'events')
+        .children(eventsView(h, model, agent))
+    case 'settings':
+      return agentSettingsPanel(h, model)
+  }
+})
+
+/** The agent editor's form: what the agent is, its brief, its routes, its harness, its policy and the save bar. */
+const agentSettingsPanel = AgentsDef.fragment((h, model: AgentsModel) =>
+  h.div
+    .attr('role', 'tabpanel')
+    .attr('data-agent-panel', 'settings')
+    .class(styles.form)
+    .children(
+      ...identityRows(h, model),
+      briefRow(h, model),
+      routesRow(h, model),
+      harnessRow(h, model),
+      runRow(h, model),
+      isDirty(model) ? saveBar(h, model) : [],
+    ),
+)
+
 const editorView = AgentsDef.fragment((h, model: AgentsModel) => {
+  // The panel is in its Tool presets view: the same header, the preset list or editor below it.
+  if (model.presetCreating || model.presetSelected !== '') return h.div.class(styles.field).children(presetsView(h, model))
   const agent = model.creating ? undefined : agentOf(model, model.selected)
   if (!model.creating && agent === undefined)
     return h.p.class(styles.empty).children(`@${model.selected} was removed, perhaps from another window or by an agent tool.`)
@@ -2065,7 +2539,7 @@ const editorView = AgentsDef.fragment((h, model: AgentsModel) => {
             agentMenu(h, model, agent, 'header', true),
           ),
     ),
-    agent === undefined
+    agent === undefined && !model.creating
       ? []
       : h.div
           .attr('role', 'tablist')
@@ -2075,29 +2549,10 @@ const editorView = AgentsDef.fragment((h, model: AgentsModel) => {
             tabButton(h, model, 'settings', 'Settings', null),
             tabButton(h, model, 'threads', 'Threads', usage?.total ?? null),
             tabButton(h, model, 'events', 'Events', null),
+            tabButton(h, model, 'presets', 'Tool presets', model.presetRows.length === 0 ? null : model.presetRows.length),
           ),
-    model.tab === 'settings' || agent === undefined
-      ? h.div
-          .attr('role', 'tabpanel')
-          .attr('data-agent-panel', 'settings')
-          .class(styles.form)
-          .children(
-            ...identityRows(h, model),
-            briefRow(h, model),
-            routesRow(h, model),
-            harnessRow(h, model),
-            runRow(h, model),
-            isDirty(model) ? saveBar(h, model) : [],
-          )
-      : model.tab === 'threads'
-        ? h.div
-            .attr('role', 'tabpanel')
-            .attr('data-agent-panel', 'threads')
-            .children(threadsView(h, model, agent))
-        : h.div
-            .attr('role', 'tabpanel')
-            .attr('data-agent-panel', 'events')
-            .children(eventsView(h, model, agent)),
+    // The agent editor's tabs need an agent; the panel's own view (the preset list) needs none.
+    agentEditorTabs(h, model, agent),
   )
 })
 
@@ -2174,6 +2629,11 @@ export const AgentsNoDeps = AgentsDef.make({
       tab: 'settings',
       usage: null,
       events: null,
+      presetRows: [],
+      presetSelected: '',
+      presetCreating: false,
+      presetDraft: emptyPresetDraft,
+      presetBase: emptyPresetDraft,
       menu: '',
       routeQuery: '',
       plan: null,
@@ -2184,24 +2644,30 @@ export const AgentsNoDeps = AgentsDef.make({
       error: '',
     }).run(LoadDirectory.make({})),
   update: {
-    Loaded: ($, { agents, models, accounts, presets, now }) => {
+    Loaded: ($, { agents, models, accounts, presets, presetRows, now }) => {
       const current = $.model.selected === '' ? undefined : agents.find(agent => agent.id === $.model.selected)
       // A fresh read refreshes a clean editor; one holding edits keeps them.
       const fresh = current !== undefined && !isDirty($.model) ? draftOf(current) : undefined
-      const fields = {
+      // The same for the tool preset editor, which lives on the same tab strip.
+      const edited = $.model.presetCreating ? undefined : $.model.presetRows.find(row => row.id === $.model.presetSelected)
+      const freshPreset = edited === undefined || $.model.presetCreating ? undefined : presetDraftOf(edited)
+      const keepingPreset =
+        freshPreset !== undefined && presetDraftOfLike($.model.presetDraft) !== presetDraftOfLike($.model.presetBase) ? undefined : freshPreset
+      const read = $.evolve({
         // The composer's `@` lists the same agents (`available` not false); only the loop's own ones are edited here.
         agents: agents.filter(agent => agent.external !== true && agent.available !== false),
         cli: agents.filter(agent => agent.external === true && agent.available !== false),
         models: [...models],
         accounts: [...accounts],
         presets: [...presets],
+        presetRows: [...presetRows],
         now,
         loaded: true,
         loadError: '',
         busy: false,
-      }
-      const read = $.evolve(fields)
-      return fresh === undefined ? read : read.evolve({ draft: fresh, base: fresh })
+      })
+      const withFreshPreset = keepingPreset === undefined ? read : read.evolve({ presetDraft: keepingPreset, presetBase: keepingPreset })
+      return fresh === undefined ? withFreshPreset : withFreshPreset.evolve({ draft: fresh, base: fresh })
     },
     LoadFailed: ($, { message }) => $.evolve({ loadError: message, busy: false }),
     ClickedRetry: $ => $.evolve({ loadError: '' }).run(LoadDirectory.make({})),
@@ -2214,6 +2680,7 @@ export const AgentsNoDeps = AgentsDef.make({
       return next.ask === undefined ? $.set({ ...next.open, plan: null }).run(...replan(next.open)) : $.run(next.ask)
     },
     ClickedBack: $ => $.evolve({ selected: '', creating: false, draft: emptyDraft, base: emptyDraft, menu: '', revealed: false }),
+    ClickedPresetBack: $ => $.evolve({ presetSelected: '', presetCreating: false }),
     DiscardConfirmed: ($, { handle, creating }) => {
       const opened = { ...openEditor($.model, { handle, creating }), plan: null }
       return creating || handle === '' ? $.set(opened).run(...replan(opened)) : $.set(opened).run(LoadUsage.make({ handle }), ...replan(opened))
@@ -2317,6 +2784,66 @@ export const AgentsNoDeps = AgentsDef.make({
     },
     RemoveConfirmed: ($, { handle }) => $.evolve({ busy: true }).run(RemoveAgent.make({ handle })),
     CancelledRemove: $ => $,
+    // Tool presets: the same write path as `mao presets …`, so the web, the CLI and agents shape one list.
+    ClickedPreset: ($, { id }) => {
+      const preset = $.model.presetRows.find(row => row.id === id)
+      if (preset === undefined) return $.evolve({ presetSelected: '', presetCreating: false })
+      const draft = presetDraftOf(preset)
+      return $.evolve({ presetSelected: id, presetCreating: false, presetDraft: draft, presetBase: draft, notice: '', error: '' })
+    },
+    ClickedNewPreset: $ => $.evolve({ presetSelected: '', presetCreating: true, presetDraft: emptyPresetDraft, presetBase: emptyPresetDraft, notice: '' }),
+    ClickedDuplicatePreset: ($, { id }) => {
+      const preset = $.model.presetRows.find(row => row.id === id)
+      if (preset === undefined) return $
+      const draft = presetDraftOf(preset)
+      return $.evolve({
+        presetSelected: '',
+        presetCreating: true,
+        presetDraft: { ...draft, name: `${preset.name} copy`.slice(0, 60) },
+        presetBase: emptyPresetDraft,
+      })
+    },
+    TypedPresetName: ($, { value }) => $.evolve({ presetDraft: { ...$.model.presetDraft, name: value } }),
+    TypedPresetDescription: ($, { value }) => $.evolve({ presetDraft: { ...$.model.presetDraft, description: value } }),
+    TypedPresetAllow: ($, { value }) => $.evolve({ presetDraft: { ...$.model.presetDraft, allow: value } }),
+    TypedPresetDeny: ($, { value }) => $.evolve({ presetDraft: { ...$.model.presetDraft, deny: value } }),
+    ClickedSavePreset: $ => {
+      const draft = $.model.presetDraft
+      if (draft.name.trim() === '') return $
+      const editing = $.model.presetRows.find(row => row.id === $.model.presetSelected)
+      const id = $.model.presetCreating
+        ? presetIdOf(
+            draft.name,
+            $.model.presetRows.map(row => row.id),
+          )
+        : $.model.presetSelected
+      return $.evolve({ busy: true, error: '', notice: '' }).run(
+        SavePreset.make({
+          id,
+          creating: $.model.presetCreating,
+          draft,
+          tools: presetPolicyOf(draft, editing?.tools ?? 'inherit'),
+          instructions: editing?.instructions ?? '',
+        }),
+      )
+    },
+    ClickedResetPreset: ($, { id }) => $.evolve({ busy: true, error: '', notice: '' }).run(ResetPreset.make({ id })),
+    ClickedDeletePreset: ($, { id }) => $.evolve({ busy: true, error: '', notice: '' }).run(ResetPreset.make({ id })),
+    ClickedDisablePreset: ($, { id }) => $.evolve({ busy: true, error: '', notice: '' }).run(SetPresetActive.make({ id, active: false })),
+    ClickedEnablePreset: ($, { id }) => $.evolve({ busy: true, error: '', notice: '' }).run(SetPresetActive.make({ id, active: true })),
+    FinishedPreset: ($, { notice }) => {
+      // After a create the editor is on a preset the list did not know: the answer is the list, which now shows it; an
+      // edit, a reset or a hide stays on the preset, and the read that follows fills its draft again.
+      const store = $.model
+      const reloaded = $.evolve({
+        busy: false,
+        notice,
+        error: '',
+        presetSelected: store.presetCreating ? '' : store.presetSelected,
+        presetCreating: false,
+      })
+      return reloaded.run(LoadDirectory.make({}))
+    },
     Removed: ($, { handle }) => {
       const removed = $.evolve({ busy: false, notice: `Removed @${handle}. Its threads stay; mentions of @${handle} no longer reach it.` })
       const shown = $.model.selected === handle ? removed.evolve({ selected: '', draft: emptyDraft, base: emptyDraft }) : removed
@@ -2372,6 +2899,9 @@ export const Agents = AgentsNoDeps.pipe(
     LoadUsage.layer,
     LoadEvents.layer,
     RemoveAgent.layer,
+    SavePreset.layer,
+    ResetPreset.layer,
+    SetPresetActive.layer,
     AskRemove.layer.pipe(Layer.provide(PageDialog.layer)),
     AskDiscard.layer.pipe(Layer.provide(PageDialog.layer)),
   ]),

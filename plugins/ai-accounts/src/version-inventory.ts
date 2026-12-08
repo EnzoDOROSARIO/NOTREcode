@@ -16,6 +16,14 @@ export interface HarnessInventory {
     readonly providers?: ReadonlyArray<Provider> | undefined
   }) => Effect.Effect<ReadonlyArray<VersionRow>, HarnessInventoryUnavailable, Kernel>
   readonly busy: (provider: Provider) => boolean
+  /**
+   * The rows with every cached result dropped: what an update asks after it ran an installer, because exit 0 alone is not
+   * success and the new `--version` is the one answer nothing may overrule.
+   */
+  readonly fresh: (input: {
+    readonly providers?: ReadonlyArray<Provider> | undefined
+    readonly refresh?: boolean | undefined
+  }) => Effect.Effect<ReadonlyArray<VersionRow>, HarnessInventoryUnavailable, Kernel>
 }
 
 /**
@@ -169,6 +177,27 @@ interface ProbedState {
   readonly rawVersion?: string
 }
 
+/** The registry fields a row shows: what `latest.row` answers. */
+type LatestRegistryRow = Effect.Success<ReturnType<ReturnType<typeof makeVersionRegistry>['row']>>
+
+/** One candidate path as it stood when a row was read: the executable and what `stat` said about it. */
+interface Fingerprint {
+  readonly path: string
+  readonly text: string
+}
+
+/** A row before its registry fields, with what makes it still true: the arguments and the files it was read from. */
+interface ProbedRow {
+  readonly adapter: HarnessAdapter
+  readonly executable: string
+  readonly location?: Location | undefined
+  readonly shadowedPaths: ReadonlyArray<string>
+  readonly state: ProbedState & { readonly args: ReadonlyArray<string>; readonly observedAt: number }
+  readonly owner: Owner
+  readonly compatibility: { readonly latestCompatibility?: 'same-registry-package' | 'reference-only' }
+  readonly fingerprints: ReadonlyArray<Fingerprint>
+}
+
 /**
  * The one banner line a version read may echo: the first line that names a version at all, bounded and stripped of the
  * rest. A CLI's whole output is never carried: a wrapper can print anything, credentials included, and `rawVersion` is
@@ -205,7 +234,15 @@ const probeEnv = (options: { readonly searchPath: string; readonly home: string 
 /**
  * Local harness inventory: the executable each runtime selects, the version it reports and who installed it. Read-only:
  * no profile directory, token or account store is read, the probe runs from an empty temporary HOME with no inherited
- * environment, and registry metadata is fetched only when the caller asks for `refresh`.
+ * environment. Registry metadata is fetched only when the caller asks for `refresh`.
+ *
+ * The local part is a function of what `path` resolves to for each adapter, never of the clock: a row's `--version` and
+ * every candidate a lookup considered, keyed by executable and absolute path with the mtime and size of the file each
+ * points at. So a second read (the panel opening, the plan after the inventory) probes nothing, and an installer that
+ * swaps an executable changes its mtime, which is the one thing that makes the row be read again. The registry part is
+ * the background check this file owns: a row keeps its last answer and a TTL, and a read past the TTL answers at once
+ * with what it has while one refresh runs for every later read to find. `refresh: true` (the panel's Check for updates)
+ * does that wait, so the answer the person asked for is the fresh one.
  */
 export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAccountsOptions) {
   const fs = yield* FileSystem.FileSystem
@@ -220,23 +257,38 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
   const separator = path.sep === '\\' ? ';' : ':'
 
   /**
+   * One candidate's stamp: its type with the size and mtime the cache compares, or `gone`. A path that is there and no
+   * longer a file (an uninstalled CLI leaves its name behind) stamps as its type, so the row is read again.
+   */
+  const stampOf = (stats: Option.Option<FileSystem.File.Info>) =>
+    Option.match(stats, {
+      onNone: () => 'gone',
+      onSome: info =>
+        info.type === 'File'
+          ? `${info.type}:${Number(info.size)}:${Option.match(info.mtime, { onNone: () => 0, onSome: date => date.getTime() })}`
+          : `${info.type}`,
+    })
+
+  /**
    * A candidate executable, found only when it is a regular file with an execute bit: a directory or a non-executable
    * file on PATH is not what a shell would run. An unreadable candidate stays out of the way rather than failing the row.
+   * Its stamp comes from the same `stat`, so a cold read locates and fingerprints in one pass over PATH instead of two.
    */
   const locate = Effect.fnUntraced(function* (resolvedPath: string) {
     return yield* Effect.gen(function* () {
       const metadata = yield* fs.stat(resolvedPath)
+      const stamp = stampOf(Option.some(metadata))
       // `FileSystem.access` has no execute-bit check, so require a regular file with an executable mode before spawning.
-      if (metadata.type !== 'File' || (Number(metadata.mode) & 0o111) === 0) return { state: 'not-executable' } as const
-      return { state: 'found', location: { resolvedPath, realPath: yield* fs.realPath(resolvedPath) } } as const
+      if (metadata.type !== 'File' || (Number(metadata.mode) & 0o111) === 0) return { state: 'not-executable', stamp } as const
+      return { state: 'found', location: { resolvedPath, realPath: yield* fs.realPath(resolvedPath) }, stamp } as const
     }).pipe(
       Effect.catchIf(
         error => error.reason._tag === 'NotFound',
-        () => Effect.succeed({ state: 'missing' } as const),
+        () => Effect.succeed({ state: 'missing', stamp: 'gone' } as const),
       ),
       // A loop, a permission error or a name too long on one PATH entry: that candidate is not runnable, and the row
       // continues with the others. The state is not `found`, so the executable is reported missing with a hint.
-      Effect.catchIf(PlatformError.isPlatformError, () => Effect.succeed({ state: 'not-executable' } as const)),
+      Effect.catchIf(PlatformError.isPlatformError, () => Effect.succeed({ state: 'not-executable', stamp: 'gone' } as const)),
     )
   })
 
@@ -302,10 +354,18 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
       () => Effect.sync(() => count(provider, -1)),
     )
 
+  /**
+   * The last local pass, by executable and lookup context: a row whose candidate files still carry the same mtime and
+   * size is the same row, so the panel's second read and the plan after a read answer without spawning a CLI.
+   */
+  let cachedLocal: Map<string, ProbedRow> | undefined
+
   const readRows = Effect.fn('harness version rows')(function* (input: {
     readonly refresh?: boolean | undefined
     /** Only these rows: an update re-reads the one CLI it is about to touch, not every adapter. */
     readonly providers?: ReadonlyArray<Provider> | undefined
+    /** A caller that must see the files as they are now (an update proving its own install): no cached row. */
+    readonly verified?: boolean | undefined
   }) {
     return yield* Effect.scoped(
       Effect.gen(function* () {
@@ -329,8 +389,11 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
           .invoke(harnessVersionTargets, {})
           .pipe(Effect.mapError(error => inventoryError(`Reading the configured runtime targets failed (${error._tag}).`)))
         const probesPath = directories.join(separator)
+        const refresh = input.refresh === true
+        const clockNow = yield* Clock.currentTimeMillis
+        const localKey = `${options.versionProbeTimeoutMs ?? 10_000}\u0000${probesPath}\u0000${targets.map(target => `${target.protocol}:${target.binary}:${target.args.join(' ')}`).join(',')}`
 
-        const read = (adapter: HarnessAdapter): Effect.Effect<ReadonlyArray<VersionRow>, HarnessInventoryUnavailable> =>
+        const read = (adapter: HarnessAdapter): Effect.Effect<ReadonlyArray<ProbedRow>, HarnessInventoryUnavailable> =>
           Effect.gen(function* () {
             const matching = targets.filter(target => target.protocol === adapter.protocol)
             const runtime = matching.find(target => target.agent === adapter.protocol) ?? (matching.length === 1 ? matching[0] : undefined)
@@ -344,7 +407,27 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
             const selectedPaths = candidates(executable)
             const found = new Map<string, Location>()
             const considered = [...new Set([...selectedPaths, ...candidates(adapter.executable)])].slice(0, 256)
+            // A cached row is only true while every candidate still carries the path, size and mtime it was read at.
+            // Comparing costs one `stat` per candidate and no CLI, which is the whole warm read; a cold read has nothing
+            // to compare, so it locates once and takes the stamps from that same pass — one scan over PATH per read.
+            const proven = input.verified === true ? undefined : cachedLocal?.get(`${localKey}\u0000${adapter.provider}`)
+            if (proven !== undefined) {
+              const fingerprints = yield* Effect.forEach(
+                considered,
+                candidate => Effect.map(fs.stat(candidate).pipe(Effect.option), stats => ({ path: candidate, text: stampOf(stats) })),
+                { concurrency: 8 },
+              )
+              if (
+                proven.executable === executable &&
+                proven.fingerprints.length === fingerprints.length &&
+                proven.fingerprints.every((entry, index) => entry.path === fingerprints[index]?.path && entry.text === fingerprints[index]?.text)
+              ) {
+                // The files fingerprint says nothing changed: keep the row, with the read time of now.
+                return [{ ...proven, state: { ...proven.state, observedAt: clockNow }, fingerprints }]
+              }
+            }
             const checked = yield* Effect.forEach(considered, locate, { concurrency: 8 })
+            const fingerprints = considered.map((candidate, index) => ({ path: candidate, text: checked[index]?.stamp ?? 'gone' }))
             considered.forEach((candidate, index) => {
               const result = checked[index]
               if (result?.state === 'found') found.set(candidate, result.location)
@@ -364,8 +447,8 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
                       Effect.annotateSpans({ provider: adapter.provider }),
                     ),
                   )
+            const observedAt = yield* Clock.currentTimeMillis
             const owner = ownerOf({ location, wrapped: args.length > 0 })
-            const registry = yield* latest(location === undefined ? undefined : adapter.registry, input.refresh === true)
             const compatibility =
               adapter.registry === undefined
                 ? {}
@@ -378,38 +461,72 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
                         ? ('same-registry-package' as const)
                         : ('reference-only' as const),
                   }
-            const invocation = `${executable}${args.length > 0 ? ' ' + args.join(' ') : ''} --version`
-            const hintOf = (): string => {
-              if (state.installedState === 'missing')
-                return `Install ${adapter.executable}, or point the ${adapter.protocol} runtime at the executable it should use.`
-              if (state.installedState !== 'installed') return `Run \`${invocation}\` by hand: it must exit 0 and print a version.`
-              return registryHints[registry.latestState]
+            // The optional fields are added only when present: `exactOptionalPropertyTypes` refuses an explicit undefined.
+            const row: Omit<ProbedRow, 'location'> & { location?: Location | undefined } = {
+              adapter,
+              executable,
+              location,
+              shadowedPaths: [...found.keys()].filter(candidate => candidate !== selected),
+              state: { ...state, args, observedAt },
+              owner,
+              compatibility,
+              fingerprints,
             }
-            const hint = hintOf()
-            return [
-              {
-                provider: adapter.provider,
-                executable,
-                ...location,
-                shadowedPaths: [...found.keys()].filter(candidate => candidate !== selected),
-                ...state,
-                ...owner,
-                ...registry,
-                ...compatibility,
-                observedAt: yield* Clock.currentTimeMillis,
-                hint,
-              },
-            ]
+            return [row]
           })
 
-        // Two probes at a time: Node-based launchers measured 1.7–2.5 s cold, and running seven at once on a loaded
-        // machine pushed a healthy one past the per-probe limit. The plan wants this configurable.
         const selected =
           input.providers === undefined ? harnessAdapters : harnessAdapters.filter(adapter => input.providers?.includes(adapter.provider) === true)
-        return (yield* Effect.forEach(selected, read, { concurrency: options.versionProbeConcurrency ?? 2 })).flat()
+        // A probe's cost is a child process's start, not this machine's CPU: on a warm file cache every CLI answers in
+        // tens of milliseconds, so the rows overlap with a wider bound. Each probe is still its own span and its own
+        // timeout, and the setting (`versionProbeConcurrency`) stays the cap for a loaded machine.
+        const local: ReadonlyArray<ProbedRow> = (yield* Effect.forEach(selected, read, { concurrency: options.versionProbeConcurrency ?? 6 })).flat()
+        cachedLocal = new Map(local.map(row => [`${localKey}\u0000${row.adapter.provider}`, row]))
+        // One registry pass for every row, so two rows on the same package ask once; a row whose CLI is missing has none.
+        const latestByProvider = new Map<Provider, LatestRegistryRow>(
+          yield* Effect.forEach(
+            local,
+            row =>
+              Effect.map(
+                latest.row(row.location === undefined ? undefined : row.adapter.registry, refresh),
+                registry => [row.adapter.provider, registry] as const,
+              ),
+            { concurrency: 'unbounded' },
+          ),
+        )
+        return local.map((row): VersionRow => {
+          const registry: LatestRegistryRow = latestByProvider.get(row.adapter.provider) ?? { latestState: 'offline' }
+          const invocation = `${row.executable}${row.state.args.length > 0 ? ' ' + row.state.args.join(' ') : ''} --version`
+          const hint = (): string => {
+            if (row.state.installedState === 'missing')
+              return `Install ${row.adapter.executable}, or point the ${row.adapter.protocol} runtime at the executable it should use.`
+            if (row.state.installedState !== 'installed') return `Run \`${invocation}\` by hand: it must exit 0 and print a version.`
+            return registryHints[registry.latestState]
+          }
+          const version: VersionRow = {
+            provider: row.adapter.provider,
+            executable: row.executable,
+            shadowedPaths: row.shadowedPaths,
+            installedState: row.state.installedState,
+            versionKind: row.state.versionKind,
+            ...row.owner,
+            ...registry,
+            ...row.compatibility,
+            observedAt: row.state.observedAt,
+            hint: hint(),
+          }
+          const withPaths: VersionRow = { ...version, ...row.location }
+          const withVersion: VersionRow = row.state.version === undefined ? withPaths : { ...withPaths, version: row.state.version }
+          return row.state.rawVersion === undefined ? withVersion : { ...withVersion, rawVersion: row.state.rawVersion }
+        })
       }),
     )
   })
 
-  return { read: readRows, busy: (provider: Provider) => (reading.get(provider) ?? 0) > 0 }
+  return {
+    read: readRows,
+    fresh: (input: { readonly providers?: ReadonlyArray<Provider> | undefined; readonly refresh?: boolean | undefined }) =>
+      readRows({ ...input, verified: true }),
+    busy: (provider: Provider) => (reading.get(provider) ?? 0) > 0,
+  }
 })

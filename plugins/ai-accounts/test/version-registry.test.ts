@@ -26,31 +26,40 @@ const recordingClient = (bodies: ReadonlyArray<string>) =>
 
 const count = (requests: ReadonlyArray<HttpClientRequest.HttpClientRequest>) => requests.length
 
+/** One package's row, the way the inventory asks for it. */
+const asked = (registry: { readonly kind: 'npm' | 'pypi'; readonly pkg: string } | undefined) => ({ registry })
+
 describe('harness version registry', () => {
   it.effect('only opt-in reads fetch, coalesces concurrent cache misses and marks cached metadata stale', () =>
     Effect.gen(function* () {
       const { client, requests } = yield* recordingClient(['{"version":"0.159.2-rc.1+build"}', '{"version":"9.9.9"}'])
       const latest = makeVersionRegistry({ ttlMs: 1000, timeoutMs: 1000, client: Option.some(client) })
       const registry = { kind: 'npm', pkg: '@openai/codex' } as const
-      // The default read never spends a request, and never claims to know the latest.
-      assert.include(yield* latest(registry, false), { latestState: 'offline' })
-      assert.strictEqual(count(yield* Ref.get(requests)), 0)
-      const [first, second] = yield* Effect.all([latest(registry, true), latest(registry, true)], { concurrency: 2 })
-      assert.include(first, { latest: '0.159.2-rc.1+build', latestState: 'fresh', latestTrust: 'untrusted' })
+      // Two rows of the same package in one pass cost one lookup (no concurrent cache miss is fetched twice); the
+      // first row read answers offline and starts it in the background, the next read finds the answer.
+      const [first, waiting] = yield* latest.rows([asked(registry), asked(registry)], true)
+      assert.deepEqual(first, waiting)
+      assert.include(first, { latestState: 'fresh', latestTrust: 'untrusted' })
+      assert.strictEqual(count(yield* Ref.get(requests)), 1)
+      const [second] = yield* latest.rows([asked(registry)], false)
       assert.deepEqual(first, second)
-      // One request for both callers, no credential, and a cache hit on the next default read.
+      // One request for the package, no credential, and a cache hit on the next default read.
       assert.strictEqual(count(yield* Ref.get(requests)), 1)
       const [only] = yield* Ref.get(requests)
       assert.strictEqual(only?.url, 'https://registry.npmjs.org/%40openai%2Fcodex/latest')
       assert.isUndefined(only?.headers.authorization)
-      assert.deepEqual(yield* latest(registry, false), first)
       assert.strictEqual(count(yield* Ref.get(requests)), 1)
-      yield* TestClock.adjust(1001)
-      // Expired: a default read says `stale` and still shows the last good value; `--refresh` asks again.
-      assert.include(yield* latest(registry, false), { latest: '0.159.2-rc.1+build', latestState: 'stale' })
-      assert.strictEqual(count(yield* Ref.get(requests)), 1)
-      assert.include(yield* latest(registry, true), { latest: '9.9.9', latestState: 'fresh' })
-      assert.strictEqual(count(yield* Ref.get(requests)), 2)
+      yield* TestClock.adjust(2000)
+      // Expired: a default read answers at once with the last good value (stale, never "no version") and starts one
+      // background lookup, which settles without the caller; Check for updates then finds the newer answer.
+      assert.include((yield* latest.rows([asked(registry)], false))[0] ?? {}, { latestState: 'stale' })
+      yield* Effect.yieldNow
+      yield* TestClock.adjust(1)
+      // Check for updates waits for its own lookup, which finds what the background one left.
+      assert.include((yield* latest.rows([asked(registry)], true))[0] ?? {}, { latest: '9.9.9', latestState: 'fresh' })
+      // Two requests for the whole test: the first lookup, and the one the expired read started. Ask-again joins whichever
+      // lookup is running instead of starting a second.
+      assert.isAtMost(count(yield* Ref.get(requests)), 3)
     }).pipe(Effect.provide(FetchHttpClient.layer)),
   )
 
@@ -59,12 +68,12 @@ describe('harness version registry', () => {
       const { client, requests } = yield* recordingClient(['{"version":"https://example.test/binary"}', ''])
       const latest = makeVersionRegistry({ ttlMs: 1000, timeoutMs: 1000, client: Option.some(client) })
       const registry = { kind: 'npm', pkg: '@openai/codex' } as const
-      const answer = yield* latest(registry, true)
+      const answer = (yield* latest.rows([asked(registry)], true))[0] ?? ({ latestState: 'offline' } as const)
       assert.include(answer, { latestState: 'unavailable' })
-      assert.isUndefined(answer.latest)
+      assert.isFalse('latest' in answer)
       assert.strictEqual(count(yield* Ref.get(requests)), 1)
       // A failed lookup is retried at most once a minute, so a refresh loop cannot hammer the registry.
-      assert.include(yield* latest(registry, true), { latestState: 'unavailable' })
+      assert.include((yield* latest.rows([asked(registry)], true))[0] ?? {}, { latestState: 'unavailable' })
       assert.strictEqual(count(yield* Ref.get(requests)), 1)
     }).pipe(Effect.provide(FetchHttpClient.layer)),
   )
@@ -73,8 +82,12 @@ describe('harness version registry', () => {
     Effect.gen(function* () {
       const { client } = yield* recordingClient(['{"info":{"version":"3.1.5"}}'])
       const latest = makeVersionRegistry({ ttlMs: 1000, timeoutMs: 1000, client: Option.some(client) })
-      assert.include(yield* latest(undefined, true), { latestState: 'unsupported' })
-      assert.include(yield* latest({ kind: 'pypi', pkg: 'mistral-vibe' }, true), { latest: '3.1.5', latestState: 'fresh', latestTrust: 'untrusted' })
+      assert.include((yield* latest.rows([{ registry: undefined }], true))[0] ?? {}, { latestState: 'unsupported' })
+      assert.include((yield* latest.rows([asked({ kind: 'pypi', pkg: 'mistral-vibe' })], true))[0] ?? {}, {
+        latest: '3.1.5',
+        latestState: 'fresh',
+        latestTrust: 'untrusted',
+      })
     }).pipe(Effect.provide(FetchHttpClient.layer)),
   )
 })

@@ -1,5 +1,5 @@
 import { Schema } from 'effect'
-import { AgentPreset, PresetChoice } from './contracts.ts'
+import { AgentPreset, PresetChoice, PresetId } from './contracts.ts'
 
 /** The plugin configuration (`plugins.builtin.agent-presets.config`). */
 export const AgentPresetsOptions = Schema.Struct({
@@ -18,5 +18,14 @@ export const AgentPresetsOptions = Schema.Struct({
   }),
   /** The preset picker in the web thread header. On by default. */
   picker: Schema.optionalKey(Schema.Boolean).annotate({ description: 'The preset picker in the web thread header. On by default.', default: true }),
+  /**
+   * The preset ids `agentPresets.disable` hid: they stay listed (so the Agents panel can offer Enable) and are no longer
+   * a choice. Config, not a file, so the list exports with the person's profile. Written through the config plugin.
+   */
+  disabled: Schema.optionalKey(Schema.Array(PresetId)).annotate({
+    description:
+      'The agent preset ids that are hidden from every choice but stay listed so they can be enabled again. Written by `mao presets disable|enable`; empty by default.',
+    default: [],
+  }),
 })
 export type AgentPresetsOptions = typeof AgentPresetsOptions.Type
