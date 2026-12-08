@@ -1,10 +1,12 @@
 import * as BrowserSocket from '@effect/platform-browser/BrowserSocket'
 import { pluginsList } from '@maocode/runtime/plugin-switch-contracts'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { type ClientError, connect, type TransportClient } from '@maocode/transport/client'
+import { threadsList } from '@maocode/threads/contracts'
+import { connect, type ClientError, type TransportClient } from '@maocode/transport/client'
 import { LoginStore, type StoredSession } from '@maocode/web-auth/login-store'
 import { Effect, Option, Schema } from 'effect'
 import { disabledPluginServing } from './plugin-off.ts'
+import type { SessionProblem } from './session-watch.ts'
 
 /**
  * The served page's credential: `POST /web/login` trades the one-time code a `mao web login` link carries for a browser
@@ -226,9 +228,6 @@ const local = (): Effect.Effect<Option.Option<typeof LocalCredential.Type>> =>
     return response.ok ? Schema.decodeUnknownOption(Schema.fromJsonString(LocalCredential))(await response.text()) : Option.none()
   }).pipe(Effect.orElseSucceed(() => Option.none()))
 
-/** Why a kept session cannot enter the app: the server refused it, or it serves no UI operations under its `@ui`. */
-type SessionProblem = 'served' | 'expired' | 'exposure' | 'unreachable' | 'broken'
-
 const wsOrigin = globalThis.location.origin.replace(/^http/, 'ws')
 
 /**
@@ -270,6 +269,20 @@ const probe = (token: string): Effect.Effect<SessionProblem> =>
 
 /** The same verdict on a connection the page already holds: the shell's, once it is welcomed. */
 const check = (client: TransportClient): Effect.Effect<SessionProblem> => verdictOf(client.invoke(uiContributions, {}))
+
+/**
+ * The periodic watch's verdict on the connection the page already holds: one thread row proves the credential still
+ * holds without the 74 kB UI catalogue the boot check reads. The list is served to every credential that reaches the
+ * app, a guest's included, and a revoked session is refused by the resolver before the operation runs. Any other failure
+ * (the list's own storage or cursor refusal, a defect) is a check to retry with backoff, never a session that ended.
+ */
+const stillServed = (client: TransportClient): Effect.Effect<SessionProblem> =>
+  client.invoke(threadsList, { limit: 1 }).pipe(
+    Effect.as<SessionProblem>('served'),
+    Effect.catchTag('Unauthenticated', () => Effect.succeed<SessionProblem>('expired')),
+    Effect.catchTag('OperationDenied', error => Effect.succeed<SessionProblem>(error.by === 'credential' ? 'expired' : 'unreachable')),
+    Effect.catchCause(() => Effect.succeed<SessionProblem>('unreachable')),
+  )
 
 /**
  * The next load of this tab takes the strict path: the throwaway probe before anything mounts, so a session the shell's
@@ -330,15 +343,15 @@ const localCredential = (initial: string): HeldCredential & { readonly renew: Ef
   }
 }
 
-/** The session watch's probe: a refused credential that renews is still served. */
-const watched = (credential: HeldCredential): Effect.Effect<SessionProblem> =>
-  probe(credential.current()).pipe(
-    Effect.flatMap(problem =>
-      problem === 'expired' && credential.renew !== undefined
-        ? Effect.map(credential.renew, renewed => (Option.isSome(renewed) ? ('served' as const) : problem))
-        : Effect.succeed(problem),
-    ),
-  )
+/** A refused credential that renews is still served: the transport reconnects with the renewed token. */
+const afterExpiry = (credential: HeldCredential, problem: SessionProblem): Effect.Effect<SessionProblem> =>
+  problem === 'expired' && credential.renew !== undefined
+    ? Effect.map(credential.renew, renewed => (Option.isSome(renewed) ? ('served' as const) : problem))
+    : Effect.succeed(problem)
+
+/** The watch's own check, on the connection the page already holds: it opens no socket of its own. */
+const watchedOn = (client: TransportClient, credential: HeldCredential): Effect.Effect<SessionProblem> =>
+  stillServed(client).pipe(Effect.flatMap(problem => afterExpiry(credential, problem)))
 
 export class LoginSession {
   static readonly stored = LoginStore.stored
@@ -357,5 +370,5 @@ export class LoginSession {
   static readonly adopt = adopt
   static readonly local = local
   static readonly localCredential = localCredential
-  static readonly watched = watched
+  static readonly watchedOn = watchedOn
 }

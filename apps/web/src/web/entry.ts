@@ -3,6 +3,7 @@ import './base.css'
 import * as BrowserSocket from '@effect/platform-browser/BrowserSocket'
 import { BrowserHost } from '@effect/ui/html'
 import type { LayoutStore } from '@maocode/docklayout'
+import type { TransportClient } from '@maocode/transport/client'
 import { type Context, Effect, Layer, Option, type Scope, Stream } from 'effect'
 import { BuildSkew } from './build-skew.ts'
 import { islandDevtools } from './effect-ui/island.ts'
@@ -87,15 +88,30 @@ const showLogin = async (props: {
 const wsOrigin = globalThis.location.origin.replace(/^http/, 'ws')
 
 /**
- * How often a served page asks whether its credential still holds. An invitation's guest session is revoked from the
- * owner's side while the page runs (`invites.revoke` → `web.guestRevoke`), and nothing else on the wire says so: the
- * transport keeps answering a dead credential with the same refusal an unexposed operation gets. One cheap read per
- * interval is how the page tells "this session is over" from "this page may not call that"; it stops with the page.
+ * Follows the session on the shell's own connection: the watch checks over it from then on, so a served page opens one
+ * WebSocket (the shell's) and never a throwaway one per check.
  */
-const sessionWatchMillis = 5_000
+const followSession = (credential: HeldCredential, client: TransportClient) => {
+  void (async () => {
+    const [{ LoginSession }, { watchHeldSession }] = await Promise.all([import('./login/session.ts'), import('./login/session-watch.ts')])
+    await Effect.runPromise(
+      watchHeldSession({
+        check: LoginSession.watchedOn(client, credential),
+        onExpired: Effect.sync(() => {
+          // The running app owns its own root: reloading is the one plain way to give the page the sign-in screen, and the
+          // fresh load finds no session, so it never mounts the app again. The address keeps the thread it was opened at.
+          LoginSession.clear()
+          globalThis.location.reload()
+        }),
+      }),
+    )
+  })()
+}
 
-/**
- * The served page: a link's code (a login link, an invitation) is traded for a session and kept; a kept session is
+/** The shell's welcome, where a served page starts following its session: it runs once the connection is live. */
+const followOnConnect = (credential: HeldCredential) => Effect.flatMap(KernelClient, client => Effect.sync(() => followSession(credential, client)))
+
+/** The served page: a link's code (a login link, an invitation) is traded for a session and kept; a kept session is
  * proven and reused. A browser holding neither, at this machine, gets the server's own credential (PP7) and skips the
  * sign-in screen; everyone else signs in.
  */
@@ -111,8 +127,8 @@ const servedConnection = async () => {
         Layer.provide(BrowserSocket.layerWebSocketConstructor),
         Layer.orDie,
       ),
+      followOnConnect(credential),
     )
-    watchSession(credential)
     return true
   }
   let session = LoginSession.stored()
@@ -151,11 +167,11 @@ const servedConnection = async () => {
         Layer.tapError(error => Effect.sync(() => (error._tag === 'Disconnected' ? undefined : strictReload()))),
         Layer.orDie,
       ),
-      Effect.flatMap(KernelClient, LoginSession.check).pipe(
-        Effect.map(problem => (problem === 'served' || problem === 'unreachable' ? undefined : strictReload())),
-      ),
+      // Follow the session on this same connection, then check it once: a refusal reloads onto the strict path below.
+      Effect.flatMap(KernelClient, client =>
+        Effect.sync(() => followSession({ current: () => token }, client)).pipe(Effect.andThen(LoginSession.check(client))),
+      ).pipe(Effect.map(problem => (problem === 'served' || problem === 'unreachable' ? undefined : strictReload()))),
     )
-    watchSession({ current: () => token })
     return
   }
   const problem = await Effect.runPromise(LoginSession.probe(token))
@@ -177,33 +193,8 @@ const servedConnection = async () => {
       error: 'this page and the server do not agree on what they can call',
       hint: 'Reload the page; if it persists, update maocode so the served page and the server come from one build.',
     })
-  mountShell(kernelClientLayer({ url: wsOrigin, token }).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor), Layer.orDie))
-  watchSession({ current: () => token })
-}
-
-/**
- * Follows a live session: when the server stops accepting it (the owner revoked the invitation, or the session
- * expired), the app gives way to the sign-in screen that says so — never a page that keeps failing quietly. A local
- * credential is renewed first (`LoginSession.watched`): a takeover's new server refuses the old one, and the person is
- * still at this machine.
- */
-const watchSession = (credential: HeldCredential) => {
-  const tick = async () => {
-    await new Promise(resolve => globalThis.setTimeout(resolve, sessionWatchMillis))
-    const { LoginSession } = await import('./login/session.ts')
-    const problem = await Effect.runPromise(LoginSession.watched(credential))
-    if (problem === 'expired') {
-      // The running app owns its own root: reloading is the one plain way to give the page the sign-in screen, and the
-      // fresh load finds no session, so it never mounts the app again. The address keeps the thread it was opened at.
-      LoginSession.clear()
-      globalThis.location.reload()
-      return
-    }
-    // Unreachable, a contract skew or a server without `@ui`: the page keeps running and asks again (the connection
-    // status already shows it reconnecting).
-    void tick()
-  }
-  void tick()
+  const credential = { current: () => token }
+  mountShell(kernelClientLayer({ url: wsOrigin, token }).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor), Layer.orDie), followOnConnect(credential))
 }
 
 /**

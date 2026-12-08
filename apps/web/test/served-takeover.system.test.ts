@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Locator, type Page } from '@playwright/test'
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Deferred, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { platform } from './dev-session.ts'
 import { runMao, servedBundle, setupLeft, startOwnedServe } from './served-app.ts'
 
@@ -84,23 +84,24 @@ describe('web: a page survives a server takeover', () => {
           yield* Effect.promise(() => page.evaluate(() => void (globalThis.window.__takeoverMarker = 1)))
           let loads = 0
           page.on('load', () => (loads += 1))
-          const sockets: Array<Promise<void>> = []
-          page.on('websocket', socket => sockets.push(new Promise(resolve => socket.on('close', () => resolve()))))
+          // The session watch's own read, on whichever connection the page holds: a takeover must not cost a socket.
+          const checked = yield* Deferred.make<void>()
+          page.on('websocket', socket =>
+            socket.on('framesent', frame => {
+              const text = String(frame.payload)
+              if (text.includes('"operation":"threads.list"') && text.includes('{"limit":1}')) Deferred.doneUnsafe(checked, Effect.void)
+            }),
+          )
 
           const restarted = yield* runMao({ bundle, home, cwd: project, args: ['serve', 'restart', '--json'] })
           assert.strictEqual(restarted.code, 0, `mao serve restart: ${restarted.stderr}${restarted.stdout}`)
           const after = 'created after the restart'
           yield* createThread(after)
           yield* seen(page.getByText(after, { exact: true }).first(), 'the thread created after the restart')
-          // The page's session watch probes on a connection of its own every few seconds: once one probe after the restart
-          // closed, a refused credential would already have reloaded the page.
-          yield* Effect.tryPromise({
-            try: async () => {
-              while (sockets.length < 2) await page.waitForEvent('websocket', { timeout: 30_000 })
-              await sockets[1]
-            },
-            catch: () => new Error(`no session probe after the restart: ${String(sockets.length)} socket(s) opened, ${String(loads)} load(s)`),
-          }).pipe(Effect.orDie)
+          // The session watch checks on the page's own connection: once one check after the restart ran there, a refused
+          // credential would already have reloaded the page.
+          const watchRan = yield* Deferred.await(checked).pipe(Effect.timeoutOption('30 seconds'))
+          assert.isTrue(Option.isSome(watchRan), "the session watch checked on the page's connection after the restart")
 
           assert.strictEqual(loads, 0, 'the page did not reload')
           assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => globalThis.window.__takeoverMarker)), 1, 'the window kept its state')

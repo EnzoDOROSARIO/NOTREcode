@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Page } from '@playwright/test'
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Deferred, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { platform } from './dev-session.ts'
 import { mintOwnerLink, servedBundle, setupLeft, startServe } from './served-app.ts'
 
@@ -47,10 +47,26 @@ describe('web: the served page boots on one connection', () => {
           yield* Effect.promise(() => composer(page).waitFor({ state: 'visible', timeout: 0 }))
 
           const sockets: Array<string> = []
-          page.on('websocket', socket => sockets.push(socket.url()))
+          // The session watch's own read, on whichever connection the page holds: it must not cost a socket.
+          const checked = yield* Deferred.make<void>()
+          let checks = 0
+          page.on('websocket', socket => {
+            sockets.push(socket.url())
+            socket.on('framesent', frame => {
+              const text = String(frame.payload)
+              if (!text.includes('"operation":"threads.list"') || !text.includes('{"limit":1}')) return
+              checks += 1
+              if (checks === 2) Deferred.doneUnsafe(checked, Effect.void)
+            })
+          })
           yield* Effect.promise(() => page.reload())
           yield* Effect.promise(() => composer(page).waitFor({ state: 'visible', timeout: 0 }))
           assert.strictEqual(sockets.length, 1, `one connection before the composer, got ${sockets.length}: ${sockets.join(', ')}`)
+          // Two of its intervals pass on that same connection and no second socket opens (it used to open one per check,
+          // about every 5 s for as long as the page stayed open).
+          const twoChecks = yield* Deferred.await(checked).pipe(Effect.timeoutOption('30 seconds'))
+          assert.isTrue(Option.isSome(twoChecks), "the session watch checked twice on the page's connection")
+          assert.strictEqual(sockets.length, 1, `the page holds its one connection, got ${sockets.length}: ${sockets.join(', ')}`)
 
           // The owner ends this browser's session from another client: the next load cannot enter the app.
           const stored = yield* Schema.decodeUnknownEffect(Stored)(
