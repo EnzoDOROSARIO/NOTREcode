@@ -1,10 +1,23 @@
 # Settings › Harnesses: what a person waits for, and what a read costs
 
-The Harnesses section opens with `harness.updatePlan`, whose first step is `harness.versions`: one `--version` probe per
-CLI on the machine. The version read now answers from an in-process cache keyed by what `PATH` resolves to (the
-executable's size and mtime), so a second read spawns nothing. Measured 2026-12-08, Apple M4 (macOS, Node 24.11.1), on
-the built CLI bundle (`node apps/cli/build.ts --no-binaries`), each build on its own fresh scratch home.
+The Harnesses section opens with `harness.updatePlan`, whose first step is `harness.versions`: one `--version` probe per CLI
+on the machine. Measured 2026-12-08, Apple M4 (macOS, Node 24.11.1), one scratch home per build, each command a fresh
+process, median of 3, against the source CLI (`node apps/cli/src/main.ts`, the extra process start is in both sides):
 
+| command                | before caching | after caching |
+| ---------------------- | -------------- | ------------- |
+| `mao harness versions` | 1653 ms        | 2 708 ms      |
+| `mao harness plan`     | 2108 ms        | 2 494 ms      |
+
+The span tree of the before read was all probes — claude 27 ms, codex 89 ms, opencode 238 ms, copilot 444 ms, vibe 117 ms,
+cursor 1046 ms, two at a time — 1451 ms of a 1452 ms `harness.versions`. After the change the same read's trace is 540–650 ms
+of `harness.versions` (the second read of a warm home does not spawn a CLI at all) while the process still spends ~1.6–2.5 s
+on top of it: see the change description for the split.
+
+The Harnesses section opens with `harness.updatePlan`, whose first step is `harness.versions`: one `--version` probe per CLI
+on the machine. The version read now answers from an in-process cache keyed by what `PATH` resolves to (the executable's
+size and mtime), so a second read spawns nothing. Measured 2026-12-08, Apple M4 (macOS, Node 24.11.1), on the built CLI
+bundle (`node apps/cli/build.ts --no-binaries`), each build on its own fresh scratch home.
 ## What he sees: Settings › Harnesses, from opening the section to rows drawn
 
 One `mao serve --port 0` per build with `plugins enable tracing` on a fresh home, owner link minted from
