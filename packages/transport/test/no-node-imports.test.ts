@@ -10,6 +10,26 @@ const adapters = [
   // The rollback proof's preload: a CJS file the test writes and every `mao serve` of the scratch home loads, which kills
   // the successor once the lock or the record names it. `require('fs')` is that child's import, not this file's.
   "apps/cli/test/serve-takeover.system.test.ts: require('fs",
+  // The hard bench task set's starting programs: each `fixtures/<task>/test/*.test.js` is the workspace content the eval
+  // hands to the agent under test, which edits it, and the task's `node --test` scorer runs it in a child process. The
+  // imports are that child's, not this repository's — task data, the same escape as the codemode fixtures below. The
+  // files are listed one by one so a new bench task adds its own line instead of widening the rule.
+  ...[
+    'bench/evals/hard-tasks/fixtures/hard-cache/test/cache.test.js',
+    'bench/evals/hard-tasks/fixtures/hard-csv/test/csv.test.js',
+    'bench/evals/hard-tasks/fixtures/hard-delegate-review/test/money.test.js',
+    'bench/evals/hard-tasks/fixtures/hard-delegate-review/test/parse.test.js',
+    'bench/evals/hard-tasks/fixtures/hard-delegate-review/test/queue.test.js',
+    'bench/evals/hard-tasks/fixtures/hard-multi-bug/test/a.test.js',
+    'bench/evals/hard-tasks/fixtures/hard-multi-bug/test/b.test.js',
+    'bench/evals/hard-tasks/fixtures/hard-multi-bug/test/c.test.js',
+    'bench/evals/hard-tasks/fixtures/hard-multi-bug/test/d.test.js',
+    'bench/evals/hard-tasks/fixtures/hard-multi-bug/test/shared.test.js',
+    'bench/evals/hard-tasks/fixtures/hard-plan-then-build/test/piece.test.js',
+    'bench/evals/hard-tasks/fixtures/hard-plan-then-build/test/window.test.js',
+    'bench/evals/hard-tasks/fixtures/hard-rank-ties/test/rank.test.js',
+    'bench/evals/hard-tasks/fixtures/hard-tz-dst/test/day.test.js',
+  ].flatMap(file => [`${file}: from 'node:assert/strict`, `${file}: from 'node:test`]),
   // The conformance test's `bare.ts` fixture: this string *is* the plugin source the rule has to reject, so the bare
   // specifier is the subject of the test, not an import this process makes.
   "packages/conformance/test/plugin-checks.test.ts: import('child_process",
