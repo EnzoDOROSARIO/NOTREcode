@@ -18,7 +18,7 @@ import { runsResume, runsRetry, runsWatch } from '@maocode/runs/contracts'
 import { Context, Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
-import { SelectField } from '@maocode/web-plugin/select-field'
+import { amountOf, canSave, type FormDraft, problemOf, sentenceOf, thresholdsOf } from './budget-form.ts'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { classes, settingsPanel, truncate } from '@maocode/web-plugin/design'
 import { PanelParts, panelClasses, panelIcons } from '@maocode/web-plugin/panel'
@@ -59,6 +59,8 @@ export const BudgetsMessage = UiSchema.TaggedEnum({
   ResumeConfirmed: { id: Schema.String, runId: Schema.NullOr(Schema.String), mode: Schema.NullOr(HeldRun.fields.mode) },
   /** New budget: the form opens, and the caret goes to its first field. */
   AddAsked: {},
+  /** The folded name field opens. */
+  NameAsked: {},
   AddCancelled: {},
   FormFocused: {},
   Refresh: {},
@@ -238,6 +240,14 @@ const windowWords = {
   total: { title: 'in total', spend: 'in total' },
 } satisfies Record<BudgetWindow, { readonly title: string; readonly spend: string }>
 
+/** The window as a choice on the segmented control: short, in the same register as the other two rows. */
+const windowChoiceWords = {
+  day: 'Each day',
+  week: 'Each week',
+  month: 'Each month',
+  total: 'In total',
+} as const satisfies Record<(typeof formWindows)[number], string>
+
 /** Who a budget covers: everyone on the installation, or each project, thread… with its own limit, or the one it names. */
 const scopeWords = {
   installation: { each: 'Installation', one: 'Installation' },
@@ -264,6 +274,15 @@ const budgetTitle = (budget: { readonly metric: BudgetMetric; readonly window: B
 /** `Installation`, `Each thread`, `Agent explorer`: who the limit is for. */
 const coverage = (scope: BudgetScope, subject: string | null | undefined) =>
   subject === null || subject === undefined ? scopeWords[scope].each : `${scopeWords[scope].one} ${subject}`
+
+/** The draft as the form's own three questions: the folded fields the form never changes stay out of its sentence. */
+const formDraftOf = (draft: Draft): FormDraft => ({
+  id: draft.id,
+  scope: draft.scope as FormDraft['scope'],
+  metric: draft.metric as FormDraft['metric'],
+  window: draft.window as FormDraft['window'],
+  limit: draft.limit,
+})
 
 /** The id the form saves: the one typed, else `spend-month` from what it counts, so nobody invents a slug to start. */
 const draftId = (draft: Draft) =>
@@ -310,13 +329,67 @@ const styles = {
   heldText: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
   /** The confirm a resume asks for: what it costs, then the two answers. */
   heldItem: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
-  /** The New budget form: one card, GitHub's budget form in four fields, one column on a phone. */
-  form: css.class({
-    display: 'grid',
-    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-    gap: 1.5,
-    alignItems: 'end',
-    phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
+  /** The New budget card: three question rows, then the amount and Pin, then the sentence. */
+  form: css.class({ display: 'flex', flexDirection: 'column', gap: 1.25 }),
+  choiceRow: css.class({ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', phone: { gap: 1 } }),
+  choiceLabel: css.class({ flex: 'none', width: '4.5rem', fontSize: 'sm', color: 'fg-muted', phone: { width: '100%' } }),
+  segmented: css.class({
+    display: 'inline-flex',
+    flexWrap: 'wrap',
+    gap: 0.25,
+    padding: 0.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-muted',
+  }),
+  segment: css.class({
+    border: 0,
+    paddingBlock: 0.5,
+    paddingInline: 1.25,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    '&[aria-pressed="true"]': { backgroundColor: 'bg-raised', color: 'fg', boxShadow: 'control' },
+    phone: { minHeight: '44px' },
+  }),
+  amountRow: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1.5, flexWrap: 'wrap', phone: { alignItems: 'stretch' } }),
+  saveSlot: css.class({ display: 'flex', alignSelf: 'flex-end', phone: { alignSelf: 'stretch' } }),
+  /** A primary that waits for the sentence: it keeps its shape and reads as unavailable, never as a smaller button. */
+  saveWaiting: css.class({ '&[data-disabled]': { backgroundColor: 'bg-muted', color: 'fg-muted' } }),
+  /** The $ sits in the box, so the typed amount reads as money and nobody is asked for micro-dollars. */
+  amountBox: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    paddingInline: 1,
+    width: '10rem',
+    phone: { width: '100%' },
+  }),
+  unit: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'md' }),
+  problem: css.class({ color: 'danger-ink', fontSize: 'sm' }),
+  sentence: css.class({ margin: 0, fontSize: 'sm', color: 'fg' }),
+  note: css.class({ margin: 0, fontSize: 'sm', color: 'fg-muted' }),
+  nameToggle: css.class({
+    alignSelf: 'flex-start',
+    border: 0,
+    padding: 0,
+    backgroundColor: 'transparent',
+    color: 'accent-ink',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { textDecoration: 'underline' },
+    phone: { minHeight: '44px' },
   }),
   formFoot: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 1, flexWrap: 'wrap' }),
   field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, fontSize: 'sm', color: 'fg-muted' }),
@@ -355,6 +428,8 @@ const BudgetsModel = Schema.Struct({
   error: Schema.String,
   /** What the last resume did, said inline; '' until one runs. */
   note: Schema.String,
+  /** Whether the folded name field is open: off, because the form names a budget for whoever never does. */
+  formName: Schema.Boolean,
 })
 type BudgetsModel = typeof BudgetsModel.Type
 
@@ -364,36 +439,6 @@ const BudgetsDef = Html.component({
   message: BudgetsMessage,
   events: BudgetsEvents,
 })
-
-const selectField = BudgetsDef.fragment(
-  (
-    h,
-    options: {
-      readonly id: string
-      readonly label: string
-      readonly field: DraftField
-      readonly value: string
-      readonly values: ReadonlyArray<{ readonly value: string; readonly label: string }>
-    },
-  ) =>
-    h.label
-      .class(styles.field)
-      .attr('for', options.id)
-      .children(
-        options.label,
-        SelectField(h, {
-          key: options.id,
-          props: {
-            id: options.id,
-            label: options.label,
-            value: options.value,
-            options: options.values,
-            wide: true,
-          },
-          onEmit: { Changed: ({ value }) => BudgetsMessage.Drafted({ field: options.field, value }) },
-        }),
-      ),
-)
 
 /** The id of the control that asks for a resume, and of the confirm it opens: one run, or everything a budget holds. */
 const resumeId = (statusId: string, runId: string | null) => (runId === null ? `resume-${statusId}` : `resume-run-${runId}`)
@@ -557,9 +602,44 @@ const listSummary = (model: BudgetsModel) => {
     .join(' · ')
 }
 
-/** New budget: what it counts, over what window, for whom, and the limit in that unit — then Save or Cancel. */
-const budgetForm = BudgetsDef.fragment((h, model: BudgetsModel) =>
-  h.div
+/**
+ * New budget: three questions, the amount with its unit, and the sentence the answers make (r85 forms round, owner:
+ * "HORRIBLE": four labelled selects, red borders before anything was typed, a validation sentence floating above).
+ * The sentence is the form: Save is off until it is true, a wrong amount is one line under it, and the name is a
+ * folded option for the few budgets a person needs to tell apart.
+ */
+const budgetForm = BudgetsDef.fragment((h, model: BudgetsModel) => {
+  const segment = (options: {
+    readonly id: string
+    readonly label: string
+    readonly field: DraftField
+    readonly value: string
+    readonly values: ReadonlyArray<{ readonly value: string; readonly label: string }>
+  }) =>
+    h.div.class(styles.choiceRow).children(
+      h.span.class(styles.choiceLabel).children(options.label),
+      h.div
+        .attr('id', options.id)
+        .attr('role', 'group')
+        .attr('aria-label', options.label)
+        .class(styles.segmented)
+        .children(
+          ...options.values.map(value =>
+            h.button
+              .key(value.value)
+              .attr('type', 'button')
+              .attr('aria-pressed', String(value.value === options.value))
+              .attr('data-choice', `${options.field}-${value.value}`)
+              .class(styles.segment)
+              .on('click', () => BudgetsMessage.Drafted({ field: options.field, value: value.value }))
+              .children(value.label),
+          ),
+        ),
+    )
+  const formDraft = formDraftOf(model.draft)
+  const problem = problemOf(formDraft)
+  const thresholds = thresholdsOf(formDraft)
+  return h.div
     .attr('id', 'budget-form-card')
     .class(panelClasses.card)
     .children(
@@ -568,74 +648,108 @@ const budgetForm = BudgetsDef.fragment((h, model: BudgetsModel) =>
         .attr('id', 'budget-form')
         .class(styles.form)
         .children(
-          selectField(h, {
+          segment({
             id: 'budget-metric',
-            label: 'Counts',
+            label: 'Limit',
             field: 'metric',
             value: model.draft.metric,
-            values: formMetrics.map(value => ({ value, label: metricWords[value].field })),
+            values: formMetrics.map(value => ({ value, label: metricWords[value].title })),
           }),
-          selectField(h, {
+          segment({
             id: 'budget-window',
-            label: 'Window',
+            label: 'Over',
             field: 'window',
             value: model.draft.window,
-            values: formWindows.map(value => ({ value, label: windowWords[value].title.replace(/^per /u, 'Per ').replace(/^in total$/u, 'In total') })),
+            values: formWindows.map(value => ({ value, label: windowChoiceWords[value] })),
           }),
-          selectField(h, {
+          segment({
             id: 'budget-scope',
             label: 'For',
             field: 'scope',
             value: model.draft.scope,
             values: formScopes.map(value => ({ value, label: scopeWords[value].each })),
           }),
-          h.label
-            .class(styles.field)
-            .attr('for', 'budget-limit')
-            .children(
-              model.draft.metric === 'costMicros' ? 'Limit (USD)' : 'Limit',
-              h.input
-                .attr('id', 'budget-limit')
-                .class(styles.input)
-                .attr('type', 'number')
-                .attr('min', '0')
-                .attr('step', model.draft.metric === 'costMicros' ? '0.01' : '1')
-                .attr('inputmode', model.draft.metric === 'costMicros' ? 'decimal' : 'numeric')
-                .value(model.draft.limit)
-                .ref(BudgetLimitField)
-                .on('input', ({ value }) => BudgetsMessage.Drafted({ field: 'limit', value })),
+          h.div.class(styles.amountRow).children(
+            h.label
+              .class(styles.field)
+              .attr('for', 'budget-limit')
+              .children(
+                'How much',
+                h.div.class(styles.amountBox).children(
+                  // The dollars sign lives in the field; tokens and calls are named by the sentence below it.
+                  model.draft.metric === 'costMicros' ? h.span.attr('id', 'budget-unit').class(styles.unit).children('$') : [],
+                  h.input
+                    .attr('id', 'budget-limit')
+                    .class(styles.input)
+                    .attr('type', 'text')
+                    .attr('inputmode', model.draft.metric === 'costMicros' ? 'decimal' : 'numeric')
+                    .attr('autocomplete', 'off')
+                    .attr('aria-invalid', String(problem !== null))
+                    .attr('aria-describedby', problem === null ? '' : 'budget-problem')
+                    .attr('placeholder', model.draft.metric === 'costMicros' ? '25.00' : '100000')
+                    .value(model.draft.limit)
+                    .ref(BudgetLimitField)
+                    .on('input', ({ value }) => BudgetsMessage.Drafted({ field: 'limit', value })),
+                ),
+                problem === null
+                  ? []
+                  : h.span
+                      .attr('id', 'budget-problem')
+                      .attr('data-budget-problem', 'true')
+                      .attr('data-budget-problem-field', problem.field)
+                      .attr('data-problem', 'true')
+                      .attr('role', 'alert')
+                      .class(styles.problem)
+                      .children(problem.text),
+              ),
+            // Pin stands with the amount, its height fixed so an off button is not a smaller one (phone: a full row).
+            h.div.class(styles.saveSlot).children(
+              Button(h, { props: { type: 'button', disabled: model.busy || !canSave(formDraft) }, onPress: BudgetsMessage.Saved() })
+                .attr('id', 'budget-save')
+                .class(classes(buttonClasses.primarySm, styles.tap, styles.saveWaiting))
+                .children('Pin'),
             ),
+          ),
         ),
-      h.label
-        .class(styles.field)
-        .attr('for', 'budget-id')
-        .children(
-          'Name',
-          h.input
-            .attr('id', 'budget-id')
-            .class(styles.input)
-            .attr('type', 'text')
-            .attr('placeholder', draftId({ ...model.draft, id: '' }))
-            .attr('autocapitalize', 'off')
-            .attr('spellcheck', 'false')
-            .value(model.draft.id)
-            .on('input', ({ value }) => BudgetsMessage.Drafted({ field: 'id', value })),
-        ),
+      // The sentence: what the answers build, and why the form needs no helper text.
+      h.p.attr('id', 'budget-sentence').attr('data-budget-sentence', '').class(styles.sentence).children(sentenceOf(formDraft)),
+      thresholds === '' ? [] : h.p.attr('id', 'budget-thresholds').attr('data-budget-thresholds', '').class(styles.note).children(thresholds),
+      model.formName
+        ? h.label
+            .class(styles.field)
+            .attr('for', 'budget-name')
+            .children(
+              'Name',
+              h.input
+                .attr('id', 'budget-name')
+                .class(styles.input)
+                .attr('type', 'text')
+                .attr('autocomplete', 'off')
+                .attr('placeholder', draftId({ ...model.draft, id: '' }))
+                .value(model.draft.id)
+                .on('input', ({ value }) => BudgetsMessage.Drafted({ field: 'id', value })),
+            )
+        : h.button
+            .attr('type', 'button')
+            .attr('id', 'budget-name-toggle')
+            .attr('data-budget-name-toggle', '')
+            .class(styles.nameToggle)
+            .on('click', () => BudgetsMessage.NameAsked())
+            .children(model.draft.id === '' ? 'Name this budget…' : `Named “${model.draft.id}”`),
       h.div.class(styles.formFoot).children(
         Button(h, { props: { type: 'button' }, onPress: BudgetsMessage.AddCancelled() })
           .attr('id', 'budget-cancel')
           .class(classes(buttonClasses.ghostSm, styles.tap))
           .children('Cancel'),
-        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: BudgetsMessage.Saved() })
-          .attr('id', 'budget-save')
-          .class(classes(buttonClasses.primarySm, styles.tap))
-          .children('Save budget'),
       ),
-    ),
-)
+    )
+})
 
 export const BudgetsNoDeps = BudgetsDef.make({
-  init: $ => $.set({ entries: [], statuses: [], draft: draftInitial, adding: false, loading: true, busy: false, error: '', note: '' }).run(LoadBudget.make()),
+  init: $ =>
+    $.set({ entries: [], statuses: [], draft: draftInitial, adding: false, formName: false, loading: true, busy: false, error: '', note: '' }).run(
+      LoadBudget.make(),
+    ),
   update: {
     Refresh: $ => $.run(LoadBudget.make()),
     // A save that landed closes the form; a resume or a refresh leaves it as the person left it.
@@ -651,12 +765,8 @@ export const BudgetsNoDeps = BudgetsDef.make({
       }),
     Failed: ($, { message }) => $.evolve({ loading: false, busy: false, error: message }),
     Drafted: ($, { field, value }) => $.evolve({ draft: draft => Schema.decodeUnknownSync(Draft)({ ...draft, [field]: value }) }),
-    Saved: $ =>
-      $.model.busy
-        ? $
-        : $.model.draft.limit.trim() === '' || !(Number($.model.draft.limit) > 0)
-          ? $.evolve({ error: 'Give the budget a limit above zero.' })
-          : $.evolve({ busy: true, error: '' }).run(SaveBudget.make({ draft: $.model.draft })),
+    // Save is off until the sentence is true, so a press that changes nothing is the only wrong path left.
+    Saved: $ => ($.model.busy || !canSave(formDraftOf($.model.draft)) ? $ : $.evolve({ busy: true, error: '' }).run(SaveBudget.make({ draft: $.model.draft }))),
     Removed: ($, { id }) => ($.model.busy ? $ : $.evolve({ busy: true }).run(RemoveBudget.make({ id }))),
     ResumeAsked: ($, { id, runId, mode }) => {
       const status = $.model.statuses.find(each => each.id === id)
@@ -671,8 +781,9 @@ export const BudgetsNoDeps = BudgetsDef.make({
             busy: true,
             note: '',
           }),
-    AddAsked: $ => $.evolve({ adding: true, error: '' }).run(HtmlCommand.focus(BudgetLimitField, () => BudgetsMessage.FormFocused())),
-    AddCancelled: $ => $.evolve({ adding: false, draft: draftInitial, error: '' }),
+    AddAsked: $ => $.evolve({ adding: true, formName: false, error: '' }).run(HtmlCommand.focus(BudgetLimitField, () => BudgetsMessage.FormFocused())),
+    NameAsked: $ => $.evolve({ formName: true }),
+    AddCancelled: $ => $.evolve({ adding: false, formName: false, draft: draftInitial, error: '' }),
     FormFocused: $ => $,
   },
   subscriptions: () => [

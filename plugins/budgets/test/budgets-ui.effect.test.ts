@@ -85,11 +85,14 @@ describe('Budgets on Effect UI', () => {
         .resolve(HtmlCommand.Focus, { found: false })
         .expect(Locator.attr('id', 'budget-form-card'))
         .toExist()
-        // The limit is asked in dollars, and the budget names itself from what it counts unless told.
-        .expect(Locator.inside(Locator.attr('id', 'budget-form'), Locator.attr('step', '0.01')))
+        // The limit is asked in dollars (the sign in the field), and the budget names itself from what it counts.
+        .expect(Locator.inside(Locator.attr('id', 'budget-form-card'), Locator.attr('id', 'budget-unit')))
+        .toHaveText('$')
+        // The name is folded: the form names the budget from what it counts, until a person asks to name it.
+        .expect(Locator.attr('id', 'budget-name-toggle'))
         .toExist()
-        .expect(Locator.attr('placeholder', 'spend-month'))
-        .toExist()
+        .expect(Locator.attr('id', 'budget-name'))
+        .toBeAbsent()
         .click(HtmlLocator.role('button', { name: 'Cancel' }))
         .expect(Locator.attr('id', 'budget-form-card'))
         .toBeAbsent()
@@ -166,7 +169,9 @@ describe('Budgets on Effect UI', () => {
       const s = yield* Story.make(BudgetsNoDeps, {})
       assert.deepStrictEqual(s.subscriptions, ['budgetRefresh'])
       s.resolve(LoadBudget, loaded('budgets-empty')).send(BudgetsMessage.AddAsked()).resolve(HtmlCommand.Focus, { found: true }).send(BudgetsMessage.Saved())
-      assert.strictEqual(s.model.error, 'Give the budget a limit above zero.', 'no limit, nothing saved')
+      // Save is off until the sentence is true, so a press with no limit changes nothing and says nothing wrong.
+      assert.strictEqual(s.model.error, '', 'no limit, nothing saved and nothing red')
+      assert.strictEqual(s.model.busy, false, 'no save was sent')
       s.send(BudgetsMessage.Drafted({ field: 'limit', value: '25' }))
         .send(BudgetsMessage.Saved())
         .expectExact(SaveBudget.make({ draft: { id: '', scope: 'installation', metric: 'costMicros', window: 'month', limit: '25' } }))

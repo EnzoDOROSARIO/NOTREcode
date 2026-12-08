@@ -469,3 +469,48 @@ $ mao improve proposals
 <id>  open  plugin-fix  Bound or speed up tools.grep  (2 hits, 2 thread(s))
 [exit 0]
 
+$ mao budgets list
+error: no budget defined (budgets are off)
+hint: mao budgets set cap --scope project --metric calls --window day --limit 10
+[exit 1]
+
+$ mao budgets set spend-day --metric costMicros --window day --limit 5 --scope installation
+enabled budgets
+created spend-day
+  state      on
+  scope      installation
+  metric     costMicros
+  window     day
+  limit      $0.0000
+  thresholds alert 80% pause 100% deny
+  source     stored
+[exit 0]
+
+$ mao budgets set tokens-month --metric tokens --window month --limit 2000000 --scope project
+created tokens-month
+  state      on
+  scope      project
+  metric     tokens
+  window     month
+  limit      2000000 tokens
+  thresholds alert 80% pause 100% deny
+  source     stored
+[exit 0]
+
+$ mao budgets list
+BUDGET        SCOPE         METRIC        SPENT    LIMIT     LEFT  RESETS
+spend-day     installation  costMicros  $0.0000  $0.0000  $0.0000  23h
+tokens-month  project       tokens               2000000
+[exit 0]
+
+$ mao budgets set spend-day --metric costMicros --window day --limit 5000000 --scope installation
+updated spend-day
+  state      on
+  scope      installation
+  metric     costMicros
+  window     day
+  limit      $5.0000
+  thresholds alert 80% pause 100% deny
+  source     stored
+[exit 0]
+
