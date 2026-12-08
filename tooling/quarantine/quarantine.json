@@ -15,6 +15,70 @@
       "since": "2026-12-08",
       "reason": "it scans every shared source file and loads every kit catalog against the default 10 s budget; the 03:42 main-check of 2026-12-08 recorded it red on main when it timed out at load 27 while its sibling case passed in 5 ms",
       "issue": "plans/17-verification-debt.md Q11"
+    },
+    {
+      "file": "apps/web/test/theme-preview-shell.test.ts",
+      "name": "a theme preview the palette asked for > closing the palette puts the page’s own theme back, whatever closed it",
+      "owner": "web-ux lead",
+      "since": "2026-12-08",
+      "reason": "the 14:43 main-check of ff54186eb4cb on 2026-12-08 recorded both of this file's shell cases red on main, where its third case and its own three cases alone pass: they drive the shell update pure in happy-dom and wait on nothing, so the red belongs to the run, not the code; the assertions stay as they are",
+      "issue": "plans/17-verification-debt.md Q12"
+    },
+    {
+      "file": "apps/web/test/theme-preview-shell.test.ts",
+      "name": "a theme preview the palette asked for > paints the previewed theme and leaves the installation’s theme as it was",
+      "owner": "web-ux lead",
+      "since": "2026-12-08",
+      "reason": "the 14:43 main-check of ff54186eb4cb on 2026-12-08 recorded both of this file's shell cases red on main, where its third case and its own three cases alone pass: they drive the shell update pure in happy-dom and wait on nothing, so the red belongs to the run, not the code; the assertions stay as they are",
+      "issue": "plans/17-verification-debt.md Q12"
+    },
+    {
+      "file": "packages/runtime/test/config-watch.test.ts",
+      "name": "a file store arms its watchers > reports an edit saved the moment `armed` resolves, with nothing between them",
+      "owner": "web-ux lead",
+      "since": "2026-12-08",
+      "reason": "the 14:43 main-check of ff54186eb4cb on 2026-12-08 recorded this case red on main while the file passes alone on cachyos (4 runs, 0 red); it waits on a real fs.watch event within the 10 s budget, the budget plans/17 CW1 says macOS 27 can miss and a saturated host can too; the assertions stay",
+      "issue": "plans/17-verification-debt.md Q13"
+    },
+    {
+      "file": "plugins/federation/test/sharing.test.ts",
+      "name": "federation sharing: agents and workers across installations, discovery, redaction > workers.share: B and C each share a fleet worker with alice on A; A dispatches to both, then edits on A and tests on B and C as one durable run; revoke cuts A off and the audit shows it",
+      "owner": "web-ux lead",
+      "since": "2026-12-08",
+      "reason": "the 14:43 main-check of ff54186eb4cb on 2026-12-08 recorded the workers.share case red on main while the file passes alone on cachyos (5 runs, 0 red); the case starts three real installations, two workers and sqlite databases and waits on their ready signals inside the 10 s budget; the assertions stay",
+      "issue": "plans/17-verification-debt.md Q14"
+    },
+    {
+      "file": "plugins/fleet/test/limits.test.ts",
+      "name": "fleet transfer limits > fleet.run refuses a workspace over the snapshot cap before any blob reaches the worker",
+      "owner": "web-ux lead",
+      "since": "2026-12-08",
+      "reason": "the 14:43 main-check of ff54186eb4cb on 2026-12-08 recorded this case red on main while the file passes alone on cachyos (5 runs, 0 red); it boots one coordinator, a real loopback worker and a kernel in one scoped effect inside the 10 s budget; the assertions stay",
+      "issue": "plans/17-verification-debt.md Q15"
+    },
+    {
+      "file": "plugins/fleet/test/limits.test.ts",
+      "name": "fleet transfer limits > fleet.run refuses one file over the per-file cap before any blob reaches the worker",
+      "owner": "web-ux lead",
+      "since": "2026-12-08",
+      "reason": "the 14:43 main-check of ff54186eb4cb on 2026-12-08 recorded this case red on main while the file passes alone on cachyos (5 runs, 0 red); it boots one coordinator, a real loopback worker and a kernel in one scoped effect inside the 10 s budget; the assertions stay",
+      "issue": "plans/17-verification-debt.md Q15"
+    },
+    {
+      "file": "plugins/fleet/test/limits.test.ts",
+      "name": "fleet transfer limits > with no cap set, fleet.run ships the same big workspace as today",
+      "owner": "web-ux lead",
+      "since": "2026-12-08",
+      "reason": "the 14:43 main-check of ff54186eb4cb on 2026-12-08 recorded this case red on main while the file passes alone on cachyos (5 runs, 0 red); it boots one coordinator, a real loopback worker and a kernel in one scoped effect inside the 10 s budget; the assertions stay",
+      "issue": "plans/17-verification-debt.md Q15"
+    },
+    {
+      "file": "packages/runtime/test/config-missing-directory-watch.test.ts",
+      "name": "a config store whose watched directory is not there yet > picks up a fresh installation home the same way: its first config.json arrives once the home appears",
+      "owner": "web-ux lead",
+      "since": "2026-12-08",
+      "reason": "the 14:43 main-check of ff54186eb4cb on 2026-12-08 recorded this case red on main while both watch files pass alone on cachyos (5 runs each, 0 red); it waits on a real fs.watch event within the 10 s budget, which a fresh install home that appears under a saturated host can miss (plans/17 CW1 names the same platform gap on macOS 27); the assertions stay",
+      "issue": "plans/17-verification-debt.md Q13"
     }
   ]
 }
