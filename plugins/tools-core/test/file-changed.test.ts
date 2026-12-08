@@ -137,21 +137,21 @@ describe('the file-changed injection', () => {
 
       const keeping = makeReadLedger({ readAt: true })
       yield* keeping.record(absolute, info).pipe(withInvocation(agentIn('thread-a')))
-      const first = keeping.snapshot('thread-a')
+      const first = yield* keeping.snapshot('thread-a')
       assert.isFalse(first instanceof Map, 'a map would let a caller drop a receipt and allow a blind write')
       assert.deepStrictEqual(
         first.map(([file]) => file),
         [absolute],
         'the receipt names the absolute path the tools resolve to',
       )
-      assert.notStrictEqual(first, keeping.snapshot('thread-a'), 'every call is a fresh copy')
-      assert.deepStrictEqual(keeping.snapshot('thread-b'), [], 'receipts are per thread, as the write guard reads them')
+      assert.notStrictEqual(first, yield* keeping.snapshot('thread-a'), 'every call is a fresh copy')
+      assert.deepStrictEqual(yield* keeping.snapshot('thread-b'), [], 'receipts are per thread, as the write guard reads them')
       assert.isNumber(first[0]?.[1].readAt, 'enabled, a receipt carries the moment it was read')
 
       // Off: the same map, the same record, and no clock read at all.
       const plain = makeReadLedger()
       yield* plain.record(absolute, info).pipe(withInvocation(agentIn('thread-a')))
-      assert.isUndefined(plain.snapshot('thread-a')[0]?.[1].readAt, 'off, a receipt carries no time')
+      assert.isUndefined((yield* plain.snapshot('thread-a'))[0]?.[1].readAt, 'off, a receipt carries no time')
     }),
   )
 

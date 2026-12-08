@@ -13,11 +13,13 @@ import {
 import { contribute, CurrentInvocation, definePlugin, type Participant } from '@maocode/kernel'
 import { SharedServerEnvironment } from '@maocode/runtime-contracts/shared-server'
 import { Effect, Option } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { shellEnvironment, toolOperations, workspaceRoot } from './contracts.ts'
 import { type FileChangedOptions, makeFileChanged, resolveFileChanged } from './file-changed.ts'
 import { fsContributions } from './fs-tools.ts'
 import { defaultLimits, type ToolLimits } from './limits.ts'
 import { makeReadLedger } from './read-ledger.ts'
+import { makeReadReceiptStore } from './read-receipts-store.ts'
 import { revealFile } from './reveal-file.ts'
 import { type ResolvedSandbox, resolveSandbox, type SandboxOptions } from './sandbox-settings.ts'
 import { sandboxContributions } from './sandbox.ts'
@@ -70,8 +72,12 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
       })
       const fileChanged = resolveFileChanged(options.fileChanged)
       // One ledger for both: the guard reads it, and the reminder reads the same receipts. Off, no receipt carries a
-      // read time and the generation gets no contribution.
-      const ledger = makeReadLedger({ readAt: fileChanged.enabled })
+      // read time and the generation gets no contribution. With storage (the CLI, a server) the receipts outlive this
+      // process, so an approval that resumes the turn in another process still knows what the thread read; without one
+      // (a browser page, a bare kernel) they are this process's own.
+      const sql = yield* Effect.serviceOption(SqlClient.SqlClient)
+      const receipts = Option.isSome(sql) ? yield* makeReadReceiptStore(sql.value) : undefined
+      const ledger = makeReadLedger(receipts === undefined ? { readAt: fileChanged.enabled } : { readAt: fileChanged.enabled, store: receipts })
       const changed = fileChanged.enabled ? yield* makeFileChanged(fileChanged, ledger) : undefined
       const files = yield* fsContributions({ resolve, ledger, limits })
       const reveal = yield* revealFile({ resolve, localParticipant: options.localParticipant })

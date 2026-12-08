@@ -15,6 +15,17 @@ export interface ReadReceipt extends Version {
 
 const ownerOf = (invocation: Invocation): string => invocation.scope.thread ?? `participant:${invocation.participant.id}`
 
+/**
+ * Where receipts outlive this process: the installation's SQLite, so an approval resumed by another process (the CLI is
+ * one process per command) still knows what the thread read. Absent where a kernel has no store (a browser page, a bare
+ * kernel in a unit test), and the ledger then keeps the receipts of this process only.
+ */
+export interface ReadReceiptStore {
+  readonly record: (owner: string, absolute: string, receipt: ReadReceipt) => Effect.Effect<void>
+  readonly receipt: (owner: string, absolute: string) => Effect.Effect<ReadReceipt | undefined>
+  readonly all: (owner: string) => Effect.Effect<ReadonlyArray<readonly [string, ReadReceipt]>>
+}
+
 /** The one place a stat becomes a receipt's metadata, so the guard and the reminder never disagree. */
 const versionOf = (info: FileSystem.File.Info): Version => ({
   mtime: Option.getOrUndefined(info.mtime)?.getTime(),
@@ -26,14 +37,16 @@ const sameVersion = (left: Version, right: Version): boolean => left.mtime === r
 
 /**
  * Read receipts per thread (or per participant outside a thread). A thread may overwrite a file only after reading
- * it, and only while it is unchanged since. Receipts live with the plugin generation: a reload forgets them, which
- * costs one re-read and never allows a blind write.
+ * it, and only while it is unchanged since. This process's receipts live in memory; with a store they also survive it,
+ * so a turn resumed by another process (or after a keeper restart) still knows what the thread read. Missing both, a
+ * write is refused (`never-read`) rather than allowed blind.
  *
  * `readAt` keeps the time of each receipt in the same record, from the same `File.Info`: enabling file-changed must
  * not add a second write, a second `stat` or a second store to agree with this one.
  */
-export const makeReadLedger = (options: { readonly readAt?: boolean } = {}) => {
+export const makeReadLedger = (options: { readonly readAt?: boolean; readonly store?: ReadReceiptStore } = {}) => {
   const owners = new Map<string, Map<string, ReadReceipt>>()
+  const store = options.store
 
   const record = (absolute: string, info: FileSystem.File.Info) =>
     Effect.gen(function* () {
@@ -43,24 +56,33 @@ export const makeReadLedger = (options: { readonly readAt?: boolean } = {}) => {
       const receipts = owners.get(owner) ?? new Map<string, ReadReceipt>()
       receipts.set(absolute, receipt)
       owners.set(owner, receipts)
+      // Written through, not batched: the next process to resume this thread asks on its own first edit.
+      if (store !== undefined) yield* store.record(owner, absolute, receipt)
     })
 
   /** `undefined` when the write may proceed, otherwise why it may not. */
   const check = (absolute: string, info: FileSystem.File.Info) =>
-    Effect.map(Effect.service(CurrentInvocation), (invocation): 'never-read' | 'changed-since-read' | undefined => {
-      const receipt = owners.get(ownerOf(invocation))?.get(absolute)
-      if (receipt === undefined) return 'never-read'
-      return sameVersion(receipt, versionOf(info)) ? undefined : 'changed-since-read'
+    Effect.gen(function* () {
+      const invocation = yield* CurrentInvocation
+      const owner = ownerOf(invocation)
+      const kept = owners.get(owner)?.get(absolute)
+      const receipt = kept === undefined && store !== undefined ? yield* store.receipt(owner, absolute) : kept
+      if (receipt === undefined) return 'never-read' as const
+      return sameVersion(receipt, versionOf(info)) ? undefined : ('changed-since-read' as const)
     })
 
   /**
    * One owner's receipts as a copy, so the caller reads them and cannot reach into the ledger: dropping a key here
-   * would silently allow a blind write next time.
+   * would silently allow a blind write next time. Storage rows come first and this process's own receipts win, since a
+   * read it took is at least as new as the row it wrote.
    */
-  const snapshot = (owner: string): ReadonlyArray<readonly [string, ReadReceipt]> => {
-    const receipts = owners.get(owner)
-    return receipts === undefined ? [] : Array.from(receipts)
-  }
+  const snapshot = (owner: string) =>
+    Effect.gen(function* () {
+      const stored = store === undefined ? [] : yield* store.all(owner)
+      const merged = new Map<string, ReadReceipt>(stored)
+      for (const [absolute, receipt] of owners.get(owner) ?? []) merged.set(absolute, receipt)
+      return Array.from(merged)
+    })
 
   // `versionOf` and `sameVersion` are the ledger's own idea of a version: the reminder compares through them, so the
   // guard and the reminder can never disagree about what counts as a change.

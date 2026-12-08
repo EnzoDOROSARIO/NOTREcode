@@ -86,7 +86,7 @@ describe('fs.write and fs.edit', () => {
     }),
   )
 
-  it.live('a read receipt is per process: an edit legal in one process is still blind in another on the same workspace', () =>
+  it.live('without a receipt store a read is per process: an edit legal in one kernel is blind in another on the same workspace', () =>
     Effect.gen(function* () {
       // Process A: the thread reads the file and edits it, which is legal there.
       const first = yield* workspace({ files: { 'notes.txt': 'one\n' } })
@@ -94,7 +94,9 @@ describe('fs.write and fs.edit', () => {
       yield* first.kernel.invoke(fsWrite, { path: 'notes.txt', content: 'two\n' }).pipe(withInvocation(threadA))
       assert.strictEqual(yield* first.fs.readFileString(`${first.root}/notes.txt`), 'two\n')
 
-      // Process B: same workspace, its own kernel and its own receipts, so the read there grants nothing here.
+      // Process B: same workspace, no store, its own kernel and its own receipts, so the read there grants nothing here.
+      // With the installation's store (`makeReadReceiptStore`, what the CLI and a server wire) the receipt is durable and
+      // this edit applies; the agent-loop test `read-receipt-after-park.test.ts` proves that path.
       const second = yield* workspace({ root: first.root })
       const blind = yield* Effect.flip(second.kernel.invoke(fsWrite, { path: 'notes.txt', content: 'three\n' }).pipe(withInvocation(threadA)))
       assert.isTrue(blind._tag === 'FileNotRead' && blind.reason === 'never-read', 'a blind write is refused by design, not merged')

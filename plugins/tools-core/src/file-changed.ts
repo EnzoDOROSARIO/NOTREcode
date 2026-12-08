@@ -75,7 +75,7 @@ export const makeFileChanged = (options: ResolvedFileChanged, ledger: ReadLedger
 
     const entries = (threadId: string) =>
       Effect.gen(function* () {
-        const receipts = ledger.snapshot(threadId)
+        const receipts = yield* ledger.snapshot(threadId)
         if (receipts.length === 0) return []
         const { root } = yield* invoke(workspaceRoot, {})
         const found = yield* Effect.forEach(receipts, ([absolute, receipt]) => compared(root, absolute, receipt), {
