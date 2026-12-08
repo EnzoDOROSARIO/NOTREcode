@@ -2,7 +2,7 @@
 # classify.sh <path>: how the landing resolver treats one conflicted path — the one list land-line.sh and the lander share.
 # Prints one word:
 #   main        take main's side (budgets; pictures and capture-stamps folders, retaken later)
-#   main-regen  take main's side, then regenerate once (generated files: research index, scene index, *.gen.*)
+#   main-regen  take main's side, then regenerate once (generated files: research index, scene index, feature map, *.gen.*)
 #   line        take the line's side (render-parity recordings, TUI frames: the gate's tests re-run and judge them)
 #   merge       a word-level three-way merge (plans, docs, skill references, the legacy flat stamps file when split)
 #   stamps      the legacy flat capture-stamps file where the per-group folder exists: split it key by key
@@ -14,7 +14,7 @@ case " $budgets " in *" $f "*) echo main; exit 0 ;; esac
 case $f in
   *.png | apps/web/artifacts/capture-stamps/*) echo main ;;
   apps/cli/artifacts/render-parity/* | apps/tui/test/__screens__/*) echo line ;;
-  tooling/ui-scenes/index.json | docs/research/README.md | *.gen.ts | *.gen.json | */generated/*) echo main-regen ;;
+  .agents/skills/verify-maocode/references/feature-map.md | tooling/ui-scenes/index.json | docs/research/README.md | *.gen.ts | *.gen.json | */generated/*) echo main-regen ;;
   apps/web/artifacts/capture-stamps.json) [ -d apps/web/artifacts/capture-stamps ] && echo stamps || echo merge ;;
   plans/*.md | docs/*.md | .agents/skills/*.md) echo merge ;;
   *) echo unhandled ;;

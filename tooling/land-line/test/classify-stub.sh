@@ -16,7 +16,7 @@ check packages/sdk/src/generated/operations.ts main-regen
 check apps/cli/src/exposed/builtin-operations.gen.ts main-regen
 check plans/31-deferred.md merge
 check plans/work/README.md merge
-check .agents/skills/verify-maocode/references/feature-map.md merge
+check .agents/skills/verify-maocode/references/feature-map.md main-regen
 check apps/web/test/copy-guard.test.ts unhandled
 check plugins/a/src/main.ts unhandled
 echo "pass=$pass fail=$fail"
