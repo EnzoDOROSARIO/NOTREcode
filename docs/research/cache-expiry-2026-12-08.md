@@ -28,7 +28,7 @@ judges does not drop (the summary arm scored above the full transcript on both j
 | 6 | OpenCode Go / OpenAI 30 min           | root     | 27–57 min                             | **one warm ping at 27 min** (on by default for `opencode-go/*`)                          | 6.8% → 2.7% (gateway) and 3.6% → 1.9% (Anthropic-shaped 30 min); a 1 h warming window would reach 1.7–1.9% for ~+0.8 point                             |
 | 7 | OpenCode Go / OpenAI 30 min           | root     | > 57 min                              | nothing, or hand off if the work is done                                               | P(return \| ≥ 55 min) = 0.20 and the cache is gone                                                                                                         |
 | 8 | OpenCode Go / OpenAI 30 min           | subagent | any                                   | nothing                                                                                 | 0.02: warm costs +0.5% and compaction +0.4–1.3% on the 30-minute profile, so children stay out of both                                                    |
-| 9 | Claude Code / Codex CLI               | any      | any                                   | **nothing from maocode**: the CLI owns its cache                                        | measured 1.00 through 25–30 min and 0.04 from 35 min; maocode cannot ping a CLI runtime's cache                                                             |
+| 9 | Claude Code / Codex CLI               | any      | any                                   | **nothing from maocode**: the CLI owns its cache                                        | §3.3 measured on the wire: 96.9% read at 4.5 min idle, 99.3% at 6.0 min, no miss; logs keep it 25–30 min; cannot be pinged                                |
 | 10 | DeepSeek direct (disk, hours)         | any      | any                                   | **nothing**                                                                             | its disk cache outlives the gaps: 1.00 hit share through 30 min, 0.6% extra spend total                                                                    |
 | 11 | any, work done or next owner          | any      | any                                   | **hand off with `threads.handoff --mode summarize`**                                    | 16 KB deterministic brief, no cache to save, one model call only with `modelSummary` (off)                                                                 |
 | 12 | any, resuming after `L`               | root     | cache already gone, prompt large      | **prune old tool outputs first, then send**                                             | zero model calls, 15% of the prompt dropped at the median (up to 49%), −0.2 quality points (not significant at n = 22)                                      |
@@ -205,6 +205,49 @@ smaller than the live one (the comparison is between arms, not absolute cost); t
 thread, including the Opus and GPT threads; the judges are both cheap models and share the benchmark's blind spots; and 22
 cases cannot rule out a 0.2-point quality difference.
 
+### 3.3 The 5-minute lifetime on the wire, through the Claude CLI
+
+The 5-minute Anthropic lifetime is documented, not measured here: no Anthropic API account exists on this machine, and the
+subscription's cache belongs to the CLI. So it was measured where the owner's 5-minute belief applies in practice, on the
+CLI route: a scratch `MAOCODE_HOME`, Claude R (`claude_work_9388…`) imported from DSH onto its own CLI profile (no token
+read or copied), agent `claude-code`, model `claude-haiku-4-5`, four paid turns through `claude -p --resume`, and
+`usage.requests` as the record (the CLI's `cache_read_input_tokens` is stored as `cachedTokens`). A CLI result's usage is
+its process's running total (a resumed process re-reports the prompt it resumed with), so each turn's own prompt and
+cache read are the differences between consecutive rows.
+
+| turn                      | idle before (turn end → turn start) | prompt tokens of this turn | cache read | cached share     | cost    |
+| ------------------------- | ----------------------------------- | -------------------------: | ---------: | ---------------: | ------: |
+| A1 first turn             | —                                   |                     40 389 |          0 | 0.0% (the write) | $0.0869 |
+| A2 resume, same thread    | 4.5 min (271 s)                     |                     41 660 |     40 379 | **96.9%**        | $0.0111 |
+| B1 first turn, new thread | 5.2 min after A2's read             |                     40 389 |     40 379 | 99.97%           | $0.0052 |
+| B2 resume, same thread    | 6.0 min (360 s)                     |                     40 670 |     40 379 | **99.3%**        | $0.0048 |
+
+The two cases the owner asked for are rows A1→A2 (4.5 min) and B1→B2 (6.0 min); four calls in total, ≈$0.11 of quota.
+Request to request the cache saw 4.9 and 6.2 min (a turn itself takes 9–21 s), both past the 5-minute model's deadline.
+
+What it says:
+
+1. **No miss at 6 minutes.** The cache a turn writes is still read 6.0 minutes later (99.3%), so the API's 5-minute
+   lifetime does not describe the CLI route: the provider keeps this prefix longer (the session logs' 25–30 min fits; a
+   wire point past 6 min is not measured). A fresh thread whose first message was the same also read the entry A1 had
+   written (40 379 of its 40 389 tokens), so the cache is per account and prefix, not per session.
+2. **The cached share is the whole prompt, not only its static head**: 40 379 of 41 660 tokens at 4.5 min covers the
+   previous turn's prompt as well (the missing ten tokens are cache granularity, not a rebuild).
+3. **Warming cannot apply, and has nothing to save.** With `promptCache.warm` configured on for `claude-code/*` (lifetime
+   300 s, `minTokens: 1`), 287 s after the turn `usage.requests` still held two rows and no `cache-warm` purpose: a ping
+   resends a stored `ModelRequest` through `models.invoke` (`cache-warm.ts`), and an `agent.external.claude-code` turn
+   never makes one — `turn.ts` arms the warmer only on a native model step, while `agent-runtimes` spawns the CLI itself.
+   The CLI exposes cache reads in its usage and no cache-control surface; the only way to touch that cache is another
+   `claude -p --resume` turn.
+4. **Defaults stay as they are.** `promptCache.warm.lifetimes` names `anthropic/*` (300) and `opencode-go/*` (1800), so a
+   CLI route is off by default — now measured rather than assumed, and the reason is stronger than "the ping does not
+   pay": there is nothing for maocode to ping.
+
+Limits: one account, one model (Haiku), one machine; the thread is small (the CLI's 40.4k system prompt is most of the
+prompt), so a long thread's tail is only represented by the previous turn's prompt; the CLI's own
+`cache_creation_input_tokens` is folded into `inputTokens` by the runtime's parser, so the write side shows as an uncached
+first turn rather than as a separate write count.
+
 ## 4. What opencode, dshfiles and the CLI runtimes do, and what to take
 
 1. **opencode**: warming at 90% of TTL for 30 min (the same shape as maocode's `cache-warm.ts`, including the stop rule
@@ -217,9 +260,10 @@ cases cannot rule out a 0.2-point quality difference.
    strategy it could not ship because a plugin ping's usage could not be recorded in DSH. Its composer warning (compact
    first / new thread with a reference / send anyway) is the user-facing half maocode lacks. Take: the warning copy and
    the three choices; maocode already has the operations behind two of them (`context.compact`, `threads.handoff`).
-3. **Claude Code / Codex**: own the cache inside the CLI process; maocode driving them through the CLI runtime sees the
-   measured 1.00-through-25–30-min retention but cannot ping it, so the only levers are a smaller prompt (compaction,
-   pruning, handoff) or a new session. That matches the measured miss profile.
+3. **Claude Code / Codex**: own the cache inside the CLI process; maocode driving them through the CLI runtime read
+   96.9% of the next turn's prompt at 4.5 min idle and 99.3% at 6.0 min (§3.3), so the CLI's cache outlives the API's
+   5-minute lifetime and no miss shows where the 5-minute model would lose it. maocode cannot ping it, so the only levers
+   are a smaller prompt (compaction, pruning, handoff) or a new session.
 4. **t3code / pi**: portable handoffs as a budgeted selection (maocode's `@maocode/handoff` is the same idea) and branch
    summaries; no cache-aware idle policy. Nothing new here for idle caches.
 
@@ -232,7 +276,9 @@ answered step of a root thread (`ancestors === 0`) on a matching model, a per-th
 request with `maxOutputTokens: 1` and purpose `cache-warm` at 0.9 × lifetime; the next step stops it; a ping that wrote more
 than it read stops it. Usage shows the pings as their own purpose (`usage.requests` with `purpose: 'cache-warm'`, the Usage
 page's purpose filter). Measured on the owner's threads: −25.3 points on a 5-minute cache, −4.1 points on OpenCode Go's
-30-minute cache, never a subagent thread.
+30-minute cache, never a subagent thread. A CLI route (`claude-code/*`, or any `claude_work_*/…` id) is not in that table
+and cannot be warmed: a ping is a `models.invoke` call and a CLI turn never makes one, so there is nothing to resend (§3.3),
+and the CLI's own cache outlives the 5-minute lifetime the table prices anyway.
 
 Built since, in the same line: (1) `context.compact`'s summary now sends the thread's own system prompt, tools and cache
 key and appends its instruction as the last user turn, so every compaction reads the cached prefix instead of paying its
@@ -253,10 +299,12 @@ replacing warming; that is a small change to `pre-expiry-compaction.ts` plus its
 of n = 22 as its guard.
 
 Unverified: a real Anthropic API cache hit (no Anthropic API account is configured for scratch use on this machine — the
-CLI subscription owns that cache, so the 5-minute model is measured by simulation, not on the wire); the per-provider
-quality split (the summary model is Flash for every thread); and the ~30-minute lifetime rests on one 25-minute ping of
-one thread (it read 99.7%, matching the session logs) plus one 2-minute ping that missed under load, so a longer run on a
-quiet account would tighten it.
+CLI subscription owns that cache and cannot be driven as an API account, so the 5-minute model still prices the
+`anthropic/*` route from the documentation, and §3.3 measures the CLI route instead); a wire point past 6 min on the CLI
+route (the ~30-minute lifetime is the session logs' figure); the per-provider quality split (the summary model is Flash for
+every thread); and the ~30-minute lifetime rests on one 25-minute ping of one thread (it read 99.7%, matching the session
+logs), one 2-minute ping that missed under load and the 6-minute CLI point, so a longer run on a quiet account would
+tighten it.
 
 ## Reproduce
 
@@ -274,4 +322,10 @@ OPENCODE_GO_API_KEY=$(secret get opencode-go-mathias) python3 evals/cache-expiry
   --scratch .tmp/cache-expiry --out evals/cache-expiry/results/quality2-2026-12-08.json \
   --judges deepseek-v4.1-flash,claude-haiku-5-5 --prune-cases 22
 python3 evals/cache-expiry/summarize.py evals/cache-expiry/results/quality2-2026-12-08.json
+# §3.3, the CLI route on the wire (four paid turns, ≈$0.11 of Claude R's quota): import the account onto its own CLI
+# profile, then one `-p` turn, a `--resume` 4.5 min later, a fresh thread and a `--resume` 6 min later; `usage requests`
+# has each turn's prompt and cache read (`mao accounts import-from dsh --apply --only <account>`).
+MAOCODE_HOME=$MAOCODE_HOME mao -p "Reply with exactly: pong" --agent claude-code --model claude-code/claude-haiku-4-5 \
+  --permission-mode full-access --yes --json
+MAOCODE_HOME=$MAOCODE_HOME mao usage requests --json
 ```
