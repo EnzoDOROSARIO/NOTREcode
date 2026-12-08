@@ -8,14 +8,18 @@ Answer this note gives: **both, but the store is the task skill we already have 
 short `learn` procedure turns a session's corrections into a proposal, `self-improve` stays the gate that carries the
 evidence, proof and verdict, the lesson lands in the lessons section of the task skill whose description already
 triggers on that kind of work, and a lint keeps entries honest: a reason, a date, and a check that retires the prose.
+Two rules bound what may be stored (both from round 2, §10): **only a skill the repo owns is edited** — a vendored or
+shared skill gets a sibling `LESSONS.md` / `DESIGN.md` next to it — and **nothing is kept without a measured effect**
+(owner, 2026-12-08): every lessons section or skill, `learn-taste` included, is reviewed against a named metric within
+four weeks of the section landing and is removed when the metric does not move.
 
 ## 1. What exists tonight (evidence, not plans)
 
 | Recorder                     | What it records                                                                                                                                                        | How it is read later                                                                    | What it cannot do                                                                                              |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `@maocode/self-improve`      | Friction per call: `failure:<op>:<error>`, `slow:<op>`, `approval-rejected`, `run-retried`, and `correction:messages.send:<theme>` from a human message after an agent's | `improve.signals`, `improve.patterns`, `improve.review` → proposals with evidence + proof | It proposes into `AGENTS.md`, `.agents/skills/**` or `docs/**`; it has **no retrieval by task type** and no review date. A proposal only exists after ≥2 threads / ≥3 hits (`recurring.threads|hits`) |
+| `@maocode/self-improve`      | Friction per call: `failure:<op>:<error>`, `slow:<op>`, `approval-rejected`, `run-retried`, and `correction:messages.send:<theme>` from a human message after an agent's | `improve.signals`, `improve.patterns`, `improve.review` → proposals with evidence + proof | It proposes into `AGENTS.md`, `.agents/skills/**` or `docs/**`; it has **no retrieval by task type** and no review date. A proposal only exists after **2 threads or 3 hits** (`recurring.threads|hits`: the check is an OR, `plugins/self-improve/src/signals.ts:73`, with the defaults at `settings.ts:143`) |
 | `@maocode/memory`            | Notes (`user`, `feedback`, `project`, `reference`), scoped `personal › project › team › role:<preset>`, supersede chain, archive instead of delete                    | Bounded `memory.digest` in every prompt, ranked `memory.search`, role notes opt-in        | The digest is global; nothing joins a note to a skill or to a task family, so a note is either always in the prompt or found only by an agent that thought to search |
-| `@maocode/skills` (27 in repo) | A folder with `SKILL.md` (front-matter `description`), loaded on demand when a task matches                                                       | `skills.list` / `skills.get` / `tools.search`; the model loads it when the description matches | No trigger beyond the description, no expiry, no "why", no evidence; `AGENTS.md` §Skills lists 19 of them and `tooling/agents-md` fails when list and directory disagree |
+| `@maocode/skills` (27 in repo) | A folder with `SKILL.md` (front-matter `description`), loaded on demand when a task matches                                                       | `skills.list` / `skills.get` / `tools.search`; the model loads it when the description matches | No trigger beyond the description, no expiry, no "why", no evidence; `AGENTS.md` §Skills names all 27 in 19 numbered rows (a row names several skills) and `tooling/agents-md/test/agents-md.test.ts:134` fails when the named set and `.agents/skills/` disagree in either direction |
 | `learn-taste` skill          | The only learnings skill that exists: design corrections → a rule with its why in `DESIGN.md`, or a lint check ("a check beats a sentence")                            | Manual (`disable-model-invocation: true`), propose-then-stop, `learn-taste prune`         | One task family; needs a person to invoke it; nothing routes a design lesson to any other family               |
 | The helper's `00-rules.md`   | 30 rules, **12 added today**: same-millisecond ordering, portable shell, generated files, never rewrite a workspace another thread holds, no typecheck on the M4, queue only after a green precheck | A person points at the file; a brief must say "read it"                                 | It is outside the repo, so no check sees it, nothing prunes it, and it already repeats itself                  |
 
@@ -131,11 +135,11 @@ Costs: **S** = an hour, docs and one skill file; **M** = a day with a check and 
 
 | Aspect     | Answer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Capture    | Three inputs, one gate: friction (automatic, as in (b)); a session's corrections (the `learn` procedure at the end of a task — what `learn-taste` does for design, generalized); and a person's one-liner ("learn that"). Each produces a **proposal**, never a write                                                                                                                                                                                                  |
-| Storage    | The lessons section of the task skill that already owns that work (design → `learn-taste`/`DESIGN.md`, council → `ask-council`, overnight batches → `plan-and-delegate`, performance → `performance-optimization`), or one line in `AGENTS.md` when it must hold in every prompt. The entry format is fixed: rule, why, date, source thread, `enforced-by:` when a check exists |
+| Capture    | Three inputs, one gate: friction (automatic, as in (b)); a session's corrections (the `learn` procedure at the end of a task — what `learn-taste` does for design, generalized); and a person's one-liner ("learn that"). Each produces a **proposal**, never a write. `learn` does not run at the end of every task: it runs **after a landing, after a night session, or on request** (round 2, §10; §8.2 answered)                                                                                                                                                                                                  |
+| Storage    | The lessons section of the task skill that already owns that work (design → `learn-taste`/`DESIGN.md`, council → `ask-council`, overnight batches → `plan-and-delegate`, performance → `performance-optimization`), or one line in `AGENTS.md` when it must hold in every prompt. **Only a skill the repo owns is edited**: the nine vendored skills under `.agents/skills/` (each ships a `LICENSE` + `PROVENANCE.md`: `animate`, `animation-performance`, `break-ui`, `emil-design-eng`, `learn-taste`, `mobile-native`, `remove-animations`, `review-animations`, `unslop`) and the shared `~/.agents/skills/` ones (`performance-optimization`, `focused-validation`…) are re-vendored or shared, so a lesson goes in a sibling `LESSONS.md` — `DESIGN.md` for `learn-taste` — next to the copy, never inside it. The entry format is fixed: rule, why, date, source thread, `enforced-by:` when a check exists |
 | Retrieval  | The skill's own description (the router that already works), plus the `AGENTS.md` §Skills row that names the family. A lesson costs nothing until a matching task starts                                                                                                                                                                                                                                                                                                  |
-| Staleness  | Four rules, each checkable: an entry needs a why and a date; an amendment rewrites instead of adding a duplicate (normalized-line comparison in the lint); `enforced-by:` names a check, and the lint reports entries whose check now passes so a person deletes them; `review-after` past due produces a proposal from `improve.review`, not a silent edit                                                                                                                                 |
-| Cost       | M: one `learn` skill (≈60 lines), 3–5 lesson sections, one `lessons:check` (≈80 lines, no plugin), and a small `self-improve` change: the `skill` target carries the entry format, and a model patch that does not match it is dropped like a restated `AGENTS.md` rule. No new store, no new router                                                                                                                                                                       |
+| Staleness  | Four rules, each checkable: an entry needs a why and a date; an amendment rewrites instead of adding a duplicate (normalized-line comparison in the lint); `enforced-by:` names a **check id the lint resolves** (its own table of ids: `agents-md:skills-index`, `plans:check`, `fmt:check`, `node --run lint`…; an unknown id is a lint error), and the lint reports entries whose check now passes so a person deletes them; `review-after` past due produces a proposal from `improve.review`, not a silent edit. Fifth, from the owner: every section is reviewed against a metric within four weeks of landing and removed when it does not move (§10)                                                                                                                                 |
+| Cost       | M: one `learn` skill (≈60 lines), 3–5 lesson sections, one check **inside `tooling/agents-md`** (a function and its test, no new tool: `tooling/agents-md` has no main entry, and `tooling/agents-md/test/*.test.ts` is already a tree guard at `plugins/project-checks/src/tree-guards.ts:38`), and a small `self-improve` change: the `skill` target carries the entry format, and a model patch that does not match it is dropped like a restated `AGENTS.md` rule. No new store, no new router                                                                                                                                                                       |
 
 ### What each option does about the owner's actual sentence
 
@@ -149,11 +153,15 @@ Costs: **S** = an hour, docs and one skill file; **M** = a day with a check and 
 
 ## 6. Pick: (c), in this order, and what it refuses
 
-1. **The entry format and the lint first** (`lessons:check`): rule, why, date, source, optional `enforced-by`; refuses
-   a missing why, a duplicate line and an over-budget file. This is the cheapest piece and it is what stops the file
-   from rotting; without it (a) and (b) both grow a longer file.
+1. **The entry format and the check first, inside `tooling/agents-md`** (a function and its test there, not a new
+   `tooling/lessons` tool): rule, why, date, source, optional `enforced-by` resolved against the lint's own check-id
+   table; refuses a missing why, a duplicate line, an over-budget file and an `enforced-by` naming no check. This is the
+   cheapest piece and it is what stops the file from rotting; without it (a) and (b) both grow a longer file.
 2. **The `learn` procedure second** (one skill): the generalized `learn-taste` — mine the session, keep only what the
-   person said or confirmed, classify by family, propose amendments, stop. It also handles "learn that".
+   person said or confirmed, classify by family, propose amendments, stop. It also handles "learn that". It runs **after
+   a landing, after a night session, or on request**, never at the end of every task: a task with no landing and no
+   night run has nothing to mine, and a procedure that spends tokens every turn is the always-on cost this design
+   refuses.
 3. **Three lesson sections, not twenty**: design (exists), council, overnight/landing batches. Performance and docs
    when they have three lessons each. A family gets a section when a lesson has nowhere else to go.
 4. **Wire `self-improve`'s `skill` target to the format**, and let it propose a lesson from a `correction:*` signal
@@ -162,6 +170,17 @@ Costs: **S** = an hour, docs and one skill file; **M** = a day with a check and 
 5. **The replay guard, cheaply**: an entry names the thread or signal key that taught it; `improve.review` reports
    entries whose key rose again (the lesson did not take), and the `learn` procedure refuses an entry that cannot name
    one. No new eval harness.
+6. **The sunset rule (owner, 2026-12-08)**: nothing is kept on faith. Every lessons section and every skill that
+   carries lessons has a review row — a metric, a due date and the verdict that removes it — and one that shows no
+   measured effect by its date is deleted with its entries. `learn-taste` gets the first row, because it is the only
+   store that predates the rule.
+
+| Store / skill                                   | Metric (measured, not estimated)                                                                                                  | Due         | If it misses                                                                                     |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------ |
+| `learn-taste` + `apps/web/DESIGN.md`            | design corrections per week after the rule (`correction:*` on the design theme) and the visual council median on screens whose change cites a `DESIGN.md` rule | 2027-01-05  | delete its unenforced rules; keep only entries a lint, a token restriction or the council enforces |
+| Council lessons (`.agents/skills/ask-council`)   | findings the seat repeats in round 2 that round 1 already answered: must trend to zero                                  | 4 weeks after the section lands | delete the section and lose the raw round notes instead |
+| Overnight / landing (`plan-and-delegate`)       | refused landings per attempted landing (the r85 baseline: 98 of 166)                                                      | 4 weeks after  | delete the section                                                                              |
+| `AGENTS.md` §Skills invariant lines              | line count, at most one line per landed lesson; a rule a check enforces leaves the prose                                 | every landing | fold the line back into the family skill                                                         |
 
 Refused, with the reason written down for the council:
 
@@ -173,6 +192,8 @@ Refused, with the reason written down for the council:
 3. **Auto-written lessons without a person** — `learn-taste` rule 3 and `improve.apply`'s `confirm: true` already
    forbid it, and a wrong rule repeats every session.
 4. **One big lessons file.** Measured in §1: 30 lines already duplicate in 48 hours.
+5. **A lessons store or skill nobody can show a measured effect for.** The owner's rule (§6.6, §10): it is removed, not
+   maintained on hope.
 
 What it costs per month, honestly: 3–5 files to review, one lint to keep green, one procedure that spends a few
 thousand tokens when it runs. What it saves: the Owner's repeated corrections, which are already 12 rules of 30 in one
@@ -180,25 +201,43 @@ day.
 
 ## 7. What to measure (and the one thing that would falsify the pick)
 
-1. `improve.signals` keys `correction:*`: do they fall per week once the sections exist? (The honest default for one
-   run with no counterfactual is `confounded` — recorded, not celebrated.)
+**The starting number.** On 2026-12-08 12:55 the live ledger (`~/.maocode/data/maocode.sqlite`, read-only with
+`sqlite3 'file:…?mode=ro'`, never written) held **658 events spanning 2026-11-26 to 2026-12-08 and not one
+`correction:*`**: 434 `failure:*`, 224 `slow:*`, 0 corrections, 0 `approval-rejected`, 0 `run-retried`, with 3 open
+proposals. That zero is the falsifier's baseline, so "the corrections fall" cannot be read off this signal yet: the
+collector only fires on a human message that follows an agent's in the same thread (`plugins/self-improve/src/plugin.ts:371`,
+`:376`), and on this install it has produced nothing.
+
+1. `improve.signals` keys `correction:*`: do they **start** registering, then fall per week once the sections exist?
+   (The honest default for one run with no counterfactual is `confounded` — recorded, not celebrated.)
 2. `AGENTS.md` and each skill file's line count: the invariant file must not grow past one line per landed lesson.
 3. `analytics.operations` for `skills.get`: is a family skill actually read before the task it covers, or is the
    description not matching? A skill read after the task starts proves the trigger, not the lesson.
+4. The sunset rows in §6.6: each store reports its own metric by its due date; a row that cannot show a move is
+   deleted, and the deletion is the change, not a plan.
 
-Falsifier: if, in two weeks, no family skill is read before its task and `correction:*` keys do not fall, the
-per-family store is the wrong router and the answer is to put the invariants in `AGENTS.md` and drop the rest.
+Falsifier: if, in two weeks, no family skill is read before its task and `correction:*` stays at its baseline of 0 while
+the owner still corrects agents by hand, the capture path is the defect — the collector or `learn`, not the store — and
+the per-family store is the wrong router; the answer is to put the invariants in `AGENTS.md` and drop the rest. A store
+that cannot move its metric by its sunset date is removed even if it is otherwise sound.
 
-## 8. Open questions for the council
+## 8. The questions round 2 answered
 
 1. Lessons inside the existing task skill (one file, one router) or a dedicated `lessons` index with a router of its
    own? The pick says the former; the counter-argument is that an agent reads a skill when it starts a task, and a lesson
-   is often learned *during* one.
+   is often learned *during* one. **Still open**, and round 2 did not move it: the yes/no rests on the "read before the
+   task" measurement in §7.3.
 2. Does the `learn` procedure pay for its tokens at the end of every task, or only on a landed change, a night session,
-   and on request?
-3. Is the replay guard worth a `self-improve` column now, or does the event-id citation in the entry carry it?
+   and on request? **Answered: only after a landing, after a night session, or on request.** A task with nothing landed
+   has nothing to mine, and the point of the procedure is to turn a session's corrections into a proposal, not to tax
+   every turn.
+3. Is the replay guard worth a `self-improve` column now, or does the event-id citation in the entry carry it? **Still
+   open**; the pick keeps the citation and `improve.review`'s re-rise report, which needs no column until a second
+   reader wants the link.
 4. Should the lint live in `tooling/agents-md` (one more check on skills) or as `tooling/lessons/main.ts` with its own
-   `node --run lessons:check`?
+   `node --run lessons:check`? **Answered: inside `tooling/agents-md`**, as a function plus its test. The folder already
+   owns "the files every agent reads first", its test directory is already a tree guard, and a second tool would be one
+   more script to wire, run and keep in the landing path.
 
 ## 9. Seat answers, verbatim
 
@@ -251,6 +290,60 @@ Steps: instrument friction; mine transcripts weekly; propose lesson with scope/e
 4. **One idea**
 - **Lesson-as-replay-test**: every durable lesson keeps the transcript slice that taught it and a tiny replay eval that fails without it. If it cannot yield a failing replay or a mechanical check, do not store it. Fleet agents run these as behavior regression tests.
 ```
+
+## 10. Council round 2: the Opus seat (2026-12-08)
+
+After the two Flash seats, the Opus council seat read this note. Its findings are kept verbatim below, then the
+amendments they produced and the line that verified each one against main `190c0f28`.
+
+### The findings, verbatim
+
+- store lessons only in skills the repo owns; vendored or shared skills (learn-taste, performance-optimization) get a
+  sibling LESSONS.md or DESIGN.md;
+- the lint is a rule inside tooling/agents-md, not a new tool;
+- `learn` runs only after a landing, after a night session, or on request;
+- `enforced-by:` names a check id that the lint resolves;
+- record the current correction:\* count as the falsifier's starting number;
+- fix the "19 of 27" and recurrence-rule (threads ≥2 OR hits ≥3, self-improve/settings.ts:143) errors.
+
+### The amendments
+
+| #   | Finding                                | Amended as                                                                                                                                                                                                                          | Verified on main `190c0f28`                                                                                                                          |
+| --- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1  | A vendored skill is not ours to edit  | §5(c) storage and the header: only a repo-owned skill is edited; the nine vendored skills (each with `LICENSE` + `PROVENANCE.md`) and the shared `~/.agents/skills/` ones get a sibling `LESSONS.md`, `DESIGN.md` for `learn-taste`. | ✓ nine skills carry `PROVENANCE.md`: `animate`, `animation-performance`, `break-ui`, `emil-design-eng`, `learn-taste`, `mobile-native`, `remove-animations`, `review-animations`, `unslop`; `performance-optimization` is not in `.agents/skills/` at all. |
+| P2  | A second tool for one check is debt  | The lint moves into `tooling/agents-md` as a function and its test; no `tooling/lessons/main.ts`, no `node --run lessons:check`.                                                                                                     | ✓ `tooling/agents-md/` holds `agents-md.ts`, `gitignore.ts` and tests; `tooling/agents-md/test/*.test.ts` is already a tree guard (`project-checks/src/tree-guards.ts:38`). |
+| P3  | `learn` at the end of every task is waste | §5(c) capture and §6.2: `learn` runs after a landing, after a night session, or on request; §8.2 is answered.                                                                                                                      | ✓ nothing in the proposed flow needs a task that neither landed nor ran overnight.                                                                  |
+| P4  | `enforced-by:` must resolve           | §5(c) staleness: the lint owns a table of check ids and refuses an id it cannot resolve; a check that passes turns its entry into a deletion report.                                                                               | ✓ `plans:check`, `fmt:check` and `lint` are real commands (`package.json`), and the skills index is enforced by `tooling/agents-md/test/agents-md.test.ts:134`. |
+| P5  | The falsifier needed a starting number | §7 opens with the measured baseline: 658 events, **0 `correction:*`**, so "the corrections fall" is unreadable until the signal registers at all.                                                                                 | ✓ live ledger read read-only: 434 `failure:*`, 224 `slow:*`, no correction, approval or retry keys; 3 open proposals.                              |
+| P6  | Two factual errors in §1              | §1 fixes both: `AGENTS.md` §Skills names **all 27** skills in 19 numbered rows (and the test compares the sets both ways), and recurrence is threads ≥ 2 **OR** hits ≥ 3 (`signals.ts:73`, defaults `settings.ts:143`), not "≥2 / ≥3". | ✓ 27 directories with a `SKILL.md` under `.agents/skills/`; `@maocode/skills` row; the OR is `signals.ts:73-74`.                                     |
+
+### The blind council (round 2)
+
+Two seats met this note cold as "Harness X" (plans, agent files and screenshots removed, the document included as a plain
+file): DeepSeek 4.1 Flash through `flash-seat.sh` (text only, document inlined) and `gpt-6.2-sol` through
+`codex exec -s read-only` in the snapshot. Full answers: `.tmp/council-r2/q2-flash-retry.out` and `.tmp/council-r2/q2-sol.out`;
+scores 6/10 and 6/10, both "the shape is sound, the first slice tests neither load-bearing assumption". Claims were checked
+on main `190c0f28` before folding; the seats' scope opinions were not folded.
+
+| #   | Seat claim                                                                                                            | Verdict on main                                                                                                                                                                                                                               | Folded as |
+| --- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| C1  | Sol: a sibling `LESSONS.md` is never read — a skill load delivers only `SKILL.md`'s body unless the caller asks for `files`. | ✓ `plugins/skills/src/plugin.ts:70` lists the folder's files, `:146` returns `contents` only with `files: true`, and `instructions` is the parsed body.                                                                                       | §6.3: the loader appends the sibling body, or the lesson goes in a repo-owned skill. |
+| C2  | Sol: `apps/web/DESIGN.md`, where `learn-taste`'s rules live, is outside the checked files.                                | ✓ the walk covers `AGENTS.md`, `PRINCIPLES.md`, live plans and `.agents/skills/**/*.md` (`tooling/agents-md/test/agents-md.test.ts:153`), not `apps/web/DESIGN.md`.                                                                              | §6.1: the walk includes `apps/web/DESIGN.md` and every sibling `LESSONS.md`. |
+| C3  | Sol: a docs-only change never runs the unit job, so the check would not run.                                            | ✓ `.github/workflows/ci.yml:289` skips `unit` when `docs-only` is true. The landing gate's selection still maps any `.md` to its readers (`project-checks/src/test-select.ts:427`), so the hole is CI's.                                        | §6.1: the docs lane runs the check too. |
+| C4  | Sol: `analytics.operations` does not measure skill loads; `analytics.skills` does, and slash bypasses it.               | ✓ `analytics.skills` reads trace rows where `operation_id = 'skills.get'` (`observability/src/analytics.ts:156`, `:191`).                                                                                                                    | §7.3: measure `analytics.skills`, and a slash load proves nothing. |
+| C5  | Sol: a whole-line comparison lets a re-dated duplicate through, and the Markdown helper strips HTML comments, so comment metadata is invisible. | ✓ `tooling/agents-md/agents-md.ts:35` strips HTML comments before any check reads the prose.                                                                                                                                                    | §6.1: compare the rule text with the metadata line stripped; metadata is a plain line. |
+| C6  | Flash: nothing invokes `learn` — "no corrections captured -> `learn` not invoked -> no proposals -> lint passes vacuously". | ✓ nothing in the design named the step that runs it; the ledger's 0 corrections (§7) is the same symptom from the other side.                                                                                                                  | §6.2: the landing agent runs it as its last step, the night recap runs it, and the first slice proves one lesson end to end. |
+| C7  | Flash: the sunset rule deletes useful low-frequency lessons, given a baseline of zero.                                 | ⚠ a judgement, not a code claim, and the risk is real at these sample sizes.                                                                                                                                                                   | §6.6: a row is judged only with 3 landed lessons and one confirmed pre-task load; one re-date before deletion. |
+| C8  | Flash: start with one family and 3–5 seeded lessons, not three sections.                                               | ⚠ scope judgement; it does not conflict with the pick, which already lands the sections one at a time.                                                                                                                                          | Not folded beyond §6.4 (a family gets a section when a lesson has nowhere else to go). |
+| C9  | Both: the lint cannot catch a contradiction, only a duplicate line.                                                    | ✓ true of any line comparison; `00-rules.md`'s rule 7 vs 28 (§1) is the counter-example, and no cheap check finds it.                                                                                                                            | Not folded as a check; the amendment stays a human decision, and `improve.review` reports a re-rising key. |
+
+### The owner's sunset rule
+
+The owner added, with round 2: **feel free to trash anything that does not bring a real, significant, measured
+improvement.** As a design rule (§6.6): every lessons section and every skill that carries lessons has a review row with
+a metric, a due date and the verdict that removes it; `learn-taste` gets the first row because it is the only store that
+predates the rule. The rule applies to this note's own picks: a section that cannot show its metric moving by its date is
+deleted with its entries, and the deletion lands as the change.
 
 ## Sources
 
