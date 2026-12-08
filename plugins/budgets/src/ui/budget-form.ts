@@ -1,5 +1,4 @@
 // The new-budget form's sentence and its problem line: pure helpers, so the test and the view read the same words.
-import type { BudgetWindow } from '../contracts.ts'
 
 /** The draft the form edits. */
 export interface FormDraft {
@@ -72,5 +71,11 @@ export const problemOf = (draft: FormDraft): { readonly field: 'limit' | 'id'; r
 /** Whether the form may save: a positive limit and nothing wrong with the rest. */
 export const canSave = (draft: FormDraft): boolean => Number(draft.limit.trim()) > 0 && problemOf(draft) === null
 
+/** Whether the sentence's "how often" reads: a custom period in the draft is one the form does not offer. */
+export const savable = (draft: FormDraft): boolean => canSave(draft) && windowChoices.includes(draft.window) && formMetrics.includes(draft.metric)
+
 /** The window choices, as the form offers them. */
-export const windowChoices = ['day', 'week', 'month', 'total'] as const satisfies ReadonlyArray<BudgetWindow>
+export const windowChoices = ['day', 'week', 'month', 'total'] as const satisfies ReadonlyArray<FormDraft['window']>
+
+/** The metrics the form offers. */
+export const formMetrics = ['costMicros', 'tokens', 'calls'] as const satisfies ReadonlyArray<FormDraft['metric']>

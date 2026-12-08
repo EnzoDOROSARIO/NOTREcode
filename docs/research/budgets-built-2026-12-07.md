@@ -24,6 +24,22 @@ The three-question form: what to limit, where, and how much per how often.
 The sentence is the gate: `canSave` is `Number(limit) > 0 && problemOf(draft) === null`, so `Saved` can change nothing, and
 the page's alert never carries a form error again (`plugins/budgets/src/ui/budget-form.ts`).
 
+## Council
+
+References (public docs, saved in `.tmp/refs/`): OpenAI's project page (project list and the create-project form with its
+segmented controls, https://help.openai.com/en/articles/9186755-managing-projects-in-the-api-platform) and Vercel's Spend
+Management docs (text only: the page ships no screenshots).
+
+| Round | Seats                          | Form median (a vs b) | List median (c vs d) | Outcome                                                                                |
+| ----- | ------------------------------ | -------------------- | -------------------- | -------------------------------------------------------------------------------------- |
+| 1     | Flash mathias, Flash alex, Sol | 7                    | 8                    | split form actions, an ambiguous "Pin", nested input borders: fixed                    |
+| 2     | Flash mathias, Flash alex, Sol | 8                    | 8                    | the focus ring still read nested against Sol: fixed; row labels given weight           |
+| 3     | Flash mathias, Flash alex, Sol | **7** (7, 8, 7)      | **8** (8, 7, 8)      | stop at round 3 (rule 11): the form stays under 8                                      |
+
+Left open by the seats: Sol reads the segmented groups as flat against OpenAI's field-outline rhythm, and the Settings
+shell around both screens takes a third of the width (a section cannot remove it). The list, which one seat had called
+"boring", now ships in all three seats.
+
 ## Captures
 
 `apps/web/artifacts/improve-r85/` (the folder this helper was given), one scratch instance:
@@ -40,6 +56,10 @@ the page's alert never carries a form error again (`plugins/budgets/src/ui/budge
 Not run for this screen in this session: the round budget and time went to the Improve screen, whose council is in
 [improve-built-2026-12-07.md](improve-built-2026-12-07.md). This is a gap, stated rather than skipped: the Budgets form
 lands without the replicate-best council score the brief asks for, and the lead decides whether to hold it.
+
+## Lesson (r85 forms round)
+
+1. An `h`-taking helper (a function that builds tags from the fragment's `h`) does not typecheck: the callback's first parameter is a `ViewHelper`, not the tag factory. Build it inside the `Def.fragment` body (a local `const segment = (options) => h.div…`) instead. Same trap with `.attr(name)` (a read, returns a value) versus `.attr(name, value)` (the setter): a bare `.attr('x')` in a builder chain is a runtime no-op and a typecheck error.
 
 ## Left
 

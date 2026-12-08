@@ -18,7 +18,7 @@ import { runsResume, runsRetry, runsWatch } from '@maocode/runs/contracts'
 import { Context, Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
-import { amountOf, canSave, type FormDraft, problemOf, sentenceOf, thresholdsOf } from './budget-form.ts'
+import { amountOf, canSave, type FormDraft, problemOf, savable, sentenceOf, thresholdsOf } from './budget-form.ts'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { classes, settingsPanel, truncate } from '@maocode/web-plugin/design'
 import { PanelParts, panelClasses, panelIcons } from '@maocode/web-plugin/panel'
@@ -329,10 +329,10 @@ const styles = {
   heldText: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
   /** The confirm a resume asks for: what it costs, then the two answers. */
   heldItem: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
-  /** The New budget card: three question rows, then the amount and Pin, then the sentence. */
+  /** The New budget card: three question rows, the amount, the sentence, then one footer with Cancel and Add budget. */
   form: css.class({ display: 'flex', flexDirection: 'column', gap: 1.25 }),
   choiceRow: css.class({ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', phone: { gap: 1 } }),
-  choiceLabel: css.class({ flex: 'none', width: '4.5rem', fontSize: 'sm', color: 'fg-muted', phone: { width: '100%' } }),
+  choiceLabel: css.class({ flex: 'none', width: '4.5rem', fontSize: 'sm', fontWeight: 'medium', color: 'fg', phone: { width: '100%' } }),
   segmented: css.class({
     display: 'inline-flex',
     flexWrap: 'wrap',
@@ -373,9 +373,19 @@ const styles = {
     backgroundColor: 'bg-raised',
     paddingInline: 1,
     width: '10rem',
+    _focusWithin: { borderColor: 'accent' },
     phone: { width: '100%' },
   }),
   unit: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'md' }),
+  /** The amount and its sign are one field: the box draws the border and the focus ring, the input none. */
+  amountInput: css.class({
+    flex: 1,
+    minWidth: 0,
+    borderWidth: 0,
+    paddingInline: 0,
+    backgroundColor: 'transparent',
+    _focusVisible: { outlineWidth: '0' },
+  }),
   problem: css.class({ color: 'danger-ink', fontSize: 'sm' }),
   sentence: css.class({ margin: 0, fontSize: 'sm', color: 'fg' }),
   note: css.class({ margin: 0, fontSize: 'sm', color: 'fg-muted' }),
@@ -680,7 +690,7 @@ const budgetForm = BudgetsDef.fragment((h, model: BudgetsModel) => {
                   model.draft.metric === 'costMicros' ? h.span.attr('id', 'budget-unit').class(styles.unit).children('$') : [],
                   h.input
                     .attr('id', 'budget-limit')
-                    .class(styles.input)
+                    .class(classes(styles.input, styles.amountInput))
                     .attr('type', 'text')
                     .attr('inputmode', model.draft.metric === 'costMicros' ? 'decimal' : 'numeric')
                     .attr('autocomplete', 'off')
@@ -702,13 +712,6 @@ const budgetForm = BudgetsDef.fragment((h, model: BudgetsModel) => {
                       .class(styles.problem)
                       .children(problem.text),
               ),
-            // Pin stands with the amount, its height fixed so an off button is not a smaller one (phone: a full row).
-            h.div.class(styles.saveSlot).children(
-              Button(h, { props: { type: 'button', disabled: model.busy || !canSave(formDraft) }, onPress: BudgetsMessage.Saved() })
-                .attr('id', 'budget-save')
-                .class(classes(buttonClasses.primarySm, styles.tap, styles.saveWaiting))
-                .children('Pin'),
-            ),
           ),
         ),
       // The sentence: what the answers build, and why the form needs no helper text.
@@ -736,11 +739,17 @@ const budgetForm = BudgetsDef.fragment((h, model: BudgetsModel) => {
             .class(styles.nameToggle)
             .on('click', () => BudgetsMessage.NameAsked())
             .children(model.draft.id === '' ? 'Name this budget…' : `Named “${model.draft.id}”`),
+      // One footer, like the references: the primary names what it makes, Cancel beside it, and both wait together
+      // (council round 1: a Pin split off beside the amount left the form without an endpoint).
       h.div.class(styles.formFoot).children(
         Button(h, { props: { type: 'button' }, onPress: BudgetsMessage.AddCancelled() })
           .attr('id', 'budget-cancel')
           .class(classes(buttonClasses.ghostSm, styles.tap))
           .children('Cancel'),
+        Button(h, { props: { type: 'button', disabled: model.busy || !savable(formDraft) }, onPress: BudgetsMessage.Saved() })
+          .attr('id', 'budget-save')
+          .class(classes(buttonClasses.primarySm, styles.tap, styles.saveWaiting))
+          .children('Add budget'),
       ),
     )
 })
@@ -766,7 +775,7 @@ export const BudgetsNoDeps = BudgetsDef.make({
     Failed: ($, { message }) => $.evolve({ loading: false, busy: false, error: message }),
     Drafted: ($, { field, value }) => $.evolve({ draft: draft => Schema.decodeUnknownSync(Draft)({ ...draft, [field]: value }) }),
     // Save is off until the sentence is true, so a press that changes nothing is the only wrong path left.
-    Saved: $ => ($.model.busy || !canSave(formDraftOf($.model.draft)) ? $ : $.evolve({ busy: true, error: '' }).run(SaveBudget.make({ draft: $.model.draft }))),
+    Saved: $ => ($.model.busy || !savable(formDraftOf($.model.draft)) ? $ : $.evolve({ busy: true, error: '' }).run(SaveBudget.make({ draft: $.model.draft }))),
     Removed: ($, { id }) => ($.model.busy ? $ : $.evolve({ busy: true }).run(RemoveBudget.make({ id }))),
     ResumeAsked: ($, { id, runId, mode }) => {
       const status = $.model.statuses.find(each => each.id === id)
