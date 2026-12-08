@@ -71,14 +71,6 @@
       "since": "2026-12-08",
       "reason": "neither main-check of 2026-12-08 nor any of six runs here failed this file: 14:43 and 12:36 recorded it red on ff54186eb4cb, then it passed 6 runs alone on cachyos (load 15-44), and its three cases drive the shell update pure in happy-dom and wait on nothing. It leaves the gate as a whole file, not by name: a name entry does not skip the file's other cases (vitest lists them as skipped after importing and collecting the whole module, proved on vitest 5.1.2), so a sibling case's timeout still reds main. Assertions stay; re-enters after two idle-HOME=1 main-checks green",
       "issue": "plans/17-verification-debt.md Q12"
-    },
-    {
-      "file": "apps/tui/test/screen-setup.test.ts",
-      "name": "the setup screen > lists the steps the installation still owes, runs the trust step in place, and skips then offers a step again",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
-      "reason": "main-check recorded this case red at 12:36 and 14:43 on ff54186eb4cb, then it passed eight runs alone on cachyos (four at normalized load 3.5-3.9) while the landed line's own gate was green. It is red here at load 29-44 too, and the TUI never leaves `connecting`: the loop imports its 8-module app chunk after the first frame, and a 10 s poll misses that import under pressure, which once it connects serves every later case in ms. Its sibling cases keep their own 60 s budgets. Assertions stay; re-enters after two idle-HOME=1 main-checks show the boot inside the poll",
-      "issue": "plans/17-verification-debt.md Q16"
     }
   ]
 }

@@ -5,7 +5,7 @@ import { Effect, Fiber, FileSystem, Path, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, type Seen } from './harness.ts'
-import { frameMatching } from './screen-frames.ts'
+import { frameMatching, liveFrameMatching } from './screen-frames.ts'
 
 /**
  * The Setup screen (the TUI half of the first-run checklist): `/setup` lists what `onboarding.status` answers — the
@@ -66,7 +66,7 @@ describe('the setup screen', () => {
 
         const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
         const frames = yield* makeFrames
-        const tui = yield* runTui({ connection, color: '256', onFrame: frames.onFrame }).pipe(
+        const tui = yield* runTui({ connection, color: '256', onFrame: frames.onFrame, onLive: frames.markLive }).pipe(
           Effect.provideService(Terminal.Terminal, term.terminal),
           Effect.forkScoped,
         )
@@ -91,7 +91,8 @@ describe('the setup screen', () => {
           return yield* frameMatching(frames, inScreen, 'the setup screen')
         })
 
-        yield* frameMatching(frames, seen => settled(seen) && seen.text.includes('no threads yet'), 'the ready runtime')
+        // The app code's first answer is the event, not a poll: the shell drawn before it has no connection yet.
+        yield* liveFrameMatching(frames, seen => settled(seen) && seen.text.includes('no threads yet'), 'the ready runtime')
         const shown = yield* open
 
         // The installation's own steps come first, each with the shared status words and its next move.
