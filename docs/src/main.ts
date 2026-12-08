@@ -16,6 +16,7 @@ import { type PathKind, type SitePage, Starlight } from './starlight.ts'
 
 const usage = `node docs/src/main.ts build      regenerate docs/reference/ from the registry, then build the Starlight site into docs/site/dist/
 node docs/src/main.ts reference  regenerate docs/reference/ from the registry, without the Astro build
+node docs/src/main.ts manifests  write the generated manifests a test reads, without the Astro build (tests)
 node docs/src/main.ts check      fail when a committed reference page is stale, a built-in has no catalog page or a page links to a missing file (CI)
   --reference-dir <d>   compare against <d> instead of docs/reference (tests)
   --out-dir <d>         write the site, its generated manifests and its media into <d> instead of docs/site (tests)`
@@ -268,7 +269,7 @@ const writeTree = (options: { readonly root: string; readonly files: ReadonlyArr
 const parseArguments = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const [mode, ...rest] = args
-    if (mode !== 'build' && mode !== 'check' && mode !== 'reference') return yield* new DocsFailed({ message: `unknown mode ${mode ?? '(none)'}`, hint: usage })
+    if (mode !== 'build' && mode !== 'check' && mode !== 'reference' && mode !== 'manifests') return yield* new DocsFailed({ message: `unknown mode ${mode ?? '(none)'}`, hint: usage })
     // A test points both at temporary directories: the build then reads and writes nothing of the checkout it runs in.
     const named: Array<{ flag: string; value: string | undefined }> = []
     const stray: Array<string> = []
@@ -439,6 +440,23 @@ export const runDocs = (args: ReadonlyArray<string>) =>
       )
     }
 
+    // The manifests a test reads and `builder.astro` imports: the same bytes in a build and in mode `manifests`.
+    const manifestFiles: ReadonlyArray<readonly [string, string]> = [
+      ['builder-data.json', builderData(catalog, entries)],
+      ['catalog.json', Catalog.json(catalog)],
+      ['catalog-projection.json', `${JSON.stringify(projection, null, 2)}\n`],
+    ]
+    // A test needs the generated manifests a fresh build writes, not the site: mode `manifests` runs the same catalog
+    // checks and page generation, writes the manifests under --out-dir and stops before the reference, the media and the
+    // Astro build (2026-12-08: the two site builds were the whole 296 s of docs/test/catalog-projection.test.ts; the site
+    // itself is built and served by docs/test/build-deterministic.system.test.ts and docs/test/site.system.test.ts).
+    if (options.mode === 'manifests') {
+      yield* writeTree({ root: path.join(out, 'src', 'generated'), files: manifestFiles })
+      return yield* Console.log(
+        `manifests written to ${path.relative(repo, path.join(out, 'src', 'generated'))}: ${catalog.plugins.length} catalog pages, ${projection.entries.length} projection entries, ${projection.media.length} artifacts`,
+      )
+    }
+
     yield* fs.makeDirectory(referenceDirectory, { recursive: true })
     yield* Effect.forEach(stale, ([file, text]) => fs.writeFileString(path.join(referenceDirectory, file), text), { discard: true })
     yield* writeTree({ root: path.join(out, 'src', 'content', 'docs'), files: generatedPages.pages })
@@ -449,14 +467,7 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     yield* writeTree({ root: path.join(out, 'public', 'reference'), files: schemas.map(([file, text]) => [`schemas/${file}`, text] as const) })
     // The site tree keeps `src/generated/`: `builder.astro` imports that path at build time whatever the output directory,
     // and it is gitignored, so a test's build writes the same manifests a real build does and only `dist` moves.
-    yield* writeTree({
-      root: path.join(site, 'src', 'generated'),
-      files: [
-        ['builder-data.json', builderData(catalog, entries)],
-        ['catalog.json', Catalog.json(catalog)],
-        ['catalog-projection.json', `${JSON.stringify(projection, null, 2)}\n`],
-      ],
-    })
+    yield* writeTree({ root: path.join(site, 'src', 'generated'), files: manifestFiles })
     const inventory = yield* stagedDist({
       out,
       build: staging =>

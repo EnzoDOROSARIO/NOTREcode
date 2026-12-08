@@ -16,45 +16,48 @@ import {
 import { Catalog, type CatalogData, CatalogInvalid, type CatalogEntry } from '../src/catalog.ts'
 
 /**
- * The generated manifests are gitignored: `docs/site/src/generated/` is built, never checked in. A checkout that has not run
- * `node docs/src/main.ts build` yet reads them from the generator instead, which rebuilds them (its `dist` goes to a temporary
- * directory: the site tree only ever holds the gitignored `src/generated/`).
+ * A fresh generation of the manifests the docs site is built from: `node docs/src/main.ts manifests --out-dir <tmp>` runs
+ * the registry, the catalog checks and the page generation, and writes the manifests (never the Astro site, which
+ * docs/test/build-deterministic.system.test.ts and site.system.test.ts build). A temporary directory keeps two test files
+ * and two runs from sharing a tree, and proves the manifest this checkout writes, not one an earlier commit left in the
+ * gitignored `docs/site/src/generated/`.
  */
-const generatedManifest = (options: { readonly repo: string; readonly file: 'catalog.json' | 'catalog-projection.json'; readonly build?: boolean }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const built = path.join(options.repo, 'docs/site/src/generated', options.file)
-    if (options.build !== true && (yield* fs.exists(built))) return yield* fs.readFileString(built)
-    return yield* Effect.scoped(
-      Effect.gen(function* () {
-        const host = yield* Host
-        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-        const out = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-docs-generated-' })
-        // The build rewrites docs/reference first: point it at the checkout's own copy of that (a stale page would fail the
-        // build of a commit that is not the one under test). The site tree keeps its gitignored `src/generated/` either way,
-        // and only `dist` moves, so two builds never race on one output directory.
-        const handle = yield* spawner.spawn(
-          ChildProcess.make(
-            host.execPath,
-            [path.join(options.repo, 'docs/src/main.ts'), 'build', '--out-dir', out, '--reference-dir', path.join(options.repo, 'docs', 'reference')],
-            {
-              cwd: options.repo,
-              stdin: 'ignore',
-              env: { ASTRO_TELEMETRY_DISABLED: '1' },
-              extendEnv: true,
-            },
-          ),
-        )
-        const [stdout, stderr] = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))], {
-          concurrency: 2,
-        })
-        const code = yield* handle.exitCode
-        if (code !== 0) return yield* Effect.die(new Error(`node docs/src/main.ts build exited ${code}:\n${`${stdout}\n${stderr}`.slice(-2000)}`))
-        return yield* fs.readFileString(path.join(built))
-      }),
-    )
-  })
+const runManifests = (repo: string) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const host = yield* Host
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const out = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-docs-manifests-' })
+      const handle = yield* spawner.spawn(
+        ChildProcess.make(host.execPath, [path.join(repo, 'docs/src/main.ts'), 'manifests', '--out-dir', out], {
+          cwd: repo,
+          stdin: 'ignore',
+          env: { ASTRO_TELEMETRY_DISABLED: '1' },
+          extendEnv: true,
+        }),
+      )
+      const [stdout, stderr] = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))], {
+        concurrency: 2,
+      })
+      const code = yield* handle.exitCode
+      if (code !== 0) return yield* Effect.die(new Error(`node docs/src/main.ts manifests exited ${code}:\n${`${stdout}\n${stderr}`.slice(-2000)}`))
+      const built = path.join(out, 'src', 'generated')
+      const manifests = {
+        projection: yield* fs.readFileString(path.join(built, 'catalog-projection.json')),
+        catalog: yield* fs.readFileString(path.join(built, 'catalog.json')),
+      }
+      // Mode `manifests` writes the three manifests and nothing else: no `dist`, no media tree. The site is built and served
+      // by docs/test/build-deterministic.system.test.ts and docs/test/site.system.test.ts, never by the unit project.
+      for (const entry of ['dist', 'public']) assert.isFalse(yield* fs.exists(path.join(out, entry)), `manifests mode writes no ${entry}/`)
+      return manifests
+    }),
+  )
+
+/** The first fresh generation of this file, so the completeness case and the determinism case pay for one run between them. */
+let firstRun: { readonly projection: string; readonly catalog: string } | undefined
+const freshManifests = (repo: string) => (firstRun === undefined ? Effect.map(runManifests(repo), value => (firstRun = value)) : Effect.succeed(firstRun))
 
 const setting = (key: string) => ({
   key,
@@ -306,12 +309,10 @@ describe('catalog projection', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const repo = path.resolve(import.meta.dirname, '..', '..')
-        // A fresh build: a manifest left in the gitignored tree may come from another commit this checkout held before (the
-        // lander's worktree reads the previous line's), naming artifacts this commit renamed or never had.
-        const generated = yield* generatedManifest({ repo, file: 'catalog-projection.json', build: true })
-        const projection = yield* Schema.decodeUnknownEffect(CatalogProjectionSchema)(JSON.parse(generated))
+        const generated = yield* freshManifests(repo)
+        const projection = yield* Schema.decodeUnknownEffect(CatalogProjectionSchema)(JSON.parse(generated.projection))
         // SAFETY: the generator writes catalog.json from Catalog.data, so it holds exactly CatalogData.
-        const catalog = JSON.parse(yield* generatedManifest({ repo, file: 'catalog.json' })) as CatalogData
+        const catalog = JSON.parse(generated.catalog) as CatalogData
         // A generated manifest older than the shape it decodes with is a stale export: rebuild it, never hand-edit it.
         assert.strictEqual(projection.version, 1, 'run node docs/src/main.ts build after appending catalog-projection.json')
         assert.strictEqual(projection.entries.length, catalog.plugins.length, 'one projection entry per built-in')
@@ -330,24 +331,25 @@ describe('catalog projection', () => {
           assert.isAbove(media.bytes, 0)
         }
       }).pipe(Effect.provide(NodeServices.layer)),
-    240_000,
+    120_000,
   )
 
-  // Two full generator runs (the registry boots, then `astro build` over 180+ pages, `dist` into a temporary directory):
-  // 70–100 s each on a loaded machine, so this one waits for a second build rather than reading a manifest the first one left.
+  // Two generator runs, neither of them an Astro build: the registry boots and the pages generate, `dist` never moves.
+  // The first run is the completeness case's (shared, so a file costs two runs, not three); the second is fresh.
   it.live(
-    'the generator writes the manifest deterministically: two fresh builds of the same checkout write the same bytes',
+    'the generator writes the manifest deterministically: two fresh runs of the same checkout write the same bytes',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
           const path = yield* Path.Path
           const repo = path.resolve(import.meta.dirname, '..', '..')
-          const before = yield* generatedManifest({ repo, file: 'catalog-projection.json', build: true })
-          const after = yield* generatedManifest({ repo, file: 'catalog-projection.json', build: true })
-          assert.match(before, /^\{\n {2}"version": 1,/u)
-          assert.strictEqual(after, before)
+          const before = yield* freshManifests(repo)
+          const after = yield* runManifests(repo)
+          assert.match(before.projection, /^\{\n {2}"version": 1,/u)
+          assert.strictEqual(after.projection, before.projection)
+          assert.strictEqual(after.catalog, before.catalog)
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
-    300_000,
+    120_000,
   )
 })
