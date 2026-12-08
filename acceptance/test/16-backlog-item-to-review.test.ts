@@ -110,9 +110,10 @@ describe('criterion 16: a backlog item runs to review on its own', () => {
           },
         })
 
-        // The cheapest provider on a fresh home: the scripted one the env var names.
+        // The cheapest provider on a fresh home: the scripted one the env var names. Setup writes no
+        // `agent-loop.defaultModel` any more (5414f7b0f0: a new thread starts on the connected account's own model), so
+        // the setting stays the models plugin's computed default and the turn below is what proves it answers.
         yield* maoOk(cli, where, ['setup', '--yes'], env)
-        assert.include((yield* maoOk(cli, where, ['config', 'get', 'agent-loop.defaultModel'], env)).stdout, 'scripted/default')
 
         // One process hosts the day: the trigger supervisor, the agent loop and the review gate all live in `mao serve`.
         const served = yield* serve(cli, where, env)
