@@ -750,3 +750,25 @@ describe('the new-thread page connects a computer in the background', () => {
     assert.strictEqual(back.hostMenuOpened, page.hostMenuOpened + 1)
   })
 })
+
+describe('timeline scroll range', () => {
+  it('counts the messages above the drawn window, and reserves nothing for a thread that fits its first page', () => {
+    const short = { ...threadViewInitial('t1', 'Short'), messages: [message(1), message(2)], shown: timelinePage, earlier: null }
+    const opened = Recording.timeline(short)
+    assert.strictEqual(opened.above, 0, 'nothing sits above a thread its first page holds')
+    assert.strictEqual(opened.drawn, 2)
+
+    // A thread opened on its last page: 400 messages of which the newest 80 are loaded and drawn, so 320 wait above.
+    const drawn = Array.from({ length: timelinePage }, (_, index) => message(321 + index))
+    const long = { ...short, messages: drawn, earlier: 321 }
+    const reserved = Recording.timeline(long)
+    assert.strictEqual(reserved.drawn, timelinePage, 'the drawn rows stand for the loaded page')
+    assert.strictEqual(reserved.above, 320, 'the older 320 messages are reserved above the rows')
+
+    // A page that landed but is not drawn yet counts as above, so its landing leaves the estimate where it was: the
+    // rows take the reservation's place, and the range does not move. One more page loaded, the same one page drawn.
+    const loading = { ...long, messages: [...Array.from({ length: timelinePage }, (_, index) => message(241 + index)), ...drawn], earlier: 241 }
+    const landing = Recording.timeline(loading)
+    assert.deepStrictEqual({ above: landing.above, drawn: landing.drawn }, { above: 320, drawn: timelinePage })
+  })
+})

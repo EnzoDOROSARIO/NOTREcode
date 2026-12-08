@@ -2111,11 +2111,16 @@ const windowOf = (rows: ReadonlyArray<Item>, shown: number) => {
 /** What the timeline draws for one Model: its rows, windowed. */
 const timelineFactsOf = (model: ThreadViewModel): TimelineFacts => {
   const visible = windowOf(rowsOf(model), model.shown)
+  // A thread's seqs are contiguous from 1 (`store.ts` allocates `MAX(seq) + 1`), so the oldest loaded seq counts the
+  // messages before it. The rows the window still hides are above the drawn ones too, and are drawn from the model.
+  const hidden = visible.earlier
   return {
     scope: scopedId('').replace(/^--/u, ''),
     threadId: model.threadId,
     items: visible.items,
-    earlier: visible.earlier > 0 || model.earlier !== null,
+    earlier: hidden > 0 || model.earlier !== null,
+    above: (model.earlier === null ? 0 : model.earlier - 1) + hidden,
+    drawn: Math.max(1, model.messages.length - hidden),
     expanded: model.expanded,
     thumbs: model.thumbs,
     unreadable: model.unreadable,

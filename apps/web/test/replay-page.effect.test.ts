@@ -38,6 +38,8 @@ const factsOf = (text: string): TimelineFacts => ({
           },
         ],
   earlier: false,
+  above: 0,
+  drawn: 1,
   expanded: [],
   thumbs: {},
   unreadable: {},

@@ -15,6 +15,14 @@ export const TimelineFacts = Schema.Struct({
   items: Schema.Array(TimelineItem),
   /** Rows above the window, or a page before the oldest loaded one: the read-ahead mark is drawn above the rows. */
   earlier: Schema.Boolean,
+  /**
+   * Messages above the drawn window: not loaded yet (`earlier` is the oldest loaded seq, and a thread's seqs are
+   * contiguous) plus the loaded ones the window still hides. The timeline reserves their estimated height above the
+   * rows, so the scroll range hardly moves as pages land (`timeline-component.ts` `HistoryReserve`).
+   */
+  above: Schema.Number,
+  /** Messages the drawn rows stand for: the per-message height the reservation is estimated from. */
+  drawn: Schema.Number,
   /** Tool rows the reader opened. */
   expanded: Schema.Array(Schema.String),
   /**
@@ -27,13 +35,15 @@ export const TimelineFacts = Schema.Struct({
 })
 export type TimelineFacts = typeof TimelineFacts.Type
 
-const emptyFacts: TimelineFacts = { scope: '', threadId: '', items: [], earlier: false, expanded: [], thumbs: {}, unreadable: {} }
+const emptyFacts: TimelineFacts = { scope: '', threadId: '', items: [], earlier: false, above: 0, drawn: 0, expanded: [], thumbs: {}, unreadable: {} }
 
 const sameFacts = (left: TimelineFacts, right: TimelineFacts): boolean =>
   left.scope === right.scope &&
   left.threadId === right.threadId &&
   left.items === right.items &&
   left.earlier === right.earlier &&
+  left.above === right.above &&
+  left.drawn === right.drawn &&
   left.expanded === right.expanded &&
   left.thumbs === right.thumbs &&
   left.unreadable === right.unreadable

@@ -7,7 +7,16 @@ import { Effect } from 'effect'
 import type { Item } from '../src/web/timeline.ts'
 import { ReachEdge } from '@maocode/web-plugin/reach-edge'
 import { CodeHighlight } from '@maocode/web-plugin/markdown'
-import { CopyMessage, MentionCards, RevealQuote, RunPageCommand, Timeline, TimelineEvents, TimelineMessage } from '../src/web/views/timeline-component.ts'
+import {
+  CopyMessage,
+  HistoryReserve,
+  MentionCards,
+  RevealQuote,
+  RunPageCommand,
+  Timeline,
+  TimelineEvents,
+  TimelineMessage,
+} from '../src/web/views/timeline-component.ts'
 import { type TimelineFacts, timelineChannels } from '../src/web/views/timeline-facts.ts'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
 
@@ -58,6 +67,8 @@ const facts = (seed: Partial<TimelineFacts> = {}): TimelineFacts => ({
   threadId: 't1',
   items,
   earlier: false,
+  above: 0,
+  drawn: 1,
   expanded: [],
   thumbs: {},
   unreadable: {},
@@ -183,6 +194,7 @@ describe('the timeline draws the rows the thread view publishes', () => {
       s.expect(Locator.attr('id', 'messages')).toBeAbsent()
       s.expect(Locator.attr('id', 'timeline-earlier--t-other')).toHaveAttribute('aria-hidden', 'true')
       s.expect(Locator.text('Show earlier messages')).toBeAbsent()
+      s.expectMount(HistoryReserve({ scroller: 'thread-scroll--t-other', above: 0, drawn: 1 }))
       s.expectMount(ReachEdge({ edge: 'start' }))
     }),
   )
@@ -190,6 +202,7 @@ describe('the timeline draws the rows the thread view publishes', () => {
   it.effect('nearing the top reads the page before, with no press', () =>
     Effect.gen(function* () {
       const s = yield* opened('t-reach', { earlier: true })
+      s.expectMount(HistoryReserve({ scroller: 'thread-scroll', above: 0, drawn: 1 }))
       s.mounted(ReachEdge, undefined).emitted(TimelineEvents.ShowedEarlier())
     }),
   )
