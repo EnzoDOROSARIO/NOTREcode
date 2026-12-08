@@ -502,6 +502,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 9. ✓ One timeline of what happened recently: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions, newest first, each row with the command that digs in; a kind whose plugin is off says so, and a kind the caller may not read is reported withheld instead of quietly missing.
 10. ✗ Configuration writes and what each turn spent in that timeline (deferred: neither a configuration history nor a per-turn usage read is built).
 11. ✓ `mao logs` reads service diagnostics; `mao activity -f` follows the typed timeline, which also has a web panel. missing: configuration-write and per-turn spend history.
+12. ○ An agent's lessons are captured once and read at the right moment: a session's corrections become a proposed entry — rule, why, the day, the thread that taught it — which a person approves, and it lands in the lessons section of the skill whose description already routes that kind of task (council, a night batch, design, performance), or as one line when it must hold in every prompt; a family skill therefore costs nothing until a matching task starts, a repeated rule amends the entry it repeats instead of adding a twin, and an entry a check now enforces is deleted and points at that check. missing: the entry format with its check, the one procedure that turns a session into amendments, the first family sections, and `self-improve` proposing a lesson in that format.
 
 ## 15. Ecosystem
 
