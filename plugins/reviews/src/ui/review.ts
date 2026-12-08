@@ -334,6 +334,9 @@ const lineBase = {
   textAlign: 'left',
   cursor: 'pointer',
   '@container review-pane (max-width: 520px)': { gridTemplateColumns: '34px 34px 12px minmax(0, 1fr)' },
+  // A diff line is the tap target that opens its comment input: on a phone it keeps the 44 px every control there
+  // owes (AGENTS.md writing-plugins rule 5), where a compact 20 px row would make a line a missed thumb.
+  phone: { minHeight: '44px' },
 } as const
 
 /** One side of a split row: its number, sign and text. */
@@ -1598,6 +1601,8 @@ const summaryView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff)
           h.span.class(classes(diffColors.removed, styles.removed)).children(`−${diff.stats.deletions}`),
           blocksView(h, { additions: diff.stats.additions, deletions: diff.stats.deletions }),
         ),
+      ...(diff.stats.binary === 0 ? [] : [h.span.class(styles.subtle).children(`${diff.stats.binary} binary`)]),
+      h.span.class(styles.subtle).children(diff.base === '' ? 'no base' : `base ${diff.base.slice(0, 12)}`),
       ...(diff.repos.length === 0
         ? []
         : [h.span.class(styles.subtle).children(TextKit.plural({ count: diff.repos.length, one: 'repository', many: 'repositories' }))]),
