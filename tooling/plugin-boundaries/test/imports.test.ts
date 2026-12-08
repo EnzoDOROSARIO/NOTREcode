@@ -61,7 +61,8 @@ describe('plugin boundaries', () => {
     assert.isFalse(PluginImports.allowed(crossings[1]!, allow), 'a specifier an entry does not name stays a crossing')
   })
 
-  // reason: reads and parses every plugin source (about 900 files), which a loaded machine slows further
+  // reason: reads and parses every plugin source (about 900 files), which a loaded machine slows further: 49 s at load 49
+  // on cachyos during a landing gate (2026-12-08), where the old 30 s cap refused a line that was green.
   it.effect(
     'the workspace has no new import of another plugin’s internals',
     () =>
@@ -85,6 +86,6 @@ describe('plugin boundaries', () => {
           'import another plugin through the specifiers its package exports',
         )
       }).pipe(Effect.provide(NodeServices.layer)),
-    30_000,
+    120_000,
   )
 })
