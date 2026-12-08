@@ -296,13 +296,14 @@ const settingsSection = {
 
 /**
  * Every `secret:ALIAS` field of any plugin's settings (Schema format `secret-ref`) draws with this picker: Set or Missing,
- * pick an alias, or store a new one. With this plugin off the field is plain text behind a `secret:` prefix.
+ * pick an alias, or store a new one. With this plugin off the field falls back to the form's own control for the format
+ * (a plain `secret:` box).
  */
 const settingControl = {
   _tag: 'SettingControl',
   plugin: 'secrets',
   id: 'secrets.reference',
-  format: secretReferenceFormat,
+  kind: secretReferenceFormat,
   title: 'Secret',
   // The section's own module: handed a `setting`, it draws the same list as a picker.
   source: { _tag: 'Module', path: 'ui/secrets.js' },

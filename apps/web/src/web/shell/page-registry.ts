@@ -5,8 +5,9 @@ import { pageMenuItems } from '@maocode/web-plugin/menu-items'
 import { pagePanels } from '@maocode/web-plugin/page-panels'
 import { pageCodeBlockActions } from '@maocode/web-plugin/code-block-actions'
 import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
-import { pageSlots, pageTurns } from '@maocode/web-plugin/page-sources'
+import { pageOperations, pageSlots, pageTurns, type SlotSource } from '@maocode/web-plugin/page-sources'
 import { Effect, Stream, Struct } from 'effect'
+import { registerSettingPickers } from './setting-pickers.ts'
 import { ShellLayout, shellKinds, type ShellRegistry } from './shell-layout.ts'
 
 /**
@@ -16,6 +17,9 @@ import { ShellLayout, shellKinds, type ShellRegistry } from './shell-layout.ts'
  */
 export const pageRegistry: ShellRegistry = createRegistry()
 ShellLayout.registerKinds(pageRegistry)
+// The shell's IdPicker, the default setting control for the kinds it names, registered as a plugin's would be: a plugin
+// replaces it with `replace: settingControls.pickerId(kind)` or draws first with a lower `rank`.
+registerSettingPickers(pageRegistry)
 
 // What a plugin's view may offer to open (the new tab's launcher): every kind but the new-tab one, a thread tab as New
 // thread. A kind whose params name a thread shows one thread, and one that needs a param opens only bound to it. The shell's descriptions
@@ -38,13 +42,28 @@ pagePanels.provide(() =>
   ),
 )
 
-// What a plugin's view draws inside itself (a list row's badges): the items this registry holds, in their declared order.
-pageSlots.provide({
-  ordered: (slot, params) => resolveSlot(pageRegistry.slotItems(slot)).ordered.filter(item => slotWhenHolds({ when: item.when, params })),
-  load: (slot, id) => pageRegistry.load(slotItemKey({ slot, id })),
-  version: pageRegistry.version,
-  subscribe: pageRegistry.subscribe,
-})
+/**
+ * The page's slots as a view reads them, built over one registry: an item draws for `params` when its `when` holds and an
+ * enabled plugin serves every operation it `requires`; `declared` answers them all, so a view that supplies its own
+ * fallback (the settings form) reads what a kind declares. One implementation for the shell and the tests that drive a
+ * form.
+ */
+export const pageSlotSource = (registry: ShellRegistry): SlotSource => {
+  /** The slot's items that hold for `params`, in their declared order, whether or not their operations are served. */
+  const settled = (slot: string, params: Readonly<Record<string, string>>) =>
+    resolveSlot(registry.slotItems(slot))
+      .ordered.filter(item => slotWhenHolds({ when: item.when, params }))
+      .map(item => ({ id: item.id, requires: item.requires, fallback: item.fallback }))
+  return {
+    ordered: (slot, params) => settled(slot, params).filter(item => pageOperations.serves(item.requires)),
+    declared: settled,
+    load: (slot, id) => registry.load(slotItemKey({ slot, id })),
+    version: registry.version,
+    subscribe: registry.subscribe,
+  }
+}
+
+pageSlots.provide(pageSlotSource(pageRegistry))
 
 // The entries plugins add to a context menu, which a plugin's own menu (a thread row's) lists after its entries.
 pageMenuItems.provide(pageRegistry.menuItems)

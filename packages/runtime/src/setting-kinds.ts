@@ -1,5 +1,5 @@
-import { Schema } from 'effect'
-import { settingKindKey, type SettingKind } from './settings.ts'
+import { Option, Schema } from 'effect'
+import { SettingKind, settingKindKey } from './settings.ts'
 
 /**
  * What a setting's name says its value names, for a tree that checks every config Schema carries the `x-kind` its
@@ -19,8 +19,8 @@ const isObject = (value: Schema.Json | undefined): value is JsonSchemaNode => ty
 /** The first `x-kind` a JSON Schema node declares, its own or inside one of its `allOf`/`anyOf`/`oneOf` bodies. */
 export const declaredKind = (node: Schema.Json | undefined): SettingKind | undefined => {
   if (!isObject(node)) return undefined
-  const own = node[settingKindKey]
-  if (own === 'model' || own === 'secret' || own === 'account') return own
+  const own = Option.getOrUndefined(Schema.decodeUnknownOption(SettingKind)(node[settingKindKey]))
+  if (own !== undefined) return own
   for (const body of bodies) {
     const members = node[body]
     if (!Array.isArray(members)) continue

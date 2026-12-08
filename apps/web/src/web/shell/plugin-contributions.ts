@@ -1,6 +1,7 @@
 import { encodedOperation } from '@maocode/transport/client'
 import { Effect } from 'effect'
 import { pageDialogs } from '@maocode/web-plugin/dialog'
+import { pageOperations } from '@maocode/web-plugin/page-sources'
 import { pluginEffectUi } from '../effect-ui/plugin-module.ts'
 import { iconMasks, isMask } from '@maocode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
@@ -28,6 +29,10 @@ export const makePluginContributions = (registry: ShellRegistry) => (generation:
     const [entries, plugins] = yield* Effect.all([client.invoke(uiContributions, {}), client.invoke(pluginsList, {}).pipe(Effect.orElseSucceed(() => []))], {
       concurrency: 'unbounded',
     })
+    const enabled = plugins.flatMap(plugin => (plugin.status === 'enabled' ? [plugin.id] : []))
+    // What a slot item that reads an operation may draw on: a control whose list plugin is off leaves its field to the
+    // generic control (golden rule 1), and one whose plugin is on loads as the page's plugin UI does.
+    pageOperations.provide(new Set(plugins.filter(plugin => plugin.status === 'enabled').flatMap(plugin => plugin.exposes)))
     PluginUi.syncContributions({
       registry,
       versions: generation.plugins,
@@ -52,6 +57,5 @@ export const makePluginContributions = (registry: ShellRegistry) => (generation:
       // `api.dialog` and a frame's `mao.ask`: the page's one dialog, in the asking plugin's name.
       dialogs: pageDialogs,
     })
-    const enabled = plugins.flatMap(plugin => (plugin.status === 'enabled' ? [plugin.id] : []))
     return { entries: entries.length, enabled }
   })

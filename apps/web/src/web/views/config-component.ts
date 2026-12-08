@@ -15,7 +15,6 @@ import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { SettingsGroups } from '../settings-groups.ts'
 import { descriptionNodes, fieldId, shapeControl } from './setting-controls.ts'
-import { LoadPickedIds } from './id-picker-component.ts'
 import { type Shape, SettingShape, type SourceItem } from './setting-shape.ts'
 import { SettingSource } from '@maocode/runtime-contracts/settings'
 import { TextKit } from '@maocode/runtime-contracts/text'
@@ -1479,9 +1478,6 @@ export const ConfigNoDeps = ConfigDef.make({
 /** Settings › General on Effect UI: its Commands read and write through the page's connection, provided by the island at mount. */
 export const Config = ConfigNoDeps.pipe(
   Component.provide([
-    // Every picker the form draws (a model, an account, a secret) reads its ids through this: a child component
-    // provides for its own children, never for a sibling, so the form's own provide is what the rows' pickers see.
-    LoadPickedIds.layer,
     LoadConfig.layer,
     SetConfigValue.layer,
     UnsetConfigValue.layer,

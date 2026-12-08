@@ -10,13 +10,29 @@ import type { SettingsFormComponent } from './settings-form.ts'
  * carries it.
  */
 
+/** One slot item as a view that must choose reads it: its id, and what decides it may draw. */
+export interface SlotEntry {
+  readonly id: string
+  /** Operation ids its body reads (`SlotItem.requires`); empty: it draws. */
+  readonly requires?: ReadonlyArray<string> | undefined
+  /** The `setting.control:<kind>` a settings field draws instead while `requires` is not served (`SlotItem.fallback`). */
+  readonly fallback?: string | undefined
+}
+
 /** The page registry as a view drawing slots reads it. */
 export interface SlotSource {
   /**
    * The items of one slot that draw for `params`, settled in their declared order: the page leaves out an item whose
-   * `when` does not hold for them (`SlotItem.when`) before its code loads.
+   * `when` does not hold for them (`SlotItem.when`) or whose `requires` an enabled plugin does not serve
+   * (`pageOperations`), before its code loads.
    */
-  readonly ordered: (slot: string, params: Readonly<Record<string, string>>) => ReadonlyArray<{ readonly id: string }>
+  readonly ordered: (slot: string, params: Readonly<Record<string, string>>) => ReadonlyArray<SlotEntry>
+  /**
+   * Every item of the slot, settled in its declared order, whether or not its `requires` is served: what a view that
+   * supplies its own fallback (the settings form's `SettingControl` chain) reads the declarations from. A page that names
+   * none answers `ordered`. Optional params, as `ordered`. Default `{}`.
+   */
+  readonly declared?: ((slot: string, params: Readonly<Record<string, string>>) => ReadonlyArray<SlotEntry>) | undefined
   readonly load: (slot: string, id: string) => Promise<IslandModule<unknown, KernelClient | IslandParams> | undefined>
   /** Increments on every registration change; `subscribe` calls back after each. */
   readonly version: () => number
@@ -27,9 +43,32 @@ let slots: SlotSource = { ordered: () => [], load: () => Promise.resolve(undefin
 
 export const pageSlots = {
   ordered: (slot: string, params: Readonly<Record<string, string>>) => slots.ordered(slot, params),
+  /** Every item of the slot whether or not its `requires` is served (the declarations); `ordered` when the page names none. */
+  declared: (slot: string, params: Readonly<Record<string, string>>): ReadonlyArray<SlotEntry> => (slots.declared ?? slots.ordered)(slot, params),
   version: () => slots.version(),
   provide: (next: SlotSource): void => {
     slots = next
+  },
+}
+
+/**
+ * The operation ids the page's enabled plugins serve, named by the shell on every generation (`plugins.list`). A slot item
+ * that reads one (`SlotItem.requires`) draws only while it is here: a control whose list is gone leaves its field to the
+ * generic control, instead of drawing an empty picker (golden rule 1). Nothing named yet: no item that requires an
+ * operation draws, so a first frame shows a working control too.
+ */
+let operations: ReadonlySet<string> | null = null
+
+export const pageOperations = {
+  provide: (ids: ReadonlySet<string> | null): void => {
+    operations = ids
+  },
+  /** Whether every operation in `requires` is served; an item that requires none always draws. */
+  serves: (requires: ReadonlyArray<string> | undefined): boolean => {
+    if (requires === undefined || requires.length === 0) return true
+    // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `operations` is reassigned by `provide`, and the `every` callback needs the narrowed value
+    const known = operations
+    return known !== null && requires.every(id => known.has(id))
   },
 }
 

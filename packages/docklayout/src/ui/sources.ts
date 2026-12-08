@@ -7,8 +7,8 @@ import type { PluginModuleEffectUi } from '@maocode/web-plugin/module'
 import { PluginUrl } from '@maocode/web-plugin/url'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
 import type { DialogBusy, DialogDecision, DialogHost, DialogRequest } from '@maocode/ui-control/dialog'
-import { Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
-import { settingControlSlot, type UiContribution, uiModule, UiModuleUnavailable, type UiSource } from '@maocode/runtime-contracts/ui'
+import { Effect, Layer, Option, Queue, Schema, Stream, Struct } from 'effect'
+import { settingControls, type UiContribution, uiModule, UiModuleUnavailable, type UiSource } from '@maocode/runtime-contracts/ui'
 import type { Invoke } from '../store.ts'
 import { type Body, type PanelKind, type Registry, type SlotItem, settingsSectionSlot } from './body.ts'
 import { decodeFrameRequest, encodeFrameReply, type FrameReply, type FrameTheme } from './frame-protocol.ts'
@@ -618,9 +618,10 @@ const registerContributions = <R>(options: {
           itemOf({
             _tag: 'SlotItem',
             plugin: entry.plugin,
-            slot: settingControlSlot(entry.format),
+            slot: settingControls.slot(entry.kind),
             id: entry.id,
             title: entry.title ?? entry.id,
+            ...Struct.pick(entry, ['before', 'after', 'rank', 'replace', 'requires', 'fallback']),
             source: entry.source,
           }),
         ),

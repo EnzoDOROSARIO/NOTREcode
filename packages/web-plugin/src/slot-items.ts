@@ -72,6 +72,8 @@ export const slotItems = <Msg>(
     readonly slot: string
     readonly params: Readonly<Record<string, string>>
     readonly key: string
+    /** Draw only the item with this id (a host that chose one item, such as a settings field's control). */
+    readonly only?: string | undefined
     readonly inline?: boolean
     readonly onEmit?: (event: IslandEvents) => Msg | undefined
   },
@@ -79,6 +81,7 @@ export const slotItems = <Msg>(
   const onEmit = options.onEmit
   return slotSource()
     .ordered(options.slot, options.params)
+    .filter(item => options.only === undefined || item.id === options.only)
     .map(item =>
       (options.inline === true ? h.span : h.div)
         .key(`${options.key}:${item.id}`)

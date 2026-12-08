@@ -104,14 +104,13 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     what: 'A closed fenced code block of that language, in place of its code; the bar keeps its actions and Copy.',
   },
   {
-    name: 'setting.control:<format>',
-    params: ['setting', 'label', 'value'],
-    what: 'A settings field whose Schema carries that format (contribute a SettingControl, not a SlotItem).',
+    name: 'setting.control:<kind>',
+    params: ['setting', 'label', 'value', 'kind', 'id', 'invalid', 'requires', 'optional'],
+    what: "A settings field of that kind: its `x-kind` word, else its JSON Schema `format` (`secret-ref`), else its shape (`string`, `list`). The first item in its declared order draws; a kind nobody draws falls back to the control for the field's shape.",
   },
 ]
 
-/** The slot a `SettingControl` of `format` registers in: what the settings form looks up for a field of that format. */
-export const settingControlSlot = (format: string) => `setting.control:${format}`
+export { settingControls } from './setting-controls.ts'
 
 /**
  * Where a contribution's code comes from. `Builtin`: a module the page already knows by id (first-party plugins
@@ -627,6 +626,19 @@ export const UiContribution = Schema.Union([
      */
     pinned: Schema.optionalKey(Schema.Boolean),
     /**
+     * Operation ids the item's body reads: the page leaves the item out while one is not served by an enabled plugin, so
+     * a slot never draws a control whose list is gone (golden rule 1: the field then falls back to its generic control).
+     * Nothing served is known yet: the item does not draw either, so a first frame shows a working control, never an
+     * empty picker.
+     */
+    requires: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+    /**
+     * The `setting.control:<kind>` a settings field draws instead while this item's `requires` is not served: a
+     * `SettingControl`'s declared fallback (`x-fallback` on a field overrides it). Other slots ignore it; the field then
+     * draws that kind's control, and only with none declared the control for its shape.
+     */
+    fallback: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/))),
+    /**
      * Where a budgeted slot (the thread header) draws the item. `bar` (default): in the bar while the slot's budget lasts,
      * then in its menu. `menu`: always in the slot's menu (the thread's ⋯), on every width, taking none of the budget: for
      * an action a person reaches for now and then (open in an editor, run a script), as VS Code's editor title keeps its
@@ -642,16 +654,32 @@ export const UiContribution = Schema.Union([
     source: Schema.Union([...sources, CommandSource]),
   }),
   /**
-   * The control a settings form draws for every field whose JSON Schema carries `format` (`secret-ref`), in any
-   * plugin's settings, instead of its default text field: the secrets plugin's alias picker. The page draws the
-   * `source` with `{ setting, label, value }` (`value` as JSON text) as `IslandParams`, and the control reports a pick
-   * with `IslandEvents.SettingChanged`. With the contributing plugin off the field falls back to the default control.
+   * The control a settings form draws for a field of `kind`, in place of the control for its shape: the shell's IdPicker
+   * is the default for `model`, `account` and `secret`, contributed like any plugin's, and a plugin replaces it or adds a
+   * kind of its own (`theme`, `cron`). A field's kind is its `x-kind` word, else its JSON Schema `format` (`secret-ref`),
+   * else its shape (`string`); the first item in the slot's declared order draws. The page draws the `source` with the
+   * field's `setting`, `label` and `value` (as JSON text) and the other slot params as `IslandParams`, and the control
+   * reports a pick with `IslandEvents.SettingChanged`. A field whose kind no item draws falls back to the control for its
+   * shape.
    */
   Schema.TaggedStruct('SettingControl', {
     plugin: Schema.NonEmptyString,
     id: Schema.NonEmptyString,
-    format: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/)),
+    /** The field kind this control draws: an `x-kind` word, a JSON Schema `format`, or a shape (`string`, `list`). */
+    kind: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/)),
     title: Schema.optionalKey(Schema.String),
+    ...Ordering,
+    /**
+     * Operation ids this control's list comes from: the page leaves the control out while one is not served, so the field
+     * falls back to another control instead of an empty picker (golden rule 1).
+     */
+    requires: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+    /**
+     * The control a field of this kind draws while this one cannot (an operation in `requires` is not served): another
+     * `setting.control:<kind>`, so a picker can name the plain field it degrades to (`cron-picker` → `cron-text`). A
+     * field's own `x-fallback` annotation overrides it; with neither, the field draws the control for its shape.
+     */
+    fallback: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/))),
     source: UiSource,
   }),
   /**

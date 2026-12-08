@@ -132,7 +132,7 @@ describe('the secrets plugin’s control for secret:ALIAS fields', () => {
               _tag: 'SettingControl',
               plugin: 'secrets',
               id: 'secrets.reference',
-              format: 'secret-ref',
+              kind: 'secret-ref',
               title: 'Secret',
               source: { _tag: 'Module', path: 'ui/secrets.js' },
             })

@@ -1,5 +1,13 @@
 import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
-import { SettingKind, settingKindKey, SettingRequirement, settingRequiresKey, SettingSource, settingSourceKey } from '@maocode/runtime-contracts/settings'
+import {
+  SettingKind,
+  settingFallbackKey,
+  settingKindKey,
+  SettingRequirement,
+  settingRequiresKey,
+  SettingSource,
+  settingSourceKey,
+} from '@maocode/runtime-contracts/settings'
 import { Option, Schema } from 'effect'
 
 /**
@@ -7,7 +15,19 @@ import { Option, Schema } from 'effect'
  * a switch, a select, a bounded number, a text or `secret:` reference, a list, a record, a group of fields, a value that
  * may be off (`null`), or JSON when the shape is none of those. Pure, so the form and its tests share it.
  */
-export type Shape =
+/** What any shape may declare beyond its control: keywords a `SettingControl` may be contributed for. */
+interface ShapeAnnotations {
+  /** The field's JSON Schema `format` (`secret-ref`): a control a plugin contributes for that format draws the field. */
+  readonly format?: string
+  /**
+   * The control kind a field draws when the kind it declares (`x-kind`) cannot (`x-fallback: 'cron-text'`): it overrides
+   * the fallback that kind's `SettingControl` declares; with neither, the field draws the control for its shape.
+   */
+  readonly fallback?: string
+}
+
+/** What a field's shape is, with the keywords any shape may carry. */
+export type Shape = (
   | { readonly kind: 'boolean' }
   | {
       readonly kind: 'enum'
@@ -53,6 +73,8 @@ export type Shape =
   | { readonly kind: 'nullable'; readonly inner: Shape }
   | { readonly kind: 'union'; readonly tag: string | undefined; readonly variants: ReadonlyArray<Variant> }
   | { readonly kind: 'json' }
+) &
+  ShapeAnnotations
 
 interface ObjectField {
   readonly name: string
@@ -218,6 +240,31 @@ const withAllOf = (object: JsonObject): JsonObject => {
 const namesOf = (object: JsonObject | undefined): SettingKind | undefined =>
   object === undefined ? undefined : Option.getOrUndefined(Schema.decodeUnknownOption(SettingKind)(object[settingKindKey]))
 
+/**
+ * The `format` a field declares (`secret-ref`), its own or in the `allOf` Effect writes a checked value's annotations into:
+ * a control a plugin contributes for that format draws the field, whatever its type.
+ */
+const formatOf = (object: JsonObject): string | undefined => {
+  const own = object['format']
+  if (typeof own === 'string' && own !== '') return own
+  return asArray(object['allOf']).flatMap(part => {
+    const format = asObject(part)?.['format']
+    return typeof format === 'string' && format !== '' ? [format] : []
+  })[0]
+}
+
+/** `shape` with the `format` and fallback its Schema declares, when it declares them. */
+const withFormat = (shape: Shape, object: JsonObject): Shape => {
+  const format = formatOf(object)
+  return format === undefined ? shape : { ...shape, format }
+}
+
+/** `shape` with the fallback control its Schema declares (`x-fallback`), when it declares one. */
+const withFallback = (shape: Shape, object: JsonObject): Shape => {
+  const fallback = fallbackOf(object)
+  return fallback === undefined ? shape : { ...shape, fallback }
+}
+
 /** A node's `x-requires` as the form reads it: the capabilities a named id must have. */
 const DeclaredRequirements = Schema.Array(SettingRequirement)
 
@@ -227,6 +274,10 @@ const requiresOf = (object: JsonObject | undefined): ReadonlyArray<SettingRequir
   const found = Option.getOrUndefined(Schema.decodeUnknownOption(DeclaredRequirements)(object[settingRequiresKey]))
   return found === undefined || found.length === 0 ? undefined : found
 }
+
+/** The control kind a field falls back to when its own kind cannot (`x-fallback`), read from the node or its `allOf`. */
+const fallbackOf = (object: JsonObject | undefined): string | undefined =>
+  object === undefined ? undefined : Option.getOrUndefined(Schema.decodeUnknownOption(SettingKind)(object[settingFallbackKey]))
 
 /** The `x-source` a list or an object declares, when it is one the form can read. */
 const sourceOf = (object: JsonObject): SettingSource | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(SettingSource)(object[settingSourceKey]))
@@ -256,7 +307,7 @@ const sourceItems = (source: SettingSource, answer: Schema.Json): ReadonlyArray<
     return [{ id, label: typeof label === 'string' && label !== '' ? label : id }]
   })
 
-const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { secret: false }): Shape => {
+const shapeBody = (schema: Schema.Json, options: { readonly secret: boolean } = { secret: false }): Shape => {
   const read = asObject(schema)
   if (read === undefined) return { kind: 'json' }
   const object = withAllOf(read)
@@ -332,6 +383,15 @@ const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { 
     return value.kind === 'json' ? { kind: 'json' } : { kind: 'record', value }
   }
   return { kind: 'json' }
+}
+
+/** A field's shape: what it draws, and the `format` and fallback control any Schema may declare for it. */
+const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { secret: false }): Shape => {
+  const read = asObject(schema)
+  const shape = shapeBody(schema, options)
+  if (read === undefined) return shape
+  const object = withAllOf(read)
+  return withFallback(withFormat(shape, object), object)
 }
 
 /** Whether the field needs the row's full width (a group, a list, a record, a union or JSON) instead of the control column. */

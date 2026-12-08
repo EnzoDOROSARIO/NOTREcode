@@ -157,23 +157,35 @@ export const settingSourceKey = 'x-source'
 /**
  * The annotation key a text setting carries what it holds, when it holds the id of something the installation lists
  * (`x-kind: 'model'`) instead of free text: `models.list` names the models, `accounts.list` the accounts, and a
- * `secret:ALIAS` reference the aliases (`secrets.list`). The form then draws that thing's picker, never a text box; a
- * name that reads like one of them (a model id, an API key, an account) and carries no annotation fails the tree guard
- * (`apps/web/test/setting-kinds.test.ts`).
+ * `secret:ALIAS` reference the aliases (`secrets.list`). The form looks up the control a plugin contributed for that
+ * word in the `setting.control:<kind>` slot. A name that reads like a model id or a credential and carries no annotation
+ * fails the tree guard (`apps/web/test/setting-kinds.test.ts`).
  */
 export const settingKindKey = 'x-kind'
 
-/** What a setting's value names beyond itself, when it names an id the picker can list. */
-export const SettingKind = Schema.Literals(['model', 'account', 'secret'])
+/**
+ * What a setting's value names beyond itself: a word a control declares, never a fixed list. The shell's IdPicker is the
+ * default control for `model`, `account` and `secret`; any plugin may contribute one for those or for a kind it invents
+ * (`theme`, `cron`), and a kind nobody draws falls back to the control for the field's shape.
+ */
+export const SettingKind = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/))
 export type SettingKind = typeof SettingKind.Type
 
 /**
  * The annotation key a setting carries the capabilities the id it names must have (`x-requires: ['vision']`), beside the
- * `x-kind` that says what kind of id it is. The picker offers the ids that have them first and marks the others (`can't
+ * `x-kind` that says what kind of id it is. A control that picks the id offers those first and marks the others (`can't
  * read images`), and an unset value reads the id the installation would really run (`models.recommend`), never a blind
  * one. JSON Schema has no such keyword, so the registry keeps this `x-` key when it generates a setting's schema.
  */
 export const settingRequiresKey = 'x-requires'
+
+/**
+ * The annotation key a setting names the control its field falls back to with (`x-fallback: 'cron-text'`), when the kind it
+ * declares (`x-kind`) has no control that can draw (its source plugin is off): a word the `setting.control:<kind>` slot
+ * knows. It overrides the fallback the kind's own `SettingControl` declares; with neither, the field draws the control for
+ * its shape. JSON Schema has no such keyword, so the registry keeps this `x-` key when it generates a setting's schema.
+ */
+export const settingFallbackKey = 'x-fallback'
 
 /** What a named id must be able to do (`x-requires`): a model that reads images, when `vision`. */
 export const SettingRequirement = Schema.Literals(['vision'])

@@ -4,7 +4,7 @@ import { definePlugin, makeKernel } from '@maocode/kernel'
 import { IslandParams } from '@maocode/web-plugin'
 import { loadPluginModuleEffectUi } from '@maocode/web-plugin/module'
 import { Deferred, Effect, FileSystem, Path, Schema, Stream } from 'effect'
-import { contributeUi, settingControlSlot, uiContributions, UiContribution } from '@maocode/runtime-contracts/ui'
+import { contributeUi, settingControls, uiContributions, UiContribution } from '@maocode/runtime-contracts/ui'
 import { documentVersion, emptyLayout, type Layout, Layouts } from '../src/layout/index.ts'
 import { layoutPlugin } from '../src/plugin.ts'
 import type { Invoke } from '../src/store.ts'
@@ -215,22 +215,42 @@ describe('plugin UI sources on the Effect UI registry', () => {
     expect(registry.slotItems('rail.end')).toEqual([])
   })
 
-  it("registers a SettingControl as an item of its format's setting.control slot, and drops it with its plugin", () => {
+  it("registers a SettingControl as an item of its kind's setting.control slot, and drops it with its plugin", () => {
     const registry = createRegistry<IslandParams>()
     const control: UiContribution = {
       _tag: 'SettingControl',
       plugin: 'secrets',
       id: 'secrets.reference',
-      format: 'secret-ref',
+      kind: 'secret-ref',
       title: 'Secret',
       source: { _tag: 'Builtin', id: 'secret-control' },
     }
     expect(Schema.decodeUnknownSync(UiContribution)(control)).toEqual(control)
     const dispose = PluginUi.registerContributions({ registry, entries: [control], builtins: {}, invoke: () => Effect.die('unused') })
-    expect(registry.slotItems(settingControlSlot('secret-ref')).map(item => [item.plugin, item.id])).toEqual([['secrets', 'secrets.reference']])
-    expect(registry.slotItems(settingControlSlot('path'))).toEqual([])
+    expect(registry.slotItems(settingControls.slot('secret-ref')).map(item => [item.plugin, item.id])).toEqual([['secrets', 'secrets.reference']])
+    expect(registry.slotItems(settingControls.slot('path'))).toEqual([])
     dispose()
-    expect(registry.slotItems(settingControlSlot('secret-ref'))).toEqual([])
+    expect(registry.slotItems(settingControls.slot('secret-ref'))).toEqual([])
+  })
+
+  it("carries a SettingControl's declared order and the operations it reads onto its slot item", () => {
+    const registry = createRegistry<IslandParams>()
+    const control: UiContribution = {
+      _tag: 'SettingControl',
+      plugin: 'themes',
+      id: 'themes.picker',
+      kind: 'theme',
+      replace: 'shell.id-picker:theme',
+      rank: -1,
+      requires: ['themes.list'],
+      source: { _tag: 'Builtin', id: 'theme-picker' },
+    }
+    const dispose = PluginUi.registerContributions({ registry, entries: [control], builtins: {}, invoke: () => Effect.die('unused') })
+    const [item] = registry.slotItems(settingControls.slot('theme'))
+    expect(item?.replace).toBe('shell.id-picker:theme')
+    expect(item?.rank).toBe(-1)
+    expect(item?.requires).toEqual(['themes.list'])
+    dispose()
   })
 
   it('registers a StatusItem as a status bar item drawn by the page, and drops it with its plugin', async () => {

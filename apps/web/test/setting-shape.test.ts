@@ -27,7 +27,7 @@ describe('setting shapes from Effect JSON Schemas', () => {
       }),
     )
     const shape = shapeOf(jsonOf(tokens), { secret: true })
-    expect(shapeAt(shape, ['0', 'token'])).toEqual({ kind: 'string', secret: true })
+    expect(shapeAt(shape, ['0', 'token'])).toEqual({ kind: 'string', secret: true, format: 'secret-ref' })
     expect(shapeAt(shape, ['0', 'participant', 'id'])).toEqual({ kind: 'string', secret: false })
     expect(shapeAt(shape, ['0', 'scope', 'project'])).toEqual({ kind: 'string', secret: false })
     // A secret reference is one wherever it sits, even in a setting not flagged secret.
@@ -57,6 +57,17 @@ describe('setting shapes from Effect JSON Schemas', () => {
     expect(shapeOf(node)).toEqual({ kind: 'string', secret: false, names: 'model', requires: ['vision'] })
     // A requirement alone names no id to pick from: the text stays text, never a picker nobody can fill.
     expect(shapeOf({ type: 'string', 'x-requires': ['vision'] })).toEqual({ kind: 'string', secret: false })
+  })
+
+  it('reads the control a field falls back to (x-fallback) and the format a control draws it for', () => {
+    expect(shapeOf({ type: 'string', 'x-kind': 'color', 'x-fallback': 'color-text' })).toEqual({
+      kind: 'string',
+      secret: false,
+      names: 'color',
+      fallback: 'color-text',
+    })
+    // Any shape keeps the `format` its Schema declares, so a plugin can contribute a control for it.
+    expect(shapeOf({ type: 'array', items: { type: 'string' }, format: 'cron' })).toMatchObject({ kind: 'list', format: 'cron' })
   })
 
   it('reads lists, records, groups and values that may be off', () => {

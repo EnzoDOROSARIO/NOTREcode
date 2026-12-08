@@ -1,16 +1,24 @@
 import { fieldId } from '../src/web/views/setting-controls.ts'
 import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 // @vitest-environment happy-dom
+import { Html } from '@effect/ui/html'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
+import { UiSchema } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
 import type { EffectiveSetting, SettingInfo } from '@maocode/config/contracts'
+import { type Body, createRegistry } from '@maocode/docklayout/ui/body'
+import { PluginUi } from '@maocode/docklayout/sources'
 import { SecretReference } from '@maocode/runtime-contracts/secret-reference'
-import { settingKindKey } from '@maocode/runtime-contracts/settings'
-import { settingControlSlot } from '@maocode/runtime-contracts/ui'
-import { pageSlots } from '@maocode/web-plugin/page-sources'
+import { settingFallbackKey, settingKindKey } from '@maocode/runtime-contracts/settings'
+import { settingControls, type UiContribution } from '@maocode/runtime-contracts/ui'
+import { IslandEvents } from '@maocode/web-plugin'
+import { pageOperations, pageSlots } from '@maocode/web-plugin/page-sources'
 import { Effect, Schema } from 'effect'
 import type { PluginDetail } from '@maocode/plugin-manager/contracts'
+import { pageSlotSource } from '../src/web/shell/page-registry.ts'
+import { registerSettingPickers } from '../src/web/shell/setting-pickers.ts'
+import type { ShellBodyRequirements, ShellRegistry } from '../src/web/shell/shell-layout.ts'
 import {
   ConfigEvents,
   ConfigMessage,
@@ -1152,7 +1160,7 @@ describe('Settings › Config on Effect UI', () => {
     const apiKeyValue = setting({ key: 'x.apiKey', value: 'secret:BRAVE', modified: true, source: 'installation' })
     const registry = (items: ReadonlyArray<{ readonly id: string }>) =>
       pageSlots.provide({
-        ordered: slot => (slot === settingControlSlot('secret-ref') ? items : []),
+        ordered: slot => (slot === settingControls.slot('secret-ref') ? items : []),
         load: () => Promise.resolve(undefined),
         version: () => items.length,
         subscribe: () => () => undefined,
@@ -1187,63 +1195,244 @@ describe('Settings › Config on Effect UI', () => {
     )
   })
 
-  describe('a setting that names a model, an account or a secret (x-kind)', () => {
-    /** A text setting whose Schema declares what it holds, as a plugin's annotates it (`settingKindKey`). */
-    const named = (kind: 'model' | 'account' | 'secret') =>
-      info({
+  describe('a setting that names a kind of value (x-kind)', () => {
+    /** A text setting whose Schema declares what it holds, as a plugin's annotates it (`settingKindKey`): any word now. */
+    const named = (kind: string, fallback?: string) => {
+      const annotations = fallback === undefined ? { [settingKindKey]: kind } : { [settingKindKey]: kind, [settingFallbackKey]: fallback }
+      return info({
         key: `x.${kind}`,
-        // The registry keeps the `x-` keys (`settingUnitKey`, `settingSourceKey`, `settingKindKey`) of the JSON Schema it sends.
+        // The registry keeps the `x-` keys (`settingUnitKey`, `settingSourceKey`, `settingKindKey`, `settingFallbackKey`) of
+        // the JSON Schema it sends.
         jsonSchema: Schema.decodeUnknownSync(Schema.Json)(
           JSON.parse(
             JSON.stringify(
-              Schema.toJsonSchemaDocument(
-                Schema.optionalKey(Schema.String.annotate({ [settingKindKey]: kind, description: `The ${kind} this setting names.` })),
-                {
-                  includeAnnotationKey: key => key === settingKindKey,
-                },
-              ).schema,
+              Schema.toJsonSchemaDocument(Schema.optionalKey(Schema.String.annotate(annotations)), {
+                includeAnnotationKey: key => key === settingKindKey || key === settingFallbackKey,
+              }).schema,
             ),
           ),
         ),
         hasDefault: false,
       })
+    }
 
-    it.effect('scene: a model field draws the model picker in place of its text box', () =>
-      Effect.gen(function* () {
+    /** A control a test plugin contributes: a marker, so the form's draw decision reads in the DOM. */
+    const fixtureControl = (id: string): Body<ShellBodyRequirements> => ({
+      component: Html.component({ name: `FixtureControl:${id}`, model: Schema.Struct({}), message: UiSchema.TaggedEnum({}) }).make({
+        init: () => ({}),
+        update: {},
+        view: h => h.span.attr('data-fixture-control', id),
+      }),
+      events: IslandEvents,
+    })
+
+    /** A test plugin's `SettingControl` entries, registered as the page registers a plugin's UI (`ui.contributions`). */
+    const contribute = (registry: ShellRegistry, entries: ReadonlyArray<UiContribution>) =>
+      PluginUi.registerContributions({
+        registry,
+        entries,
+        builtins: Object.fromEntries(
+          entries.flatMap(entry => (entry._tag === 'SettingControl' ? [[entry.id, () => Promise.resolve(fixtureControl(entry.id))] as const] : [])),
+        ),
+        invoke: () => Effect.die('unused'),
+      })
+
+    const emptySlotSource = { ordered: () => [], load: () => Promise.resolve(undefined), version: () => 0, subscribe: () => () => undefined }
+
+    /** What the page serves: `null` leaves every operation unknown, so no control that reads one draws. */
+    const serve = (registry: ShellRegistry, operations: ReadonlyArray<string> | null) => {
+      pageOperations.provide(operations === null ? null : new Set(operations))
+      pageSlots.provide(pageSlotSource(registry))
+    }
+
+    /** The shell's own pickers over a fresh registry, as the page registers them at boot; `reset` puts the page back. */
+    const shellRegistry = (operations: ReadonlyArray<string> | null = ['models.list', 'accounts.list', 'secrets.list']) => {
+      const registry = createRegistry<ShellBodyRequirements>()
+      const unregister = registerSettingPickers(registry)
+      serve(registry, operations)
+      const reset = () => {
+        unregister()
+        pageOperations.provide(null)
+        pageSlots.provide(emptySlotSource)
+      }
+      return { registry, reset }
+    }
+
+    const model = setting({ key: 'x.model', value: 'deepseek/deepseek-chat', modified: true, source: 'installation' })
+
+    it.effect('scene: a model field draws the shell picker, the default contribution for that kind', () => {
+      const { reset } = shellRegistry()
+      return Effect.gen(function* () {
         const s = yield* HtmlScene.make(ConfigNoDeps, every)
-        s.resolve(
-          LoadConfig,
-          loaded({ infos: [named('model')], values: [setting({ key: 'x.model', value: 'deepseek/deepseek-chat', modified: true, source: 'installation' })] }),
-        )
+        s.resolve(LoadConfig, loaded({ infos: [named('model')], values: [model] }))
           .click(Locator.attr('id', 'config-group-x'))
-          // The picker, not a text box: an id is chosen, never typed.
-          .expect(Locator.attr('data-setting-picker', 'model:setting-x-model'))
+          .expect(Locator.attr('data-setting-control', 'x.model'))
           .toExist()
+          .expect(Locator.attr('data-setting-kind', 'model'))
+          .toHaveCount(1)
+          .expect(Locator.attr('data-slot-item', settingControls.pickerId('model')))
+          .toExist()
+          // The picker, not a text box: an id is chosen, never typed.
           .expect(Locator.attr('id', 'setting-x-model'))
           .toBeAbsent()
-      }),
-    )
+      }).pipe(Effect.ensuring(Effect.sync(reset)))
+    })
 
-    it.effect('scene: an account field draws the account picker in place of its text box', () =>
-      Effect.gen(function* () {
+    it.effect('scene: an account field draws the shell picker too', () => {
+      const { reset } = shellRegistry()
+      return Effect.gen(function* () {
         const s = yield* HtmlScene.make(ConfigNoDeps, every)
         s.resolve(LoadConfig, loaded({ infos: [named('account')], values: [setting({ key: 'x.account', value: null })] }))
           .click(Locator.attr('id', 'config-group-x'))
-          .expect(Locator.attr('data-setting-picker', 'account:setting-x-account'))
+          .expect(Locator.attr('data-slot-item', settingControls.pickerId('account')))
           .toExist()
           .expect(Locator.attr('id', 'setting-x-account'))
           .toBeAbsent()
-      }),
-    )
+      }).pipe(Effect.ensuring(Effect.sync(reset)))
+    })
 
-    it.effect('scene: a secret field with the secrets plugin off draws the form’s own secret picker, not a bare box', () =>
-      Effect.gen(function* () {
-        pageSlots.provide({
-          ordered: () => [],
-          load: () => Promise.resolve(undefined),
-          version: () => 0,
-          subscribe: () => () => undefined,
-        })
+    it.effect('scene: a test plugin’s control for model replaces the shell picker, and the default comes back with it off', () => {
+      const { registry, reset } = shellRegistry()
+      const dispose = contribute(registry, [
+        {
+          _tag: 'SettingControl',
+          plugin: 'fixture',
+          id: 'fixture.model-control',
+          kind: 'model',
+          replace: settingControls.pickerId('model'),
+          source: { _tag: 'Builtin', id: 'fixture.model-control' },
+        },
+      ])
+      return Effect.gen(function* () {
+        const replaced = yield* HtmlScene.make(ConfigNoDeps, every)
+        replaced
+          .resolve(LoadConfig, loaded({ infos: [named('model')], values: [model] }))
+          .click(Locator.attr('id', 'config-group-x'))
+          .expect(Locator.attr('data-slot-item', 'fixture.model-control'))
+          .toExist()
+          .expect(Locator.attr('data-slot-item', settingControls.pickerId('model')))
+          .toBeAbsent()
+        dispose()
+        const back = yield* HtmlScene.make(ConfigNoDeps, every)
+        back
+          .resolve(LoadConfig, loaded({ infos: [named('model')], values: [model] }))
+          .click(Locator.attr('id', 'config-group-x'))
+          .expect(Locator.attr('data-slot-item', settingControls.pickerId('model')))
+          .toExist()
+          .expect(Locator.attr('data-slot-item', 'fixture.model-control'))
+          .toBeAbsent()
+      }).pipe(Effect.ensuring(Effect.sync(reset)))
+    })
+
+    it.effect('scene: a plugin invents a kind and its control draws it, and a kind nobody draws is a text box', () => {
+      const { registry, reset } = shellRegistry()
+      const dispose = contribute(registry, [
+        {
+          _tag: 'SettingControl',
+          plugin: 'fixture',
+          id: 'fixture.theme-control',
+          kind: 'theme',
+          source: { _tag: 'Builtin', id: 'fixture.theme-control' },
+        },
+      ])
+      return Effect.gen(function* () {
+        const own = yield* HtmlScene.make(ConfigNoDeps, every)
+        own
+          .resolve(LoadConfig, loaded({ infos: [named('theme')], values: [setting({ key: 'x.theme', value: 'midnight' })] }))
+          .click(Locator.attr('id', 'config-group-x'))
+          .expect(Locator.attr('data-setting-kind', 'theme'))
+          .toHaveCount(1)
+          .expect(Locator.attr('data-slot-item', 'fixture.theme-control'))
+          .toExist()
+        dispose()
+        const plain = yield* HtmlScene.make(ConfigNoDeps, every)
+        plain
+          .resolve(LoadConfig, loaded({ infos: [named('theme')], values: [setting({ key: 'x.theme', value: 'midnight' })] }))
+          .click(Locator.attr('id', 'config-group-x'))
+          .expect(Locator.attr('data-setting-control', 'x.theme'))
+          .toBeAbsent()
+          // An undeclared kind falls back to the generic control for the field's shape.
+          .expect(Locator.attr('id', 'setting-x-theme'))
+          .toHaveValue('midnight')
+      }).pipe(Effect.ensuring(Effect.sync(reset)))
+    })
+
+    it.effect('scene: a kind whose source plugin is off draws the fallback it declares, and a field’s own fallback wins', () => {
+      // Nothing is served: the color picker's list is gone (`colors.list`), so the field draws the control its kind declares
+      // as its fallback — a field's own `x-fallback` first, then the kind's.
+      const { registry, reset } = shellRegistry([])
+      const disposers = contribute(registry, [
+        {
+          _tag: 'SettingControl',
+          plugin: 'fixture',
+          id: 'fixture.color-picker',
+          kind: 'color',
+          requires: ['colors.list'],
+          fallback: 'color-text',
+          source: { _tag: 'Builtin', id: 'fixture.color-picker' },
+        },
+        {
+          _tag: 'SettingControl',
+          plugin: 'fixture',
+          id: 'fixture.color-text',
+          kind: 'color-text',
+          source: { _tag: 'Builtin', id: 'fixture.color-text' },
+        },
+        {
+          _tag: 'SettingControl',
+          plugin: 'fixture',
+          id: 'fixture.color-hex',
+          kind: 'color-hex',
+          source: { _tag: 'Builtin', id: 'fixture.color-hex' },
+        },
+      ])
+      return Effect.gen(function* () {
+        const declared = yield* HtmlScene.make(ConfigNoDeps, every)
+        declared
+          .resolve(LoadConfig, loaded({ infos: [named('color')], values: [setting({ key: 'x.color', value: '#0af' })] }))
+          .click(Locator.attr('id', 'config-group-x'))
+          .expect(Locator.attr('data-setting-kind', 'color-text'))
+          .toHaveCount(1)
+          .expect(Locator.attr('data-slot-item', 'fixture.color-text'))
+          .toExist()
+        const overridden = yield* HtmlScene.make(ConfigNoDeps, every)
+        overridden
+          .resolve(LoadConfig, loaded({ infos: [named('color', 'color-hex')], values: [setting({ key: 'x.color', value: '#0af' })] }))
+          .click(Locator.attr('id', 'config-group-x'))
+          .expect(Locator.attr('data-setting-kind', 'color-hex'))
+          .toHaveCount(1)
+          .expect(Locator.attr('data-slot-item', 'fixture.color-hex'))
+          .toExist()
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            disposers()
+            reset()
+          }),
+        ),
+      )
+    })
+
+    it.effect('scene: with the models plugin off, a model field is a plain text box, never an empty picker', () => {
+      // `models.list` is not served (the models plugin is off): the picker's contribution cannot draw, so the field falls
+      // back to the control for its shape (golden rule 1).
+      const { reset } = shellRegistry(['accounts.list', 'secrets.list'])
+      return Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ConfigNoDeps, every)
+        s.resolve(LoadConfig, loaded({ infos: [named('model')], values: [model] }))
+          .click(Locator.attr('id', 'config-group-x'))
+          .expect(Locator.attr('data-setting-control', 'x.model'))
+          .toBeAbsent()
+          .expect(Locator.attr('data-slot-item', settingControls.pickerId('model')))
+          .toBeAbsent()
+          .expect(Locator.attr('id', 'setting-x-model'))
+          .toHaveValue('deepseek/deepseek-chat')
+      }).pipe(Effect.ensuring(Effect.sync(reset)))
+    })
+
+    it.effect('scene: a secret field with the secrets plugin off is the box behind its secret: prefix', () => {
+      const { reset } = shellRegistry([])
+      return Effect.gen(function* () {
         const s = yield* HtmlScene.make(ConfigNoDeps, every)
         s.resolve(
           LoadConfig,
@@ -1252,10 +1441,10 @@ describe('Settings › Config on Effect UI', () => {
           .click(Locator.attr('id', 'config-group-x'))
           .expect(Locator.attr('data-setting-control', 'x.secret'))
           .toBeAbsent()
-          .expect(Locator.attr('data-setting-picker', 'secret:setting-x-secret'))
-          .toExist()
-      }),
-    )
+          .expect(Locator.attr('id', 'setting-x-secret'))
+          .toHaveValue('secret:BRAVE')
+      }).pipe(Effect.ensuring(Effect.sync(reset)))
+    })
   })
 
   it.effect('scene: Saving to names where a change goes before it is made, the pick reaches config.set, and a masked row names the winning layer', () =>

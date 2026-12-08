@@ -1,7 +1,7 @@
 import { Command, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Combobox } from '@effect/ui-kit'
-import { type SettingKind, SettingRequirement } from '@maocode/runtime-contracts/settings'
+import { SettingRequirement } from '@maocode/runtime-contracts/settings'
 import { Effect, Option, Schema } from 'effect'
 import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'
@@ -18,6 +18,10 @@ import type { SourceItem } from './setting-shape.ts'
  * the models that have them first and marks the rest (`can't read images`) as unpickable, and an unset value reads the
  * model the installation would really run (`models.recommend`), never a blind one.
  */
+
+/** The id kinds this picker lists: the shell's default `SettingControl` for each (`x-kind` rather than a shape). */
+export const IdKinds = Schema.Literals(['model', 'account', 'secret'])
+export type IdKind = typeof IdKinds.Type
 
 /** One id a picker offers, and what it can do beyond being named (`models.list` marks a model that reads images). */
 interface PickableItem {
@@ -110,7 +114,7 @@ const distinct = <Item extends SourceItem>(items: ReadonlyArray<Item>): Readonly
 const providerOf = (id: string) => id.slice(0, Math.max(0, id.indexOf('/')))
 
 /** The rows one kind picks from, from the read the field made. */
-const idsFor = (kind: SettingKind, picked: PickedIds): PickableIds => {
+const idsFor = (kind: IdKind, picked: PickedIds): PickableIds => {
   switch (kind) {
     case 'model':
       return { items: picked.models, headingOf: providerOf, headed: true, emptyLabel: 'No model', defaults: picked.defaults }
@@ -238,7 +242,7 @@ const IdPickerProps = Schema.Struct({
   /** The field's value, `''` for none: a JSON text that names no id. */
   value: Schema.String,
   invalid: Schema.Boolean,
-  kind: Schema.Literals(['model', 'account', 'secret']),
+  kind: IdKinds,
   /** The capabilities the id must have (`x-requires`): capable rows first, the rest marked and unpickable. */
   requires: Schema.Array(SettingRequirement),
   /** Whether the empty row is offered: only where the setting may be unset. */
@@ -376,7 +380,7 @@ export class LoadPickedIds extends Command.Service<LoadPickedIds>()('id-picker/L
     Effect.gen(function* () {
       const client = yield* KernelClient
       // Each read names its operation literally, so the exposure-groups guard sees which page call needs which group.
-      const read = (kind: SettingKind) => {
+      const read = (kind: IdKind) => {
         switch (kind) {
           case 'model':
             return client.invokeById('models.list', {}).pipe(Effect.map(modelRows), Effect.orElseSucceed(noItems))

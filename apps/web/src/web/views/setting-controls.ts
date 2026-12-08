@@ -1,10 +1,9 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
-import type { SettingKind, SettingRequirement, SettingSource } from '@maocode/runtime-contracts/settings'
+import type { SettingSource } from '@maocode/runtime-contracts/settings'
 import { gripGlyph } from '@maocode/web-plugin/grip'
-import { settingControlSlot } from '@maocode/runtime-contracts/ui'
-import { pageSlots } from '@maocode/web-plugin/page-sources'
+import { settingControls } from '@maocode/runtime-contracts/ui'
+import { pageOperations, pageSlots } from '@maocode/web-plugin/page-sources'
 import { PanelParts } from '@maocode/web-plugin/panel'
 import { slotItems } from '@maocode/web-plugin/slot-items'
 import { SelectField } from '@maocode/web-plugin/select-field'
@@ -12,7 +11,6 @@ import { Option, type Schema } from 'effect'
 import { SettingsGroups } from '../settings-groups.ts'
 import { fieldId, styles } from './setting-styles.ts'
 import { type Shape, type SourceItem, SettingShape } from './setting-shape.ts'
-import { IdPicker } from './id-picker-component.ts'
 
 const { defaultFor, display, getIn, isWide, listEntries, parseText, recordEntries, removeAt, setIn, variantIndex } = SettingShape
 
@@ -133,6 +131,10 @@ const control = <Msg>(
 ): Control<Msg> => {
   const h = context.h
   const value = getIn(context.root, path)
+  // A field draws the first control a plugin contributed for one of its kinds, its `x-kind` word then its `format` then its
+  // shape (`SettingControl`); a kind nobody draws falls through to the control for the shape below (golden rule 16).
+  const contributed = contributedControl(context, shape, path, label, value, optional)
+  if (contributed !== undefined) return contributed
   switch (shape.kind) {
     case 'boolean':
       return switchView(context, path, value === true, label, value === true ? 'On' : 'Off')
@@ -180,25 +182,8 @@ const control = <Msg>(
       )
     }
     case 'string':
-      // A text that names a model, an account or a secret draws that thing's picker (golden rule 16: the Schema says so,
-      // `x-kind`), never a box that takes a typo as an id. A secret draws the secrets plugin's control first.
-      if (shape.names !== undefined)
-        return pickerView({
-          h: context.h,
-          key: context.key,
-          path,
-          label,
-          kind: shape.names,
-          requires: shape.requires,
-          value,
-          invalid: context.invalid,
-          optional,
-          idOf: context.idOf,
-          events: context.events,
-        })
-      if (shape.secret && pageSlots.ordered(settingControlSlot(secretReferenceFormat), {}).length > 0) return contributedControl(context, path, label, value)
-      // A `secret:ALIAS` reference draws the secrets plugin's SettingControl; with that plugin off, its aliases are the
-      // picker's rows (`secrets.list`), and the field stays a plain `secret:` box until they are read.
+      // A `secret:ALIAS` reference whose format no plugin draws keeps the box behind its `secret:` prefix; every other
+      // text whose kind nobody draws is a plain box. A text that names an id (`x-kind`) was offered to the controls above.
       if (shape.secret) return secretField(context, path, label, value)
       return textField(context, path, typeof value === 'string' ? value : '', label)
         .attr('type', 'text')
@@ -305,23 +290,82 @@ const control = <Msg>(
 }
 
 /**
- * The control a plugin contributes for a format (`SettingControl`, the secrets plugin's alias picker): only its first
- * item draws, handed the setting and its value, and its `SettingChanged` is the field's edit. While no plugin draws the
- * format (the secrets plugin off) the field keeps the default control.
+ * The kinds a field declares, most specific first: its `x-kind` word (`names`), its JSON Schema `format` (`secret-ref`), then
+ * the shape it is (`string`, `list`): the keys a `SettingControl` may be contributed for. An optional value looks into
+ * what it wraps, so an optional model is still a model.
  */
-const contributedControl = <Msg>(context: FieldContext<Msg>, path: ReadonlyArray<string>, label: string, value: Schema.Json): Control<Msg> => {
+const kindsOf = (shape: Shape): ReadonlyArray<string> => {
+  if (shape.kind === 'nullable') return kindsOf(shape.inner)
+  const named = shape.kind === 'string' ? shape.names : undefined
+  return [...new Set([named, shape.format, shape.kind].flatMap(kind => (kind === undefined ? [] : [kind])))]
+}
+
+/**
+ * The control a field draws: the first kind it declares that has one that can draw, following the fallback a kind declares
+ * (or the field's own `x-fallback`) when none of its controls can (its source plugin is off). `undefined`: nobody declared
+ * one, and the field keeps the control for its shape.
+ */
+const controlOf = (shape: Shape): { readonly kind: string; readonly id: string } | undefined => {
+  const pending = [...kindsOf(shape)]
+  const visited = new Set<string>()
+  while (pending.length > 0) {
+    const kind = pending.shift()
+    if (kind === undefined || visited.has(kind)) continue
+    visited.add(kind)
+    const declared = pageSlots.declared(settingControls.slot(kind), {})
+    const drawable = declared.find(entry => pageOperations.serves(entry.requires))
+    if (drawable !== undefined) return { kind, id: drawable.id }
+    // Nothing of this kind can draw: the field's own fallback overrides the one the kind's first control declares, and
+    // before the other kinds it declares. Its shape's control is the last resort, not a declaration.
+    const fallback = (shape.kind === 'string' ? shape.fallback : undefined) ?? declared[0]?.fallback
+    if (fallback !== undefined && !visited.has(fallback)) pending.unshift(fallback)
+  }
+  return undefined
+}
+
+/**
+ * The control a plugin contributed for one of the field's kinds (`SettingControl`), or `undefined` when nobody draws it and
+ * the field keeps the control for its shape. The first control of the chosen kind that can draw is the one drawn: a
+ * control that stands in for the shell's default names it with `replace`, or draws first with a lower `rank`; never by load
+ * order. A control whose operations a plugin does not serve (`SettingControl.requires`) is skipped for the kind's declared
+ * fallback (`SettingControl.fallback`, a field's `x-fallback` first), so a kind whose list is gone draws a declared
+ * control, never an empty picker.
+ */
+const contributedControl = <Msg>(
+  context: FieldContext<Msg>,
+  shape: Shape,
+  path: ReadonlyArray<string>,
+  label: string,
+  value: Schema.Json,
+  optional: boolean,
+): Control<Msg> | undefined => {
+  const chosen = controlOf(shape)
+  if (chosen === undefined) return undefined
+  const requires = shape.kind === 'string' ? (shape.requires ?? []) : []
   return context.h.div
     .class(styles.grow)
     .attr('data-setting-control', [context.key, ...path].join('/'))
+    .attr('data-setting-kind', chosen.kind)
     .children(
       slotItems(context.h, {
-        // The slot `settingControlSlot` names, written out so the slot catalog's check finds where it is drawn.
-        slot: `setting.control:${secretReferenceFormat}`,
+        // The slot `settingControls.slot` names, written out so the slot catalog's check finds where it is drawn.
+        slot: `setting.control:${chosen.kind}`,
         key: context.idOf(path),
-        params: { setting: [context.key, ...path].join('.'), label, value: JSON.stringify(value) },
+        // The one control the field draws: the first of its kind that can, not every other item of the slot.
+        only: chosen.id,
+        params: {
+          id: context.idOf(path),
+          setting: [context.key, ...path].join('.'),
+          label,
+          value: JSON.stringify(value),
+          kind: chosen.kind,
+          requires: JSON.stringify(requires),
+          optional: String(optional),
+          invalid: String(context.invalid),
+        },
         onEmit: event =>
           event._tag !== 'SettingChanged' ? undefined : event.value === null ? context.events.unset(path) : context.events.set(path, event.value),
-      }).slice(0, 1),
+      }),
     )
 }
 
@@ -952,26 +996,13 @@ export const shapeControl = <Msg>(options: {
   )
 
 /**
- * A `secret:ALIAS` reference as a plain box behind the `secret:` prefix, and as the picker over the aliases once the
- * field has read them (a reference is chosen from what the installation stores, never typed). The plain box stays in
- * the page while the picked ids are still being read, so the field is never empty for a moment.
+ * A `secret:ALIAS` reference as a plain box behind its `secret:` prefix, for a field whose format no plugin draws: the
+ * alias is typed, and stored as the reference the Schema takes. The secrets plugin's control replaces it when it is on.
  */
 const secretField = <Msg>(context: FieldContext<Msg>, path: ReadonlyArray<string>, label: string, value: Schema.Json): Control<Msg> => {
   const h = context.h
-  const picker = pickerView({
-    h,
-    key: context.key,
-    path,
-    label,
-    kind: 'secret',
-    value,
-    invalid: context.invalid,
-    optional: false,
-    idOf: context.idOf,
-    events: context.events,
-  })
   const text = typeof value === 'string' ? value : ''
-  const box = h.div.class(styles.secret).children(
+  return h.div.class(styles.secret).children(
     h.span.class(styles.secretPrefix).attr('aria-hidden', 'true').children('secret:'),
     h.input
       .attr('type', 'text')
@@ -986,61 +1017,6 @@ const secretField = <Msg>(context: FieldContext<Msg>, path: ReadonlyArray<string
       .on('input', ({ value: alias }) => context.events.edited(path, alias))
       .on('change', ({ value: alias }) => context.events.committed(path, alias.trim() === '' ? '' : `secret:${alias.trim().replace(/^secret:/u, '')}`)),
   )
-  if (picker === undefined) return box
-  return h.div.class(styles.grow).children(
-    h.div
-      .key(`secret-picker:${context.idOf(path)}`)
-      .attr('hidden', '')
-      .attr('aria-hidden', 'true')
-      .children(box),
-    picker,
-  )
-}
-
-/**
- * The picker for a text that names a model, an account or a secret (`x-kind`): a combobox over what the installation lists
- * (`models.list`, `accounts.list`, `secrets.list`), read by the field's own child, so a field never offers an id this
- * machine cannot run.
- */
-const pickerView = <Msg>(options: {
-  readonly h: Html.H<Msg>
-  readonly key: string
-  readonly path: ReadonlyArray<string>
-  readonly label: string
-  readonly kind: SettingKind
-  /** The capabilities a model setting needs of the id it names (`x-requires`): the picker orders and marks rows by them. */
-  readonly requires?: ReadonlyArray<SettingRequirement> | undefined
-  readonly value: Schema.Json
-  readonly invalid: boolean
-  readonly optional: boolean
-  readonly idOf: (path: ReadonlyArray<string>) => string
-  readonly events: FieldEvents<Msg>
-}): Control<Msg> => {
-  const text = typeof options.value === 'string' ? options.value : ''
-  const id = options.idOf(options.path)
-  // The picker's events are the field's own: a pick writes the setting, and the empty row takes it back out. A value the
-  // lists do not name yet keeps its own row, so a hand-set id still reads and is not lost.
-  return options.h.div
-    .key(`setting-picker:${id}`)
-    .class(styles.grow)
-    .attr('data-setting-picker', `${options.kind}:${id}`)
-    .children(
-      IdPicker(options.h, {
-        key: `picker:${id}`,
-        props: {
-          id,
-          label: options.label,
-          value: text,
-          invalid: options.invalid,
-          kind: options.kind,
-          // What the Schema says the id must do (`x-requires`): the picker offers those first and marks the rest.
-          requires: options.requires ?? [],
-          clearable: options.optional,
-        },
-        onEmit: ({ value }): Msg | undefined =>
-          value === undefined ? undefined : value === null ? options.events.unset(options.path) : options.events.set(options.path, value),
-      }),
-    )
 }
 
 export { fieldId }
