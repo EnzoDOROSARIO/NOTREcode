@@ -281,8 +281,29 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   return $rc
 }
 
-known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); files not yet checked on it run there once
-  local ids=$1 main unchecked
+# 2026-12-08 (docs/research/landing-speed-2026-12-08.md #4): triage used to answer "is this test red on main?" by
+# installing and rerunning the files in a worktree at origin/main — 4 minutes in one gate, and main has to be installed
+# again for a question a full run already answered. main-check runs the whole unit project on main after every push and
+# leaves results.json (a `failed` flag per file) beside the sha it ran: a file recorded green cannot be red on main, a
+# file recorded red is, and only a file no record saw — or one a landing touched since that sha — needs the worktree.
+record_answer() { # record_answer <file>... → one `<green|red|unknown> <file>` line; reads the record for origin/main
+  local results=$LANDER_TEST_MAP/results.json rec changed=""
+  rec=$(tr -d '[:space:]' 2>/dev/null <"$LANDER_TEST_MAP/sha")
+  if [ -n "$rec" ] && git -C "$R" cat-file -e "$rec^{commit}" 2>/dev/null; then
+    [ "$rec" = "$main" ] || changed=$(git -C "$R" diff --name-only "$rec".."$main" 2>/dev/null | tr '\n' ' ')
+  else rec=""; fi
+  node -e '
+    const fs = require("fs"); const [results, rec, changed, ...files] = process.argv.slice(1)
+    let known = {}; try { known = JSON.parse(fs.readFileSync(results, "utf8")).projects.unit.files } catch {}
+    const touched = new Set(changed.split(" "))
+    for (const file of files) {
+      const entry = known[file]
+      console.log((!rec || touched.has(file) || entry === undefined ? "unknown" : entry.failed ? "red" : "green") + " " + file)
+    }' "$results" "$rec" "$changed" "$@" 2>/dev/null || for f in "$@"; do echo "unknown $f"; done
+}
+
+known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); what main-check's record answers never runs there
+  local ids=$1 main unchecked answered green
   main=$(git rev-parse origin/main)
   # A new main keeps the reds already known (never an empty list, 2026-12-06): only what is checked on it is trusted.
   [ "$(head -1 "$KR" 2>/dev/null | cut -d' ' -f2)" = "$main" ] || { { printf 'main %s %s\n' "$main" "$(date '+%F %T')"; kr_reds | sed "s/^/red /"; } >"$KR.tmp"; mv "$KR.tmp" "$KR"; }
@@ -291,6 +312,15 @@ known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); fil
     grep -qxF "checked $f" "$KR" && continue
     case $f in *.system.test.ts) ;; *) grep -qxF 'checked *' "$KR" && continue ;; esac
     echo "$f"; done | tr '\n' ' ')
+  # main-check's record first: it answers a green or red file on this main for the cost of reading one JSON (2 ms for
+  # the 2 067-file record, against the 4 minutes the worktree rerun cost). Only what it cannot answer is rerun there.
+  answered=$G/main-record.txt; : >"$answered"
+  if [ -n "${unchecked// /}" ]; then
+    record_answer $unchecked >"$answered"
+    sed -n 's/^green /checked /p; s/^red /checked /p' "$answered" >>"$KR"
+    awk '!seen[$0]++' "$KR" >"$KR.tmp" && mv "$KR.tmp" "$KR"
+    unchecked=$(sed -n 's/^unknown //p' "$answered" | tr '\n' ' ')
+  fi
   if [ -n "${unchecked// /}" ]; then
     [ -d "$MW" ] || git -C "$R" worktree add -f -q --detach "$MW" origin/main
     ( cd "$MW" && git checkout -q -f --detach "$main" && git clean -fdq -e node_modules \
@@ -304,7 +334,16 @@ known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); fil
       awk '!seen[$0]++' "$KR" >"$KR.tmp" && mv "$KR.tmp" "$KR"
     fi
   fi
-  sed -n 's/^red //p' "$KR" >"$G/reds.main"
+  # A carried row whose file the record ran green is not main's: the gate's failure there is new (a red in a file that
+  # also holds a known red stays filtered only while the record says the file failed).
+  green=$(sed -n 's/^green //p' "$answered")
+  if [ -n "$green" ]; then
+    printf '%s\n' "$green" >"$G/main-green.txt"
+    sed -n 's/^red //p' "$KR" | awk -v greenfile="$G/main-green.txt" 'BEGIN { while ((getline l < greenfile) > 0) G[l] = 1 }
+      { f = $0; sub(/ > .*/, "", f); if (!(f in G)) print }' >"$G/reds.main"
+  else
+    sed -n 's/^red //p' "$KR" >"$G/reds.main"
+  fi
 }
 
 RERUN_ALONE=${LAND_RERUN_ALONE:-}
@@ -316,6 +355,8 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
   failing_ids "$G/$n.log" >"$G/$n.failing"
   [ -s "$G/$n.failing" ] || return 0  # vitest died without naming a test: stays a failure
   known_reds "$G/$n.failing"
+  local answered; answered=$(grep -c . "$G/main-record.txt" 2>/dev/null || echo 0)
+  [ "$answered" = 0 ] || TESTNOTE="$TESTNOTE; $n: $answered file(s) triaged from main-check's record ($(grep -c '^red ' "$G/main-record.txt" 2>/dev/null || echo 0) red on main)"
   grep -vxF -f "$G/reds.main" "$G/$n.failing" >"$G/$n.new"
   : >"$G/$n.flaky"
   if [ -s "$G/$n.new" ]; then

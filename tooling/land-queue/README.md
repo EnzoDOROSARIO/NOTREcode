@@ -106,7 +106,10 @@ flags, or from an explicit variable. A missing file or key is an error that name
 `test/landq-stub.sh` runs it against a fake fleet: states, requeue caps, cancel, stale and unreachable owners, the
 heartbeat, budgets, lanes, lander failover (dead host, a host that cannot push, `emi` never picked) and the queue-host
 push of a verified commit (token, stale holder refused, main moved). `test/land-git-verify-stub.sh` checks that
-`land-git.sh` prints `LANDED …` and never touches origin. `test/cache-plan-stub.sh [<land-git.sh>]` drives the real
+`land-git.sh` prints `LANDED …` and never touches origin. `test/known-reds-record-stub.sh [<land-git.sh>]` checks that
+triage answers a failing file from main-check's recorded run (its `results.json` `failed` flag and the sha beside the
+map) instead of reinstalling and rerunning it on main, and still reruns a file no record saw or one a landing touched
+since that sha. `test/cache-plan-stub.sh [<land-git.sh>]` drives the real
 `unit_tests` with no cache plan: a FULL-refused gate must hand the shard a readable file list (or none at all) instead
 of the missing `selected.files` that refused every such gate as "shard plan failed" on 2026-12-08.
 
