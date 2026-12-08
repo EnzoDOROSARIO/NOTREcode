@@ -24,6 +24,11 @@ export interface SettingsSection {
   readonly opens?: string
   /** Setting keys the section draws itself: its form leaves them out. */
   readonly draws?: ReadonlyArray<string>
+  /**
+   * What the section is about, by the param a view asks for (`{ plugin }` on a plugin's page): its `Open …` row binds a
+   * view that needs one of these, and leaves out a view that needs any other (r85 forms, item 5).
+   */
+  readonly subject?: Readonly<Record<string, string>>
 }
 
 /** One plugin's settings, as `config.schema` lists them: what the search reads besides the section words. */
@@ -113,6 +118,17 @@ const labelOf = (key: string): string => {
   return words === '' ? key : withAcronyms(`${words.charAt(0).toUpperCase()}${words.slice(1)}`)
 }
 
+/**
+ * The plugin whose views a shown section's `Open …` row offers (r85 forms, item 5). A plugin's own section
+ * (`plugin:<id>`) names it; the shell's page for a plugin's settings (`config:<plugin>`) draws that plugin's settings, so
+ * it is what the page is about; `general`, the checklist and an island name none.
+ */
+const shownPlugin = (section: SettingsSection | undefined): string => {
+  if (section === undefined) return ''
+  if (section.plugin !== '') return section.plugin
+  return section.value.startsWith('config:') ? section.value.slice('config:'.length) : ''
+}
+
 /** Whether a section stays listed under the search and the Modified filter. */
 const matches = (section: SettingsSection, filter: SettingsFilter, index: SettingsIndex): boolean => {
   const settings = index.plugins.find(plugin => plugin.id === section.plugin)?.settings ?? []
@@ -170,4 +186,6 @@ export class SettingsGroups {
   static readonly searching = searching
   static readonly labelOf = labelOf
   static readonly rail = rail
+  /** The plugin whose views a shown section's `Open …` row offers. */
+  static readonly shownPlugin = shownPlugin
 }

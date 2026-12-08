@@ -905,6 +905,7 @@ const previewSize = (root: Schema.Json, draft: string | undefined, shape: Shape)
 }
 
 const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, setting: EffectiveSetting, options: RowOptions = {}) => {
+  const searching = h.props.query.trim() !== '' || h.props.modifiedOnly
   const shape = shapeFor(info)
   const label = options.label
   return h.li
@@ -963,6 +964,8 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
           slotItemsOf: slot => model.slotItems[slot],
           pluginNameOf: plugin => model.pluginNames[plugin] ?? plugin,
           layerOf: path => layerOf(setting, path),
+          // A search lists this setting for what matches in it: a long list of known choices opens to show them.
+          searching,
           idOf: path => fieldId(info.key, path),
           draftOf: path => model.drafts[draftKey(info.key, path)],
           events: {

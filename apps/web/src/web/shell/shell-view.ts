@@ -498,6 +498,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       wrap: message => ShellMessage.GotSettingsSectionsMessage({ message }),
       run: command => ShellMessage.PressedCommand({ command }),
       layout: message => toPanels(message),
+      pluginTitle: plugin => model.settingsIndex.plugins.find(each => each.id === plugin)?.title,
     })
 
   /** Draws the shell's panel kinds; a plugin's kind with a body never reaches here. */

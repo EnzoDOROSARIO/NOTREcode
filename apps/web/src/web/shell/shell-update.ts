@@ -24,7 +24,7 @@ import { HistoryMenu } from './history-menu.ts'
 import { readBadges, RememberBadges } from './badge-cache.ts'
 import { readLastThreadPanel, RememberLastThreadPanel } from './last-thread.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from './rail-offers.ts'
-import { SettingsSectionsMessage, SettingsSectionsPart } from './settings-sections-part.ts'
+import { SettingsSectionsMessage, SettingsSectionsPart, type SettingsSectionsMessage as SettingsSectionsMessageType } from './settings-sections-part.ts'
 import { type ShellBodyRequirements, ShellLayout, shellKinds } from './shell-layout.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { ShellRead } from './shell-read.ts'
@@ -1153,7 +1153,12 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const next = SettingsSectionsPart.update(model.settingsSections, message.message)
         return step(
           { ...model, settingsSections: next.model, settingsTab: next.selected ?? model.settingsTab },
-          lifted(next.commands, inner => ShellMessage.GotSettingsSectionsMessage({ message: inner })),
+          // Its commands are the layout's own (a section's `Open …` row) or messages back to the part.
+          lifted(next.commands, inner =>
+            (inner as { readonly _tag: string })._tag === 'OpenedPanel'
+              ? ShellMessage.GotPanelsMessage({ message: inner as unknown as LayoutMessage })
+              : ShellMessage.GotSettingsSectionsMessage({ message: inner as SettingsSectionsMessageType }),
+          ),
         )
       }
     }

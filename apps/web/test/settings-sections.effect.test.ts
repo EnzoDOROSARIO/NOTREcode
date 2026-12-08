@@ -38,6 +38,7 @@ const facts = (seed: Partial<SettingsSectionsFacts> = {}): SettingsSectionsFacts
   activeLabel: 'General',
   phone: false,
   pushed: false,
+  asked: [],
   ...seed,
 })
 

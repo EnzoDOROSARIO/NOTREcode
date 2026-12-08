@@ -44547,3 +44547,119 @@ web.regions = {"statusbar.items":{"hidden":["ai-accounts.status","fork-sync.chip
 A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 [exit 0]
 
+$ mao config get plugins.builtin.mcp
+error: no setting is named plugins.builtin.mcp
+hint: Did you mean plugins.load? `mao config search plugins.load` shows it with its value and where that comes from.
+[exit 1]
+
+$ mao config get mcp.surface
+mcp.surface = (plugin default)
+  source  default
+  default (computed by the plugin)
+  applies live, without a restart; scopes installation, project
+  How MCP clients see the tools: `auto` (default) lists a core plus
+  tools.search/describe/call past 40 tools or ~10k tokens; `flatClients`
+  (default `claude-code`, `maocode`) always get every tool.
+[exit 0]
+
+$ mao config search surface
+KEY             VALUE             SOURCE
+mcp.surface     (plugin default)  default
+  How MCP clients see the tools: `auto` (default) lists a core plus
+  tools.search/describe/call past 40 tools or ~10k tokens; `flatClients`
+  (default `claude-code`, `maocode`) always get every tool.
+webmcp.surface  (plugin default)  default
+  Which exposed operations the page registers as WebMCP tools: `mode` auto
+  (default: all while they fit maxTools 40 and maxTokens 10000, else a core plus
+  the open panels’ tools and tools.search/describe/call), flat or progressive;
+  `core` lists ids or prefix.* always registered.
+2 settings found
+[exit 0]
+
+$ mao config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}'
+mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}  [installation: <scratch>/home/config.json]
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+[exit 0]
+
+$ mao config set webmcp.surface '{"core":["backlog.*","agents.*"]}'
+webmcp.surface = {"core":["backlog.*","agents.*"]}  [installation: <scratch>/home/config.json]
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+[exit 0]
+
+$ mao config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}'
+mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}  [installation: <scratch>/home/config.json]
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+[exit 0]
+
+$ mao config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}'
+mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}  [installation: <scratch>/home/config.json]
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+[exit 0]
+
+$ mao config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}'
+mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}  [installation: <scratch>/home/config.json]
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+[exit 0]
+
+$ mao config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}'
+mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}  [installation: <scratch>/home/config.json]
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+[exit 0]
+
+$ mao plugins enable plugin-manager
+enabled plugin-manager
+  <scratch>/home/config.json: plugins.builtin.plugin-manager.enabled = true
+  generation 3 (no plugin changed)
+[exit 0]
+
+$ mao config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}'
+mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}  [installation: <scratch>/home/config.json]
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+[exit 0]
+
+$ mao config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}'
+mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}  [installation: <scratch>/home/config.json]
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+[exit 0]
+
+$ mao config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}'
+mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}  [installation: <scratch>/home/config.json]
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+[exit 0]
+
+$ mao config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}'
+mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}  [installation: <scratch>/home/config.json]
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+[exit 0]
+
+$ mao config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}'
+mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}  [installation: <scratch>/home/config.json]
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+[exit 0]
+
+$ mao config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}'
+mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}  [installation: <scratch>/home/config.json]
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+[exit 0]
+
+$ mao plugins enable plugin-manager
+enabled plugin-manager
+  <scratch>/home/config.json: plugins.builtin.plugin-manager.enabled = true
+  generation 3 (no plugin changed)
+[exit 0]
+
+$ mao config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}'
+mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}  [installation: <scratch>/home/config.json]
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+[exit 0]
+
+$ mao config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}'
+mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}  [installation: <scratch>/home/config.json]
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+[exit 0]
+
+$ mao config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}'
+mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}  [installation: <scratch>/home/config.json]
+A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+[exit 0]
+

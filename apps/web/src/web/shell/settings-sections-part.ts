@@ -11,6 +11,7 @@ import type { PaletteCommand } from '../ui-control/palette-command.ts'
 import { PageUrl, SettingsOrigin } from '../url-state.ts'
 import { settingsSectionsFacts } from '../views/settings-sections-facts.ts'
 import { deviceStore } from './device-store.ts'
+import { settingsPanelLink } from './settings-panels.ts'
 import type { ShellRegistry } from './shell-layout.ts'
 
 /**
@@ -40,6 +41,12 @@ export const SettingsSectionsModel = Schema.Struct({
   listWidths: Schema.Record(Schema.String, Schema.Number),
   /** The width each panel instance chose for the shown section's content, by panel id; none follows the pane. */
   contentWidths: Schema.Record(Schema.String, Schema.Number),
+  /**
+   * The section the list last showed, and the plugin whose views its `Open …` row offers, as the list's own draws keep
+   * them (`SettingsSectionsFacts.asked`, run by the island at each draw): kept across a search, so a search shows the last
+   * section's row. `''` before any section showed.
+   */
+  shown: Schema.Struct({ section: Schema.String, plugin: Schema.String }),
 })
 export type SettingsSectionsModel = typeof SettingsSectionsModel.Type
 
@@ -57,6 +64,8 @@ export const SettingsSectionsMessage = UiSchema.TaggedEnum({
   Resized: { panel: Schema.String, width: Schema.NullOr(Schema.Number) },
   /** One panel's section content was dragged or nudged that wide; `null` goes back to the pane's default. */
   ResizedContent: { panel: Schema.String, width: Schema.NullOr(Schema.Number) },
+  /** The section's `Open …` row: the view it names opens in the layout (`r85 forms`, item 5). */
+  OpenedView: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json), section: Schema.String },
 })
 export type SettingsSectionsMessage = typeof SettingsSectionsMessage.Type
 
@@ -73,7 +82,22 @@ const FocusPanel = Command.make('FocusSettingsPanel', { args: {} }, () =>
 )
 
 /**
- * A pick from the narrowed list lands inside the results the search drew: the page shows every matching setting under
+ * The section's `Open …` row: the view it names opens as a tab where the settings are (the dialog's or the panel's group),
+ * which the layout splits when a tab already holds that place, so the settings stay in view beside it. A phone has no room
+ * beside the settings: it shows one panel at a time, so there the row is offered disabled rather than opening a view over
+ * the settings with no way back to them.
+ */
+const OpenPanel = Command.make(
+  'OpenSettingsSectionView',
+  { args: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json) } },
+  ({ kind, params }) =>
+    // Beside the settings, as an island's own Open beside does: the settings a person was shaping stay in view next to
+    // the view they shape (VS Code's settings editor opens an extension's page in a tab of the same group).
+    Effect.succeed(LayoutMessage.OpenedPanel({ kind, params })),
+)
+
+/**
+ * A pick from the narrowed list lands inside the results the search drew: the page shows every matched setting under
  * its plugin's heading, so it scrolls to the picked section's group there (VS Code's settings editor scrolls its results
  * the same way). A section those results hold no heading for leaves them at their top, so a pick always lands somewhere.
  */
@@ -136,7 +160,7 @@ const WriteFilters = Command.make(
 
 interface SettingsSectionsStep {
   readonly model: SettingsSectionsModel
-  readonly commands: ReadonlyArray<Command.Command<SettingsSectionsMessage | Component.Noop>>
+  readonly commands: ReadonlyArray<Command.Command<SettingsSectionsMessage | LayoutMessage | Component.Noop>>
   /** The section whose panel the user opened: the shell shows it. */
   readonly selected?: string
 }
@@ -162,6 +186,7 @@ const init = (): SettingsSectionsModel => {
     pushed: false,
     listWidths: kept.list,
     contentWidths: kept.content,
+    shown: { section: '', plugin: '' },
   }
 }
 
@@ -193,6 +218,10 @@ const update = (model: SettingsSectionsModel, message: SettingsSectionsMessage):
       return { model: { ...model, query: message.query, modified: message.modified, origin: message.origin }, commands: [] }
     case 'Focused':
       return { model: { ...model, focused: message.value }, commands: [] }
+    case 'OpenedView': {
+      // The same open a view's declared action runs (`page.panel.open`): no drop target, so it lands in the focused group.
+      return { model, commands: [OpenPanel.make({ kind: message.kind, params: message.params })], selected: message.section }
+    }
     case 'Opened': {
       // A section picked from the narrowed list stays within those results: the query keeps narrowing the list and the
       // page scrolls to that section there, so the search never disappears from the box (it was cleared here before).
@@ -331,7 +360,9 @@ const allSections = (registry: ShellRegistry, index: SettingsIndex, enabled: Rea
         opens: section.opens ?? '',
         draws: section.draws ?? [],
       }
-      return listed
+      // A generic plugin page (`config:<plugin>`, the shell's own) draws a plugin's settings, so that plugin is its subject;
+      // a plugin's own page names none, and takes the view the plugin declares.
+      return listed.plugin === '' || !listed.value.startsWith('config:') ? listed : { ...listed, subject: { plugin: listed.plugin } }
     })
   const listed = [...shellSections, ...builtIn, ...contributed]
   return [...listed, ...SettingsGroups.generic(listed, index, enabled).map(section => ({ ...section, icon: iconMasks.wrench }))]
@@ -444,6 +475,30 @@ const styles = {
     fontWeight: 'medium',
   }),
   tools: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  // The section's `Open …` row: one line under the settings it shapes, quiet text until the pointer is on it (VS Code's
+  // settings editor names the view a setting belongs to, without a button beside every setting).
+  openRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingBlock: 0.5 }),
+  /** The row ends with an arrow: the view it opens goes beside the settings, not into them (a link out, not a push). */
+  openArrow: css.class({ color: 'fg-muted', fontSize: 'sm' }),
+  openLink: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    minHeight: '32px',
+    paddingInline: 0.5,
+    border: 'none',
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'accent',
+    font: 'inherit',
+    fontSize: 'sm',
+    fontWeight: 'medium',
+    cursor: 'pointer',
+    _hover: { textDecoration: 'underline' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    '&[disabled]': { color: 'fg-subtle', cursor: 'not-allowed', textDecoration: 'none' },
+    phone: { minHeight: '44px' },
+  }),
   searchBox: css.class({ position: 'relative', display: 'flex', flex: '1 1 auto', minWidth: 0 }),
   searchIcon: css.class({ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'fg-subtle', pointerEvents: 'none' }),
   search: css.class({
@@ -513,6 +568,8 @@ interface SettingsSectionsInputs<M, R> {
   readonly run: (command: PaletteCommand) => M
   /** The layout's own messages, as `page.layout.open` and `page.layout.close` send them. */
   readonly layout: (message: LayoutMessage) => M
+  /** Each plugin's name, by id: the sections' `Open …` rows name their plugin's views with it. */
+  readonly pluginTitle?: ((plugin: string) => string | undefined) | undefined
 }
 
 interface SettingsRail {
@@ -559,6 +616,15 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
   const grouped = SettingsGroups.group(listed)
   const flat = grouped.flatMap(group => group.sections)
   const active = all.find(section => section.value === inputs.selected) ?? all[0]
+  // The section the `Open …` row belongs to: the shown one, or while the search results draw, the last one the list
+  // showed (`shown`, kept by the list's own draws), so a search ends with a way out to the view its settings shape.
+  const kept = model.shown
+  const shownSection = searching ? (all.find(section => section.value === kept.section) ?? active) : active
+  // The plugin the list's own draws kept for this section (`shown.plugin`); on the draw that first learns one, the rule runs
+  // here (`SettingsGroups.shownPlugin`) and travels back with that draw (`SettingsSectionsFacts.asked`).
+  const shownPlugin = kept.section === shownSection?.value ? kept.plugin : SettingsGroups.shownPlugin(shownSection)
+  // What the list's update keeps with this draw, so its next one already knows the row's plugin.
+  const shared = shownSection === undefined ? [] : [[{ section: shownSection.value, plugin: shownPlugin }, 'SectionAsked'] as const]
   const focused = flat.some(section => section.value === model.focused)
     ? model.focused
     : (flat.find(section => section.value === active?.value)?.value ?? flat[0]?.value ?? '')
@@ -585,6 +651,7 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
     activeLabel: searching ? 'Search results' : (active?.label ?? ''),
     phone: inputs.phone,
     pushed: model.pushed,
+    asked: shared,
   })
   const listedPhone = inputs.phone && !model.pushed
   const host = h.div
@@ -685,11 +752,39 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
           onEmit: event => inputs.wrap(SettingsSectionsMessage.ResizedContent({ panel: inputs.panel, width: event.width })),
         }),
       )
+  /**
+   * The section's `Open …` row: the view its plugin declares, opened in the layout beside the settings (item 5). The
+   * plugin is what this draw computed for the shown section, so the row never waits for the list to answer.
+   */
+  const openRow = (section: SettingsSection | undefined) => {
+    if (section === undefined) return null
+    const link = settingsPanelLink({ plugin: shownPlugin, kinds: inputs.registry.kinds(), pluginTitle: name => inputs.pluginTitle?.(name) })
+    if (link === undefined) return null
+    // A phone has no room beside the settings, and it says so rather than opening a view over them with no way back
+    // (Back on that push returns to the list, not to the settings the view came from). A screen reader gets no press.
+    const disabled = inputs.phone
+    return h.div.class(styles.openRow).children(
+      h.button
+        .attr('type', 'button')
+        .attr('data-settings-open', link.kind)
+        .attr('disabled', disabled ? 'true' : undefined)
+        .attr('aria-disabled', String(disabled))
+        .class(styles.openLink)
+        .attr('aria-label', disabled ? `${link.label} beside the settings, on a wider screen` : `${link.label} beside the settings`)
+        // A phone's press does nothing: the row says it opens on a wider screen, and the button is `disabled` there.
+        .on('click', () =>
+          disabled
+            ? inputs.wrap(SettingsSectionsMessage.FocusSet())
+            : inputs.wrap(SettingsSectionsMessage.OpenedView({ kind: link.kind, params: { ...link.params }, section: section.value })),
+        )
+        .children(link.label, h.span.class(styles.openArrow).attr('aria-hidden', 'true').children('→')),
+    )
+  }
   const panel = searching
     ? panelBox
         .attr('aria-label', results)
         .attr('data-settings-section-panel', 'search')
-        .children(page(head(results, iconMasks.search, null, ''), inputs.form({ plugin: '', query: model.query, modified: model.modified })))
+        .children(page(head(results, iconMasks.search, null, ''), inputs.form({ plugin: '', query: model.query, modified: model.modified }), openRow(shownSection)))
     : active === undefined
       ? panelBox
       : panelBox
@@ -700,6 +795,7 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
               head(active.label, active.icon, active.group, active.description),
               active.value.startsWith('config:') ? inputs.form({ plugin: active.plugin, query: '', modified: false }) : inputs.draw(active.value),
               ownsForm ? inputs.form({ plugin: active.plugin, query: '', modified: false, omit: active.draws ?? [] }) : null,
+              openRow(active),
             ),
           )
   // A phone pushes the panel past the full-screen list, with Back; a wide page draws both columns, the splitter between.

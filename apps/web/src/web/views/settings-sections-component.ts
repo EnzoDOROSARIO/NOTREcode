@@ -58,6 +58,12 @@ export const SettingsSectionsEvents = UiSchema.TaggedEnum({
 
 const SettingsSectionsModel = Schema.Struct({
   facts: SettingsSectionsFacts,
+  /**
+   * The section the shell's list showed and the plugin whose views its `Open …` row offers, as the last draw learned them
+   * (`asked`): kept here so its own draws keep offering the right plugin, across a search too. `null` until a draw learns
+   * one; a draw that learned none keeps the last.
+   */
+  shown: Schema.NullOr(Schema.Struct({ section: Schema.String, plugin: Schema.String })),
   /** The row whose ⋯ menu is open (`''`: none), and whether it lists the folders. */
   menu: Schema.String,
   folders: Schema.Boolean,
@@ -242,6 +248,13 @@ const toneOf = {
   plugins: css.class({ color: 'agent-2' }),
 } satisfies Record<SettingsSectionsFacts['groups'][number]['category'], string>
 
+/** The section and plugin a draw asked the shell's list to keep (`SettingsSectionsFacts.asked`), or `null` when none did. */
+const askedShown = (asked: SettingsSectionsFacts['asked']) => {
+  const pair = asked.find(([, tag]) => tag === 'SectionAsked')
+  const message = pair?.[0] as { readonly section?: unknown; readonly plugin?: unknown } | undefined
+  return typeof message?.section === 'string' && typeof message.plugin === 'string' ? { section: message.section, plugin: message.plugin } : null
+}
+
 const SettingsSectionsDef = Html.component({
   name: 'SettingsSections',
   model: SettingsSectionsModel,
@@ -360,11 +373,16 @@ const menuView = SettingsSectionsDef.fragment((h, model: typeof SettingsSections
 })
 
 export const SettingsSections = SettingsSectionsDef.make({
-  init: $ => $.set({ facts: settingsSectionsFacts.current(), returning: false, menu: '', folders: false, trigger: '', filter: '' }),
+  init: $ => $.set({ facts: settingsSectionsFacts.current(), shown: null, returning: false, menu: '', folders: false, trigger: '', filter: '' }),
   subscriptions: () => [Subscription.make('facts', settingsSectionsFacts.changes.pipe(Stream.map(facts => SettingsSectionsMessage.Received({ facts }))))],
   update: {
     Received: ($, { facts }) => {
-      const next = $.evolve({ facts })
+      // The section the shell's list showed and the plugin whose views its `Open …` row offers travel with the draw that
+      // learned them (`SettingsSectionsFacts.asked`): the list keeps them, so its next draw (and the row that draw shows,
+      // a search's included) already knows the plugin. A draw that learned nothing keeps the last (`shown` is nullable, and
+      // a bare `evolve({ facts })` would wipe it).
+      const learned = facts.asked.some(([, tag]) => tag === 'SectionAsked')
+      const next = $.evolve({ facts, shown: learned ? (askedShown(facts.asked) ?? $.model.shown) : $.model.shown })
       if (!$.model.returning || facts.pushed || facts.focused === '') return next
       return next.evolve({ returning: false }).run(HtmlCommand.focus(sectionRef(facts.focused), () => SettingsSectionsMessage.FocusMoved()))
     },

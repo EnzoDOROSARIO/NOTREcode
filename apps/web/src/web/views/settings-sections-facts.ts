@@ -42,6 +42,13 @@ export const SettingsSectionsFacts = Schema.Struct({
   phone: Schema.Boolean,
   /** A phone pushed past the list into the shown section's panel. */
   pushed: Schema.Boolean,
+  /**
+   * The messages this draw sends the list's own update, as "message + tag" pairs (the Command shape, which is the only
+   * form a Section's `run` takes from data): a plugin contributes its views after the first paint, so which section showed
+   * and which plugin its `Open …` row offers (`SectionAsked`) cannot travel as data without running while it draws. The
+   * island (`settings-sections-component.ts`) turns each pair back into its Command.
+   */
+  asked: Schema.Array(Schema.Tuple([Schema.Unknown, Schema.String])),
 })
 export type SettingsSectionsFacts = typeof SettingsSectionsFacts.Type
 
@@ -58,6 +65,7 @@ const emptyFacts: SettingsSectionsFacts = {
   activeLabel: '',
   phone: false,
   pushed: false,
+  asked: [],
 }
 
 const sameFacts = (left: SettingsSectionsFacts, right: SettingsSectionsFacts): boolean => JSON.stringify(left) === JSON.stringify(right)

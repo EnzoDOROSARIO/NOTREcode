@@ -8,10 +8,13 @@ import { PanelParts } from '@maocode/web-plugin/panel'
 import { slotItems } from '@maocode/web-plugin/slot-items'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { Option, type Schema } from 'effect'
+import { classes } from '../design/common.ts'
 import { SettingsGroups } from '../settings-groups.ts'
 import { fieldId, styles } from './setting-styles.ts'
 import { type Shape, type SourceItem, SettingShape } from './setting-shape.ts'
 import { styles as regionStyles } from './setting-region-styles.ts'
+import { styles as toolPickerStyles } from './setting-tool-picker-styles.ts'
+import { toolDisplayName } from '@maocode/mcp/contracts'
 
 const { defaultFor, display, getIn, isWide, listEntries, parseText, recordEntries, removeAt, setIn, variantIndex } = SettingShape
 
@@ -56,6 +59,11 @@ interface FieldContext<Msg> {
   readonly unsetLabel?: string | undefined
   /** The layer a value at `path` comes from (`Project`), when the read says; an override names it on its line. */
   readonly layerOf?: ((path: ReadonlyArray<string>) => string | undefined) | undefined
+  /**
+   * Whether the settings search narrows what this form draws: a long list of known choices then shows them, since the
+   * setting is listed for them (closed, a registry of hundreds is one counted line).
+   */
+  readonly searching?: boolean | undefined
   readonly events: FieldEvents<Msg>
 }
 
@@ -242,7 +250,7 @@ const control = <Msg>(
     case 'list': {
       const items = listEntries(value)
       const known = shape.source === undefined ? undefined : context.sourceOf?.(shape.source)
-      if (known !== undefined) return sourceList(context, path, label, items, known)
+      if (shape.source !== undefined) return sourceList(context, path, label, items, known, shape.source)
       if (shape.item.kind === 'string' && !shape.item.secret) return tokenList(context, path, label, items)
       if (shape.item.kind === 'object' && shape.item.source === undefined) return objectList(context, shape.item, path, label, items)
       const itemLabel = (index: number) => `${label} item ${index + 1}`
@@ -911,64 +919,154 @@ const sourceTable = <Msg>(
     )
 }
 
-/** A list of ids from a declared source: the chosen ones in order (dragged or moved), each removable, then Add… with the rest. */
+/**
+ * A list whose source was unreadable: what the value holds as chips, and a field that adds a word verbatim, with what
+ * loaded when a read answers later. Never a dead picker.
+ */
+const pickerList = <Msg>(
+  context: FieldContext<Msg>,
+  path: ReadonlyArray<string>,
+  label: string,
+  items: ReadonlyArray<Schema.Json>,
+  shape: Shape,
+): Control<Msg> => {
+  const h = context.h
+  const ids = items.flatMap(item => (typeof item === 'string' ? [item] : []))
+  const draftPath = [...path, '$new']
+  const typed = (context.draftOf(draftPath) ?? '').trim()
+  const add = typed !== '' && !ids.includes(typed) ? context.events.set(path, [...ids, typed]) : undefined
+  return h.div
+    .class(toolPickerStyles.wrap)
+    .attr('data-setting-list', context.key)
+    .attr('data-setting-unread', context.key)
+    .children(
+      ids.length === 0
+        ? h.p.class(toolPickerStyles.empty).children('Loading the known values…')
+        : h.ul.class(toolPickerStyles.chips).children(...ids.map(id => h.li.key(id).class(toolPickerStyles.chip).children(id))),
+      h.input
+        .attr('type', 'text')
+        .attr('id', context.idOf(draftPath))
+        .attr('aria-label', `Add to ${label}`)
+        .attr('placeholder', 'Add…')
+        .attr('spellcheck', 'false')
+        .class(toolPickerStyles.add)
+        .value(context.draftOf(draftPath) ?? '')
+        .on('input', ({ value: text }) => context.events.edited(draftPath, text))
+        .on('change', ({ value: text }) => (text.trim() === '' ? undefined : context.events.set(path, [...ids, text.trim()]))),
+      add === undefined ? [] : h.p.class(toolPickerStyles.summary).children('Press Enter to add the word as it is.'),
+    )
+}
+
+/**
+ * A list whose source names what it lists (the tool surface's core and flat clients, `budgets.operations`): the chosen
+ * words as chips in their order, then every word the installation knows, one click each, under the name its own
+ * declaration gives it. A word the list already holds that the source does not list stays a chip. A source that could
+ * not be read keeps a plain token list, never a dead picker.
+ */
 const sourceList = <Msg>(
   context: FieldContext<Msg>,
   path: ReadonlyArray<string>,
   label: string,
   items: ReadonlyArray<Schema.Json>,
-  known: ReadonlyArray<SourceItem>,
+  known: ReadonlyArray<SourceItem> | undefined,
+  source: SettingSource,
 ): Control<Msg> => {
   const h = context.h
   const ids = items.flatMap(item => (typeof item === 'string' ? [item] : []))
+  if (known === undefined)
+    return h.div
+      .class(toolPickerStyles.wrap)
+      .attr('data-setting-list', context.key)
+      .attr('data-setting-unread', context.key)
+      .children(
+        h.ul.class(toolPickerStyles.chips).children(...ids.map(id => h.li.key(id).class(toolPickerStyles.chip).children(id))),
+        h.p
+          .class(toolPickerStyles.empty)
+          .children(ids.length === 0 ? 'Reading the known values…' : 'Add or remove words with the CLI: the known values could not be read.'),
+        h.button
+          .attr('type', 'button')
+          .attr('data-setting-add', context.key)
+          .class(toolPickerStyles.pick)
+          .on('click', () => context.events.set(path, []))
+          .children('Clear'),
+      )
   const named = new Map(known.map(item => [item.id, item] as const))
   const left = known.filter(item => !ids.includes(item.id))
   return h.div
-    .class(styles.nullable)
+    .class(toolPickerStyles.wrap)
     .attr('data-setting-list', context.key)
     .attr('data-setting-source', context.key)
+    .attr('data-setting-source-operation', source.operation)
     .children(
       ids.length === 0
-        ? h.p.class(styles.empty).children('None')
+        ? h.p.class(toolPickerStyles.empty).children(`None: every ${label.toLowerCase()} the installation knows is available below.`)
         : h.ul
-            .class(styles.picks)
+            .class(toolPickerStyles.chips)
             .attr('aria-label', label)
             .children(
-              ids.map(id =>
-                pickRow(context, {
-                  item: named.get(id) ?? { id, label: id },
-                  ids,
-                  label,
-                  reorder: next => context.events.set(path, [...next]),
-                  remove: context.events.set(
-                    path,
-                    ids.filter(each => each !== id),
+              ...ids.map(id =>
+                h.li
+                  .key(id)
+                  .class(toolPickerStyles.chip)
+                  .attr('data-setting-pick', id)
+                  .children(
+                    // The name the declaration gives it (`threads.list` → its title); the id when nobody named it.
+                    // One rule names a tool everywhere: its exposure's title, else its description's first sentence.
+                    h.span.class(toolPickerStyles.chipName).children(
+                      named.get(id)?.label === undefined ? toolDisplayName(id) : (named.get(id)?.label ?? id),
+                    ),
+                    named.get(id)?.label === undefined || named.get(id)?.label === id ? [] : h.span.class(classes(toolPickerStyles.pattern, toolPickerStyles.current)).children(id),
+                    h.button
+                      .attr('type', 'button')
+                      .class(toolPickerStyles.remove)
+                      .attr('aria-label', `Remove ${id}`)
+                      .on('click', () =>
+                        context.events.set(
+                          path,
+                          ids.filter(each => each !== id),
+                        ),
+                      )
+                      .children('×'),
                   ),
-                }),
               ),
             ),
+      // The values nobody picked yet, folded to one counted line: a registry of hundreds is no wall to scroll (VS Code
+      // puts an array setting's Add button down here, its items already in a list a person opens). Once a search narrows
+      // this setting, its rows are the reason it is listed, so the choices open.
       left.length === 0
         ? []
-        : h.div.class(styles.pickAdd).children(
-            SelectField(h, {
-              key: context.idOf([...path, '$add']),
-              props: {
-                id: context.idOf([...path, '$add']),
-                label: `Add to ${label}`,
-                value: '',
-                placeholder: 'Add…',
-                wide: true,
-                options: left.map(item => ({ value: item.id, label: item.label === item.id ? item.id : `${item.label} · ${item.id}` })),
-              },
-              onEmit: event => context.events.set(path, event.value === '' ? ids : [...ids, event.value]),
-            }),
-          ),
+        : h.details
+            .class(toolPickerStyles.choices)
+            .attr('data-setting-choices', context.key)
+            .attr('open', context.searching === true ? '' : undefined)
+            .children(
+              h.summary.class(toolPickerStyles.choicesSummary).children(`Add… ${left.length} to choose from`),
+              h.ul
+                .class(toolPickerStyles.rest)
+                .attr('aria-label', `Add to ${label}`)
+                .children(
+                  ...left.map(item =>
+                    h.li.key(item.id).children(
+                      h.button
+                        .attr('type', 'button')
+                        .attr('data-setting-offer', item.id)
+                        .class(classes(toolPickerStyles.pick, toolPickerStyles.pickStacked))
+                        .on('click', () => context.events.set(path, [...ids, item.id]))
+                        .children(
+                          h.span.children(toolDisplayName(item.label)),
+                          item.label === item.id ? [] : h.span.class(toolPickerStyles.pickId).children(item.id),
+                        ),
+                    ),
+                  ),
+                ),
+            ),
     )
 }
 
 type ObjectShape = Extract<Shape, { readonly kind: 'object' }>
 type ObjectField = ObjectShape['fields'][number]
 
+/** A field's name for a person: its declared title, else the settings' own label of its key. */
 const fieldTitle = (field: ObjectField) => (field.title === '' ? SettingsGroups.labelOf(field.name) : field.title)
 
 /** An optional group of fields (a per-kind override): folded to one line while set, offered by Add override while unset. */
@@ -1151,6 +1249,7 @@ export const shapeControl = <Msg>(options: {
   readonly pluginNameOf?: ((plugin: string) => string) | undefined
   readonly unsetLabel?: string | undefined
   readonly layerOf?: ((path: ReadonlyArray<string>) => string | undefined) | undefined
+  readonly searching?: boolean | undefined
   readonly events: FieldEvents<Msg>
 }): Control<Msg> =>
   control(
@@ -1168,6 +1267,7 @@ export const shapeControl = <Msg>(options: {
       pluginNameOf: options.pluginNameOf,
       unsetLabel: options.unsetLabel,
       layerOf: options.layerOf,
+      searching: options.searching,
       events: options.events,
     },
     options.shape,
