@@ -2,6 +2,14 @@ import { commandAliases } from '../command-aliases.ts'
 import { type CommandEntry, commandGroups, commandTable } from '../command-table.ts'
 import type { ExposedOperation } from './manifest.ts'
 import { jsonShape, summaryOf } from './description.ts'
+import {
+  aliasWordPath,
+  declaredAliasLetters,
+  isAliasLetter,
+  resolveAliasClaims,
+  type AliasClash,
+  type AliasClaim,
+} from '@maocode/runtime-contracts/cli-aliases'
 import type { CliVerdict } from '@maocode/runtime-contracts/cli-naming'
 import { kebab } from '@maocode/runtime-contracts/kebab'
 import { type FieldSpec, fieldsOf } from '@maocode/runtime-contracts/schema-fields'
@@ -19,7 +27,7 @@ interface PositionalSpec {
 export interface GeneratedCommand {
   /** `reviews.requestChanges` → `['reviews', 'request-changes']`, or the exposure's `cli.path`. */
   readonly path: ReadonlyArray<string>
-  /** Other paths that run the same command, unlisted in help and completion (`cli.aliases`). */
+  /** Other paths that run the same command, unlisted in help and completion (`cli.aliases` entries that are paths). */
   readonly aliases: ReadonlyArray<ReadonlyArray<string>>
   readonly exposed: ExposedOperation
   /** Flags, in schema order; the confirm opt-in is not among them (`--yes` sets it). */
@@ -48,6 +56,17 @@ export interface GeneratedCommand {
    * and absent when the letter is taken (`plan.ts` reports why in `dropped`).
    */
   readonly alias: string | undefined
+  /**
+   * The word path a configured letter naming this operation answers at: the group's own word for a group default
+   * (`inbox`), else the command's own path (`notifications list`), so `cli.aliases` maps a letter to an operation.
+   */
+  readonly aliasTarget: ReadonlyArray<string>
+  /**
+   * The one-letter aliases this exposure claims (`cli.aliases` strings) that the table kept, each on the word it
+   * abbreviates: the group's own word for `cli.default`, else the command's own path. A claim two plugins share is
+   * dropped by neither winning (`exposedPlan.clashes`) and reported with the `cli.aliases` key that settles it.
+   */
+  readonly declared: ReadonlyArray<{ readonly letter: string; readonly at: ReadonlyArray<string> }>
   /**
    * The action its group runs when called bare (`cli.default`): `mao inbox` is `mao inbox list` with its flags, and the
    * group's help still lists the verbs below the word. False everywhere else, where a bare group prints its help.
@@ -107,6 +126,13 @@ interface DroppedCommand {
 /** A third-party operation: served by an installed or hot plugin. Without an origin (no plugin manager) it is built in. */
 const thirdParty = (operation: ExposedOperation) => operation.origin !== undefined && operation.origin.kind !== 'builtin'
 
+/** The plugin whose alias claims rank below every built-in command; `null` for a built-in operation. */
+const pluginOf = (operation: ExposedOperation): string | null => (thirdParty(operation) ? (operation.origin?.plugin ?? null) : null)
+
+/** The `cli.aliases` entries that are alternative paths (arrays); a string is a claimed letter instead. */
+const pathAliasesOf = (operation: ExposedOperation): ReadonlyArray<ReadonlyArray<string>> =>
+  (operation.cli?.aliases ?? []).flatMap(entry => (typeof entry === 'string' ? [] : [entry]))
+
 /** `cli.flags` renames a field's flag (keyed by the dotted input field) and gives it aliases. */
 const namedFields = (operation: ExposedOperation, fields: ReadonlyArray<FieldSpec>) => {
   const names = operation.cli?.flags ?? {}
@@ -143,6 +169,7 @@ const commandOf = (options: {
   readonly aliases: ReadonlyArray<ReadonlyArray<string>>
   readonly exposed: ReadonlySet<string>
   readonly alias: string | undefined
+  readonly declared: ReadonlyArray<{ readonly letter: string; readonly at: ReadonlyArray<string> }>
 }): GeneratedCommand => {
   const operation = options.operation
   const all = fieldsOf(operation.inputSchema)
@@ -189,6 +216,8 @@ const commandOf = (options: {
     idRows,
     verdict: operation.cli?.verdict,
     alias: options.alias,
+    declared: options.declared,
+    aliasTarget: aliasWordPath({ path: options.path, default: operation.cli?.default === true }),
     default: operation.cli?.default === true,
   }
 }
@@ -227,12 +256,18 @@ const aliasReason = (options: {
   return undefined
 }
 
+/** The letters the exposures claim that the table keeps, and the clashes nobody settled (`cli-aliases.ts`). */
+interface ResolvedClaims {
+  readonly kept: ReadonlyArray<AliasClaim & { readonly path: ReadonlyArray<string> }>
+  readonly clashes: ReadonlyArray<AliasClash>
+}
+
 const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) => {
   const written = options.handWritten ?? handWritten()
   const dropped: Array<DroppedCommand> = []
   /** Verbs that take no shorthand, and why: a letter two siblings share is never reassigned (`command-aliases.ts`). */
   const withheld: Array<{ readonly path: string; readonly alias: string; readonly reason: string }> = []
-  const drop = (operation: ExposedOperation, path: ReadonlyArray<string>, reason: string, fallback?: string) =>
+  const drop = (operation: Pick<ExposedOperation, 'operation' | 'origin'>, path: ReadonlyArray<string>, reason: string, fallback?: string) =>
     dropped.push({
       operation: operation.operation,
       path: path.join(' '),
@@ -286,7 +321,7 @@ const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOper
   // A third-party alias outside its own group is refused first, so it can never cost another command its alias.
   const ownAliases = kept.map(each => ({
     ...each,
-    aliases: (each.operation.cli?.aliases ?? []).filter(alias => {
+    aliases: pathAliasesOf(each.operation).filter(alias => {
       const refused = outsideOwnGroup(each.operation, alias)
       if (refused !== undefined) drop(each.operation, alias, refused, `mao ${each.path.join(' ')}`)
       return refused === undefined
@@ -317,7 +352,7 @@ const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOper
    * is reported in `dropped` with the letter it would have taken, never given a different one.
    */
   const levels = new Map<string, Set<string>>()
-  const claim = (prefix: ReadonlyArray<string>, word: string | undefined) => {
+  const nameUnder = (prefix: ReadonlyArray<string>, word: string | undefined) => {
     if (word === undefined) return
     const key = prefix.join(' ')
     levels.set(key, (levels.get(key) ?? new Set<string>()).add(word))
@@ -326,57 +361,141 @@ const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOper
     // The root’s own entry (`''`) names no word.
     if (path === '') continue
     const words = path.split(' ')
-    for (let index = 0; index < words.length; index += 1) claim(words.slice(0, index), words[index])
+    for (let index = 0; index < words.length; index += 1) nameUnder(words.slice(0, index), words[index])
   }
   for (const path of Object.keys(commandGroups)) {
     const words = path.split(' ')
-    for (let index = 0; index < words.length; index += 1) claim(words.slice(0, index), words[index])
+    for (let index = 0; index < words.length; index += 1) nameUnder(words.slice(0, index), words[index])
   }
   for (const command of placed) {
     const words = [...command.path]
-    for (const alias of command.aliases) for (let index = 0; index < alias.length; index += 1) claim(alias.slice(0, index), alias[index])
-    for (let index = 0; index < words.length; index += 1) claim(words.slice(0, index), words[index])
+    for (const alias of command.aliases) for (let index = 0; index < alias.length; index += 1) nameUnder(alias.slice(0, index), alias[index])
+    for (let index = 0; index < words.length; index += 1) nameUnder(words.slice(0, index), words[index])
   }
   /** The letters declared as an alias at one level, from the command table and the plugin rows (`command-aliases.ts`). */
   const declaredAt = (prefix: ReadonlyArray<string>) =>
     commandAliases.declaredOnly.children(prefix.join(' ')).flatMap(child => (child.alias === undefined ? [] : [child.alias]))
+  /**
+   * The one-letter aliases the exposures claim (`cli.aliases` strings), each on the word it abbreviates. Resolved like
+   * kernel slots, never by load order (`@maocode/runtime-contracts/cli-aliases`): a letter a built-in command answers to
+   * stays its own, and a letter two plugins claim is kept by neither until `cli.aliases` names the operation that wins.
+   * A claim whose letter spells a sibling command's word is refused the same way, so a plugin never shadows one.
+   */
+  const claimsOf = (): ResolvedClaims => {
+    const wanted = placed.flatMap(each => {
+      const at = aliasWordPath({ path: each.path, default: each.operation.cli?.default === true })
+      const fallback = `mao ${each.path.join(' ')}`
+      return declaredAliasLetters(each.operation.cli).flatMap(letter => {
+        if (!isAliasLetter(letter)) {
+          drop(each.operation, at, `\`${letter}\` is not one lower-case letter`, fallback)
+          return []
+        }
+        const prefix = at.slice(0, -1)
+        const word = at[at.length - 1] ?? ''
+        const siblings = levels.get(prefix.join(' ')) ?? new Set<string>()
+        if (letter !== word && siblings.has(letter)) {
+          drop(each.operation, at, `\`mao ${letter}\` is a command of its own there: a letter never shadows one`, fallback)
+          return []
+        }
+        return [{ at, letter, operation: each.operation.operation, plugin: pluginOf(each.operation), path: each.path }]
+      })
+    })
+    // The letters a built-in command already answers to are claims of the same table, so a plugin cannot take one.
+    const levelsReached = new Set(wanted.map(claim => claim.at.slice(0, -1).join(' ')))
+    const builtIn: Array<AliasClaim> = [...levelsReached].flatMap(level =>
+      commandAliases.declaredOnly.children(level).flatMap(child =>
+        child.alias === undefined
+          ? []
+          : [
+              {
+                at: [...(level === '' ? [] : level.split(' ')), child.word],
+                letter: child.alias,
+                operation: `mao ${`${level} ${child.word}`.trim()}`,
+                plugin: null,
+              },
+            ],
+      ),
+    )
+    const resolved = resolveAliasClaims([...builtIn, ...wanted])
+    for (const droppedClaim of resolved.dropped.filter(claim => claim.plugin !== null))
+      drop(
+        { operation: droppedClaim.operation, origin: { plugin: droppedClaim.plugin ?? '', kind: 'installed' } },
+        droppedClaim.at,
+        droppedClaim.reason,
+        `mao ${droppedClaim.at.join(' ')}`,
+      )
+    const keptClaims = resolved.kept.filter((claim): claim is AliasClaim & { readonly path: ReadonlyArray<string> } => 'path' in claim)
+    // A letter declared on an exposure whose command a hand-written row serves has nothing to attach to: say so instead
+    // of dropping it without a word.
+    const placedIds = new Set(placed.map(each => each.operation.operation))
+    for (const operation of options.operations) {
+      if (placedIds.has(operation.operation)) continue
+      const path = operation.cli?.path ?? pathOf(operation.operation)
+      if (!written.paths.has(path.join(' ')) && !written.replaces.has(operation.operation)) continue
+      for (const letter of declaredAliasLetters(operation.cli))
+        drop(
+          operation,
+          aliasWordPath({ path, default: operation.cli?.default === true }),
+          `its command is hand-written, so declare "${letter}" on that command's own row`,
+          `mao ${path.join(' ')}`,
+        )
+    }
+    return { kept: keptClaims, clashes: resolved.clashes }
+  }
+  const claims = claimsOf()
+  /** The letters this plan keeps at each level, so a derived first letter never takes one. */
+  const declaredAtOrClaimed = (prefix: ReadonlyArray<string>) => [
+    ...declaredAt(prefix),
+    ...claims.kept.filter(claim => claim.at.slice(0, -1).join(' ') === prefix.join(' ')).map(claim => claim.letter),
+  ]
   const aliased = placed.map(command => {
+    const own = claims.kept.find(claim => claim.operation === command.operation.operation && claim.at.join(' ') === command.path.join(' '))
+    // A letter the exposure declared for this very command is its shorthand, whatever its word's first letter is.
+    if (own !== undefined) return { ...command, alias: own.letter, declared: [] }
+    const declared = claims.kept
+      .filter(claim => claim.operation === command.operation.operation && claim.at.join(' ') !== command.path.join(' '))
+      .map(claim => ({ letter: claim.letter, at: claim.at }))
     // Only a verb under a group: a top-level word is a group, whose alias its own declaration names (`commandGroupAliases`).
-    if (command.path.length < 2) return { ...command, alias: undefined }
+    if (command.path.length < 2) return { ...command, alias: undefined, declared }
     const word = command.path[command.path.length - 1] ?? ''
     const prefix = command.path.slice(0, -1)
     const letter = word[0] ?? ''
     const siblings = levels.get(prefix.join(' ')) ?? new Set<string>()
     const rivals = [...siblings].filter(sibling => sibling !== word && sibling[0] === letter).sort()
-    const claimed = declaredAt(prefix)
+    const claimed = declaredAtOrClaimed(prefix)
     const reason = aliasReason({ letter, prefix, siblings, rivals, claimed })
-    if (reason === undefined) return { ...command, alias: letter }
+    if (reason === undefined) return { ...command, alias: letter, declared }
     withheld.push({ path: command.path.join(' '), alias: letter, reason })
-    return { ...command, alias: undefined }
+    return { ...command, alias: undefined, declared }
   })
-  return { placed: aliased, dropped, withheld }
+  return { placed: aliased, dropped, withheld, clashes: claims.clashes, claims: claims.kept }
 }
 
-/** The one-letter aliases the placed verbs derive, without building a single flag: argv expansion reads these. */
+/** The one-letter aliases the placed verbs derive and the exposures claim, without building a single flag: argv expansion reads these. */
 const commandAliasesOf = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) =>
-  placeCommands(options).placed.flatMap(each => (each.alias === undefined ? [] : [{ path: each.path.join(' '), alias: each.alias }]))
+  placeCommands(options).placed.flatMap(each => [
+    ...(each.alias === undefined ? [] : [{ path: each.path.join(' '), alias: each.alias }]),
+    ...each.declared.map(claim => ({ path: claim.at.join(' '), alias: claim.letter })),
+  ])
+
+/** The letters two plugins claimed with no one to settle them: help and `mao ops exposed` name each with its fix. */
+const aliasClashes = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) => placeCommands(options).clashes
+
+/** Operation id → the word a letter configured for it answers at (`{"i": "inbox.list"}` → `i` under the root). */
+const aliasTargets = (options: { readonly operations: ReadonlyArray<ExposedOperation> }): Readonly<Record<string, { readonly path: ReadonlyArray<string> }>> =>
+  Object.fromEntries(placedCommands(options).map(command => [command.exposed.operation, { path: command.aliasTarget }] as const))
 
 /** The paths kept by the clash policy are enough for typo suggestions; no flag or positional schema needs compiling. */
 const commandPaths = (operations: ReadonlyArray<ExposedOperation>) => placeCommands({ operations }).placed.flatMap(each => [each.path, ...each.aliases])
 
-/**
- * The placed commands without compiling a single flag: `mao --help` lists a path, its aliases and its summary, and
- * `fieldsOf` over every operation was 166 ms of a 480 ms root help. Only a screen that never prints a flag may read
- * this plan (`helpTiers.render`): the parser needs the real one, field by field.
- */
-const placedCommands = (options: {
-  readonly operations: ReadonlyArray<ExposedOperation>
-  readonly handWritten?: HandWritten
-}): ReadonlyArray<GeneratedCommand> =>
-  placeCommands(options).placed.map((each): GeneratedCommand => ({
+/** The plan's placed commands as command records, without compiling a single flag. */
+const asCommands = (placed: ReturnType<typeof placeCommands>['placed']): ReadonlyArray<GeneratedCommand> =>
+  placed.map((each): GeneratedCommand => ({
     path: each.path,
     aliases: each.aliases,
     alias: each.alias,
+    aliasTarget: aliasWordPath({ path: each.path, default: each.operation.cli?.default === true }),
+    declared: each.declared,
     exposed: each.operation,
     fields: [],
     flagAliases: {},
@@ -390,6 +509,35 @@ const placedCommands = (options: {
     verdict: each.operation.cli?.verdict,
     default: each.operation.cli?.default === true,
   }))
+
+/**
+ * The placed commands without compiling a single flag: `mao --help` lists a path, its aliases and its summary, and
+ * `fieldsOf` over every operation was 166 ms of a 480 ms root help. Only a screen that never prints a flag may read
+ * this plan (`helpTiers.render`): the parser needs the real one, field by field.
+ */
+const placedCommands = (options: {
+  readonly operations: ReadonlyArray<ExposedOperation>
+  readonly handWritten?: HandWritten
+}): ReadonlyArray<GeneratedCommand> => asCommands(placeCommands(options).placed)
+
+/**
+ * Everything argv expansion, `--help` and a configured letter need, from **one** plan: the paths a word can name, the
+ * letters the placed verbs derive and the exposures claim, the word a configured operation id answers at, and the
+ * clashes. A `mao` start reads all four before it parses, so deriving them once keeps that read cheap.
+ */
+const declarations = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) => {
+  const plan = placeCommands(options)
+  const commands = asCommands(plan.placed)
+  return {
+    paths: plan.placed.flatMap(each => [each.path, ...each.aliases]),
+    aliases: plan.placed.flatMap(each => [
+      ...(each.alias === undefined ? [] : [{ path: each.path.join(' '), alias: each.alias }]),
+      ...each.declared.map(claim => ({ path: claim.at.join(' '), alias: claim.letter })),
+    ]),
+    targets: Object.fromEntries(commands.map(command => [command.exposed.operation, { path: command.aliasTarget }] as const)),
+    clashes: plan.clashes,
+  }
+}
 
 /** Build flags only for the placed commands in the requested group, or all commands when no group is named. */
 const planCommands = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten; readonly group?: string }) => {
@@ -411,7 +559,7 @@ const forOperation = (options: { readonly operations: ReadonlyArray<ExposedOpera
   const operation = options.operations.find(each => each.operation === options.operation)
   if (operation === undefined) return undefined
   const exposed = new Set(options.operations.map(each => each.operation))
-  return commandOf({ operation, path: pathOf(operation.operation), aliases: [], exposed, alias: undefined })
+  return commandOf({ operation, path: pathOf(operation.operation), aliases: [], exposed, alias: undefined, declared: [] })
 }
 
 /** What the clash policy left out, each with its reason and the way to run it anyway. */
@@ -437,8 +585,10 @@ const generatedEntries = (commands: ReadonlyArray<GeneratedCommand>): ReadonlyAr
         json: jsonShape(command.exposed.operation),
         generated: true,
       }
-      // The letter this verb derived rides with its row, so completion and `mao guide commands` read it like help does.
-      const aliased: CommandEntry = command.alias === undefined || spelled !== own ? row : { ...row, alias: command.alias }
+      // The letter this command answers to rides with its row, on whichever path it abbreviates: its own word, or the
+      // group word an exposure claimed for a group default (`inbox` → `i`).
+      const letter = spelled === own ? command.alias : command.declared.find(claim => claim.at.join(' ') === spelled)?.letter
+      const aliased: CommandEntry = letter === undefined ? row : { ...row, alias: letter }
       if (command.positional === undefined || command.idLists[command.positional.flag] === undefined) return aliased
       const list = command.idLists[command.positional.flag] ?? ''
       const rows = command.idRows[command.positional.flag]
@@ -473,6 +623,9 @@ export const exposedPlan = {
   placed: placedCommands,
   paths: commandPaths,
   aliases: commandAliasesOf,
+  declarations,
+  aliasClashes,
+  aliasTargets,
   withheld: withheldAliases,
   dropped: droppedCommands,
   overrides,

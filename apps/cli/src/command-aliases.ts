@@ -3,6 +3,7 @@ import { Config, Effect, type FileSystem, Option, Path, type PlatformError, Sche
 import { declaredLevels } from './command-aliases.gen.ts'
 import { type CommandEntry, commandGroupAlias, commandGroups, commandTable } from './command-table.ts'
 import type { Generated } from './exposed/commands.ts'
+import type { GeneratedCommand } from './exposed/plan.ts'
 import { byCodeUnit } from './code-unit-order.ts'
 
 /**
@@ -291,9 +292,10 @@ const conflictIn = (options: { readonly paths: ReadonlyArray<ReadonlyArray<strin
 }
 
 /**
- * The declarations with this installation's `cli.shortcuts` laid over them: a key repoints a letter (`{"s": "inbox"}`),
- * adds one, or reaches a verb inside a group (`{"threads.l": "threads list"}` is `mao t l`). A repoint replaces the alias
- * instead of adding a second one, so a letter always means exactly one command.
+ * The declarations with this installation's `cli.aliases` laid over them: a key repoints a letter (`{"s": "inbox"}`),
+ * adds one, or reaches a verb inside a group (`{"threads.l": "threads list"}` is `mao t l`); a value may also be an
+ * operation id (`{"i": "inbox.list"}`), which is how a letter two plugins claimed is settled. A repoint replaces the
+ * alias instead of adding a second one, so a letter always means exactly one command.
  *
  * A key that cannot be applied is refused and reported instead of thrown: a declaration that contradicts itself is a bug
  * in this build, a configuration that does is a typo in someone's file, and a typo must never keep a command from running.
@@ -304,14 +306,16 @@ const overlay = (options: {
   readonly declared: ReadonlyArray<CommandAlias>
   readonly derived: ReadonlyArray<CommandAlias>
   readonly paths: ReadonlyArray<ReadonlyArray<string>>
-  readonly config?: ShortcutConfig | undefined
+  /** The generated commands this invocation can reach, so a configured operation id resolves to the word it spells. */
+  readonly targets?: Readonly<Record<string, AliasTarget>> | undefined
+  readonly config?: AliasConfig | undefined
 }): EffectiveAliases => {
   const entries = Object.entries(options.config?.configured ?? {})
   // A default installation runs exactly what this build declares: nothing laid over it, nothing to report.
   if (entries.length === 0) return { declared: options.declared, derived: options.derived, refused: [] }
-  const refused: Array<RefusedShortcut> = []
+  const refused: Array<RefusedAlias> = []
   let current: ReadonlyArray<CommandAlias> = [...options.declared, ...options.derived]
-  for (const [key, path] of [...entries].sort(([left], [right]) => byCodeUnit(left, right))) {
+  for (const [key, value] of [...entries].sort(([left], [right]) => byCodeUnit(left, right))) {
     const letter = keyLetter(key)
     const level = keyLevel(key)
     if (!isLetter(letter)) {
@@ -322,13 +326,23 @@ const overlay = (options: {
       refused.push({ key, reason: `"${level}" is not a command group; write the key as \`${letter}\`, or under a group \`mao --help\` lists` })
       continue
     }
-    if (path === null) {
-      refused.push({ key, reason: `a shortcut is repointed, not removed: write \`${key}\` with the command you want this letter to run` })
+    if (value === null) {
+      refused.push({ key, reason: `an alias is repointed, not removed: write \`${key}\` with the command you want this letter to run` })
+      continue
+    }
+    // An operation id (`inbox.list`) names the command it runs; a bare word is the command path itself (`threads new`).
+    const target = value.includes('.') ? options.targets?.[value] : undefined
+    const path = value.includes('.') ? target?.path.join(' ') : value.trim().replace(/\s+/gu, ' ')
+    if (path === undefined) {
+      refused.push({
+        key,
+        reason: `"${value}" is no command this installation exposes; write the command path (\`mao ops exposed\` lists them) or an operation id`,
+      })
       continue
     }
     // A key answers where its command's own words sit: `status` is at the root, so `s`; `threads list` is under the thread
     // group, so `threads.l`. Written anywhere else it would spell a path the parser can never reach from there.
-    const expected = parentOf(path.trim().replace(/\s+/gu, ' '))
+    const expected = parentOf(path)
     if (expected !== level) {
       refused.push({ key, reason: `\`${path}\` answers under \`${expected}\`, so write this key as \`${expected === '' ? letter : `${expected}.${letter}`}\`` })
       continue
@@ -348,12 +362,17 @@ const overlay = (options: {
 interface EffectiveAliases {
   readonly declared: ReadonlyArray<CommandAlias>
   readonly derived: ReadonlyArray<CommandAlias>
-  readonly refused: ReadonlyArray<RefusedShortcut>
+  readonly refused: ReadonlyArray<RefusedAlias>
 }
 
 /** A table plus what this installation's configuration refused, so a caller can say it once. */
 interface ConfiguredAliasTable extends AliasTable {
-  readonly refused: ReadonlyArray<RefusedShortcut>
+  readonly refused: ReadonlyArray<RefusedAlias>
+}
+
+/** The word path a configured operation id answers at: the group word for its default, else its own path. */
+interface AliasTarget {
+  readonly path: ReadonlyArray<string>
 }
 
 const build = (options: {
@@ -362,19 +381,35 @@ const build = (options: {
   readonly paths?: ReadonlyArray<ReadonlyArray<string>>
   /** The declared aliases to use instead of the module's own, for a test that pins a small table. */
   readonly declared?: ReadonlyArray<CommandAlias>
-  /** This installation's `cli.shortcuts`; absent runs the declarations alone. */
-  readonly config?: ShortcutConfig | undefined
+  /** The generated commands this invocation can reach: operation id → the word a configured letter would spell. */
+  readonly targets?: Readonly<Record<string, AliasTarget>> | undefined
+  /** This installation's `cli.aliases`; absent runs the declarations alone. */
+  readonly config?: AliasConfig | undefined
 }): ConfiguredAliasTable => {
   const added = options.paths ?? []
-  const effective = overlay({ declared: options.declared ?? declaredAliases({}), derived: options.derived, paths: added, config: options.config })
+  const effective = overlay({
+    declared: options.declared ?? declaredAliases({}),
+    derived: options.derived,
+    paths: added,
+    targets: options.targets,
+    config: options.config,
+  })
   // The declared words come from the generated table; only this invocation's generated commands are walked here.
   return { ...aliasTableOf({ levels: declaredLevels, paths: added, declared: effective.declared, derived: effective.derived }), refused: effective.refused }
 }
 
+/** Every letter a generated command answers to: its own derived word, then the letters its exposure claims. */
+const claimsOf = (commands: ReadonlyArray<GeneratedCommand>): ReadonlyArray<CommandAlias> =>
+  commands.flatMap(command => [
+    ...(command.alias === undefined ? [] : [{ path: command.path.join(' '), alias: command.alias }]),
+    ...command.declared.map(claim => ({ path: claim.at.join(' '), alias: claim.letter })),
+  ])
+
 /** The table of one `mao` invocation: the declared words, the verbs the generated plan placed, every alias of both. */
-const table = (options: { readonly generated: Generated; readonly config?: ShortcutConfig | undefined }): ConfiguredAliasTable =>
+const table = (options: { readonly generated: Generated; readonly config?: AliasConfig | undefined }): ConfiguredAliasTable =>
   build({
-    derived: options.generated.commands.flatMap(command => (command.alias === undefined ? [] : [{ path: command.path.join(' '), alias: command.alias }])),
+    derived: claimsOf(options.generated.commands),
+    targets: Object.fromEntries(options.generated.commands.map(command => [command.exposed.operation, { path: command.aliasTarget }])),
     paths: options.generated.commands.flatMap(command => [command.path, ...command.aliases]),
     config: options.config,
   })
@@ -392,14 +427,14 @@ const declaredOnly = build({ derived: [] })
 const declared = declaredOnly.declared
 
 /**
- * This installation's short aliases, from `<home>/config.json`: what `cli.shortcuts` repoints, adds or removes, and
- * whether the declared letters run at all (`cli.shortcutDefaults`). Read without a boot, like the shared-server setting,
- * because `mao s` and `mao --help` must not pay for one.
+ * This installation's short aliases, from `<home>/config.json`: what `cli.aliases` repoints, adds or removes, and
+ * whether the declared letters run at all. Read without a boot, like the shared-server setting, because `mao s` and
+ * `mao --help` must not pay for one.
  */
-export interface ShortcutConfig {
-  /** Letter (`s`) or group-scoped key (`threads.n`) → the command path it spells. */
+export interface AliasConfig {
+  /** Letter (`s`) or group-scoped key (`threads.n`) → the command path or operation id it spells. */
   readonly configured: Readonly<Record<string, string | null>> | undefined
-  /** `cli.shortcuts` is not a table: the CLI says so and runs the declared letters instead of failing. */
+  /** `cli.aliases` is not a table: the CLI says so and runs the declared letters instead of failing. */
   readonly problem: string | undefined
   /**
    * `cli.barePrompt`: `explicit` (default) refuses words that name no command and names the forms that start a turn,
@@ -410,7 +445,7 @@ export interface ShortcutConfig {
 }
 
 /** A configured key the table refused: it would have changed what an existing command word means. */
-interface RefusedShortcut {
+interface RefusedAlias {
   /** The key as written: `s`, or `threads.n`. */
   readonly key: string
   /** Why it was refused, in the words of the fix. */
@@ -431,18 +466,18 @@ const homeEnv = Effect.gen(function* () {
  */
 const readConfig = (
   options: { readonly home?: string | undefined } = {},
-): Effect.Effect<ShortcutConfig, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>
+): Effect.Effect<AliasConfig, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const read = yield* readFileSettings({ home: installationHomeOf({ env: yield* homeEnv, path, home: options.home }) })
     if (read.malformed !== undefined)
       return {
         configured: undefined,
-        problem: `${read.malformed} has a cli setting of the wrong shape (cli.shortcuts is a table of letters to command paths, such as {"s": "status"}); the declared aliases run instead. Fix it with \`mao config edit\`.`,
+        problem: `${read.malformed} has a cli setting of the wrong shape (cli.aliases is a table of letters to command paths or operation ids, such as {"s": "status"}); the declared aliases run instead. Fix it with \`mao config edit\`.`,
         barePrompt: 'explicit',
       }
     return {
-      configured: read.settings.cli?.shortcuts,
+      configured: read.settings.cli?.aliases,
       problem: undefined,
       barePrompt: read.settings.cli?.barePrompt === 'chat' ? 'chat' : 'explicit',
     }

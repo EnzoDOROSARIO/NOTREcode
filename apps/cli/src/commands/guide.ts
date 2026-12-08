@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { commandAliases, type ShortcutConfig } from '../command-aliases.ts'
+import { commandAliases, type AliasConfig } from '../command-aliases.ts'
 import { commandGroups, type CommandEntry, visibleCommands } from '../command-table.ts'
 import { cliErrors } from '../errors.ts'
 import { generatedFor } from '../exposed/load.ts'
@@ -171,10 +171,10 @@ const commands = (group: string | undefined) =>
     // The generated commands too: exposure is part of the command table.
     const generated = yield* generatedFor.current
     // The one-letter shorthands, from the same table help and completion read (`mao t l` is `mao threads list`), with this
-    // installation's `cli.shortcuts` laid over the declarations so the page names the letters it actually accepts.
+    // installation's `cli.aliases` laid over the declarations so the page names the letters it actually accepts.
     const config = yield* commandAliases.readConfig().pipe(
       Effect.catch(() =>
-        Effect.succeed<ShortcutConfig>({
+        Effect.succeed<AliasConfig>({
           configured: undefined,
           barePrompt: 'explicit',
           problem: 'this home\u2019s config.json cannot be read; the declared aliases run',

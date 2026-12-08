@@ -227,8 +227,12 @@ describe('planning commands from exposure', () => {
       exposed('threads.list', empty),
     ]
     const whole = exposedPlan.commands({ operations: fixture })
+    // The `cli.aliases` entries that are paths; a string entry is a one-letter shortcut instead.
     const words = new Set(
-      fixture.flatMap(each => [(each.cli?.path ?? exposedPlan.pathOf(each.operation))[0] ?? '', ...(each.cli?.aliases ?? []).map(alias => alias[0] ?? '')]),
+      fixture.flatMap(each => [
+        (each.cli?.path ?? exposedPlan.pathOf(each.operation))[0] ?? '',
+        ...(each.cli?.aliases ?? []).flatMap(alias => (typeof alias === 'string' ? [alias] : [alias[0] ?? ''])),
+      ]),
     )
     for (const group of words) {
       const under = (path: ReadonlyArray<string>) => path[0] === group
@@ -341,7 +345,7 @@ describe('planning commands from exposure', () => {
       const directory = path.join(home, 'cache', 'cli-commands')
       yield* fs.makeDirectory(directory, { recursive: true })
       // The format a build writes today: any other one reads as stale, and a stale manifest is refreshed or skipped.
-      const manifest = { format: 7, key: 'x', generation: 'g', operations: [exposed('notes.add', { type: 'object', properties: {} })] }
+      const manifest = { format: 8, key: 'x', generation: 'g', operations: [exposed('notes.add', { type: 'object', properties: {} })] }
       yield* fs.writeFileString(path.join(directory, `${hash}.json`), JSON.stringify(manifest))
       const handWritten = yield* generatedFor.args(['threads', 'show', 'x']).pipe(Effect.provide(env))
       assert.strictEqual(handWritten.commands.length, 0)

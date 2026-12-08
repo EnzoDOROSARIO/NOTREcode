@@ -149,7 +149,7 @@ const candidates = (options: {
     if (current.startsWith('-')) return matching(spec.flags.filter(flag => !flag.hidden).flatMap(flagNames))
     if (positional === 0 && spec.subcommands.length > 0) {
       // A word's declared alias is offered beside it (`list` and `l`): it parses, so completing it is not a guess. A letter
-      // this installation configured (`cli.shortcuts`) is offered the same way, from the table the parser expands with.
+      // this installation configured (`cli.aliases`) is offered the same way, from the table the parser expands with.
       const configured = options.letters?.(path.slice(1)) ?? []
       const subcommands = spec.subcommands.filter(sub => !sub.unlisted).flatMap(sub => (sub.alias === undefined ? [sub.name] : [sub.name, sub.alias]))
       const words = [...new Set([...subcommands, ...configured])]
@@ -166,7 +166,7 @@ const printCandidates = (options: {
   readonly command: Command.Command.Any
   readonly words: ReadonlyArray<string>
   readonly generated: Generated
-  /** The letters that work under a command path (`cli.shortcuts`), offered beside the real names. */
+  /** The letters that work under a command path (`cli.aliases`), offered beside the real names. */
   readonly letters?: ((path: ReadonlyArray<string>) => ReadonlyArray<string>) | undefined
 }) =>
   Effect.gen(function* () {

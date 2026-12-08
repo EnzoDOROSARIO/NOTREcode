@@ -1,11 +1,43 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel, contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
 import { healthReport } from '@maocode/observability'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { DoctorReport, local, type ProfileOptions, Runtime } from '../src/index.ts'
 import { PluginOperationFailed, pluginsList } from '../src/plugin-switch-contracts.ts'
 import { environment, platform, scratch, toolchainOnPath } from './harness.ts'
+
+/** One plugin whose exposed command claims a one-letter shortcut (`cli.aliases`), under a group of its own. */
+const aliasPlugin = (options: { readonly id: string; readonly operation: string; readonly letter: string }) => {
+  const operation = defineOperation({
+    id: options.operation,
+    kind: 'query',
+    description: `${options.operation} lists one thing. Read-only.`,
+    input: Schema.Struct({}),
+    output: Schema.Struct({ id: Schema.String }),
+  })
+  return definePlugin({
+    id: options.id,
+    version: '1.0.0',
+    operations: [operation],
+    setup: Effect.succeed([
+      contribute(operation).impl({ name: 'fixture', run: () => Effect.succeed({ id: options.id }) }),
+      exposeTools({
+        name: options.id,
+        entries: [{ _tag: 'Tool', operation: options.operation, cli: { path: [options.id, 'list'], default: true, aliases: [options.letter] } }],
+      }),
+    ]),
+  })
+}
+
+/** `<home>/config.json` with a `cli` section, as someone writes it with `mao config set`. */
+const writeCliConfig = (home: string, cli: { readonly aliases?: Readonly<Record<string, string | null>> }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ cli }))
+  })
 
 /** A broken accounts store: `accounts.list` fails with a real error, which the doctor check must report. */
 class FixtureAccountsFailure extends Schema.TaggedError<FixtureAccountsFailure>()('FixtureAccountsFailure', {
@@ -87,6 +119,7 @@ const builtinChecks = [
   'queries',
   'tools',
   'network',
+  'aliases',
   'secrets',
   'inhibitor',
 ] as const
@@ -138,7 +171,7 @@ const session = <A, E>(options: {
 
 describe('installation.doctor', () => {
   it.live(
-    'is an operation: the thirteen built-in checks, a check set a plugin only appends to, and a hint on every warn or fail',
+    'is an operation: the fourteen built-in checks, a check set a plugin only appends to, and a hint on every warn or fail',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -440,6 +473,42 @@ describe('installation.doctor', () => {
             const model = report.findings.find(finding => finding.check === 'model')
             assert.strictEqual(model?.status, 'ok')
             assert.strictEqual(model?.summary, 'agent codex answers turns')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
+    15_000,
+  )
+
+  it.live(
+    'a shortcut two plugins claim is a warning naming both and the setting that settles it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // The session provides only Kernel and Runtime: the file write rides in with the outer services.
+        const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
+        yield* session({
+          home: dirs.home,
+          profile: {
+            project: dirs.project,
+            pluginLoad: 'off',
+            plugins: [aliasPlugin({ id: 'notes', operation: 'notes.list', letter: 'n' }), aliasPlugin({ id: 'nectar', operation: 'nectar.list', letter: 'n' })],
+          },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const aliases = Effect.map(kernel.invokeEncoded('installation.doctor', {}), encoded =>
+              Schema.decodeUnknownSync(DoctorReport)(encoded).findings.find(finding => finding.check === 'aliases'),
+            )
+            const warned = yield* aliases
+            assert.strictEqual(warned?.status, 'warn', 'neither plugin keeps the letter, so the doctor names the clash')
+            assert.include(warned?.summary ?? '', 'notes.list')
+            assert.include(warned?.summary ?? '', 'nectar.list')
+            assert.match(warned?.hint ?? '', /mao config set cli\.aliases '\{"n":"(?:notes|nectar)\.list"\}'/u)
+            // The setting hands the letter to one operation: the clash is settled, and the check says so.
+            yield* writeCliConfig(dirs.home, { aliases: { n: 'notes.list' } }).pipe(Effect.provideContext(services))
+            const settled = yield* aliases
+            assert.strictEqual(settled?.status, 'ok')
+            assert.include(settled?.summary ?? '', 'cli.aliases')
           }),
         })
       }).pipe(Effect.provide(platform)),

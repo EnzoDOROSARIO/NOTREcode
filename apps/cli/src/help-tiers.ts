@@ -1,4 +1,5 @@
 import { type AliasTable, commandAliases } from './command-aliases.ts'
+import type { AliasClash } from '@maocode/runtime-contracts/cli-aliases'
 import type { CommandEntry } from './command-table.ts'
 import { commandGroups, commandTable, everydayGroups } from './command-table.ts'
 import { summaryOf } from './exposed/description.ts'
@@ -33,6 +34,11 @@ export interface HelpTiers {
    * (`threads (t)`), so the screen shows the shorthand without a line per alias.
    */
   readonly aliasOf?: ((name: string) => string | undefined) | undefined
+  /**
+   * Letters two plugins claimed that nobody settled: neither runs them until `cli.aliases` names one operation. Help says
+   * which operation and the key that decides it, so the clash is resolved where it was found instead of silently lost.
+   */
+  readonly clashes?: ReadonlyArray<AliasClash> | undefined
 }
 
 /** The root word of a command path: `threads list` → `threads`, `approve` → `approve`. */
@@ -111,6 +117,8 @@ export const tiersOf = (options: {
   readonly generated: Generated
   /** The aliases this build declares; a test pins a small table, and `helpTiers.render` passes the declared one. */
   readonly aliases?: AliasTable | undefined
+  /** The letters two plugins claimed with no one to settle them (`exposedPlan.aliasClashes`). */
+  readonly clashes?: ReadonlyArray<AliasClash> | undefined
 }): HelpTiers => {
   const aliases = options.aliases ?? commandAliases.declaredOnly
   /** Root word → the summary its own declaration gave it; the first declaration wins. */
@@ -136,7 +144,7 @@ export const tiersOf = (options: {
   for (const name of declared.keys()) known.delete(name)
   known.delete('')
 
-  return { everyday, groups: [...known].sort(byCodeUnit), aliasOf: name => aliases.of(name) }
+  return { everyday, groups: [...known].sort(byCodeUnit), aliasOf: name => aliases.of(name), clashes: options.clashes }
 }
 
 /** The two ways out of the tiered screen and how to read one command's own page. */
@@ -183,6 +191,16 @@ export const renderEveryday = (tiers: HelpTiers): string => {
   const tryColumn = Math.max(...tryOut.map(([typed]) => typed.length)) + 2
   for (const [typed, what] of tryOut) lines.push(`  ${typed.padEnd(tryColumn)}${what}`)
   lines.push('', 'GROUPS  (mao help <group> explains one)', ...wrapNames(tiers.groups.map(spelled), 2))
+  // A letter two plugins claimed: the class the table kept by neither, the operations that wanted it, and the one setting
+  // that hands it to one of them. Help is where someone looks up why a letter does nothing, so it says so here.
+  if ((tiers.clashes?.length ?? 0) > 0) {
+    lines.push('', 'ALIASES  (claimed by more than one plugin)')
+    for (const clash of tiers.clashes ?? [])
+      lines.push(
+        `  "${clash.letter}" is claimed by ${clash.claims.map(claim => claim.operation).join(' and ')}: neither runs it.`,
+        `  Choose one: mao config set cli.aliases '{"${clash.letter}":"${clash.claims[0]?.operation ?? ''}"}'`,
+      )
+  }
   lines.push(...tail)
   return lines.join('\n')
 }
@@ -269,8 +287,10 @@ export const helpTiers = {
     readonly entries?: ReadonlyArray<CommandEntry>
     readonly groups?: Readonly<Record<string, string>>
     readonly everydayGroups?: ReadonlyArray<string>
-    /** The table this invocation reads, so a letter `cli.shortcuts` repointed prints where it now applies. */
+    /** The table this invocation reads, so a letter `cli.aliases` repointed prints where it now applies. */
     readonly aliases?: AliasTable | undefined
+    /** The letters two plugins claimed that nobody settled (`mao --help` names each with the key that fixes it). */
+    readonly clashes?: ReadonlyArray<AliasClash> | undefined
   }): string =>
     renderEveryday(
       tiersOf({
@@ -279,6 +299,7 @@ export const helpTiers = {
         everydayGroups: options.everydayGroups ?? everydayGroups,
         generated: options.generated,
         aliases: options.aliases,
+        clashes: options.clashes,
       }),
     ),
 }

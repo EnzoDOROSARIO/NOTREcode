@@ -309,7 +309,10 @@ describe('triggers', () => {
 
       // `mao triggers remove <id> --yes` is the generated command; `mao triggers delete` is the alias a person types.
       const exposure = triggerExposures.find(entry => entry._tag === 'Tool' && entry.operation === triggersRemove.id)
-      const spellings = exposure?._tag === 'Tool' ? [exposure.cli?.path ?? [], ...(exposure.cli?.aliases ?? [])] : []
+      const spellings =
+        exposure?._tag === 'Tool'
+          ? [exposure.cli?.path ?? [], ...(exposure.cli?.aliases ?? []).flatMap(alias => (typeof alias === 'string' ? [] : [alias]))]
+          : []
       assert.deepInclude(spellings, ['triggers', 'delete'])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

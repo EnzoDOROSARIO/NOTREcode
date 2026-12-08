@@ -20,15 +20,26 @@ export const CliVerdict = Schema.Struct({ field: Schema.NonEmptyString, fail: Sc
 export type CliVerdict = typeof CliVerdict.Type
 
 /**
+ * One `aliases` entry: an alternative spelling of the whole command path (`['review', 'get']`), or a one-letter
+ * shortcut (`'i'`), which is the letter a plugin asks for instead of the one its command's word would derive.
+ */
+const CliAlias = Schema.Union([Schema.NonEmptyString, Schema.NonEmptyArray(Schema.NonEmptyString)])
+
+/**
  * How the generated `mao` command is spelled, when the operation id is not the name people know: `reviews.get` is
- * `mao review show` (`path`), also reachable as `mao review get` (`aliases`, unlisted in help and completion);
- * `includeRevoked` is `--all` (`flags`, keyed by the dotted input field); `code.diagnostics` takes its files as
- * arguments (`positional`). Every spelling calls the same operation with the same input; `capabilities` only narrows
- * what the one-shot command boots; `verdict` makes a failing result exit non-zero; `default` makes the bare group run it.
+ * `mao review show` (`path`), also reachable as `mao review get` (`aliases` with a path, unlisted in help and
+ * completion); `includeRevoked` is `--all` (`flags`, keyed by the dotted input field); `code.diagnostics` takes its files
+ * as arguments (`positional`). A one-letter `aliases` entry (`inbox.list` declares `i`) is a shortcut the plugin claims:
+ * it spells the group's word when the command is its group's `default` (`mao i` is `mao inbox`), else the command's own
+ * word where it sits (`mao notes archive` answers to `a` under `notes`). The CLI resolves a claimed letter against every
+ * other claim, so a built-in command always keeps its letter and two plugins claiming one letter both lose it
+ * (`packages/runtime-contracts/src/cli-aliases.ts`). Every spelling calls the same operation with the same input;
+ * `capabilities` only narrows what the one-shot command boots; `verdict` makes a failing result exit non-zero;
+ * `default` makes the bare group run it.
  */
 export const CliNaming = Schema.Struct({
   path: Schema.optionalKey(Schema.NonEmptyArray(Schema.NonEmptyString)),
-  aliases: Schema.optionalKey(Schema.Array(Schema.NonEmptyArray(Schema.NonEmptyString))),
+  aliases: Schema.optionalKey(Schema.Array(CliAlias)),
   flags: Schema.optionalKey(Schema.Record(Schema.String, CliFlagName)),
   positional: Schema.optionalKey(Schema.Array(CliPositional)),
   /**

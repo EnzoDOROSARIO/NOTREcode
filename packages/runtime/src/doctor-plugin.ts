@@ -7,6 +7,7 @@ import { Dns, NetAddress } from 'effect/net'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { InvalidConfig, loadConfig, RuntimeConfig, RuntimeProfile } from './config.ts'
+import { builtinPlugins } from './builtins.ts'
 import { type DoctorFinding, installationDoctor } from './doctor-contracts.ts'
 import { nodeDns } from './lazy-dns.ts'
 import { PluginControl } from './plugin-control.ts'
@@ -14,7 +15,9 @@ import { loadPlugin } from './plugin-loaders.gen.ts'
 import { runtimeInfo } from './runtime-plugin.ts'
 import { trustStatus } from './trust.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
-import { LastQueryRoute, lastQueryRouteFile, type QueryRouteReason } from '@maocode/runtime-contracts/cli-settings'
+import { aliasLevelOf, aliasWordPath, declaredAliasLetters, resolveAliasClaims } from '@maocode/runtime-contracts/cli-aliases'
+import { kebab } from '@maocode/runtime-contracts/kebab'
+import { LastQueryRoute, lastQueryRouteFile, readFileSettings, type QueryRouteReason } from '@maocode/runtime-contracts/cli-settings'
 
 const megabytes = (bytes: number) => Math.round(bytes / (1024 * 1024))
 
@@ -93,6 +96,23 @@ const ModelView = Schema.Struct({
   usable: Schema.optionalKey(Schema.Boolean),
 })
 type ModelView = typeof ModelView.Type
+
+/** What `tools.exposed` says about an operation's command spelling: the fields the `aliases` check reads. */
+const AliasExposure = Schema.Struct({
+  _tag: Schema.String,
+  operation: Schema.optionalKey(Schema.String),
+  cli: Schema.optionalKey(
+    Schema.Struct({
+      path: Schema.optionalKey(Schema.Array(Schema.String)),
+      aliases: Schema.optionalKey(Schema.Array(Schema.Union([Schema.String, Schema.Array(Schema.String)]))),
+      default: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
+})
+const ExposureView = Schema.Array(AliasExposure)
+
+/** `plugins.list` as far as the check needs it: which plugin serves an operation, and whether it is built in. */
+const OwnershipView = Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String, exposes: Schema.Array(Schema.String) }))
 
 /** What `plugins.list` reports of each plugin's unmet requirements, decoded locally so the check needs no manager dependency. */
 const RequirementsView = Schema.Array(
@@ -451,6 +471,65 @@ export const doctorPlugin = definePlugin({
     })
 
     /**
+     * The one-letter shortcuts plugins claim (`cli.aliases` on an exposure). Two plugins claiming one letter at one level
+     * is kept by neither, so `mao <letter>` runs nothing; this names both and the setting that settles it, and skips a
+     * clash the installation already settled. Built-in commands keep their letters, so only plugin claims are compared.
+     */
+    const aliasesCheck = Effect.fn('doctor aliases')(function* () {
+      const kernel = yield* Kernel
+      const exposures = yield* kernel.invokeEncoded('tools.exposed', {}).pipe(
+        Effect.flatMap(encoded => Schema.decodeUnknownEffect(ExposureView)(encoded)),
+        Effect.orElseSucceed((): ReadonlyArray<Schema.Schema.Type<typeof AliasExposure>> => []),
+      )
+      const wanted = exposures.flatMap(exposure => {
+        const operation = exposure.operation
+        const cli = exposure.cli
+        if (exposure._tag !== 'Tool' || operation === undefined || cli === undefined) return []
+        const at = aliasWordPath({ path: cli.path ?? operation.split('.').map(kebab), default: cli.default === true })
+        return declaredAliasLetters(cli).map(letter => ({ at, letter, operation }))
+      })
+      // Only a letter two claims reach for can clash, and reading who serves them costs a plugin list: one claim alone
+      // never pays for it, so a healthy installation answers this check from its exposures alone.
+      const reached = new Map<string, number>()
+      for (const claim of wanted)
+        reached.set(`${aliasLevelOf(claim.at)}\u0000${claim.letter}`, (reached.get(`${aliasLevelOf(claim.at)}\u0000${claim.letter}`) ?? 0) + 1)
+      if (![...reached.values()].some(count => count > 1)) return ok('aliases', 'no shortcut is claimed by two plugins')
+      // Who serves each claimed operation, so a built-in command's letter ranks where the CLI ranks it. An operation no
+      // plugin of this build lists is still a plugin's (a plugin the manager does not list, e.g. a profile fixture).
+      const owners = yield* kernel.invokeEncoded('plugins.list', {}).pipe(
+        Effect.flatMap(encoded => Schema.decodeUnknownEffect(OwnershipView)(encoded)),
+        Effect.orElseSucceed((): ReadonlyArray<Schema.Schema.Type<typeof OwnershipView>[number]> => []),
+      )
+      const ownerOf = new Map(owners.flatMap(plugin => plugin.exposes.map(operation => [operation, plugin] as const)))
+      const builtins = new Set(builtinPlugins.map(plugin => plugin.id))
+      const claims = wanted.map(claim => {
+        const owner = ownerOf.get(claim.operation)
+        const builtin = owner === undefined ? builtins.has(claim.operation.split('.')[0] ?? '') : owner.kind === 'builtin'
+        return { ...claim, plugin: builtin ? null : (owner?.id ?? claim.operation) }
+      })
+      const clashes = resolveAliasClaims(claims).clashes
+      if (clashes.length === 0) return ok('aliases', 'no shortcut is claimed by two plugins')
+      // A key naming the operation the letter should run settles that clash; only what is still open is a finding.
+      const configured = yield* readFileSettings({ home: config.home }).pipe(
+        Effect.map(settled => settled.settings.cli?.aliases ?? {}),
+        Effect.orElseSucceed((): Readonly<Record<string, string | null>> => ({})),
+      )
+      const keyOf = (clash: (typeof clashes)[number]) => {
+        const level = aliasLevelOf(clash.at.split(' ').filter(word => word.length > 0))
+        return level === '' ? clash.letter : `${level}.${clash.letter}`
+      }
+      const open = clashes.filter(clash => configured[keyOf(clash)] === undefined)
+      if (open.length === 0) return ok('aliases', `every shortcut two plugins claimed is settled by cli.aliases (${clashes.length})`)
+      const first = open[0]
+      const spelled = open.map(clash => `"${clash.letter}" (${clash.claims.map(claim => claim.operation).join(' and ')})`)
+      return warn(
+        'aliases',
+        `${open.length} shortcut${open.length === 1 ? ' is' : 's are'} claimed by two plugins, so neither runs: ${spelled.join(', ')}`,
+        `Give it to one of them, the letter then the operation it runs: \`mao config set cli.aliases '{"${first?.letter ?? ''}":"${first?.claims[0]?.operation ?? ''}"}'\`. Or drop the letter from one plugin.`,
+      )
+    })
+
+    /**
      * Offline-first (VISION 5.11): every local command answers with no route out, so a doctor on a disconnected machine
      * says so in one row with a hint instead of parking on a socket. The probe is bounded — a lookup that outlives the
      * budget is reported as unreachable rather than waited on — and it resolves one name, the cheapest thing that breaks
@@ -499,6 +578,7 @@ export const doctorPlugin = definePlugin({
               queriesCheck(),
               toolsCheck(),
               networkCheck(),
+              aliasesCheck(),
             ])
             return { worst: worstOf(findings), findings }
           }).pipe(Effect.provideContext(services)),

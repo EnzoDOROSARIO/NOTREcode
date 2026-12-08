@@ -1,18 +1,19 @@
 import { Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 
 /**
- * `cli.shortcuts`: the letters a person may type instead of a command word (`{"s": "inbox"}` makes `mao s` spell
+ * `cli.aliases`: the letters a person may type instead of a command word (`{"s": "inbox"}` makes `mao s` spell
  * `mao inbox`). A key is written as the letter, or as the group it answers inside and that letter (`{"threads.n":
- * "threads new"}` works at `mao t n`, while `mao n` stays whatever `n` means at the root); values are the command path it
- * spells. A `null` value asks to remove a letter, and is refused with the guidance that a shortcut is repointed, never
- * removed: the letter a command was declared with belongs to that command.
+ * "threads new"}` works at `mao t n`, while `mao n` stays whatever `n` means at the root); a value is the command path it
+ * spells, or the operation id it runs (`{"i": "inbox.list"}`, which is what settles a letter two plugins claimed). A
+ * `null` value asks to remove a letter, and is refused with the guidance that an alias is repointed, never removed: the
+ * letter a command was declared with belongs to that command.
  *
  * Keys are taken as written, because the alias table this table is laid over owns the rule (one lower-case letter, or a
  * group and one) and refuses each key it cannot apply in the words of the fix. Decoding a key's shape here would give the
  * same table two different rules: every command decodes this section at boot, so one typo in a key would stop a person's
  * `mao` from running at all instead of being said out loud with the spelling that would work.
  */
-const CliShortcuts = Schema.Record(Schema.String, Schema.NullOr(Schema.String))
+const CliAliases = Schema.Record(Schema.String, Schema.NullOr(Schema.String))
 
 /**
  * `<home>/config.json`'s `cli` section: what a terminal `mao` is, and how it reaches the shared server of this
@@ -49,12 +50,14 @@ export const CliFileSettings = Schema.Struct({
   queriesViaDaemon: Schema.optionalKey(Schema.Boolean),
   /**
    * The letters typed in place of a command word: `{"s": "inbox"}` makes `mao s` run `mao inbox`, and
-   * `{"threads.l": "threads list"}` reaches a verb inside a group. Read before any runtime boots (the parser, `--help`,
-   * completion and the unknown-command guard read the words it spells out), so `mao guide commands` lists the effective
-   * table. A key that is not one letter, or that does not fit the command it names, is refused with the spelling that
-   * would work instead: a letter is never silently taken over, and a wrong key never costs the table its other letters.
+   * `{"threads.l": "threads list"}` reaches a verb inside a group. The value is a command path or an operation id
+   * (`{"i": "inbox.list"}`, which settles a letter two plugins claimed). Read before any runtime boots (the parser,
+   * `--help`, completion and the unknown-command guard read the words it spells out), so `mao guide commands` lists the
+   * effective table. A key that is not one letter, or that does not fit the command it names, is refused with the spelling
+   * that would work instead: a letter is never silently taken over, and a wrong key never costs the table its other
+   * letters.
    */
-  shortcuts: Schema.optionalKey(CliShortcuts),
+  aliases: Schema.optionalKey(CliAliases),
 })
 export type CliFileSettings = typeof CliFileSettings.Type
 

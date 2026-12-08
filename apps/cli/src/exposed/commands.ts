@@ -187,8 +187,10 @@ const placedAt = (all: ReadonlyArray<Placement>, path: ReadonlyArray<string>, ta
               handle(list)({ fields: {}, arguments: {}, input: Option.none(), yes: false, remote: false, remoteUrl: Option.none(), server: Option.none() }),
             ).pipe(Command.withDescription(groupDescription(here)))
     const built = deeper.length === 0 ? group : Command.withSubcommands(group, deeper)
-    // The letter the group declares beside its summary (`threads` → `t`), so the parser help prints `threads, t`.
-    const letter = commandGroupAlias(here.join(' '))
+    // The letter the group answers to: declared beside its summary (`threads` → `t`), or claimed by the exposure of its
+    // default command (`inbox.list` declares `i`, so `mao i` is `mao inbox` — the read the bare word already runs).
+    const claimed = below.flatMap(each => each.command.declared).find(claim => claim.at.join(' ') === here.join(' '))?.letter
+    const letter = claimed ?? commandGroupAlias(here.join(' '))
     const made = letter === undefined ? built : Command.withAlias(built, letter)
     // A group only aliases lead to (`mao ps`-style shorthands under a new word) stays out of help too.
     return below.every(each => each.alias) ? Command.unlisted(made) : made

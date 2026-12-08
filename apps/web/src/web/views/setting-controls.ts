@@ -384,7 +384,7 @@ const recordView = <Msg>(context: FieldContext<Msg>, valueShape: Shape, path: Re
   const h = context.h
   const value = getIn(context.root, path)
   const entries = recordEntries(value)
-  // A value that may be null (`cli.shortcuts`' removal marker) is still edited as its text.
+  // A value that may be null (`cli.aliases`' removal marker) is still edited as its text.
   const shape = valueShape.kind === 'nullable' ? valueShape.inner : valueShape
   const keyPath = [...path, '$new', 'key']
   const valuePath = [...path, '$new', 'value']

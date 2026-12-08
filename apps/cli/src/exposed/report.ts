@@ -25,6 +25,8 @@ export const exposedReport = (options: { readonly refresh: boolean }) =>
       dropped: exposedPlan.dropped({ operations: manifest.operations }),
       // No shorthand, and why: a letter two verbs share is kept by neither, and never given to a third.
       withheld: exposedPlan.withheld({ operations: manifest.operations }),
+      // A letter two plugins claimed that nobody settled: `cli.aliases` names the operation that runs it.
+      clashes: exposedPlan.aliasClashes({ operations: manifest.operations }),
     }
     yield* render(
       report,
@@ -36,6 +38,10 @@ export const exposedReport = (options: { readonly refresh: boolean }) =>
         for (const each of report.dropped)
           yield* out.line(`${each.operation}\t${each.alias ? 'alias ' : ''}mao ${each.path} dropped: ${each.reason}; run it with ${each.fallback}`)
         for (const each of report.withheld) yield* out.line(`mao ${each.path}\tno shorthand: ${each.reason}`)
+        for (const clash of report.clashes)
+          yield* out.line(
+            `-${clash.letter}\tclash: ${clash.claims.map(claim => claim.operation).join(' and ')}; choose one with \`mao config set cli.aliases '{"${clash.letter}":"${clash.claims[0]?.operation ?? ''}"}'\``,
+          )
       }),
     )
   })

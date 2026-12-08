@@ -147,9 +147,9 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
     jsonSchema: { type: 'string', enum: ['explicit', 'chat'] },
   },
   {
-    path: ['cli', 'shortcuts'],
+    path: ['cli', 'aliases'],
     description:
-      'Letters typed in place of a command word: {"s": "inbox"} makes `mao s` run `mao inbox`, and {"threads.l": "threads list"} reaches a verb inside a group as `mao t l`. A key that does not fit its command is refused with the spelling that would; `mao guide commands` lists the effective table.',
+      'Letters typed in place of a command word: {"s": "inbox"} makes `mao s` run `mao inbox`, {"threads.l": "threads list"} reaches a verb inside a group as `mao t l`, and a value may be an operation id ({"i": "inbox.list"}), which is how a letter two plugins claimed is settled. A key that does not fit its command is refused with the spelling that would; `mao guide commands` lists the effective table.',
     default: {},
   },
   {

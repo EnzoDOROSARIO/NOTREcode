@@ -140,7 +140,7 @@ describe('mao doctor', () => {
         assert.deepStrictEqual(
           report.findings.map(finding => finding.check),
           // `queries` names which path served the last one-shot query, `tools` reads this machine's developer toolchain, `network` resolves one public name so an offline machine
-          // says so, `secrets` is what the secret-stores built-in appends, `inhibitor` what keep-awake appends: the store
+          // says so, `aliases` compares the one-letter shortcuts plugins claim, `secrets` is what the secret-stores built-in appends, `inhibitor` what keep-awake appends: the store
           // a new key would land in, and the OS sleep inhibitor it holds.
           [
             'home',
@@ -156,6 +156,7 @@ describe('mao doctor', () => {
             'queries',
             'tools',
             'network',
+            'aliases',
             'secrets',
             'inhibitor',
           ],

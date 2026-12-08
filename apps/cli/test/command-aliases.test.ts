@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, type Scope } from 'effect'
 import { aliasTableOf, commandAliases } from '../src/command-aliases.ts'
+import { helpTiers } from '../src/help-tiers.ts'
 import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'
 import type { ExposedOperation } from '../src/exposed/manifest.ts'
 import { exposedPlan } from '../src/exposed/plan.ts'
@@ -27,6 +28,30 @@ const exposed = (operation: string): ExposedOperation => ({
   destructive: false,
   inputSchema: { type: 'object', properties: {} },
 })
+
+/** The `cli` block a fixture declares: its letters, and optionally the path and default its exposure asks for. */
+interface ClaimedCli {
+  aliases: ReadonlyArray<string>
+  path?: Readonly<[string, ...string[]]>
+  default?: boolean
+}
+
+/** One exposed operation with the `cli` block its plugin declared, and the origin that says who serves it. */
+const claimed = (options: {
+  readonly operation: string
+  readonly path?: Readonly<[string, ...string[]]>
+  readonly letters: ReadonlyArray<string>
+  readonly default?: boolean
+  readonly plugin?: string
+  readonly kind?: 'builtin' | 'installed' | 'hot'
+}): ExposedOperation => {
+  const operation = exposed(options.operation)
+  const cli: ClaimedCli = { aliases: options.letters.map(letter => letter) }
+  if (options.path !== undefined) cli.path = options.path
+  if (options.default !== undefined) cli.default = options.default
+  if (options.plugin === undefined) return { ...operation, cli }
+  return { ...operation, cli, origin: { plugin: options.plugin, kind: options.kind ?? 'installed' } }
+}
 
 const mao = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
@@ -98,6 +123,11 @@ describe('one alias table, built from declarations', () => {
     assert.strictEqual(table.shorthand('threads remote list'), undefined)
     assert.deepStrictEqual(table.expand(['t', 'l']), ['threads', 'list'])
     assert.deepStrictEqual(table.expand(['t', 'l', '--limit', '3']), ['threads', 'list', '--limit', '3'])
+    // A group word its default command's exposure claims (`inbox.list` declares `i`): `mao i` is `mao inbox`, which the
+    // bare word already runs, and the claim rides with the manifest like any other letter.
+    assert.strictEqual(table.of('inbox'), 'i')
+    assert.deepStrictEqual(table.expand(['i']), ['inbox'])
+    assert.deepStrictEqual(table.expand(['i', '--status', 'all']), ['inbox', '--status', 'all'])
     // A word that is no command word at its position ends the walk: it is that command's own argument.
     assert.deepStrictEqual(table.expand(['tool', 'threads.list']), ['tool', 'threads.list'])
   })
@@ -212,7 +242,7 @@ describe('the shorthand a person types', () => {
 })
 
 /** `<home>/config.json` with just a `cli` section: what an installation writes by hand or with `mao config set`. */
-const withCli = (dirs: Scratch, cli: { readonly shortcuts?: Readonly<Record<string, string | null | number>> }) =>
+const withCli = (dirs: Scratch, cli: { readonly aliases?: Readonly<Record<string, string | null | number>> }) =>
   Effect.gen(function* () {
     const { FileSystem, Path } = yield* Effect.promise(() => import('effect'))
     const fs = yield* FileSystem.FileSystem
@@ -220,7 +250,7 @@ const withCli = (dirs: Scratch, cli: { readonly shortcuts?: Readonly<Record<stri
     yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ cli }))
   })
 
-describe('cli.shortcuts: this installation’s own letters', () => {
+describe('cli.aliases: this installation’s own letters', () => {
   it('repoints a letter, adds one, and reaches a verb inside a group', () => {
     const table = commandAliases.build({
       derived: [],
@@ -259,7 +289,7 @@ describe('cli.shortcuts: this installation’s own letters', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        yield* withCli(dirs, { shortcuts: { s: 'inbox' } })
+        yield* withCli(dirs, { aliases: { s: 'inbox' } })
         // `mao s` now reads the inbox…
         const repointed = yield* mao(dirs, ['s'])
         assert.include(repointed.stdout, 'unread')
@@ -277,10 +307,10 @@ describe('cli.shortcuts: this installation’s own letters', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        yield* withCli(dirs, { shortcuts: { ops: 'status' } })
+        yield* withCli(dirs, { aliases: { ops: 'status' } })
         const result = yield* mao(dirs, ['status'])
         assert.isTrue(result.success, result.output)
-        assert.include(result.stderr, 'the shortcut "ops" is ignored')
+        assert.include(result.stderr, 'the alias "ops" is ignored')
         const hinted = /Fix it with `mao ([^`]+)`/u.exec(result.stderr)?.[1]
         if (hinted === undefined) return assert.fail(`the warning names a command: ${result.stderr}`)
         const fixed = yield* mao(dirs, hinted.split(' '))
@@ -294,7 +324,7 @@ describe('cli.shortcuts: this installation’s own letters', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        yield* withCli(dirs, { shortcuts: { 'threads.z': 'threads new' } })
+        yield* withCli(dirs, { aliases: { 'threads.z': 'threads new' } })
         assert.include(yield* complete(dirs, ['t', '']), 'z')
         assert.include(yield* complete(dirs, ['t', '']), 'list')
         const guide = yield* mao(dirs, ['guide', 'commands', 'threads', '--json'])
@@ -311,13 +341,13 @@ describe('cli.shortcuts: this installation’s own letters', () => {
         // The table owns the rule (one letter, or a group and one), so a key that breaks it is refused by the table, in
         // the words that fix it. Refusing it here would give the same table two rules, and every command decodes this
         // section at boot: one typo in a key would stop `mao` from running at all.
-        const written = yield* mao(dirs, ['config', 'set', 'cli.shortcuts', '{"tlxyz":"inbox"}'])
+        const written = yield* mao(dirs, ['config', 'set', 'cli.aliases', '{"tlxyz":"inbox"}'])
         assert.isTrue(written.success, written.output)
-        const read = yield* mao(dirs, ['config', 'get', 'cli.shortcuts'])
+        const read = yield* mao(dirs, ['config', 'get', 'cli.aliases'])
         assert.isTrue(read.success, read.output)
         assert.include(read.stdout, 'tlxyz')
         // The key that fits is written as it always was: a group and one letter.
-        const scoped = yield* mao(dirs, ['config', 'set', 'cli.shortcuts', '{"threads.z":"threads new"}'])
+        const scoped = yield* mao(dirs, ['config', 'set', 'cli.aliases', '{"threads.z":"threads new"}'])
         assert.isTrue(scoped.success, scoped.output)
       }),
     bootsRuntime,
@@ -328,13 +358,13 @@ describe('cli.shortcuts: this installation’s own letters', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        yield* withCli(dirs, { shortcuts: { tlxyz: 'inbox', s: 'usage' } })
+        yield* withCli(dirs, { aliases: { tlxyz: 'inbox', s: 'usage' } })
         // Read before any runtime boots (`--help`, completion, argv expansion): the letter that fits still works, and the
         // one the table cannot apply is named with its fix instead of being dropped without a word.
         const help = yield* mao(dirs, ['--help'])
         assert.isTrue(help.success, help.output)
         assert.include(help.stdout, 'usage (s)')
-        assert.include(help.stderr, 'the shortcut "tlxyz" is ignored')
+        assert.include(help.stderr, 'the alias "tlxyz" is ignored')
         assert.notInclude(help.stderr, 'not a table')
         // Completion reads the same table, so the letter that fits is offered beside the real name.
         assert.include(yield* complete(dirs, ['']), 's')
@@ -342,21 +372,135 @@ describe('cli.shortcuts: this installation’s own letters', () => {
         const ran = yield* mao(dirs, ['s'])
         assert.isTrue(ran.success, ran.output)
         assert.include(ran.stdout, 'no usage recorded yet')
-        assert.include(ran.stderr, 'the shortcut "tlxyz" is ignored')
+        assert.include(ran.stderr, 'the alias "tlxyz" is ignored')
       }),
     bootsRuntime,
   )
 
   live(
-    'a config.json whose cli.shortcuts is not a table runs the declared letters and says what to fix',
+    'a config.json whose cli.aliases is not a table runs the declared letters and says what to fix',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        yield* withCli(dirs, { shortcuts: { s: 5 } })
+        yield* withCli(dirs, { aliases: { s: 5 } })
         const result = yield* mao(dirs, ['--help'])
         assert.isTrue(result.success, result.output)
         assert.include(result.stderr, 'has a cli setting of the wrong shape')
         assert.include(result.stdout, 'threads (t)')
+      }),
+    bootsRuntime,
+  )
+})
+
+describe('a plugin declares the letters its commands answer to', () => {
+  // A third-party plugin's own group, two of them claiming the same letter: what `cli.aliases` settles.
+  const notes = claimed({ operation: 'notes.list', path: ['notes', 'list'], letters: ['n'], default: true, plugin: 'notes' })
+  const nectar = claimed({ operation: 'nectar.list', path: ['nectar', 'list'], letters: ['n'], default: true, plugin: 'nectar' })
+  const clashing = [notes, nectar]
+
+  it('`mao i` runs inbox.list: the letter is declared on the exposure, not guessed from its word', () => {
+    const inbox = claimed({ operation: 'inbox.list', path: ['inbox', 'list'], letters: ['i'], default: true, plugin: 'inbox', kind: 'builtin' })
+    const [command] = exposedPlan.commands({ operations: [inbox] })
+    assert.deepStrictEqual(command?.declared, [{ letter: 'i', at: ['inbox'] }])
+    const table = commandAliases.build({ derived: exposedPlan.aliases({ operations: [inbox] }), paths: exposedPlan.paths([inbox]) })
+    assert.strictEqual(table.of('inbox'), 'i')
+    assert.deepStrictEqual(table.expand(['i', '--status', 'all']), ['inbox', '--status', 'all'])
+    // The verb keeps the letter its own word derives too: `mao inbox l` is still `mao inbox list`.
+    assert.strictEqual(command?.alias, 'l')
+  })
+
+  it('a plugin alias never shadows a built-in command', () => {
+    // `s` is `mao status`: the built-in keeps it and the plugin's claim is reported, in the words of the fix.
+    const shadowing = claimed({ operation: 'notes.list', path: ['notes', 'list'], letters: ['s'], default: true, plugin: 'notes' })
+    const [command] = exposedPlan.commands({ operations: [shadowing] })
+    assert.deepStrictEqual(command?.declared, [])
+    assert.notStrictEqual(command?.alias, 's')
+    const reported = exposedPlan.dropped({ operations: [shadowing] }).find(each => each.alias)
+    assert.match(reported?.reason ?? '', /built-in command answers to "s"/u)
+    assert.deepStrictEqual(
+      exposedPlan.aliases({ operations: [shadowing] }).filter(each => each.alias === 's'),
+      [],
+    )
+  })
+
+  it('two plugins claiming one letter: neither gets it, and the clash names both operations', () => {
+    assert.deepStrictEqual(
+      exposedPlan.commands({ operations: clashing }).map(command => command.declared),
+      [[], []],
+    )
+    assert.deepStrictEqual(
+      exposedPlan.aliasClashes({ operations: clashing }).map(clash => [clash.letter, clash.claims.map(claim => claim.operation)]),
+      [['n', ['notes.list', 'nectar.list']]],
+    )
+    assert.deepStrictEqual(
+      exposedPlan.aliases({ operations: clashing }).filter(each => each.alias === 'n'),
+      [],
+    )
+    // The verbs' own derived letters are unaffected: only the claim the two share is dropped.
+    assert.isTrue(exposedPlan.commands({ operations: clashing }).some(command => command.alias === 'l'))
+  })
+
+  it('the user settles it with `cli.aliases`, naming the operation the letter runs', () => {
+    const table = commandAliases.build({
+      derived: exposedPlan.aliases({ operations: clashing }),
+      paths: exposedPlan.paths(clashing),
+      targets: exposedPlan.aliasTargets({ operations: clashing }),
+      config: { configured: { n: 'notes.list' }, problem: undefined, barePrompt: 'explicit' },
+    })
+    assert.strictEqual(table.of('notes'), 'n')
+    assert.deepStrictEqual(table.expand(['n']), ['notes'])
+    assert.deepStrictEqual(table.refused, [])
+  })
+
+  it('help names the clash and the one command that settles it', () => {
+    const rendered = helpTiers.render({
+      generated: { commands: exposedPlan.commands({ operations: clashing }) },
+      clashes: exposedPlan.aliasClashes({ operations: clashing }),
+    })
+    assert.include(rendered, 'ALIASES')
+    assert.include(rendered, '"n" is claimed by notes.list and nectar.list: neither runs it.')
+    assert.include(rendered, `mao config set cli.aliases '{"n":"notes.list"}'`)
+  })
+
+  it('an unknown operation in `cli.aliases` is refused in the words of the fix, not applied', () => {
+    const table = commandAliases.build({
+      derived: exposedPlan.aliases({ operations: clashing }),
+      paths: exposedPlan.paths(clashing),
+      targets: exposedPlan.aliasTargets({ operations: clashing }),
+      config: { configured: { n: 'notes.missing' }, problem: undefined, barePrompt: 'explicit' },
+    })
+    assert.match(table.refused[0]?.reason ?? '', /is no command this installation exposes/u)
+    assert.deepStrictEqual(table.expand(['n']), ['n'])
+  })
+
+  live(
+    'mao i is mao inbox on a real installation, and the help names the letter',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const shortcut = yield* mao(dirs, ['i', '--json'])
+        assert.isTrue(shortcut.success, shortcut.output)
+        const spelled = yield* mao(dirs, ['inbox', '--json'])
+        assert.isTrue(spelled.success, spelled.output)
+        assert.strictEqual(shortcut.stdout, spelled.stdout)
+        const help = yield* mao(dirs, ['--help'])
+        assert.isTrue(help.success, help.output)
+        assert.include(help.stdout, 'inbox (i)')
+      }),
+    bootsRuntime,
+  )
+
+  live(
+    'a configured letter may name an operation: cli.aliases {"q": "inbox.list"} makes mao q the inbox',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* withCli(dirs, { aliases: { q: 'inbox.list' } })
+        const configured = yield* mao(dirs, ['q', '--json'])
+        assert.isTrue(configured.success, configured.output)
+        const spelled = yield* mao(dirs, ['inbox', '--json'])
+        assert.isTrue(spelled.success, spelled.output)
+        assert.strictEqual(configured.stdout, spelled.stdout)
       }),
     bootsRuntime,
   )

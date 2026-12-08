@@ -40,11 +40,11 @@ describe('Settings record and object-list editors (r35)', () => {
             yield* openSettings(page, viewport)
             yield* settingsTab(page, 'General')
 
-            yield* showRow(page, 'shortcuts', 'cli.shortcuts')
-            const shortcuts = page.locator(row('cli.shortcuts'))
-            assert.strictEqual(yield* Effect.promise(() => shortcuts.locator('[role="switch"]').count()), 0)
-            assert.strictEqual(yield* Effect.promise(() => shortcuts.locator('button[data-setting-add]').isDisabled()), true)
-            yield* paths.shoot(page, `${dir}/${viewport.name}-01-shortcuts.png`)
+            yield* showRow(page, 'aliases', 'cli.aliases')
+            const aliasesRow = page.locator(row('cli.aliases'))
+            assert.strictEqual(yield* Effect.promise(() => aliasesRow.locator('[role="switch"]').count()), 0)
+            assert.strictEqual(yield* Effect.promise(() => aliasesRow.locator('button[data-setting-add]').isDisabled()), true)
+            yield* paths.shoot(page, `${dir}/${viewport.name}-01-aliases.png`)
 
             const alias = `GH_${viewport.name.toUpperCase()}`
             yield* showRow(page, 'secrets', 'secrets')

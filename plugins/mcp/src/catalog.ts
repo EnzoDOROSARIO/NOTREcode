@@ -21,9 +21,14 @@ export const defaultExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'runs.list' },
   { _tag: 'Tool', operation: 'runs.get' },
   // `mao inbox` is the list: the bare word runs this read with its own flags (`--status all`), and its help still lists
-  // the verbs below it (`cli.default`). `mao inbox list` is the same read under its own name, and `mao notifications list`
-  // is the same rows under the notification center's own group (QA remote #8).
-  { _tag: 'Tool', operation: 'inbox.list', cli: { aliases: [['notifications', 'list']], positional: ['status'], default: true, capabilities: [] } },
+  // the verbs below it (`cli.default`). `mao inbox list` is the same read under its own name, `mao notifications list`
+  // is the same rows under the notification center's own group (QA remote #8), and `i` is the letter the exposure claims
+  // for the group word the bare call already runs: `mao i` is `mao inbox`, so the shortcut is declared where the command is.
+  {
+    _tag: 'Tool',
+    operation: 'inbox.list',
+    cli: { aliases: ['i', ['notifications', 'list']], positional: ['status'], default: true, capabilities: [] },
+  },
   // The two writes behind `inbox read`: ids to mark read, then every unread row. Generated, like the read above, so the
   // CLI keeps no renderer of its own for the inbox.
   { _tag: 'Tool', operation: 'inbox.markRead', cli: { path: ['inbox', 'read'], positional: ['ids'], capabilities: [] } },

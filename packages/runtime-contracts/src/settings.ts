@@ -74,7 +74,7 @@ export const runtimeSettings: RuntimeSettingTable = {
     restart: { reason: 'the shared server read it when it started', hint: 'Run `mao server restart`.' },
   },
   // Read by every `mao` invocation before it parses, so the next command line uses the letters it names.
-  'cli.shortcuts': live,
+  'cli.aliases': live,
   // Read by each one-shot query before it boots, so the next read uses it.
   'cli.queriesViaDaemon': live,
   // Read by `mao tui` each time it starts.
