@@ -64,6 +64,32 @@ describe('regen', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  // `--check` compares the tree with a fresh boot of the same generator: no VCS, no cache, no other gate state. A scratch
+  // root with no `.git` or `.jj` is therefore current when it holds the files this checkout's source produces, and a write
+  // into it keeps it current (2026-12-08: false stales on rsynced copies were read as VCS dependence).
+  it.live(
+    'a scratch tree with no VCS reports the boot-generated files current, before and after a write',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const checkout = path.resolve(import.meta.dirname, '..', '..', '..')
+        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-regen-novcs-' })
+        for (const file of ['packages/sdk/src/generated/operations.ts', 'apps/cli/src/exposed/builtin-operations.gen.ts']) {
+          yield* fs.makeDirectory(path.dirname(path.join(scratch, file)), { recursive: true })
+          yield* fs.copyFile(path.join(checkout, file), path.join(scratch, file))
+        }
+        const only = ['--only', 'packages/sdk', '--only', 'cli-exposed'] as const
+        const copied = yield* regen(['--root', scratch, ...only, '--check'])
+        assert.strictEqual(copied.code, 0, copied.output)
+        const written = yield* regen(['--root', scratch, ...only])
+        assert.strictEqual(written.code, 0, written.output)
+        const after = yield* regen(['--root', scratch, ...only, '--check'])
+        assert.strictEqual(after.code, 0, after.output)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    180_000,
+  )
+
   // A full registry collection boots the real `mao` ten times: seconds, not the 2 s a pure test gets.
   // The expected pages come from the generator itself, in a second scratch tree: `docs/reference` is gitignored and a
   // fresh checkout has none, so comparing against the worktree would only prove what a docs build left behind.

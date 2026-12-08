@@ -187,7 +187,7 @@ const check = (options: { readonly root: string; readonly checkout: string; read
     for (const failure of failed) yield* Console.error(`${failure.name}:\n${failure.output}`)
     return yield* new RegenFailed({
       message: `stale: ${failed.flatMap(failure => failure.paths).join(', ')}`,
-      hint: 'Run node --run regen, then commit the regenerated files.',
+      hint: 'Run node --run regen in this tree, then commit the regenerated files. A write in a copy — a scratch clone, a remote-test.sh copy — is thrown away with the copy, so the same stale check repeats there forever.',
     })
   })
 

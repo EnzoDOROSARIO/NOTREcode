@@ -39,6 +39,14 @@ The order matters: the lockfile first, then the SDK, then the docs (the docs boo
 `cli-alias-levels` is what a boot reads instead of walking the command table: the alias levels, resolved once. A plugin
 that declares a command or a letter without regenerating is a red `regen -- --check`, which names the file.
 
+## A red check is a real difference
+
+`--check` runs the same generator a write runs, in its own process, and compares what it prints with the file on disk: it
+reads no VCS, no mtime and no other gate state, so the answer for a tree depends on that tree alone. A red check therefore
+means the file is not what this tree's source produces. The one reading that looks false but is not: a write into a _copy_
+of the tree (a scratch clone, `remote-test.sh`'s copy on a shard host) changes the copy, which the next rsync or trap
+deletes, so the check keeps failing on the untouched tree. Run the write in the tree you commit from.
+
 ## Conflict markers
 
 A file that holds a jj or git conflict writes its content as markers, not as a result, so `regen` ignores it and
