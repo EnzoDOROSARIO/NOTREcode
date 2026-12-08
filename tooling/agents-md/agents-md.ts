@@ -1,11 +1,15 @@
-import { Effect, FileSystem, Option, Path } from 'effect'
+import { Effect, FileSystem, Option, Path, Result, Schema } from 'effect'
+import { frontMatterOf } from '../../plugins/workstream/src/markdown.ts'
 import { makeIgnoreCheck } from './gitignore.ts'
 
 /**
- * Mechanical checks on the files every agent reads first: AGENTS.md, PRINCIPLES.md, each plan under `plans/` and each
- * file under `.agents/skills/`. The skills index must match `.agents/skills/`, and every relative link (path and
- * `#anchor`) must still resolve after a plan is renamed or retired by `complete-plan` or a skill is adopted without some
- * of its files. Adapted from the dshfiles AGENTS.md "Skills" section (same author, MIT); the checks are new.
+ * Mechanical checks on the files every agent reads first: AGENTS.md, PRINCIPLES.md, each plan under `plans/`, each file
+ * under `.agents/skills/` and the docs under `docs/`. The skills index must match `.agents/skills/`, a `SKILL.md` must
+ * decode against its front matter schema and match its directory, and every relative link (path and `#anchor`) must
+ * still resolve after a plan is renamed or retired by `complete-plan`, a skill is adopted without some of its files, or
+ * a research note outlives the plan it cites. Adapted from the dshfiles AGENTS.md "Skills" section (same author, MIT);
+ * the lessons checks are new; the `SKILL.md` front matter schema and the name/directory rule adapt
+ * [itsthecsguy/ratchet](https://github.com/itsthecsguy/ratchet) (MIT) E006 and W109, no hook layer and no dependency.
  */
 
 /** A relative link in Markdown prose. `path` is `''` for an in-page `#anchor` link. */
@@ -54,6 +58,33 @@ interface LessonSection {
   readonly problems: ReadonlyArray<LessonProblem>
 }
 
+/**
+ * The front matter a `SKILL.md` may carry (ratchet E006): `name` and `description` are required, and `license`,
+ * `disable-model-invocation` and `metadata` are the only extras the repository writes. A key outside these five is a
+ * typo no harness reads, so it is refused instead of ignored. `metadata:` carries an indented block, which
+ * `frontMatterOf` leaves as an empty scalar: the block belongs to the skill author, not to this lint.
+ */
+const skillFrontMatter = Schema.Struct({
+  name: Schema.String.check(Schema.isNonEmpty({ message: 'a SKILL.md names the skill it describes' })),
+  description: Schema.String.check(
+    Schema.isNonEmpty({ message: 'a SKILL.md says when to load it, in `description`' }),
+    Schema.isMaxLength(1024, { message: 'a SKILL.md description fits 1024 characters, so a harness lists it in full' }),
+  ),
+  'disable-model-invocation': Schema.optionalKey(Schema.String),
+  license: Schema.optionalKey(Schema.String),
+  metadata: Schema.optionalKey(Schema.String),
+})
+
+const decodeSkillDescription = Schema.decodeUnknownResult(skillFrontMatter.fields.description)
+
+/** Why one `SKILL.md` front matter was refused: every kind is mechanical, so its author can fix it. */
+type SkillProblemKind = 'front-matter-missing' | 'unknown-key' | 'name-mismatch' | 'description-missing' | 'description-too-long'
+
+interface SkillProblem {
+  readonly problem: SkillProblemKind
+  readonly message: string
+}
+
 /** A check an `enforced-by:` field may name, and what it proves. */
 interface LessonCheck {
   readonly command: string
@@ -72,7 +103,11 @@ export const lessonChecks = {
   },
   'agents-md:links': {
     command: 'node --run test:unit -- tooling/agents-md/test/agents-md.test.ts',
-    detail: 'every relative link in AGENTS.md, PRINCIPLES.md, apps/web/DESIGN.md, the skills and the live plans resolves',
+    detail: 'every relative link in AGENTS.md, PRINCIPLES.md, apps/web/DESIGN.md, the skills, the live plans and docs/ resolves',
+  },
+  'agents-md:skills': {
+    command: 'node --run test:unit -- tooling/agents-md/test/agents-md.test.ts',
+    detail: 'every SKILL.md front matter decodes, names its own directory and says when to load it',
   },
   'agents-md:lessons': {
     command: 'node --run test:unit -- tooling/agents-md/test/lessons.test.ts',
@@ -185,13 +220,16 @@ export class AgentsMd {
     return names
   }
 
-  /** Relative links outside code: URLs, protocol-relative links and image links are skipped, in-page anchors are kept. */
+  /**
+   * Relative links outside code: URLs, protocol-relative links, root-relative site routes (`/builder/`, which no
+   * checkout resolves) and image links are skipped, in-page anchors are kept.
+   */
   static links(text: string): ReadonlyArray<RelativeLink> {
     const links: Array<RelativeLink> = []
     for (const match of prose(text).matchAll(markdownLink)) {
       if (match[1] === '!') continue
       const raw = (match[2] ?? '').replace(/^<|>$/g, '')
-      if (raw === '' || raw.startsWith('//') || scheme.test(raw)) continue
+      if (raw === '' || raw.startsWith('/') || scheme.test(raw)) continue
       const hash = raw.indexOf('#')
       const anchor = hash === -1 ? undefined : raw.slice(hash + 1)
       links.push({ path: decode(hash === -1 ? raw : raw.slice(0, hash)), anchor: anchor === undefined || anchor === '' ? undefined : decode(anchor) })
@@ -251,6 +289,47 @@ export class AgentsMd {
    */
   static archivedWorkingPlan(entry: string): boolean {
     return /^work\/[a-z][\w-]*(?:\.v\d{4}-\d{2}-\d{2})?\.md$/.test(entry)
+  }
+
+  /**
+   * The front matter of one `SKILL.md`, decoded against the schema and checked against the directory the skill lives in
+   * (ratchet's E006 and W109). A `name` that disagrees with its directory is never routed, a missing `description`
+   * leaves a harness nothing to choose the skill by, and a key outside the schema is a typo that would be read by
+   * nobody, so all three are reported.
+   */
+  static skillFrontMatter(text: string, directory: string): ReadonlyArray<SkillProblem> {
+    const front = frontMatterOf(text.split(/\r?\n/u))
+    if (front === undefined)
+      return [
+        {
+          problem: 'front-matter-missing',
+          message: 'A SKILL.md opens with `---`, a `name` and a `description`, then `---`: a skill a harness cannot route is a file nobody loads.',
+        },
+      ]
+    const problems: Array<SkillProblem> = []
+    for (const key of Object.keys(front.fields))
+      if (!(key in skillFrontMatter.fields))
+        problems.push({ problem: 'unknown-key', message: `\`${key}\` is not a SKILL.md key: use one of ${Object.keys(skillFrontMatter.fields).join(', ')}.` })
+    const name = front.fields.name
+    if (name !== directory)
+      problems.push({
+        problem: 'name-mismatch',
+        message: `\`name\` is ${name === undefined ? 'missing' : `\`${String(name)}\``} but the skill lives in \`.agents/skills/${directory}/\`: a harness routes a skill by its directory, so the two must match.`,
+      })
+    // A present description only fails on length; an absent or empty one fails on the required non-empty check.
+    if (Result.isFailure(decodeSkillDescription(front.fields.description)))
+      problems.push(
+        typeof front.fields.description === 'string' && front.fields.description.length > 0
+          ? {
+              problem: 'description-too-long',
+              message: 'A `description` fits 1024 characters: a harness lists it in full, and a longer one is cut mid-sentence.',
+            }
+          : {
+              problem: 'description-missing',
+              message: 'A SKILL.md says when to load it in `description`: that text is all a harness sees before opening the file.',
+            },
+      )
+    return problems
   }
 
   /**
@@ -323,16 +402,26 @@ export class AgentsMd {
 /**
  * Resolves every relative link of `files` (repository-relative) against `root`: the path must exist and, when it has an
  * `#anchor`, the target Markdown file must define it. An unreadable target is a missing file, never an exception: the
- * check reports, it does not stop at the first problem.
+ * check reports, it does not stop at the first problem. `ignoredTargets` decides what a target the repository gitignores
+ * means: `fail` (the default) says it is machine-local and absent in a clean checkout, so citing it as a link is a bug;
+ * `skip` says the corpus itself generates it, as `docs/` does for `docs/reference/` on `docs:build`, so the link is
+ * correct for the built site and this check cannot resolve it.
  */
-export const checkLinks = Effect.fn('agents-md check links')(function* (input: { readonly root: string; readonly files: ReadonlyArray<string> }) {
+export const checkLinks = Effect.fn('agents-md check links')(function* (input: {
+  readonly root: string
+  readonly files: ReadonlyArray<string>
+  readonly ignoredTargets?: 'fail' | 'skip'
+}) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const anchorsOf = new Map<string, ReadonlyArray<string>>()
   const ignored = yield* makeIgnoreCheck({ root: input.root })
   const dead: Array<DeadLink> = []
+  const skipIgnored = input.ignoredTargets === 'skip'
   let links = 0
   for (const file of input.files) {
+    // A gitignored file is generated or machine-local: it is absent in a clean checkout, so its links are not repo text.
+    if (yield* ignored({ path: file, directory: false })) continue
     const text = yield* fs.readFileString(path.join(input.root, file))
     for (const link of AgentsMd.links(text)) {
       links++
@@ -340,12 +429,13 @@ export const checkLinks = Effect.fn('agents-md check links')(function* (input: {
       const absolute = path.join(input.root, target)
       const info = yield* fs.stat(absolute).pipe(Effect.option)
       const asWritten = link.anchor === undefined ? link.path : `${link.path}#${link.anchor}`
-      if (Option.isNone(info)) {
-        dead.push({ file, target: asWritten, reason: 'missing-file' })
+      const ignoredTarget = yield* ignored({ path: target, directory: Option.isSome(info) && info.value.type === 'Directory' })
+      if (ignoredTarget) {
+        if (!skipIgnored) dead.push({ file, target: asWritten, reason: 'ignored-file' })
         continue
       }
-      if (yield* ignored({ path: target, directory: info.value.type === 'Directory' })) {
-        dead.push({ file, target: asWritten, reason: 'ignored-file' })
+      if (Option.isNone(info)) {
+        dead.push({ file, target: asWritten, reason: 'missing-file' })
         continue
       }
       if (link.anchor === undefined || info.value.type === 'Directory' || !target.endsWith('.md')) continue
@@ -358,6 +448,33 @@ export const checkLinks = Effect.fn('agents-md check links')(function* (input: {
     }
   }
   return { files: input.files.length, links, dead }
+})
+
+/** One `SKILL.md` that failed: the file it sits in and the field to fix. */
+interface SkillWalkProblem extends SkillProblem {
+  readonly file: string
+}
+
+/**
+ * Every `.agents/skills/<name>/SKILL.md`, decoded against the front matter schema and checked against its own directory
+ * (ratchet's E006 and W109). A vendored skill is checked too: its front matter is the part every harness reads, and
+ * re-vendoring does not change how the skill is routed.
+ */
+export const checkSkills = Effect.fn('agents-md check skills')(function* (input: { readonly root: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const names = (yield* fs
+    .readDirectory(path.join(input.root, '.agents/skills'))
+    .pipe(Effect.option, Effect.map(Option.getOrElse((): ReadonlyArray<string> => [])))).toSorted()
+  const files: Array<string> = []
+  const problems: Array<SkillWalkProblem> = []
+  for (const name of names) {
+    const file = `.agents/skills/${name}/SKILL.md`
+    if (!(yield* fs.exists(path.join(input.root, file)))) continue
+    files.push(file)
+    for (const problem of AgentsMd.skillFrontMatter(yield* fs.readFileString(path.join(input.root, file)), name)) problems.push({ file, ...problem })
+  }
+  return { files, problems }
 })
 
 /** A lessons entry as the walk returned it: the entry plus the repository-relative file it came from. */

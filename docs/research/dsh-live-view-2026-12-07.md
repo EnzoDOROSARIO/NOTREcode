@@ -2,7 +2,7 @@
 
 Owner, 2026-12-07: daily-drive maocode while still seeing DSH sessions, including the one he is talking in, inside
 maocode. Before this, the `sessions` plugin indexed DSH's projection cache for search only (`dsh` source, 2026-12-07
-08:07) and refused to import it. Decision row: [dsh-gap](../../plans/work/dsh-gap-2026-12-04.md#decision-dsh-sessions-read-live-as-read-only-threads-decided-owner-2026-12-07).
+08:07) and refused to import it. Decision row: `dsh-gap`.
 
 ## 1. DSH's storage, studied read-only
 

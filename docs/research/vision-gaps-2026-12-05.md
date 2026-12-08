@@ -3,9 +3,9 @@
 Every `○` / `◐` VISION row whose plan row is `DECIDED` (or that the owner asked for in a round) and that nothing
 currently builds, ranked by value over cost. Read against `main@origin` at `omvrxysw` (2026-12-05 evening).
 
-Sources for "decided": [fleet-priorities](fleet-priorities.md) (owner, 2026-12-01), the owner rounds in
-[web-thread-ux](web-thread-ux.md), [plans/23](../23-dshfiles-review.md) ADAPT rows and
-[dsh-gap-2026-12-04](dsh-gap-2026-12-04.md). Skipped as deferred or undecided: rows in [31-deferred](../31-deferred.md),
+Sources for "decided": `fleet-priorities` (owner, 2026-12-01), the owner rounds in
+`web-thread-ux`, `plans/23` ADAPT rows and
+[dsh-gap-2026-12-04](dsh-gap-2026-12-04.md). Skipped as deferred or undecided: rows in `31-deferred`,
 the fleet-priorities "deferred until core" list (1.30 slots everywhere, 10.56 dialog API, 10.57 mention providers), its
 "never without the owner" list (1.21, 1.23, 8.3, 11.9, 11.11, 12.6, 13.10), rows with open owner decisions (2.24, 2.25:
 six each), and areas other helpers own today (6.24 / 6.28 chat bridge, 13.12 secrets, 10.79 the rail, code mode).

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { AgentsMd, checkLinks } from '../agents-md.ts'
+import { AgentsMd, checkLinks, checkSkills } from '../agents-md.ts'
 
 const sample = `# x
 
@@ -86,6 +86,24 @@ describe('AGENTS.md checks', () => {
       { path: 'plans/a file.md', anchor: undefined },
       { path: '../i.md', anchor: undefined },
     ])
+    // A `/`-prefixed link is a route of the built site (`/builder/`), not a repository path this walk could resolve.
+    assert.deepStrictEqual(AgentsMd.links('[route](/builder/), [site](https://e.com), [in-page](#top)'), [{ path: '', anchor: 'top' }])
+  })
+
+  it('a SKILL.md front matter names its own directory, describes when to load it, and stays inside the five keys a harness reads', () => {
+    const front = (fields: string) => `---\n${fields}---\n\n# Body\n`
+    const kinds = (fields: string) => AgentsMd.skillFrontMatter(front(fields), 'good-name').map(problem => problem.problem)
+    assert.deepStrictEqual(kinds('name: good-name\ndescription: Load it when the need shows up.\n'), [])
+    assert.deepStrictEqual(kinds('name: other-name\ndescription: Load it when the need shows up.\n'), ['name-mismatch'])
+    assert.deepStrictEqual(kinds('name: good-name\n'), ['description-missing'])
+    assert.deepStrictEqual(kinds('name: good-name\ndescription: Load it.\nwhen: never\n'), ['unknown-key'])
+    assert.deepStrictEqual(kinds(`name: good-name\ndescription: ${'x'.repeat(1025)}\n`), ['description-too-long'])
+    assert.deepStrictEqual(
+      AgentsMd.skillFrontMatter('# no front matter\n', 'good-name').map(problem => problem.problem),
+      ['front-matter-missing'],
+    )
+    // The three optional keys the repository writes today stay allowed, `metadata:`'s indented block included.
+    assert.deepStrictEqual(kinds('name: good-name\ndescription: Load it.\ndisable-model-invocation: true\nlicense: MIT\nmetadata:\n  author: someone\n'), [])
   })
 
   it('anchors are GitHub heading slugs (spaces become one `-` each, duplicates count up) plus explicit id and name targets', () => {
@@ -131,6 +149,46 @@ describe('AGENTS.md checks', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('a dead link under docs/ fails, while a site route and a page docs:build generates are skipped, not baselined', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped()
+      const write = (file: string, text: string) =>
+        Effect.flatMap(fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true }), () => fs.writeFileString(path.join(root, file), text))
+      const file = 'docs/research/note.md'
+      yield* write('.gitignore', 'docs/reference/\n')
+      yield* write('docs/research/sibling.md', '# Sibling\n')
+      yield* write(file, '# Note\n\nSee [sibling](sibling.md), [gone](gone.md), [builder](/builder/), [config](../reference/config.md).\n')
+
+      const docs = yield* checkLinks({ root, files: [file], ignoredTargets: 'skip' })
+      assert.deepStrictEqual(docs, { files: 1, links: 3, dead: [{ file, target: 'gone.md', reason: 'missing-file' }] })
+      // The same generated target is still a failure in the plans and skills walk: the option is what spares it.
+      const strict = yield* checkLinks({ root, files: [file] })
+      assert.deepStrictEqual(
+        strict.dead.map(entry => entry.target),
+        ['gone.md', '../reference/config.md'],
+      )
+
+      yield* write(file, '# Note\n\nSee [sibling](sibling.md), [builder](/builder/), [config](../reference/config.md).\n')
+      assert.deepStrictEqual(yield* checkLinks({ root, files: [file], ignoredTargets: 'skip' }), { files: 1, links: 2, dead: [] })
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('every SKILL.md names its own directory and carries a description', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const root = path.resolve(import.meta.dirname, '../../..')
+      const check = yield* checkSkills({ root })
+      assert.isAtLeast(check.files.length, 25, 'the check must read every skill, not pass on an empty directory')
+      assert.deepStrictEqual(
+        check.problems,
+        [],
+        'A skill whose `name` no longer matches its directory, or whose front matter is missing a description or carries a key no harness reads, is a skill nobody is routed to: fix its front matter.',
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('AGENTS.md lists exactly the skills in .agents/skills/', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -150,7 +208,7 @@ describe('AGENTS.md checks', () => {
 
   // It reads every live plan and skill: 0.6 s on a quiet machine, 2.1 s measured under load, so the 2 s default is not a budget it can keep.
   it.effect(
-    'every relative link in AGENTS.md, PRINCIPLES.md, apps/web/DESIGN.md, live plans and .agents/skills/**/*.md resolves, anchors included',
+    'every relative link in AGENTS.md, PRINCIPLES.md, apps/web/DESIGN.md, live plans, .agents/skills/**/*.md and docs/**/*.md resolves, anchors included',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -183,6 +241,17 @@ describe('AGENTS.md checks', () => {
           check.dead,
           [],
           'A plan was renamed or retired, or a linked file was dropped: point the link at the file that now holds the content, or remove the sentence when the target is gone. A link into a gitignored path (verification/results/, node_modules/) is machine-local: cite it as code text instead.',
+        )
+        // `docs/` is a corpus of its own: it links to the site's routes and to pages `docs:build` generates, so those
+        // two are skipped there and its research notes are held to the same rule as a plan.
+        const docs = (yield* fs.glob('docs/**/*.md', { root })).toSorted()
+        const docsCheck = yield* checkLinks({ root, files: docs, ignoredTargets: 'skip' })
+        assert.isAtLeast(docsCheck.files, 300, 'the docs walk must read the research notes, the guides and the start pages')
+        assert.isAtLeast(docsCheck.links, 300, 'the docs walk must read the links, not only the file names')
+        assert.deepStrictEqual(
+          docsCheck.dead,
+          [],
+          'A research note was renamed or retired, or a linked file was dropped: point the link at the file that now holds the content, or drop the link and keep the sentence as code text when the target is gone.',
         )
       }).pipe(Effect.provide(NodeServices.layer)),
     15_000,

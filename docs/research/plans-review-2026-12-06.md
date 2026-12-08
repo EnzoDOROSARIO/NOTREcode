@@ -16,7 +16,7 @@ Every plan under `plans/` and `docs/research/` that changed since 2026-12-05 was
 [solo-and-team](../../plans/work/solo-and-team.md), [extensibility-gaps](../../plans/work/extensibility-gaps.md),
 [web-ui-quality](../../plans/work/web-ui-quality.md), [plan-truth-check](../../plans/work/plan-truth-check.md),
 [dogfood-helpers-as-threads](../../plans/work/dogfood-helpers-as-threads.md),
-[multiplayer](../../plans/work/multiplayer.md) D11–D38 and §9, [queue-2026-12-05](../../plans/work/queue-2026-12-05.md),
+[multiplayer](../../plans/work/multiplayer.md) D11–D38 and §9, `queue-2026-12-05`,
 [plans/31-deferred](../../plans/31-deferred.md) (the blind-review, round 38 TTI, kit and theme sections) and the
 [plans/03](../../plans/03-harness.md#performance-budgets) budget rows. Not touched, as asked: config-operations-plan and
 config-islands-plan.
@@ -131,7 +131,7 @@ that area looks. "VISION" names the line changed when the decision changes inten
 | B12 | Replay: skip idle on by default, filters in a sheet on phones; a remote caret jumping lines teleports                                  | [multiplayer](../../plans/work/multiplayer.md) D40                                                                                                 | 10.124 (new)                    |
 | B13 | Share: by-role approval default; people circles with initials, agents squares; link expiry/reset deferred                              | multiplayer D39; plans/31 (expiry and reset)                                                                                                       | 6.32 (new)                      |
 | B14 | Discover back is an icon arrow on the title row; MCP "Mentioned in draft" deferred                                                     | [marketplace-plan](../../plans/work/marketplace-plan.md) D13; plans/31 row confirmed                                                               | —                               |
-| B15 | No live dock example in the UI kit (71 → 111 kB); `/?gallery` converges into the UI kit panel once shell-only parts move to web-plugin | [plugin-ui-kit-and-slots](../../plans/work/plugin-ui-kit-and-slots.md) §5a.4; plans/31: dock example `REJECTED`, gallery `DECIDED`                 | —                               |
+| B15 | No live dock example in the UI kit (71 → 111 kB); `/?gallery` converges into the UI kit panel once shell-only parts move to web-plugin | `plugin-ui-kit-and-slots` §5a.4; plans/31: dock example `REJECTED`, gallery `DECIDED`                 | —                               |
 | B16 | Header on phones: the diff stays in ⋯; per-row token cost deferred                                                                     | plans/09 "The thread header on a phone"; web-ui-quality Q10; plans/31                                                                              | —                               |
 | B17 | The preload list in `index.html` stays (a test keeps it valid)                                                                         | plans/03 preload row (`apps/web/test/boot-preload.test.ts`)                                                                                        | —                               |
 | B18 | The fleet moves onto maocode one helper at a time beside DSH                                                                           | [dogfood-helpers-as-threads](../../plans/work/dogfood-helpers-as-threads.md) `DECIDED`                                                             | 15.6                            |

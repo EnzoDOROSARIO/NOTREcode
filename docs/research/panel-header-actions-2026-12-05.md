@@ -4,7 +4,7 @@ The need: every view (processes, backlog, reviews, runs…) has a few actions fo
 refresh, open a related view). A view sits in the wide centre, in a narrow sidebar or alone on a 390 px phone, and comes
 from a plugin that declares its actions as data, so the frame must draw them for any view. In a sidebar the view's own
 title block is dropped (`[data-panel-header] { display: none }` in a dock body), so actions a view draws there are lost.
-Plan row: [additions-2026-12-04 A5](../../plans/work/additions-2026-12-04.md#a5-panelheaderactionskind) (F6: "only thread
+Plan row: `additions-2026-12-04 A5` (F6: "only thread
 panels have header slots").
 
 ## References

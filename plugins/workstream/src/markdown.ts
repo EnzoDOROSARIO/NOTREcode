@@ -134,7 +134,12 @@ const listOf = (value: string): ReadonlyArray<string> =>
     .split(/[\s,]+/u)
     .filter(each => each.length > 0)
 
-const frontMatterOf = (
+/**
+ * The front matter block opening `text`, as the plain `key: value` fields a reader can see, and the index of the first
+ * body line. Nested keys are skipped: only top-level scalars are decoded, so an indented `metadata:` block keeps its key
+ * and contributes no fields. Shared with `tooling/agents-md` so a `SKILL.md` and a work file read one way.
+ */
+export const frontMatterOf = (
   lines: ReadonlyArray<string>,
 ): { readonly fields: Record<string, string | ReadonlyArray<string>>; readonly bodyStart: number } | undefined => {
   if (lines[0]?.trim() !== '---') return undefined
