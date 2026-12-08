@@ -257,6 +257,12 @@ jobs:
       - name: Check formatting
         run: node --run fmt:check
 
+      # A docs-only change skips the `unit` job, and a lesson lands in a skill's SKILL.md, which the paths filter calls
+      # docs-only: run the tree guard that reads it in the lane docs changes reach, or a lesson lands with no check.
+      - name: Check the lessons sections of agent-read files
+        if: needs.changes.outputs.docs-only == 'true'
+        run: node --run test:unit -- tooling/agents-md/test/
+
       # The reference pages are generated output, gitignored in git (hundreds of KB of Markdown): nothing commits them, so
       # the site and every later step read them only if this writes them first. `node --run docs:build`
       # does the same for a person, with the Astro build after it; this is the pages alone, in seconds.

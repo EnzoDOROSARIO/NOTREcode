@@ -23,6 +23,114 @@ interface DeadLink {
   readonly reason: 'missing-file' | 'missing-anchor' | 'ignored-file'
 }
 
+/**
+ * One entry of a `## Lessons` section, one line:
+ * `- **Rule.** Why: … (at least three words) [YYYY-MM-DD | thread <name> | enforced-by: <check id>]`.
+ */
+interface LessonEntry {
+  readonly rule: string
+  readonly why: string
+  readonly date: string
+  /** `thread <name>`, `signal <key>` or `commit <id>`: the run or the record that taught the rule. */
+  readonly source: string
+  readonly enforcedBy: string | undefined
+  readonly line: number
+}
+
+/** Why one lesson line was refused. Every kind is mechanical: a person reading the entry can fix it. */
+type LessonProblemKind = 'unparsed-entry' | 'missing-why' | 'missing-date' | 'missing-source' | 'unknown-check' | 'empty-section'
+
+interface LessonProblem {
+  readonly line: number | undefined
+  readonly problem: LessonProblemKind
+  readonly message: string
+}
+
+/** The lessons section of one Markdown file. Duplicates, the budget and ownership need the whole walk, not one file. */
+interface LessonSection {
+  /** 1-based line of the `## Lessons` heading, `0` for a whole-file `LESSONS.md`, `undefined` when the file has none. */
+  readonly heading: number | undefined
+  readonly entries: ReadonlyArray<LessonEntry>
+  readonly problems: ReadonlyArray<LessonProblem>
+}
+
+/** A check an `enforced-by:` field may name, and what it proves. */
+interface LessonCheck {
+  readonly command: string
+  readonly detail: string
+}
+
+/**
+ * Every check an `enforced-by:` may name: the id, the command that runs it and what it proves. An id this table does not
+ * hold is a lint error, and `tooling/agents-md/test/lessons.test.ts` proves each command's script and files exist, so the
+ * table cannot drift from the repository it describes.
+ */
+export const lessonChecks = {
+  'agents-md:skills-index': {
+    command: 'node --run test:unit -- tooling/agents-md/test/agents-md.test.ts',
+    detail: 'the AGENTS.md §Skills index lists exactly the skills in .agents/skills/',
+  },
+  'agents-md:links': {
+    command: 'node --run test:unit -- tooling/agents-md/test/agents-md.test.ts',
+    detail: 'every relative link in AGENTS.md, PRINCIPLES.md, apps/web/DESIGN.md, the skills and the live plans resolves',
+  },
+  'agents-md:lessons': {
+    command: 'node --run test:unit -- tooling/agents-md/test/lessons.test.ts',
+    detail: 'a lesson keeps a why, a date, a source and a check id this lint resolves',
+  },
+  'plans:check': { command: 'node --run plans:check', detail: 'every live plan keeps its status tag and its links' },
+  'fmt:check': { command: 'node --run fmt:check', detail: 'oxfmt formats every file in the repository' },
+  lint: { command: 'node --run lint', detail: 'the oxlint ratchet plus cycles, unused code and boundaries' },
+  typecheck: { command: 'node --run typecheck', detail: 'tsrs checks the packages a change can reach' },
+  'docs:check': { command: 'node --run docs:check', detail: 'the generated reference pages, SDK operations and lockfile are current' },
+} satisfies Record<string, LessonCheck>
+
+/** A lessons section past this many entries is a lessons file: fold a repeat or delete one a check now enforces. */
+const lessonBudget = 10
+
+const lessonHeading = /^## Lessons\s*$/
+const lessonBoundary = /^#{1,2}\s/
+const lessonLine = /^- \*\*(.+?)\*\*\s+Why:\s*(.*)$/
+const lessonMeta = /^(.*?)\s*\[([^\]\n]*)\]\s*$/
+const lessonDate = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/
+const lessonSource = /^(?:thread|signal|commit):?\s+\S/
+const lessonEnforcedBy = /^enforced-by:\s*(\S+)$/
+const lessonFormat =
+  'A lesson is one line: `- **Rule.** Why: … (at least three words) [YYYY-MM-DD | thread <name> | enforced-by: <check id>]`. The metadata is a plain field, never an HTML comment.'
+
+/**
+ * Two entries state the same rule when their text matches once punctuation, emphasis and the metadata field are
+ * stripped: a re-dated copy is an amendment, not a second lesson.
+ */
+const lessonKey = (rule: string) =>
+  rule
+    .toLowerCase()
+    .replace(/[`*_]/g, '')
+    .replace(/[^\p{L}\p{N}\s]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+/** Every line outside a fenced code block, with its 1-based number: a fenced example is prose, never a heading or an entry. */
+const unfenced = (lines: ReadonlyArray<string>) => {
+  const kept: Array<{ readonly line: number; readonly text: string }> = []
+  let fence: { readonly char: string; readonly length: number } | undefined
+  for (let index = 0; index < lines.length; index += 1) {
+    const text = lines[index] ?? ''
+    if (fence !== undefined) {
+      const closing = fenceOnly.exec(text)?.[1]
+      if (closing !== undefined && closing[0] === fence.char && closing.length >= fence.length) fence = undefined
+      continue
+    }
+    const opening = fenceOpen.exec(text)?.[1]
+    if (opening !== undefined) {
+      fence = { char: opening[0] ?? '`', length: opening.length }
+      continue
+    }
+    kept.push({ line: index + 1, text })
+  }
+  return kept
+}
+
 const fenceOpen = /^ {0,3}(`{3,}|~{3,})/
 const fenceOnly = /^ {0,3}(`{3,}|~{3,})\s*$/
 const htmlComment = /<!--[\s\S]*?-->/g
@@ -144,6 +252,72 @@ export class AgentsMd {
   static archivedWorkingPlan(entry: string): boolean {
     return /^work\/[a-z][\w-]*(?:\.v\d{4}-\d{2}-\d{2})?\.md$/.test(entry)
   }
+
+  /**
+   * Every lesson of one Markdown file, parsed and format-checked on its own. The section stops at the next level-1/2
+   * heading, and each entry is one `-` line: a wrapped entry is refused instead of read in part, and the metadata is a
+   * plain bracketed field because `prose()` strips HTML comments before any check sees them. `wholeFile` reads a sibling
+   * `LESSONS.md`, which holds lessons only and carries no heading of its own.
+   */
+  static lessons(text: string, options: { readonly wholeFile?: boolean } = {}): LessonSection {
+    const visible = unfenced(text.split('\n'))
+    const start = options.wholeFile === true ? 0 : visible.findIndex(entry => lessonHeading.test(entry.text))
+    if (start === -1) return { heading: undefined, entries: [], problems: [] }
+    const heading = visible[start]?.line ?? 1
+    const entries: Array<LessonEntry> = []
+    const problems: Array<LessonProblem> = []
+    for (let index = options.wholeFile === true ? 0 : start + 1; index < visible.length; index += 1) {
+      const entry = visible[index]
+      if (entry === undefined) continue
+      if (options.wholeFile !== true && lessonBoundary.test(entry.text)) break
+      const { line, text: entryLine } = entry
+      if (entryLine.trim() === '') continue
+      // A list item is a lesson; indented prose or a wrapped entry is not one line and would hide its metadata.
+      if (/^\s/.test(entryLine) || /^(?:\*|\+|\d+\.)\s/.test(entryLine)) {
+        problems.push({ line, problem: 'unparsed-entry', message: lessonFormat })
+        continue
+      }
+      if (!entryLine.startsWith('- ')) continue
+      const label = lessonLine.exec(entryLine)
+      if (label === null) {
+        problems.push({ line, problem: 'unparsed-entry', message: lessonFormat })
+        continue
+      }
+      const rest = label[2] ?? ''
+      const meta = lessonMeta.exec(rest)
+      const why = (meta?.[1] ?? rest).trim()
+      const fields = (meta?.[2] ?? '').split('|').map(field => field.trim())
+      const date = fields[0] ?? ''
+      const source = fields[1] ?? ''
+      const extra = fields.slice(2)
+      const enforced = extra.length === 1 ? lessonEnforcedBy.exec(extra[0] ?? '') : null
+      const enforcedBy = enforced?.[1]
+      const refused: Array<LessonProblem> = []
+      if (why.split(/\s+/).filter(Boolean).length < 3)
+        refused.push({ line, problem: 'missing-why', message: 'A lesson says why it exists, in at least three words: the cause is what a reader weighs.' })
+      if (!lessonDate.test(date))
+        refused.push({ line, problem: 'missing-date', message: 'A lesson names the day it landed, `YYYY-MM-DD`, in `[date | source | enforced-by:]`.' })
+      if (!lessonSource.test(source))
+        refused.push({ line, problem: 'missing-source', message: 'A lesson names the run that taught it: `thread <name>`, `signal <key>` or `commit <id>`.' })
+      if (extra.length > 1 || (extra.length === 1 && enforced === null))
+        refused.push({ line, problem: 'unparsed-entry', message: 'The metadata holds a date, a source and at most one `enforced-by: <check id>`.' })
+      if (enforcedBy !== undefined && !(enforcedBy in lessonChecks))
+        refused.push({
+          line,
+          problem: 'unknown-check',
+          message: `\`enforced-by: ${enforcedBy}\` names no check this lint resolves: use one of ${Object.keys(lessonChecks).join(', ')}.`,
+        })
+      problems.push(...refused)
+      if (refused.length === 0) entries.push({ rule: (label[1] ?? '').trim(), why, date, source, enforcedBy, line })
+    }
+    if (entries.length === 0 && problems.length === 0)
+      problems.push({
+        line: options.wholeFile === true ? undefined : heading,
+        problem: 'empty-section',
+        message: 'A lessons section exists only for a lesson: a family gets one when a lesson has nowhere else to go.',
+      })
+    return { heading: options.wholeFile === true ? 0 : heading, entries, problems }
+  }
 }
 
 /**
@@ -184,4 +358,116 @@ export const checkLinks = Effect.fn('agents-md check links')(function* (input: {
     }
   }
   return { files: input.files.length, links, dead }
+})
+
+/** A lessons entry as the walk returned it: the entry plus the repository-relative file it came from. */
+interface LessonWalkEntry extends LessonEntry {
+  readonly file: string
+}
+
+/** A problem the walk found: an entry's own, a duplicate across the walk, a file over the budget, or a file that may not hold lessons. */
+type LessonWalkProblemKind = LessonProblemKind | 'over-budget' | 'duplicate-rule' | 'vendored-section' | 'wrong-store'
+
+interface LessonWalkProblem {
+  readonly file: string
+  readonly line: number | undefined
+  readonly problem: LessonWalkProblemKind
+  readonly message: string
+}
+
+/** A lesson whose check already exists: the entry goes, and this report is the only thing left of it. */
+interface LessonRetire {
+  readonly file: string
+  readonly line: number
+  readonly rule: string
+  readonly check: string
+}
+
+/**
+ * Checks every lessons section the repository owns: a repo-owned skill's `SKILL.md` (the only body `skills.get` returns),
+ * a vendored skill's sibling `LESSONS.md` (the copy stays byte-identical, so its lessons sit next to it), and
+ * `apps/web/DESIGN.md`, where `learn-taste` writes a design rule. Duplicates are compared across the whole walk, so one
+ * rule cannot live in two families. `retire` reports the entries whose `enforced-by:` check exists: a person deletes them.
+ */
+export const checkLessons = Effect.fn('agents-md check lessons')(function* (input: { readonly root: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const files: Array<string> = []
+  const entries: Array<LessonWalkEntry> = []
+  const problems: Array<LessonWalkProblem> = []
+  const has = (file: string) => fs.exists(path.join(input.root, file))
+  const read = (file: string) => fs.readFileString(path.join(input.root, file))
+  const collect = (file: string, section: LessonSection) => {
+    files.push(file)
+    for (const entry of section.entries) entries.push({ ...entry, file })
+    for (const problem of section.problems) problems.push({ ...problem, file })
+  }
+
+  const skillNames = (yield* fs
+    .readDirectory(path.join(input.root, '.agents/skills'))
+    .pipe(Effect.option, Effect.map(Option.getOrElse((): ReadonlyArray<string> => [])))).toSorted()
+  for (const name of skillNames) {
+    const folder = `.agents/skills/${name}`
+    const skillFile = `${folder}/SKILL.md`
+    if (!(yield* has(skillFile))) continue
+    const vendored = yield* has(`${folder}/PROVENANCE.md`)
+    if (vendored) {
+      // Read it only to find out whether it carries a section: a vendored body is not the place for our lesson.
+      files.push(skillFile)
+      const section = AgentsMd.lessons(yield* read(skillFile))
+      if (section.heading !== undefined)
+        problems.push({
+          file: skillFile,
+          line: section.heading,
+          problem: 'vendored-section',
+          message: `This skill is a copy the repo does not own: re-vendoring would drop the lesson. Keep it in a sibling ${folder}/LESSONS.md, or in a skill this repo owns.`,
+        })
+    } else collect(skillFile, AgentsMd.lessons(yield* read(skillFile)))
+    const sibling = `${folder}/LESSONS.md`
+    if (!(yield* has(sibling))) continue
+    if (vendored) collect(sibling, AgentsMd.lessons(yield* read(sibling), { wholeFile: true }))
+    else
+      problems.push({
+        file: sibling,
+        line: undefined,
+        problem: 'wrong-store',
+        message: `A repo-owned skill keeps its lessons in ${skillFile}: \`skills.get\` returns that body and never a sibling file, so no task would read this one.`,
+      })
+  }
+
+  const design = 'apps/web/DESIGN.md'
+  if (yield* has(design)) collect(design, AgentsMd.lessons(yield* read(design)))
+
+  const seen = new Map<string, LessonWalkEntry>()
+  for (const entry of entries) {
+    const key = lessonKey(entry.rule)
+    const first = seen.get(key)
+    if (first === undefined) seen.set(key, entry)
+    else
+      problems.push({
+        file: entry.file,
+        line: entry.line,
+        problem: 'duplicate-rule',
+        message: `The same rule is already at ${first.file}:${first.line}: amend that entry instead of adding a second.`,
+      })
+  }
+
+  const perFile = new Map<string, Array<LessonWalkEntry>>()
+  for (const entry of entries) perFile.set(entry.file, [...(perFile.get(entry.file) ?? []), entry])
+  for (const [file, list] of perFile) {
+    const overflow = list[lessonBudget]
+    if (overflow === undefined) continue
+    problems.push({
+      file,
+      line: overflow.line,
+      problem: 'over-budget',
+      message: `A lessons section holds at most ${lessonBudget} entries and this one has ${list.length}: fold the repeats into an amendment or delete the ones a check now enforces.`,
+    })
+  }
+
+  const retire: Array<LessonRetire> = []
+  for (const entry of entries)
+    if (entry.enforcedBy !== undefined) retire.push({ file: entry.file, line: entry.line, rule: entry.rule, check: entry.enforcedBy })
+
+  return { files, entries, problems, retire }
 })

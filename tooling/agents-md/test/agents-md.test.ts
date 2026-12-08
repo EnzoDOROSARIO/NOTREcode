@@ -150,13 +150,15 @@ describe('AGENTS.md checks', () => {
 
   // It reads every live plan and skill: 0.6 s on a quiet machine, 2.1 s measured under load, so the 2 s default is not a budget it can keep.
   it.effect(
-    'every relative link in AGENTS.md, PRINCIPLES.md, live plans and .agents/skills/**/*.md resolves, anchors included',
+    'every relative link in AGENTS.md, PRINCIPLES.md, apps/web/DESIGN.md, live plans and .agents/skills/**/*.md resolves, anchors included',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const root = path.resolve(import.meta.dirname, '../../..')
-        const files = ['AGENTS.md', 'PRINCIPLES.md']
+        // DESIGN.md holds learn-taste's rules, and a vendored skill's sibling LESSONS.md holds the lessons it may not edit:
+        // both are read by the skills that route that work, so a dead link in either is as stale as one in AGENTS.md.
+        const files = ['AGENTS.md', 'PRINCIPLES.md', 'apps/web/DESIGN.md']
         for (const entry of yield* fs.readDirectory(path.join(root, '.agents/skills'), { recursive: true })) {
           if (entry.endsWith('.md')) files.push(path.join('.agents/skills', entry))
         }
@@ -173,7 +175,8 @@ describe('AGENTS.md checks', () => {
           .filter(file => AgentsMd.archivedWorkingPlan(path.join('work', file)))
         assert.deepStrictEqual(indexed.toSorted(), snapshots.toSorted(), 'Index every archived working plan exactly once.')
         // A walk that found nothing (a renamed directory, a broken filter) must fail rather than pass vacuously.
-        assert.isAtLeast(files.length, 60, 'the check must walk AGENTS.md, PRINCIPLES.md, every skill and every plan')
+        assert.isAtLeast(files.length, 60, 'the check must walk AGENTS.md, PRINCIPLES.md, DESIGN.md, every skill and every plan')
+        assert.include(files, 'apps/web/DESIGN.md', 'the walk reads DESIGN.md, where learn-taste writes a rule')
         const check = yield* checkLinks({ root, files: [...new Set(files)].toSorted() })
         assert.isAtLeast(check.links, 700, 'the check must read the links, not only the file names')
         assert.deepStrictEqual(

@@ -84,3 +84,13 @@ wait
 3. Check the newest model ids before a run; the ones above are 2026-12-06's.
 4. An empty or preamble-only answer is a failed seat: retry once, then report it as failed. For an outside read of the
    whole repository, use [blind-council](../blind-council/SKILL.md), which snapshots it first.
+
+## Lessons
+
+One line per lesson: the rule, why it exists, the day it landed and the thread that taught it. The `tooling/agents-md`
+lessons check enforces that shape; a rule a check now enforces is deleted, and the check that replaced it is named in
+the commit that removed the entry.
+
+- **Re-check a seat's claim on main before folding it in.** Why: a seat answer is untrusted text, and two of the nine round-2 claims were judgement calls on scope, not code, so only a `path:line` settles the rest. [2026-12-08 | thread r99-lessons]
+- **Ask a blind seat for the falsifier, not only the shape.** Why: both round-2 blind seats scored the design 6/10 with one sentence — the shape is sound, the first slice tests neither load-bearing assumption. [2026-12-08 | thread r99-lessons]
+- **Give the seats the baseline number.** Why: without the measured starting count, "the corrections fall" cannot be told apart from a signal that never fired. [2026-12-08 | thread r99-lessons]
