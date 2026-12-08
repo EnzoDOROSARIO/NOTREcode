@@ -400,7 +400,9 @@ describe('the Agents panel', () => {
       const s = yield* HtmlScene.make(AgentsNoDeps, {})
       s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
       s.click(rowButton('reviewer'))
-      s.expectExact(LoadUsage.make({ handle: 'reviewer' })).resolve(LoadUsage, usage)
+      s.expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
+        .resolve(LoadUsage, usage)
+        .resolve(PlanRoutes, unplanned)
       s.click(Locator.attr('data-agent-tab', 'presets'))
       // The list says where each preset comes from and which one a person edited.
       s.expect(Locator.inside(Locator.attr('data-preset', 'careful'), Locator.attr('data-preset-badge', 'builtin'))).toHaveText('Built in')
