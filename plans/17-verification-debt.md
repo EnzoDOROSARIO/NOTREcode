@@ -636,7 +636,7 @@ whole file: a `name` entry keeps its siblings in the gate's run, so a file whose
 whole file. The setup screen was quarantined here the same day and left within the hour: its boot now waits on the app
 code's first answer (`runTui`'s `onLive`) instead of polling for a frame, which is what the row recorded.
 
-| Q4  | thread-notify's mute case runs on a deterministic clock or a signal instead of the wall clock, so it never times out on a loaded shard | [plugins/thread-notify/test/mute.test.ts](../plugins/thread-notify/test/mute.test.ts) | Quarantined 2026-12-07 23:56 UTC (owner web-ux lead): boots real SQLite and scripted turns live and hits its own 10 s ceiling under load (9.6 s on cachyos at load 32; it also timed out on main when run beside other suites). Alone the file passes 2/2 in 15.9 s, so the failure is the clock, not the logic | Replace the live waits with a deterministic clock or a signal the kernel emits when the turn ends, then delete the entry and this row in the same change |
+| Q5 | thread-notify's mute case runs on a deterministic clock or a signal instead of the wall clock, so it never times out on a loaded shard | [plugins/thread-notify/test/mute.test.ts](../plugins/thread-notify/test/mute.test.ts) | Quarantined 2026-12-07 23:56 UTC (owner web-ux lead): boots real SQLite and scripted turns live and hits its own 10 s ceiling under load (9.6 s on cachyos at load 32; it also timed out on main when run beside other suites). Alone the file passes 2/2 in 15.9 s, so the failure is the clock, not the logic | Replace the live waits with a deterministic clock or a signal the kernel emits when the turn ends, then delete the entry and this row in the same change |
 
 ## SR — Session record and offline replay
 
