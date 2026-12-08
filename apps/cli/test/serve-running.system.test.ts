@@ -52,15 +52,63 @@ const scratchHome = (bundle: string) =>
         if (Option.isNone(text)) return Option.none<typeof Record.Type>()
         return Schema.decodeUnknownOption(Schema.fromJsonString(Record))(text.value)
       })
-    return { root, home, project, bundle, recordFile, readRecord }
+    // Replaces the build stamp and every field it did not know: a record written from `readRecord`'s three keys is not one
+    // `served.liveServer` can decode (it wants `startedAt`, `safe` and `safeHint` too), and `mao serve` then refuses to take
+    // the home over as "held, with no recorded address yet" instead of reading an older build.
+    const restampBuild = (build: string) =>
+      Effect.gen(function* () {
+        const document = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))(
+          yield* fs.readFileString(recordFile),
+        )
+        yield* fs.writeFileString(recordFile, JSON.stringify({ ...document, build }))
+      })
+    return { root, home, project, bundle, recordFile, readRecord, restampBuild }
   })
 
 type Dirs = Effect.Success<ReturnType<typeof scratchHome>>
 
 /**
+ * Waits until no process of `group` is left, `within` at most, answering whether it emptied. Reads the group, not a pid: an
+ * orphaned `cat` keeps the shell this scope spawned alive, so a pid is not what says the pipeline ended.
+ */
+const groupEmpty = (options: { readonly group: number; readonly within: `${number} seconds` }) =>
+  Host.pipe(
+    Effect.flatMap(host =>
+      Effect.map(host.isGroupAlive(options.group), alive => !alive).pipe(
+        Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: empty => empty }),
+        Effect.timeoutOption(options.within),
+        Effect.map(Option.isSome),
+      ),
+    ),
+  )
+
+/**
+ * Ends the pipeline `startOwned` started and proves nothing of it survives: the owner pipe is closed (the server and any
+ * successor it spawned see EOF), the group gets 15 s to empty, then SIGTERM and SIGKILL, and a group that outlives all
+ * that fails the case instead of leaking a `mao serve` the next run has to find by hand.
+ */
+const endOwned = (options: { readonly group: number; readonly owner: Queue.Queue<Uint8Array, Cause.Done> }) =>
+  Effect.gen(function* () {
+    const host = yield* Host
+    yield* Queue.end(options.owner)
+    if (yield* groupEmpty({ group: options.group, within: '15 seconds' })) return
+    yield* host.signalGroup({ pid: options.group, signal: 'SIGTERM' }).pipe(Effect.ignore)
+    if (yield* groupEmpty({ group: options.group, within: '5 seconds' })) return
+    yield* host.signalGroup({ pid: options.group, signal: 'SIGKILL' }).pipe(Effect.ignore)
+    if (yield* groupEmpty({ group: options.group, within: '5 seconds' })) return
+    return yield* Effect.die(
+      new Error(
+        `the \`mao serve\` process group ${String(options.group)} outlived its test scope (SIGTERM and SIGKILL sent): find it with \`ps -o pid,ppid,pgid,command -g ${String(options.group)}\` and stop its pids by number`,
+      ),
+    )
+  })
+
+/**
  * `mao serve` from the bundle, staying up behind the test owner pipe (`MAOCODE_TEST_OWNER_PIPE`): its address, its
  * outputs so far, and the way to end it by closing the pipe. `cat` holds the pipe's other end so a child of this server
- * (a successor) inherits a live one instead of an EOF.
+ * (a successor) inherits a live one instead of an EOF: the spawner closes the pipe it fed the server the moment that
+ * server exits, and the successor would read an EOF the owner never sent. The pipeline runs `detached`, in its own
+ * process group, so the scope can end every member of it and not only the shell Effect spawned.
  */
 const startOwned = (options: { readonly dirs: Dirs; readonly args: ReadonlyArray<string>; readonly env?: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
@@ -79,8 +127,11 @@ const startOwned = (options: { readonly dirs: Dirs; readonly args: ReadonlyArray
         ...options.env,
       },
       extendEnv: true,
+      detached: true,
       stdin: { stream: Stream.fromQueue(owner), endOnDone: true },
     })
+    const group = Number(child.pid)
+    yield* Effect.addFinalizer(() => endOwned({ group, owner }))
     const stdout = yield* Ref.make('')
     const stderr = yield* Ref.make('')
     yield* child.stdout.pipe(
@@ -93,17 +144,17 @@ const startOwned = (options: { readonly dirs: Dirs; readonly args: ReadonlyArray
       Stream.runForEach(text => Ref.update(stderr, all => all + text)),
       Effect.forkScoped,
     )
-    const printed = yield* eventually(
-      Ref.get(stdout),
-      text => text.split('\n').some(line => line.startsWith('http://')),
-      'the server to print its address',
-      '300 seconds',
-    ).pipe(Effect.timeoutOption('120 seconds'))
+    const printed = yield* Ref.get(stdout).pipe(
+      Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: text => text.split('\n').some(line => line.startsWith('http://')) }),
+      Effect.timeoutOption('120 seconds'),
+    )
     if (Option.isNone(printed)) {
-      const code = yield* child.exitCode.pipe(Effect.map(Number), Effect.option)
+      // Bounded: a server that died before printing leaves `cat` holding the pipeline, so the shell never exits and waiting
+      // on `exitCode` would sit here until the case's own timeout instead of naming the server's own error.
+      const code = yield* child.exitCode.pipe(Effect.map(Number), Effect.timeoutOption('10 seconds'))
       return yield* Effect.die(
         new Error(
-          `mao serve printed no address: exit ${Option.getOrElse(code, () => 'still running')}\nstdout:\n${yield* Ref.get(stdout)}\nstderr:\n${yield* Ref.get(stderr)}`,
+          `mao serve printed no address: exit ${Option.match(code, { onNone: () => 'never (the shell outlived its server)', onSome: value => String(value) })}\nstdout:\n${yield* Ref.get(stdout)}\nstderr:\n${yield* Ref.get(stderr)}`,
         ),
       )
     }
@@ -213,7 +264,7 @@ describe('mao serve on a home that already serves', () => {
         //    fixed old stamp keeps the test off the wall clock (`mjuohs00` is 2026-01-01 in base36).
         yield* Console.log('serve-running: step 5, takeover')
         const current = Option.getOrThrow(yield* dirs.readRecord())
-        yield* fs.writeFileString(dirs.recordFile, JSON.stringify({ ...current, build: 'mjuohs00-0badc0de' }))
+        yield* dirs.restampBuild('mjuohs00-0badc0de')
         const successor = yield* startOwned({ dirs, args: ['serve'] })
         yield* Console.log(`serve-running: step 5a successor up at ${successor.url}`)
         assert.strictEqual(successor.url, first.url, 'the successor serves the address it took over')
@@ -226,8 +277,15 @@ describe('mao serve on a home that already serves', () => {
           ),
         )
         yield* Console.log(`serve-running: step 5b recorded pid ${String(taken.pid)}`)
-        assert.include(yield* successor.errors(), `took ${first.url} over from pid ${String(current.pid)} (an older build)`)
-        assert.match(yield* successor.text(), /web UI: \S+#login=\S+/u, 'the takeover prints the one-use link too')
+        // The record flips before the takeover prints its way in (`served.record` runs before `announce`), so both lines are
+        // waited for instead of read the moment the record names the new pid.
+        yield* eventually(
+          successor.errors(),
+          text => text.includes(`took ${first.url} over from pid ${String(current.pid)} (an older build)`),
+          'the takeover to say which server it replaced',
+          '60 seconds',
+        )
+        yield* eventually(successor.text(), text => /web UI: \S+#login=\S+/u.test(text), 'the takeover to print its one-use link', '60 seconds')
         // The replaced server finished its runs and exited; the successor goes when its owner pipe closes.
         yield* eventually(host.isAlive(current.pid), alive => !alive, 'the replaced server to drain and exit', '30 seconds')
         yield* Console.log('serve-running: step 5c replaced server exited')

@@ -83,19 +83,48 @@ const record = (options: { readonly home: string; readonly url: string }) =>
     }
     yield* fs.writeFileString(`${file}.tmp`, JSON.stringify(address), { mode: 0o600 })
     yield* fs.rename(`${file}.tmp`, file)
-  }).pipe(Effect.catchCause(() => Effect.void))
+  }).pipe(
+    // The record is how another command finds this server (`mao web login`, `mao serve restart`): a boot that cannot
+    // write it still serves, but says so instead of leaving those commands waiting on a file that never appears.
+    Effect.catchCause(cause =>
+      Effect.logWarning(
+        `served record: ${options.home}/servers/served.json could not be written, so \`mao web login\` and \`mao serve restart\` will not find this server at ${options.url}; check that ${options.home} is writable`,
+        cause,
+      ),
+    ),
+  )
 
-/** Removes this process's record when it stops, and never another `mao serve`'s. */
+/**
+ * Removes this process's record when it stops, and never another `mao serve`'s: the record is renamed off its path first,
+ * so the bytes this process removes are exactly the ones it took. A server that drains after a handoff races the successor
+ * that is recording itself; reading `served.json` and then removing that path (what this did) deletes the successor's
+ * record, and every readiness poll and `mao web login` after it sees a home that serves and says it does not.
+ */
 const forget = (home: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
     const host = yield* Host
     const file = yield* recordFile(home)
-    const text = yield* fs.readFileString(file).pipe(Effect.option)
-    if (Option.isNone(text)) return
-    const address = Schema.decodeUnknownOption(Schema.fromJsonString(ServedAddress))(text.value)
-    if (Option.isSome(address) && address.value.pid === host.pid) yield* fs.remove(file, { force: true })
-  }).pipe(Effect.catchCause(() => Effect.void))
+    const taken = path.join(path.dirname(file), `served.json.${String(host.pid)}.stopping`)
+    const mine = yield* fs.rename(file, taken).pipe(
+      Effect.as(true),
+      Effect.catchIf(
+        error => error.reason._tag === 'NotFound',
+        () => Effect.succeed(false),
+      ),
+    )
+    if (!mine) return
+    const text = yield* fs.readFileString(taken).pipe(Effect.option)
+    const address = Option.flatMap(text, body => Schema.decodeUnknownOption(Schema.fromJsonString(ServedAddress))(body))
+    if (Option.isSome(address) && address.value.pid !== host.pid) {
+      // Another server's record: a successor that recorded itself while this one drained. Put it back unless it already
+      // wrote a newer one (then this copy is the stale one and goes).
+      if (yield* fs.exists(file)) return yield* fs.remove(taken, { force: true })
+      return yield* fs.rename(taken, file)
+    }
+    yield* fs.remove(taken, { force: true })
+  }).pipe(Effect.catchCause(cause => Effect.logWarning("served record: could not remove this server's address file as it stopped", cause)))
 
 /** Whether `url` answers `GET /health`: a recorded address a killed `mao serve` left behind is not a server. */
 const answers = (url: string) =>
