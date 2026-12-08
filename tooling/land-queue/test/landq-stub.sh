@@ -40,6 +40,8 @@ case "\$cmd" in
     echo "\$line" >>"$T/batches"; echo "\$host \$line" >>"$T/batch-hosts"
     for b in \$line; do
       if [ -f "$T/slow/\$b" ]; then n=\$(cat "$T/slow/\$b"); rm -f "$T/slow/\$b"; sleep "\$n"; fi
+      # A gate (or a bisect's several gates) that outlives the push lock's lease: its end time is in the past.
+      [ -f "$T/age-lease-\$b" ] && awk 'BEGIN { FS = OFS = "\t" } { \$5 = 1; print }' "$T/q/push.lock" >"$T/q/push.lock.aged" && mv "$T/q/push.lock.aged" "$T/q/push.lock"
       if [ -f "$T/ready-\$b" ] || [ -f "$T/wrong-token-\$b" ]; then
         t=\$tok; [ -f "$T/wrong-token-\$b" ] && t=stale-token
         echo "LANDED \$t deadbeefcafe"; echo 'GATE_RECORD {"verdict":"READY"}'
@@ -172,6 +174,12 @@ ok "a verified commit lands on the queue host's push" '[ "$(st r1)" = pushed ] &
 touch "$T/wrong-token-r2"
 LANDQ_LANDERS="fake" bash "$LQ" enqueue r2 >/dev/null; LANDQ_LANDERS="fake" bash "$LQ" run >/dev/null 2>&1
 ok "a stale token is refused at push time and re-gates" 'grep -q "	r2	queued	verified commit not pushed: token-mismatch; re-gating" "$LANDQ_DIR/ledger.tsv" && [ "$(st r2)" = refused ] && grep -q "verified commit not pushed twice (token-mismatch)" "$LANDQ_DIR/ledger.tsv"'
+# A green batch whose gates outlived the lease still lands while its consumer holds the lock (2026-12-08: 16:10 and
+# 17:16 were refused "verified commit not pushed twice (lease-expired)").
+touch "$T/ready-r4" "$T/age-lease-r4"
+LANDQ_LANDERS="fake" bash "$LQ" enqueue r4 >/dev/null; LANDQ_LANDERS="fake" bash "$LQ" run >/dev/null 2>&1
+ok "a verified commit whose lease aged is still pushed" '[ "$(st r4)" = pushed ] && ! grep -q "r4.queued.verified commit not pushed" "$LANDQ_DIR/ledger.tsv"'
+rm -f "$T/age-lease-r4"
 # Main moved under the batch: no force push, the batch re-gates on the new main.
 touch "$T/ready-r3" "$T/main-moved"
 LANDQ_LANDERS="fake" bash "$LQ" enqueue r3 >/dev/null; LANDQ_LANDERS="fake" bash "$LQ" run >/dev/null 2>&1

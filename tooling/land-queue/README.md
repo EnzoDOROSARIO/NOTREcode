@@ -43,7 +43,7 @@ verdict or sat in its own wait.
    verdict per line. The consumer fetches that sha from `<lander>:dev/maocode` into `$LANDQ_DIR/git`, checks it is a
    fast-forward of `origin/main`, then `git push origin <sha>:main` (no force). A sleeping or stale lander has nothing
    to push with. `$LANDQ_DIR/push.lock` names the lander, the batch, the token and a lease (budget + 2 min); output
-   whose token no longer matches, or whose lease expired, is not pushed: the batch re-gates, and twice in a row refuses
+   whose token no longer names the lock is not pushed (an aged lease is not a reason): the batch re-gates, and twice in a row refuses
    it. Main moving under the gate also re-gates instead of forcing.
 5. **Compatibility.** Each `run` first imports `land-remote.txt` (one branch per line) as enqueues, and appends the
    lander's output to `land-queue.log`, which `auto-fix.sh` reads. After a push it starts `main-check.sh`, copies the

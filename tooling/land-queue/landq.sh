@@ -17,7 +17,7 @@
 # The lander never pushes main. It gates and leaves the verified commit in its clone; this queue host fetches that sha
 # over ssh and pushes main itself, fast-forward only, so a sleeping or stale lander has nothing to push with. The push
 # lock ($LANDQ_DIR/push.lock) names the lander, the batch, the token and a lease; output is pushed only when its token
-# still holds an unexpired lease, so a batch from an older consumer re-gates instead of landing.
+# still names the lock (an aged lease is no reason), so a batch from an older consumer re-gates instead of landing.
 # State (test map, known reds, flakes, gate records) is mirrored in $LANDQ_DIR/state, so any lander takes the next batch
 # from the last good map.
 #
@@ -212,19 +212,20 @@ choose_lander() {
 }
 
 # The push lock lives here: which lander holds the batch, the token its output must carry, and a lease that ends after
-# the batch's budget. A verified commit is pushed only under a still-valid token, never from an older consumer's batch.
+# the batch's budget. A verified commit is pushed only while the lock holds its token, never from an older consumer's batch.
 push_lock_begin() { # push_lock_begin <seq> <branches> <budget-seconds>
   local at; at=$(date +%s)
   PUSH_TOKEN="$at-$$-$1"
   printf '%s\t%s\t%s\t%s\t%s\n' "$PUSH_TOKEN" "${LANDER:-none}" "$2" "$at" "$((at + $3 + 120))" >"$PUSHLOCK.tmp" && mv "$PUSHLOCK.tmp" "$PUSHLOCK"
 }
-push_lock_valid() { # push_lock_valid <token>
-  local tok _lander _batch _at exp
-  [ -f "$PUSHLOCK" ] || return 1
-  IFS=$'\t' read -r tok _lander _batch _at exp <"$PUSHLOCK"
-  [ "$tok" = "$1" ] && [ "$(date +%s)" -lt "${exp:-0}" ]
-}
-push_lock_end() { [ -f "$PUSHLOCK" ] && { push_lock_valid "${PUSH_TOKEN:-none}" && rm -f "$PUSHLOCK"; }; true; }
+# push_lock_ours <token>: the lock still names this batch. 2026-12-08 (it was push_lock_valid, which also required the
+# lease, the first gate's budget + 120 s): a batch that bisects runs several gates under one lock, so two green batches
+# (16:10 l-r92-keeper, 17:16 l-main-reds/l-r92-inbox/l-r93-skills) were refused "verified commit not pushed twice
+# (lease-expired)" while their consumer was alive and beating. Ownership is the token: a consumer that takes the lock
+# over writes its own, and a dead consumer pushes nothing. What keeps main safe is push_verified's fast-forward check,
+# which re-checks that main did not move, so an aged lease is no reason to refuse a verified commit.
+push_lock_ours() { local tok; [ -f "$PUSHLOCK" ] && IFS=$'\t' read -r tok _ <"$PUSHLOCK" && [ "$tok" = "$1" ]; }
+push_lock_end() { [ -f "$PUSHLOCK" ] && { push_lock_ours "${PUSH_TOKEN:-none}" && rm -f "$PUSHLOCK"; }; true; }
 
 # The verified commit: the lander leaves it in its clone (branch `_lander`), this host fetches it and pushes main.
 ensure_repo() {
@@ -396,7 +397,7 @@ verify_landing() {
   [ -n "$shas" ] || return 2
   token=$(awk '/^LANDED /{print $2}' "$out" | sort -u | tr -d ' \n')
   if [ "$token" != "$PUSH_TOKEN" ]; then PUSH_WHY="token-mismatch"; echo "$PUSH_WHY"; return 1; fi
-  if ! push_lock_valid "$PUSH_TOKEN"; then PUSH_WHY="lease-expired"; echo "$PUSH_WHY"; return 1; fi
+  if ! push_lock_ours "$PUSH_TOKEN"; then PUSH_WHY="lock-taken"; echo "$PUSH_WHY"; return 1; fi
   for sha in $shas; do
     if fetch_verified "$LANDER" "$sha"; then
       last=$(push_verified "$sha") && ok="$ok $sha" || last=${last:-push-refused}
@@ -483,7 +484,7 @@ run() {
     for sb in "${picked[@]}"; do event "${sb%%:*}" "${sb#*:}" running "batch of ${#picked[@]} on $LANDER mode=$mode"; done
     sync_state_to "$LANDER"
     land_batch "$mode" "${picked[@]}"
-    # A verified commit this host could not push (main moved, lease lost) re-gates; twice in a row refuses the batch
+    # A verified commit this host could not push (main moved, lock taken over) re-gates; twice in a row refuses the batch
     # rather than spin on a lander whose output never matches the batch this consumer started.
     if [ "${VERIFY_FAIL:-0}" = 1 ]; then
       verify_fails=$((verify_fails + 1))
