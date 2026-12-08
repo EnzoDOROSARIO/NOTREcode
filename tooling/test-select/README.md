@@ -138,9 +138,16 @@ node --run test:select                      # the files this change must run, on
 node --run test:select -- --json            # the `Selection` as JSON
 node --run test:select -- --run             # run them, and record the map again
 node --run test:select -- --base origin/main
+node --run test:select -- --json --budget 900 --durations results.json   # a landing's run: nearest files first
 node --run test:select -- --help
 mao checks select --base origin/main     # the same answer on every channel, from any folder of the checkout
 ```
+
+`--budget <s>` cuts a selection to what a landing runs (`plugins/project-checks/src/test-budget.ts`): the touched test
+files, unrecorded files and tree guards always, then the files of a package the change touched, then files whose own
+source imports a changed module, then the rest, each tier shortest first, until `<s>` recorded seconds (`--durations`, a
+Vitest `results.json`) are spent. No file over `--max-file` (90 s) runs. What is left is `Selected.deferred`, which the
+whole unit project main-check runs after the push covers. A whole-project answer is not cut.
 
 `--base` names the revision the change is read against; it defaults to `@-` in a jj workspace and `HEAD` in a git
 checkout, and `MAOCODE_TEST_SELECT_BASE` overrides that default. Exit codes: `0` answered, `1` the answer could not be

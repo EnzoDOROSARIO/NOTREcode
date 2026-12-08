@@ -269,6 +269,8 @@ const ChecksError = Schema.Union([
  * `package-consumers`: the same for a workspace package whose manifest moved more than inert fields.
  * `traced-readers`: the files that read, listed or probed a changed path on main's traced run (`tooling/vitest/trace-reads.ts`).
  * `package-fallback`: the owning workspace package's unit files, for a data path no trace names; `fallbacks` lists those paths.
+ * `deferred`: what a budgeted answer (`test-budget.ts`) leaves to main's full run after the push, with their recorded
+ * seconds, the files over the per-file cap (`slow`) and the budget it was cut to; `files` is then what the gate runs.
  * `Full` names why the answer is the whole `unit` project, and the paths that decided it.
  */
 export const Selection = Schema.Union([
@@ -292,6 +294,14 @@ export const Selection = Schema.Union([
       ),
     ),
     fallbacks: Schema.optionalKey(Schema.Array(Schema.String)),
+    deferred: Schema.optionalKey(
+      Schema.Struct({
+        files: Schema.Array(Schema.String),
+        seconds: Schema.Number,
+        slow: Schema.Array(Schema.String),
+        budgetSeconds: Schema.Number,
+      }),
+    ),
   }),
   Schema.TaggedStruct('Full', {
     reason: Schema.Literals(['toolchain', 'added', 'deleted', 'no-record', 'unrecorded-input']),
@@ -306,8 +316,8 @@ export class TestSelectFailed extends Schema.TaggedError<TestSelectFailed>()('Te
   hint: Schema.String,
 }) {}
 
-/** A selection and the two facts it was read from: which checkout answered, and the revision the change was read against. */
-export const TestSelection = Schema.Struct({ root: Schema.String, base: Schema.String, selection: Selection })
+/** A selection and what it was read from: which checkout answered, the revision the change was read against, the paths it changed. */
+export const TestSelection = Schema.Struct({ root: Schema.String, base: Schema.String, changed: Schema.Array(Schema.String), selection: Selection })
 export type TestSelection = typeof TestSelection.Type
 
 const ThreadId = Schema.optionalKey(

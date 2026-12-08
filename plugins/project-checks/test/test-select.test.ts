@@ -530,6 +530,7 @@ describe('checks.select', () => {
         expect(answer).toStrictEqual({
           root: yield* fs.realPath(fixture.root),
           base: '@-',
+          changed: ['a.ts'],
           selection: { _tag: 'Selected', files: ['a.test.ts'], recorded: 1, unrecorded: [] },
         })
       }).pipe(Effect.provide(NodeServices.layer)),

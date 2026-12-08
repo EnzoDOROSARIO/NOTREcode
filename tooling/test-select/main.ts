@@ -1,8 +1,9 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@maocode/host'
-import { Config, Console, Effect, Layer, Path, Runtime, Schema, Stdio } from 'effect'
+import { Config, Console, Effect, FileSystem, Layer, Option, Path, Runtime, Schema, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { budgeted } from '../../plugins/project-checks/src/test-budget.ts'
 import { type Selection, select, TestSelectFailed } from '../../plugins/project-checks/src/test-select.ts'
 
 /**
@@ -13,7 +14,7 @@ import { type Selection, select, TestSelectFailed } from '../../plugins/project-
  */
 
 const usage = [
-  'node tooling/test-select/main.ts [--base <rev>] [--json] [--run]',
+  'node tooling/test-select/main.ts [--base <rev>] [--json] [--run] [--budget <seconds> [--max-file <seconds>] [--durations <results.json>]]',
   '',
   "`node --run test:select`: the unit test files this checkout's change has to run, from the record of what every test",
   'file loaded (`vitest.config.ts`, `experimental.recordDependencies`). `node --run test:record` writes that record by',
@@ -24,6 +25,10 @@ const usage = [
   '--json        print the selection as JSON instead of one line per test file',
   '--run         run what it selected with `vitest run`, which records the map again (or the whole unit project when it',
   '              selected a full run); no file selected starts no Vitest at all, and `0` exits mean that',
+  '--budget <s>  run the files closest to the change until <s> recorded seconds are spent (touched tests and tree guards',
+  '              always), and list the rest as `deferred` for the full run after the push',
+  '--max-file <s> never run a file whose recorded time is over <s> (default 90); it is deferred and named in `slow`',
+  '--durations <results.json>  the recorded times (Vitest results.json of a full run); a file it lacks counts 3 s',
   '--help        print this',
   '',
   'A full run is the answer when the change touches a toolchain file (vitest.config.ts, a package.json, an added lockfile or',
@@ -47,15 +52,32 @@ interface Options {
   json: boolean
   run: boolean
   help: boolean
+  budget?: number | undefined
+  maxFile: number
+  durations?: string | undefined
 }
 
 /** `--base <rev>`, `--base=<rev>`, `--json`, `--run`, `--help`; anything else is a usage error, never a silent default. */
 const options = (args: ReadonlyArray<string>): Effect.Effect<Options, UsageError> =>
   Effect.gen(function* () {
-    const parsed: Options = { json: false, run: false, help: false }
+    const parsed: Options = { json: false, run: false, help: false, maxFile: 90 }
+    const seconds = (flag: string, value: string | undefined) => {
+      const number = Number(value)
+      return value === undefined || !Number.isFinite(number) || number < 0 ? Effect.fail(unknown(`${flag} needs a number of seconds`)) : Effect.succeed(number)
+    }
     for (let index = 0; index < args.length; index += 1) {
       const arg = args[index] ?? ''
-      if (arg === '--base') {
+      if (arg === '--budget' || arg === '--max-file') {
+        const value = yield* seconds(arg, args[index + 1])
+        if (arg === '--budget') parsed.budget = value
+        else parsed.maxFile = value
+        index += 1
+      } else if (arg === '--durations') {
+        const value = args[index + 1]
+        if (value === undefined) return yield* unknown('--durations needs a results.json path')
+        parsed.durations = value
+        index += 1
+      } else if (arg === '--base') {
         const value = args[index + 1]
         if (value === undefined) return yield* unknown('--base needs a revision')
         parsed.base = value
@@ -72,7 +94,7 @@ const options = (args: ReadonlyArray<string>): Effect.Effect<Options, UsageError
 const unknown = (arg: string) =>
   new UsageError({
     message: `test-select: unknown argument \`${arg}\``,
-    hint: 'Run `node --run test:select --help` for the three flags it takes: --base, --json and --run.',
+    hint: 'Run `node --run test:select --help` for its flags: --base, --json, --run, --budget, --max-file and --durations.',
   })
 /** Why the whole project runs, in the user's words, and what to do about it. */
 const reason = (selection: Extract<Selection, { _tag: 'Full' }>) => {
@@ -114,6 +136,11 @@ const summary = (selection: Selection) =>
         ].join('\n')
       : [
           `test-select: ${String(selection.files.length)} unit test file(s) from the records (${String(selection.recorded)} recorded, ${String(selection.unrecorded.length)} without a record)${added(selection)}`,
+          ...(selection.deferred === undefined
+            ? []
+            : [
+                `test-select: ${String(selection.deferred.files.length)} more deferred to the full run after the push (${String(selection.deferred.seconds)} recorded s over the ${String(selection.deferred.budgetSeconds)} s budget${selection.deferred.slow.length > 0 ? `; over the per-file cap: ${selection.deferred.slow.join(', ')}` : ''})`,
+              ]),
           ...selection.files,
         ].join('\n')
 
@@ -152,8 +179,46 @@ const program = Effect.gen(function* () {
   // `@-` in a jj workspace, `HEAD` in a git checkout: `select` picks that default itself when `--base` names nothing.
   const base = flags.base ?? ((yield* Config.String('MAOCODE_TEST_SELECT_BASE').pipe(Config.withDefault(''))) || undefined)
   const answer = yield* select({ base, directory: root })
-  yield* Console.log(flags.json ? JSON.stringify(answer.selection) : summary(answer.selection))
-  if (flags.run) yield* (yield* Host).setExitCode(yield* run({ root: answer.root, selection: answer.selection }))
+  const selection = flags.budget === undefined || answer.selection._tag === 'Full' ? answer.selection : yield* budget({ answer, flags, budget: flags.budget })
+  yield* Console.log(flags.json ? JSON.stringify(selection) : summary(selection))
+  if (flags.run) yield* (yield* Host).setExitCode(yield* run({ root: answer.root, selection }))
+})
+
+const Results = Schema.fromJsonString(
+  Schema.Struct({ projects: Schema.Struct({ unit: Schema.Struct({ files: Schema.Record(Schema.String, Schema.Struct({ duration: Schema.Number })) }) }) }),
+)
+
+/**
+ * The selection cut to `--budget`, timed by `--durations`. A results file that is missing or does not decode times every
+ * file at 3 s: a budget without times still runs the nearest files first, never the whole selection.
+ */
+const budget = Effect.fn('test-select budget')(function* (input: {
+  readonly answer: Effect.Success<ReturnType<typeof select>>
+  readonly flags: Options
+  readonly budget: number
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const selection = input.answer.selection
+  if (selection._tag === 'Full') return selection
+  const results =
+    input.flags.durations === undefined
+      ? Option.none()
+      : Option.flatMap(yield* Effect.option(fs.readFileString(input.flags.durations)), Schema.decodeUnknownOption(Results))
+  const seconds = new Map(
+    Option.match(results, {
+      onNone: () => [],
+      onSome: value => Object.entries(value.projects.unit.files).map(([file, entry]) => [file, entry.duration / 1000] as const),
+    }),
+  )
+  return yield* budgeted({
+    selection,
+    changed: input.answer.changed,
+    durations: { seconds, unknownSeconds: 3 },
+    budgetSeconds: input.budget,
+    maxFileSeconds: input.flags.maxFile,
+    text: file => fs.readFileString(path.join(input.answer.root, file)).pipe(Effect.orElseSucceed(() => '')),
+  })
 })
 
 /** One line naming what went wrong, one naming the recovery; both errors report themselves, so the runtime prints once. */

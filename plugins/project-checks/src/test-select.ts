@@ -1042,7 +1042,7 @@ export const select = (input: {
           result => Option.flatMap(result, done => (done.code === 0 && !done.timedOut ? Option.some(done.stdout) : Option.none())),
         ),
     })
-    return { root, base, selection }
+    return { root, base, changed: changes.map(change => change.path), selection }
   }).pipe(
     // The filesystem is the one boundary the steps above read: a cache directory the process may not read is the record
     // being unavailable, which a caller answers with the whole project.

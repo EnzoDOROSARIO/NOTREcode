@@ -114,6 +114,12 @@ MAP=$LANDER_TEST_MAP/dependencies.json
 # project about 215 s. Branch deletion after a push moved to the queue host with the push itself (2026-12-07).
 READS=$LANDER_TEST_MAP/reads.json
 SHARD_ABOVE=${LAND_SHARD_ABOVE:-60}; SHARD_SPEED=${LAND_SHARD_SPEED:-12.7}
+# 2026-12-08 (owner: "a landing (a batch of 4) must take 3–6 minutes at most; we don't need to run all these tests every
+# time"): the selection is cut to LAND_TEST_BUDGET recorded seconds (900, results.json time), nearest files first, and no
+# file over LAND_FILE_MAX recorded seconds (90) runs in a gate; the rest is `deferred` in select.json and the verdict, and
+# main-check.sh runs it with the whole unit project after the push. Before: tests p50 418 s, selections p50 775 files
+# (docs/research/landing-speed-2026-12-08.md). LAND_TEST_BUDGET=off runs the whole selection.
+TEST_BUDGET=${LAND_TEST_BUDGET:-900}; FILE_MAX=${LAND_FILE_MAX:-90}
 MAPDIR=node_modules/.vitest/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709
 # Size budgets (2026-12-07): land-line sets them per line against main alone, so two stacked lines that both moved one
 # conflict here, or pass alone and overflow together. Such a batch takes the incoming side, then set-budgets.sh measures
@@ -154,6 +160,22 @@ planned() { # planned <filter>... → $G/cache-plan.json, and the files with no 
   [ -z "$misses" ] || printf '%s\n' "$misses"
 }
 
+# drop_slow <file>...: the files whose recorded time (results.json) is at most FILE_MAX seconds, one per line; the others
+# go to $G/slow.files as `<file> <seconds>`. A full gate runs no file over the cap either: main-check runs those after the
+# push (2026-12-08: docs/test/catalog-projection.test.ts, two site builds, 296 s, was the floor of every FULL gate).
+drop_slow() {
+  : >"$G/slow.files"
+  [ "$TEST_BUDGET" = off ] && { printf '%s\n' "$@"; return 0; }
+  node -e '
+    const fs = require("fs"); const [results, max, slowFile, ...files] = process.argv.slice(1)
+    let known = {}; try { known = JSON.parse(fs.readFileSync(results, "utf8")).projects.unit.files } catch {}
+    const slow = files.filter((f) => (known[f]?.duration ?? 0) / 1000 > Number(max))
+    fs.writeFileSync(slowFile, slow.map((f) => `${f} ${Math.round(known[f].duration / 1000)}`).join("\n") + (slow.length ? "\n" : ""))
+    console.log(files.filter((f) => !slow.includes(f)).join("\n"))' "$LANDER_TEST_MAP/results.json" "$FILE_MAX" "$G/slow.files" "$@" \
+    || printf '%s\n' "$@"
+}
+slownote() { [ -s "$G/slow.files" ] && echo "; slow over ${FILE_MAX}s, main-check only: $(cut -d' ' -f1 "$G/slow.files" | head -3 | tr '\n' ',' | sed 's/,$//')"; }
+
 served() { # served: every file a plan asked for has a pass; the gate passes with the plan as its log
   cp "$G/cache-plan.json" "$G/tests.log" 2>/dev/null || echo "every selected file served from the result cache" >"$G/tests.log"
 }
@@ -162,7 +184,11 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   local sel files
   mkdir -p "$MAPDIR" && [ -f "$MAP" ] && cp "$MAP" "$MAPDIR/dependencies.json"
   rm -rf node_modules/.vitest/reads node_modules/.vitest/reads.json; [ -f "$READS" ] && cp "$READS" node_modules/.vitest/reads.json
-  sel=$(node tooling/test-select/main.ts --base "$BASE" --json 2>"$G/select.err")
+  local budget=()
+  # A gated tree whose selector predates the budget answers --budget with a usage error: ask only one that has it.
+  [ "$TEST_BUDGET" != off ] && grep -q -- "'--budget'" tooling/test-select/main.ts 2>/dev/null \
+    && budget=(--budget "$TEST_BUDGET" --max-file "$FILE_MAX" --durations "$LANDER_TEST_MAP/results.json")
+  sel=$(node tooling/test-select/main.ts --base "$BASE" --json ${budget[@]+"${budget[@]}"} 2>"$G/select.err")
   if [ -z "$sel" ]; then sel='{"_tag":"Full","reason":"selector-failed","paths":[]}'; fi
   echo "$sel" >"$G/select.json"
   if node -e 'process.exit(JSON.parse(process.argv[1])._tag==="Selected"?0:1)' "$sel"; then
@@ -172,6 +198,11 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
       || files="$files $(while read -r f; do [ -f "$f" ] && echo "$f"; done <"$LANDER_TEST_MAP/tree-guards.txt" 2>/dev/null | tr '\n' ' ')"
     files=$(echo $files | tr ' ' '\n' | sort -u | tr '\n' ' ')
     SELECTNOTE="selected $(echo $files | wc -w | tr -d ' ') ($(node -e 'const s=JSON.parse(process.argv[1]);console.log((s.added??[]).join("+")||"record")' "$sel"))"
+    local deferred; deferred=$(node -e '
+      const d = JSON.parse(process.argv[1]).deferred; if (!d) process.exit(0)
+      const slow = d.slow.length ? `; slow over ${process.argv[2]}s, main-check only: ${d.slow.slice(0, 3).join(",")}` : ""
+      console.log(`; deferred ${d.files.length} (${d.seconds}s recorded) to main-check over the ${d.budgetSeconds}s budget${slow}`)' "$sel" "$FILE_MAX")
+    SELECTNOTE="$SELECTNOTE$deferred"
     local fb; fb=$(node -e 'console.log((JSON.parse(process.argv[1]).fallbacks??[]).slice(0,5).join(","))' "$sel")
     [ -n "$fb" ] && SELECTNOTE="$SELECTNOTE; fallback: $fb"
     echo "$SELECTNOTE" >"$G/select.note"
@@ -212,17 +243,18 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   # The whole project is what the selector could not narrow. The cache still serves the files whose closure did not move,
   # so a full gate shards only what moved instead of the 2000 files it used to (0 cache hits in 270 of 286 gates).
   local misses; misses=$(planned | tr '\n' ' '); misses=$(echo $misses)
+  [ -n "$misses" ] && { misses=$(drop_slow $misses | tr '\n' ' '); misses=$(echo $misses); }
   if [ -z "${misses// /}" ] && [ -s "$G/cache-plan.json" ]; then
     SELECTNOTE="FULL: every unit file served from the result cache (selection refused: $reason)"; echo "$SELECTNOTE" >"$G/select.note"
     served; return 0
   fi
   local fullnote=""; [ -n "$misses" ] && fullnote=" the cache serves $(node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop()).hits)}catch{console.log(0)}' "$G/cache-plan.json") file(s), $(echo $misses | wc -w | tr -d ' ') need a run"
   if [ "$NO_SHARD" = 1 ]; then
-    SELECTNOTE="FULL here, unsharded ($MAX_WORKERS workers): selection refused ($reason)$fullnote"; echo "$SELECTNOTE" >"$G/select.note"
+    SELECTNOTE="FULL here, unsharded ($MAX_WORKERS workers): selection refused ($reason)$fullnote$(slownote)"; echo "$SELECTNOTE" >"$G/select.note"
     timeout 1800 pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" $misses >"$G/tests.log" 2>&1
     return $?
   fi
-  SELECTNOTE="FULL sharded: selection refused ($reason)$fullnote"; echo "$SELECTNOTE" >"$G/select.note"
+  SELECTNOTE="FULL sharded: selection refused ($reason)$fullnote$(slownote)"; echo "$SELECTNOTE" >"$G/select.note"
   # selected.files is written on every full run (2026-12-08): a cache that cannot plan — no `--plan` in the gated tree,
   # a cache env this host lacks — leaves `misses` empty without writing cache-plan.json, so the old `[ -n "$misses" ]`
   # guard left the file missing and every FULL-refused gate refused in 45 s as "shard plan failed" (03:53-06:04,
@@ -232,7 +264,9 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
     echo $misses | tr ' ' '\n' >"$G/selected.files"
   else
     ( cd "$W" && timeout 300 pnpm exec vitest list --filesOnly --project unit --json="$G/selected.list.json" >/dev/null 2>"$G/selected.list.err" ) \
-      && node -e 'const fs=require("fs"),[f,root]=process.argv.slice(1);const files=JSON.parse(fs.readFileSync(f,"utf8")).map((e)=>e.file.startsWith(root+"/")?e.file.slice(root.length+1):e.file);if(!files.length)process.exit(1);console.log(files.join("\n"))' "$G/selected.list.json" "$W" >"$G/selected.files" \
+      && node -e 'const fs=require("fs"),[f,root]=process.argv.slice(1);const files=JSON.parse(fs.readFileSync(f,"utf8")).map((e)=>e.file.startsWith(root+"/")?e.file.slice(root.length+1):e.file);if(!files.length)process.exit(1);console.log(files.join("\n"))' "$G/selected.list.json" "$W" >"$G/selected.list" \
+      && drop_slow $(cat "$G/selected.list") | grep . >"$G/selected.files" \
+      && { SELECTNOTE="$SELECTNOTE$(slownote)"; echo "$SELECTNOTE" >"$G/select.note"; } \
       || { rm -f "$G/selected.files"; SELECTNOTE="$SELECTNOTE; no file list here: the shard lists the project itself"; echo "$SELECTNOTE" >"$G/select.note"; }
   fi
   # 2026-12-07 (previous version: land-git.sh.bak-shard): the whole project ran on cachyos alone, 13-23 min at load
