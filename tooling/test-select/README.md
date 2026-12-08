@@ -146,7 +146,8 @@ mao checks select --base origin/main     # the same answer on every channel, fro
 `--budget <s>` cuts a selection to what a landing runs (`plugins/project-checks/src/test-budget.ts`): the touched test
 files, unrecorded files and tree guards always, then the files of a package the change touched, then files whose own
 source imports a changed module, then the rest, each tier shortest first, until `<s>` recorded seconds (`--durations`, a
-Vitest `results.json`) are spent. No file over `--max-file` (90 s) runs. What is left is `Selected.deferred`, which the
+Vitest `results.json`) are spent; `--file-overhead <s>` adds what each file costs beyond its recorded time (import,
+transform, setup; the lander passes 1 s). No file over `--max-file` (90 s) runs. What is left is `Selected.deferred`, which the
 whole unit project main-check runs after the push covers. A whole-project answer is not cut.
 
 `--base` names the revision the change is read against; it defaults to `@-` in a jj workspace and `HEAD` in a git

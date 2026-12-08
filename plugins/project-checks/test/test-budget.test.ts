@@ -30,13 +30,14 @@ const selection = {
   added: ['tree-guards' as const],
 }
 
-const cut = (input: { readonly budgetSeconds: number; readonly changed?: ReadonlyArray<string> }) =>
+const cut = (input: { readonly budgetSeconds: number; readonly changed?: ReadonlyArray<string>; readonly fileOverheadSeconds?: number }) =>
   budgeted({
     selection,
     changed: input.changed ?? ['plugins/a/src/thing.ts', 'plugins/a/test/a.test.ts'],
     durations: { seconds, unknownSeconds: 3 },
     budgetSeconds: input.budgetSeconds,
     maxFileSeconds: 90,
+    fileOverheadSeconds: input.fileOverheadSeconds ?? 0,
     text: file => Effect.succeed(sources.get(file) ?? ''),
   })
 
@@ -65,6 +66,16 @@ describe('a budgeted landing run', () => {
       expect(answer.files).not.toContain('docs/test/catalog-projection.test.ts')
       expect(answer.deferred?.slow).toEqual(['docs/test/catalog-projection.test.ts'])
       expect(answer.deferred?.files).toEqual(['docs/test/catalog-projection.test.ts'])
+    }),
+  )
+
+  it.effect('charges every budgeted file its overhead beyond the recorded time, so many tiny files cannot fill a gate', () =>
+    Effect.gen(function* () {
+      // b (5 s) fits 10 recorded seconds alone, but not with 6 s of import and setup on top of it.
+      const answer = yield* cut({ budgetSeconds: 10, fileOverheadSeconds: 6 })
+      expect(answer.files).toEqual(['apps/cli/test/contract.test.ts', 'apps/web/test/imports-thing.test.ts', 'plugins/a/test/a.test.ts'])
+      expect(answer.deferred?.files).toEqual(['apps/web/test/far.test.ts', 'docs/test/catalog-projection.test.ts', 'plugins/a/test/b.test.ts'])
+      expect(answer.deferred?.seconds).toBe(307)
     }),
   )
 

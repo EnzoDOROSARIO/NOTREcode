@@ -72,6 +72,9 @@ check "the deferred list names the file over the per-file cap" 'grep -qxF "docs/
 check "the note names what was deferred to main-check" 'echo "$GATENOTE" | grep -q "deferred 2 (376s recorded) to main-check over the 900s budget"'
 check "the note names the file over the per-file cap" 'echo "$GATENOTE" | grep -q "slow over 90s, main-check only: docs/test/catalog-projection.test.ts"'
 check "the gate passes on the files it ran" '[ "$GATERV" = 0 ]'
+LAND_FILE_OVERHEAD=10 run_gate
+check "each file costs LAND_FILE_OVERHEAD on top of its recorded time" '[ "$(grep -o "[^ ]*\.test\.ts" <<<"$VITESTARGS" | grep -c "^f")" = 10 ]'
+check "the overhead defers the files it pushed over the budget" 'grep -qxF "f11.test.ts 80" "$G/deferred.full" && grep -qxF "f12.test.ts 80" "$G/deferred.full"'
 LAND_TEST_BUDGET=off run_gate
 check "LAND_TEST_BUDGET=off runs the whole project" '[ "$(grep -o "[^ ]*\.test\.ts" <<<"$VITESTARGS" | wc -l | tr -d " ")" = 15 ]'
 check "LAND_TEST_BUDGET=off defers nothing" '[ ! -s "$G/deferred.full" ]'

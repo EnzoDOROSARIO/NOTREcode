@@ -120,6 +120,11 @@ SHARD_ABOVE=${LAND_SHARD_ABOVE:-60}; SHARD_SPEED=${LAND_SHARD_SPEED:-12.7}
 # main-check.sh runs it with the whole unit project after the push. Before: tests p50 418 s, selections p50 775 files
 # (docs/research/landing-speed-2026-12-08.md). LAND_TEST_BUDGET=off runs the whole selection.
 TEST_BUDGET=${LAND_TEST_BUDGET:-900}; FILE_MAX=${LAND_FILE_MAX:-90}
+# Each budgeted file also costs LAND_FILE_OVERHEAD seconds (1): the recorded duration leaves out import, transform and
+# setup, so the 900 s budget let 1,862 tiny files through and the first budgeted gate's tests step took 405 s (16:30,
+# l-main-reds). Fitted on today's 2+2-worker gates, tests wall ≈ 0.06 s per recorded s + 0.18 s per file: at 1 s per file
+# the same budget keeps about 700 files and about 140 s.
+FILE_OVERHEAD=${LAND_FILE_OVERHEAD:-1}
 MAPDIR=node_modules/.vitest/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709
 # Size budgets (2026-12-07): land-line sets them per line against main alone, so two stacked lines that both moved one
 # conflict here, or pass alone and overflow together. Such a batch takes the incoming side, then set-budgets.sh measures
@@ -183,7 +188,7 @@ slownote() { [ -s "$G/slow.files" ] && echo "; slow over ${FILE_MAX}s, main-chec
 # kept / 897 s, 244 deferred / 2 770 s, on the record of 12b1746c. LAND_TEST_BUDGET=off keeps every file.
 budget_full() {
   [ "$TEST_BUDGET" = off ] && { printf '%s\n' "$@"; return 0; }
-  node -e '
+  FILE_OVERHEAD=$FILE_OVERHEAD node -e '
     const fs = require("fs"); const [results, budget, slowFile, guardFile, deferredFile, changed, ...files] = process.argv.slice(1)
     let known = {}; try { known = JSON.parse(fs.readFileSync(results, "utf8")).projects.unit.files } catch {}
     const seconds = f => (known[f]?.duration ?? 0) / 1000
@@ -192,8 +197,8 @@ budget_full() {
     const always = new Set([...guards, ...changed.split(" ").filter(Boolean)])
     const kept = files.filter(f => always.has(f))
     const rest = files.filter(f => !always.has(f)).sort((a, b) => seconds(a) - seconds(b) || a.localeCompare(b))
-    let spent = 0
-    for (const file of rest) { if (spent + seconds(file) <= Number(budget)) { kept.push(file); spent += seconds(file) } else deferred.push(file) }
+    let spent = 0; const cost = f => seconds(f) + Number(process.env.FILE_OVERHEAD || 0)
+    for (const file of rest) { if (spent + cost(file) <= Number(budget)) { kept.push(file); spent += cost(file) } else deferred.push(file) }
     fs.writeFileSync(deferredFile, deferred.map(f => `${f} ${Math.round(seconds(f))}`).join("\n") + (deferred.length ? "\n" : ""))
     console.log(kept.sort().join("\n"))' "$LANDER_TEST_MAP/results.json" "$TEST_BUDGET" "$G/slow.files" "$LANDER_TEST_MAP/tree-guards.txt" "$G/deferred.full" "$(echo $TESTS)" "$@"
 }
@@ -217,6 +222,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   # A gated tree whose selector predates the budget answers --budget with a usage error: ask only one that has it.
   [ "$TEST_BUDGET" != off ] && grep -q -- "'--budget'" tooling/test-select/main.ts 2>/dev/null \
     && budget=(--budget "$TEST_BUDGET" --max-file "$FILE_MAX" --durations "$LANDER_TEST_MAP/results.json")
+  [ ${#budget[@]} -gt 0 ] && grep -q -- "'--file-overhead'" tooling/test-select/main.ts 2>/dev/null && budget+=(--file-overhead "$FILE_OVERHEAD")
   sel=$(node tooling/test-select/main.ts --base "$BASE" --json ${budget[@]+"${budget[@]}"} 2>"$G/select.err")
   if [ -z "$sel" ]; then sel='{"_tag":"Full","reason":"selector-failed","paths":[]}'; fi
   echo "$sel" >"$G/select.json"

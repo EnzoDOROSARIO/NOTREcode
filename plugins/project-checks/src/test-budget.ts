@@ -18,6 +18,11 @@ import { treeGuardsIn } from './tree-guards.ts'
  *
  * Tiers 1 and 2 always run. A file whose recorded time is over `maxFileSeconds` never runs in a gate whatever its tier:
  * it is deferred and named in `slow`, so the slowest file in a gate is the cap, not a 296 s site build.
+ *
+ * Each file costs its recorded time plus `fileOverheadSeconds`: Vitest's recorded `duration` leaves out the file's
+ * import, transform and setup, which were 52 % of the lander's worker time (2026-12-08, m1 shard: 855 files, 124.76 s,
+ * tests 48 %). Without it the shortest-first fill packs the budget with tiny files: the first budgeted gate ran 1,862
+ * files for 1,095 recorded s and its tests step still took 405 s, against 503–643 s for the whole 2,080 files.
  */
 
 /** A recorded time in seconds per test file (main-check's `results.json`), and the time assumed for a file it lacks. */
@@ -31,9 +36,11 @@ interface BudgetInput {
   /** The paths the change touched, relative to the checkout. */
   readonly changed: ReadonlyArray<string>
   readonly durations: Durations
-  /** The recorded seconds tiers 3–5 may spend. */
+  /** The seconds tiers 3–5 may spend: recorded time plus `fileOverheadSeconds` per file. */
   readonly budgetSeconds: number
   readonly maxFileSeconds: number
+  /** What one more file costs beyond its recorded time (import, transform, setup). */
+  readonly fileOverheadSeconds: number
   /** A test file's source, by path relative to the checkout (`''` when unreadable). */
   readonly text: (file: string) => Effect.Effect<string>
 }
@@ -55,6 +62,7 @@ const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
 export const budgeted = Effect.fn('test-select budget')(function* (input: BudgetInput) {
   const { selection, durations } = input
   const secondsOf = (file: string) => durations.seconds.get(file) ?? durations.unknownSeconds
+  const costOf = (file: string) => secondsOf(file) + input.fileOverheadSeconds
   const shortestFirst = (files: ReadonlyArray<string>) => [...files].sort((left, right) => secondsOf(left) - secondsOf(right) || left.localeCompare(right))
   const changed = new Set(input.changed)
   const packages = new Set(input.changed.map(packageOf))
@@ -80,9 +88,9 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
   const deferred = [...slow]
   let spent = 0
   for (const file of [...shortestFirst(near), ...shortestFirst(importers), ...shortestFirst(others)]) {
-    if (spent + secondsOf(file) <= input.budgetSeconds) {
+    if (spent + costOf(file) <= input.budgetSeconds) {
       run.push(file)
-      spent += secondsOf(file)
+      spent += costOf(file)
     } else deferred.push(file)
   }
   const runUnrecorded = selection.unrecorded.filter(file => run.includes(file))

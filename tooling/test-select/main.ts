@@ -14,7 +14,7 @@ import { type Selection, select, TestSelectFailed } from '../../plugins/project-
  */
 
 const usage = [
-  'node tooling/test-select/main.ts [--base <rev>] [--json] [--run] [--budget <seconds> [--max-file <seconds>] [--durations <results.json>]]',
+  'node tooling/test-select/main.ts [--base <rev>] [--json] [--run] [--budget <seconds> [--max-file <seconds>] [--file-overhead <seconds>] [--durations <results.json>]]',
   '',
   "`node --run test:select`: the unit test files this checkout's change has to run, from the record of what every test",
   'file loaded (`vitest.config.ts`, `experimental.recordDependencies`). `node --run test:record` writes that record by',
@@ -28,6 +28,7 @@ const usage = [
   '--budget <s>  run the files closest to the change until <s> recorded seconds are spent (touched tests and tree guards',
   '              always), and list the rest as `deferred` for the full run after the push',
   '--max-file <s> never run a file whose recorded time is over <s> (default 90); it is deferred and named in `slow`',
+  '--file-overhead <s>  what each file costs the budget beyond its recorded time: import, transform, setup (default 0)',
   '--durations <results.json>  the recorded times (Vitest results.json of a full run); a file it lacks counts 3 s',
   '--help        print this',
   '',
@@ -54,23 +55,25 @@ interface Options {
   help: boolean
   budget?: number | undefined
   maxFile: number
+  fileOverhead: number
   durations?: string | undefined
 }
 
 /** `--base <rev>`, `--base=<rev>`, `--json`, `--run`, `--help`; anything else is a usage error, never a silent default. */
 const options = (args: ReadonlyArray<string>): Effect.Effect<Options, UsageError> =>
   Effect.gen(function* () {
-    const parsed: Options = { json: false, run: false, help: false, maxFile: 90 }
+    const parsed: Options = { json: false, run: false, help: false, maxFile: 90, fileOverhead: 0 }
     const seconds = (flag: string, value: string | undefined) => {
       const number = Number(value)
       return value === undefined || !Number.isFinite(number) || number < 0 ? Effect.fail(unknown(`${flag} needs a number of seconds`)) : Effect.succeed(number)
     }
     for (let index = 0; index < args.length; index += 1) {
       const arg = args[index] ?? ''
-      if (arg === '--budget' || arg === '--max-file') {
+      if (arg === '--budget' || arg === '--max-file' || arg === '--file-overhead') {
         const value = yield* seconds(arg, args[index + 1])
         if (arg === '--budget') parsed.budget = value
-        else parsed.maxFile = value
+        else if (arg === '--max-file') parsed.maxFile = value
+        else parsed.fileOverhead = value
         index += 1
       } else if (arg === '--durations') {
         const value = args[index + 1]
@@ -94,7 +97,7 @@ const options = (args: ReadonlyArray<string>): Effect.Effect<Options, UsageError
 const unknown = (arg: string) =>
   new UsageError({
     message: `test-select: unknown argument \`${arg}\``,
-    hint: 'Run `node --run test:select --help` for its flags: --base, --json, --run, --budget, --max-file and --durations.',
+    hint: 'Run `node --run test:select --help` for its flags: --base, --json, --run, --budget, --max-file, --file-overhead and --durations.',
   })
 /** Why the whole project runs, in the user's words, and what to do about it. */
 const reason = (selection: Extract<Selection, { _tag: 'Full' }>) => {
@@ -217,6 +220,7 @@ const budget = Effect.fn('test-select budget')(function* (input: {
     durations: { seconds, unknownSeconds: 3 },
     budgetSeconds: input.budget,
     maxFileSeconds: input.flags.maxFile,
+    fileOverheadSeconds: input.flags.fileOverhead,
     text: file => fs.readFileString(path.join(input.answer.root, file)).pipe(Effect.orElseSucceed(() => '')),
   })
 })
