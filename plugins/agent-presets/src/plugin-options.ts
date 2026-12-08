@@ -24,7 +24,7 @@ export const AgentPresetsOptions = Schema.Struct({
    */
   disabled: Schema.optionalKey(Schema.Array(PresetId)).annotate({
     description:
-      'The agent preset ids that are hidden from every choice but stay listed so they can be enabled again. Written by `mao presets disable|enable`; empty by default.',
+      'The agent preset ids that are hidden from every choice but stay listed so they can be enabled again. Hidden by `mao presets disable` and shown again by `mao presets enable`; empty by default.',
     default: [],
   }),
 })
