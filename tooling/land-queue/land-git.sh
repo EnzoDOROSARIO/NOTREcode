@@ -586,8 +586,13 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
   # A shell function (cached, unit_tests) cannot run under `timeout`: its own commands carry theirs.
   # A step running as its own background job: `$!` is kept so fail_fast can end it, and `set -m` gives each job its own
   # process group, so ending it takes its vitest workers with it (never a pkill pattern).
-  g() { local n=$1; shift; ( t=$(date +%s); if declare -F "$1" >/dev/null; then "$@"; else timeout 1800 "$@"; fi >"$G/$n.log" 2>&1; echo $? >"$G/$n.rc"; echo $(($(date +%s) - t)) >"$G/$n.secs" ) & }
+  g() { local n=$1; shift; ( [ "${STEP_NICE:-0}" != 0 ] && renice -n "$STEP_NICE" -p "$(sh -c 'echo $PPID')" >/dev/null 2>&1; t=$(date +%s); if declare -F "$1" >/dev/null; then "$@"; else timeout 1800 "$@"; fi >"$G/$n.log" 2>&1; echo $? >"$G/$n.rc"; echo $(($(date +%s) - t)) >"$G/$n.secs" ) & }
   gm() { local n=$1; shift; g "$n" "$@"; eval "SP_$n=\$!"; }
+  # gs: a static step (typecheck, lint, fmt, regen, map, features) at LAND_STATIC_NICE (10) below the test steps. They ran
+  # at the unit shard's priority on its own cores: p90 typecheck 194 s, lint 202 s, regen 207 s against p50 67/76/69 s
+  # (docs/research/land-parity-2026-12-08.md #3), while the tests step (405-643 s) is the gate's wall time. Lowered, they
+  # still end before the tests and give way to the shard. LAND_STATIC_NICE=0 keeps them level.
+  gs() { STEP_NICE=${LAND_STATIC_NICE:-10} gm "$@"; }
   kill_group() { # kill_group <pid>: the job's group, plus its children's groups (GNU timeout puts its command in its own)
     local p=$1 c g groups=" -$p"
     for c in $(ps -o pid=,ppid= -A 2>/dev/null | awk -v p="$p" '$2 == p { print $1 }'); do
@@ -633,9 +638,9 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
   # Everything at once: the static checks are mostly cache hits, the unit selection is small, and the system gate is
   # the bundle smoke plus the system files the stack changed.
   set -m  # each step is its own process group: fail_fast ends the slow ones as a group
-  gm typecheck cached typecheck node --run typecheck; gm lint cached lint node --run lint; gm fmt cached fmt-check node --run fmt:check
-  gm regen cached regen-check node --run regen -- --check
-  gm map node verification/src/scratch/main.ts map --check; gm features node --run features:check
+  gs typecheck cached typecheck node --run typecheck; gs lint cached lint node --run lint; gs fmt cached fmt-check node --run fmt:check
+  gs regen cached regen-check node --run regen -- --check
+  gs map node verification/src/scratch/main.ts map --check; gs features node --run features:check
   gm tests unit_tests
   gm system pnpm exec vitest run --project system --maxWorkers=2 $SYSTEM_ALWAYS $(for t in $TESTS; do case $t in *.system.test.ts) echo "$t" ;; esac; done)
   fast_wait
