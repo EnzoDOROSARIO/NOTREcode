@@ -7,9 +7,10 @@ remote-cache plan.
 ## Usage
 
 ```sh
-node tooling/cache/main.ts run typecheck lint regen-check   # one JSON line per task: hit, or ran and stored
+node tooling/cache/main.ts run typecheck lint regen-check   # one JSON line per unit/task: hit, or ran and stored
 node tooling/cache/main.ts vitest [--project unit] [filter…] # per test file: only the files without a cached pass run
-node tooling/cache/main.ts key typecheck                    # the key and how many input files it covers
+node tooling/cache/main.ts vitest --plan [filter…]          # name the files that would run, and run nothing
+node tooling/cache/main.ts key typecheck                    # one key per typecheck unit
 node tooling/cache/main.ts keygen                           # a new Ed25519 seed (secret) and its public key
 node tooling/cache/main.ts audit --since 24h                # rerun what the store served today and report a disagreement
 ```
@@ -33,20 +34,38 @@ node tooling/cache/main.ts audit --since 24h                # rerun what the sto
    untracked. Ignored files never count.
 2. A task key hashes the task, its argv, the Node version, the platform, the installed dependency tree
    (`node_modules/.pnpm/lock.yaml`), its environment allowlist and every file under its roots plus every top-level file.
-3. A test file has a manifest (keyed by the file, its project and the global test inputs) listing the repository files
-   its last passing run imported, from Vite's module graph; the result key hashes those files' current content. The
-   global inputs are the toolchain, the `MAOCODE_*`/Node environment allowlist, and the tree outside the module graph:
-   every file git tracks that is not module-shaped, plus every top-level file, every `package.json` and the harness
-   roots (`tooling/test-leaks`, `patches`). A lane reads its fixtures through the FileSystem, and the graph holds
-   imports only, so no import edge would make its pass miss when a fixture changed.
-4. Only passes are stored, and only when the inputs did not change while the task ran — including the global inputs,
-   which are recomputed after the run, so a lane that rewrote a fixture stores nothing and the report says
-   `global inputs changed` — no test was retried or flaky and the run had no unhandled error. Only the `unit` project
-   is cached: `system` tests spawn processes the module graph cannot see.
+3. A test file is keyed by its own closure, never by the tree: the modules Vitest's record says its last run loaded, the
+   files main-check traced it reading, the listing of every folder it listed and whether each path it probed exists, plus
+   the toolchain (`node`, vitest, the installed `node_modules/.pnpm/lock.yaml`), the `MAOCODE_*`/Node environment allowlist
+   and the project's own inputs (its config and global setup modules). A changed plan, doc or unrelated plugin leaves the
+   key alone, so the file's pass still describes these bytes and it does not run. Before 2026-12-08 the key also carried a
+   hash of the whole tree outside the module graph, so any landing missed every file: 0 hits in 270 of 286 gates.
+4. A checkout with no record (a fresh clone, a fixture repository) has no closure to key: every file then falls back to
+   the whole-tree key — toolchain, environment and every file git tracks that is not module-shaped, every top-level file,
+   every `package.json` and the harness roots — so an unrecorded checkout reruns exactly as it always did. A `system`
+   file is never cached: it spawns processes no record sees.
+5. `typecheck` is keyed per unit instead of per tree: a workspace package whose own sources and whose dependencies'
+   sources did not move is skipped, and the units that moved run through one `tsrs` call over their include directories
+   (`run typecheck`, `tooling/cache/packages.ts`). The `outside` unit covers every tsconfig include directory no package
+   owns (`tooling/`, `docs/`, `deploy/*.ts`, the root configs) and hashes the packages its sources import, so a plugin's
+   change rechecks the tooling that uses it and nothing else.
+6. Only passes are stored, and only when the inputs did not change while the task ran — the project inputs are recomputed
+   after the run, so a lane that rewrote a fixture stores nothing and the report says `global inputs changed` — no test
+   was retried or flaky and the run had no unhandled error. A machine that cannot sign (no cache env on a lander) keeps
+   the check's own gate cache and stores no typecheck pass, so it runs exactly what it ran before this cache existed.
 
-Two limits of that key, neither of them claimed as covered: an edit to any tracked non-module file (a doc, a JSON, a
-fixture) misses every test file, which costs a rerun and never a wrong hit; and a module-shaped file a lane loads as
-data (a `.ts` fixture read through the FileSystem), or any path outside the tree, is still not an input.
+One limit of that key, not claimed as covered: a module-shaped file a lane loads as data (a `.ts` fixture read through the
+FileSystem) or a path outside the tree is an input only when the trace named it; a checkout with no trace and no record
+falls back to the whole-tree key above, which misses rather than guesses.
+
+## Measured
+
+2026-12-08, replaying the last 24 h of landing gates (both landers' gate records, 112 gates with a resolvable tree and
+110 consecutive pairs on the lander that gated them, keyed against the checkout's own record and trace). Before: the
+whole-tree key served 0 of 124,769 selected-file runs and 9.1% of 24,750 typecheck unit-runs (only when two gates had
+byte-identical trees). After: 50.5% of selected-file runs served — 30.3% on the full-run gates (where the selector
+refused to narrow) and 21.5% on the selections the gate consults — and 48.6% of unit-runs. The live gates agreed before
+the change: 270 of 286 gate records and 172 of the 181 `cache hits` lines in `land-queue.log` reported 0.
 
 ## Worker
 

@@ -14,7 +14,7 @@ export interface Task {
   readonly env: ReadonlyArray<string>
 }
 
-/** What `tsrs --noEmit` and the lint passes read (the land tool's `codeTrees`, plus the configs under `tooling`). */
+/** What the lint passes read (the land tool's `codeTrees`, plus the configs under `tooling`). */
 const codeTrees = [
   'acceptance',
   'evals',
@@ -35,7 +35,8 @@ const codeTrees = [
 const nodeEnv = ['NODE_OPTIONS', 'NODE_ENV', 'TZ']
 
 export const tasks: ReadonlyArray<Task> = [
-  { name: 'typecheck', command: ['node', '--run', 'typecheck'], roots: codeTrees, env: nodeEnv },
+  // `typecheck` is not a whole-tree task: it is keyed per package and per unit (see `packages.ts` and `runTypecheck`),
+  // so one plugin's change does not rerun the whole repository's typecheck.
   { name: 'lint', command: ['node', '--run', 'lint'], roots: codeTrees, env: nodeEnv },
   {
     // What `oxfmt --check` formats; the top-level files (README.md, AGENTS.md, .oxfmtrc.json) are inputs of every task.

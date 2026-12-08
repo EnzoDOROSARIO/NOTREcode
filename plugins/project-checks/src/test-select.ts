@@ -78,6 +78,7 @@ interface RecordedFiles {
  * checkout files it read, the folders it listed and the paths it probed, each relative to the checkout.
  */
 const FileTrace = Schema.Struct({ read: Schema.Array(Schema.String), listed: Schema.Array(Schema.String), probed: Schema.Array(Schema.String) })
+export type FileTrace = typeof FileTrace.Type
 
 /** `reads.json`, the merged trace main-check keeps beside Vitest's record (`tooling/land-shard/shard-unit.sh --record`). */
 const TraceFile = Schema.Struct({ version: Schema.Literal(1), files: Schema.Record(Schema.String, FileTrace) })
@@ -123,16 +124,33 @@ const foldTraces = (input: { readonly merged: Option.Option<string>; readonly fi
   return files.length === 0 ? Option.none() : Option.some(indexTraces(files.map(trace => [trace.file, trace] as const)))
 }
 
-/** The traces in the pinned cache directory: `reads.json` when main-check left one, else the files a traced run wrote. */
-const tracedReads = Effect.fn('test-select read traces')(function* (cwd: string) {
+/**
+ * What every unit test file read without importing it, as this checkout traced it: `reads.json` when main-check left one,
+ * else the files a traced run wrote. `none` when no traced run left anything, which is a checkout whose reads nothing can
+ * vouch for.
+ */
+export const traceOf = Effect.fn('test-select traces')(function* (cwd: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+  const decode = Schema.decodeUnknownOption(Schema.fromJsonString(TraceFile))
   const merged = yield* Effect.option(fs.readFileString(path.join(cwd, cacheDir, traceFile)))
-  if (Option.isSome(merged)) return foldTraces({ merged, files: [] })
+  if (Option.isSome(merged)) return Option.map(decode(merged.value), decoded => new Map(Object.entries(decoded.files)))
   const folder = path.join(cwd, cacheDir, traceFolder)
   const entries = yield* Effect.orElseSucceed(fs.readDirectory(folder), () => [])
+  const own = Schema.decodeUnknownOption(Schema.fromJsonString(TracedFile))
   const texts = yield* Effect.forEach(entries, entry => Effect.option(fs.readFileString(path.join(folder, entry))), { concurrency: 32 })
-  return foldTraces({ merged: Option.none(), files: texts.flatMap(Option.toArray) })
+  const files = new Map<string, FileTrace>()
+  for (const text of texts.flatMap(Option.toArray)) {
+    const decoded = own(text)
+    if (Option.isSome(decoded)) files.set(decoded.value.file, { read: decoded.value.read, listed: decoded.value.listed, probed: decoded.value.probed })
+  }
+  return files.size === 0 ? Option.none<Map<string, FileTrace>>() : Option.some(files)
+})
+
+/** The traces in the pinned cache directory, inverted to "which unit files touched this path". */
+const tracedReads = Effect.fn('test-select read traces')(function* (cwd: string) {
+  const files = yield* traceOf(cwd)
+  return Option.map(files, decoded => indexTraces([...decoded]))
 })
 
 /**
@@ -566,6 +584,32 @@ const foldRecords = Effect.fn('test-select fold records')(function* (input: { re
     }
   }
   return recorded.size === 0 ? Option.none<RecordedFiles>() : Option.some<RecordedFiles>({ files: recorded, inputs })
+})
+
+/**
+ * What a test file's pass depends on, from this checkout's own records: the modules its last recorded run loaded, plus
+ * the files it read, listed and probed without importing them. A content address can name these, so a pass earned for a
+ * file whose closure did not move is still true after an unrelated file landed.
+ */
+export interface CheckoutClosure {
+  /** Per unit test file (repo-relative): the repository files its last recorded run loaded, repo-relative. */
+  readonly files: ReadonlyMap<string, ReadonlyArray<string>>
+  /** The project's own inputs, repo-relative: its config modules and its global setup modules. */
+  readonly inputs: ReadonlyArray<string>
+}
+
+/**
+ * The unit record of this checkout, or `none` when no complete record exists (a fresh checkout, a run that never
+ * recorded, a record whose indices do not name its own modules).
+ */
+export const recordOf = Effect.fn('test-select record')(function* (cwd: string) {
+  const path = yield* Path.Path
+  const recorded = yield* recordedFiles(cwd)
+  if (Option.isNone(recorded)) return Option.none<CheckoutClosure>()
+  const relative = (file: string) => path.relative(cwd, file).split(path.sep).join('/')
+  const files = new Map<string, ReadonlyArray<string>>()
+  for (const [file, modules] of recorded.value.files) files.set(file, [...modules].map(relative).sort())
+  return Option.some<CheckoutClosure>({ files, inputs: [...recorded.value.inputs].map(relative).sort() })
 })
 
 /** One entry of `vitest list --filesOnly --json`: the module's absolute path and the project that collected it. */

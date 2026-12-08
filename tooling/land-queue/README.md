@@ -54,7 +54,9 @@ verdict or sat in its own wait.
    so a new lander starts from the last good test map. A host missing that state is healed from the mirror instead of
    blocking; one missing the clone or node+pnpm is skipped with the repair command named, and
    `setup-lander.sh` writes the config that names its layout (see Configuration). A lander.conf without `LANDER_CACHE_ENV`
-   gates uncached (correct, slower); the cache file is never copied.
+   gates uncached (correct, slower); the cache file is never copied. A gate asks that cache, before it sizes anything, which
+   files still need a run (`node tooling/cache/main.ts vitest --plan`): an unchanged test file is served by its own closure,
+   and only what moved is sharded (2026-12-08: 270 of 286 gates had 0 cache hits before this).
 7. **Probes are cached.** Each candidate's probe result (can land, or why not) is kept in `$LANDQ_DIR/probe/` for
    `LANDQ_PROBE_TTL` seconds (600), so a batch does not re-ssh every host. A batch that fails on its lander forgets that
    host at once, and an expired entry is reprobed; `landq.sh landers` prints the current answers.

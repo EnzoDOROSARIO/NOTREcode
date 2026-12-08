@@ -141,6 +141,23 @@ cached() { # cached <task>: the signed cache first; a checkout whose cache has n
   "$@"  # no such task, or the cache itself failed: never a verdict from an optimisation
 }
 
+# What still needs a run, before the gate sizes its work (2026-12-08): the per-file cache keys each test file by its
+# recorded imports and traced reads, so an unchanged file is served even when the rest of the tree moved. A cache that
+# cannot plan (no env on this host, an older tooling in the gated tree) prints the filters back: never less than before.
+planned() { # planned <filter>... → $G/cache-plan.json, and the files with no pass, one per line
+  local plan misses
+  # A gated tree older than the plan itself would run the filters as an ordinary vitest call: ask only a tree that has it.
+  grep -q 'missFiles' tooling/cache/cache.ts 2>/dev/null || { printf '%s\n' "$@"; return 0; }
+  plan=$($CACHE vitest --project unit --trust signed --plan "$@" 2>"$G/cache-plan.err") || plan=""
+  misses=$(node -e 'try{const l=process.argv[1].trim().split("\n").pop();console.log(JSON.parse(l).missFiles.join("\n"))}catch{process.exit(1)}' "$plan" 2>/dev/null) || { printf '%s\n' "$@"; return 0; }
+  printf '%s\n' "$plan" >"$G/cache-plan.json"
+  [ -z "$misses" ] || printf '%s\n' "$misses"
+}
+
+served() { # served: every file a plan asked for has a pass; the gate passes with the plan as its log
+  cp "$G/cache-plan.json" "$G/tests.log" 2>/dev/null || echo "every selected file served from the result cache" >"$G/tests.log"
+}
+
 unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   local sel files
   mkdir -p "$MAPDIR" && [ -f "$MAP" ] && cp "$MAP" "$MAPDIR/dependencies.json"
@@ -159,12 +176,19 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
     [ -n "$fb" ] && SELECTNOTE="$SELECTNOTE; fallback: $fb"
     echo "$SELECTNOTE" >"$G/select.note"
     [ -z "${files// /}" ] && { echo "nothing to run" >"$G/tests.log"; return 0; }
+    # Ask the cache before sizing anything: only what moved decides the budget, and an all-served selection runs nothing.
+    local misses; misses=$(planned $files | tr '\n' ' '); misses=$(echo $misses)
+    if [ -z "${misses// /}" ]; then
+      SELECTNOTE="$SELECTNOTE; every file served from the result cache"; echo "$SELECTNOTE" >"$G/select.note"
+      served; return 0
+    fi
+    [ "$(echo $misses | wc -w | tr -d ' ')" != "$(echo $files | wc -w | tr -d ' ')" ] && SELECTNOTE="$SELECTNOTE; $(echo $files | wc -w | tr -d ' ') selected, $(echo $misses | wc -w | tr -d ' ') need a run"
     local work; work=$(node -e '
       const fs = require("fs"); let known = {}; try { known = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).projects.unit.files } catch {}
       const ms = process.argv.slice(3).reduce((sum, f) => sum + (known[f]?.duration ?? 3000), 0);
-      console.log(Math.round(ms / 1000 / Number(process.argv[2])))' "$LANDER_TEST_MAP/results.json" "$SHARD_SPEED" $files)
+      console.log(Math.round(ms / 1000 / Number(process.argv[2])))' "$LANDER_TEST_MAP/results.json" "$SHARD_SPEED" $misses)
     if [ "$NO_SHARD" != 1 ] && [ "${work:-0}" -gt "$SHARD_ABOVE" ]; then
-      echo $files | tr ' ' '\n' >"$G/selected.files"
+      echo $misses | tr ' ' '\n' >"$G/selected.files"
       # Sharded like a full run, so the queue gives it the full budget: it reads FULL in select.note while the gate runs
       # (2026-12-07: a 2060-file selection on cachyos alone went over the 600 s selected budget three times).
       echo "$SELECTNOTE; ~${work}s here, sharded with the FULL budget" >"$G/select.note"
@@ -185,16 +209,25 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
     return $?
   fi
   local reason; reason=$(node -e 'const s=JSON.parse(process.argv[1]);console.log(s.reason+" "+(s.paths??[]).slice(0,3).join(","))' "$sel")
+  # The whole project is what the selector could not narrow. The cache still serves the files whose closure did not move,
+  # so a full gate shards only what moved instead of the 2000 files it used to (0 cache hits in 270 of 286 gates).
+  local misses; misses=$(planned | tr '\n' ' '); misses=$(echo $misses)
+  if [ -z "${misses// /}" ] && [ -s "$G/cache-plan.json" ]; then
+    SELECTNOTE="FULL: every unit file served from the result cache (selection refused: $reason)"; echo "$SELECTNOTE" >"$G/select.note"
+    served; return 0
+  fi
+  local fullnote=""; [ -n "$misses" ] && fullnote=" the cache serves $(node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop()).hits)}catch{console.log(0)}' "$G/cache-plan.json") file(s), $(echo $misses | wc -w | tr -d ' ') need a run"
   if [ "$NO_SHARD" = 1 ]; then
-    SELECTNOTE="FULL here, unsharded ($MAX_WORKERS workers): selection refused ($reason)"; echo "$SELECTNOTE" >"$G/select.note"
-    timeout 1800 pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" >"$G/tests.log" 2>&1
+    SELECTNOTE="FULL here, unsharded ($MAX_WORKERS workers): selection refused ($reason)$fullnote"; echo "$SELECTNOTE" >"$G/select.note"
+    timeout 1800 pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" $misses >"$G/tests.log" 2>&1
     return $?
   fi
-  SELECTNOTE="FULL sharded: selection refused ($reason)"; echo "$SELECTNOTE" >"$G/select.note"
+  SELECTNOTE="FULL sharded: selection refused ($reason)$fullnote"; echo "$SELECTNOTE" >"$G/select.note"
+  [ -n "$misses" ] && echo $misses | tr ' ' '\n' >"$G/selected.files"
   # 2026-12-07 (previous version: land-git.sh.bak-shard): the whole project ran on cachyos alone, 13-23 min at load
   # 30-60 and OOM-killed. shard-unit.sh splits it over this host, emi and cachyos by free capacity, retries a dead shard
   # on another host, and writes one merged log; rc 75 = a shard never completed (the host, not the line).
-  local rc; bash "$(helper shard-unit.sh tooling/land-shard)" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1; rc=$?
+  local rc; SHARD_FILES="$G/selected.files" bash "$(helper shard-unit.sh tooling/land-shard)" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1; rc=$?
   cp "$G/shards/tests.log" "$G/tests.log" 2>/dev/null || cp "$G/shards.out" "$G/tests.log"
   SELECTNOTE="$SELECTNOTE; $(cat "$G/shards/shards.note" 2>/dev/null)"; echo "$SELECTNOTE" >"$G/select.note"
   [ "$rc" = 75 ] && echo "full unit run: a shard never completed ($(cat "$G/shards/shards.note" 2>/dev/null))" >"$G/tests.host"
@@ -486,6 +519,10 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
   DERIVEDNOTE=""
   derived_owned && derived_fix
   HITS=$(cat "$G"/*.cache.json 2>/dev/null | grep -c '"hit":"')
+  # Per-file test hits are a count in the vitest report, not a `hit` line: a gate that serves unchanged files says so.
+  THITS=$(node -e 'try{const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop();console.log(JSON.parse(l).hits)}catch{console.log(0)}' "$G/tests.cache.json" 2>/dev/null || echo 0)
+  [ -s "$G/cache-plan.json" ] && [ ! -s "$G/tests.cache.json" ] && THITS=$(node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop()).hits)}catch{console.log(0)}' "$G/cache-plan.json" 2>/dev/null || echo 0)
+  HITS=$((HITS + THITS))
   GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE$STOPNOTE)"
   for n in typecheck lint fmt regen map features tests system; do
     [ -f "$G/$n.killed" ] && continue  # ended by fail_fast: its red is the cheap step's, named below

@@ -51,12 +51,20 @@ const sign = Effect.fn('cache entry sign')(function* (input: { readonly entry: E
   return { ...unsigned, signature: toBase64(signature) } satisfies Entry
 })
 
+/**
+ * The public keys this process has already imported, per base64 text: importing an Ed25519 key is milliseconds, and a
+ * typecheck run verifies one entry per unit — 231 of them on 2026-12-08, 10 s of the warm run before this map.
+ */
+const importedKeys = new Map<string, Signature.PublicKey>()
+
 /** Whether one of the trusted keys signed this entry, under the name it claims. */
 const verify = Effect.fn('cache entry verify')(function* (input: { readonly entry: Entry; readonly trusted: TrustedKeys }) {
   const service = yield* Signature.Signature
   const known = input.trusted.keys.find(key => key.name === input.entry.signer)
   if (known === undefined || input.entry.signature === undefined) return false
-  const publicKey = yield* Signature.publicKey(Signature.ed25519, fromBase64(known.publicKey))
+  const remembered = importedKeys.get(known.publicKey)
+  const publicKey = remembered === undefined ? yield* Signature.publicKey(Signature.ed25519, fromBase64(known.publicKey)) : remembered
+  if (remembered === undefined) importedKeys.set(known.publicKey, publicKey)
   return yield* service.verify(publicKey, fromBase64(input.entry.signature), signedBytes(input.entry))
 })
 

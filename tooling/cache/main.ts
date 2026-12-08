@@ -6,7 +6,7 @@ import { Config, Console, Effect, FileSystem, Layer, Option, Path, Schema, Stdio
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient } from 'effect/http'
 import { audit, type AuditOutcome, type AuditRow, exitCodeOf } from './audit.ts'
-import { type CacheContext, runTask, runVitest, type TaskOutcome, taskKey, type VitestOutcome, vitestOk } from './cache.ts'
+import { type CacheContext, runTask, runTypecheck, runVitest, type TaskOutcome, taskKey, type TypecheckOutcome, type VitestOutcome, vitestOk } from './cache.ts'
 import { readTree } from './inputs.ts'
 import {
   defaultSignerName,
@@ -25,14 +25,16 @@ import { tasks } from './tasks.ts'
 
 const usage = `node tooling/cache/main.ts <command>
 
-  run <task>...                 run typecheck | lint | fmt-check | regen-check unless a result for these exact inputs exists
+  run <task>...                 run lint | fmt-check | regen-check unless a result for these exact inputs exists
+  run typecheck                 run the packages and units whose sources or dependencies moved, unless a result exists
   vitest [--project <p>]... [filter]...
-                                run the test files that have no cached pass for their current imports
+                                run the test files that have no cached pass for their closure
+  vitest --plan ...             name the files that would run, and run nothing (a gate sizes its shards with it)
   audit [--since <24h|instant>] [--drop]
                                 rerun every task whose signed pass the store holds, with the cache unread, and report
                                 each task whose fresh verdict disagrees with the stored one (exit 1); --drop also
                                 deletes those entries from every store
-  key <task>                    print a task's key and input count
+  key <task>                    print a task's key and input count (typecheck: one key per unit)
   keygen [--name <machine>] [--print-seed]
                                 make this machine an Ed25519 key, kept 0600 under the local store; prints only the public
                                 half to enrol in tooling/cache/trusted-keys.json (--print-seed: print the seed instead, for
@@ -132,11 +134,26 @@ const taskNamed = (name: string) =>
 type Report =
   | TaskOutcome
   | (VitestOutcome & { readonly task: 'vitest' })
+  | (TypecheckOutcome & { readonly task: 'typecheck' })
   | { readonly task: string; readonly key: string; readonly inputs: number }
   | (AuditRow & { readonly audit: 'disagreement' })
   | (AuditOutcome & { readonly audit: 'summary' })
   | { readonly name: string; readonly publicKey: string; readonly file?: string }
   | { readonly enrolled: string; readonly changed: boolean; readonly file?: string }
+
+/** One `typecheck` report as lines a gate counts: one per unit, then the verdict. */
+const reportTypecheck = Effect.fn('cache report typecheck')(function* (outcome: TypecheckOutcome) {
+  for (const unit of outcome.units)
+    yield* report({
+      task: `typecheck ${unit.unit}`,
+      key: unit.key.slice(0, 12),
+      ok: outcome.ok,
+      hit: unit.hit,
+      millis: 0,
+      detail: unit.hit === undefined ? 'ran' : 'cached',
+    })
+  yield* report({ task: 'typecheck', key: '-', ok: outcome.ok, hit: undefined, millis: outcome.millis, detail: outcome.detail })
+})
 
 const report = (line: Report) => Console.log(JSON.stringify(line))
 
@@ -198,6 +215,12 @@ const program = Effect.gen(function* () {
       const context = yield* contextOf(rest)
       let failed = false
       for (const name of positional(rest)) {
+        if (name === 'typecheck') {
+          const outcome = yield* runTypecheck({ context })
+          failed ||= !outcome.ok
+          yield* reportTypecheck(outcome)
+          continue
+        }
         const outcome = yield* runTask({ task: yield* taskNamed(name), context })
         failed ||= !outcome.ok
         yield* report({ ...outcome, key: outcome.key.slice(0, 12) })
@@ -208,9 +231,10 @@ const program = Effect.gen(function* () {
     case 'vitest': {
       const context = yield* contextOf(rest)
       const projects = rest.flatMap((arg, index) => (rest[index - 1] === '--project' ? [arg] : []))
-      const outcome = yield* runVitest({ context, projects: projects.length === 0 ? ['unit'] : projects, filters: positional(rest), cacheable: ['unit'] })
+      const plan = rest.includes('--plan')
+      const outcome = yield* runVitest({ context, projects: projects.length === 0 ? ['unit'] : projects, filters: positional(rest), cacheable: ['unit'], plan })
       yield* report({ task: 'vitest', ...outcome })
-      if (!vitestOk(outcome)) yield* host.setExitCode(1)
+      if (!plan && !vitestOk(outcome)) yield* host.setExitCode(1)
       return
     }
     case 'audit': {
@@ -234,6 +258,11 @@ const program = Effect.gen(function* () {
     case 'key': {
       const context = yield* contextOf(rest)
       for (const name of positional(rest)) {
+        if (name === 'typecheck') {
+          const outcome = yield* runTypecheck({ context, plan: true })
+          for (const unit of outcome.units) yield* report({ task: `typecheck ${unit.unit}`, key: unit.key, inputs: 0 })
+          continue
+        }
         const tree = yield* readTree(context.cwd)
         yield* report({ task: name, ...(yield* taskKey({ task: yield* taskNamed(name), tree, context })) })
       }

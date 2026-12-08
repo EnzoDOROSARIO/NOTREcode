@@ -25,12 +25,13 @@ import { MachineLock } from './machine-lock.ts'
  */
 
 const usage = [
-  'node tooling/typecheck/main.ts [--all] [--no-cache] [-- <tsrs flags>]',
+  'node tooling/typecheck/main.ts [--all] [--include <dir>...] [--no-cache] [-- <tsrs flags>]',
   '',
   '`node --run typecheck`: typecheck the packages a change can reach, plus the incremental state tsrs keeps for them.',
   '`node --run typecheck:all`: typecheck the whole repository, as CI and `node --run land` do.',
   '',
   '--all        typecheck the whole repository',
+  '--include    typecheck these repo-relative directories (comma separated), as the result cache names the units that moved',
   '--no-cache   run tsrs even when no input changed',
   '-- <flags>   pass everything after -- to tsrs, over the whole repository, uncached',
   '',
@@ -231,6 +232,8 @@ const typecheck = Effect.fn('typecheck run')(function* (options: Parameters<type
 interface Arguments {
   readonly all: boolean
   readonly noCache: boolean
+  /** Repo-relative directories to check, when the result cache decided which units moved. */
+  readonly include: ReadonlyArray<string> | undefined
   readonly extra: ReadonlyArray<string>
 }
 
@@ -239,11 +242,27 @@ const flags = new Set(['--all', '--no-cache'])
 const parse = (args: ReadonlyArray<string>): Effect.Effect<Arguments, UsageError> => {
   const separator = args.indexOf('--')
   const head = separator === -1 ? args : args.slice(0, separator)
-  const unknown = head.filter(arg => !flags.has(arg))
-  if (unknown.length > 0) return Effect.fail(new UsageError({ message: `unknown argument ${unknown.join(' ')}`, hint: usage }))
+  const positional: Array<string> = []
+  for (let index = 0; index < head.length; index += 1) {
+    const arg = head[index] ?? ''
+    if (arg === '--include') {
+      const value = head[index + 1]
+      if (value === undefined) return Effect.fail(new UsageError({ message: '--include needs at least one directory', hint: usage }))
+      positional.push(...value.split(',').filter(entry => entry !== ''))
+      index += 1
+    } else if (arg.startsWith('--include='))
+      positional.push(
+        ...arg
+          .slice('--include='.length)
+          .split(',')
+          .filter(entry => entry !== ''),
+      )
+    else if (!flags.has(arg)) return Effect.fail(new UsageError({ message: `unknown argument ${arg}`, hint: usage }))
+  }
   return Effect.succeed({
     all: head.includes('--all'),
     noCache: head.includes('--no-cache'),
+    include: positional.length === 0 ? undefined : positional,
     extra: separator === -1 ? [] : args.slice(separator + 1),
   })
 }
@@ -267,15 +286,32 @@ const program = Effect.gen(function* () {
 
   const scoped = options.all
     ? undefined
-    : yield* Effect.gen(function* () {
-        const base = yield* baseOf({ root, configured: env['MAOCODE_TYPECHECK_BASE'] })
-        if (Option.isNone(base))
-          return { mode: 'all' as const, reason: 'no revision to compare against (git merge-base origin/main, main)', packages: [], include: [] }
-        const changed = yield* changedFilesOf({ root, base: base.value })
-        const packages = yield* packageScopesOf(root)
-        const include = yield* expandInclude({ root, include: config.include })
-        return plan({ changed, packages, include })
-      })
+    : options.include === undefined
+      ? yield* Effect.gen(function* () {
+          const base = yield* baseOf({ root, configured: env['MAOCODE_TYPECHECK_BASE'] })
+          if (Option.isNone(base))
+            return { mode: 'all' as const, reason: 'no revision to compare against (git merge-base origin/main, main)', packages: [], include: [] }
+          const changed = yield* changedFilesOf({ root, base: base.value })
+          const packages = yield* packageScopesOf(root)
+          const include = yield* expandInclude({ root, include: config.include })
+          return plan({ changed, packages, include })
+        })
+      : yield* Effect.gen(function* () {
+          // The result cache names the units that moved; a directory it names that is not there would check nothing.
+          for (const directory of options.include ?? []) {
+            const resolved = path.resolve(root, directory)
+            const inside = resolved === root || resolved.startsWith(`${root}${path.sep}`)
+            const info = yield* fs.stat(resolved).pipe(Effect.orElseSucceed((): { readonly type: string } | undefined => undefined))
+            if (!inside || info?.type !== 'Directory')
+              return yield* new UsageError({ message: `--include ${directory} is not a directory inside this checkout`, hint: usage })
+          }
+          return {
+            mode: 'affected' as const,
+            reason: `--include names ${options.include?.length ?? 0} unit directories`,
+            packages: [],
+            include: [...(options.include ?? [])],
+          }
+        })
 
   const chosen = scoped ?? { mode: 'all' as const, reason: '', packages: [], include: [] }
   if (options.all) yield* Console.log('typecheck: whole repository (--all)')
