@@ -868,6 +868,24 @@ takes back the runs the successor leased once their leases lapse; `mao serve res
 names its log. Proof: `test/serve-takeover.system.test.ts` (a successor killed at boot and just after it bound);
 design: plans/03-harness.md "Zero-downtime `mao serve` restart".
 
+### Running `mao serve` when one already runs
+
+A home runs one server, because two would run its triggers and schedules twice. `mao serve` on such a home therefore
+works instead of refusing (`src/commands/serve.ts`): every record names the build that wrote it
+(`servers/served.json`, schema 3), so:
+
+1. The same build — or a newer one than this CLI (`relationOf`, `src/shared-server/build-id.ts`) — prints
+   `already running at <url>` and a one-use login link minted by that server (the store the code belongs in is its own),
+   then exits 0. A `--port`/`--host` it cannot honour is named on the same line, never ignored in silence.
+2. An older build, or one no timestamp can order (a source run, a record written before the stamp), is taken over
+   exactly as `mao serve restart` does: handoff, drain, and a rollback that returns the home's claim to the server it
+   displaced when this one fails before binding.
+3. `--no-takeover` keeps the refusal. `--open` opens the printed login link in the default browser
+   (`src/browser-open.ts`: `BROWSER` when set, the platform opener otherwise, never from a test's own pipe).
+   `mao serve restart` prints its own fresh link for the same reason.
+
+Proof: `test/serve-once.system.test.ts` (sources) and `test/serve-running.system.test.ts` (the bundle).
+
 ## Backup and plugin scaffolds
 
 `mao backup create | preview | restore` and `mao plugins create` are generated from the runtime's `installation.*`

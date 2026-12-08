@@ -2,7 +2,7 @@ import { Host } from '@maocode/host'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path } from 'effect'
-import { buildKey, builtAtOf } from '../src/shared-server/build-id.ts'
+import { buildKey, builtAtOf, relationOf } from '../src/shared-server/build-id.ts'
 import { daemonEnvironment, envKey } from '../src/shared-server/environment.ts'
 import { readSharedServerSetting, sharedServerMode } from '../src/shared-server/setting.ts'
 import {
@@ -262,6 +262,24 @@ describe('shared server slot', () => {
     assert.strictEqual(builtAtOf(`${builtAt.toString(36)}-0a1b2c3d`), builtAt)
     assert.isUndefined(builtAtOf('source-0123456789abcdef'))
     assert.isUndefined(builtAtOf('nonsense'))
+  })
+
+  /**
+   * What `mao serve` decides from: the build a home already serves, against the one the command runs. Only two stamped
+   * builds are ordered; everything else is `different` and may not be read as `older`.
+   */
+  it('orders two stamped builds, and calls anything else different', () => {
+    const olderAt = 1_700_000_000_000
+    const newerAt = 1_700_000_060_000
+    const older = `${olderAt.toString(36)}-0a1b2c3d`
+    const newer = `${newerAt.toString(36)}-0a1b2c3d`
+    assert.strictEqual(relationOf({ mine: older, theirs: older }), 'same')
+    assert.strictEqual(relationOf({ mine: newer, theirs: older }), 'older', 'the running one is an older build')
+    assert.strictEqual(relationOf({ mine: older, theirs: newer }), 'newer', 'the running one is newer than this CLI')
+    assert.strictEqual(relationOf({ mine: 'source-0123456789abcdef', theirs: older }), 'different', 'a source run has no build time')
+    assert.strictEqual(relationOf({ mine: older, theirs: undefined }), 'different', 'a record written before the stamp existed')
+    assert.strictEqual(relationOf({ mine: older, theirs: 'nonsense' }), 'different')
+    assert.strictEqual(relationOf({ mine: newer, theirs: newer }), 'same')
   })
 
   it.effect('keys a source checkout by the hash of its root when the bundle injected no build id', () =>

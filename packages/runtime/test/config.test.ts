@@ -69,7 +69,8 @@ describe('config merge', () => {
       const dirs = yield* scratch
       const explicit = yield* loadConfig({ project: dirs.project }).pipe(Effect.provide(environment({ MAOCODE_HOME: dirs.home })))
       assert.deepInclude(explicit, { home: dirs.home, project: dirs.project, dataDir: `${dirs.home}/data`, sqlite: `${dirs.home}/data/maocode.sqlite` })
-      assert.deepStrictEqual(explicit.server, { host: '127.0.0.1', port: 7340, tokens: [], expose: ['@default'] })
+      // `server.restartReadyMs` says how long `mao serve restart` waits for the next server: 2 minutes by default.
+      assert.deepStrictEqual(explicit.server, { host: '127.0.0.1', port: 7340, tokens: [], expose: ['@default'], restartReadyMs: 120_000 })
       assert.deepStrictEqual(explicit.participant, { id: 'local', kind: 'human' }, 'the default identity of local calls')
       assert.deepStrictEqual([explicit.plugins.load, explicit.approvals.mode], ['watch', 'ask'])
       const fallback = yield* loadConfig({ project: null }).pipe(Effect.provide(environment({ HOME: dirs.project })))

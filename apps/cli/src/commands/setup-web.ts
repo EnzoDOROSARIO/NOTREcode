@@ -1,5 +1,6 @@
 import { webLogin } from '@maocode/web-auth/contracts'
 import { Effect, Option } from 'effect'
+import { browserOpen } from '../browser-open.ts'
 import { Output } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
 import { served } from '../served.ts'
@@ -28,7 +29,7 @@ export const setupWeb = Effect.fn('setup web open')(function* (options: { readon
         Effect.orElseSucceed(() => origin),
       )
       const url = setupLink.url(link)
-      const [first = '', ...rest] = setupLink.lines({ url, opened: yield* setupLink.open(url), serving: false })
+      const [first = '', ...rest] = setupLink.lines({ url, opened: yield* browserOpen.open({ url }), serving: false })
       yield* out.line(first)
       for (const line of rest) yield* out.status(line)
     }),

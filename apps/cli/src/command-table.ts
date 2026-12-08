@@ -370,9 +370,9 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     path: 'serve',
     featured: true,
     summary:
-      'Serve the transport (WebSocket + HTTP) and print its URL and the web login link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix.',
+      'Serve the transport (WebSocket + HTTP) and print its URL and the web login link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix. When this home already serves, it prints that address and a one-use login link and exits 0, or takes an older build over like `mao serve restart`; --no-takeover keeps the refusal, and --open opens the link in your browser.',
     target: local('runtime server profile (long-running)'),
-    json: '{url, wsUrl} once bound',
+    json: '{url, wsUrl} once bound; {url, alreadyRunning: true, link|null} when this home already serves',
     repl: false,
   },
   {
@@ -386,8 +386,8 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'serve restart',
     summary:
-      "Restart this home's `mao serve` on the installed build, interrupting nothing: the new server takes the port over, the old one finishes its turns.",
-    target: local('asks the running `mao serve` for serve.restart, then waits until the new one serves'),
+      "Restart this home's `mao serve` on the installed build, interrupting nothing: the new server takes the port over, the old one finishes its turns. Prints a fresh one-use login link once it serves; --open opens it.",
+    target: local('asks the running `mao serve` for serve.restart, then waits until the new one serves and mints a login link'),
     json: 'ServeRestarted',
     replaces: ['serve.restart'],
     repl: false,

@@ -97,6 +97,8 @@ export const runtimeSettings: RuntimeSettingTable = {
   'server.port': reconnect,
   'server.tokens': live,
   'server.expose': live,
+  // Read by `mao serve restart` on each run, so a longer boot wait applies to the next restart.
+  'server.restartReadyMs': live,
   'fleet.enabled': reconnect,
   'fleet.listen': reconnect,
   'fleet.leaseTtlMs': reconnect,

@@ -1,17 +1,23 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Fiber, FileSystem, Option, Path, Stream } from 'effect'
+import { Effect, FileSystem, Option, Path, Ref, Schedule, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { ServedAddress } from '../src/served.ts'
 
 const main = new URL('../src/main.ts', import.meta.url)
 
 /**
- * Two real `mao serve` processes: one home runs one server, because two would both run its triggers and schedules. The
- * second refuses before booting and names the first (pid, address) and how to open or stop it; another home still serves.
+ * A second `mao serve` on a home that already serves works instead of refusing (owner, 2026-12-07): the same build prints
+ * `already running at <url>` plus a one-use login link and exits 0, an older build is taken over exactly like
+ * `mao serve restart`, `--no-takeover` keeps the old refusal, and `--open` calls the browser opener `BROWSER` names. One
+ * home still runs one server, because two would both run its triggers and schedules.
+ *
+ * A source run's build is `source-<checkout>`, so "older" is faked where a build would record it: this file rewrites the
+ * home's `servers/served.json` with an older stamp, which is exactly what the next `mao serve` compares.
  */
-describe('mao serve: one server per home', () => {
+describe('mao serve: a home that already serves', () => {
   it.live(
-    'a second `mao serve` on the same home refuses and names the running one; a different home starts',
+    'opens the running server (link, exit 0), refuses with --no-takeover, opens the browser with --open, and takes an older build over',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -22,50 +28,175 @@ describe('mao serve: one server per home', () => {
         const home = path.join(root, 'home')
         const other = path.join(root, 'other')
         // HOME is the scratch root: the default `~/.maocode` is never the developer's own installation.
-        const envOf = (installation: string) => ({ HOME: root, MAOCODE_HOME: installation, MAOCODE_SHARED_SERVER: 'off', MAOCODE_OPEN: '0', NO_COLOR: '1' })
+        const envOf = (installation: string, extra: Readonly<Record<string, string>> = {}) => ({
+          HOME: root,
+          MAOCODE_HOME: installation,
+          MAOCODE_SHARED_SERVER: 'off',
+          MAOCODE_OPEN: '0',
+          NO_COLOR: '1',
+          ...extra,
+        })
 
-        /** A `mao serve` whose first `http://` line is its address; `None` when it exits first. */
-        const serve = (installation: string) =>
+        /** What a child printed, kept as it prints: a follower must drain both pipes for as long as the child runs. */
+        const collected = (child: ChildProcessSpawner.ChildProcessHandle) =>
           Effect.gen(function* () {
-            const child = yield* spawner.spawn(
-              ChildProcess.make('node', [script, 'serve', '--port', '0'], {
-                env: envOf(installation),
-                extendEnv: true,
-                stdin: 'ignore',
-                killSignal: 'SIGKILL',
-              }),
-            )
-            const stderr = yield* Effect.forkScoped(Stream.mkString(Stream.decodeText(child.stderr)))
-            const url = yield* child.stdout.pipe(
+            const stdout = yield* Ref.make('')
+            const stderr = yield* Ref.make('')
+            yield* child.stdout.pipe(
               Stream.decodeText,
-              Stream.splitLines,
-              Stream.filter(line => line.startsWith('http://')),
-              Stream.runHead,
+              Stream.runForEach(text => Ref.update(stdout, all => all + text)),
+              Effect.forkScoped,
             )
-            return { child, url, stderr }
+            yield* child.stderr.pipe(
+              Stream.decodeText,
+              Stream.runForEach(text => Ref.update(stderr, all => all + text)),
+              Effect.forkScoped,
+            )
+            return { stdout, stderr, text: () => Ref.get(stdout), errors: () => Ref.get(stderr) }
           })
 
-        const first = yield* serve(home)
-        assert.isTrue(Option.isSome(first.url), 'the first `mao serve` binds')
-        const url = Option.getOrElse(first.url, () => '')
+        const spawnOf = (options: { readonly installation: string; readonly args: ReadonlyArray<string>; readonly env?: Readonly<Record<string, string>> }) =>
+          spawner.spawn(
+            ChildProcess.make('node', [script, ...options.args], {
+              env: envOf(options.installation, options.env ?? {}),
+              extendEnv: true,
+              stdin: 'ignore',
+              killSignal: 'SIGKILL',
+            }),
+          )
 
-        const second = yield* serve(home)
-        assert.isTrue(Option.isNone(second.url), 'the second one never binds')
-        assert.strictEqual(Number(yield* second.child.exitCode), 1)
-        const refusal = yield* Fiber.join(second.stderr)
-        assert.include(refusal, `pid ${String(first.child.pid)})`, 'it names the running server')
-        assert.include(refusal, url, 'and where it answers')
-        assert.include(refusal, `kill ${String(first.child.pid)}`, 'and how to stop it')
-        assert.include(refusal, `MAOCODE_HOME=${home} mao web login`, 'and how to open it')
+        /** `mao <args>` against `installation`: its exit code and both outputs once it ends. */
+        const run = (options: { readonly installation: string; readonly args: ReadonlyArray<string>; readonly env?: Readonly<Record<string, string>> }) =>
+          Effect.gen(function* () {
+            const child = yield* spawnOf(options)
+            const output = yield* collected(child)
+            const code = yield* child.exitCode
+            return { code: Number(code), stdout: yield* output.text(), stderr: yield* output.errors() }
+          })
 
-        const elsewhere = yield* serve(other)
-        assert.isTrue(Option.isSome(elsewhere.url), 'another home has its own server')
-        assert.notStrictEqual(
-          Option.getOrElse(elsewhere.url, () => ''),
-          url,
+        /** Waits on a fact another process makes true, reading it every 100 ms, for at most `within`. */
+        const eventually = <A>(fact: Effect.Effect<A>, done: (value: A) => boolean, what: string, within: `${number} seconds` = '30 seconds') =>
+          fact.pipe(
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: done }),
+            Effect.timeoutOption(within),
+            Effect.flatMap(Option.match({ onNone: () => Effect.die(new Error(`timed out waiting for ${what}`)), onSome: Effect.succeed })),
+          )
+
+        /** A `mao serve` that stays up, with its address once it prints one. */
+        const serve = (options: { readonly installation: string; readonly args: ReadonlyArray<string>; readonly env?: Readonly<Record<string, string>> }) =>
+          Effect.gen(function* () {
+            const child = yield* spawnOf(options)
+            const output = yield* collected(child)
+            const text = yield* Effect.raceFirst(
+              eventually(output.text(), printed => printed.split('\n').some(candidate => candidate.startsWith('http://')), 'an address', '120 seconds'),
+              child.exitCode.pipe(
+                Effect.flatMap(code =>
+                  output
+                    .errors()
+                    .pipe(Effect.flatMap(errors => Effect.die(new Error(`mao serve exited ${Number(code)} before printing an address: ${errors}`)))),
+                ),
+              ),
+            )
+            const url = text.split('\n').find(candidate => candidate.startsWith('http://')) ?? ''
+            assert.notStrictEqual(url, '', `mao serve printed no address:\n${text}\n${yield* output.errors()}`)
+            return { child, url, output }
+          })
+
+        /** The address this home's record names, once `matches` accepts it; `None` while no record exists yet. */
+        const record = (matches: (address: ServedAddress) => boolean) =>
+          Effect.gen(function* () {
+            const text = yield* fs.readFileString(path.join(home, 'servers', 'served.json')).pipe(Effect.option)
+            if (Option.isNone(text)) return Option.none<ServedAddress>()
+            const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(ServedAddress))(text.value)
+            return Option.filter(decoded, matches)
+          })
+
+        const first = yield* serve({ installation: home, args: ['serve', '--port', '0'] })
+        const url = first.url
+        yield* eventually(
+          record(() => true),
+          Option.isSome,
+          'the running server to record its address',
         )
+
+        // 1. Same build: the command works — the running address, a one-use link (minted by that server), exit 0.
+        const same = yield* run({ installation: home, args: ['serve', '--port', '0'] })
+        assert.strictEqual(same.code, 0, `a second \`mao serve\` on the same build exits 0: ${same.stderr}`)
+        assert.include(same.stdout, `already running at ${url}`, 'it names the server that answers')
+        assert.match(same.stdout, /#login=[\w-]{10,}/u)
+
+        // A flag this command cannot honour is said out loud, not ignored in silence.
+        const flagged = yield* run({ installation: home, args: ['serve', '--port', '1'] })
+        assert.strictEqual(flagged.code, 0)
+        assert.include(flagged.stdout, `already running at ${url}`)
+        assert.include(flagged.stdout, '--port ignored (one server per home)')
+
+        // 2. --no-takeover keeps today's refusal: one server per home, named with how to open or stop it.
+        const refused = yield* run({ installation: home, args: ['serve', '--port', '0', '--no-takeover'] })
+        assert.strictEqual(refused.code, 1, 'with --no-takeover a second server is an error again')
+        assert.include(refused.stderr, 'two servers on one home would run its triggers and schedules twice')
+        assert.include(refused.stderr, url)
+        assert.include(refused.stderr, String(first.child.pid))
+
+        // 3. --open runs the browser opener `BROWSER` names, with the one-use link it printed.
+        const opened = path.join(root, 'opened')
+        const opener = path.join(root, 'opener.sh')
+        yield* fs.writeFileString(opener, `#!/bin/sh\nprintf '%s' "$1" > '${opened}'\n`)
+        yield* fs.chmod(opener, 0o755)
+        const withOpen = yield* run({
+          installation: home,
+          args: ['serve', '--port', '0', '--open'],
+          env: { BROWSER: opener, MAOCODE_OPEN: '1' },
+        })
+        assert.strictEqual(withOpen.code, 0, `--open still exits 0: ${withOpen.stderr}`)
+        assert.isTrue(yield* fs.exists(opened), 'the injected opener ran')
+        const printed = /web UI: (\S+)/u.exec(withOpen.stdout)?.[1] ?? ''
+        assert.include(printed, '#login=', 'the printed line is a login link')
+        assert.strictEqual((yield* fs.readFileString(opened)).trim(), printed, 'the browser was handed that same link')
+
+        // 4. `mao serve restart` prints the way in too: the owner could not find the web UI line after a restart.
+        const beforeRestart = Option.getOrThrow(yield* record(() => true))
+        const restarted = yield* run({ installation: home, args: ['serve', 'restart'] })
+        assert.strictEqual(restarted.code, 0, `mao serve restart: ${restarted.stderr}`)
+        assert.include(restarted.stdout, `restarted ${url}`)
+        assert.match(restarted.stdout, /web UI: \S+#login=\S+/u, 'the restart prints a fresh one-use link')
+        const afterRestart = Option.getOrThrow(
+          yield* eventually(
+            record(() => true),
+            found => Option.match(found, { onNone: () => false, onSome: next => next.pid !== beforeRestart.pid }),
+            'the restart successor to record itself',
+          ),
+        )
+        assert.notStrictEqual(afterRestart.pid, beforeRestart.pid, 'a new pid serves it now')
+
+        // 5. An older build is taken over as `mao serve restart` does: the port changes hands, the old one drains, and the
+        //    successor prints its own one-use link. The stamp is fixed, and older than any bundle the harness builds
+        //    (`mjuohs00` is 2026-01-01 in base36).
+        const currentRecord = Option.getOrThrow(yield* record(() => true))
+        yield* fs.writeFileString(path.join(home, 'servers', 'served.json'), JSON.stringify({ ...currentRecord, build: 'mjuohs00-0badc0de' }))
+        const successor = yield* serve({ installation: home, args: ['serve'] })
+        assert.strictEqual(successor.url, url, 'the successor serves the address it took over')
+        yield* eventually(
+          record(() => true),
+          found => Option.match(found, { onNone: () => false, onSome: next => next.pid !== currentRecord.pid }),
+          'the successor to record itself',
+        )
+        // The takeover is a status line on stderr (stdout stays the address and the link a script parses), then the link.
+        assert.include(
+          yield* successor.output.errors(),
+          `took ${url} over from pid ${String(currentRecord.pid)}`,
+          'it says it took the server over, in one line',
+        )
+        assert.match(yield* successor.output.text(), /#login=[\w-]{10,}/u, 'the takeover prints the one-use link too')
+        assert.isTrue(Option.isSome(yield* first.child.exitCode.pipe(Effect.timeoutOption('30 seconds'))), 'the replaced server drained and exited')
+        yield* successor.child.kill().pipe(Effect.ignore)
+        assert.isTrue(Option.isSome(yield* successor.child.exitCode.pipe(Effect.timeoutOption('30 seconds'))), 'the successor stopped')
+
+        // Another home still serves its own server, untouched.
+        const elsewhere = yield* serve({ installation: other, args: ['serve', '--port', '0'] })
+        assert.notStrictEqual(elsewhere.url, url)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Three `mao serve` processes from source (~2-4 s each to boot).
-    60_000,
+    // Several source `mao serve` processes (~2-4 s each to boot) and one takeover.
+    180_000,
   )
 })

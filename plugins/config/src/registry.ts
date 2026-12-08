@@ -180,6 +180,11 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
     default: ['@default'],
   },
   {
+    path: ['server', 'restartReadyMs'],
+    description: 'How long `mao serve restart` waits for the next server before it reports that the old one keeps serving, in milliseconds.',
+    default: 120_000,
+  },
+  {
     path: ['fleet', 'enabled'],
     description: 'Host the fleet coordinator in `mao serve`; then Fleet › Add a machine enrolls the first worker.',
     default: false,

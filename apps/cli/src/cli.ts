@@ -292,11 +292,19 @@ const serveInstall = Command.make(
     ),
 ).pipe(described('serve install'))
 
-const serveRestartCommand = Command.make('restart', {}, () =>
-  run(
-    () => import('./commands/serve-restart-client.ts'),
-    module => module.restartServe,
-  ),
+const serveRestartCommand = Command.make(
+  'restart',
+  {
+    open: Flag.Boolean('open').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription('Open the one-use login link in the default browser once the new server serves.'),
+    ),
+  },
+  config =>
+    run(
+      () => import('./commands/serve-restart-client.ts'),
+      module => module.restartServe({ open: config.open }),
+    ),
 ).pipe(described('serve restart'))
 
 const serve = Command.make(
@@ -314,11 +322,23 @@ const serve = Command.make(
         'Replace the `mao serve` this home runs on its port: boot first, take the port over, and let the old one finish its turns and exit (what `mao serve restart` starts).',
       ),
     ),
+    noTakeover: Flag.Boolean('no-takeover').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription('Refuse when this home already runs a `mao serve`, even an older build of it, instead of opening or taking it over.'),
+    ),
+    open: Flag.Boolean('open').pipe(Flag.withDefault(false), Flag.withDescription('Open the one-use login link in the default browser once it is printed.')),
   },
   config =>
     run(
       () => import('./commands/serve.ts'),
-      module => module.runServe({ port: Option.getOrUndefined(config.port), host: Option.getOrUndefined(config.host), takeover: config.takeover }),
+      module =>
+        module.runServe({
+          port: Option.getOrUndefined(config.port),
+          host: Option.getOrUndefined(config.host),
+          takeover: config.takeover,
+          noTakeover: config.noTakeover,
+          open: config.open,
+        }),
     ),
 ).pipe(described('serve'), Command.withSubcommands([serveInstall, serveRestartCommand]))
 

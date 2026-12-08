@@ -420,6 +420,11 @@ export const InstallationConfigFile = Schema.Struct({
        * binds or within this window gives the port back to this server. Default 30 s; `MAOCODE_SERVE_PROBATION_MS` overrides it.
        */
       probationMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3_600_000 }))),
+      /**
+       * How long `mao serve restart` waits for the next server to serve before it reports that the old one keeps serving,
+       * in milliseconds. Default 120 000 (2 minutes); raise it on a host whose boot is slow.
+       */
+      restartReadyMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 3_600_000 }))),
     }),
   ),
   /** `ALIAS → VARIABLE`. The key's `u` flag lets the pattern reach the JSON Schema, so a form keeps the value type. */
@@ -476,6 +481,8 @@ export const MaocodeConfig = Schema.Struct({
     maxFrameBytes: Schema.optionalKey(Schema.Int),
     maxInFlight: Schema.optionalKey(Schema.Int),
     probationMs: Schema.optionalKey(Schema.Int),
+    /** `mao serve restart`'s readiness wait (`server.restartReadyMs`), 120 000 by default. */
+    restartReadyMs: Schema.Int,
   }),
   fleet: Schema.Struct({
     enabled: Schema.Boolean,
@@ -511,7 +518,7 @@ export type MaocodeConfig = typeof MaocodeConfig.Type
 export class RuntimeConfig extends Context.Service<RuntimeConfig, MaocodeConfig>()('maocode/runtime/RuntimeConfig') {}
 
 /** The profile service lives in the contracts so a plugin reads it without depending on this package. */
-export { RuntimeProfile } from '@maocode/runtime-contracts/profile'
+export { RuntimeLocations, RuntimeProfile } from '@maocode/runtime-contracts/profile'
 
 export class InvalidConfig extends Schema.TaggedError<InvalidConfig>()('InvalidConfig', {
   file: Schema.NullOr(Schema.String),
@@ -536,6 +543,7 @@ const serverSettings = (file: InstallationConfigFile['server']): MaocodeConfig['
     port: file?.port ?? defaultPort,
     tokens: file?.tokens ?? [],
     expose: file?.expose ?? [defaultExposure],
+    restartReadyMs: file?.restartReadyMs ?? 2 * 60_000,
   }
   if (file?.maxFrameBytes !== undefined) server.maxFrameBytes = file.maxFrameBytes
   if (file?.maxInFlight !== undefined) server.maxInFlight = file.maxInFlight

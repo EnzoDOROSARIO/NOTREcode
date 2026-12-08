@@ -23,6 +23,25 @@ export const builtAtOf = (id: string): number | undefined => {
   return Number.isSafeInteger(builtAt) ? builtAt : undefined
 }
 
+/**
+ * How the build a home already serves compares with the one about to serve. `same` is the build itself; `newer` and
+ * `older` need both ids to carry a build timestamp; `different` is any pair no timestamp orders (a source run against a
+ * bundle, two checkouts, a record written before the stamp existed), which the caller may not read as `older`.
+ */
+export type BuildRelation = 'same' | 'newer' | 'older' | 'different'
+
+/** Two build ids, ordered when both carry their build time (`mao serve` deciding to take a home over). */
+export const relationOf = (options: { readonly mine: string; readonly theirs: string | undefined }): BuildRelation => {
+  if (options.theirs === undefined) return 'different'
+  if (options.mine === options.theirs) return 'same'
+  const mine = builtAtOf(options.mine)
+  const theirs = builtAtOf(options.theirs)
+  if (mine === undefined || theirs === undefined) return 'different'
+  if (theirs > mine) return 'newer'
+  if (theirs < mine) return 'older'
+  return 'different'
+}
+
 const encoder = new TextEncoder()
 
 /**
