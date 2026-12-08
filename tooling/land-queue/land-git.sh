@@ -445,10 +445,28 @@ merge_markdown() {
   node "$W/tooling/land-line/merge-tool.ts" "$d/base" "$d/main" "$d/line" "$W/$f" "$f" >"$d/out" 2>&1
 }
 
+# A package directory the tree deleted keeps its ignored content behind: `git clean -fd` never removes a file git ignores,
+# so a deleted package survives as a directory holding only its `node_modules`. A walk over the tree then reads a package
+# that is not there (2026-12-08: `plugins/price-tag/` left one, and the notes' backticked `plugins/price-tag/test/quote.test.ts`
+# became a live path with a missing file, refusing four lines across two landers). A directory under apps, packages or plugins
+# that git tracks no file in is not part of the build: drop it before the gate reads the tree.
+drop_stale_package_dirs() { # run in $W after the checkout; prints STALE_PKGDIR for every directory it drops
+  local dir removed=""
+  for dir in apps/*/ packages/*/ plugins/*/; do
+    [ -d "$dir" ] || continue
+    [ -z "$(git ls-files -- "$dir" 2>/dev/null | head -1)" ] || continue
+    rm -rf "$dir"
+    removed="$removed ${dir%/}"
+  done
+  [ -n "$removed" ] && echo "STALE_PKGDIR dropped:$removed"
+  return 0
+}
+
 stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP verdicts for the ones it drops
   cd "$R" && git fetch -q origin
   [ -d "$W" ] || git worktree add -f -q "$W" origin/main
   cd "$W" && git rebase --abort >/dev/null 2>&1; git checkout -q -f -B _lander origin/main && git clean -fdq -e node_modules
+  drop_stale_package_dirs
   # Gitignored generated output survives `git clean` and leaked one line's build into the next line's gates (2026-12-06):
   # wipe it, keeping only Vitest's dependency map (unit_tests restores main-check's copy over it anyway).
   rm -rf docs/site/src/generated apps/*/dist
