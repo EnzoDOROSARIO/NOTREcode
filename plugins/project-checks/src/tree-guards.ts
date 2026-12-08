@@ -4,9 +4,15 @@
  * a test file imported, so a change these files would catch selects none of them: on 2026-12-06 twelve of the 27 red
  * files on main were in this list, and every landing gate (which ran the changed files) passed over them.
  *
- * Measured on emi (4 workers): the repository scanners 26 s, the builds 35 s, `apps/web/test/bundle-budget.test.ts`
- * (three web builds, 33 s) the long pole. Keep the whole list well under a minute: a slow guard is split or made cheap,
- * not dropped. `*` stays inside one path segment.
+ * Measured on emi (4 workers): the repository scanners 26 s, the builds 35 s, the long pole. Keep the whole list well
+ * under a minute: a slow guard is split or made cheap, not dropped.
+ *
+ * The two files that bundle the web UI for a budget or a scene check are not here (2026-12-08): Vite reads the page
+ * sources, the test process never imports them, so they are selected by `webBuildInputs` in `test-select.ts` when a
+ * change touches those sources, and by main-check's whole unit project after every push. As guards they cost the
+ * landed gate 43 recorded seconds on every landing that leaves them alone (`results.json`, 84acee08).
+ *
+ * `*` stays inside one path segment.
  */
 export const treeGuards: ReadonlyArray<string> = [
   // Repository scanners.
@@ -51,8 +57,6 @@ export const treeGuards: ReadonlyArray<string> = [
   'apps/cli/test/entry-chunk.test.ts',
   'apps/cli/test/thin-import-graph.test.ts',
   'apps/web/test/boot-preload.test.ts',
-  'apps/web/test/bundle-budget.test.ts',
-  'apps/web/test/scenes-production.test.ts',
   'apps/web/test/styles.test.ts',
   'packages/docklayout/test/bundle-budget.test.ts',
   'packages/sdk/test/browser-bundle-size.test.ts',

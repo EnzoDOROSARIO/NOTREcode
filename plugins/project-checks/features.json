@@ -205,7 +205,7 @@
         },
         {
           "kind": "unit",
-          "file": "plugins/project-checks/test/test-select.test.ts",
+          "file": "plugins/project-checks/test/test-select-checks.test.ts",
           "test": "answers from a folder inside the checkout, and names the checkout and the base it read"
         },
         {

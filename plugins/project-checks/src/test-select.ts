@@ -468,6 +468,25 @@ const captureInput = (path: string) =>
 
 const captureReaderPatterns = ['tooling/capture-freshness/test/*.test.ts'].map(segmentPattern)
 
+/**
+ * The web UI's production bundle: two unit files build it and read the modules Vite rendered
+ * (`apps/web/test/bundle-budget.test.ts` measures the page's gzip budgets, `apps/web/test/scenes-production.test.ts`
+ * proves no chunk holds the scene tooling or the viewer). Vite reads the page sources; the test process never imports a
+ * view, a shell component or a plugin's `ui/scenes.ts`, so no record can name these files for such a change. A change to
+ * those sources selects both, and nothing else does: as tree guards they cost the landed gate 43 recorded seconds on
+ * every landing (`results.json`, 84acee08) before the pushed main's whole unit project runs them again.
+ */
+const webBuildTests: ReadonlySet<string> = new Set(['apps/web/test/bundle-budget.test.ts', 'apps/web/test/scenes-production.test.ts'])
+
+/** The sources Vite resolves into the app or the scene viewer: every one of them is an input of the bundle checks. */
+const webBuildInputs: ReadonlyArray<RegExp> = [
+  /^apps\/web\/src\//u,
+  /^apps\/web\/sandbox\//u,
+  /^apps\/web\/index\.html$/u,
+  /^tooling\/ui-scenes\//u,
+  /^plugins\/[^/]+\/ui\/scenes\.ts$/u,
+]
+
 const dependencyFields = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']
 
 /**
@@ -962,6 +981,9 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   // Also with a trace: a folder `import.meta.glob` finds is listed by Vite in the main process, which no worker trace sees.
   const loaders = folderLoaders({ root, records: records.value.files, added: newModules })
   const captures = changes.some(change => captureInput(change.path)) ? universe.filter(file => captureReaderPatterns.some(pattern => pattern.test(file))) : []
+  // The web build checks read the modules Vite resolves from the page sources, not the modules they import: a change to
+  // a view, a sandbox page or a plugin's scene declaration reaches them, a docs, CLI or plugin landing does not.
+  const buildReaders = changes.some(change => webBuildInputs.some(pattern => pattern.test(change.path))) ? universe.filter(file => webBuildTests.has(file)) : []
   // The importers the lockfile edit reaches: their own unit files, and every unit file that loaded one of their modules.
   const reachedImporters = new Set([...(impact?._tag === 'Importers' ? impact.importers : []), ...packageDirs])
   const owned = (file: string) => reachedImporters.has(LockfileImpact.owner(lockImporters, file))
@@ -975,7 +997,7 @@ const answer = Effect.fn('test-select answer')(function* (input: {
     changed: changes,
     universe,
     cwd: root,
-    readers: [...new Set([...tables, ...guards, ...readers, ...loaders, ...captures, ...consumers, ...tracedFiles, ...fallbackFiles])],
+    readers: [...new Set([...tables, ...guards, ...readers, ...loaders, ...captures, ...buildReaders, ...consumers, ...tracedFiles, ...fallbackFiles])],
   })
   const selected = { _tag: 'Selected' as const, files, recorded: files.length - unrecorded.length, unrecorded }
   // The receipt: what the answer carries that no recorded import edge can, so a reader can tell a file the shape of
@@ -986,6 +1008,7 @@ const answer = Effect.fn('test-select answer')(function* (input: {
     ...(marks.length > 0 ? (['path-readers'] as const) : []),
     ...(newModules.length > 0 ? (['folder-loaders'] as const) : []),
     ...(captures.length > 0 ? (['capture-readers'] as const) : []),
+    ...(buildReaders.length > 0 ? (['web-build-readers'] as const) : []),
     ...(impact?._tag === 'Importers' ? (['lockfile-consumers'] as const) : []),
     ...(packageDirs.size > 0 ? (['package-consumers'] as const) : []),
     ...(tracedFiles.size > 0 ? (['traced-readers'] as const) : []),

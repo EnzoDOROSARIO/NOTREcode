@@ -286,6 +286,7 @@ export const Selection = Schema.Union([
           'path-readers',
           'folder-loaders',
           'capture-readers',
+          'web-build-readers',
           'lockfile-consumers',
           'package-consumers',
           'traced-readers',

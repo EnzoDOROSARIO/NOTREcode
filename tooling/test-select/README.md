@@ -131,6 +131,27 @@ paths that are not toolchain — a plugin command, a generated index, a features
 The selection also says so: `Selected.added` carries `['table-readers']`, `node --run test:select` prints
 `added: table-readers` at the end of its summary line, and the land gate's receipt says `plus table-readers`.
 
+## A page source: the web bundle checks
+
+The two unit files that build the web UI and read what Vite rendered (`apps/web/test/bundle-budget.test.ts` measures the
+page's gzip budgets, `apps/web/test/scenes-production.test.ts` proves no chunk holds the scene tooling or the viewer) call
+the bundler; the test process imports neither a view, a shell component nor a plugin's `ui/scenes.ts`. So a change to a
+page source reaches them through no import, exactly like the table readers above.
+
+They were tree guards until 2026-12-08, which cost the landed gate their 43 recorded seconds on every landing
+(`results.json`, 84acee08). Now a change to one of these adds both:
+
+| A changed path that…                  | Example                                          |
+| ------------------------------------- | ------------------------------------------------ |
+| is a page source                      | `apps/web/src/web/views/x.ts`                    |
+| is the scene viewer or the sandbox    | `apps/web/sandbox/serve.ts`                      |
+| is the page entry or its Vite config  | `apps/web/index.html`, `apps/web/vite.config.ts` |
+| is the scene tooling or a declaration | `tooling/ui-scenes/**`, `plugins/*/ui/scenes.ts` |
+
+`webBuildInputs` and `webBuildTests` in `plugins/project-checks/src/test-select.ts` hold them; the receipt says
+`web-build-readers`, and every other landing leaves them to main-check's whole unit project after the push. A page source
+no record names is still `unrecorded-input` and runs the whole project, which covers them too.
+
 ## Usage
 
 ```sh
@@ -209,16 +230,19 @@ Both are what the bench measured on a git worktree, restated for a jj workspace;
 
 ## Tests
 
-`plugins/project-checks/test/test-select.test.ts` builds one scratch jj repository with its own `unit` project and its
-own `node_modules/.vitest`, records it with a real Vitest run, and asks the tool for its answer twelve times: no record, a
-recorded edit (one file), the same edit selected twice with a run in between, a test file the record does not know, an
-edit to a module the config imports, an edit to a module the global setup imports, a new unit test file, a toolchain
-edit, an added file, a deleted file, a rename, and an edit to a tracked data file one test file reads at run time through
-the Effect filesystem — the one edit no import edge can name. Then `checks.select`, through a kernel whose thread
-workspace is a subfolder of the fixture: it resolves the checkout from there, names the root and the base it read,
-answers a folder outside any checkout with the recovery hint, and exposes exactly one tool entry. Real processes, no
-mocks, because the contract is three of them: `jj`, the record file in the middle, and `vitest list` for the universe of
-test files.
+`plugins/project-checks/test/test-select.test.ts` (the selection cases), `-traces`, `-record`, `-checks` and
+`-web-build` share one fixture (`test-select-fixture.ts`): a scratch jj repository with its own `unit` project and its own
+`node_modules/.vitest`, recorded with a real Vitest run. Split per concern on 2026-12-08 (case shares 50.9 / 24.5 / 17.1 /
+7.5 %, plus the web build rule) so a change selects the part it touches. The selection file asks for the answer twelve
+times: no record, a recorded edit (one file), the same edit selected twice with a run in between, a test file the record
+does not know, an edit to a module the config imports, an edit to a module the global setup imports, a new unit test file,
+a toolchain edit, an added file, a deleted file, a rename, and an edit to a tracked data file one test file reads at run
+time through the Effect filesystem — the one edit no import edge can name. The `-checks` file runs `checks.select`,
+through a kernel whose thread workspace is a subfolder of the fixture: it resolves the checkout from there, names the root
+and the base it read, answers a folder outside any checkout with the recovery hint, and exposes exactly one tool entry.
+The `-traces` file answers what main-check's traced run leaves beside the record, the `-record` file what a damaged row
+must not be trusted for, and `-web-build` the page-source rule above. Real processes, no mocks, because the contract is
+three of them: `jj`, the record file in the middle, and `vitest list` for the universe of test files.
 
 `tooling/test-select/test/run.system.test.ts` runs the entry itself in a scratch Git checkout: the entry is copied in (a
 symlink would resolve back to this checkout, and the answer would be about the wrong change) and resolves the packages
