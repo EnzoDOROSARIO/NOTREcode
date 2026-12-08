@@ -1035,27 +1035,46 @@ export const makeAccounts = (deps: AccountsDeps) => {
       yield* Effect.annotateCurrentSpan({ 'reads.count': pending.length, 'reads.settled': settled })
     }
     const now = yield* Clock.currentTimeMillis
-    const states = yield* deps.store.states(considered.map(stored => stored.account.id))
-    const candidates: Array<Candidate> = []
-    for (const stored of considered) {
-      const state = states.get(stored.account.id)
-      if (state === undefined) continue
-      if (state.auth?.state === 'unauthenticated') {
-        skipped.push({ account: stored.account.id, reason: `signed out: ${state.auth.detail}` })
-        continue
+    const classify = (readings: ReadonlyMap<string, AccountState>, at: number) => {
+      const usable: Array<Candidate> = []
+      const why: Array<Skipped> = []
+      for (const stored of considered) {
+        const state = readings.get(stored.account.id)
+        if (state === undefined) continue
+        if (state.auth?.state === 'unauthenticated') {
+          why.push({ account: stored.account.id, reason: `signed out: ${state.auth.detail}` })
+          continue
+        }
+        const effective = effectiveQuota(state, at)
+        const exhaustedUntil = state.exhaustedUntil !== null && state.exhaustedUntil > at ? state.exhaustedUntil : null
+        if (effective?.exhausted === true || exhaustedUntil !== null) {
+          const until = effective?.exhaustedUntil ?? exhaustedUntil
+          why.push({
+            account: stored.account.id,
+            reason: `quota exhausted${until === null ? '' : ` until ${new Date(until).toISOString()}`}${effective?.reason ? ` (${effective.reason})` : ''}`,
+          })
+          continue
+        }
+        usable.push({ account: stored.account, remainingPercent: effective?.remainingPercent ?? null, lastUsedAt: state.lastUsedAt })
       }
-      const effective = effectiveQuota(state, now)
-      const exhaustedUntil = state.exhaustedUntil !== null && state.exhaustedUntil > now ? state.exhaustedUntil : null
-      if (effective?.exhausted === true || exhaustedUntil !== null) {
-        const until = effective?.exhaustedUntil ?? exhaustedUntil
-        skipped.push({
-          account: stored.account.id,
-          reason: `quota exhausted${until === null ? '' : ` until ${new Date(until).toISOString()}`}${effective?.reason ? ` (${effective.reason})` : ''}`,
-        })
-        continue
-      }
-      candidates.push({ account: stored.account, remainingPercent: effective?.remainingPercent ?? null, lastUsedAt: state.lastUsedAt })
+      return { usable, why }
     }
+    let reading = classify(yield* deps.store.states(considered.map(stored => stored.account.id)), now)
+    /**
+     * A recorded sign-out can be older than the person's fix: they exported the key, or signed the CLI in again in
+     * another shell, and only `accounts.status` would say so today. A turn is about to be refused on that record, so it
+     * is re-probed once first: the refusal then names what is true now, and a turn that would work is not dead-ended.
+     */
+    if (reading.usable.length === 0) {
+      const recorded = yield* deps.store.states(considered.map(stored => stored.account.id))
+      const signedOut = considered.filter(stored => recorded.get(stored.account.id)?.auth?.state === 'unauthenticated')
+      if (signedOut.length > 0) {
+        yield* Effect.forEach(signedOut, stored => Effect.ignore(status(stored.account.id)), { concurrency: 'unbounded', discard: true })
+        reading = classify(yield* deps.store.states(considered.map(stored => stored.account.id)), yield* Clock.currentTimeMillis)
+      }
+    }
+    skipped.push(...reading.why)
+    const candidates = reading.usable
     if (candidates.length === 0)
       return yield* new NoAccountAvailable({
         kind: input.kind,

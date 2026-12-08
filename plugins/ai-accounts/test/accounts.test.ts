@@ -298,6 +298,20 @@ describe('accounts.select', () => {
     }),
   )
 
+  it.effect('a recorded sign-out is re-probed before a turn is refused: the key exported since is found', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      const added = yield* kernel.invoke(accountsAdd, { kind: 'api', provider: 'deepseek', secret: 'secret:DEEPSEEK_KEY' })
+      // The key was not in the environment when the reading was taken, so a fresh sign-out is on record.
+      const signedOut = yield* Effect.flip(kernel.invoke(accountsSelect, { kind: 'api', provider: 'deepseek' }).pipe(withEnv({})))
+      assert(signedOut._tag === 'NoAccountAvailable')
+      assert.match(signedOut.skipped.find(entry => entry.account === added.id)?.reason ?? '', /signed out/)
+      // The person exported the key in their shell: the next turn finds it, with no `mao accounts status` in between.
+      const selected = yield* kernel.invoke(accountsSelect, { kind: 'api', provider: 'deepseek' }).pipe(withEnv({ DEEPSEEK_KEY: sentinel }))
+      assert.strictEqual(selected.account.id, added.id)
+    }),
+  )
+
   it.effect('labels and hosts narrow the candidates; an unknown strategy says which ones exist', () =>
     Effect.gen(function* () {
       const { kernel } = yield* accountsKernel()
