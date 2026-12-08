@@ -1,0 +1,47 @@
+# Page regions, built (r85 forms round, 2026-12-07)
+
+The owner's third complaint: Layout › Page regions was a record keyed by region id (`statusbar.items`), each region three
+token lists of raw item ids (`host-monitor.cpu`): Hidden, Order, Shown. Design and references:
+[settings-forms-2026-12-07.md](settings-forms-2026-12-07.md) (§ Layout › Page regions).
+
+## What it is now
+
+One card per region, titled for a person with its technical id as the caption, and the region's items split into two
+zones:
+
+| Before                                            | Now                                                                                | Reference                              |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------- |
+| A row per region id, its three lists as token boxes | A card per region: `Status bar` / `statusbar.items`, the items under their own names | iOS Control Center (Included / More), Android quick settings |
+| Raw ids in every list                             | `Memory host-monitor.memory`, the id quiet beside the name                         | VS Code status bar menu                |
+| Three lists per region, no way to see the region  | `Shown (6)` in draw order, then `Available`, one `Hide` / `Add` per item            | iOS Control Center's +/−              |
+| Only a mouse could reorder                        | Drag a shown item (a mouse) or Alt+↑/↓ on its row (a keyboard); Hide/Add by click  | VS Code, Linear's list rows            |
+| An id whose plugin is off stayed a dead string    | Kept in its zone, so a plugin turned off loses no preference                        | —                                      |
+
+## How the page declares itself
+
+The names are the page's own data, not a settings view's:
+
+1. `packages/runtime/src/regions-page.ts` lists every arrangeable region (its slot, the person's name for it) and the
+   items each slot holds by name, copied from what the items' plugins declare (`ui.contributions`).
+2. That declaration rides on `web.regions`' own schema as the `x-regions` annotation
+   (`packages/runtime/src/web-builtin.ts`), and `plugins/config/src/registry.ts` passes `x-regions` through to the form
+   beside `x-unit` and `x-source` (the only annotations the registry sends).
+3. `apps/web/src/web/views/setting-shape.ts` reads `x-regions` into the record's shape; `setting-controls.ts` draws a
+   record with regions as cards and every other record as before.
+
+An item a plugin adds later reads by its id until `regions-page.ts` names it: declared as data, generic when
+undeclared (golden rule 16).
+
+## Captures
+
+`apps/web/artifacts/improve-r85/regions-page-{desktop,phone}.png`, one scratch instance, `web.regions` seeded with a
+status bar layout (three shown in order, two hidden) and a thread-header layout. The General page is long, so the
+captures apply Settings' own search (`regions`) to bring the card on screen; that is the same card the General topic
+draws.
+
+## Left
+
+1. The names are a copy in `regions-page.ts`: when a plugin renames an item, that copy follows by hand. A generated
+   version would read `ui.contributions` at build time; not built.
+2. Reordering a shown item across the hidden ones (Insert Before / After like VS Code) is only drag and Alt+↑/↓ now.
+3. No council round for this screen in this session (round budget), stated as a gap.

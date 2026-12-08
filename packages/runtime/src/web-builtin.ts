@@ -1,3 +1,4 @@
+import { pageRegions } from './regions-page.ts'
 import { settingSourceKey } from './settings.ts'
 import { Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
@@ -74,8 +75,10 @@ const WebConfig = Schema.Struct({
       }),
     ).annotate({
       description:
-        "Per region of the page (`thread.header`, `thread.composer.meter`, `statusbar.items`…), the item ids to hide, the ids drawn first in that order, and the items offered hidden (a host reading) that you added, the core ones (`core:title`) and plugins' alike. The status bar's items menu and a drag between its items write it. Every open page follows a change.",
+        "Per region of the page (`thread.header`, `thread.composer.meter`, `statusbar.items`…), the item ids to hide, the ids drawn first in that order, and the items offered hidden (a host reading) that you added, the core ones (`core:title`) and plugins' alike. The status bar's items menu and a drag between its items write it. Settings' Page regions shows one card per region with its items by name. Every open page follows a change.",
       default: {},
+      // Every region the web page declares: its name, its slot, and the items that slot lists by name (`regions-page.ts`).
+      'x-regions': pageRegions,
     }),
   ),
   panelNames: Schema.optionalKey(

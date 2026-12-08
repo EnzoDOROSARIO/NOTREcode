@@ -63,7 +63,12 @@ export type Shape = (
       /** The query listing the ids the list may hold (`x-source`): a person picks them and drags them into order. */
       readonly source?: SettingSource
     }
-  | { readonly kind: 'record'; readonly value: Shape }
+  | {
+      readonly kind: 'record'
+      readonly value: Shape
+      /** Each region's name, slot and named items, from the record's `x-regions` (`web.regions`). */
+      readonly regions?: ReadonlyMap<string, { readonly title: string; readonly slot: string; readonly items: Readonly<Record<string, string>> }>
+    }
   | {
       readonly kind: 'object'
       readonly fields: ReadonlyArray<ObjectField>
@@ -380,7 +385,10 @@ const shapeBody = (schema: Schema.Json, options: { readonly secret: boolean } = 
   const additional = patterned.length === 1 ? asObject(patterned[0]) : asObject(object['additionalProperties'])
   if (type === 'object' && additional !== undefined) {
     const value = shapeOf(additional)
-    return value.kind === 'json' ? { kind: 'json' } : { kind: 'record', value }
+    if (value.kind === 'json') return { kind: 'json' }
+    // A record may list each entry's known items by name (`web.regions`: its `x-regions`, one region per key).
+    const regions = shapePageRegions(object)
+    return regions.size === 0 ? { kind: 'record', value } : { kind: 'record', value, regions }
   }
   return { kind: 'json' }
 }
@@ -392,6 +400,31 @@ const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { 
   if (read === undefined) return shape
   const object = withAllOf(read)
   return withFallback(withFormat(shape, object), object)
+}
+
+/** The JSON Schema key a record names its entries' names and slots with (`web.regions`: `{ id: { title, slot } }`). */
+const recordRegionsKey = 'x-regions'
+
+/** A record's `x-regions` read from its schema: each entry a region's name and the slot its items live in. */
+const shapePageRegions = (
+  object: Record<string, Schema.Json>,
+): ReadonlyMap<string, { readonly title: string; readonly slot: string; readonly items: Readonly<Record<string, string>> }> => {
+  const regions = asObject(object[recordRegionsKey])
+  if (regions === undefined) return new Map()
+  return new Map(
+    Object.entries(regions).flatMap(([key, value]) => {
+      const entry = asObject(value)
+      const slot = entry?.['slot']
+      const title = entry?.['title']
+      const items = asObject(entry?.['items'])
+      const named = Object.fromEntries(
+        Object.entries(items ?? {}).flatMap(([id, name]) => (typeof name === 'string' && name !== '' ? [[id, name] as const] : [])),
+      )
+      return typeof slot === 'string' && slot !== ''
+        ? [[key, { title: typeof title === 'string' && title !== '' ? title : key, slot, items: named }] as const]
+        : []
+    }),
+  )
 }
 
 /** Whether the field needs the row's full width (a group, a list, a record, a union or JSON) instead of the control column. */
@@ -648,6 +681,11 @@ export class SettingShape {
   static readonly sourceItems = sourceItems
   static readonly sourceKey = sourceKey
   static readonly isWide = isWide
+  /** The known ids a declared source answered with in this form, by the source's key. */
+  static readonly sourceItemsForKey = (
+    context: { readonly sourceOf?: ((source: SettingSource) => ReadonlyArray<SourceItem> | undefined) | undefined },
+    source: SettingSource,
+  ): ReadonlyArray<SourceItem> => context.sourceOf?.(source) ?? []
   static readonly defaultFor = defaultFor
   static readonly at = shapeAt
   static readonly setIn = setIn

@@ -11,6 +11,7 @@ import { Option, type Schema } from 'effect'
 import { SettingsGroups } from '../settings-groups.ts'
 import { fieldId, styles } from './setting-styles.ts'
 import { type Shape, type SourceItem, SettingShape } from './setting-shape.ts'
+import { styles as regionStyles } from './setting-region-styles.ts'
 
 const { defaultFor, display, getIn, isWide, listEntries, parseText, recordEntries, removeAt, setIn, variantIndex } = SettingShape
 
@@ -266,7 +267,8 @@ const control = <Msg>(
         )
     }
     case 'record':
-      return recordView(context, shape.value, path, label)
+      // A record whose value names known ids (`web.regions.page`) reads as one card per entry, items by name.
+      return shape.regions === undefined ? recordView(context, shape.value, path, label) : regionCards(context, shape, path, label)
     case 'json':
       // VS Code's "Edit in settings.json": raw JSON is the way out for a shape no control draws, one closed line until
       // asked for; a refused value opens it so the reason sits next to the text being fixed.
@@ -490,6 +492,146 @@ const recordView = <Msg>(context: FieldContext<Msg>, valueShape: Shape, path: Re
             .on('click', () => add)
             .children('Add'),
         ),
+    )
+}
+
+/** One id in a region entry, read from a value's list. */
+const idsIn = (value: Schema.Json, field: string): ReadonlyArray<string> => {
+  const list = getIn(value, [field])
+  return Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : []
+}
+
+/** A region entry with one list replaced, the entry's other lists kept. */
+const withList = (value: Schema.Json, field: string, ids: ReadonlyArray<string>): Schema.Json => ({
+  ...(typeof value === 'object' && value !== null && !Array.isArray(value) ? value : {}),
+  [field]: [...ids],
+})
+
+/** An item's row inside a region: the grip (a mouse drags it, a keyboard moves it with Alt+↑/↓) and one crossing button. */
+const regionRow = <Msg>(
+  context: FieldContext<Msg>,
+  row: {
+    readonly entry: Schema.Json
+    readonly entryPath: ReadonlyArray<string>
+    readonly shown: ReadonlyArray<string>
+    readonly item: SourceItem
+    readonly region: { readonly id: string; readonly title: string }
+  },
+): Control<Msg> => {
+  const h = context.h
+  const here = row.shown.includes(row.item.id)
+  // The list itself is what `events.set` writes: the entry's other lists are kept by `setIn`, which copies them.
+  const set = (ids: ReadonlyArray<string>) => context.events.set([...row.entryPath, 'order'], ids)
+  const index = row.shown.indexOf(row.item.id)
+  const moved = (step: 1 | -1) => {
+    const next = row.shown.filter(id => id !== row.item.id)
+    next.splice(Math.min(Math.max(index + step, 0), next.length), 0, row.item.id)
+    return set(next)
+  }
+  // Crossing is the one click: Hide takes the id out of the order, Add puts it back at the end.
+  const cross = () => set(here ? row.shown.filter(id => id !== row.item.id) : [...row.shown, row.item.id])
+  return h.li
+    .key(row.item.id)
+    .class(regionStyles.row)
+    .attr('data-region-item', row.item.id)
+    .attr('aria-label', `${row.item.label}, ${index + 1} of ${row.shown.length} in ${row.region.title}`)
+    .draggable({ [dragType]: row.item.id }, { effectAllowed: 'move' })
+    .dropTarget({ accepts: [dragType], dropEffect: 'move' })
+    .on('drop', drop => {
+      const id = drop.data[dragType]
+      if (id === undefined || id === row.item.id || !row.shown.includes(id)) return undefined
+      const after = drop.height > 0 && drop.y / drop.height >= 0.5
+      const rest = row.shown.filter(each => each !== id)
+      const at = rest.indexOf(row.item.id) + (after ? 1 : 0)
+      return set([...rest.slice(0, at), id, ...rest.slice(at)])
+    })
+    .on(
+      'keydown',
+      key => {
+        if (!key.alt || !here) return undefined
+        if (key.key === 'ArrowUp' && index > 0) return moved(-1)
+        if (key.key === 'ArrowDown' && index < row.shown.length - 1) return moved(1)
+        return undefined
+      },
+      { preventDefault: false },
+    )
+    .children(
+      // The name its plugin declared; the raw id only when the slot never named the item (a plugin that is not loaded).
+      h.span
+        .class(regionStyles.name)
+        .attr('data-region-item-name', row.item.id)
+        .children(row.item.label, row.item.label === row.item.id ? [] : h.span.class(regionStyles.plugin).children(row.item.id)),
+      h.button
+        .attr('type', 'button')
+        .class(regionStyles.action)
+        .attr('data-region-item-action', `${row.item.id}/${here ? 'hide' : 'add'}`)
+        .attr('aria-label', `${here ? 'Hide' : 'Add'} ${row.item.label} ${here ? 'from' : 'to'} ${row.region.title}`)
+        .on('click', cross)
+        .children(here ? 'Hide' : 'Add'),
+    )
+}
+
+/**
+ * A record of regions (`web.regions`) as the operating systems' quick-settings editor shows one: a card per region, the
+ * region's name as its title and its id as a caption, the items its slot fills split into Shown and Available under the
+ * names their plugins declared, each with the one button that crosses. Borrowed from iOS Control Center (Included /
+ * More Controls) and VS Code's status bar menu. An id the region names that the slot no longer lists keeps its row, so a
+ * plugin turned off loses no preference.
+ */
+const regionCards = <Msg>(
+  context: FieldContext<Msg>,
+  shape: Extract<Shape, { readonly kind: 'record' }>,
+  path: ReadonlyArray<string>,
+  label: string,
+): Control<Msg> => {
+  const h = context.h
+  const value = getIn(context.root, path)
+  const regions = shape.regions ?? new Map()
+  const entries = recordEntries(value).filter(([regionId]) => regions.has(regionId))
+  return h.ul
+    .class(regionStyles.cards)
+    .attr('data-setting-regions', context.key)
+    .children(
+      ...entries.map(([regionId, entry]) => {
+        const region = regions.get(regionId) ?? { title: regionId, slot: regionId }
+        // The items the page lists for this region, by name; an id it never named reads by its raw id.
+        const known: ReadonlyArray<SourceItem> = Object.entries(region.items).map(([id, label]) => ({ id, label: String(label) }))
+        const order = idsIn(entry, 'order')
+        const hidden = idsIn(entry, 'hidden')
+        const shown = [...order, ...known.map(item => item.id).filter(id => !order.includes(id) && !hidden.includes(id) && !idsIn(entry, 'shown').includes(id))]
+        const named = new Map(known.map(item => [item.id, item] as const))
+        const item = (id: string): SourceItem => named.get(id) ?? { id, label: id }
+        const all = [...new Set([...shown, ...known.map(known => known.id), ...idsIn(entry, 'shown'), ...hidden])].map(item)
+        const entryPath = [...path, regionId]
+        const id = { id: regionId, title: region.title }
+        const zone = (name: 'available' | 'shown', ids: ReadonlyArray<string>) =>
+          h.div
+            .class(regionStyles.zone)
+            .attr('data-region-zone', name)
+            .children(
+              h.p.class(regionStyles.zoneLabel).children(name === 'shown' ? `Shown (${ids.length})` : 'Available'),
+              ids.length === 0
+                ? h.p.class(regionStyles.missing).children(name === 'shown' ? 'Nothing shown' : 'Everything shown')
+                : h.ul.class(regionStyles.list).children(...ids.map(one => regionRow(context, { entry, entryPath, shown, item: item(one), region: id }))),
+            )
+        return h.li
+          .key(regionId)
+          .class(regionStyles.card)
+          .attr('data-region-card', regionId)
+          .children(
+            h.div
+              .class(regionStyles.cardHead)
+              .children(h.h4.class(regionStyles.title).children(region.title), h.span.class(regionStyles.caption).children(regionId)),
+            zone(
+              'shown',
+              shown.filter(one => !hidden.includes(one)),
+            ),
+            zone(
+              'available',
+              all.map(one => one.id).filter(one => hidden.includes(one) || !shown.includes(one)),
+            ),
+          )
+      }),
     )
 }
 

@@ -34,12 +34,22 @@ const installationOnly: ReadonlyArray<ConfigScope> = ['installation']
 
 const JsonSchemaRecord = Schema.Record(Schema.String, Schema.Json)
 
+/** The annotation a record names its entries' regions with (`web.regions`): the settings form's cards read it. */
+const settingRegionsKey = 'x-regions'
+
 /** `Schema.toJsonSchemaDocument` output as plain JSON, so it can travel in an operation's output. */
 const jsonSchemaOf = (schema: Schema.Top): JsonSchema =>
   Schema.decodeUnknownSync(JsonSchemaRecord)(
     Schema.toJsonSchemaDocument(schema, {
+      // The keys the settings form reads: a number's unit, a list's known ids, a record's own regions (`web.regions`), and
+      // the kind, requires and fallback a value declares.
       includeAnnotationKey: key =>
-        key === settingUnitKey || key === settingSourceKey || key === settingKindKey || key === settingRequiresKey || key === settingFallbackKey,
+        key === settingUnitKey ||
+        key === settingSourceKey ||
+        key === settingKindKey ||
+        key === settingRequiresKey ||
+        key === settingFallbackKey ||
+        key === settingRegionsKey,
     }).schema,
   )
 
