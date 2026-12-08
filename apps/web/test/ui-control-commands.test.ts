@@ -169,6 +169,8 @@ describe('the web command catalog', () => {
       'palette.forobject',
       'palette.open',
       'panel.open',
+      // Reset to default place (the places chevron's last row): a device-local presentation change, like the context column.
+      'panel.place.reset',
       // A panel kind's own name (`web.panelNames`), as a rail item's or a tab's Rename writes it.
       'panel.rename',
       'picker.open',

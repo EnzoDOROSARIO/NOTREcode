@@ -188,6 +188,22 @@ const marks = {
 
 const iconBox = { flex: 'none', width: '14px', height: '14px', color: 'fg-subtle' } as const
 
+/** The places menu's box: a popover under a wide pane's chevron, above it inside a phone's sheet. */
+const placeMenuBase = {
+  display: 'flex',
+  flexDirection: 'column',
+  minWidth: '168px',
+  margin: 0,
+  padding: 0.5,
+  listStyle: 'none',
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'border',
+  borderRadius: 'lg',
+  backgroundColor: 'bg-raised',
+  boxShadow: 'popover',
+} as const
+
 const styles = {
   column: css.class({
     display: 'flex',
@@ -397,25 +413,8 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
   }),
-  placeMenu: css.class({
-    position: 'absolute',
-    top: '100%',
-    right: 0,
-    zIndex: 30,
-    display: 'flex',
-    flexDirection: 'column',
-    minWidth: '168px',
-    margin: 0,
-    marginTop: 0.5,
-    padding: 0.5,
-    listStyle: 'none',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'popover',
-  }),
+  placeMenu: css.class(placeMenuBase, { position: 'absolute', top: '100%', right: 0, zIndex: 30, marginTop: 0.5 }),
+  placeMenuAbove: css.class(placeMenuBase, { position: 'absolute', bottom: '100%', right: 0, zIndex: 30, marginBottom: 0.5 }),
   folded: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -525,7 +524,7 @@ const rowsShown = 8
 const cardView = (
   h: H,
   card: Cards[number],
-  options: { readonly folded: boolean; readonly now: number; readonly id: string; readonly placing: string; readonly copied: string },
+  options: { readonly folded: boolean; readonly now: number; readonly id: string; readonly placing: string; readonly copied: string; readonly phone: boolean },
 ) => {
   const icon = iconOf(card.icon)
   return h.section
@@ -595,8 +594,20 @@ const factView = (h: H, fact: Cards[number]['facts'][number], copied: string) =>
     )
 }
 
+/** The places menu's last row: the kind forgets this device's place, so it opens where its view declares next time. */
+const resetPlaceRow = (h: H, kind: string) =>
+  h.li.children(
+    h.button
+      .attr('type', 'button')
+      .attr('role', 'menuitem')
+      .class(classes(styles.row, phoneTargets))
+      .attr('data-context-place-reset', '')
+      .on('click', ContextColumnMessage.PickedPlace({ command: 'panel.place.reset', input: { kind } }))
+      .children(h.span.class(classes(styles.icon, iconMasks.refresh)).attr('aria-hidden', 'true'), 'Reset to default place'),
+  )
+
 /** One action: a quiet button; one that opens a panel has a chevron with the dock's places (VS Code's Open to the Side). */
-const actionView = (h: H, card: Cards[number], action: Cards[number]['actions'][number], placing: string) => {
+const actionView = (h: H, card: Cards[number], action: Cards[number]['actions'][number], placing: string, phone: boolean) => {
   const icon = iconOf(action.icon)
   const key = `${card.id}:${action.id}`
   const button = h.button
@@ -607,42 +618,47 @@ const actionView = (h: H, card: Cards[number], action: Cards[number]['actions'][
     .on('click', ContextColumnMessage.PressedRow({ command: action.command, input: action.input }))
     .children(icon === undefined ? null : h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'), action.title)
   if (!opensPanel(action.command)) return button
+  const kind = typeof action.input['kind'] === 'string' ? action.input['kind'] : ''
   const open = placing === key
-  return h.span.class(styles.actionGroup).children(
-    button,
-    h.button
-      .attr('type', 'button')
-      .class(classes(styles.placeSegment, phoneTargets))
-      .attr('data-context-place', action.id)
-      .attr('aria-haspopup', 'menu')
-      .attr('aria-expanded', open ? 'true' : 'false')
-      .attr('aria-label', `Open ${action.title} in…`)
-      .attr('data-tip', `Open ${action.title} in…`)
-      .on('click', ContextColumnMessage.PressedPlace({ action: open ? '' : key }))
-      .children(h.span.class(classes(styles.icon, iconMasks.chevronDown)).attr('aria-hidden', 'true')),
-    open
-      ? h.ul
-          .class(styles.placeMenu)
-          .attr('role', 'menu')
-          .attr('aria-label', `Open ${action.title} in`)
-          .children(
-            ...places.map(place =>
-              h.li.children(
-                h.button
-                  .attr('type', 'button')
-                  .attr('role', 'menuitem')
-                  .class(classes(styles.row, phoneTargets))
-                  .attr('data-context-place-item', place.to)
-                  .on('click', ContextColumnMessage.PickedPlace({ command: action.command, input: { ...action.input, to: place.to } }))
-                  .children(h.span.class(classes(styles.icon, iconOf(place.icon) ?? '')).attr('aria-hidden', 'true'), place.label),
-              ),
+  const menu = open
+    ? h.ul
+        .class(phone ? styles.placeMenuAbove : styles.placeMenu)
+        .attr('role', 'menu')
+        // Which way it opens: a phone's sheet has no room below the last card, so the places open above the chevron.
+        .attr('data-context-place-menu', phone ? 'above' : 'below')
+        .attr('aria-label', `Open ${action.title} in`)
+        .children(
+          ...places.map(place =>
+            h.li.children(
+              h.button
+                .attr('type', 'button')
+                .attr('role', 'menuitem')
+                .class(classes(styles.row, phoneTargets))
+                .attr('data-context-place-item', place.to)
+                .on('click', ContextColumnMessage.PickedPlace({ command: action.command, input: { ...action.input, to: place.to } }))
+                .children(h.span.class(classes(styles.icon, iconOf(place.icon) ?? '')).attr('aria-hidden', 'true'), place.label),
             ),
-          )
-      : null,
-  )
+          ),
+          // A view whose place this device already remembers gets the way back (VS Code's Reset Location).
+          ...(kind === '' ? [] : [h.li.attr('role', 'separator').children(h.div.class(styles.rule).attr('aria-hidden', 'true')), resetPlaceRow(h, kind)]),
+        )
+    : null
+  const segment = h.button
+    .attr('type', 'button')
+    .class(classes(styles.placeSegment, phoneTargets))
+    .attr('data-context-place', action.id)
+    .attr('aria-haspopup', 'menu')
+    .attr('aria-expanded', open ? 'true' : 'false')
+    .attr('aria-label', `Open ${action.title} in…`)
+    .attr('data-tip', `Open ${action.title} in…`)
+    .on('click', ContextColumnMessage.PressedPlace({ action: open ? '' : key }))
+    .children(h.span.class(classes(styles.icon, iconMasks.chevronDown)).attr('aria-hidden', 'true'))
+  // A phone's sheet has no room under its last card: the places open above the chevron there, where a popup below it
+  // ran past the sheet's edge and its last rows could not be reached at all. A wide pane keeps them under the chevron.
+  return h.span.class(styles.actionGroup).children(button, segment, menu)
 }
 
-const bodyView = (h: H, card: Cards[number], options: { readonly now: number; readonly placing: string; readonly copied: string }) => {
+const bodyView = (h: H, card: Cards[number], options: { readonly now: number; readonly placing: string; readonly copied: string; readonly phone: boolean }) => {
   const shown = card.rows.slice(0, rowsShown)
   return h.div
     .class(styles.body)
@@ -652,7 +668,9 @@ const bodyView = (h: H, card: Cards[number], options: { readonly now: number; re
       card.facts.length > 0 && shown.length > 0 ? h.div.class(styles.rule).attr('aria-hidden', 'true') : null,
       shown.length === 0 ? null : h.ul.class(styles.rows).children(...shown.map(row => rowView(h, row, options.now))),
       card.rows.length > rowsShown ? h.span.class(styles.more).children(`${card.rows.length - rowsShown} more`) : null,
-      card.actions.length === 0 ? null : h.div.class(styles.actions).children(...card.actions.map(action => actionView(h, card, action, options.placing))),
+      card.actions.length === 0
+        ? null
+        : h.div.class(styles.actions).children(...card.actions.map(action => actionView(h, card, action, options.placing, options.phone))),
     )
 }
 
@@ -686,12 +704,19 @@ const stripText = (cards: Cards, phone: boolean): string => {
   return (said.length > 0 ? said : cards.map(card => card.title).slice(0, 3)).join(' · ')
 }
 
-const cardsView = (h: H, model: ContextColumnModel, options: { readonly id: string; readonly folded: ReadonlyArray<string> }) => {
+const cardsView = (h: H, model: ContextColumnModel, options: { readonly id: string; readonly folded: ReadonlyArray<string>; readonly phone: boolean }) => {
   const cards = ordered(model)
   return [
     attentionView(h, cards, options.id),
     ...cards.map(card =>
-      cardView(h, card, { folded: options.folded.includes(card.id), now: model.now, id: options.id, placing: model.placing, copied: model.copied }),
+      cardView(h, card, {
+        folded: options.folded.includes(card.id),
+        now: model.now,
+        id: options.id,
+        placing: model.placing,
+        copied: model.copied,
+        phone: options.phone,
+      }),
     ),
   ]
 }
@@ -757,7 +782,7 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
           .on('click', ContextColumnMessage.PressedToggle({ open: false }))
           .children(h.span.class(classes(styles.icon, iconMasks.sidebar)).attr('aria-hidden', 'true')),
       ),
-      ...(model.loaded ? (cards.length === 0 ? [emptyView(h)] : cardsView(h, model, { id, folded: props.folded })) : [loadingView(h)]),
+      ...(model.loaded ? (cards.length === 0 ? [emptyView(h)] : cardsView(h, model, { id, folded: props.folded, phone: props.phone })) : [loadingView(h)]),
     )
 }
 
@@ -808,7 +833,7 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
                   .on('click', ContextColumnMessage.OpenedSheet({ open: false }))
                   .children(h.span.class(classes(styles.icon, iconMasks.close)).attr('aria-hidden', 'true')),
               ),
-              h.div.class(styles.column).children(...cardsView(h, model, { id: `context-sheet-${props.panel}`, folded: props.folded })),
+              h.div.class(styles.column).children(...cardsView(h, model, { id: `context-sheet-${props.panel}`, folded: props.folded, phone: props.phone })),
             ),
         )
       : null,

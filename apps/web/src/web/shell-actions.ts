@@ -9,6 +9,7 @@ import { islands } from './effect-ui/islands.ts'
 import { ShortcutsMessage } from './shell/chrome-parts.ts'
 import { pageRegistry as registry } from './shell/page-registry.ts'
 import { PanelActions } from './shell/panel-actions.ts'
+import { PanelPlacesStore } from './shell/panel-places.ts'
 import { SettingsSectionsMessage, shellSections } from './shell/settings-sections-part.ts'
 import { ShellLayout, shellKinds } from './shell/shell-layout.ts'
 import type { ShellMessage, ShellMessages, ShellModel } from './shell/shell-model.ts'
@@ -507,8 +508,10 @@ const instanceToReuse = (model: ShellModel, kind: PanelOpening, params: JsonObje
 }
 
 /**
- * Opens a kind the way it declares: a `threadId` it reads and the caller left out is the focused thread's, and it opens
- * where `opensIn` says. The one path for the built-in islands, a plugin's `PanelKind` and a `PageCommand` that opens one.
+ * Opens a kind where this device last put it, else where it declares: a `threadId` it reads and the caller left out is the
+ * focused thread's, and a place the person picked (`chosen`) is remembered for the kind (VS Code's view containers, the
+ * places chevron's Reset to default place clearing it). The one path for the built-in islands, a plugin's `PanelKind` and
+ * a `PageCommand` that opens one.
  */
 const openPanel = (call: ActionCall, kind: PanelOpening, given: JsonObject, chosen?: PanelPlacement): ReadonlyArray<ShellMessage> | string => {
   const missing = (kind.needs ?? []).find(param => typeof given[param] !== 'string' || given[param] === '')
@@ -521,7 +524,19 @@ const openPanel = (call: ActionCall, kind: PanelOpening, given: JsonObject, chos
   // focuses that tab and its body mounts on what the opener added.
   const reused = instanceToReuse(call.model, kind, params)
   if (reused !== undefined) return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: kind.id, params: { ...reused.params, ...params } }) })]
-  const to = placement(chosen ?? kind.opensIn, call.model)
+  // Where this device last put the kind, and where a move left it: the place the person picked wins, then the remembered
+  // place, then where the kind sits now, then what the view declares. A wide view that declares the main area leaves a
+  // sidebar's rail wherever it sits (shown 240 px wide it is unreadable). The places are this command's own device state,
+  // so it writes them here: a pick at once, a move the next time its kind opens (where it sits is read then).
+  const remembered = PanelPlacesStore.remembered(kind.id)
+  const sitting = PanelPlacesStore.openPlace(call.model.panels.layout, kind.id, call.model.currentPanel)
+  const enforced = kind.opensIn === 'main' && (sitting === 'left' || sitting === 'right') ? 'main' : undefined
+  const place = chosen ?? remembered ?? enforced ?? sitting ?? kind.opensIn
+  // Where this open actually leaves the kind: a pick, the readability move, or the place a move left it in. A kind opened
+  // fresh where its view declares is not recorded, so a view's new declared place still shows.
+  const landed = chosen ?? enforced ?? sitting
+  if (landed !== undefined && landed !== remembered) PanelPlacesStore.remember({ kind: kind.id, place: landed })
+  const to = placement(place, call.model)
   if (to === undefined) return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: kind.id, params }) })]
   // A place the person picked moves an open instance there (VS Code's Open to the Side); a wide view (Usage) whose one tab
   // sits in a sidebar's rail moves to the main area: shown 240 px wide it is unreadable.
@@ -595,7 +610,7 @@ export const panelOpenAction = action({
   webmcpLocal: true,
   title: 'Open a panel',
   description:
-    'Opens a registered panel kind (`kind`, page.state lists `kinds`) in the dock layout, with `params` when given. A kind that shows one thread opens on the focused thread unless `params.threadId` names another; a kind that is open for the same thread (or a single-instance kind), or one keyed by a param the call leaves out, is focused instead. `to` picks the place (`main`, `beside` the focused tab, `left` or `right` sidebar, `bottom` panel) and moves an open instance there; left out, the kind opens where it declares.',
+    'Opens a registered panel kind (`kind`, page.state lists `kinds`) in the dock layout, with `params` when given. A kind that shows one thread opens on the focused thread unless `params.threadId` names another; a kind that is open for the same thread (or a single-instance kind), or one keyed by a param the call leaves out, is focused instead. `to` picks the place (`main`, `beside` the focused tab, `left` or `right` sidebar, `bottom` panel), moves an open instance there and is remembered for the kind on this device; left out, it opens where this device last put the kind, else where the view declares (page.panel.place.reset clears that).',
   input: Schema.Struct({
     kind: Schema.String,
     params: Schema.optionalKey(JsonObject),
@@ -623,6 +638,24 @@ export const panelOpenAction = action({
             },
           ],
     ),
+})
+
+/**
+ * Reset to default place (the places chevron's last row): a kind forgets where this device last put it, so its next open
+ * lands where its view declares. The picker, a key and an agent run the same command; nothing else is stored.
+ */
+const panelPlaceReset = action({
+  name: 'panel.place.reset',
+  webmcpLocal: true,
+  title: 'Reset a panel to its default place',
+  description:
+    "Forgets where this device last put a panel kind (`kind`), so it opens where its view declares again, as the places chevron's Reset to default place does. The memory is this browser's, never the installation's configuration, and a kind with no remembered place changes nothing. Run only when the user asked.",
+  input: Schema.Struct({ kind: Schema.String }),
+  run: call => {
+    // The places live in this browser and nothing on the page draws them: the command's effect is the write itself.
+    PanelPlacesStore.forget(call.input.kind)
+    return []
+  },
 })
 
 /**
@@ -2501,6 +2534,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     input: noInput,
     run: call => pairedOnly(call, call.m.WebMcpPairEnded({ error: '' })),
   }),
+  panelPlaceReset,
   ...islandActions(islands),
 ]
 
@@ -2529,6 +2563,7 @@ export type PageActions = typeof pageActions
  * the thread rows' own action. `test/shell-actions.test.ts` fails when an action is neither listed nor named here.
  */
 export const paletteless = {
+  'panel.place.reset': "it needs a kind: a panel action's places chevron lists Reset to default place",
   'plugins.disable': "it needs a plugin id: Settings › Plugins lists each plugin's switch, and Inspect's card names the plugin",
   'tab.new': "A strip's + names its group; the palette opens the launcher as Open New tab, and New thread as its own row.",
   'thread.open': 'the palette lists threads.search hits, each running page.thread.open',

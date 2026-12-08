@@ -66,7 +66,10 @@ const subagents = card('delegation.subagents', {
 
 const props = { panel: 'p1', part: 'column', threadId: 't1', since: null, open: null, folded: [], phone: true } as const
 
-const loaded = (cards: ReadonlyArray<ContextCardView>, patch: { readonly open?: boolean | null; readonly folded?: ReadonlyArray<string> } = {}) =>
+const loaded = (
+  cards: ReadonlyArray<ContextCardView>,
+  patch: { readonly open?: boolean | null; readonly folded?: ReadonlyArray<string>; readonly phone?: boolean } = {},
+) =>
   Effect.gen(function* () {
     const scene = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, ...patch })
     scene.subscription(Subscription.keyOf('read', ['t1', null]), ContextColumnMessage.Refresh())
@@ -261,9 +264,20 @@ describe("a phone's context strip", () => {
         .emitted(ContextColumnEvents.Ran({ command: 'panel.open', input: { kind: 'vcs-history', params: { threadId: 't1' } } }))
       scene.expect(Locator.attr('data-context-place-item')).toBeAbsent()
       scene.click(Locator.attr('data-context-place', 'graph')).expect(Locator.attr('data-context-place-item')).toHaveCount(5)
+      // This scene is a phone: its sheet has no room below the last card, so the places open above the chevron.
+      scene.expect(Locator.attr('data-context-place-menu')).toHaveAttribute('data-context-place-menu', 'above')
+      // A wide pane keeps the popover under the chevron, so it never covers the facts its card just showed.
+      const wide = yield* loaded([graph], { phone: false })
+      wide.click(Locator.attr('data-context-place', 'graph'))
+      wide.expect(Locator.attr('data-context-place-menu')).toHaveAttribute('data-context-place-menu', 'below')
       scene
         .click(Locator.attr('data-context-place-item', 'bottom'))
         .emitted(ContextColumnEvents.Ran({ command: 'panel.open', input: { kind: 'vcs-history', params: { threadId: 't1' }, to: 'bottom' } }))
+      scene.expect(Locator.attr('data-context-place-item')).toBeAbsent()
+      // The last row resets this device's place for the kind: the next open lands where the view declares again.
+      scene.click(Locator.attr('data-context-place', 'graph'))
+      scene.expect(Locator.attr('data-context-place-reset')).toHaveCount(1)
+      scene.click(Locator.attr('data-context-place-reset')).emitted(ContextColumnEvents.Ran({ command: 'panel.place.reset', input: { kind: 'vcs-history' } }))
       scene.expect(Locator.attr('data-context-place-item')).toBeAbsent()
     }),
   )

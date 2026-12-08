@@ -1,0 +1,65 @@
+import { type Layout, Layouts } from '@maocode/docklayout/tree'
+import { PanelPlacement } from '@maocode/runtime-contracts/ui'
+import { Schema } from 'effect'
+import { deviceStore } from './device-store.ts'
+
+/**
+ * Where each panel kind was last put on this device (owner ask00012/ask00037, VS Code's view containers): a kind a
+ * person moved, or opened in a place, opens there next time; its declared `opensIn` stands in until then and again once
+ * the places chevron's Reset to default place forgets it. Device-local presentation state, kept with the context
+ * column's (`context-column-state.ts`), never the URL and never the installation's config.
+ *
+ * This module loads with the page's actions chunk, not with the entry: the places are read when a kind opens and written
+ * by that open (the place picked) or by the next one (a move the person made in the layout).
+ */
+
+const PanelPlaces = Schema.Record(Schema.String, PanelPlacement)
+type PanelPlaces = typeof PanelPlaces.Type
+
+/** A panel's place on the dock's five, or `undefined` for a floating group (which none of the five names). */
+const placeIn = (layout: Layout, panel: string): PanelPlacement | undefined => {
+  const found = Layouts.groupOf(layout, panel)
+  if (found === undefined) return undefined
+  const group = found.id
+  if (Layouts.isFloating(layout, group)) return undefined
+  const dock = Layouts.dockOf(layout, group)
+  if (dock !== undefined) return dock
+  if (Layouts.bottomOf(layout).group === group) return 'bottom'
+  // One main group holds the whole main area; a second one is the split the chevron calls `beside`.
+  return Layouts.mainGroups(layout).length > 1 && Layouts.mainGroups(layout)[0] !== group ? 'beside' : 'main'
+}
+
+/** This browser's places, under this key; a value it cannot decode is no place at all. */
+export class PanelPlacesStore {
+  static readonly key = 'maocode.panel.places'
+
+  private static readonly store = deviceStore(PanelPlacesStore.key, PanelPlaces, {})
+
+  /** What this browser kept; none when nothing is kept, the storage is refused or the value is not ours. */
+  static readonly read = (): PanelPlaces => PanelPlacesStore.store.read()
+
+  /** The place to open `kind` in: where this device last put it, or `undefined` for the kind's declared `opensIn`. */
+  static readonly remembered = (kind: string): PanelPlacement | undefined => PanelPlacesStore.store.read()[kind]
+
+  /**
+   * Where the kind sits in the layout now, the focused instance first: what a person's move made it. `undefined` when no
+   * panel of the kind is open, so a plain open has nothing of theirs to record.
+   */
+  static readonly openPlace = (layout: Layout, kind: string, focused: string): PanelPlacement | undefined => {
+    const panels = Object.values(layout.panels).filter(panel => panel.kind === kind)
+    const shown = panels.find(panel => panel.id === focused) ?? panels[0]
+    return shown === undefined ? undefined : placeIn(layout, shown.id)
+  }
+
+  /** Puts `kind` in `place`, every other kind's own place untouched (two kinds never share a row). */
+  static readonly remember = (input: { readonly kind: string; readonly place: PanelPlacement }): void => {
+    PanelPlacesStore.store.write({ ...PanelPlacesStore.store.read(), [input.kind]: input.place })
+  }
+
+  /** Forgets `kind`: its next open goes where its view declares. Every other kind keeps its place. */
+  static readonly forget = (kind: string): void => {
+    const kept: Record<string, PanelPlacement> = {}
+    for (const [each, place] of Object.entries(PanelPlacesStore.store.read())) if (each !== kind) kept[each] = place
+    PanelPlacesStore.store.write(kept)
+  }
+}

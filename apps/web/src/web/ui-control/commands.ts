@@ -181,6 +181,8 @@ const specs = {
   'layout.preset.remove': { affects: ['kernel'] },
   'layout.reset': { affects: ['layout.panels'] },
   'panel.open': { affects: ['layout.panels'] },
+  // Reset to default place: the next open of that kind goes where its view declares again (this device's memory only).
+  'panel.place.reset': { affects: ['layout.panels'] },
   // A view's declared action runs its page command: a panel opens, a form opens in the palette, or an operation runs.
   'panel.action': { affects: ['layout.panels', Overlays, 'kernel'] },
   'palette.open': { affects: [Overlays] },
