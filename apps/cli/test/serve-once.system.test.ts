@@ -17,7 +17,7 @@ const main = new URL('../src/main.ts', import.meta.url)
  */
 describe('mao serve: a home that already serves', () => {
   it.live(
-    'opens the running server (link, exit 0), refuses with --no-takeover, opens the browser with --open, and takes an older build over',
+    'a second `mao serve` on the same home refuses and names the running one; a different home starts',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
