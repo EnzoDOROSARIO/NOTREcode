@@ -13,14 +13,16 @@ import { Effect, Schema } from 'effect'
  * Five names read like one and are not: they sit in `allowed` below, each with the reason the Schema keeps.
  */
 
-const isObject = (value: unknown): value is { readonly [key: string]: unknown } => typeof value === 'object' && value !== null && !Array.isArray(value)
+/** A JSON Schema node as the registry sends it: its keywords by name, a JSON value each. */
+type JsonSchemaNode = { readonly [key: string]: Schema.Json }
+
+const isObject = (value: Schema.Json | undefined): value is JsonSchemaNode => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** `allOf` carries a checked value's annotations: the merged node reads the same as one written whole. */
-const merged = (node: { readonly [key: string]: unknown }): { readonly [key: string]: unknown } =>
-  Array.isArray(node['allOf']) ? Object.assign({}, node, ...node['allOf'].filter(isObject)) : node
+const merged = (node: JsonSchemaNode): JsonSchemaNode => (Array.isArray(node['allOf']) ? Object.assign({}, node, ...node['allOf'].filter(isObject)) : node)
 
 /** Whether a node is a group, a list or a map: a name that reads like an id there names a whole value, not the id. */
-const isWide = (node: unknown): boolean => {
+const isWide = (node: Schema.Json | undefined): boolean => {
   const whole = isObject(node) ? merged(node) : node
   if (!isObject(whole)) return false
   if (whole['properties'] !== undefined || whole['items'] !== undefined) return true
@@ -31,20 +33,20 @@ const isWide = (node: unknown): boolean => {
 interface Field {
   readonly path: string
   readonly name: string
-  readonly schema: { readonly [key: string]: unknown }
+  readonly schema: JsonSchemaNode
 }
 
 /**
  * Every field a config Schema declares, by dotted path (`review.model`, `agents.templates[].routes[].model`, a list's
  * rows as `[]`), a `$ref` resolved once: the paths a setting can carry.
  */
-const fieldsOf = (root: unknown): ReadonlyArray<Field> => {
+const fieldsOf = (root: Schema.Json | undefined): ReadonlyArray<Field> => {
   const document = isObject(root) ? root : {}
   const defs = isObject(document['$defs']) ? document['$defs'] : {}
   const seen = new Set<string>()
   const fields: Array<Field> = []
   // `path` is where the value sits, `name` the field it names: a struct's children are named, a list's rows are not.
-  const visit = (raw: unknown, path: string, name: string) => {
+  const visit = (raw: Schema.Json | undefined, path: string, name: string) => {
     if (!isObject(raw)) return
     const reference = raw['$ref']
     if (typeof reference === 'string') {
@@ -64,12 +66,12 @@ const fieldsOf = (root: unknown): ReadonlyArray<Field> => {
     // A union's branches are alternatives of one value, so they sit where the value does; a branch that is only `null`
     // says nothing about it.
     for (const keyword of ['anyOf', 'oneOf']) {
-      const members: unknown = node[keyword]
+      const members = node[keyword]
       if (!Array.isArray(members)) continue
       for (const member of members) {
         if (!isObject(member) || member['type'] === 'null') continue
-        const literals: unknown = member['enum']
-        if (Array.isArray(literals) && literals.every((literal: unknown) => literal === null)) continue
+        const literals = member['enum']
+        if (Array.isArray(literals) && literals.every(literal => literal === null)) continue
         visit(member, path, name)
       }
     }
@@ -79,8 +81,10 @@ const fieldsOf = (root: unknown): ReadonlyArray<Field> => {
 }
 
 /** What a config Schema declares, as `config.schema` sends it: the registry keeps the three `x-` keys a form reads. */
-const jsonSchemaOf = (schema: Schema.Top): unknown =>
-  Schema.toJsonSchemaDocument(schema, { includeAnnotationKey: key => key === settingKindKey || key === 'x-unit' || key === 'x-source' }).schema
+const jsonSchemaOf = (schema: Schema.Top): Schema.Json =>
+  Schema.decodeUnknownSync(Schema.Json)(
+    Schema.toJsonSchemaDocument(schema, { includeAnnotationKey: key => key === settingKindKey || key === 'x-unit' || key === 'x-source' }).schema,
+  )
 
 describe('a setting that holds a model, a secret or an account declares it (x-kind)', () => {
   it.effect('every built-in config Schema annotates the fields whose names read like one', () =>
@@ -120,7 +124,8 @@ describe('a setting that holds a model, a secret or an account declares it (x-ki
     Effect.sync(() => {
       for (const name of ['model', 'modelSummary', 'defaultModel', 'models', 'modelId']) assert.strictEqual(inferredKind(name), 'model', name)
       for (const name of ['apiKey', 'token', 'secret', 'credential', 'discordToken', 'relayToken']) assert.strictEqual(inferredKind(name), 'secret', name)
-      for (const name of ['account', 'maxOutputTokens', 'tokens', 'endpoint', 'agentSecrets', 'credentialFile']) assert.notStrictEqual(inferredKind(name), 'secret', name)
+      for (const name of ['account', 'maxOutputTokens', 'tokens', 'endpoint', 'agentSecrets', 'credentialFile'])
+        assert.notStrictEqual(inferredKind(name), 'secret', name)
       assert.strictEqual(inferredKind('modelSummaryText'), 'model', 'a model named after what it says is still a model')
       assert.isUndefined(inferredKind('account'), 'an account is declared, never inferred')
     }),

@@ -1,3 +1,4 @@
+import { Schema } from 'effect'
 import { settingKindKey, type SettingKind } from './settings.ts'
 
 /**
@@ -10,10 +11,13 @@ import { settingKindKey, type SettingKind } from './settings.ts'
 /** The bodies JSON Schema puts inside a declaration (`anyOf`, `allOf`), which carry the keywords of the type they widen. */
 const bodies = ['allOf', 'anyOf', 'oneOf'] as const
 
-const isObject = (value: unknown): value is { readonly [key: string]: unknown } => typeof value === 'object' && value !== null && !Array.isArray(value)
+/** A JSON Schema node as the registry sends it: its keywords by name (`type`, `allOf`, `x-kind`), a JSON value each. */
+type JsonSchemaNode = { readonly [key: string]: Schema.Json }
+
+const isObject = (value: Schema.Json | undefined): value is JsonSchemaNode => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** The first `x-kind` a JSON Schema node declares, its own or inside one of its `allOf`/`anyOf`/`oneOf` bodies. */
-export const declaredKind = (node: unknown): SettingKind | undefined => {
+export const declaredKind = (node: Schema.Json | undefined): SettingKind | undefined => {
   if (!isObject(node)) return undefined
   const own = node[settingKindKey]
   if (own === 'model' || own === 'secret' || own === 'account') return own

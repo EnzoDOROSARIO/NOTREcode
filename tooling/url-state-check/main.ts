@@ -48,6 +48,10 @@ const outsideTheUrl: ReadonlyMap<string, string> = new Map([
   ['apps/web/src/web/views/picker.ts', "the agent and model picker's query is a popover over a pending choice"],
   ['apps/web/src/web/views/picker-component.ts', 'the picker island draws that same popover query from `picker.ts`'],
   [
+    'apps/web/src/web/views/id-picker-component.ts',
+    "the id picker's query is a popover over a pending setting value; it is cleared when the picker opens or a pick closes it",
+  ],
+  [
     'apps/web/src/web/views/start-bar-component.ts',
     "the start bar's query filters its own where-to-start popover; it is cleared when the popover opens or closes",
   ],

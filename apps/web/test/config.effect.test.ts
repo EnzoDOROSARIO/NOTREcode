@@ -6,6 +6,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { EffectiveSetting, SettingInfo } from '@maocode/config/contracts'
 import { SecretReference } from '@maocode/runtime-contracts/secret-reference'
+import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { settingControlSlot } from '@maocode/runtime-contracts/ui'
 import { pageSlots } from '@maocode/web-plugin/page-sources'
 import { Effect, Schema } from 'effect'
@@ -1182,6 +1183,77 @@ describe('Settings › Config on Effect UI', () => {
           .toBeAbsent()
           .expect(Locator.attr('id', 'setting-x-apiKey'))
           .toHaveValue('BRAVE')
+      }),
+    )
+  })
+
+  describe('a setting that names a model, an account or a secret (x-kind)', () => {
+    /** A text setting whose Schema declares what it holds, as a plugin's annotates it (`settingKindKey`). */
+    const named = (kind: 'model' | 'account' | 'secret') =>
+      info({
+        key: `x.${kind}`,
+        // The registry keeps the `x-` keys (`settingUnitKey`, `settingSourceKey`, `settingKindKey`) of the JSON Schema it sends.
+        jsonSchema: Schema.decodeUnknownSync(Schema.Json)(
+          JSON.parse(
+            JSON.stringify(
+              Schema.toJsonSchemaDocument(
+                Schema.optionalKey(Schema.String.annotate({ [settingKindKey]: kind, description: `The ${kind} this setting names.` })),
+                {
+                  includeAnnotationKey: key => key === settingKindKey,
+                },
+              ).schema,
+            ),
+          ),
+        ),
+        hasDefault: false,
+      })
+
+    it.effect('scene: a model field draws the model picker in place of its text box', () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ConfigNoDeps, every)
+        s.resolve(
+          LoadConfig,
+          loaded({ infos: [named('model')], values: [setting({ key: 'x.model', value: 'deepseek/deepseek-chat', modified: true, source: 'installation' })] }),
+        )
+          .click(Locator.attr('id', 'config-group-x'))
+          // The picker, not a text box: an id is chosen, never typed.
+          .expect(Locator.attr('data-setting-picker', 'model:setting-x-model'))
+          .toExist()
+          .expect(Locator.attr('id', 'setting-x-model'))
+          .toBeAbsent()
+      }),
+    )
+
+    it.effect('scene: an account field draws the account picker in place of its text box', () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ConfigNoDeps, every)
+        s.resolve(LoadConfig, loaded({ infos: [named('account')], values: [setting({ key: 'x.account', value: null })] }))
+          .click(Locator.attr('id', 'config-group-x'))
+          .expect(Locator.attr('data-setting-picker', 'account:setting-x-account'))
+          .toExist()
+          .expect(Locator.attr('id', 'setting-x-account'))
+          .toBeAbsent()
+      }),
+    )
+
+    it.effect('scene: a secret field with the secrets plugin off draws the form’s own secret picker, not a bare box', () =>
+      Effect.gen(function* () {
+        pageSlots.provide({
+          ordered: () => [],
+          load: () => Promise.resolve(undefined),
+          version: () => 0,
+          subscribe: () => () => undefined,
+        })
+        const s = yield* HtmlScene.make(ConfigNoDeps, every)
+        s.resolve(
+          LoadConfig,
+          loaded({ infos: [named('secret')], values: [setting({ key: 'x.secret', value: 'secret:BRAVE', modified: true, source: 'installation' })] }),
+        )
+          .click(Locator.attr('id', 'config-group-x'))
+          .expect(Locator.attr('data-setting-control', 'x.secret'))
+          .toBeAbsent()
+          .expect(Locator.attr('data-setting-picker', 'secret:setting-x-secret'))
+          .toExist()
       }),
     )
   })

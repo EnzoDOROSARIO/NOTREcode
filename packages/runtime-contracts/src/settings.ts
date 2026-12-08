@@ -163,10 +163,8 @@ export const settingSourceKey = 'x-source'
  */
 export const settingKindKey = 'x-kind'
 
-export const settingKinds = ['model', 'account', 'secret'] as const
-
 /** What a setting's value names beyond itself, when it names an id the picker can list. */
-export const SettingKind = Schema.Literals(settingKinds)
+export const SettingKind = Schema.Literals(['model', 'account', 'secret'])
 export type SettingKind = typeof SettingKind.Type
 
 export const SettingSource = Schema.Struct({

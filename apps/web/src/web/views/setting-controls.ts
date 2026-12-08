@@ -1,7 +1,7 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
-import type { SettingSource } from '@maocode/runtime-contracts/settings'
+import type { SettingKind, SettingSource } from '@maocode/runtime-contracts/settings'
 import { gripGlyph } from '@maocode/web-plugin/grip'
 import { settingControlSlot } from '@maocode/runtime-contracts/ui'
 import { pageSlots } from '@maocode/web-plugin/page-sources'
@@ -11,7 +11,8 @@ import { SelectField } from '@maocode/web-plugin/select-field'
 import { Option, type Schema } from 'effect'
 import { SettingsGroups } from '../settings-groups.ts'
 import { fieldId, styles } from './setting-styles.ts'
-import { type Shape, SettingShape, type SourceItem } from './setting-shape.ts'
+import { type Shape, type SourceItem, SettingShape } from './setting-shape.ts'
+import { IdPicker } from './id-picker-component.ts'
 
 const { defaultFor, display, getIn, isWide, listEntries, parseText, recordEntries, removeAt, setIn, variantIndex } = SettingShape
 
@@ -179,25 +180,25 @@ const control = <Msg>(
       )
     }
     case 'string':
+      // A text that names a model, an account or a secret draws that thing's picker (golden rule 16: the Schema says so,
+      // `x-kind`), never a box that takes a typo as an id. A secret draws the secrets plugin's control first.
+      if (shape.names !== undefined)
+        return pickerView({
+          h: context.h,
+          key: context.key,
+          path,
+          label,
+          kind: shape.names,
+          value,
+          invalid: context.invalid,
+          optional,
+          idOf: context.idOf,
+          events: context.events,
+        })
       if (shape.secret && pageSlots.ordered(settingControlSlot(secretReferenceFormat), {}).length > 0) return contributedControl(context, path, label, value)
-      if (shape.secret) {
-        const text = typeof value === 'string' ? value : ''
-        return h.div.class(styles.secret).children(
-          h.span.class(styles.secretPrefix).attr('aria-hidden', 'true').children('secret:'),
-          h.input
-            .attr('type', 'text')
-            .class(styles.secretInput)
-            .attr('placeholder', 'ALIAS')
-            .attr('autocomplete', 'off')
-            .attr('spellcheck', 'false')
-            .attr('id', context.idOf(path))
-            .attr('aria-label', `${label} (secret reference)`)
-            .attr('aria-invalid', String(context.invalid))
-            .value(context.draftOf(path) ?? text.replace(/^secret:/u, ''))
-            .on('input', ({ value: alias }) => context.events.edited(path, alias))
-            .on('change', ({ value: alias }) => context.events.committed(path, alias.trim() === '' ? '' : `secret:${alias.trim().replace(/^secret:/u, '')}`)),
-        )
-      }
+      // A `secret:ALIAS` reference draws the secrets plugin's SettingControl; with that plugin off, its aliases are the
+      // picker's rows (`secrets.list`), and the field stays a plain `secret:` box until they are read.
+      if (shape.secret) return secretField(context, path, label, value)
       return textField(context, path, typeof value === 'string' ? value : '', label)
         .attr('type', 'text')
         .attr('placeholder', typeof fallback === 'string' && value === null ? fallback : undefined)
@@ -948,5 +949,86 @@ export const shapeControl = <Msg>(options: {
     options.label,
     options.optional ?? false,
   )
+
+/**
+ * A `secret:ALIAS` reference as a plain box behind the `secret:` prefix, and as the picker over the aliases once the
+ * field has read them (a reference is chosen from what the installation stores, never typed). The plain box stays in
+ * the page while the picked ids are still being read, so the field is never empty for a moment.
+ */
+const secretField = <Msg>(context: FieldContext<Msg>, path: ReadonlyArray<string>, label: string, value: Schema.Json): Control<Msg> => {
+  const h = context.h
+  const picker = pickerView({
+    h,
+    key: context.key,
+    path,
+    label,
+    kind: 'secret',
+    value,
+    invalid: context.invalid,
+    optional: false,
+    idOf: context.idOf,
+    events: context.events,
+  })
+  const text = typeof value === 'string' ? value : ''
+  const box = h.div.class(styles.secret).children(
+    h.span.class(styles.secretPrefix).attr('aria-hidden', 'true').children('secret:'),
+    h.input
+      .attr('type', 'text')
+      .class(styles.secretInput)
+      .attr('placeholder', 'ALIAS')
+      .attr('autocomplete', 'off')
+      .attr('spellcheck', 'false')
+      .attr('id', context.idOf(path))
+      .attr('aria-label', `${label} (secret reference)`)
+      .attr('aria-invalid', String(context.invalid))
+      .value(context.draftOf(path) ?? text.replace(/^secret:/u, ''))
+      .on('input', ({ value: alias }) => context.events.edited(path, alias))
+      .on('change', ({ value: alias }) => context.events.committed(path, alias.trim() === '' ? '' : `secret:${alias.trim().replace(/^secret:/u, '')}`)),
+  )
+  if (picker === undefined) return box
+  return h.div.class(styles.grow).children(
+    h.div
+      .key(`secret-picker:${context.idOf(path)}`)
+      .attr('hidden', '')
+      .attr('aria-hidden', 'true')
+      .children(box),
+    picker,
+  )
+}
+
+/**
+ * The picker for a text that names a model, an account or a secret (`x-kind`): a combobox over what the installation lists
+ * (`models.list`, `accounts.list`, `secrets.list`), read by the field's own child, so a field never offers an id this
+ * machine cannot run.
+ */
+const pickerView = <Msg>(options: {
+  readonly h: Html.H<Msg>
+  readonly key: string
+  readonly path: ReadonlyArray<string>
+  readonly label: string
+  readonly kind: SettingKind
+  readonly value: Schema.Json
+  readonly invalid: boolean
+  readonly optional: boolean
+  readonly idOf: (path: ReadonlyArray<string>) => string
+  readonly events: FieldEvents<Msg>
+}): Control<Msg> => {
+  const text = typeof options.value === 'string' ? options.value : ''
+  const id = options.idOf(options.path)
+  // The picker's events are the field's own: a pick writes the setting, and the empty row takes it back out. A value the
+  // lists do not name yet keeps its own row, so a hand-set id still reads and is not lost.
+  return options.h.div
+    .key(`setting-picker:${id}`)
+    .class(styles.grow)
+    .attr('data-setting-picker', `${options.kind}:${id}`)
+    .children(
+      IdPicker(options.h, {
+        key: `picker:${id}`,
+        props: { id, label: options.label, value: text, invalid: options.invalid, kind: options.kind, clearable: options.optional },
+        onEmit: ({ value }): Msg | undefined =>
+          value === undefined ? undefined : value === null ? options.events.unset(options.path) : options.events.set(options.path, value),
+      }),
+    )
+}
 
 export { fieldId }

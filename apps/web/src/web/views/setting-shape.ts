@@ -1,5 +1,5 @@
 import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
-import { SettingSource, settingSourceKey } from '@maocode/runtime-contracts/settings'
+import { SettingKind, settingKindKey, SettingSource, settingSourceKey } from '@maocode/runtime-contracts/settings'
 import { Option, Schema } from 'effect'
 
 /**
@@ -23,7 +23,15 @@ export type Shape =
       /** What the number counts (`%`, `ms`), from the Schema's `x-unit` annotation: drawn inside the field's end. */
       readonly unit?: string
     }
-  | { readonly kind: 'string'; readonly secret: boolean }
+  | {
+      readonly kind: 'string'
+      readonly secret: boolean
+      /**
+       * What the text names beyond itself: a model or account id, or a `secret:ALIAS` reference (`x-kind`). The form draws
+       * that thing's picker, else its searchable list, instead of a text box.
+       */
+      readonly names?: SettingKind
+    }
   | {
       readonly kind: 'list'
       readonly item: Shape
@@ -201,6 +209,10 @@ const withAllOf = (object: JsonObject): JsonObject => {
   return Object.assign({}, rest, ...members)
 }
 
+/** The `x-kind` a text setting declares: the ids of a list the installation keeps (models, accounts), or a secret. */
+const namesOf = (object: JsonObject | undefined): SettingKind | undefined =>
+  object === undefined ? undefined : Option.getOrUndefined(Schema.decodeUnknownOption(SettingKind)(object[settingKindKey]))
+
 /** The `x-source` a list or an object declares, when it is one the form can read. */
 const sourceOf = (object: JsonObject): SettingSource | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(SettingSource)(object[settingSourceKey]))
 
@@ -254,7 +266,14 @@ const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { 
   if (type === 'number') return numberShape(object, false)
   // A reference says so in its own schema; a secret setting's flag reaches its root text only, never the plain text
   // beside a reference (a token's participant id and scope, r18-img4).
-  if (type === 'string') return { kind: 'string', secret: options.secret || isReference(object) }
+  if (type === 'string') {
+    // Effect widens the key into `allOf` beside a check, so the annotation sits on either side of it; the registry keeps
+    // the three `x-` keys (`settingUnitKey`, `settingSourceKey`, `settingKindKey`) of the JSON Schema it sends.
+    const text = { kind: 'string', secret: options.secret || isReference(object) } as const
+    const names = namesOf(object) ?? namesOf(read)
+    // What the text names beyond itself (`x-kind`): a form draws that thing's picker.
+    return names === undefined ? text : { ...text, names }
+  }
   const source = sourceOf(object)
   if (type === 'array') {
     const item = shapeOf(object['items'] ?? {}, options)
