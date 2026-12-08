@@ -28,6 +28,13 @@ const lazyComponents = [
   'image-gallery-component',
 ]
 
+/**
+ * The whole UI's production build, shared once per run by the workers (`production-build-global.ts`): 27.8 s alone on
+ * cachyos at load 27, and 30.1 s under the four-worker shard that refused `l-r107-dd1` on 2026-12-08 18:56, so 30 s left
+ * no room. 120 s bounds a hang, the same budget `stylesheet-name.test.ts` gives the same build.
+ */
+const buildTimeout = 120_000
+
 describe('web bundle budget', () => {
   it.effect(
     'the page loads under its gzip budgets, without the lazy components, the pairing page or the relay client',
@@ -175,8 +182,7 @@ describe('web bundle budget', () => {
         assert.isAtMost(measured.entryGzipBytes, webBudgets.entryGzipBytes, `entry chunk over its budget: ${sizes}`)
         assert.isAtMost(measured.initialGzipBytes, webBudgets.initialGzipBytes, `initial chunks over their budget: ${sizes}`)
       }),
-    // A real Vite production build of the whole UI; ~3 s on an M-series laptop, so the 2 s default is too tight.
-    30_000,
+    buildTimeout,
   )
   it.effect(
     'the built page imports no node: module, statically or in a dynamic import()',
@@ -189,8 +195,7 @@ describe('web bundle budget', () => {
         const found = chunks.flatMap(chunk => [...chunk.text.matchAll(specifier)].map(match => `${chunk.fileName}: ${match[1]}`))
         assert.deepStrictEqual(found, [], 'the page loads a node: module: keep the server graph out of every chunk')
       }),
-    // A real Vite production build of the whole UI; ~3 s on an M-series laptop, so the 2 s default is too tight.
-    30_000,
+    buildTimeout,
   )
   it.effect(
     'the production build carries no Effect UI devtools code, flag or not',
@@ -214,7 +219,6 @@ describe('web bundle budget', () => {
           'a devtools server or overlay name survives in a chunk',
         )
       }),
-    // A real Vite production build of the whole UI; ~3 s on an M-series laptop, so the 2 s default is too tight.
-    30_000,
+    buildTimeout,
   )
 })
