@@ -79,14 +79,6 @@
       "since": "2026-12-07",
       "reason": "The case boots real SQLite and scripted turns live and hits its own 10 s ceiling under load: 9.6 s for the case on cachyos at load 32, and it also timed out on main at 00:24 when run beside other suites. Alone the file passes (2/2, 15.9 s on cachyos; 2/2 on the Mac), so the work is a deterministic clock or a signal instead of the wall clock, not a logic fix.",
       "issue": "plans/17-verification-debt.md Q5"
-    },
-    {
-      "file": "apps/cli/test/serve-running.system.test.ts",
-      "name": null,
-      "owner": "web-ux lead",
-      "since": "2026-12-07",
-      "reason": "Teardown hangs after `serve restart` inside the long-lived served-bundle harness on cachyos; the same restart passes standalone with the same bundle in ~3 s. The steps before it (already running, --no-takeover, --open, takeover) then never finish, so the case sits until its 900 s timeout.",
-      "issue": "plans/17-verification-debt.md Q4 (bundle `mao serve` proof hangs after `serve restart` under the shared bundle harness)"
     }
   ]
 }
