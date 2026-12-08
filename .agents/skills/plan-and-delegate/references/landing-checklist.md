@@ -62,3 +62,27 @@ Run each from the repo root and require exit 0:
    "Resume here" line.
 5. Lander test selection can skip a red it should have run (a test reached through a generated table, not an import):
    the batch's unit set runs once on the integrated tree whatever the selection picked.
+
+## 6. Lander failure modes
+
+Read the verdict before the code ([../SKILL.md](../SKILL.md) §8); these refusals look like a bad line and are not.
+
+1. **A generated file conflicts.** It comes from source: take main's copy, regenerate (`node --run regen` and the
+   owning generator), re-add. Never hand-merge it, never put a generated hunk back. A modify/delete (main split a file
+   into a directory, or the reverse) is the same: take main's layout, regenerate. `tooling/land-line/classify.sh` is the
+   one list of routine resolutions; anything it does not classify is a real conflict.
+2. **A size budget measured on a different host than the gate.** The lander is macOS and the test hosts Linux, so byte
+   budgets differ. Keep ~100 B of headroom above the measurement, name the machine, and never edit the budget on the
+   line: the landing script sets it from the integrated build with a `Budget-Raise:` trailer (§4.4).
+3. **`/tmp` as a small tmpfs.** Where `/tmp` is a tmpfs smaller than the gate's free-disk floor, a run's scratch fills it
+   and the reruns or the leak check fail on a line that is fine. Point the scratch at the gate volume (`LANDER_LOCAL_TMP`,
+   which sets `TMPDIR`) and delete what you wrote.
+4. **A lander script that drifted from main.** The lander runs its deployed copy of `tooling/land-queue/land-git.sh`, not
+   main's. A verdict that cannot happen on current main means the copy is older: land the change on main first, then
+   redeploy the copy (keep a `.bak`) — never the other way round, and never while a line is running.
+5. **A transient "no revision".** A concurrent ref writer holds a lock (`packed-refs.lock`), so the lander reports no
+   revision for a line that exists. Check the id from a quiet checkout (`jj log -r <id>`, `git rev-parse origin/<bookmark>`),
+   then requeue once; a second one is real.
+6. **A shared repo lock.** The landing clone, the queue and a running landing share locks (`index.lock`,
+   `packed-refs.lock`, the lander's own lock): a live holder means wait for the queue, never delete the lock. Only a lock
+   whose PID is dead is removed, once, with the reason recorded.

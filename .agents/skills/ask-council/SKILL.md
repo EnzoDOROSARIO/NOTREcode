@@ -1,6 +1,6 @@
 ---
 name: ask-council
-description: Convene a council of models from different providers as parallel read-only subagents to review, validate or debate anything — code, a design, a plan, a product decision — and merge their findings over rounds until the core seats are satisfied. Default seats Claude Opus 5.5 (medium), GPT 6.2 Sol (high) and DeepSeek 4.1 Flash (high). Use when the owner says "council", asks for several opinions, or a decision is costly to get wrong. Adapted from tbrowang's council skill (gist e412dc9f17766c135706e2d19f3cc797).
+description: Convene a council of models from different providers as parallel read-only subagents to review, validate or debate anything — code, a design, a plan, a product decision — and merge their findings over rounds until the core seats are satisfied. Default seats Claude Opus 5.5 (medium), GPT 6.2 Sol (high) and DeepSeek 4.1 Flash (high); a visual or design council adds a second Flash account and always keeps one Opus seat. Use when the owner says "council", asks for several opinions, or a decision is costly to get wrong. Adapted from tbrowang's council skill (gist e412dc9f17766c135706e2d19f3cc797).
 ---
 
 # Ask the council
@@ -18,6 +18,11 @@ description: Convene a council of models from different providers as parallel re
 | Claude Opus    | the Claude account with quota, latest `claude-opus-*` | medium |
 | GPT Sol        | a Codex account, latest `gpt-*-sol`                   | high   |
 | DeepSeek Flash | an OpenCode Go account, latest `deepseek-*-flash`     | high   |
+
+A visual or design council seats four by default (owner, 2026-12-08): Claude Opus 5.5, DeepSeek Flash on two accounts
+(mathias, then alex) and GPT Sol. It always keeps at least one Opus seat, and every round hands each seat the reference
+images themselves — a link is not a reference, and a round where a seat saw no image is invalid
+([replicate-best §5](../replicate-best/SKILL.md#5-visual-council-before-landing)).
 
 The owner may name other seats or efforts; his choice wins.
 

@@ -51,17 +51,28 @@ Write `docs/research/<topic>-<date>.md`, starting with a `# ` heading that names
 
 ## 5. Visual council (before landing)
 
-Our own eyes forgive our own screen. Before a UI change lands, a council judges it:
+Our own eyes forgive our own screen. Before a UI change lands, a council judges it, and a round the seats could not
+actually see is not a round:
 
-1. Pair each of our captures (1280 and 390, realistic data, the hard states of §4) with the reference capture of the
-   same screen. Name the files neutrally (`a-1280.png`, `b-1280.png`) and shuffle which side is ours, so a seat cannot
-   tell where possible.
-2. Ask the three seats of [ask-council](../ask-council/SKILL.md) (subagents, or the CLI commands it lists when none can
-   start): for each pair, score each side /10 on layout, density, type, states and polish, name what the weaker side
-   should copy, and say which side they would ship.
-3. Unblind, take the median score of our side. Fix what the seats named and run another round until the median is
-   ≥ 8, or the remaining gaps are deliberate and written down with their reason.
-4. Record each round's scores and the captures in the research doc.
+1. **Real pictures, saved with their URL.** A reference is an image file the seat can open — a public docs screenshot or
+   the product's own screen — stored next to the URL it came from. A link, a URL or a written description does not
+   count, and a round where a seat saw no image is invalid.
+2. **A reference cell is captured only after it has loaded.** Wait for the page's own content (no spinner, placeholder
+   or half-rendered cell), then capture the cell.
+3. **Our capture shows our screen only.** The panel, not the harness: no sandbox chrome, no harness pill, no devtools,
+   nothing that names maocode or the round. Seed realistic data and capture the hard states of §4 (1280 and 390).
+4. Pair each of our captures with the reference capture of the same screen. Name the files neutrally (`a-1280.png`,
+   `b-1280.png`) and shuffle which side is ours, so a seat cannot tell where possible.
+5. **Seats (owner, 2026-12-08):** Claude Opus 5.5 (always one Opus seat), DeepSeek Flash on two accounts (mathias,
+   then alex) and GPT Sol, routed as [ask-council](../ask-council/SKILL.md) says. Every prompt carries the image paths;
+   for each pair a seat scores each side /10 on layout, density, type, states and polish, names what the weaker side
+   should copy, and says which side it would ship.
+6. Unblind, take the median score of our side. Fix what the seats named and run another round until the median is ≥ 8,
+   or the remaining gaps are deliberate and written down with their reason.
+7. **At most 3 rounds under 8.** Then stop and hand the decision to the owner — an exception (land it with the gaps
+   written down) or a rethink. Record each round's scores and the top findings in the tip's revision description and a
+   [plans/17](../../../plans/17-verification-debt.md) row.
+8. Record each round's scores and the captures in the research doc.
 
 ## 6. Report
 
