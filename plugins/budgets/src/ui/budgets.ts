@@ -18,7 +18,7 @@ import { runsResume, runsRetry, runsWatch } from '@maocode/runs/contracts'
 import { Context, Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
-import { amountOf, canSave, type FormDraft, problemOf, savable, sentenceOf, thresholdsOf } from './budget-form.ts'
+import { BudgetForm, formMetrics, formScopes, formWindows, type FormDraft } from './budget-form.ts'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { classes, settingsPanel, truncate } from '@maocode/web-plugin/design'
 import { PanelParts, panelClasses, panelIcons } from '@maocode/web-plugin/panel'
@@ -263,9 +263,6 @@ const scopeWords = {
  * What the form offers: the budgets it can state in four fields. A quota budget needs an account and a start, a run-time
  * one a run window: those keep the CLI (`mao budgets set`), so the form never offers a choice it cannot save.
  */
-const formMetrics = ['costMicros', 'tokens', 'calls'] as const satisfies ReadonlyArray<BudgetMetric>
-const formWindows = ['day', 'week', 'month', 'total'] as const satisfies ReadonlyArray<BudgetWindow>
-const formScopes = ['installation', 'project', 'thread', 'agent', 'participant'] as const satisfies ReadonlyArray<BudgetScope>
 
 /** `Spend per month`: a budget named by what it counts and over what window. */
 const budgetTitle = (budget: { readonly metric: BudgetMetric; readonly window: BudgetWindow }) =>
@@ -278,9 +275,9 @@ const coverage = (scope: BudgetScope, subject: string | null | undefined) =>
 /** The draft as the form's own three questions: the folded fields the form never changes stay out of its sentence. */
 const formDraftOf = (draft: Draft): FormDraft => ({
   id: draft.id,
-  scope: draft.scope as FormDraft['scope'],
-  metric: draft.metric as FormDraft['metric'],
-  window: draft.window as FormDraft['window'],
+  scope: draft.scope,
+  metric: draft.metric,
+  window: draft.window,
   limit: draft.limit,
 })
 
@@ -647,8 +644,8 @@ const budgetForm = BudgetsDef.fragment((h, model: BudgetsModel) => {
         ),
     )
   const formDraft = formDraftOf(model.draft)
-  const problem = problemOf(formDraft)
-  const thresholds = thresholdsOf(formDraft)
+  const problem = BudgetForm.problemOf(formDraft)
+  const thresholds = BudgetForm.thresholdsOf(formDraft)
   return h.div
     .attr('id', 'budget-form-card')
     .class(panelClasses.card)
@@ -715,7 +712,7 @@ const budgetForm = BudgetsDef.fragment((h, model: BudgetsModel) => {
           ),
         ),
       // The sentence: what the answers build, and why the form needs no helper text.
-      h.p.attr('id', 'budget-sentence').attr('data-budget-sentence', '').class(styles.sentence).children(sentenceOf(formDraft)),
+      h.p.attr('id', 'budget-sentence').attr('data-budget-sentence', '').class(styles.sentence).children(BudgetForm.sentenceOf(formDraft)),
       thresholds === '' ? [] : h.p.attr('id', 'budget-thresholds').attr('data-budget-thresholds', '').class(styles.note).children(thresholds),
       model.formName
         ? h.label
@@ -746,7 +743,7 @@ const budgetForm = BudgetsDef.fragment((h, model: BudgetsModel) => {
           .attr('id', 'budget-cancel')
           .class(classes(buttonClasses.ghostSm, styles.tap))
           .children('Cancel'),
-        Button(h, { props: { type: 'button', disabled: model.busy || !savable(formDraft) }, onPress: BudgetsMessage.Saved() })
+        Button(h, { props: { type: 'button', disabled: model.busy || !BudgetForm.savable(formDraft) }, onPress: BudgetsMessage.Saved() })
           .attr('id', 'budget-save')
           .class(classes(buttonClasses.primarySm, styles.tap, styles.saveWaiting))
           .children('Add budget'),
@@ -775,7 +772,8 @@ export const BudgetsNoDeps = BudgetsDef.make({
     Failed: ($, { message }) => $.evolve({ loading: false, busy: false, error: message }),
     Drafted: ($, { field, value }) => $.evolve({ draft: draft => Schema.decodeUnknownSync(Draft)({ ...draft, [field]: value }) }),
     // Save is off until the sentence is true, so a press that changes nothing is the only wrong path left.
-    Saved: $ => ($.model.busy || !savable(formDraftOf($.model.draft)) ? $ : $.evolve({ busy: true, error: '' }).run(SaveBudget.make({ draft: $.model.draft }))),
+    Saved: $ =>
+      $.model.busy || !BudgetForm.savable(formDraftOf($.model.draft)) ? $ : $.evolve({ busy: true, error: '' }).run(SaveBudget.make({ draft: $.model.draft })),
     Removed: ($, { id }) => ($.model.busy ? $ : $.evolve({ busy: true }).run(RemoveBudget.make({ id }))),
     ResumeAsked: ($, { id, runId, mode }) => {
       const status = $.model.statuses.find(each => each.id === id)

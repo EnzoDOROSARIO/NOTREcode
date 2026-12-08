@@ -1,4 +1,3 @@
-import type { Html } from '@effect/ui/html'
 import { css } from '../design/css.ts'
 
 /**
@@ -8,9 +7,6 @@ import { css } from '../design/css.ts'
  * (iOS Control Center's Included / More Controls, Android's available tiles) and VS Code's status bar menu: names and
  * a toggle or +/- instead of token lists of ids, drag for a mouse and a button for a finger or a keyboard.
  */
-
-/** Whether a region entry's own `items` field is what the cards read (`web.regions.page`). */
-export const pageShapeField = 'items'
 
 export const styles = {
   cards: css.class({ display: 'flex', flexDirection: 'column', gap: 1.25, margin: 0, padding: 0, borderWidth: '0' }),
@@ -74,6 +70,3 @@ export const styles = {
   }),
   missing: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
 }
-
-export type RegionStyles = typeof styles
-export type RegionHelper = typeof Html

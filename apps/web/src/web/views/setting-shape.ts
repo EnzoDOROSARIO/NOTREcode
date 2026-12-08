@@ -378,7 +378,11 @@ const shapeBody = (schema: Schema.Json, options: { readonly secret: boolean } = 
         const declared = fallback === undefined ? entry : { ...entry, default: fallback }
         // A field may name the known words its own list picks from (`core`, `flatClients`): the form reads it.
         const fieldSource = sourceOf(annotations ?? {})
-        return fieldSource === undefined ? declared : { ...declared, shape: { ...declared.shape, source: fieldSource } as Shape }
+        if (fieldSource === undefined) return declared
+        // Only the list and record kinds read a source (`Shape`): a field of any other kind keeps what it declared.
+        return declared.shape.kind === 'list' || declared.shape.kind === 'record'
+          ? { ...declared, shape: { ...declared.shape, source: fieldSource } }
+          : declared
       }),
     } satisfies Shape
     return source === undefined ? shape : { ...shape, source }

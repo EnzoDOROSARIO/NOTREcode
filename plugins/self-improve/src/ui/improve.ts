@@ -2,12 +2,11 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { improveApply, improveDismiss, improveProposals, improveReview, Proposal } from '../contracts.ts'
-import { Effect, Layer, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { describeError } from '@maocode/web-plugin/errors'
-import { iconMasks } from '@maocode/web-plugin/icons'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { TextKit } from '@maocode/runtime-contracts/text'
@@ -208,15 +207,16 @@ export class StartThread extends Command.Service<StartThread>()('improve-island/
 }
 
 /** `threads.create`'s answer: the thread id, which every output of it carries from `id` or `thread.id`. */
-const threadIdOf = (output: unknown): string => {
-  if (typeof output !== 'object' || output === null) return ''
-  const record = output as Record<string, unknown>
-  if (typeof record['id'] === 'string') return record['id']
-  const thread = record['thread']
-  return typeof thread === 'object' && thread !== null && typeof (thread as Record<string, unknown>)['id'] === 'string'
-    ? ((thread as Record<string, string>)['id'] ?? '')
-    : ''
-}
+const ThreadIdAnswer = Schema.Struct({
+  id: Schema.optionalKey(Schema.String),
+  thread: Schema.optionalKey(Schema.Struct({ id: Schema.optionalKey(Schema.String) })),
+})
+
+const threadIdOf = (output: Schema.Json): string =>
+  Option.match(Schema.decodeUnknownOption(ThreadIdAnswer)(output), {
+    onNone: () => '',
+    onSome: answer => answer.id ?? answer.thread?.id ?? '',
+  })
 
 const styles = {
   list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
@@ -383,7 +383,6 @@ const proposalRow = ImproveDef.fragment((h, model: ImproveModel, proposal: Propo
   const open = model.open !== null && model.open.id === proposal.id ? model.open.fold : null
   const started = model.threads[proposal.id]
   const failed = model.failed[proposal.id]
-  const primary = started === undefined
   return h.li
     .key(proposal.id)
     .attr('data-proposal', proposal.id)

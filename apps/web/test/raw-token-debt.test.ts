@@ -437,7 +437,6 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     count: 1,
   },
   // The pill recipes ported from the design: a 7 px side pad between the 4 px and 8 px steps.
-  { file: '../../plugins/self-improve/src/ui/improve.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
   { file: '../../plugins/instructions/src/ui/instructions.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
   { file: '../../plugins/memory/src/ui/memory.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
   // The memory review view: its tab underline reaches a hairline below the tab strip's 1 px border (as Team's does),

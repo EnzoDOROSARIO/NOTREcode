@@ -784,7 +784,9 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
     ? panelBox
         .attr('aria-label', results)
         .attr('data-settings-section-panel', 'search')
-        .children(page(head(results, iconMasks.search, null, ''), inputs.form({ plugin: '', query: model.query, modified: model.modified }), openRow(shownSection)))
+        .children(
+          page(head(results, iconMasks.search, null, ''), inputs.form({ plugin: '', query: model.query, modified: model.modified }), openRow(shownSection)),
+        )
     : active === undefined
       ? panelBox
       : panelBox

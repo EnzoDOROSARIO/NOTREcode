@@ -24,7 +24,7 @@ import { HistoryMenu } from './history-menu.ts'
 import { readBadges, RememberBadges } from './badge-cache.ts'
 import { readLastThreadPanel, RememberLastThreadPanel } from './last-thread.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from './rail-offers.ts'
-import { SettingsSectionsMessage, SettingsSectionsPart, type SettingsSectionsMessage as SettingsSectionsMessageType } from './settings-sections-part.ts'
+import { SettingsSectionsMessage, SettingsSectionsPart } from './settings-sections-part.ts'
 import { type ShellBodyRequirements, ShellLayout, shellKinds } from './shell-layout.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { ShellRead } from './shell-read.ts'
@@ -123,7 +123,8 @@ const StepHistory = Command.make('StepHistory', { args: { delta: Schema.Number }
 const PromptInstall = Command.make('PromptInstall', { args: {} }, () => Effect.map(promptInstall, outcome => ShellMessage.AnsweredInstall({ outcome })))
 
 const toPanels = (message: LayoutMessage) => ShellMessage.GotPanelsMessage({ message })
-
+/** Which of the settings part's commands go back to it rather than into the layout as a panel move. */
+const isSettingsSectionsMessage: (message: unknown) => message is SettingsSectionsMessage = Schema.is(SettingsSectionsMessage)
 /** A rail view's name as its tab says it: the thread's title, the panel's own, else its kind's. */
 const railTitle = (model: ShellModel, id: string): string => {
   const panel = model.panels.layout.panels[id]
@@ -1155,9 +1156,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           { ...model, settingsSections: next.model, settingsTab: next.selected ?? model.settingsTab },
           // Its commands are the layout's own (a section's `Open …` row) or messages back to the part.
           lifted(next.commands, inner =>
-            (inner as { readonly _tag: string })._tag === 'OpenedPanel'
-              ? ShellMessage.GotPanelsMessage({ message: inner as unknown as LayoutMessage })
-              : ShellMessage.GotSettingsSectionsMessage({ message: inner as SettingsSectionsMessageType }),
+            isSettingsSectionsMessage(inner) ? ShellMessage.GotSettingsSectionsMessage({ message: inner }) : ShellMessage.GotPanelsMessage({ message: inner }),
           ),
         )
       }

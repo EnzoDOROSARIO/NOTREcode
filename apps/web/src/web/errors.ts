@@ -2,7 +2,6 @@ import { isNotExposed } from '@maocode/web-plugin/client'
 import { describeError } from '@maocode/web-plugin/errors'
 
 export { describeError, explainError } from '@maocode/web-plugin/errors'
-export type { DescribedError } from '@maocode/web-plugin/errors'
 
 /**
  * A read this page's credential may not make (a guest's page, a narrowed token) draws nothing: `quiet`, never the

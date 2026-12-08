@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
+import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { EffectiveSetting, SettingInfo } from '@maocode/config/contracts'
@@ -18,9 +18,16 @@ import { ConfigMessage, ConfigNoDeps, LoadConfig, SetConfigValue } from '../src/
 const jsonOf = (schema: Schema.Top): Schema.Json =>
   Schema.decodeUnknownSync(Schema.Json)(JSON.parse(JSON.stringify(Schema.toJsonSchemaDocument(schema).schema)))
 
+/** The same JSON Schema as a record: a document's own shape, checked here rather than asserted at each use. */
+const jsonRecordOf = (schema: Schema.Top): Readonly<Record<string, Schema.Json>> => {
+  const json = jsonOf(schema)
+  if (typeof json !== 'object' || json === null || Array.isArray(json)) throw new Error('a JSON Schema document is an object')
+  return Object.fromEntries(Object.entries(json))
+}
+
 /** `web.regions`' schema as the registry sends it: its item source and the page's own region names. */
 const regionsSchema = {
-  ...(jsonOf(
+  ...jsonRecordOf(
     Schema.Record(
       Schema.String,
       Schema.Struct({
@@ -29,12 +36,12 @@ const regionsSchema = {
         shown: Schema.optionalKey(Schema.Array(Schema.String)),
       }),
     ),
-  ) as Record<string, Schema.Json>),
+  ),
   'x-regions': {
     'statusbar.items': { title: 'Status bar', slot: 'statusbar.items' },
     'shell.notices': { title: 'Notices', slot: 'shell.notices' },
   },
-} as Schema.Json
+} satisfies Schema.Json
 
 const info = (fields: { readonly key: string; readonly jsonSchema: Readonly<Record<string, Schema.Json>> }): SettingInfo => ({
   plugin: 'web',
@@ -78,13 +85,12 @@ const setting = (key: string, value: Schema.Json): EffectiveSetting =>
     secret: false,
     description: '',
     note: null,
-    scopesAhead: [],
     key,
     value,
-  }) as unknown as EffectiveSetting
+  }) satisfies EffectiveSetting
 
 /** `web.regions`' JSON Schema as the registry sends it: the layout record, its items' source and the page's regions. */
-const infos = [info({ key: 'web.regions', jsonSchema: regionsSchema as unknown as Readonly<Record<string, Schema.Json>> })]
+const infos = [info({ key: 'web.regions', jsonSchema: regionsSchema })]
 
 /** The items the registry holds for the status bar, as their plugins declare them. */
 const slotItems = [

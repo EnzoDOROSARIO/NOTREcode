@@ -283,7 +283,7 @@ const control = <Msg>(
     }
     case 'record':
       // A record whose value names known ids (`web.regions.page`) reads as one card per entry, items by name.
-      return shape.regions === undefined ? recordView(context, shape.value, path, label) : regionCards(context, shape, path, label)
+      return shape.regions === undefined ? recordView(context, shape.value, path, label) : regionCards(context, shape, path)
     case 'json':
       // VS Code's "Edit in settings.json": raw JSON is the way out for a shape no control draws, one closed line until
       // asked for; a refused value opens it so the reason sits next to the text being fixed.
@@ -516,24 +516,6 @@ const idsIn = (value: Schema.Json, field: string): ReadonlyArray<string> => {
   return Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : []
 }
 
-/** One region row: its item, and the name of the plugin that declared it when one did. */
-const pluginNamed = <Msg>(
-  context: FieldContext<Msg>,
-  region: { readonly id: string; readonly title: string },
-  _unused: { readonly id: string; readonly title: string },
-  entry: Schema.Json,
-  entryPath: ReadonlyArray<string>,
-  shown: ReadonlyArray<string>,
-  plugin: string | undefined,
-  item: SourceItem,
-) => regionRow(context, { entry, entryPath, shown, item, region, plugin: plugin === undefined ? undefined : context.pluginNameOf?.(plugin) })
-
-/** A region entry with one list replaced, the entry's other lists kept. */
-const withList = (value: Schema.Json, field: string, ids: ReadonlyArray<string>): Schema.Json => ({
-  ...(typeof value === 'object' && value !== null && !Array.isArray(value) ? value : {}),
-  [field]: [...ids],
-})
-
 /** An item's row inside a region: the grip (a mouse drags it, a keyboard moves it with Alt+↑/↓) and one crossing button. */
 const regionRow = <Msg>(
   context: FieldContext<Msg>,
@@ -607,12 +589,7 @@ const regionRow = <Msg>(
  * More Controls) and VS Code's status bar menu. An id the region names that the slot no longer lists keeps its row, so a
  * plugin turned off loses no preference.
  */
-const regionCards = <Msg>(
-  context: FieldContext<Msg>,
-  shape: Extract<Shape, { readonly kind: 'record' }>,
-  path: ReadonlyArray<string>,
-  label: string,
-): Control<Msg> => {
+const regionCards = <Msg>(context: FieldContext<Msg>, shape: Extract<Shape, { readonly kind: 'record' }>, path: ReadonlyArray<string>): Control<Msg> => {
   const h = context.h
   const value = getIn(context.root, path)
   const regions = shape.regions ?? new Map()
@@ -920,44 +897,6 @@ const sourceTable = <Msg>(
 }
 
 /**
- * A list whose source was unreadable: what the value holds as chips, and a field that adds a word verbatim, with what
- * loaded when a read answers later. Never a dead picker.
- */
-const pickerList = <Msg>(
-  context: FieldContext<Msg>,
-  path: ReadonlyArray<string>,
-  label: string,
-  items: ReadonlyArray<Schema.Json>,
-  shape: Shape,
-): Control<Msg> => {
-  const h = context.h
-  const ids = items.flatMap(item => (typeof item === 'string' ? [item] : []))
-  const draftPath = [...path, '$new']
-  const typed = (context.draftOf(draftPath) ?? '').trim()
-  const add = typed !== '' && !ids.includes(typed) ? context.events.set(path, [...ids, typed]) : undefined
-  return h.div
-    .class(toolPickerStyles.wrap)
-    .attr('data-setting-list', context.key)
-    .attr('data-setting-unread', context.key)
-    .children(
-      ids.length === 0
-        ? h.p.class(toolPickerStyles.empty).children('Loading the known values…')
-        : h.ul.class(toolPickerStyles.chips).children(...ids.map(id => h.li.key(id).class(toolPickerStyles.chip).children(id))),
-      h.input
-        .attr('type', 'text')
-        .attr('id', context.idOf(draftPath))
-        .attr('aria-label', `Add to ${label}`)
-        .attr('placeholder', 'Add…')
-        .attr('spellcheck', 'false')
-        .class(toolPickerStyles.add)
-        .value(context.draftOf(draftPath) ?? '')
-        .on('input', ({ value: text }) => context.events.edited(draftPath, text))
-        .on('change', ({ value: text }) => (text.trim() === '' ? undefined : context.events.set(path, [...ids, text.trim()]))),
-      add === undefined ? [] : h.p.class(toolPickerStyles.summary).children('Press Enter to add the word as it is.'),
-    )
-}
-
-/**
  * A list whose source names what it lists (the tool surface's core and flat clients, `budgets.operations`): the chosen
  * words as chips in their order, then every word the installation knows, one click each, under the name its own
  * declaration gives it. A word the list already holds that the source does not list stays a chip. A source that could
@@ -1012,10 +951,10 @@ const sourceList = <Msg>(
                   .children(
                     // The name the declaration gives it (`threads.list` → its title); the id when nobody named it.
                     // One rule names a tool everywhere: its exposure's title, else its description's first sentence.
-                    h.span.class(toolPickerStyles.chipName).children(
-                      named.get(id)?.label === undefined ? toolDisplayName(id) : (named.get(id)?.label ?? id),
-                    ),
-                    named.get(id)?.label === undefined || named.get(id)?.label === id ? [] : h.span.class(classes(toolPickerStyles.pattern, toolPickerStyles.current)).children(id),
+                    h.span.class(toolPickerStyles.chipName).children(named.get(id)?.label === undefined ? toolDisplayName(id) : (named.get(id)?.label ?? id)),
+                    named.get(id)?.label === undefined || named.get(id)?.label === id
+                      ? []
+                      : h.span.class(classes(toolPickerStyles.pattern, toolPickerStyles.current)).children(id),
                     h.button
                       .attr('type', 'button')
                       .class(toolPickerStyles.remove)

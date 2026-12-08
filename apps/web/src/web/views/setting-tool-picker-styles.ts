@@ -1,4 +1,3 @@
-import { Html } from '@effect/ui/html'
 import { css } from '../design/css.ts'
 
 /**
@@ -78,7 +77,10 @@ export const styles = {
   }),
   pickId: css.class({ fontFamily: 'mono', fontSize: 'xs', color: 'fg-muted', overflowWrap: 'break-word' }),
   /** A narrow screen (a phone, a compact pane) puts the id under the name instead of beside it, where it has room whole. */
-  pickStacked: css.class({ wide: { paneCompact: { gridTemplateColumns: 'minmax(0, 1fr)' } }, phone: { gridTemplateColumns: 'minmax(0, 1fr)', minHeight: '44px' } }),
+  pickStacked: css.class({
+    wide: { paneCompact: { gridTemplateColumns: 'minmax(0, 1fr)' } },
+    phone: { gridTemplateColumns: 'minmax(0, 1fr)', minHeight: '44px' },
+  }),
   custom: css.class({ color: 'accent-ink' }),
   empty: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
   add: css.class({
@@ -101,6 +103,3 @@ export const styles = {
   summary: css.class({ margin: 0, fontSize: 'sm', color: 'fg-muted' }),
   count: css.class({ fontVariantNumeric: 'tabular-nums' }),
 }
-
-export type ToolPickerStyles = typeof styles
-export type ToolPickerHelper = typeof Html

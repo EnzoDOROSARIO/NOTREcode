@@ -59,6 +59,9 @@ describe('Settings › General: plugin titles and a refusal in the field', () =>
       s.resolve(LoadConfig, loaded(data))
         .resolve(LoadSource, unread)
         .resolve(LoadSource, unread)
+        // The declared pickers: operations and accounts ask their own lists, answered unreadable here.
+        .resolve(LoadSource, ConfigMessage.LoadedSource({ key: JSON.stringify(['operations.list', null]), items: null }))
+        .resolve(LoadSource, ConfigMessage.LoadedSource({ key: JSON.stringify(['accounts.list', null]), items: null }))
         // A group starts closed: its head is what a person presses to reach the fields.
         .click(Locator.attr('id', 'config-group-runs'))
         .change(field, '250')
@@ -86,6 +89,9 @@ describe('Settings › General: plugin titles and a refusal in the field', () =>
       s.resolve(LoadConfig, loaded(data))
         .resolve(LoadSource, unread)
         .resolve(LoadSource, unread)
+        // The declared pickers: operations and accounts ask their own lists, answered unreadable here.
+        .resolve(LoadSource, ConfigMessage.LoadedSource({ key: JSON.stringify(['operations.list', null]), items: null }))
+        .resolve(LoadSource, ConfigMessage.LoadedSource({ key: JSON.stringify(['accounts.list', null]), items: null }))
         // A group starts closed: its head is what a person presses to reach the fields.
         .click(Locator.attr('id', 'config-group-runs'))
         .change(field, '250')
@@ -113,6 +119,9 @@ describe('Settings › General: plugin titles and a refusal in the field', () =>
       s.resolve(LoadConfig, loaded(data))
         .resolve(LoadSource, unread)
         .resolve(LoadSource, unread)
+        // The declared pickers: operations and accounts ask their own lists, answered unreadable here.
+        .resolve(LoadSource, ConfigMessage.LoadedSource({ key: JSON.stringify(['operations.list', null]), items: null }))
+        .resolve(LoadSource, ConfigMessage.LoadedSource({ key: JSON.stringify(['accounts.list', null]), items: null }))
         .expect(Locator.attr('id', 'config-group-runs-title'))
         .toHaveText('Runs')
       const heading = Locator.textOf(s.get(Locator.attr('id', 'config-group-runs-title')))

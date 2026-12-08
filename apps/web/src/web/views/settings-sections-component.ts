@@ -251,8 +251,11 @@ const toneOf = {
 /** The section and plugin a draw asked the shell's list to keep (`SettingsSectionsFacts.asked`), or `null` when none did. */
 const askedShown = (asked: SettingsSectionsFacts['asked']) => {
   const pair = asked.find(([, tag]) => tag === 'SectionAsked')
-  const message = pair?.[0] as { readonly section?: unknown; readonly plugin?: unknown } | undefined
-  return typeof message?.section === 'string' && typeof message.plugin === 'string' ? { section: message.section, plugin: message.plugin } : null
+  const message: unknown = pair?.[0]
+  if (typeof message !== 'object' || message === null) return null
+  const section = 'section' in message ? message.section : undefined
+  const plugin = 'plugin' in message ? message.plugin : undefined
+  return typeof section === 'string' && typeof plugin === 'string' ? { section, plugin } : null
 }
 
 const SettingsSectionsDef = Html.component({
