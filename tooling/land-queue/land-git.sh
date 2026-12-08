@@ -51,6 +51,11 @@ export LANDER_CONFIG SHARD_HOSTS_FILE=$LANDER_SHARD_HOSTS SHARD_DURATIONS=$LANDE
 [ -n "${LANDER_SHARD_REMOTE_ROOT:-}" ] && export SHARD_REMOTE_ROOT=$LANDER_SHARD_REMOTE_ROOT
 [ -n "${LANDER_SHARD_REMOTE_PATH:-}" ] && export SHARD_REMOTE_PATH=$LANDER_SHARD_REMOTE_PATH
 [ -n "${LANDER_SHARD_REMOTE_TMP:-}" ] && export SHARD_REMOTE_TMP=$LANDER_SHARD_REMOTE_TMP
+# A local run's scratch space: on a host whose /tmp is a tmpfs under fleet's own free-disk floor (cachyos: 7.8 GB against
+# fleet.minFreeDiskMb's 8 GB) every local vitest run fails the fleet placement tests, and a gate that fills /tmp cannot
+# write its reruns or its leak check (2026-12-08: 30 reds on main that pass on the gate volume, two refused lines).
+# LANDER_LOCAL_TMP names a directory on that volume; unset keeps the host's own temp root.
+[ -n "${LANDER_LOCAL_TMP:-}" ] && { mkdir -p "$LANDER_LOCAL_TMP" && export TMPDIR=$LANDER_LOCAL_TMP; }
 command -v timeout >/dev/null || timeout() { shift; "$@"; }  # macOS hosts ship no coreutils timeout
 R=$LANDER_CLONE; W=${LAND_W:-$LANDER_WT}; G=${LAND_G:-$LANDER_GATES}
 # helper <name> <tree dir>: a fleet helper deployed beside this script, else the gated tree's copy.
