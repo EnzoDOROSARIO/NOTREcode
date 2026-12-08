@@ -5,6 +5,10 @@
 # `LANDED <token> <sha>`. The queue host fetches that sha over ssh and pushes main fast-forward only: a lander never
 # pushes main, so a sleeping or stale lander has nothing to push with. Prints exactly one VERDICT line per branch (the
 # Mac's auto-fix reads them).
+# A refusal also carries `repro=<sha> <command>`: the staged commit, and the exact command that reproduces the red step in
+# a checkout of it (it installs first). The gate record keeps that command as `repro{sha,run}` and the failing log's last
+# 40 lines as `tail`, so a helper fixes a refusal without an ssh roundtrip to read the log (2026-12-08,
+# docs/research/land-parity-2026-12-08.md #2).
 # A Linux lander cannot check the macOS-only TUI frames (the caffeinate snapshots under apps/tui/test/__screens__): its
 # verdicts carry `frames=mac-only`, one word, so a Mac session knows the refresh is still owed.
 set -uo pipefail
@@ -76,6 +80,52 @@ KR=$LANDER_KNOWN_REDS; MW=$LANDER_MAIN_WT
 # Only `<file>.test.ts[ > <test>]` counts as an id (2026-12-06, previous version: land-git.sh.bak-oom): a verdict's
 # "first new" named a stray log line (`[22:11:06.350] ERROR (#1): …`) when vitest died without a FAIL line.
 failing_ids() { sed 's/\x1b\[[0-9;]*m//g' "$1" | grep -E '^ FAIL ' | sed -E 's/^ FAIL +(\|?[a-z]+\|? +)?//; s/ +\[ [^]]* \]$//; s/ +[0-9]+ms$//' | grep -E '^[^ ]+\.test\.[cm]?[jt]sx?( > |$)' | sort -u; }
+# A refusal a helper can act on without an ssh roundtrip (2026-12-08, docs/research/land-parity-2026-12-08.md #2):
+# repro_command names the staged commit and the exact red step; log_tail keeps the last 40 lines of that step's log. The
+# command installs first because a checkout of the sha is a fresh one (`pnpm install --frozen-lockfile`), then reruns only
+# what the gate failed on (the failing test files, or the project's own command for a static step).
+repro_command() { # repro_command <gate> → `<sha> <command>`, or nothing for a gate with no runnable step
+  local gate=$1 sha cmd files project workers
+  sha=$(git -C "$R" rev-parse HEAD 2>/dev/null) || return 0
+  case $gate in
+    tests | system)
+      files=$(failing_ids "$G/$gate.log" | sed 's/ > .*//' | sort -u | head -10 | tr '\n' ' ')
+      files=${files% }
+      [ -z "${files// /}" ] && files=${TESTS% }
+      project=unit; workers=$MAX_WORKERS
+      [ "$gate" = system ] && { project=system; workers=2; }
+      cmd="pnpm exec vitest run --project $project --maxWorkers=$workers $files"
+      ;;
+    typecheck) cmd="node --run typecheck" ;;
+    lint) cmd="node --run lint" ;;
+    fmt) cmd="node --run fmt:check" ;;
+    regen) cmd="node --run regen -- --check" ;;
+    map) cmd="node verification/src/scratch/main.ts map --check" ;;
+    features) cmd="node --run features:check" ;;
+    *) return 0 ;;
+  esac
+  echo "$sha pnpm install --frozen-lockfile && $cmd"
+}
+log_tail() { # log_tail <gate> → the last 40 lines of its log, ANSI stripped, 200 columns each
+  local log=$G/$1.log
+  [ -f "$log" ] || return 0
+  sed 's/\x1b\[[0-9;]*m//g' "$log" | tail -40 | cut -c1-200
+}
+# What no test read and what the line did to tests (2026-12-08, docs/research/land-parity-2026-12-08.md #5): advice in the
+# verdict, never a refusal. `verdict-notes.ts` reads the gate's own file list and main-check's traced reads, so the clause
+# names the changed files no selected unit file opened and the test files the line edited, deleted, added or newly skipped.
+# A gate with no recorded file list says `untested unknown`, and a gated tree without the helper says nothing at all.
+verdict_notes() { # → NOTESNOTE (`; untested …; test lock: …`), or empty
+  NOTESNOTE=""
+  local h; h=$(helper verdict-notes.ts tooling/land-queue)
+  [ -f "$h" ] || return 0
+  local sel=() common=() line
+  [ -f "$G/selected.files" ] && sel=(--selected "$G/selected.files")
+  common=(--base "$BASE" --reads "$READS" ${sel[@]+"${sel[@]}"})
+  ( cd "$W" && timeout 60 node "$h" ${common[@]+"${common[@]}"} --json >"$G/verdict-notes.json" 2>"$G/verdict-notes.err" ) || return 0
+  line=$( cd "$W" && timeout 60 node "$h" ${common[@]+"${common[@]}"} --line 2>/dev/null ) || line=""
+  [ -n "$line" ] && NOTESNOTE="; $line"
+}
 # complete <log>: vitest printed its summary, so its FAIL lines are the whole answer.
 complete() { sed 's/\x1b\[[0-9;]*m//g' "$1" | grep -qE '^ +Test Files '; }
 # ran_files <log>...: the test files a vitest log ran (a ✓, ❯ or × file line, any project).
@@ -135,12 +185,13 @@ CACHE="node tooling/cache/main.ts"
 FRAMESNOTE=""; [ "$(uname -s)" = Darwin ] || FRAMESNOTE=" frames=mac-only"
 # Gate records (2026-12-07): the record is computed from the staged tree and printed as `GATE_RECORD <json>`. This host
 # does not push, so the queue host appends it after its own push: a gate that never lands records nothing as pushed.
-gate_record() { # gate_record <verdict line> → prints `GATE_RECORD <json>` and the SLOW note, or nothing
+gate_record() { # gate_record <verdict line> [<extra gates-main args>] → prints `GATE_RECORD <json>` and the SLOW note, or nothing
   [ -f "$W/tooling/land-queue/gates-main.ts" ] || return 0
-  local file=$G/gates.record.jsonl
+  local file=$G/gates.record.jsonl line=$1
+  shift
   rm -f "$file"
   ( cd "$W" && timeout 60 node tooling/land-queue/gates-main.ts record --file "$file" --gates-dir "$G" \
-      --members "$(IFS=,; echo "${MEMBERS[*]}")" --line "$1" 2>>"$G/gates-record.err" ) || true
+      --members "$(IFS=,; echo "${MEMBERS[*]}")" --line "$line" ${@+"$@"} 2>>"$G/gates-record.err" ) || true
   [ -s "$file" ] && sed 's/^/GATE_RECORD /' "$file"
 }
 secs() { local t=$1; printf '%dm%02ds' $((t / 60)) $((t % 60)); }
@@ -241,7 +292,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
     local fb; fb=$(node -e 'console.log((JSON.parse(process.argv[1]).fallbacks??[]).slice(0,5).join(","))' "$sel")
     [ -n "$fb" ] && SELECTNOTE="$SELECTNOTE; fallback: $fb"
     echo "$SELECTNOTE" >"$G/select.note"
-    [ -z "${files// /}" ] && { echo "nothing to run" >"$G/tests.log"; return 0; }
+    [ -z "${files// /}" ] && { echo "nothing to run" >"$G/tests.log"; : >"$G/selected.files"; return 0; }
     # Ask the cache before sizing anything: only what moved decides the budget, and an all-served selection runs nothing.
     local misses; misses=$(planned $files | tr '\n' ' '); misses=$(echo $misses)
     if [ -z "${misses// /}" ]; then
@@ -271,6 +322,8 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
     # The cache names failing files, not tests: run those again plainly so triage reads vitest's FAIL lines.
     local failed; failed=$(node -e 'try{const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop();console.log(JSON.parse(l).failed.join(" "))}catch{process.exit(1)}' "$G/tests.cache.json") || failed=$files
     [ -z "${failed// /}" ] && failed=$files
+    # The file list the cache would have planned: a gate that ran without one still lets the verdict say what no test read.
+    echo $files | tr ' ' '\n' >"$G/selected.files"
     timeout 1800 pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" $failed >"$G/tests.log" 2>&1
     return $?
   fi
@@ -652,7 +705,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
     done
     wait
   }
-  TESTNOTE=""; SELECTNOTE=""; STOPNOTE=""; rm -f "$G"/*.failing "$G"/*.new "$G"/*.flaky "$G"/*.killed
+  TESTNOTE=""; SELECTNOTE=""; NOTESNOTE=""; STOPNOTE=""; rm -f "$G"/*.failing "$G"/*.new "$G"/*.flaky "$G"/*.killed
   # Everything at once: the static checks are mostly cache hits, the unit selection is small, and the system gate is
   # the bundle smoke plus the system files the stack changed.
   set -m  # each step is its own process group: fail_fast ends the slow ones as a group
@@ -672,6 +725,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
   # A red only a generator can explain is repaired, not refused (see derived_fix above).
   DERIVEDNOTE=""
   derived_owned && derived_fix
+  verdict_notes
   HITS=$(cat "$G"/*.cache.json 2>/dev/null | grep -c '"hit":"')
   # Per-file test hits are a count in the vitest report, not a `hit` line: a gate that serves unchanged files says so.
   THITS=$(node -e 'try{const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop();console.log(JSON.parse(l).hits)}catch{console.log(0)}' "$G/tests.cache.json" 2>/dev/null || echo 0)
@@ -722,10 +776,10 @@ land() { # land <branch>...
       { cat "$G/tests.failing" "$G/system.failing" 2>/dev/null | grep -xF -f "$G/reds.main" 2>/dev/null; kr_reds; } | sort -u | sed "s/^/red /"; } >"$KR.tmp"; mv "$KR.tmp" "$KR"
     echo "LANDED ${LANDQ_TOKEN:-direct} $sha"
     fi
-    gate_record "VERDICT agent-imp-${MEMBERS[0]} READY (git batch of ${#MEMBERS[@]}) $sha $GATETIME$TESTNOTE$FRAMESNOTE" >"$G/gate.out" 2>&1
+    gate_record "VERDICT agent-imp-${MEMBERS[0]} READY (git batch of ${#MEMBERS[@]}) $sha $GATETIME$TESTNOTE$FRAMESNOTE${NOTESNOTE:-}" >"$G/gate.out" 2>&1
     local slow; slow=$(grep -v '^GATE_RECORD ' "$G/gate.out" | head -1)
     cat "$G/gate.out"
-    for b in "${MEMBERS[@]}"; do echo "VERDICT agent-imp-$b READY (git batch of ${#MEMBERS[@]}) $sha $GATETIME$TESTNOTE$FRAMESNOTE$PRECHECKNOTE${slow:+; $slow}"; done
+    for b in "${MEMBERS[@]}"; do echo "VERDICT agent-imp-$b READY (git batch of ${#MEMBERS[@]}) $sha $GATETIME$TESTNOTE$FRAMESNOTE${NOTESNOTE:-}$PRECHECKNOTE${slow:+; $slow}"; done
     return
   fi
   if [ "${FAILGATE:-}" = host ]; then  # the host failed, not the lines: no refusal, no bisect; the queue requeues them
@@ -735,8 +789,13 @@ land() { # land <branch>...
   fi
   if [ ${#MEMBERS[@]} = 1 ]; then
     A=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]}; mkdir -p "$A" && cp "$G"/*.log "$A"/ 2>/dev/null; find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null
-    local v="VERDICT agent-imp-${MEMBERS[0]} NOT_PUSHED agent-imp-${MEMBERS[0]} gate=${FAILGATE:-gates} first=${FAILLINE:-} ${GATETIME:-}" slow=""
-    [ -n "${GATETIME:-}" ] && { gate_record "$v" >"$G/gate.out" 2>&1; slow=$(grep -v '^GATE_RECORD ' "$G/gate.out" | head -1); cat "$G/gate.out"; }
+    local v="VERDICT agent-imp-${MEMBERS[0]} NOT_PUSHED agent-imp-${MEMBERS[0]} gate=${FAILGATE:-gates} first=${FAILLINE:-} ${GATETIME:-}${NOTESNOTE:-}" slow="" repro="" tailfile=$G/refusal.tail extra=()
+    # The kept output and the runnable repro: written before the verdict names the commit, and kept beside the gate logs.
+    log_tail "${FAILGATE:-gates}" >"$tailfile"
+    if [ -s "$tailfile" ]; then cp "$tailfile" "$A/tail-40.log"; extra=(--tail-file "$tailfile"); else tailfile=""; fi
+    repro=$(repro_command "${FAILGATE:-gates}")
+    [ -n "$repro" ] && v="$v repro=$repro"
+    [ -n "${GATETIME:-}" ] && { gate_record "$v" ${extra[@]+"${extra[@]}"} >"$G/gate.out" 2>&1; slow=$(grep -v '^GATE_RECORD ' "$G/gate.out" | head -1); cat "$G/gate.out"; }
     echo "$v$FRAMESNOTE${slow:+; $slow}"
     return
   fi

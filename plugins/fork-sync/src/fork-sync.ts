@@ -1,3 +1,4 @@
+import { checkoutOf } from '@maocode/kernel/checkout'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import { type Duration, Effect, FileSystem, Option, Path, type PlatformError, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -363,24 +364,8 @@ const makeForkSync = Effect.fn('fork sync make')(function* (config: ForkSyncConf
   return { status, fetch, preview, sync }
 })
 
-/** The nearest directory at or above `start` that holds the CLI's build script: a maocode checkout. */
-const checkoutAbove: (start: string) => Effect.Effect<Option.Option<string>, never, FileSystem.FileSystem | Path.Path> = Effect.fn('fork checkout find')(
-  function* (start: string) {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    if (yield* fs.exists(path.join(start, 'apps/cli/build.ts')).pipe(Effect.orElseSucceed(() => false))) return Option.some(start)
-    const parent = path.dirname(start)
-    return parent === start ? Option.none() : yield* checkoutAbove(parent)
-  },
-)
-
 /** The checkout this code runs from, or `null` for a release or npm install. */
-const runningCheckout = Effect.gen(function* () {
-  const path = yield* Path.Path
-  const here = yield* path.fromFileUrl(new URL('.', import.meta.url)).pipe(Effect.option)
-  if (Option.isNone(here)) return null
-  return Option.getOrNull(yield* checkoutAbove(here.value))
-})
+const runningCheckout = checkoutOf(import.meta.url)
 
 export class ForkSync {
   static readonly make = makeForkSync

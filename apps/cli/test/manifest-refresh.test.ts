@@ -95,4 +95,59 @@ describe('exposed manifest refresh', () => {
       )
     }),
   )
+
+  live('keys the manifest on the CLI build that wrote it, not on its own source', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-manifest-build-' })
+      const home = path.join(root, 'home')
+      const project = path.join(root, 'project')
+      yield* fs.makeDirectory(home, { recursive: true })
+      yield* fs.makeDirectory(project, { recursive: true })
+      const calls = yield* Ref.make(0)
+      const listing = definePlugin({
+        id: 'listing',
+        version: '1.0.0',
+        operations: [toolsList],
+        setup: Effect.succeed([
+          contribute(toolsList).impl({
+            name: 'count',
+            run: () =>
+              Effect.gen(function* () {
+                yield* Ref.update(calls, current => current + 1)
+                return { tools: [], resources: [] }
+              }),
+          }),
+        ]),
+      })
+      /** Runs `effect` as the build `build`: the key reads the global while the refresh writes and compares. */
+      const built = <A, E, R>(build: string | undefined, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+        Effect.ensuring(
+          Effect.andThen(
+            Effect.sync(() => {
+              globalThis.MAO_BUILD_ID = build
+            }),
+            effect,
+          ),
+          Effect.sync(() => {
+            globalThis.MAO_BUILD_ID = undefined
+          }),
+        )
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([listing])
+        // A source run names no build: one write, then nothing while its key holds.
+        yield* exposedManifest.refresh(kernel)
+        yield* exposedManifest.refresh(kernel)
+        assert.strictEqual(yield* Ref.get(calls), 1)
+        // Another build than the one that wrote the manifest is a different key: rebuild once, then skip again.
+        yield* built('first-build', exposedManifest.refresh(kernel))
+        assert.strictEqual(yield* Ref.get(calls), 2)
+        yield* built('first-build', exposedManifest.refresh(kernel))
+        assert.strictEqual(yield* Ref.get(calls), 2)
+        yield* built('second-build', exposedManifest.refresh(kernel))
+        assert.strictEqual(yield* Ref.get(calls), 3)
+      }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: home, MAOCODE_HOME: home, MAOCODE_PROJECT: project } }))))
+    }),
+  )
 })

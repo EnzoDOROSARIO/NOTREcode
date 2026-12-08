@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./vocabulary": "./src/vocabulary.ts",
     "./bounded-output": "./src/bounded-output.ts",
-    "./hash": "./src/hash.ts"
+    "./hash": "./src/hash.ts",
+    "./checkout": "./src/checkout.ts"
   },
   "dependencies": {
     "effect": "catalog:"

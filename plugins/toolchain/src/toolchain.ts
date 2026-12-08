@@ -1,4 +1,5 @@
 import { boundedOutput } from '@maocode/kernel/bounded-output'
+import { checkoutAbove } from '@maocode/kernel/checkout'
 import { Duration, Effect, FileSystem, Option, Path, Schema, type PlatformError, type Scope } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { ToolchainRequirements } from './contracts.ts'
@@ -284,13 +285,8 @@ const runsFromCheckout = Effect.gen(function* () {
   if (Option.isNone(fs) || Option.isNone(path)) return false
   const start = yield* path.value.fromFileUrl(new URL('.', import.meta.url)).pipe(Effect.option)
   if (Option.isNone(start)) return false
-  let directory = start.value
-  while (true) {
-    if (yield* fs.value.exists(path.value.join(directory, 'apps/cli/build.ts')).pipe(Effect.orElseSucceed(() => false))) return true
-    const parent = path.value.dirname(directory)
-    if (parent === directory) return false
-    directory = parent
-  }
+  const checkout = yield* checkoutAbove(start.value).pipe(Effect.provideService(FileSystem.FileSystem, fs.value), Effect.provideService(Path.Path, path.value))
+  return Option.isSome(checkout)
 })
 
 /**

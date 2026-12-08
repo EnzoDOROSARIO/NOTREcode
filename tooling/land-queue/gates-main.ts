@@ -6,8 +6,9 @@ import { type GateRecord, Gates } from './gates.ts'
 /**
  * `node tooling/land-queue/gates-main.ts <command>` — the landing gates' store:
  *
- *   record --line <VERDICT line> --file <gates.jsonl> [--members a,b] [--gates-dir <dir>] [--at <time>]
- *       append the gate's record; prints the SLOW note when the gate took over 1.5x the 7-day median, else nothing
+ *   record --line <VERDICT line> --file <gates.jsonl> [--members a,b] [--gates-dir <dir>] [--at <time>] [--tail-file <path>]
+ *       append the gate's record; prints the SLOW note when the gate took over 1.5x the 7-day median, else nothing.
+ *       `--tail-file` is the failing log's kept output (the lander writes the last 40 lines): `tail` in the record.
  *   backfill --log <land-queue.log> --file <gates.jsonl>
  *       write every gate the log's VERDICT lines carry, before the file's own records (idempotent: replaces old backfill)
  *   stats --file <gates.jsonl> [--days 7] [--json]
@@ -61,7 +62,9 @@ const program = Effect.gen(function* () {
     const parsed = Gates.parseVerdict({ line, at: flag(args, 'at') ?? now(), source: 'lander' })
     if (Option.isNone(parsed)) return yield* Console.error(`gates-main: no gate in the verdict line: ${line.slice(0, 120)}`)
     const members = (flag(args, 'members') ?? '').split(',').filter(member => member !== '')
-    const record = yield* enrich({ ...parsed.value, lines: members.length === 0 ? parsed.value.lines : members }, flag(args, 'gates-dir'))
+    const tailFile = flag(args, 'tail-file')
+    const tail = tailFile === undefined ? null : yield* readFile(fs, tailFile).pipe(Effect.map(text => (text === '' ? null : text)))
+    const record = yield* enrich({ ...parsed.value, tail, lines: members.length === 0 ? parsed.value.lines : members }, flag(args, 'gates-dir'))
     const slow = Gates.slowness({ record, history: Gates.readRecords(yield* readFile(fs, file)) })
     const final = { ...record, slow }
     // Appended, never rewritten: the file is the lander's history.

@@ -1,4 +1,5 @@
 import { captureProcess } from '@maocode/kernel/bounded-output'
+import { checkoutOf } from '@maocode/kernel/checkout'
 import { Duration, Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { maocodeVersion, sourceRepository } from '@maocode/runtime-contracts/build-stamp'
@@ -59,17 +60,6 @@ const text = (options: { readonly command: string; readonly args: ReadonlyArray<
       ? Effect.succeed(output.stdout)
       : Effect.fail(Store.failed(`${options.command} ${options.args.join(' ')} exited with ${output.exitCode}: ${output.stderr || output.stdout}`, gitHint)),
   )
-
-/** The nearest directory at or above `start` that holds the CLI's build script: a maocode checkout. */
-const checkoutAbove: (start: string) => Effect.Effect<Option.Option<string>, never, FileSystem.FileSystem | Path.Path> = Effect.fn('checkout find')(function* (
-  start: string,
-) {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  if (yield* fs.exists(path.join(start, buildScript)).pipe(Effect.orElseSucceed(() => false))) return Option.some(start)
-  const parent = path.dirname(start)
-  return parent === start ? Option.none() : yield* checkoutAbove(parent)
-})
 
 const parseLog = (output: string): ReadonlyArray<IncomingRevision> =>
   output
@@ -408,13 +398,8 @@ const versionOf = (
   source,
 })
 
-/** The checkout this code runs from: the nearest directory above this module that holds the CLI's build script. */
-const runningCheckout = Effect.gen(function* () {
-  const path = yield* Path.Path
-  const here = yield* path.fromFileUrl(new URL('.', import.meta.url)).pipe(Effect.option)
-  if (Option.isNone(here)) return null
-  return Option.getOrNull(yield* checkoutAbove(here.value))
-})
+/** The checkout this code runs from, or `null` for a release or npm install. */
+const runningCheckout = checkoutOf(import.meta.url)
 
 export class CheckoutUpdate {
   static readonly make = makeCheckoutUpdate

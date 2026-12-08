@@ -3,6 +3,7 @@ import { CliNaming } from '@maocode/runtime-contracts/cli-naming'
 import { RenderSpec } from '@maocode/runtime-contracts/render'
 import { Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import type { Caller } from '../caller.ts'
+import { buildKey } from '../shared-server/build-id.ts'
 import { configNamesPlugins, locate, offOwnerOf, pluginState } from './plugin-state.ts'
 
 /**
@@ -55,8 +56,15 @@ const ManifestJson = Schema.fromJsonString(Manifest)
 const ManifestStamp = Schema.fromJsonString(Schema.Struct({ format: Schema.Literal(8), key: Schema.String, generation: Schema.String }))
 
 /**
- * What decides the exposed set, as `path:mtime:size` entries: a changed config, trust decision, lockfile, plugin file or
- * CLI build changes the key. Only stats and directory listings, never a parse, so checking costs a few syscalls.
+ * What decides the exposed set, as `path:mtime:size` entries plus the build that wrote it: a changed config, trust
+ * decision, lockfile or plugin file changes the key, and so does a different build (`buildKey`: the injected
+ * `MAO_BUILD_ID`, else `source-<hash of the checkout root>`, so two checkouts never share a cached manifest). Only stats
+ * and directory listings, never a parse.
+ *
+ * The catalog's own source is not read. `RenderSpec` travels in the manifest as data, so a shape change fails its decode
+ * and writes a new manifest, and a built-in's exposure changing in a dev checkout bumps `format` (see its comment). Both
+ * used to be stat-ed — this module itself and every sibling of `@maocode/runtime-contracts/render` — which put 41 stats
+ * and 41 probes on every boot, in front of the 168 and 167 unit files that boot a CLI (`test-select --advise`).
  */
 const signature = (where: { readonly home: string; readonly project: string }) =>
   Effect.gen(function* () {
@@ -80,17 +88,8 @@ const signature = (where: { readonly home: string; readonly project: string }) =
         ),
         Effect.orElseSucceed((): ReadonlyArray<string> => []),
       )
-    const self = yield* path.fromFileUrl(new URL(import.meta.url)).pipe(Effect.orElseSucceed(() => ''))
-    // The built-in exposure catalog (and its renderings) ships in the MCP plugin: a new build there changes the key too.
-    // A bundled CLI inlines the plugin and cannot resolve it (resolving throws): there its own file, `self`, is the build.
-    const catalog = yield* Effect.try(() => new URL(import.meta.resolve('@maocode/runtime-contracts/render'))).pipe(
-      Effect.flatMap(url => path.fromFileUrl(url)),
-      Effect.map(file => path.dirname(file)),
-      Effect.orElseSucceed(() => ''),
-    )
     const files = yield* Effect.forEach(
       [
-        self,
         path.join(where.home, 'config.json'),
         path.join(where.home, 'trust.json'),
         path.join(where.home, 'plugins.lock.json'),
@@ -102,7 +101,6 @@ const signature = (where: { readonly home: string; readonly project: string }) =
     // A user profile switches built-ins on or off, so the profiles and the one this invocation asks for change the set too.
     const directories = yield* Effect.forEach(
       [
-        catalog,
         path.join(where.home, 'plugins'),
         path.join(where.project, '.maocode', 'plugins'),
         path.join(where.home, 'profiles'),
@@ -112,7 +110,7 @@ const signature = (where: { readonly home: string; readonly project: string }) =
       { concurrency: 'unbounded' },
     )
     const profile = Option.getOrElse(yield* Config.option(Config.String('MAOCODE_PROFILE')).pipe(Effect.orElseSucceed(() => Option.none())), () => '')
-    return [...files, ...directories.flat(), `profile:${profile}`].join('\n')
+    return [...files, ...directories.flat(), `build:${yield* buildKey}`, `profile:${profile}`].join('\n')
   })
 
 const read = (file: string) =>

@@ -23,7 +23,9 @@
 #
 # State lives in $LANDQ_DIR (default $MAOCODE_FLEET_DIR/landq): `ledger.tsv` is append-only, one event per line
 # (`<seq>\t<time>\t<branch>\t<state>\t<detail>`), and an entry's state is its last event. States: queued, running,
-# pushed, refused, host-failed (requeued at most twice), cancelled. `consumer.lock/owner` names the consumer (pid,
+# pushed, refused, host-failed (requeued at most twice), cancelled. `status --json` adds `repro{sha,run}` and `tail` to a
+# refused entry, read raw from the gate record the consumer mirrors in gates.jsonl: the failing commit, one command that
+# reproduces the red step, and the log's last 40 lines (2026-12-08). `consumer.lock/owner` names the consumer (pid,
 # host, start, command) and `consumer.lock/heartbeat` is rewritten every LANDQ_HEARTBEAT seconds (60). The lock is taken
 # over at once when its pid is gone or its host does not answer, and after LANDQ_HEARTBEAT_STALE seconds (300) without
 # a heartbeat; every entry it left running goes back to the queue, written down. A running batch has its own budget:
@@ -501,8 +503,20 @@ status() {
   [ -f "$Q/lander" ] && lander=$(cat "$Q/lander")
   [ -s "$Q/lander.skipped" ] && skipped=$(cat "$Q/lander.skipped")
   if [ $json = 1 ]; then
-    latest | awk -F'\t' -v owner="$owner" -v all=$all -v lander="$lander" -v landers="$LANDERS" -v skipped="$skipped" 'BEGIN{printf "{\"consumer\":\"%s\",\"lander\":\"%s\",\"landers\":\"%s\",\"skipped\":\"%s\",\"entries\":[", owner, lander, landers, skipped; n=0}
-      all==1 || $4=="queued" || $4=="running" || NR>0 {gsub(/"/,"\\\"",$5); rows[NR]=sprintf("{\"seq\":%s,\"time\":\"%s\",\"branch\":\"%s\",\"state\":\"%s\",\"detail\":\"%s\"}",$1,$2,$3,$4,$5); st[NR]=$4}
+    # A refusal's gate record is the one place its `repro{sha,run}` and kept `tail` live; splice the record's own JSON
+    # fragment in, so the two fields are never re-escaped here (2026-12-08, land-parity #2).
+    latest | awk -F'\t' -v owner="$owner" -v all=$all -v lander="$lander" -v landers="$LANDERS" -v skipped="$skipped" -v gates="$Q/gates.jsonl" '
+      BEGIN{while ((getline rec < gates) > 0) {
+          frag = ""
+          if (match(rec, /,"repro":/)) { frag = substr(rec, RSTART); sub(/}$/, "", frag) }
+          if (frag != "" && match(rec, /"lines":\[[^]]*\]/)) {
+            inner = substr(rec, RSTART + 9, RLENGTH - 10); n = split(inner, parts, /","/)
+            for (i = 1; i <= n; i++) { b = parts[i]; gsub(/^"|"$/, "", b); if (b != "") F[b] = frag }
+          }
+        }
+        close(gates)
+        printf "{\"consumer\":\"%s\",\"lander\":\"%s\",\"landers\":\"%s\",\"skipped\":\"%s\",\"entries\":[", owner, lander, landers, skipped; n = 0}
+      {gsub(/"/,"\\\"",$5); body = sprintf("{\"seq\":%s,\"time\":\"%s\",\"branch\":\"%s\",\"state\":\"%s\",\"detail\":\"%s\"",$1,$2,$3,$4,$5); rows[NR] = body (($4 == "refused" && ($3 in F)) ? F[$3] : "") "}"; st[NR] = $4}
       END{for(i=1;i<=NR;i++) if(all==1 || st[i]=="queued" || st[i]=="running" || i>NR-10){printf "%s%s", (n++?",":""), rows[i]} print "]}"}'
     return
   fi

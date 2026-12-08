@@ -22,6 +22,10 @@ type Shard = typeof Shard.Type
 const Slow = Schema.Struct({ ratio: Schema.Number, medianSeconds: Schema.Number })
 type Slow = typeof Slow.Type
 
+/** `repro`: the commit and the command that reproduce the red step on a checkout of it (2026-12-08). */
+const Repro = Schema.Struct({ sha: Schema.String, run: Schema.String })
+type Repro = typeof Repro.Type
+
 export const GateRecord = Schema.Struct({
   v: Schema.Literal(1),
   /** Local time the gate finished (`YYYY-MM-DD HH:MM:SS`, the lander's clock). */
@@ -51,6 +55,13 @@ export const GateRecord = Schema.Struct({
   failGate: Schema.NullOr(Schema.String),
   /** Set when the gate took over 1.5 times the 7-day median of gates in the same mode. */
   slow: Schema.NullOr(Slow),
+  /**
+   * The refused step a helper reruns on a checkout of this commit: the staged sha and one command that installs first.
+   * Printed on the verdict line as `repro=<sha> <command>`, so the two are the same fact.
+   */
+  repro: Schema.NullOr(Repro),
+  /** The last 40 lines of the failing step's log (ANSI stripped, 200 columns), kept with the record (land's `land logs`). */
+  tail: Schema.NullOr(Schema.String),
 })
 export type GateRecord = typeof GateRecord.Type
 
@@ -125,6 +136,8 @@ const parseVerdict = (input: { readonly line: string; readonly at: string; reado
   const failGate = /\bgate=(\w+)/u.exec(input.line)?.[1]
   const flaky = Number(/FLAKY (\d+) passed alone/u.exec(tail)?.[1] ?? /\bflaky=(\d+)/u.exec(input.line)?.[1] ?? 0)
   const rerunOn = /passed alone on ([\w,.-]+)/u.exec(tail)?.[1] ?? /reran alone on ([\w,.-]+)/u.exec(input.line)?.[1]
+  // `repro=<sha> <command>` ends the line, so the command is everything after the sha (a repro a helper can paste).
+  const repro = /\brepro=([0-9a-f]{7,40}) (.+)$/u.exec(input.line)
   return Option.some({
     v: 1,
     at: input.at,
@@ -142,6 +155,8 @@ const parseVerdict = (input: { readonly line: string; readonly at: string; reado
     failGate: failGate ?? null,
     fallbacks: [],
     slow: null,
+    repro: repro === null ? null : { sha: repro[1] ?? '', run: (repro[2] ?? '').trim() },
+    tail: null,
   })
 }
 

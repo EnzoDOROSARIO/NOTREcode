@@ -114,6 +114,9 @@ since that sha. `test/budget-full-stub.sh [<land-git.sh>]` checks that a whole-p
 the budget, and the other files are `deferred` to main-check. `test/cache-plan-stub.sh [<land-git.sh>]` drives the real
 `unit_tests` with no cache plan: a FULL-refused gate must hand the shard a readable file list (or none at all) instead
 of the missing `selected.files` that refused every such gate as "shard plan failed" on 2026-12-08.
+`test/refusal-repro-stub.sh` drives the real refusal path: the verdict names the staged sha and the exact red step, the
+last 40 lines of the failing log land beside the gate logs, the gate record carries both, and `landq.sh status --json`
+returns the same two fields for the refused entry.
 
 ## Swap the lander
 
@@ -168,6 +171,13 @@ gate that never lands records nothing as pushed. The verdict carries `SLOW <n>x 
 the gate took over 1.5 times the median of the previous seven days' gates in the same mode (at least five of them). The
 consumer mirrors the file to `$LANDQ_DIR/gates.jsonl` after each batch.
 
+A refusal also carries what a helper needs to fix it without an ssh roundtrip (2026-12-08,
+[docs/research/land-parity-2026-12-08.md](../../docs/research/land-parity-2026-12-08.md) #2): the verdict ends with
+`repro=<sha> <command>`, the staged commit and one command that installs then reruns exactly the red step (the failing test
+files, or `node --run lint` and its siblings for a static gate), and the record keeps it as `repro{sha,run}` beside
+`tail`, the failing log's last 40 lines (ANSI stripped, 200 columns each). `landq.sh status --json` splices both fields
+into the refused entry from the gate record it mirrors, so an agent reads the refusal and the repro in one call.
+
 ```sh
 landq.sh stats [--days 7] [--json]   # p50/p90 per task, the full-run rate and its reasons, regressions, slow gates
 node tooling/land-queue/gates-main.ts backfill --log land-queue.log --file gates.jsonl   # older gates, from VERDICT lines
@@ -176,3 +186,20 @@ node tooling/land-queue/gates-main.ts backfill --log land-queue.log --file gates
 The backfill reads the verdicts that carry a gate time (2026-12-06 evening onwards), stamps each with its batch's
 `=== <time> git-batch` header and folds a pushed batch into one record. On 2026-12-07 at 10:17 it found 99 gates: p50
 4m44s, p90 9m25s, 70 % of them the whole unit project (added 29, toolchain 24, unrecorded input 14, deleted 2).
+
+## What a verdict says about test coverage
+
+Every verdict carries two more clauses, both advice and never a refusal (2026-12-08,
+[docs/research/land-parity-2026-12-08.md](../../docs/research/land-parity-2026-12-08.md) #5):
+
+- `untested N (<paths>)`: the changed files no selected unit file read, from main-check's traced-reader record
+  (`reads.json`). It names the escape that landed `mao fleet drain` with no recorded edge to
+  `apps/cli/test/contract.test.ts` while main went red. A file a deferred test would have read counts as untested; a gate
+  with no recorded file list or no read trace says `untested unknown`, never zero.
+- `test lock: edited E, removed R, added A, newly skipped S (<paths>)`: what the line did to test files — the ones it
+  edited, deleted or added, and the `it.skip`/`todo`/`skipIf`/`xit` markers it added net of the ones it removed, so a
+  reviewer sees a weakened test without reading the diff.
+
+`verdict-notes.ts` computes both (the gate's `selected.files` against `LANDER_TEST_MAP/reads.json` and the stack's diff
+against `LAND_BASE`), writes `$G/verdict-notes.json`, and `land-git.sh` appends its clause to the READY and refusal
+verdicts. `test/verdict-notes-stub.sh` drives it against a scratch repository and the real `land()` lines.

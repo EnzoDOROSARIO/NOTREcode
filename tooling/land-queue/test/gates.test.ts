@@ -31,6 +31,8 @@ const record = (at: string, gateSeconds: number, mode: GateRecord['mode'] = 'ful
   rerunOn: null,
   failGate: null,
   slow: null,
+  repro: null,
+  tail: null,
 })
 
 describe('parseVerdict', () => {
@@ -58,6 +60,20 @@ describe('parseVerdict', () => {
 
   it('answers none for a verdict without a gate', () => {
     assert.isTrue(Option.isNone(Gates.parseVerdict({ line: 'VERDICT agent-imp-x CONFLICTS a.ts', at: '2026-12-07 10:00:00', source: 'backfill' })))
+  })
+
+  it('reads the refusal repro as {sha, run} and leaves a pushed gate without one', () => {
+    const refused = Gates.parseVerdict({
+      line: `${selectedRefused} repro=0123456789abcdef pnpm install --frozen-lockfile && pnpm exec vitest run --project unit apps/web/test/a.test.ts`,
+      at: '2026-12-08 12:00:00',
+      source: 'lander',
+    })
+    assert.deepStrictEqual(Option.getOrThrow(refused).repro, {
+      sha: '0123456789abcdef',
+      run: 'pnpm install --frozen-lockfile && pnpm exec vitest run --project unit apps/web/test/a.test.ts',
+    })
+    assert.isNull(Option.getOrThrow(refused).tail)
+    assert.isNull(Option.getOrThrow(Gates.parseVerdict({ line: fullPushed, at: '2026-12-08 12:00:00', source: 'backfill' })).repro)
   })
 })
 

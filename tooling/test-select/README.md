@@ -256,3 +256,19 @@ test that imports it and a test file that reads the command table without import
 then modifies the plugin command. The record names it through the importing test only, so the assertion is that the
 selection names `apps/cli/test/contract.test.ts` as well and reports `added: ['table-readers']` — red on a selector that
 answers from the record alone, which is exactly how main went red on 2026-12-01.
+
+## Which inputs cost the most when they change (`--advise`)
+
+`node --run test:select --advise` answers the other half of the selection question: every input a unit file recorded as
+read, probed or listed, ranked by the recorded seconds of the unit files that would rerun if it changed, costliest first
+(the same data `land advise` reads; 2026-12-08, [docs/research/land-parity-2026-12-08.md](../../docs/research/land-parity-2026-12-08.md) #4).
+
+```sh
+node --run test:select -- --advise [--json] [--durations <results.json>]
+```
+
+The read trace is main-check's `node_modules/.vitest/reads.json`; a file no full run recorded counts 3 s, the budget's
+default, and a listed folder counts as one input because a file added there is a change no trace names. A checkout with no
+trace says so and names `node --run test:record`, never an empty table. On the lander's record of 2026-12-08 10:56 the top
+is `apps/cli/build.ts` (463 files, 2 073.7 s), then `apps/cli/src/exposed/manifest.ts` and the runtime-contracts tables:
+that is the fan-out `landing-speed` #4 asked us to name with a number instead of a hunch.

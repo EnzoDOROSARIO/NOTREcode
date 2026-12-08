@@ -4,17 +4,20 @@ import { Host, layerNode } from '@maocode/host'
 import { Config, Console, Effect, FileSystem, Layer, Option, Path, Runtime, Schema, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { budgeted } from '../../plugins/project-checks/src/test-budget.ts'
-import { type Selection, select, TestSelectFailed } from '../../plugins/project-checks/src/test-select.ts'
+import { advise, formatAdvise } from '../../plugins/project-checks/src/test-advise.ts'
+import { type Selection, select, TestSelectFailed, traceOf } from '../../plugins/project-checks/src/test-select.ts'
 
 /**
  * `node --run test:select [--base <rev>] [--json] [--run]`: the `unit` test files a change has to run, answered from
  * Vitest's record of what each file loaded. `--run` hands them to `vitest run`; a change no record can carry (a
  * toolchain file, a file added, deleted or renamed, a modified input no record names, no record) runs the whole `unit`
- * project instead, and a change that selects no file starts nothing at all.
+ * project instead, and a change that selects no file starts nothing at all. `--advise` answers the other question: which
+ * input files cost the most when they change, by the recorded seconds of the unit files that read them.
  */
 
 const usage = [
   'node tooling/test-select/main.ts [--base <rev>] [--json] [--run] [--budget <seconds> [--max-file <seconds>] [--file-overhead <seconds>] [--durations <results.json>]]',
+  'node tooling/test-select/main.ts --advise [--json] [--durations <results.json>]',
   '',
   "`node --run test:select`: the unit test files this checkout's change has to run, from the record of what every test",
   'file loaded (`vitest.config.ts`, `experimental.recordDependencies`). `node --run test:record` writes that record by',
@@ -30,6 +33,8 @@ const usage = [
   '--max-file <s> never run a file whose recorded time is over <s> (default 90); it is deferred and named in `slow`',
   '--file-overhead <s>  what each file costs the budget beyond its recorded time: import, transform, setup (default 0)',
   '--durations <results.json>  the recorded times (Vitest results.json of a full run); a file it lacks counts 3 s',
+  '--advise      rank the inputs the unit files read by what rerunning them costs when they change, costliest first',
+  '              (the read trace beside the record: `tooling/vitest/trace-reads.ts`, written by a recorded run)',
   '--help        print this',
   '',
   'A full run is the answer when the change touches a toolchain file (vitest.config.ts, a package.json, an added lockfile or',
@@ -57,12 +62,13 @@ interface Options {
   maxFile: number
   fileOverhead: number
   durations?: string | undefined
+  advise: boolean
 }
 
 /** `--base <rev>`, `--base=<rev>`, `--json`, `--run`, `--help`; anything else is a usage error, never a silent default. */
 const options = (args: ReadonlyArray<string>): Effect.Effect<Options, UsageError> =>
   Effect.gen(function* () {
-    const parsed: Options = { json: false, run: false, help: false, maxFile: 90, fileOverhead: 0 }
+    const parsed: Options = { json: false, run: false, help: false, maxFile: 90, fileOverhead: 0, advise: false }
     const seconds = (flag: string, value: string | undefined) => {
       const number = Number(value)
       return value === undefined || !Number.isFinite(number) || number < 0 ? Effect.fail(unknown(`${flag} needs a number of seconds`)) : Effect.succeed(number)
@@ -88,6 +94,7 @@ const options = (args: ReadonlyArray<string>): Effect.Effect<Options, UsageError
       } else if (arg.startsWith('--base=')) parsed.base = arg.slice('--base='.length)
       else if (arg === '--json') parsed.json = true
       else if (arg === '--run') parsed.run = true
+      else if (arg === '--advise') parsed.advise = true
       else if (arg === '--help') parsed.help = true
       else return yield* unknown(arg)
     }
@@ -179,6 +186,10 @@ const program = Effect.gen(function* () {
   const flags = yield* options(yield* (yield* Stdio.Stdio).args)
   if (flags.help) return yield* Console.log(usage)
   const root = path.resolve(import.meta.dirname, '../..')
+  if (flags.advise) {
+    const rows = yield* adviseRows({ root, flags })
+    return yield* Console.log(flags.json ? JSON.stringify(rows) : formatAdvise(rows))
+  }
   // `@-` in a jj workspace, `HEAD` in a git checkout: `select` picks that default itself when `--base` names nothing.
   const base = flags.base ?? ((yield* Config.String('MAOCODE_TEST_SELECT_BASE').pipe(Config.withDefault(''))) || undefined)
   const answer = yield* select({ base, directory: root })
@@ -190,6 +201,28 @@ const program = Effect.gen(function* () {
 const Results = Schema.fromJsonString(
   Schema.Struct({ projects: Schema.Struct({ unit: Schema.Struct({ files: Schema.Record(Schema.String, Schema.Struct({ duration: Schema.Number })) }) }) }),
 )
+
+/**
+ * `--advise`'s answer: every input the read trace names, ranked by the recorded seconds of the unit files that read it.
+ * No trace is a usage error naming the command that writes one, never an empty table.
+ */
+const adviseRows = Effect.fn('test-select advise')(function* (input: { readonly root: string; readonly flags: Options }) {
+  const path = yield* Path.Path
+  const fs = yield* FileSystem.FileSystem
+  const traces = yield* traceOf(input.root)
+  if (Option.isNone(traces)) {
+    return yield* new UsageError({
+      message: 'test-select --advise: this checkout has no read trace (node_modules/.vitest/reads.json)',
+      hint: 'Run `node --run test:record` (a recorded full unit run) to write it, then ask again.',
+    })
+  }
+  const file = input.flags.durations ?? path.join(input.root, 'node_modules/.vitest/results.json')
+  const text = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
+  const decoded = Schema.decodeUnknownOption(Results)(text)
+  const files = Option.isSome(decoded) ? decoded.value.projects.unit.files : {}
+  const durations = Object.fromEntries(Object.entries(files).map(([name, entry]) => [name, entry.duration / 1000]))
+  return advise({ traces: traces.value, durations })
+})
 
 /**
  * The selection cut to `--budget`, timed by `--durations`. A results file that is missing or does not decode times every
