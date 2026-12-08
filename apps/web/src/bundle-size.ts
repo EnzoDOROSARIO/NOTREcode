@@ -905,7 +905,13 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
 // receipt, `ModelChange.via` in the threads contracts; the theme previews are lazy): +~470 B gz measured on 340 669.
 // Owner round 40: the shell writes who it follows on <html> for the watching chip (`followingAttribute`) and draws the
 // follow frame lazily (+79 B gz measured), so initial 346 100 → 346 300.
-export const webBudgets = { entryGzipBytes: 75_100, initialGzipBytes: 352_800 } as const
+// Settings field kinds (r93-kinds): the settings form now reads its controls through the page registry, so the shell
+// registers its IdPicker for `model`, `account` and `secret` at boot (`shell/setting-pickers.ts`, `settingControls`)
+// and `pageSlotSource` answers a slot's declared items from one registry. Measured on this tree: initial 353 742 B gz
+// against main's 352 621 (entry 75 013, under its 75 100). The new boot code is ~2.4 kB rendered across the registry,
+// page sources and the picker registration; the lazy chunk split was measured and cannot shed it, so initial
+// 352 800 → 353 900 (the next hundred above the measurement).
+export const webBudgets = { entryGzipBytes: 75_100, initialGzipBytes: 353_900 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
