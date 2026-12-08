@@ -335,11 +335,29 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
 # copy of one (regen), an unformatted one (fmt) or a feature map whose registry columns moved (map) is repaired and
 # committed here instead of being refused. The three checks then run once more; a TODO cell that needs a person, and
 # every red a generator does not own, still refuses. Costs a green gate nothing: it runs only after a failure.
+# Tests that only read a generated file: their red is the generator's too (2026-12-08: l-r70-ui's stale operations
+# tables failed `regen --check` and these readers together, and the repair refused because a test was red).
+derived_test_readers() { # every new failing test of gate $1 is a file that only reads generated output
+  local id file
+  [ -s "$G/$1.new" ] || return 1
+  while IFS= read -r id; do
+    file=${id%% *}
+    case $file in
+      apps/cli/test/generated.test.ts | apps/cli/test/help-tiers.test.ts | apps/cli/test/command-aliases.test.ts | apps/cli/test/exposed-flag-descriptions.test.ts | packages/sdk/test/codegen.test.ts | packages/sdk/test/codegen-ref-escaping.test.ts | tooling/regen/test/*.test.ts) ;;
+      *) return 1 ;;
+    esac
+  done <"$G/$1.new"
+  return 0
+}
 derived_owned() { # the only red steps are the ones derived_fix owns → 0
   local n reds=0
   for n in typecheck lint fmt regen map features tests system; do
     [ "$(cat "$G/$n.rc" 2>/dev/null)" = 0 ] && continue
-    case $n in fmt | regen | map) reds=$((reds + 1)) ;; *) return 1 ;; esac
+    case $n in
+      fmt | regen | map) reds=$((reds + 1)) ;;
+      tests) derived_test_readers tests && reds=$((reds + 1)) || return 1 ;;
+      *) return 1 ;;
+    esac
   done
   [ $reds -gt 0 ]
 }
@@ -360,6 +378,13 @@ derived_fix() { # regenerate, format, write the map's registry columns, commit w
   g fmt cached fmt-check node --run fmt:check
   g regen cached regen-check node --run regen -- --check
   g map node verification/src/scratch/main.ts map --check
+  # A test that only reads a generated file was red because the file was: rerun those files now that it is current.
+  if [ "$(cat "$G/tests.rc" 2>/dev/null)" != 0 ] && [ -s "$G/tests.new" ]; then
+    local files; files=$(sed 's/ > .*//' "$G/tests.new" | sort -u | tr '\n' ' ')
+    timeout 1800 pnpm exec vitest run --maxWorkers=1 $files >"$G/tests-derived.log" 2>&1
+    echo $? >"$G/tests.rc"
+    failing_ids "$G/tests-derived.log" >"$G/tests.failing"
+  fi
   wait
 }
 

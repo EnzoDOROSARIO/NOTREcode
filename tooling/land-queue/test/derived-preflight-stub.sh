@@ -78,6 +78,48 @@ before=$(git rev-parse HEAD)
 run_gate
 check "a typecheck red is not repaired and refuses" '[ "$GATERV" != 0 ] && [ "$(sed -n "s/^RC=[0-9]* FAILGATE=\([^ ]*\).*/\1/p" "$T/rc")" = typecheck ]'
 check "no commit lands on a red a generator does not own" '[ "$(git rev-parse HEAD)" = "$before" ]'
+
+# A regen red next to tests that only read a generated file: the repair regenerates, reruns those files, and passes
+# (2026-12-08, l-r70-ui refused because the stale operations tables failed `regen --check` and both readers).
+cp "$T/bin/node.good" "$T/bin/node"
+cat >"$T/bin/rerun-stand" <<'EOF2'
+#!/usr/bin/env bash
+echo " FAIL  apps/cli/test/generated.test.ts > sdk:gen > the checked-in registry is current"
+exit 1
+EOF2
+chmod +x "$T/bin/rerun-stand" && cp "$T/bin/rerun-stand" tooling/land-shard/rerun-alone.sh
+printf '// stale\n' >"$W/stale.gen.ts" && git add -A && git commit -qm "stale tables and the reader that checks them"
+run_gate_with_derived_reader() {
+  PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
+    . "$1"
+    MEMBERS=(one); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
+    unit_tests() { echo " FAIL  apps/cli/test/generated.test.ts > sdk:gen > the checked-in registry is current"; return 1; }
+    gates; echo "RC=$? FAILGATE=${FAILGATE:-} FAILLINE=${FAILLINE:-}" >"$2"; echo "$GATETIME" >"$3"' _ "$LG" "$T/rc" "$T/gatetime" >"$T/out" 2>&1
+  GATERV=$(sed -n 's/^RC=\([0-9]*\).*/\1/p' "$T/rc"); GATETIME=$(cat "$T/gatetime" 2>/dev/null)
+}
+run_gate_with_derived_reader
+check "a stale generated file next to its reader test is repaired" '[ "$GATERV" = 0 ] && echo "$GATETIME" | grep -q "; derived 1 file(s) regenerated and committed in "'
+check "the reader test ran again on the repaired tree" '[ -f "$G/tests-derived.log" ]'
+# A test red no generator explains still refuses, and the repair leaves no commit behind.
+cat >"$T/bin/rerun-stand" <<'EOF3'
+#!/usr/bin/env bash
+echo " FAIL  apps/web/test/copy-guard.test.ts > the copy guard > names the file"
+exit 1
+EOF3
+chmod +x "$T/bin/rerun-stand" && cp "$T/bin/rerun-stand" tooling/land-shard/rerun-alone.sh
+printf '// stale\n' >"$W/stale.gen.ts" && git add -A && git commit -qm "stale tables and an unrelated test red"
+before=$(git rev-parse HEAD)
+run_gate_test_red() {
+  PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
+    . "$1"
+    MEMBERS=(one); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
+    unit_tests() { echo " FAIL  apps/web/test/copy-guard.test.ts > the copy guard > names the file"; return 1; }
+    gates; echo "RC=$? FAILGATE=${FAILGATE:-} FAILLINE=${FAILLINE:-}" >"$2"; echo "$GATETIME" >"$3"' _ "$LG" "$T/rc" "$T/gatetime" >"$T/out" 2>&1
+  GATERV=$(sed -n 's/^RC=\([0-9]*\).*/\1/p' "$T/rc")
+}
+run_gate_test_red
+check "a test red no generator explains refuses" '[ "$GATERV" != 0 ]'
+check "no commit lands on that refusal" '[ "$(git rev-parse HEAD)" = "$before" ]'
 # A system flake the rerun excuses rewrites its rc to 0 first: it must not block the repair (2026-12-08: a 10 s
 # timeout did exactly that at fmt and refused tonight's line).
 cp "$T/bin/node.good" "$T/bin/node"
