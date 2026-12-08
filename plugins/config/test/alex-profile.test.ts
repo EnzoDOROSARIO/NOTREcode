@@ -1,20 +1,28 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { builtinPlugins, UserProfileFile } from '@maocode/runtime'
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { builtinPlugins, ProjectConfigFile, UserProfileFile } from '@maocode/runtime'
+import { Effect, FileSystem, Path, Result, Schema } from 'effect'
 
 /**
  * plans/17 UP4: the committed `.maocode/profiles/alex.json` maps the user's daily DSH setup onto maocode settings.
  * Nothing decoded it, so a plugin id the profile names — a built-in renamed, a DSH package mapped to a name no plugin
  * answers to, a typo — stayed in the file and `mao profiles use alex` would drop it in silence.
  *
- * Two rules: the file is a `maocode.profile` document the runtime Schema reads, and every plugin id it names under
+ * Three rules: the file is a `maocode.profile` document the runtime Schema reads, every plugin id it names under
  * `config.plugins.builtin` is either a built-in of this build or named in the profile's own `notes` (which is where the
- * unported DSH plugins and the settings a build does not carry yet are written down, with their reason).
+ * unported DSH plugins and the settings a build does not carry yet are written down, with their reason), and every
+ * plugin switch it carries decodes against that built-in's own config Schema.
+ *
+ * The third rule is the one the 16:10 notification landing needed: it removed `inbox.desktopNotifications` (delivery
+ * moved to `notification-os`, pre-release, no migration) while the committed profile still set it, and nothing read a
+ * profile's plugin config before the boot did: `mao doctor` and `mao serve --takeover` then refused the whole
+ * configuration with `Expected no excess property — at ["desktopNotifications"]`, naming a key and no file.
  */
 
 const repositoryRoot = `${import.meta.dirname}/../../..`
-const profileFile = `${repositoryRoot}/.maocode/profiles/alex.json`
+const projectDir = `${repositoryRoot}/.maocode`
+const profilesDir = `${projectDir}/profiles`
+const profileFile = `${profilesDir}/alex.json`
 
 /** Whether a note names the plugin: a whole token, so `workspace` matches `workspace.autoWorkspace`, `goalz` nowhere. */
 const namedInNotes = (notes: ReadonlyArray<string>, id: string) => notes.some(note => new RegExp(`(?<![a-z0-9-])${id}(?![a-z0-9-])`, 'u').test(note))
@@ -47,4 +55,65 @@ describe('.maocode/profiles/alex.json', () => {
       assert.deepStrictEqual(orphans, [], `these plugin ids are neither a built-in nor named in the profile's notes: ${orphans.join(', ')}`)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
+
+  /**
+   * The boot decodes `plugins.builtin.<id>.config` with `onExcessProperty: 'error'` (`builtin()` in the runtime), so a
+   * setting a plugin no longer has is a refused boot, not a warning. Every committed layer that carries plugin switches
+   * — every `.maocode/profiles/*.json`, and the project's own `.maocode/config.json` when it exists — is decoded the same
+   * way here, and a failure names the file and the key.
+   */
+  it.effect('decodes every committed plugin switch against that built-in Schema', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const names = (yield* fs.readDirectory(profilesDir)).filter(name => name.endsWith('.json')).sort()
+      assert.isAtLeast(names.length, 1, 'no committed profile is checked: .maocode/profiles/*.json is the layer this guards')
+      const layers: Array<{ readonly file: string; readonly switches: ProfileSwitches }> = []
+      for (const name of names) {
+        const file = `.maocode/profiles/${name}`
+        const text = yield* fs.readFileString(path.join(profilesDir, name))
+        layers.push({
+          file,
+          switches: yield* Schema.decodeUnknownEffect(Schema.fromJsonString(UserProfileFile))(text).pipe(
+            Effect.map(document => document.config),
+            Effect.mapError(error => new Error(`${file} is not a \`maocode.profile\` document: ${error.message}`)),
+          ),
+        })
+      }
+      const projectConfig = path.join(projectDir, 'config.json')
+      if (yield* fs.exists(projectConfig)) {
+        const text = yield* fs.readFileString(projectConfig)
+        layers.push({
+          file: '.maocode/config.json',
+          switches: yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ProjectConfigFile))(text).pipe(
+            Effect.mapError(error => new Error(`.maocode/config.json is not a project config document: ${error.message}`)),
+          ),
+        })
+      }
+      const builtinById = new Map(builtinPlugins.map(entry => [entry.id, entry]))
+      const problems: Array<string> = []
+      let decoded = 0
+      for (const layer of layers) {
+        for (const [id, entry] of Object.entries(layer.switches?.plugins?.builtin ?? {})) {
+          const builtin = builtinById.get(id)
+          // An id this build does not ship is skipped, as the boot skips it; the test above decides whether it may stay.
+          if (builtin?.configSchema === undefined) continue
+          decoded += 1
+          const result = yield* Effect.result(
+            Schema.decodeUnknownEffect(builtin.configSchema)(entry.config ?? {}, { onExcessProperty: 'error', errors: 'all' }),
+          )
+          if (Result.isFailure(result)) problems.push(`${layer.file}: plugins.builtin.${id}.config is invalid: ${result.failure.message}`)
+        }
+      }
+      assert.isAtLeast(decoded, 1, 'no committed plugin config was decoded: fix the layers this guard reads, not the guard')
+      assert.deepStrictEqual(
+        problems,
+        [],
+        'migrate each named key with the plugin that removed it (or delete the switch), so `mao doctor` and `mao serve` boot',
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 })
+
+/** The shape every layer shares: `config` in a profile, the same key in a project's config file. */
+type ProfileSwitches = { readonly plugins?: { readonly builtin?: Readonly<Record<string, { readonly config?: Schema.Json }>> } } | undefined
