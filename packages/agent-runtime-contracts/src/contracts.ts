@@ -507,6 +507,12 @@ export interface ExternalProtocol {
   readonly environment?: Readonly<Record<string, string>>
   /** How the CLI asks permission mid-turn on its stdin; absent when it cannot (`asks` is then never set). */
   readonly permissionPrompt?: ExternalPermissionPrompt
+  /**
+   * The line that reports a turn's answer (Claude Code's `result`), where a CLI can exit cleanly without printing one.
+   * The process reader fails such a turn instead of completing it with nothing; absent when the CLI has no such line, or
+   * has one whose absence is not a lost answer.
+   */
+  readonly resultLine?: (line: string) => boolean
   /** How the timeline reads the CLI's own tools (its tool names), like notrecode's tools read; undeclared ones read generically. */
   readonly toolViews?: ReadonlyArray<ExternalToolView>
   /**

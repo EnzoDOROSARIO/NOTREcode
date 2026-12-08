@@ -392,6 +392,9 @@ export const runExternalProcess = <E>(
       /** The event that closes this protocol's turn (`terminalEvents`), or undefined for one whose stream has no such line. */
       const closing = terminalEvents.get(request.protocol.id)
       const answered = yield* Ref.make(false)
+      /** The line that reports a turn's answer, for a protocol whose CLI can exit cleanly without printing one. */
+      const resultLine = request.protocol.resultLine
+      const sawResult = yield* Ref.make(false)
       /** Done once the CLI can no longer read its stdin: it exited, or its keeper's connection closed. */
       const cliGone = yield* Deferred.make<void>()
       const handleLine = (line: string, replay = false, key?: string) =>
@@ -421,6 +424,7 @@ export const runExternalProcess = <E>(
             }
             if (turnEnded?.(line) === true) yield* Queue.end(answers)
           }
+          if (resultLine?.(line) === true) yield* Ref.set(sawResult, true)
           const parsed = request.protocol.parseLine(line)
           if (parsed._tag === 'None') {
             yield* Ref.update(unhandled, count => count + 1)
@@ -723,6 +727,11 @@ export const runExternalProcess = <E>(
       // A CLI that reports its whole turn on one final line produces no answer when that line never arrives: a run that
       // exits cleanly after only frames (or after text this protocol cannot read) is a failure with the way out, not a
       // turn that completed with nothing.
+      if (resultLine !== undefined && exit.signal === null && exit.exitCode === 0 && !(yield* Ref.get(sawResult)))
+        return yield* new ExternalAgentFailure({
+          message: `${request.binary} exited before it printed the result line of its turn, so this turn has no answer: ${unhandledLines} line(s) were not in the ${request.protocol.id} shape and ${events} were`,
+          hint: 'Retry agent.run: the CLI session keeps what it did. If it keeps happening, run the same prompt in the CLI itself to see why it stops early.',
+        })
       if (closing !== undefined && exit.signal === null && exit.exitCode === 0 && !(yield* Ref.get(answered)))
         return yield* new ExternalAgentFailure({
           message: `the ${request.protocol.id} stream ended without its ${closing} line, so this turn has no answer: ${unhandledLines} line(s) were not in this protocol's shape and ${events} were (${request.binary} -p <prompt> --output-format json)`,

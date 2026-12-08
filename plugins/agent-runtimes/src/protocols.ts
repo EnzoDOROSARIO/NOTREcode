@@ -652,6 +652,8 @@ export const claudeCodeProtocol: ExternalProtocol = {
   images: true,
   parseLine: claudeEvents,
   permissionPrompt: claudePermissionPrompt,
+  // A result is the line that reports a turn's answer, whether or not a background subagent of the same CLI still runs.
+  resultLine: line => Option.exists(Option.flatMap(jsonOf(line), decodeClaudeTurnLine), decoded => decoded.type === 'result'),
   // Claude Code's tool names and inputs (claude 2.1.314).
   toolViews: [
     { tool: 'Read', label: 'Read', summary: ['{input.file_path}'], activity: cliActivity.read },
