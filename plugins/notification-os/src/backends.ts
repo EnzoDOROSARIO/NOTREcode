@@ -11,6 +11,8 @@ export interface OsNotice {
   readonly actions: ReadonlyArray<NotificationAction>
   /** How long the notification may wait for a click, in milliseconds; absent waits for the daemon's default. */
   readonly timeoutMillis?: number | undefined
+  /** The OS sound a routed inbox category picked; `null` or absent shows the notice silently. */
+  readonly sound?: string | null | undefined
 }
 
 /** The program that shows notices on this machine, and whether it can report a clicked button. */
@@ -55,10 +57,13 @@ export const invocationOf = (backend: Backend, notice: OsNotice): Invocation => 
     case 'TerminalNotifier': {
       const actions =
         notice.actions.length === 0 ? [] : ['-action', notice.actions.map(action => buttonLabel(action.label)).join(','), '-timeout', String(seconds ?? 300)]
-      return { command: backend.command, args: ['-title', plistText(title), '-message', plistText(message), ...actions] }
+      const sound = notice.sound === undefined || notice.sound === null ? [] : ['-sound', plistText(notice.sound)]
+      return { command: backend.command, args: ['-title', plistText(title), '-message', plistText(message), ...actions, ...sound] }
     }
-    case 'Osascript':
-      return { command: backend.command, args: ['-e', `display notification "${appleScriptText(message)}" with title "${appleScriptText(title)}"`] }
+    case 'Osascript': {
+      const sound = notice.sound === undefined || notice.sound === null ? '' : ` sound name "${appleScriptText(notice.sound)}"`
+      return { command: backend.command, args: ['-e', `display notification "${appleScriptText(message)}" with title "${appleScriptText(title)}"${sound}`] }
+    }
     case 'Command': {
       // One pass over the arguments: a title that itself contains `{message}` stays literal.
       const [command, ...rest] = backend.argv

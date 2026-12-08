@@ -20,11 +20,10 @@
           "enabled": true
         },
         "inbox": {
-          "config": {
-            "desktopNotifications": {
-              "enabled": true
-            }
-          }
+          "enabled": true
+        },
+        "notification-os": {
+          "enabled": true
         },
         "policies": {
           "enabled": true
@@ -61,7 +60,7 @@
     "Mapped from ~/.dsh/profiles/web (106 @dshfiles packages, cordis.patch.yml rows); names only, no value copied.",
     "Approvals: DSH permission preset danger-full-access \u2192 approvals.mode full-access.",
     "jj-integration isolateByDefault \u2192 workspace.autoWorkspace; models, tools, the agent loop, memory, checkpoints, processes, sessions and ai-accounts load when a command needs them (not forced on, so one-shot commands stay fast).",
-    "Notifications: DSH thread-sidebar delivers approval-needed, input-needed, turn-finished and failed to the desktop \u2192 inbox desktopNotifications on (terminal notifications are on by default).",
+    "Notifications: DSH thread-sidebar delivers approval-needed, input-needed, turn-finished and failed to the desktop \u2192 notification-os on (it shows the inbox rows routed to the desktop; terminal notifications are on by default).",
     "Questions: DSH tool-ask-user is timed (300 s); set plugins.builtin.inbox.config.questions.defaultTimeoutSeconds = 300 once the inbox ships that setting (plans/24 \u00a71).",
     "Policies: @dshfiles/policies is installed but the profile configures no rules; `mao dsh policies ~/.dsh/profiles/web` previews any you add later.",
     "Default model: opencode-go/deepseek-v4.1-flash, the route the DSH session used. OpenCode Go is an API-key model provider for its OpenAI-compatible gateway (plugins/models `opencodeGoProvider`, header x-opencode-session): models.accounts gets { id, provider: \"opencode-go\", apiKey: \"secret:OPENCODE_GO_API_KEY\" } from the home layer, and agent-loop.defaultModel names the route there too: a profile committed in a project never chooses a person's model. The key stays in the environment, never in this shared file.",

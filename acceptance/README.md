@@ -33,8 +33,7 @@ pnpm exec vitest run acceptance/test/04-hot-reload-during-active-run.test.ts
 The W1 capabilities (checkpoints, processes, code intelligence, the inbox, workspace recipes, project trust) are not
 milestone criteria; their proofs live in the owning packages and in `apps/cli/test/w1.test.ts` (in-process, scripted
 model) and `apps/cli/test/w1.system.test.ts` (a real process supervisor, a real JJ repository). Manual proof of what those
-tests cannot show: on macOS, `{"plugins":{"builtin":{"inbox":{"config":{"desktopNotifications":{"enabled":true}}}}}}` in
-`~/.maocode/config.json`, then a `mao chat` turn that parks shows a desktop notification; in a TypeScript project with
+tests cannot show: on macOS, `{"plugins":{"builtin":{"notification-os":{"enabled":true}}}}` in `~/.maocode/config.json`, then a `mao chat` turn that parks shows a desktop notification; in a TypeScript project with
 `typescript-language-server` installed, `mao code diagnostics src/index.ts` lists real errors.
 
 ## How the tests are built

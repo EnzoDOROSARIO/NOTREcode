@@ -48,6 +48,35 @@
           "test": "a forward command that fails names itself and the request stays in the inbox"
         }
       ]
+    },
+    {
+      "id": "inbox-rows",
+      "title": "An inbox row pops up on the desktop",
+      "summary": "The one desktop delivery system also shows the rows the inbox records itself: a run approval, a failure or a mention a category routes to the `desktop` channel pops up with the row's title and body and the category's sound, and a silent category passes none, exactly as the deleted inbox backend showed them. A row is shown once: an event a producer published already popped through notify.publish, so its recorded row never pops a second time. With notification-os off the same publish still lands in the inbox and shows no popup and no error.",
+      "surfaces": ["server"],
+      "operations": ["notifications.deliver"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/notification-os/test/inbox-delivery.system.test.ts",
+          "test": "a plugin publishes and the desktop shows it through notification-os"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/notification-os/test/inbox-delivery.system.test.ts",
+          "test": "with notification-os off the same publish still lands in the inbox, with no error"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/notification-os/test/inbox-delivery.system.test.ts",
+          "test": "one run approval is exactly one desktop popup"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-os/test/backends.test.ts",
+          "test": "a routed inbox category’s sound becomes one AppleScript `sound name`, and a silent category passes none"
+        }
+      ]
     }
   ]
 }

@@ -47,6 +47,15 @@ describe('OS notification adapters', () => {
     assert.deepStrictEqual(call.args, ['-e', 'display notification "c\\\\d e" with title "a \\"b\\""'])
   })
 
+  it('a routed inbox category’s sound becomes one AppleScript `sound name`, and a silent category passes none', () => {
+    const loud = invocationOf({ _tag: 'Osascript', command: 'osascript' }, { title: 'Approval needed', message: 'ship it', actions: [], sound: 'Glass' })
+    assert.deepStrictEqual(loud.args, ['-e', 'display notification "ship it" with title "Approval needed" sound name "Glass"'])
+    const silent = invocationOf({ _tag: 'Osascript', command: 'osascript' }, { title: 'Approval needed', message: 'ship it', actions: [], sound: null })
+    assert.notInclude(silent.args[1] ?? '', 'sound name')
+    const notifier = invocationOf({ _tag: 'TerminalNotifier', command: 'terminal-notifier' }, { title: 't', message: 'm', actions: [], sound: 'Basso' })
+    assert.deepStrictEqual(notifier.args, ['-title', 't', '-message', 'm', '-sound', 'Basso'])
+  })
+
   it('a forward command gets the title and the message as whole arguments, substituted once', () => {
     const call = invocationOf(
       { _tag: 'Command', argv: ['ntfy', 'publish', 'topic', '{title} · {message}', '{message}'] },

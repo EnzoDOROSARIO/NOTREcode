@@ -1,4 +1,5 @@
 import { Host } from '@maocode/host'
+import { type AttentionItem, notificationsDeliver } from '@maocode/inbox/contracts'
 import { CallerGrant, contribute, definePlugin, Kernel, type KernelShape, type Participant, withInvocation } from '@maocode/kernel'
 import { type NotificationEvent, notifyAct, notifyPublish, notifyResolve } from '@maocode/runtime-contracts/notifications'
 import { Clock, Effect, Fiber, Option, Ref, Scope, Stream } from 'effect'
@@ -198,6 +199,25 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
           })
         })
 
+      /**
+       * One recorded inbox row, shown the way the inbox's own desktop tap showed it before this plugin took it over: its
+       * title and body and the routed category's sound, never an action the row does not carry.
+       */
+      const showItem = (item: AttentionItem, sound: string | null) =>
+        Effect.gen(function* () {
+          const chosen = yield* resolveBackend
+          if (chosen === null) return yield* unavailable(`no notifier for ${host.platform}`, host.platform === 'darwin' ? macHint : linuxHint)
+          const result = yield* show(chosen, { title: item.title, message: item.body, actions: [], sound }).pipe(
+            Effect.catchTag('PlatformError', () => Effect.succeed({ code: -1, stdout: '' })),
+          )
+          if (result.code !== 0)
+            return yield* unavailable(
+              `${commandName(chosen)} exited with ${String(result.code)}`,
+              chosen._tag === 'Command' ? forwardHint : host.platform === 'darwin' ? macHint : linuxHint,
+            )
+          yield* report({ _tag: 'Shown', backend: chosen._tag })
+        }).pipe(Effect.withSpan('os notification show item', { attributes: { kind: item.kind } }))
+
       return [
         contribute(notifyPublish).observe({
           name: 'os-notifications',
@@ -220,6 +240,25 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
             const fiber = pending.get(keyOf(observed.input))
             // Decided elsewhere: stop waiting, so a later click cannot act on a stale notice.
             return fiber === undefined ? Effect.void : Fiber.interrupt(fiber)
+          },
+        }),
+        // The inbox records a row for its own attention (a run approval, a mention, a program's terminal notice) and
+        // hands it to the delivery plugins; this is the one desktop system, so a row whose category routed it to the
+        // desktop pops here. A center event never reaches this tap with `desktop` (the row keeps offline channels), so
+        // the event popped once above and its row does not pop again.
+        contribute(notificationsDeliver).observe({
+          name: 'os-notifications',
+          tap: observed => {
+            if (observed._tag !== 'Succeeded') return Effect.void
+            const { item, notify, route } = observed.input
+            if (!notify || item.participant.kind !== 'human' || !route.channels.includes('desktop')) return Effect.void
+            // Showing is best effort and never in the recording call's path: the row is already in the inbox.
+            return showItem(item, route.sound).pipe(
+              Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+              Effect.catchCause(cause => Effect.logWarning('desktop notification was not shown; the row is still in the inbox', { cause: String(cause) })),
+              Effect.forkIn(scope),
+              Effect.asVoid,
+            )
           },
         }),
       ]

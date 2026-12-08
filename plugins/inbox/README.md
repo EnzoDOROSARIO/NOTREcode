@@ -10,7 +10,7 @@ Ported from the first milestone's gap rows M6–M8 / G19 ([plan 14](../../plans/
 
 | Entry                      | Exports                                                                                                                                                                                                                                   |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@maocode/inbox`           | `inboxPlugin`, `makeInboxPlugin(options?)`, `desktopNotificationsPlugin(options?)`, `deliverDesktopNotification`, `parseMentions`, `resolveMentions`, every contract                                                                      |
+| `@maocode/inbox`           | `inboxPlugin`, `makeInboxPlugin(options?)`, `parseMentions`, `resolveMentions`, every contract                                                                                                                                            |
 | `@maocode/inbox/contracts` | Operation definitions, Schemas (`AttentionItem`, `InboxEvent`, `InboxCounts`, `AttentionKind`, `ItemStatus`, `NotificationSource`, `NotificationCategory`, `NotificationChannel`, `NotificationRoute`, `SoundName`), errors, `operations` |
 | `@maocode/inbox/osc`       | `makeOscScanner`, `scanOsc`: the terminal notification escape parser (OSC 9, 99, 777) other plugins run over program output                                                                                                               |
 | `@maocode/inbox/web-push`  | The `push.*` operation definitions and their views/errors, for a plugin implementing or exposing them                                                                                                                                     |
@@ -93,14 +93,15 @@ What a route means:
 1. **The row is always recorded.** History is not a channel; `inbox.list { status: "all" }` keeps every row.
 2. **`inApp` absent** records the row with `status: "read"`, so it never counts in the badge or the unread list.
 3. **`desktop` absent** skips the OS popup; **`push` absent** skips Web Push (the channel a `web-push` subscription
-   tap provides).
+   tap provides). The desktop popup is the `notification-os` plugin's: enable it (`mao plugins enable notification-os`)
+   and it shows the rows a category routes there, plus the events producers publish.
 4. **`sound: null`** passes no `sound name` to `osascript`; a push payload sends `silent: true`. Browsers cannot pick a
    push sound, so it honors silent vs default only.
 5. **Nothing matches** routes to `other`: in-app only, silent, so a new kind never disappears.
 
 The routes are visible without guessing: `notifications.categories` lists them (CLI/MCP render one line per category) and
 `notifications.route` answers what one kind and source would take. `makeInboxPlugin({ categories })` takes the same list
-in code; `desktopNotificationsPlugin({ kinds })` stays the narrower opt-out on top of the desktop channel.
+in code. The desktop channel has one delivery system, `@maocode/notification-os`; the inbox itself spawns nothing.
 
 ## Use
 
@@ -166,22 +167,12 @@ process. The recipient is `participant`, else the human behind the call (an agen
 records nothing. `makeInboxPlugin({ terminalNotifications: false })` (`plugins.builtin.inbox.config.terminalNotifications`)
 records nothing; the escapes are still stripped from what is displayed.
 
-### Desktop notifications (macOS, off by default)
+### Desktop notifications
 
-```ts
-import { desktopNotificationsPlugin } from '@maocode/inbox'
-
-makeKernel([threadsPlugin, runsPlugin(), inboxPlugin, desktopNotificationsPlugin({ enabled: true })])
-```
-
-It observes `notifications.deliver` and runs `osascript -e 'display notification "…" with title "…"'` for human
-recipients whose route includes the `desktop` channel. `enabled: false` (the default) contributes nothing; `command`
-points at another executable (the system test uses a shell script), and `kinds` narrows which kinds pop up. The item's
-category picks the sound: a non-null `sound` appends `sound name "Glass"`, `null` shows the popup silently.
-`deliverDesktopNotification({ command })(item, sound)` is the delivery function on its own. AppleScript strings are
-escaped and folded to one line; the command is spawned without a shell, so message text cannot become shell syntax.
-
-A failed popup only logs a warning with a recovery hint: the item is already recorded, so nothing is lost.
+The inbox does not spawn a notifier. `@maocode/notification-os` is the one desktop delivery system: it observes
+`notifications.deliver` and shows a human recipient's row whose category routed it to the `desktop` channel, with the
+same title, body and routed sound. Enable it with `mao plugins enable notification-os`; with it off the row is still
+recorded and nothing errors.
 
 ### Web Push (browsers and installed phones, off by default)
 
@@ -214,7 +205,7 @@ With it configured the `web-push` plugin joins the plan: Settings › Notificati
    arrives _and_ again before every send, so tightening the list stops sends stored earlier.
 2. **A row is pushed once per device, off the result path.** The tap sends only when `notify` is true, the recipient is a
    human and `route.channels` includes `push`; `route.sound: null` becomes `silent: true` (browsers cannot pick a push
-   sound, so a category's sound is silent vs default only). Like the desktop tap it is gated by the route alone: a row
+   sound, so a category's sound is silent vs default only). Like the desktop popup it is gated by the route alone: a row
    whose category left `inApp` out still pushes. Failures only log a warning with the recovery path; the row is already
    recorded.
 3. **What reaches the device** is `{ title, body, tag, url, thread, category, silent }`, clipped to one 4096-byte
@@ -360,16 +351,17 @@ only then): the blocked state Playwright's Chromium really reports, with the swi
 7. **Run state changes made in another process are not observed** (the derivation is an in-process `observe` tap). A run
    approved from a second process updates its rows only when that process's inbox observes it.
 8. **Presence is per process** and only counts open message subscriptions, so the "watching" check is best effort.
-9. **No delivery retries or queue.** A failed desktop popup is a logged warning; there is no outbox, and delivery order is
-   best effort because observe taps are detached.
-10. **Desktop notifications are macOS-only** (`osascript`). Other platforms need another `command`; there is no Linux
-    `notify-send` or Windows path shipped here.
+9. **No delivery retries or queue.** A failed desktop popup (shown by `@maocode/notification-os`) is a logged warning;
+   there is no outbox, and delivery order is best effort because observe taps are detached.
+10. **The desktop popup lives in `@maocode/notification-os`**, not here: notice-send on Linux, terminal-notifier or
+    osascript on macOS, or a `forward` command. The inbox records the row and invokes `notifications.deliver`; this
+    package spawns no process.
 11. **No per-thread authorization.** Any participant can list their own inbox only, but a plugin that records rows can name
     any recipient; visibility rules belong to the policy/federation layer.
 12. **The 500-character mention body and 200-character titles are clipped**; a reader needing the whole message opens the
     thread by `thread` id.
 13. **In-app sound playback is deferred.** The route carries `sound` for every channel, but playing it inside the web UI
-    needs a stream-capable UI module API (the UI plugins have no stream API today); only the desktop tap uses it so far.
+    needs a stream-capable UI module API (the UI plugins have no stream API today); only the desktop popup uses it so far.
 14. **Phone (device) push subscriptions are a follow-up.** A paired phone invokes as its own device participant
     (`plugins/relay/src/host.ts:276`), so `push.subscribe` from the phone stores a subscription for that device id, not for
     the desktop human's inbox. The next step is an optional `participant` on `push.subscribe`, allowed only for the

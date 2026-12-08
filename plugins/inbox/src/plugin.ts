@@ -359,7 +359,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               reportHealth({
                 source: 'inbox.delivery',
                 problem: 'a delivery plugin failed to send an inbox item',
-                hint: 'The item is still in the inbox (inbox.list); check the delivery plugin settings (plugins.builtin.inbox.config.desktopNotifications).',
+                hint: 'The item is still in the inbox (inbox.list); run `mao doctor` for the plugin that delivers it, or `mao plugins enable notification-os` for desktop popups.',
                 cause,
               }),
             ),
@@ -730,6 +730,13 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         reportHealth({ source: 'inbox.routing', problem: refusal.problem, hint: refusal.hint, error: refusal.detail })
 
       /**
+       * A center event already reached the desktop when it was published: notification-os observes `notify.publish`. Its
+       * row therefore keeps only the channels a receiver decides per recipient (push, in-app), so one event pops once.
+       */
+      const offDesktop = (route: NotificationRoute): NotificationRoute =>
+        route.channels.includes('desktop') ? { ...route, channels: route.channels.filter(channel => channel !== 'desktop') } : route
+
+      /**
        * One committed event, delivered through the policy: it answers once per event, and only the intersection of its
        * recipients and channels with what the center already authorized and the category already allows reaches
        * `notifications.deliver`. Nothing here writes a row, and a repeated event carries no `alert`, so a duplicate
@@ -749,7 +756,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             return Option.none<ReadonlyArray<ReviewedRecipient>>()
           })
           if (Option.isNone(reviewed)) {
-            yield* Effect.forEach(alerting, change => deliver(change.item, true, legacyOf(change)), { discard: true })
+            yield* Effect.forEach(alerting, change => deliver(change.item, true, offDesktop(legacyOf(change))), { discard: true })
             return
           }
           const allowed = new Map(
@@ -762,8 +769,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             alerting,
             change => {
               const channels = allowed.get(recipientKey(change.item.participant))
-              const route = channels === undefined ? undefined : narrowedRoute({ legacy: legacyOf(change), allowed: channels })
-              return route === undefined ? Effect.void : deliver(change.item, true, route)
+              const narrowed = channels === undefined ? undefined : narrowedRoute({ legacy: legacyOf(change), allowed: channels })
+              return narrowed === undefined ? Effect.void : deliver(change.item, true, offDesktop(narrowed))
             },
             { discard: true },
           )

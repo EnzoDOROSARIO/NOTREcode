@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@maocode/host": "workspace:*",
+    "@maocode/inbox": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
     "effect": "catalog:"

@@ -262,7 +262,6 @@ const builtinFieldNotes = {
   'runs.retention': { description: 'Prune settled runs daily: older than olderThanDays (30), keeping the keepLatest newest. Unset: nothing is deleted.' },
   'runs.storageWarning': { description: 'Warn in the inbox once a week when the run journal passes maxRuns (10 000) or maxHeldMegabytes (512).' },
   'inbox.directory': { description: 'Participants @name mentions resolve to before they post in a thread.' },
-  'inbox.desktopNotifications': { description: 'OS notifications for inbox rows. Off by default: a popup interrupts and spawns a process.' },
   'inbox.categories': {
     description:
       'Notification categories: which rows go to desktop, push and the in-app badge, and which sound plays (null = silent). First match wins; an entry with a default id replaces it.',

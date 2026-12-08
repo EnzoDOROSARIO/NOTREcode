@@ -80,9 +80,10 @@ const install = (input: { readonly stubOrigin: string; readonly routingChannels?
       inbox: {
         config: {
           webPush: { vapidKey: 'secret:VAPID', subject: 'mailto:notifications@maocode.test', allowedEndpoints: [input.stubOrigin] },
-          ...(input.desktop === true ? { desktopNotifications: { enabled: true, command: 'true' } } : {}),
         },
       },
+      // The desktop channel is installed by notification-os, the one desktop delivery system.
+      ...(input.desktop === true ? { 'notification-os': { enabled: true } } : {}),
       ...(input.routingChannels === undefined ? {} : { 'notification-routing': { config: { channels: input.routingChannels } } }),
     },
   },
@@ -245,7 +246,11 @@ describe('committed inbox notices are delivered through the routing policy', () 
           yield* session({
             home: dirs.home,
             variables: { MAOCODE_SECRET_VAPID: JSON.stringify(jwk) },
-            profile: { project: dirs.project, pluginLoad: 'off', onlyBuiltins: ['threads', 'runs', 'inbox', 'notification-routing', 'members'] },
+            profile: {
+              project: dirs.project,
+              pluginLoad: 'off',
+              onlyBuiltins: ['threads', 'runs', 'inbox', 'notification-routing', 'members', 'notification-os'],
+            },
             use: Effect.gen(function* () {
               const kernel = yield* KernelService
               const thread = yield* threadOf(kernel)

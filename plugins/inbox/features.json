@@ -49,7 +49,10 @@
           "file": "plugins/inbox/test/mentions.test.ts",
           "test": "resolves tokens by id or display name, case-insensitively, and ignores unknown tokens"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/health-inbox.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/health-inbox.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/notifications-desktop-01-badge.png",
@@ -108,7 +111,10 @@
           "desktop": "apps/web/artifacts/served-desktop-access-04-inbox.png",
           "phone": "apps/web/artifacts/served-phone-access-04-inbox.png"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/inbox-act.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/inbox-act.txt"
+        }
       ]
     },
     {
@@ -197,31 +203,6 @@
           "kind": "unit",
           "file": "plugins/inbox/test/osc.test.ts",
           "test": "reads OSC 9, OSC 777 and OSC 99 and strips them from the text"
-        }
-      ]
-    },
-    {
-      "id": "desktop-notifications",
-      "title": "An OS popup when a row arrives",
-      "summary": "Off by default. Turned on, each new inbox row for the configured kinds shows as a desktop notification: one osascript program quoted on a single line, and a routed category's sound becomes one AppleScript `sound name` while a silent category passes none.",
-      "surfaces": ["server"],
-      "operations": [],
-      "settings": ["inbox.desktopNotifications"],
-      "proof": [
-        {
-          "kind": "system",
-          "file": "plugins/inbox/test/desktop-notifications.system.test.ts",
-          "test": "runs the configured command with one osascript program, quoted on a single line"
-        },
-        {
-          "kind": "system",
-          "file": "plugins/inbox/test/desktop-notifications.system.test.ts",
-          "test": "a routed sound becomes one AppleScript `sound name`, and a silent category passes none"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/inbox/test/desktop-notifications.system.test.ts",
-          "test": "is off by default and contributes a delivery tap only when enabled"
         }
       ]
     },

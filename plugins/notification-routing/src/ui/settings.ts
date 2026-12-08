@@ -43,7 +43,7 @@ export const NotificationRulesMessage = UiSchema.TaggedEnum({
   AdviceToggled: {},
   CellToggled: { kind: Schema.String, channel: Schema.String },
   SubjectUnmuted: { subject: NotificationSubjectRef },
-  /** The empty grid's way to an interruption channel: the setting that turns desktop notifications on. */
+  /** The empty grid's way to an interruption channel: the notification-os setting that turns desktop popups on. */
   OpenedChannels: {},
 })
 export type NotificationRulesMessage = typeof NotificationRulesMessage.Type
@@ -299,7 +299,7 @@ export const NotificationRulesNoDeps = Definition.make({
     CellToggled: ($, { kind, channel }) =>
       $.run(SetChannelRule.make({ kind, channel, decision: cellOf($.model.view, kind, channel)?.decision === 'enabled' ? 'muted' : 'enabled' })),
     SubjectUnmuted: ($, { subject }) => $.run(UnmuteSubject.make({ subject })),
-    OpenedChannels: $ => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'general', query: 'desktopNotifications' } })),
+    OpenedChannels: $ => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'general', query: 'notification-os' } })),
   },
   view: (h, model) => {
     const quiet = accountQuiet(model.view)

@@ -26,6 +26,7 @@ selectable adapters consume it, with actionable, synchronized, per-person inbox 
 | W writer migration | mostly landed | questions, goals, web access, health, queue, drop, mail, budgets, harness update, device login, server clients, shell and agent OSC publish typed kinds; runs and mentions still go through the inbox observers (W1) |
 | D surface: TUI /notification-rules | landed 2026-12-06 | `plugins/notification-routing/src/tui/rules.ts`, sharing its wording with the web section |
 | F–J exposures, web/TUI center, channels, retention | partly landed | the bell and panel (G) and the TUI inbox (H) exist; per-device rules on both settings surfaces are open |
+| I one desktop system | landed 2026-12-08 | the inbox's own `osascript` backend is deleted: `plugins/notification-os` is the one desktop delivery system, shows the events it observes on `notify.publish` (Approve/Deny) and the inbox rows whose route names `desktop` on `notifications.deliver`, and a published event never pops twice. Inbox-authored rows still publish nothing (W1); see [plans/31](../31-deferred.md). |
 
 Resume here: W1 (runs approvals and mentions as neutral kinds), then per-device quiet hours and rules on the web and TUI
 settings surfaces.

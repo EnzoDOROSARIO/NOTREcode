@@ -80,6 +80,9 @@ describe('the TUI Notification rules screen', () => {
 
   it('an installation with the inbox only says how to add an interruption channel instead of an empty section', () => {
     const rows = rulesScreen.rows({ ...view, channels: ['in-app'], rules: [] })
-    assert.deepStrictEqual(rowOf(rows, 'channels-none').detail, 'turn on inbox.desktopNotifications in /config, or web push in the web Settings')
+    assert.deepStrictEqual(
+      rowOf(rows, 'channels-none').detail,
+      'turn on OS notifications (`mao plugins enable notification-os`) in /config, or web push in the web Settings',
+    )
   })
 })

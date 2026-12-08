@@ -278,14 +278,6 @@ const InboxConfig = Schema.Struct({
   directory: Schema.optionalKey(
     Schema.Array(Schema.Struct({ id: Schema.NonEmptyString, kind: Schema.Literals(participantKinds), name: Schema.optionalKey(Schema.String) })),
   ).annotate({ description: 'Participants `@name` mentions resolve to before they post in a thread.' }),
-  /** OS notifications for inbox rows. Off by default: a popup interrupts the user and spawns a process. */
-  desktopNotifications: Schema.optionalKey(
-    Schema.Struct({
-      enabled: Schema.Boolean,
-      command: Schema.optionalKey(Schema.NonEmptyString),
-      kinds: Schema.optionalKey(Schema.Array(Schema.Literals(['needsApproval', 'failed', 'finished', 'mentioned', 'notification']))),
-    }),
-  ).annotate({ description: 'OS notifications for inbox rows. Off by default: a popup interrupts the user and spawns a process.' }),
   /** Record the notifications programs send with terminal escapes (OSC 9/99/777). On by default; the escapes are stripped from output either way. */
   terminalNotifications: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Record the notifications programs send with terminal escapes (OSC 9/99/777). On by default; the escapes are stripped from output either way.',
@@ -351,13 +343,15 @@ const inAppNotificationChannel = 'in-app'
 const StoredRoutingConfig = Schema.Struct({ channels: Schema.optionalKey(Schema.Unknown) })
 
 /**
- * The channels this installation can actually dispatch to: the in-app record always, the OS popup when the inbox installed
- * its desktop tap, and web push when the inbox holds a VAPID key. A channel is a capability, so the router must not decide
- * one the installation never installed; an explicit `channels` list in the routing config still wins, narrower or wider.
+ * The channels this installation can actually dispatch to: the in-app record always, the OS popup when notification-os is
+ * installed (the one desktop delivery system), and web push when the inbox holds a VAPID key. A channel is a capability,
+ * so the router must not decide one the installation never installed; an explicit `channels` list in the routing config
+ * still wins, narrower or wider.
  */
 const installedNotificationChannels = (config: MaocodeConfig): ReadonlyArray<string> => {
   const inbox = Option.getOrUndefined(Schema.decodeUnknownOption(InboxConfig)(config.plugins.builtin.inbox?.config ?? {}))
-  return [...(inbox?.desktopNotifications?.enabled === true ? ['desktop'] : []), ...(inbox?.webPush === undefined ? [] : ['push']), inAppNotificationChannel]
+  const desktop = config.plugins.builtin['notification-os']?.enabled === true
+  return [...(desktop ? ['desktop'] : []), ...(inbox?.webPush === undefined ? [] : ['push']), inAppNotificationChannel]
 }
 
 /**
@@ -599,7 +593,6 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     load: async config => {
       const inbox = await loadPlugin('@maocode/inbox')
       const commentMentions = await importIfInstalled(() => import('@maocode/comments/mentions'))
-      const desktop = config.desktopNotifications
       const webPush = config.webPush
       const options = {
         directory: config.directory,
@@ -622,7 +615,6 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
       // Its rows are written by detached observe taps: a closing runtime lets them finish before storage closes.
       return [
         drainObserversOnClose(ownedCenter, { timeout: '2 seconds' }),
-        ...(desktop?.enabled === true ? [inbox.desktopNotificationsPlugin(desktop)] : []),
         // Its own plugin (`web-push`), so the plan says which channels send; the key resolves server-side per send.
         ...(webPush === undefined
           ? []

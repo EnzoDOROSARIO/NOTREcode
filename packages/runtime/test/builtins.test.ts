@@ -161,7 +161,7 @@ describe('built-in plugins', () => {
 
             // Desktop notifications and Web Push stay off: nothing but the inbox's own default observes the delivery point.
             const plan = yield* kernel.invoke(operationsExplain, { operation: 'notifications.deliver' })
-            assert.notInclude(JSON.stringify(plan), 'desktop-notifications')
+            assert.notInclude(JSON.stringify(plan), 'os-notifications')
             assert.notInclude(JSON.stringify(plan), 'web-push')
             assert.isFalse(yield* isPresent('push.publicKey'), 'push.* exists only once inbox.webPush is configured')
           }),
@@ -240,7 +240,7 @@ describe('built-in plugins', () => {
     }).pipe(Effect.provide(platform)),
   )
 
-  it.live('installation config turns the inbox off, or turns desktop notifications on', () =>
+  it.live('installation config turns the inbox off, or turns desktop notifications on through notification-os', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { inbox: { enabled: false } } } })
@@ -255,7 +255,7 @@ describe('built-in plugins', () => {
       })
 
       yield* dirs.writeJson(dirs.installationFile, {
-        plugins: { builtin: { inbox: { config: { desktopNotifications: { enabled: true, command: '/usr/bin/true' } } } } },
+        plugins: { builtin: { 'notification-os': { enabled: true } } },
       })
       yield* session({
         home: dirs.home,
@@ -263,8 +263,11 @@ describe('built-in plugins', () => {
         use: Effect.gen(function* () {
           const kernel = yield* Kernel
           assert.isTrue(yield* isPresent('inbox.list'))
+          // The one desktop delivery system observes the inbox's delivery point, so the plan names it and the inbox's own
+          // osascript backend is gone.
           const plan = yield* kernel.invoke(operationsExplain, { operation: 'notifications.deliver' })
-          assert.include(JSON.stringify(plan), 'desktop-notifications')
+          assert.include(JSON.stringify(plan), 'os-notifications')
+          assert.notInclude(JSON.stringify(plan), 'desktop-notifications')
         }),
       })
     }).pipe(Effect.provide(platform)),

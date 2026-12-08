@@ -146,7 +146,7 @@ describe('Settings › Notification rules', () => {
       s.expect(Locator.attr('data-notification-grid', ''))
         .toBeAbsent()
         .click(Locator.attr('data-notification-open-channels', ''))
-        .emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'general', query: 'desktopNotifications' } }))
+        .emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'general', query: 'notification-os' } }))
     }),
   )
 

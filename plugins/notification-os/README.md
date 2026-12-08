@@ -9,7 +9,15 @@ mao plugins enable notification-os
 
 It observes the neutral `notify.publish` and shows only events the receiver (the inbox center) accepted, of the kinds in
 `plugins.builtin.notification-os.config.kinds` (default `web.access-request`), addressed to the installation's
-participant. It adds no operation and no hook on any other one.
+participant. It also observes the inbox's `notifications.deliver`, so the rows the inbox records itself (a run approval, a
+failure, a mention, a program's terminal notice) pop up when their category routes them to the `desktop` channel. That
+makes this the one desktop delivery system: an event a producer published pops once, and its recorded row never pops a
+second time. It adds no operation and no hook on any other one.
+
+| Row                                      | What pops                                                         |
+| ---------------------------------------- | ----------------------------------------------------------------- |
+| an event a producer published            | its title and subject label, with Approve / Deny when it has them |
+| an inbox row with `desktop` in its route | its title and body, with the category's OS sound                  |
 
 | Platform | Notifier                                       | Buttons                       |
 | -------- | ---------------------------------------------- | ----------------------------- |

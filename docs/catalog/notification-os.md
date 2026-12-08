@@ -4,9 +4,11 @@ recommended: yes
 ---
 
 An OS notification for each sign-in request, with Approve and Deny buttons, for the person at the machine that runs
-`mao serve`. Off by default: a popup interrupts and spawns a process. It shows the title and the two-word match code
-only, never a command, a path or the browser's request id; a click runs `web.approveAccess` or `web.denyAccess` as that
-person, so the request is re-checked (already decided or expired refuses) before anything is granted.
+`mao serve`, and for the inbox rows a category routes to the desktop. Off by default: a popup interrupts and spawns a
+process. For a sign-in it shows the title and the two-word match code only, never a command, a path or the browser's
+request id; a click runs `web.approveAccess` or `web.denyAccess` as that person, so the request is re-checked (already
+decided or expired refuses) before anything is granted. It is the one desktop delivery system: an event a producer
+publishes pops once, and the inbox row it records never pops a second time.
 
 ## Use cases
 
@@ -17,6 +19,7 @@ person, so the request is re-checked (already decided or expired refuses) before
    first request logs one warning with the recovery path and every request still waits in the web bell, the TUI inbox
    (`a` / `d`) and `mao web requests`.
 3. **Notice a sign-in you did not ask for**: an unexpected Approve/Deny popup with a match code you do not recognise means someone else asked for access; Deny refuses it on the spot.
+4. **See what needs you without watching the app**: a run that parks on an approval, a failure or a mention pops up with its title and body when its category routes it to the desktop.
 
 ## Key settings
 
