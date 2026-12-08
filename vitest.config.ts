@@ -119,17 +119,21 @@ export default defineConfig({
             // Only the scripted dry run of the benchmark suite; a real model run is `pnpm run eval`.
             'evals/test/**/*.system.test.ts',
           ],
+          // The same list the `unit` project excludes, so a quarantined test leaves the gate whichever project collects it.
+          exclude: ['**/node_modules/**', ...quarantinedFiles],
         },
       },
       // The quarantined files (`tooling/quarantine/quarantine.json`): CI's `quarantine` job runs them and is allowed to
       // fail, so a test that flakes reports instead of blocking a landing. `node --run test:quarantine` is the same list
       // on a laptop while the owner fixes one; an entry older than 14 days fails the unit suite, not this project.
+      // A system test lands here too: it runs with this run's served-bundle home and the leak teardown, like the
+      // `system` project, because that is the harness the case needs.
       {
         test: {
           ...shared,
           name: 'quarantine',
           hookTimeout: processHookTimeout,
-          globalSetup: [leakTeardown],
+          globalSetup: [leakTeardown, './apps/web/test/served-bundle-global.ts'],
           include: [...quarantinedFiles],
         },
       },

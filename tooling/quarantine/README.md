@@ -10,8 +10,9 @@ questions:
   file in the tree, or older than 14 days fails the unit suite (`tooling/quarantine/test/quarantine.test.ts`), and
   `node --run test:quarantine` runs the quarantined files either way.
 
-`vitest.config.ts` reads `quarantine.json`'s file list: a quarantined file leaves the `unit` project and joins the
-`quarantine` project, which CI runs in a non-gating job.
+`vitest.config.ts` reads `quarantine.json`'s file list: a quarantined file leaves the project that collects it — `unit`
+or `system` — and joins the `quarantine` project, which runs with the served-bundle home and the leak teardown and which
+CI runs in a non-gating job.
 
 Adding an entry needs a person, a reason and a plan row. `load-candidate.ts` is the one part that is allowed to say
 _whether_ the evidence in front of you is enough; it never edits the list.
@@ -97,8 +98,9 @@ The verdict carries these four numbers it judged by, so a reader never has to re
 Correlation, not causation: three loaded trials that time out against three idle passes show load is a plausible cause,
 not that it is the only one. The command prints that a person still adds the entry by hand, with an owner, a reason and a
 plan row, because a load-only proposal is a judgement about the evidence. It also cannot prove the entry quarantines only
-the one case: an entry without a `name` covers the whole file, and this evaluator judges one test at a time. System tests
-(`plugins/*/test/*.system.test.ts`) are out of scope: the quarantine project filters whole unit files.
+the one case: an entry without a `name` covers the whole file, and this evaluator judges one test at a time. It is
+written for unit files, which is what it reads; a quarantined system file is a person's entry, made by hand, and the
+`quarantine` project runs it with the served-bundle home and the leak teardown the `system` project uses.
 
 ## Tests
 
