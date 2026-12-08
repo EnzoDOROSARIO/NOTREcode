@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { AgentsMd, checkLinks, checkMentions, checkSkills } from '../agents-md.ts'
+import { AgentsMd, checkLinks, checkMentions, checkSkills, checkVision } from '../agents-md.ts'
 
 const sample = `# x
 
@@ -315,6 +315,51 @@ describe('AGENTS.md checks', () => {
   )
 
   // It reads every live plan and skill: 0.6 s on a quiet machine, 2.1 s measured under load, so the 2 s default is not a budget it can keep.
+  it.effect('every VISION.md entry marked ○ or ◐ names a missing: clause, and the check names the line that does not', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const root = path.resolve(import.meta.dirname, '../../..')
+      const check = yield* checkVision({ root })
+      assert.isAtLeast(check.entries, 400, 'the check must read every numbered entry, not pass on an empty file')
+      assert.deepStrictEqual(
+        check.problems,
+        [],
+        `A VISION.md entry marked ○ or ◐ says what is missing (AGENTS.md plans rule 2): append \`missing: <the work left>\` to the line, or set ✓ with the test that proves it.\n${check.problems.map(problem => `VISION.md:${String(problem.line)} ${problem.entry} ${problem.status} says nothing missing`).join('\n')}`,
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it('reads a ○ or ◐ line without a missing: clause off a copy, so the check fails when a line stops saying what is left', () => {
+    const vision = [
+      '# Vision',
+      '',
+      'Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected (the line says which).',
+      '',
+      '1. ✓ Built, with a test.',
+      '2. ◐ Half built; missing: the other half.',
+      '3. ○ Not built.',
+      '4. ◐ Half built and silent.',
+      '    5a. ◐ Indented and silent.',
+      '6. ○ Not built. missing: everything, starting with the contract.',
+      '7. ◐ Half built. missing: only the word.',
+      '8. ✗ Rejected; nothing to build.',
+      '',
+      '```',
+      '9. ○ A fenced example is prose, not an entry.',
+      '```',
+    ].join('\n')
+    assert.deepStrictEqual(AgentsMd.visionProblems(vision), [
+      { line: 7, entry: '3', status: '○' },
+      { line: 8, entry: '4', status: '◐' },
+      { line: 9, entry: '5a', status: '◐' },
+    ])
+    // An empty clause is not a clause: the entry still leaves the reader nothing to do.
+    assert.deepStrictEqual(AgentsMd.visionProblems('1. ◐ Half built. missing:   \n'), [{ line: 1, entry: '1', status: '◐' }])
+    assert.deepStrictEqual(AgentsMd.visionProblems('1. ✓ Done.\n2. ✗ Rejected.\n3. ◐ Half. missing: the rest.\n'), [])
+  })
+
+  // A VISION entry marked ○ or ◐ names what is missing (AGENTS.md plans rule 2): the same walk reads the catalog every
+  // agent reads first, next to the links and backticked paths that point into it.
   it.effect(
     'every relative link in AGENTS.md, PRINCIPLES.md, apps/web/DESIGN.md, live plans, .agents/skills/**/*.md and docs/**/*.md resolves, anchors included',
     () =>

@@ -53,6 +53,16 @@ interface StaleMention extends Mention {
 }
 
 /**
+ * One numbered `VISION.md` entry marked `○` or `◐` that names no `missing:` clause. AGENTS.md plans rule 2 asks such a
+ * line to say what is still missing, so a reader knows the next step instead of only that the feature is partial.
+ */
+export interface VisionProblem {
+  readonly line: number
+  readonly entry: string
+  readonly status: '○' | '◐'
+}
+
+/**
  * What a stale mention must satisfy to be accepted as history: it sits in a `docs/research/` note whose date is before
  * `since`. A note records what was true the day it was written, so a path it cited may be gone today; the check reports
  * the span outside such a note, and a baseline entry for anything else is refused (`invalid-baseline`).
@@ -245,6 +255,10 @@ const mentionAnchor = /#[^#\s]*$/u
 const mentionPunctuation = /[.,;:]+$/u
 /** `node --run <script>`, with or without forwarded arguments; `pnpm run` and shell commands are not script mentions. */
 const scriptMention = /^node --run ([a-z0-9][\w:.-]*)(?:\s.*)?$/u
+/** A numbered VISION entry: `9. ◐ …` or the indented `11a. ◐ …` a new line appended mid-section takes. */
+const visionEntry = /^\s*(\d+[a-z]?)\.\s+([○◐])\s+(.*)$/u
+/** What a `○`/`◐` entry needs: the clause itself, then at least one word of missing work. */
+const visionMissingClause = /(?:^|\s)missing:\s*\S/u
 
 /** Markdown prose: fenced code blocks, HTML comments and inline code spans removed, so a documented example is not a link. */
 const prose = (text: string): string => {
@@ -390,6 +404,24 @@ export class AgentsMd {
       }
     }
     return mentions
+  }
+
+  /**
+   * Every numbered `VISION.md` entry marked `○` or `◐` that carries no `missing:` clause naming what is left (AGENTS.md
+   * plans rule 2). The status legend and a section's unnumbered paragraph are not entries, and a `✓` or `✗` line needs
+   * no clause. A fenced example is prose, not an entry.
+   */
+  static visionProblems(text: string): ReadonlyArray<VisionProblem> {
+    const problems: Array<VisionProblem> = []
+    for (const [index, line] of fenceMasked(text).entries()) {
+      const match = visionEntry.exec(line)
+      if (match === null) continue
+      const status = match[2]
+      if (status !== '○' && status !== '◐') continue
+      if (visionMissingClause.test(match[3] ?? '')) continue
+      problems.push({ line: index + 1, entry: match[1] ?? '', status })
+    }
+    return problems
   }
 
   /**
@@ -631,6 +663,20 @@ export const checkMentions = Effect.fn('agents-md check mentions')(function* (in
   for (const entry of input.baseline?.stalePaths ?? [])
     if (!consumed.has(key(entry.file, entry.mention))) unusedBaseline.push({ file: entry.file, mention: entry.mention })
   return { files: input.files.length, mentions, stale, baselined: accepted, unusedBaseline }
+})
+
+/**
+ * Checks the plan catalog every agent reads: each numbered `VISION.md` entry marked `○` or `◐` states a `missing:`
+ * clause naming what is left, so "partly built" always says what the next step is. The same walk reads the file a link
+ * or a backticked path finds, which is why the rule lives here and not in a checker of its own.
+ */
+export const checkVision = Effect.fn('agents-md check vision')(function* (input: { readonly root: string; readonly file?: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const file = input.file ?? 'VISION.md'
+  const text = yield* fs.readFileString(path.join(input.root, file))
+  const entries = fenceMasked(text).filter(line => /^\s*\d+[a-z]?\.\s+[○◐✓✗]\s/u.test(line)).length
+  return { file, entries, problems: AgentsMd.visionProblems(text) }
 })
 
 /** One `SKILL.md` that failed: the file it sits in and the field to fix. */
