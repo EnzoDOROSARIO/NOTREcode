@@ -126,7 +126,7 @@ const oneShotDecide =
       if (!terminal)
         return yield* cliErrors.failure(
           `the run needs approval for a tool call (${pending.reason}), but stdin is not a terminal`,
-          `Opt in explicitly: re-run with --permission-mode auto-edit (file edits run, shell still asks) or --yes (approves every call of this run); keep it for this thread's later turns with \`mao config set approvals.mode auto-edit --thread ${run.threadId}\`; approve this parked call with \`mao runs approve ${run.runId}\`.`,
+          `Opt in explicitly: re-run with --permission-mode auto-edit (file edits run, shell still asks) or --yes (approves every call of this run); keep it for this thread's later turns with \`mao config set approvals.mode auto-edit --thread ${run.threadId}\`; approve this parked call with \`mao runs approve ${run.runId} --yes\` (runs approve cannot ask on a pipe either).`,
         )
       const out = yield* Output
       yield* out.status(`approval needed: ${pending.reason}`)

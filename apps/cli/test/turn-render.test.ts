@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Fiber, type Scope } from 'effect'
+import type { RunSummary } from '@maocode/runs/contracts'
+import { Effect, Fiber, Layer, type Scope, Stdio, Stream } from 'effect'
 import { bufferedOutput } from '../src/output.ts'
 import { CliSettings, type CliSettingsShape } from '../src/settings.ts'
 import { type TurnEvent, turns } from '../src/turn.ts'
@@ -190,6 +191,38 @@ describe('the pending phase of a turn', () => {
         yield* Fiber.interrupt(turn)
       }).pipe(Effect.provide(buffered.layer), Effect.provideService(CliSettings, onATerminal))
       assert.strictEqual(yield* buffered.stderr, `${pendingLine}${erasePendingLine}`)
+    }),
+  )
+})
+
+/**
+ * A turn parked on a pipe prints the command that answers it (M2 of the daily-driver report): `mao runs approve <id>`
+ * refuses to run on a pipe unless it is told `--yes`, so the hint the user copies must already carry it.
+ */
+describe('the parked-turn hint on a pipe', () => {
+  const parked: RunSummary = {
+    runId: 'run-1',
+    kind: 'agent.turn',
+    threadId: 'thread-1',
+    state: 'waitingApproval',
+    reason: null,
+    pendingApproval: null,
+    pendingWait: null,
+    createdAt: 0,
+    updatedAt: 0,
+  }
+
+  live('prints the approve command with --yes, since runs approve cannot ask on a pipe either', () =>
+    Effect.gen(function* () {
+      const buffered = yield* bufferedOutput
+      const failure = yield* Effect.flip(
+        turnRender.oneShotDecide({ yes: false, interactive: true })({ key: 'approval:step:2', reason: 'fs.edit src/a.ts' }, parked),
+      ).pipe(
+        Effect.provide(buffered.layer),
+        Effect.provide(Layer.mergeAll(Stdio.layerTest({ stdin: Stream.make(new Uint8Array()), stdinIsTerminal: Effect.succeed(false) }), NodeServices.layer)),
+      )
+      assert.include(failure.message, 'stdin is not a terminal')
+      assert.include(failure.hint, '`mao runs approve run-1 --yes`')
     }),
   )
 })
