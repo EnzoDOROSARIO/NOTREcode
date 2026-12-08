@@ -411,6 +411,28 @@ type Mark = ReadonlyArray<RegExp>
 
 const genericNames: ReadonlySet<string> = new Set(['README.md', 'index.md', 'SKILL.md', 'CHANGELOG.md'])
 
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+
+/**
+ * Where a reader finds a note's folder: the top folder alone when the note sits one level down (`'docs'`), else an ancestor
+ * of at least two segments, written as a path (`apps/web`, `.agents/skills`) or as `path.join` arguments (`'apps', 'web'`).
+ * One word such as `'web'` or `'apps'` is in too many modules to mark anything. A root note has no folder: `none`.
+ */
+const folderMark = (path: string): Option.Option<RegExp> => {
+  const folders = path.split('/').slice(0, -1).map(escaped)
+  if (folders.length === 0) return Option.none()
+  if (folders.length === 1) return Option.some(new RegExp(`['"\`/]${folders[0]}['"\`/]`, 'u'))
+  const ancestors = folders.slice(1).map((_, index) => folders.slice(0, index + 2))
+  const spelled = ancestors.flatMap(segments => [segments.join('/'), segments.join(`['"\`]\\s*,\\s*['"\`]`)])
+  return Option.some(new RegExp(spelled.join('|'), 'u'))
+}
+
+/** Any one of a path's folders as a path segment: with a generic name, `README.md` and `'plugins'` spelled together. */
+const segmentMark = (path: string): ReadonlyArray<RegExp> => {
+  const folders = path.split('/').slice(0, -1).map(escaped)
+  return folders.length === 0 ? [] : [new RegExp(`['"\`/](${folders.join('|')})['"\`/]`, 'u')]
+}
+
 const readerMarks = (path: string, fields: ReadonlyArray<string> = []): ReadonlyArray<Mark> => {
   const base = path.slice(path.lastIndexOf('/') + 1)
   // A name every folder has (`README.md`) is spelled by readers of other folders' copies: only the folder marks it.
@@ -418,9 +440,17 @@ const readerMarks = (path: string, fields: ReadonlyArray<string> = []): Readonly
   if (/^plans\/.+\.md$/u.test(path)) return [[/['"`]plans[/'"`]/u, readsCheckout], ...named]
   if (/^docs\/research\/.+\.md$/u.test(path)) return [[/docs\/research|['"`]research['"`]/u, readsCheckout], ...named]
   if (path === 'VISION.md') return named
-  // Any other note is read only by a check that spells Markdown and finds the tree (docs, agents-md, skills, plan
-  // checks): 63 unit files on 2026-12-07, against the whole project an unrecorded README forced before.
-  if (path.endsWith('.md')) return [[/\.md\b/u, readsCheckout]]
+  // Any other note is read only by a check that spells Markdown, finds the tree and names one of the note's folders
+  // (docs, agents-md, skills checks). Without the folder, `plugins/plugin-manager/src/whats-new.ts`, which lists
+  // `docs/catalog/changes/*.md` and loads in every runtime test, put 623 unit files behind any README, skill or design
+  // note on 2026-12-08. A note at the root has no folder: every Markdown reader runs. A generic name (`README.md`) is
+  // also read by a check that spells that name and any one of its folders (every plugin's README).
+  if (path.endsWith('.md')) {
+    const folder = folderMark(path)
+    if (Option.isNone(folder)) return [[/\.md\b/u, readsCheckout]]
+    const generic: ReadonlyArray<Mark> = genericNames.has(base) ? [[literal(base), readsCheckout, ...segmentMark(path)]] : []
+    return [[/\.md\b/u, readsCheckout, folder.value], ...generic, ...named]
+  }
   // Tables a check reads by name, never imports: a plugin's feature list, a ratchet's caps, the scene index, a generated
   // table no unit test loads. 2026-12-06 sent 14 landings to the whole project for these alone.
   if (base === 'features.json' || base === 'caps.json' || path === 'tooling/ui-scenes/index.json' || base.endsWith('.gen.ts'))
