@@ -98,7 +98,7 @@ pairing plugin and `mao assist` / `mao get-help` all landed (see plan 17's AS ro
 
 1. Helper runs `mao assist invite --browser` → prints/QRs `https://<page origin>/instant#<invite fields>` (fragment
    only, never sent to a server, like the pairing links).
-2. Host page (`apps/web/src/web/instant.ts`, Foldkit, phone-width safe): feature-detect `showDirectoryPicker` → consent
+2. Host page (`apps/web/src/web/instant/file-system.ts`, Foldkit, phone-width safe): feature-detect `showDirectoryPicker` → consent
    screen (helper name/did, relay host, scope verbs, minutes, "only the folder you pick; no programs run on your
    computer") → **Choose folder** (user gesture) → boot an in-tab kernel: `toolsCoreFsPlugin` over the browser
    FileSystem layer rooted at the handle, the `assistPlugin` guard, an ephemeral Ed25519 `KeyIdentity`, an in-memory

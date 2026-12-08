@@ -99,7 +99,7 @@ Inventory of what moves today:
 
 1. `apps/web/src/web`: 81 `.ts` files, 16 450 lines; 52 import Foldkit. `packages/docklayout`: 12 files import Foldkit
    (3 783 lines total). No plugin package imports Foldkit; plugins reach the page through `ui.contributions`
-   (`Builtin` / `Module` / `Frame`, `packages/docklayout/src/sources.ts`).
+   (`Builtin` / `Module` / `Frame`, `packages/docklayout/src/ui/sources.ts`).
 2. Foldkit Plus actually used: `foldkit-mixins-ui` `Button.view` (96 calls) and `Button.style`/`Recipes` (15, all in
    `ui/button.ts`), `Dialog` (2), `Tabs` (1); `foldkit-bundle` `Bundle` (22 files); `foldkit-surface` `Module`/`Surface`
    (3 files); `foldkit-mixins` Theme/AppStyle (`entry.ts`). `@foldkit/ui` dialog (1).
@@ -152,7 +152,7 @@ Risks:
 Rules for every chunk: work in your own workspace, then `pnpm install --offline --frozen-lockfile` (except chunk A, which
 changes the lockfile); `node --run`, not `pnpm run`; the 2 s default test timeout (a load-induced timeout: rerun the file
 alone before investigating); no `node:*` imports; phone 390 px / 44 px targets for anything drawn. **Never touch**
-`apps/web/src/web/main.ts`, `apps/web/src/web/views/thread-view.ts`, `apps/web/src/web/{errors,thread-panel}.ts`,
+`apps/web/src/web/shell/shell-view.ts`, `apps/web/src/web/shell/thread/thread-view-part.ts`, `apps/web/src/web/{errors,thread-panel}.ts`,
 `apps/web/src/dev.ts`, `plugins/webmcp/src/driver.ts`, `.agents/skills/real-model-ui-qa`,
 `plans/09-decisions.md` (lead-owned until the user approves a row), `AGENTS.md` (lead-owned).
 
@@ -211,8 +211,8 @@ Files: new `apps/web/src/web/effect-ui/island.ts`, new `apps/web/test/island.tes
 
 ### Chunk D — first view: Settings › Usage on Effect UI (executor 1, after A–C)
 
-Files: new `apps/web/src/web/views/usage-component.ts`, `apps/web/src/web/views/usage-body.ts`,
-`apps/web/src/web/views/usage.ts`, new `apps/web/test/usage.effect.test.ts`, `apps/web/test/empty-states.scene.test.ts`
+Files: new `plugins/observability/src/ui/usage-parts.ts`, `plugins/observability/src/ui/usage-overview.ts`,
+`plugins/observability/src/ui/usage-tabs.ts`, new `plugins/observability/test/ui-usage.effect.test.ts`, `apps/web/test/empty-states.scene.test.ts`
 (usage case only).
 
 1. Copy the planner's PoC `usage.ts` component (scratch, not versioned: `.tmp/plans/effect-ui-poc/src/usage.ts` in the
@@ -239,15 +239,15 @@ Files: new `apps/web/src/web/views/usage-component.ts`, `apps/web/src/web/views/
 
 ### Chunk E — record the TUI decision (executor 2, any time)
 
-Files: `apps/tui/README.md` (new section "Framework", 6 lines), new `apps/tui/bench/README.md` row if a bench README
+Files: `apps/tui/README.md` (new section "Framework", 6 lines), a new bench README row if a bench README
 exists. Content: the §1 TUI rows (first frame, footprint, runtime requirement) plus the 2026-11-26 spike numbers, and
 "keep our renderer `DECIDED`, OpenTUI `REJECTED`, Effect UI components on our `Canvas` renderer `CANDIDATE` behind the
 §6 gate". No code. Done: `node --run fmt:check`.
 
 ### Chunk F — second island: Settings › Plugins (landed 2026-11-26)
 
-Files: new `apps/web/src/web/views/plugins-component.ts`, `apps/web/src/web/views/plugins-body.ts`,
-`apps/web/src/web/views/plugins.ts`, new `apps/web/test/plugins.effect.test.ts`,
+Files: new `plugins/plugin-manager/src/ui/plugin.ts`,
+new `apps/web/test/plugins.effect.test.ts`,
 `apps/web/test/empty-states.scene.test.ts` (plugins case only), `apps/web/artifacts/plugins-island-*.png`.
 
 1. `plugins-component.ts`: Effect UI component over `plugins.history` (a `Command.Service`), `plugins.outcomes` and

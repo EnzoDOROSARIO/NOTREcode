@@ -1,6 +1,6 @@
 # Context menus, file openers, plugin keys and project scripts (2026-12-06)
 
-What the additions plan's A1–A4 (`plans/work/additions-2026-12-04.md`) copied,
+What the additions plan's A1–A4 (plans/work/additions-2026-12-04.md) copied,
 from which product, and what was left. Sources were read in the reference checkouts on this Mac; a row marked _(recall)_
 was not re-read for this note.
 

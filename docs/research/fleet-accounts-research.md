@@ -8,7 +8,7 @@ Owner need: log in once on the Mac; Linux boxes and a second Mac use the Claude 
 
 1. Per-account CLI homes and leases: `plugins/ai-accounts` (`accounts.add/select`, `agent.external.account`).
 2. Option A is landed and opt-in: `remoteTurns` leases an account whose profile lives on a fleet worker and streams the CLI there through `fleet.exec` (`plugins/ai-accounts/README.md`, "Turns on a remote worker").
-3. Sealed provisioning, chunks 1–2 landed (`plans/work/secrets-provisioning.md`): `accounts.provision.plan → approve → send → receive`, X25519/HKDF/AES-GCM envelope sealed to the target's drop key, stored there as `secret:ALIAS`. Policy is data and denies by default (`src/provision-policy.ts`): `api-key` travels by `copy`; `cli-oauth-login` for claude/codex/opencode/copilot/vibe travels by `relay` (device code on the target), chunk 3, not started.
+3. Sealed provisioning, chunks 1–2 landed (plans/work/secrets-provisioning.md): `accounts.provision.plan → approve → send → receive`, X25519/HKDF/AES-GCM envelope sealed to the target's drop key, stored there as `secret:ALIAS`. Policy is data and denies by default (`src/provision-policy.ts`): `api-key` travels by `copy`; `cli-oauth-login` for claude/codex/opencode/copilot/vibe travels by `relay` (device code on the target), chunk 3, not started.
 4. Finding: the policy's reason "their terms forbid moving the login" is not what the sources say (§3). The rule that actually binds is rotation (§4), not the terms.
 
 ## 2. How other systems do it

@@ -234,7 +234,7 @@ proof; a hand probe names file:line.
 | 6.9  | ✓      | UNVERIFIED                    | no evidence located in this pass                                                                                                         |
 | 6.10 | ◐      | CONFORMS (partial, as stated) | missing: clause names the gap; not re-proven here                                                                                        |
 | 6.12 | ◐      | CONFORMS (partial, as stated) | missing: clause names the gap; not re-proven here                                                                                        |
-| 6.13 | ✓      | CONFORMS                      | feature `inbox/desktop-notifications` → `plugins/inbox/test/desktop-notifications.system.test.ts`                                        |
+| 6.13 | ✓      | CONFORMS                      | feature `inbox/desktop-notifications` → plugins/inbox/test/desktop-notifications.system.test.ts                                        |
 | 6.14 | ✓      | UNVERIFIED                    | no evidence located in this pass                                                                                                         |
 | 6.15 | ✓      | CONFORMS                      | feature `server-clients/live` → `plugins/server-clients/test/server-clients.test.ts`                                                     |
 | 6.16 | ✓      | UNVERIFIED                    | no evidence located in this pass                                                                                                         |

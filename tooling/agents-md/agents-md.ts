@@ -7,9 +7,16 @@ import { makeIgnoreCheck } from './gitignore.ts'
  * under `.agents/skills/` and the docs under `docs/`. The skills index must match `.agents/skills/`, a `SKILL.md` must
  * decode against its front matter schema and match its directory, and every relative link (path and `#anchor`) must
  * still resolve after a plan is renamed or retired by `complete-plan`, a skill is adopted without some of its files, or
- * a research note outlives the plan it cites. Adapted from the dshfiles AGENTS.md "Skills" section (same author, MIT);
- * the lessons checks are new; the `SKILL.md` front matter schema and the name/directory rule adapt
- * [itsthecsguy/ratchet](https://github.com/itsthecsguy/ratchet) (MIT) E006 and W109, no hook layer and no dependency.
+ * a research note outlives the plan it cites. The same walk also checks a backticked repo path or `node --run <script>`
+ * mention: a path whose directory still exists but whose file does not (ratchet's W103) was renamed or deleted, and a
+ * script `package.json` does not define cannot run. A path from another checkout names its project in the same span
+ * (`t3code docs/x.md`), so it is prose rather than this repository's path. Only a `docs/research/` note dated before the
+ * baseline's `since` may
+ * be baselined: it records what was true the day it was written. Every other missing mention is real staleness, fixed by
+ * pointing it at the current path or deleting it. Adapted from the dshfiles AGENTS.md "Skills" section (same author,
+ * MIT); the lessons checks are new; the `SKILL.md` front matter schema, the name/directory rule and the stale path rule
+ * adapt [itsthecsguy/ratchet](https://github.com/itsthecsguy/ratchet) (MIT) E006, W109 and W103, no hook layer and no
+ * dependency.
  */
 
 /** A relative link in Markdown prose. `path` is `''` for an in-page `#anchor` link. */
@@ -25,6 +32,34 @@ interface DeadLink {
   readonly target: string
   /** `ignored-file`: the target exists here but is gitignored, so it is machine-local and absent in a clean checkout. */
   readonly reason: 'missing-file' | 'missing-anchor' | 'ignored-file'
+}
+
+/** A backticked repo path or `node --run <script>` mention in prose, and the line it sits on. */
+interface Mention {
+  /** `path`: a repository file the text names. `script`: a `package.json` script `node --run` invokes. */
+  readonly kind: 'path' | 'script'
+  /** The span as written, without the backticks. */
+  readonly mention: string
+  /** The repository path or script name the mention names, `:line` and `#anchor` stripped. */
+  readonly target: string
+  /** 1-based line of the file the mention sits on. */
+  readonly line: number
+}
+
+/** One stale mention the walk found: the file, the span and why it is stale. */
+interface StaleMention extends Mention {
+  readonly file: string
+  readonly reason: 'missing-path' | 'missing-script' | 'invalid-baseline'
+}
+
+/**
+ * What a stale mention must satisfy to be accepted as history: it sits in a `docs/research/` note whose date is before
+ * `since`. A note records what was true the day it was written, so a path it cited may be gone today; the check reports
+ * the span outside such a note, and a baseline entry for anything else is refused (`invalid-baseline`).
+ */
+interface MentionBaseline {
+  readonly since: string
+  readonly stalePaths: ReadonlyArray<{ readonly file: string; readonly mention: string }>
 }
 
 /**
@@ -105,6 +140,11 @@ export const lessonChecks = {
     command: 'node --run test:unit -- tooling/agents-md/test/agents-md.test.ts',
     detail: 'every relative link in AGENTS.md, PRINCIPLES.md, apps/web/DESIGN.md, the skills, the live plans and docs/ resolves',
   },
+  'agents-md:mentions': {
+    command: 'node --run test:unit -- tooling/agents-md/test/agents-md.test.ts',
+    detail:
+      'every backticked repo path and `node --run` script in AGENTS.md, PRINCIPLES.md, apps/web/DESIGN.md, the skills, the live plans and docs/ exists, or is a dated research note in the baseline',
+  },
   'agents-md:skills': {
     command: 'node --run test:unit -- tooling/agents-md/test/agents-md.test.ts',
     detail: 'every SKILL.md front matter decodes, names its own directory and says when to load it',
@@ -168,12 +208,43 @@ const unfenced = (lines: ReadonlyArray<string>) => {
 
 const fenceOpen = /^ {0,3}(`{3,}|~{3,})/
 const fenceOnly = /^ {0,3}(`{3,}|~{3,})\s*$/
+
+/** Every line of a file, with the lines inside a fenced block replaced by `''`: a fenced example is prose, not a heading. */
+const fenceMasked = (text: string): ReadonlyArray<string> => {
+  const lines = text.split('\n')
+  const kept = [...lines]
+  let fence: { readonly char: string; readonly length: number } | undefined
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? ''
+    if (fence !== undefined) {
+      kept[index] = ''
+      const closing = fenceOnly.exec(line)?.[1]
+      if (closing !== undefined && closing[0] === fence.char && closing.length >= fence.length) fence = undefined
+      continue
+    }
+    const opening = fenceOpen.exec(line)?.[1]
+    if (opening !== undefined) {
+      kept[index] = ''
+      fence = { char: opening[0] ?? '`', length: opening.length }
+    }
+  }
+  return kept
+}
 const htmlComment = /<!--[\s\S]*?-->/g
 const inlineCode = /`[^`\n]*`/g
 // `[text](target "title")`, `[text](<target with spaces>)`, `![image](…)` (matched then skipped).
 const markdownLink = /(!?)\[[^\]\n]*\]\(\s*(<[^>\n]*>|[^)\s]+)(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?\s*\)/g
 const scheme = /^[a-z][a-z0-9+.-]*:/i
 const slugDropped = /[^\p{L}\p{N}\p{M} _-]/gu
+/** A mention names a file, never a directory or a glob: a pattern whose match vanished is caught when it is written. */
+const mentionExtensions = /\.(?:md|mdx|ts|tsx|js|mjs|cjs|json|jsonc|ya?ml|sh|css|scss|html|txt|lua|nix|sql|toml|rs|py|go|png|webp|svg)$/iu
+/** `apps/web/src/x.ts`, `.agents/skills/a/SKILL.md`: slash-separated segments of path characters, no spaces or globs. */
+const mentionTarget = /^[A-Za-z0-9_.@+-]+(?:\/[A-Za-z0-9_.@+-]+)+$/u
+const mentionLineSuffix = /:\d+(?:-\d+)?$/u
+const mentionAnchor = /#[^#\s]*$/u
+const mentionPunctuation = /[.,;:]+$/u
+/** `node --run <script>`, with or without forwarded arguments; `pnpm run` and shell commands are not script mentions. */
+const scriptMention = /^node --run ([a-z0-9][\w:.-]*)(?:\s.*)?$/u
 
 /** Markdown prose: fenced code blocks, HTML comments and inline code spans removed, so a documented example is not a link. */
 const prose = (text: string): string => {
@@ -289,6 +360,36 @@ export class AgentsMd {
    */
   static archivedWorkingPlan(entry: string): boolean {
     return /^work\/[a-z][\w-]*(?:\.v\d{4}-\d{2}-\d{2})?\.md$/.test(entry)
+  }
+
+  /**
+   * Every backticked repo path and `node --run <script>` mention of one Markdown file (ratchet's W103), outside fenced
+   * code blocks and HTML comments. A span with a space, a glob or a shell command is prose, not a repo path; a span
+   * like `plans/x.md:12` or `plans/x.md#part` keeps its path. A path is only a mention when it carries a file extension,
+   * so a directory or a concept (`apps/web`, `adopt/adapt/reject`) never counts.
+   */
+  static mentions(text: string): ReadonlyArray<Mention> {
+    // Keep the line count: fenced lines and a stripped multi-line comment leave their newlines, so a line number stays
+    // the file's own.
+    const visible = fenceMasked(text)
+      .join('\n')
+      .replace(htmlComment, matched => '\n'.repeat((matched.match(/\n/gu) ?? []).length))
+    const mentions: Array<Mention> = []
+    for (const [index, lineText] of visible.split('\n').entries()) {
+      for (const match of lineText.matchAll(/`([^`\n]+)`/gu)) {
+        const raw = (match[1] ?? '').trim()
+        const script = scriptMention.exec(raw)
+        if (script !== null) {
+          mentions.push({ kind: 'script', mention: raw, target: script[1] ?? '', line: index + 1 })
+          continue
+        }
+        const target = raw.replace(mentionAnchor, '').replace(mentionLineSuffix, '').replace(mentionPunctuation, '')
+        if (!target.includes('/') || !mentionExtensions.test(target) || !mentionTarget.test(target)) continue
+        if (/^[~/$<-]/u.test(target) || target.split('/').some(segment => segment === '.' || segment === '..')) continue
+        mentions.push({ kind: 'path', mention: raw, target, line: index + 1 })
+      }
+    }
+    return mentions
   }
 
   /**
@@ -448,6 +549,88 @@ export const checkLinks = Effect.fn('agents-md check links')(function* (input: {
     }
   }
   return { files: input.files.length, links, dead }
+})
+
+const packageScripts = Schema.Struct({ scripts: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) })
+const decodePackageScripts = Schema.decodeUnknownResult(Schema.fromJsonString(packageScripts))
+
+/** A baseline entry that matched no stale mention: the note was fixed, so the entry must not outlive the finding. */
+interface UnusedBaseline {
+  readonly file: string
+  readonly mention: string
+}
+
+/**
+ * Checks every backticked repo path and `node --run <script>` mention of `files` against the repository: a path whose
+ * directory still exists but whose file does not was renamed or deleted (a directory that is gone is a proposal, not a
+ * stale path), and a script `package.json` does not define cannot run. `baseline` accepts a finding only when it sits in
+ * a `docs/research/` note dated before its `since`; any other baselined finding is reported as `invalid-baseline`, and a
+ * baseline entry with no finding left is reported too, so the file only ever shrinks. A gitignored target is generated or
+ * machine-local (it regenerates from a source that is in the tree), so it is skipped rather than reported.
+ */
+export const checkMentions = Effect.fn('agents-md check mentions')(function* (input: {
+  readonly root: string
+  readonly files: ReadonlyArray<string>
+  readonly baseline?: MentionBaseline
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const ignored = yield* makeIgnoreCheck({ root: input.root })
+  const decoded = decodePackageScripts(yield* fs.readFileString(path.join(input.root, 'package.json')).pipe(Effect.orElseSucceed(() => '{}')))
+  const scripts = new Set<string>(Result.isSuccess(decoded) ? Object.keys(decoded.success.scripts ?? {}) : [])
+  const noteDate = (file: string) => /-(\d{4}-\d{2}-\d{2})/u.exec(file)?.[1]
+  const historical = (file: string) => {
+    const date = noteDate(file)
+    return file.startsWith('docs/research/') && date !== undefined && input.baseline !== undefined && date < input.baseline.since
+  }
+  const baselined = new Map<string, MentionBaseline['stalePaths'][number]>()
+  const key = (file: string, mention: string) => `${file}\u0000${mention}`
+  for (const entry of input.baseline?.stalePaths ?? []) baselined.set(key(entry.file, entry.mention), entry)
+  const consumed = new Set<string>()
+  const stale: Array<StaleMention> = []
+  const accepted: Array<StaleMention> = []
+  let mentions = 0
+  for (const file of input.files) {
+    if (yield* ignored({ path: file, directory: false })) continue
+    const text = yield* fs.readFileString(path.join(input.root, file))
+    for (const mention of AgentsMd.mentions(text)) {
+      if (mention.kind === 'script') {
+        mentions++
+        if (scripts.has(mention.target)) continue
+        const entry = baselined.get(key(file, mention.mention))
+        if (entry === undefined) stale.push({ file, ...mention, reason: 'missing-script' })
+        else {
+          consumed.add(key(file, mention.mention))
+          if (historical(file)) accepted.push({ file, ...mention, reason: 'missing-script' })
+          else stale.push({ file, ...mention, reason: 'invalid-baseline' })
+        }
+        continue
+      }
+      // `.maocode/` is a project's runtime home: its config and trigger files are written by a person, not shipped.
+      if (mention.target.startsWith('.maocode/')) continue
+      // Only a path under a directory the repository still has is a repo path: `docs/research/ideas/x.ts` names a
+      // proposal, and no moved file can be inferred from a directory that never existed.
+      const top = yield* fs.stat(path.join(input.root, mention.target.split('/')[0] ?? '')).pipe(Effect.option)
+      if (Option.isNone(top) || top.value.type !== 'Directory') continue
+      const parent = yield* fs.stat(path.join(input.root, path.dirname(mention.target))).pipe(Effect.option)
+      if (Option.isNone(parent) || parent.value.type !== 'Directory') continue
+      mentions++
+      if (yield* fs.exists(path.join(input.root, mention.target))) continue
+      if (yield* fs.exists(path.join(input.root, path.dirname(file), mention.target))) continue
+      if (yield* ignored({ path: mention.target, directory: false })) continue
+      const entry = baselined.get(key(file, mention.mention))
+      if (entry === undefined) stale.push({ file, ...mention, reason: 'missing-path' })
+      else {
+        consumed.add(key(file, mention.mention))
+        if (historical(file)) accepted.push({ file, ...mention, reason: 'missing-path' })
+        else stale.push({ file, ...mention, reason: 'invalid-baseline' })
+      }
+    }
+  }
+  const unusedBaseline: Array<UnusedBaseline> = []
+  for (const entry of input.baseline?.stalePaths ?? [])
+    if (!consumed.has(key(entry.file, entry.mention))) unusedBaseline.push({ file: entry.file, mention: entry.mention })
+  return { files: input.files.length, mentions, stale, baselined: accepted, unusedBaseline }
 })
 
 /** One `SKILL.md` that failed: the file it sits in and the field to fix. */

@@ -278,7 +278,7 @@ button {
 }
 ```
 
-The members settings tab (`plugins/members/ui/settings.html`) is the worked example.
+The members settings tab (`plugins/members/ui/scenes.ts`) is the worked example.
 
 6. **First-party plugins ship `Module` bodies**, not frames: a frame still cannot use the page's primitives (its
    buttons, dialogs, fonts loaded by the page), only its tokens. Frames are for code the user has not trusted.

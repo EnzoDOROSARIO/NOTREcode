@@ -1,6 +1,6 @@
 # 23 — Starwatch: a saved-links triage pipeline
 
-Status: `CANDIDATE` — design only, nothing implemented. Scope: a maocode plugin pair that watches the user's saved links in Starboard (GitHub and Tangled stars today), filters them deterministically, optionally scores them with a model, and hands the leads to a digest or a thread. Adapted from the dshfiles design of the same pipeline (that repository's `plans/starwatch.md`), translated to the maocode seam that exists today; the seams maocode lacks are named in [§10](#10-seams-maocode-lacks) instead of invented.
+Status: `CANDIDATE` — design only, nothing implemented. Scope: a maocode plugin pair that watches the user's saved links in Starboard (GitHub and Tangled stars today), filters them deterministically, optionally scores them with a model, and hands the leads to a digest or a thread. Adapted from the dshfiles design of the same pipeline (that repository's `dshfiles plans/starwatch.md`), translated to the maocode seam that exists today; the seams maocode lacks are named in [§10](#10-seams-maocode-lacks) instead of invented.
 
 _Saved item_ = one normalized Starboard entry; _run_ = one poll plus one triage; _decision_ = what starwatch concluded about one item in one run; _lead_ = an item worth acting on.
 

@@ -31,7 +31,7 @@ Three measurements on that table, all cheap to re-run:
    30 (queue only through `qadd.sh`) are one rule split in two. A "one big lessons file" shape lost in 48 hours.
 2. **The lessons that did land came from edits the owner made by hand** to `00-rules.md` between rounds. Nothing in the
    loop turned a correction into that line.
-3. **The lesson note the brief expected (`docs/research/council-and-design-lessons-2026-12-08.md`) does not exist** on
+3. **The lesson note the brief expected, council-and-design-lessons-2026-12-08, does not exist** on
    `main@origin` nor in the r95 workspace on 2026-12-08 12:30. Tonight's lesson corpus is `00-rules.md` rules 19–30,
    `lead-tools/audit-rules-2026-12-08.md` and the `*-council-*.md` research notes — files a person must point an agent
    at. That absence is itself the finding.
@@ -235,7 +235,7 @@ that cannot move its metric by its sunset date is removed even if it is otherwis
    open**; the pick keeps the citation and `improve.review`'s re-rise report, which needs no column until a second
    reader wants the link.
 4. Should the lint live in `tooling/agents-md` (one more check on skills) or as `tooling/lessons/main.ts` with its own
-   `node --run lessons:check`? **Answered: inside `tooling/agents-md`**, as a function plus its test. The folder already
+   a `lessons:check` script? **Answered: inside `tooling/agents-md`**, as a function plus its test. The folder already
    owns "the files every agent reads first", its test directory is already a tree guard, and a second tool would be one
    more script to wire, run and keep in the landing path.
 
@@ -311,7 +311,7 @@ amendments they produced and the line that verified each one against main `190c0
 | #   | Finding                                | Amended as                                                                                                                                                                                                                          | Verified on main `190c0f28`                                                                                                                          |
 | --- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | P1  | A vendored skill is not ours to edit  | §5(c) storage and the header: only a repo-owned skill is edited; the nine vendored skills (each with `LICENSE` + `PROVENANCE.md`) and the shared `~/.agents/skills/` ones get a sibling `LESSONS.md`, `DESIGN.md` for `learn-taste`. | ✓ nine skills carry `PROVENANCE.md`: `animate`, `animation-performance`, `break-ui`, `emil-design-eng`, `learn-taste`, `mobile-native`, `remove-animations`, `review-animations`, `unslop`; `performance-optimization` is not in `.agents/skills/` at all. |
-| P2  | A second tool for one check is debt  | The lint moves into `tooling/agents-md` as a function and its test; no `tooling/lessons/main.ts`, no `node --run lessons:check`.                                                                                                     | ✓ `tooling/agents-md/` holds `agents-md.ts`, `gitignore.ts` and tests; `tooling/agents-md/test/*.test.ts` is already a tree guard (`project-checks/src/tree-guards.ts:38`). |
+| P2  | A second tool for one check is debt  | The lint moves into `tooling/agents-md` as a function and its test; no `tooling/lessons/main.ts`, no `lessons:check` script.                                                                                                     | ✓ `tooling/agents-md/` holds `agents-md.ts`, `gitignore.ts` and tests; `tooling/agents-md/test/*.test.ts` is already a tree guard (`project-checks/src/tree-guards.ts:38`). |
 | P3  | `learn` at the end of every task is waste | §5(c) capture and §6.2: `learn` runs after a landing, after a night session, or on request; §8.2 is answered.                                                                                                                      | ✓ nothing in the proposed flow needs a task that neither landed nor ran overnight.                                                                  |
 | P4  | `enforced-by:` must resolve           | §5(c) staleness: the lint owns a table of check ids and refuses an id it cannot resolve; a check that passes turns its entry into a deletion report.                                                                               | ✓ `plans:check`, `fmt:check` and `lint` are real commands (`package.json`), and the skills index is enforced by `tooling/agents-md/test/agents-md.test.ts:134`. |
 | P5  | The falsifier needed a starting number | §7 opens with the measured baseline: 658 events, **0 `correction:*`**, so "the corrections fall" is unreadable until the signal registers at all.                                                                                 | ✓ live ledger read read-only: 434 `failure:*`, 224 `slow:*`, no correction, approval or retry keys; 3 open proposals.                              |

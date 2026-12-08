@@ -64,7 +64,7 @@ whole catalog: an MCP client without its own tool search (Cursor, Zed, most agen
 7. **Codex CLI** ([knowledge base](https://codex.danielvaughan.com/2026/04/15/mcp-tool-namespace-unification/)): defers
    MCP tools past 10 % of the context. **opencode**: users asked for an MCP search tool ([#8625](https://github.com/anomalyco/opencode/issues/8625));
    a community plugin reports 69–85 % savings ([reddit](https://www.reddit.com/r/opencodeCLI/comments/1sowbx9/opencodetoolsearch_plugin_that_saves_6985_of_tool/)).
-   **pi** (`~/.references/pi`, `docs/settings.md`): `codemode.inlineBudget` (3 000 tokens of declarations, the rest
+   **pi** (`~/.references/pi`, `pi docs/settings.md`): `codemode.inlineBudget` (3 000 tokens of declarations, the rest
    through `searchTools()`) and a `tool_search` extension. **t3code**: no tool search of its own; it drives providers that
    have one.
 

@@ -232,7 +232,7 @@ reload replace. `pulls-review`, `send-after-upload`: empty directories.
 | `self-improve-*.ts`                                                                                                                                                                                                                          | Mine session logs, ledger, review                                              | covered: self-improve                                                                         | REJECT  | Covered.                                                                                     |
 | `running-hosts.mjs`, `jj-state.mjs`                                                                                                                                                                                                          | Which instances run; one-shot jj state for agents                              | covered: status, workspace inspect                                                            | REJECT  | Covered.                                                                                     |
 | `fork-audit`, `native-fork-diff`, `ade-migration-map`, `prepare-manuel-source`, `verify-manuel-candidate`, `network-startup-patch`, `superagent`, `turbo*`, `fff-bench*`, `probe-cold-reads`, `profile-boot`, `pwa-probe`, `ci/plugin-shard` | DSH fork upkeep, Turbo, one-off probes                                         | n/a                                                                                           | REJECT  | Specific to the DSH fork or its build.                                                       |
-| `.github/workflows/check.yml`, `plugin-e2e-coverage.yml`, `loopback-access.yml`                                                                                                                                                              | Required checks, e2e coverage, loopback                                        | missing: maocode has no CI workflow                                                           | ADAPT   | One required-checks workflow when the repo is pushed; e2e coverage from the feature catalog. |
+| `dshfiles .github/workflows/check.yml`, `plugin-e2e-coverage.yml`, `loopback-access.yml`                                                                                                                                                     | Required checks, e2e coverage, loopback                                        | missing: maocode has no CI workflow                                                           | ADAPT   | One required-checks workflow when the repo is pushed; e2e coverage from the feature catalog. |
 
 ## 5. In-app onboarding and calm UX (`plans/onboarding/calm-onboarding.md`)
 
@@ -282,7 +282,7 @@ reload replace. `pulls-review`, `send-after-upload`: empty directories.
 4. Review copy: one sentence, packs that open to features, a quiet "Needed by another plugin" row, ids and the command
    behind Show details with Copy (`setup-ui/src/review-model.ts`, screenshots).
 5. Copy rules: no plugin names or ids in labels, benefit over surface (`scripts/copy-check.ts`), and no baked data.
-6. A screenshot per feature as the card image (`scripts/plugin-screenshots.mjs`, `docs/plugin-screenshots.md`).
+6. A screenshot per feature as the card image (`scripts/plugin-screenshots.mjs`, `dshfiles docs/plugin-screenshots.md`).
 7. Don't borrow the React kit or the loopback server and token: a static page that outputs a profile file or command
    is enough.
 
@@ -298,11 +298,11 @@ reload replace. `pulls-review`, `send-after-upload`: empty directories.
 2. Presets, default name `main`, seeded and served profiles refused.
 3. A setup marker recording the chosen packs.
 4. A seed carries plugins and generic behavior, never a person's accounts, models, aliases or paths
-   (`docs/personal-configuration.md`).
+   (`dshfiles docs/personal-configuration.md`).
 5. The "alex" profile basis: `profiles/web/{package.json,cordis.patch.yml}` and `~/.dsh/profiles/web` (104 of 121
    packages, 18 disabled rows), mapped through [22-dsh-ports.md](22-dsh-ports.md). Names only.
 6. Seed sync and a contract check (`scripts/profile-sync.ts`, `scripts/verify-web-profile-contract.mjs`).
-7. Safe mode (`scripts/safe-mode.mjs`, `docs/recovery.md`).
+7. Safe mode (`scripts/safe-mode.mjs`, `dshfiles docs/recovery.md`).
 8. Tiers Core → Daily → Power → Fleet riding on packs.
 
 ## 8. Top 10 ADOPT, ranked by value

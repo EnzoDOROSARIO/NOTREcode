@@ -45,7 +45,7 @@ current. Astro Starlight trades that for a framework, a Vite build and a second 
 
 ## What yumcss does (read 2026-11-25)
 
-1. **Config.** `docs/astro.config.mjs`: Astro 7.3.1 + `@astrojs/starlight` 0.42.0; `site` from `SITE_URL` (default its
+1. **Config.** `docs/site/astro.config.mjs`: Astro 7.3.1 + `@astrojs/starlight` 0.42.0; `site` from `SITE_URL` (default its
    `*.workers.dev` URL), `base: "/"`; `plugins: [starlightLinksValidator()]`, so broken internal links fail the build;
    `title`, `description`, `favicon`, `head` favicon links; `components: { SiteTitle: "./src/components/SiteTitle.astro" }`;
    `routeMiddleware: "./src/route-data.ts"`; `social` (GitHub); `editLink.baseUrl` pointing at the GitHub docs directory;
@@ -60,7 +60,7 @@ current. Astro Starlight trades that for a framework, a Vite build and a second 
    `reference/vite.mdx` and `reference/class-name-strategies.mdx`. `docs/package.json` has no TypeDoc, no
    `starlight-typedoc`; `docs/README.md` says samples are checked against the packages by hand. So yumcss is a model for
    the shell and the deploy, **not** for our generated reference — that stays ours.
-4. **Sidebar.** `docs/sidebar.mjs` is a plain module shared by the Astro config and the OG generator: groups of
+4. **Sidebar.** The sidebar is a plain module shared by the Astro config and the OG generator: groups of
    `label` + `items` (`"start/why"`), one `collapsed: true` group for internals (yumcss documents no version selector).
 5. **Search.** Starlight's default full-text search, Pagefind, with no configuration in `astro.config.mjs`; per-page
    opt-out is `pagefind: false`, per-element `data-pagefind-ignore` (Starlight's
@@ -68,7 +68,7 @@ current. Astro Starlight trades that for a framework, a Vite build and a second 
 6. **Theme.** `docs/src/styles/theme.css` imports three `@fontsource-variable` fonts and overrides Starlight's `--sl-*`
    variables (colors, hues, fonts, `--sl-content-width`, `--sl-sidebar-width`, code size), with a
    `:root[data-theme="light"]` block. Only `SiteTitle.astro` is a component override; the rest is CSS variables.
-7. **Page metadata.** `docs/src/route-data.ts` route middleware pushes `og:image` and Twitter meta pointing at PNG
+7. **Page metadata.** Route middleware pushes `og:image` and Twitter meta pointing at PNG
    cards generated ahead of the build into `public/og/` by `docs/og/generate.mjs`, validated by `og/check.mjs`.
 8. **Hosting.** The root `alchemy.run.ts` stack `yumcss-sites` declares two `Cloudflare.Website.StaticSite` resources:
    `Playground` (SPA) and `Docs` — `{ name, command: "pnpm --filter yumcss-docs run build", outdir: "docs/dist",
@@ -106,7 +106,7 @@ read), and `alchemy` exposes `--stage` (as [deploy/README.md](../deploy/README.m
 6. **Versions.** `starlight-versions` with `next` + the latest release, only once a release exists: each version's
    reference pages are generated from that tag's CLI, so an old version documents the operations it served. Cap at two
    versions to bound build time and index size.
-7. **Deploy.** `deploy/alchemy.docs.ts`, a docs-only stack (so a docs deploy never redeploys the Worker) with
+7. **Deploy.** A docs-only Alchemy stack (so a docs deploy never redeploys the Worker) with
    `Cloudflare.Website.StaticSite("Docs", { command: "pnpm run docs:build", outdir: "docs/site/dist", assets:
    { htmlHandling: "auto-trailing-slash", notFoundHandling: "404-page" }, dev: { command: "pnpm run docs:dev" } })` and
    the URL as its output. Plan only: no deploy in this plan, and this machine has no Cloudflare credentials.
@@ -132,7 +132,7 @@ read), and `alchemy` exposes `--stage` (as [deploy/README.md](../deploy/README.m
    operations and exposure, config schema, conformance, pack) with the same imported snippets.
 5. **Phase 4 — versioning (0.5–1 day).** `starlight-versions`, `next` + latest tag, reference pages per version,
    redirects from the old paths.
-6. **Phase 5 — deploy and previews (1 day).** `deploy/alchemy.docs.ts`, a docs-only stage, a local `alchemy plan` (no
+6. **Phase 5 — deploy and previews (1 day).** a docs-only Alchemy stage, a local `alchemy plan` (no
    credentials here, so this becomes a plans/17 entry until a real deploy runs), the CI preview job and stage cleanup.
 
 Total ≈5–7 working days; phases 0–2 alone (≈2 days) are the minimum that replaces today's site.

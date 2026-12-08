@@ -60,7 +60,7 @@ Measured on `main@origin ff54186e` with `AgentsMd.links`/`AgentsMd.anchors` them
 3. **Stale path and script mentions are everywhere.** 1,436 backticked repo-path mentions in 465 files; 116 distinct
    ones do not resolve as written, mostly archived plan names cited by research notes and skills
    (`plans/work/quality-web-*.md` in `quality-session/references/last-sessions.md`,
-   `apps/web/src/web/foldkit-theme.ts` in `plans/09-decisions.md`). Historical prose, so a check needs ratchet's
+   the foldkit theme file in `plans/09-decisions.md`). Historical prose, so a check needs ratchet's
    baseline idea rather than a purge.
 4. **VISION format is nearly regular.** 488 numbered lines, all with a status glyph (`VISION.md:13`), but 61 `○`/`◐`
    lines carry no `missing:` clause although `AGENTS.md` plans rule 2 asks for one, and 2 numbered lines carry a

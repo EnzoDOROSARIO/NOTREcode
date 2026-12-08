@@ -37,7 +37,7 @@ and make Send ask once when the turn is expensive.
 
 ## Screenshots
 
-Desktop 1280 and phone 390, scratch home, scripted model (`apps/web/test/price-tag.system.test.ts`).
+Desktop 1280 and phone 390, scratch home, scripted model.
 
 | State                                 | Desktop                                                                             | Phone                                                                       |
 | ------------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
