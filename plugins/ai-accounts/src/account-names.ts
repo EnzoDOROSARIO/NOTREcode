@@ -71,4 +71,6 @@ export class AccountNames {
   static readonly product = product
   static readonly fromId = fromId
   static readonly readable = readable
+  /** Whether a stored name is a sentence about the account rather than its name (`claude-a` is built from the latter). */
+  static readonly describes = describes
 }

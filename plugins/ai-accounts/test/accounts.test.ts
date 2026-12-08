@@ -29,9 +29,10 @@ describe('accounts.add', () => {
       const { kernel, profilesRoot } = yield* accountsKernel()
       const first = yield* kernel.invoke(accountsAdd, { kind: 'claude', displayName: 'Claude Max (work)' })
       const second = yield* kernel.invoke(accountsAdd, { kind: 'claude' })
-      assert.strictEqual(first.id, 'claude-1')
+      // The default id names the account after its label when it has one, and numbers it otherwise.
+      assert.strictEqual(first.id, 'claude-max-work')
       assert.strictEqual(second.id, 'claude-2')
-      assert.strictEqual(first.profileDir, `${profilesRoot}/claude/claude-1`)
+      assert.strictEqual(first.profileDir, `${profilesRoot}/claude/claude-max-work`)
       assert.notStrictEqual(first.profileDir, second.profileDir)
       const fs = yield* FileSystem.FileSystem
       for (const directory of [profilesRoot, `${profilesRoot}/claude`, first.profileDir ?? '']) {

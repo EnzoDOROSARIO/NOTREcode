@@ -1,7 +1,40 @@
 import type { Migration } from '@maocode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { Account, AccountStoreFailure, AuthStatus, Quota } from './contracts.ts'
+import { AccountSlug } from './account-slug.ts'
+import { Account, AccountKind, AccountStoreFailure, AuthStatus, Quota } from './contracts.ts'
+
+/**
+ * Whether an id is one the old default derivation made, rather than one a person typed: a DSH import slug
+ * (`claude_work_<32 hex>`, `opencode-go_mathias`), an adopted `<kind>-default`, an `<kind>-1` from `accounts.add`, or
+ * the route `claude-work` a DSH instance named itself.
+ */
+const oldDefaultId = (id: string) =>
+  id.includes('_') || id.endsWith('-default') || /^[a-z0-9]+-\d+$/u.test(id) || /^(claude|codex|opencode|copilot|vibe)-work$/u.test(id)
+
+/** Whether another plugin's table exists yet (this plugin's migration may run before that plugin's own). */
+const hasTable = (sql: SqlClient.SqlClient, name: string) =>
+  sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ${name}`.pipe(Effect.map(found => found.length > 0))
+
+/** Moves one account to its new id across its own tables and the two places that keep the id as a plain column. */
+const renameAccount = Effect.fn('ai accounts rename account')(function* (options: {
+  readonly sql: SqlClient.SqlClient
+  readonly from: string
+  readonly to: string
+  readonly usage: boolean
+  readonly receipts: boolean
+}) {
+  const sql = options.sql
+  yield* sql`INSERT INTO ai_accounts (id, kind, display_name, host, profile_dir, profile_owned, secret, provider, enabled, priority, labels, allow_extra_usage, created_at)
+      SELECT ${options.to}, kind, display_name, host, profile_dir, profile_owned, secret, provider, enabled, priority, labels, allow_extra_usage, created_at FROM ai_accounts WHERE id = ${options.from}`
+  yield* sql`UPDATE ai_accounts_state SET account_id = ${options.to} WHERE account_id = ${options.from}`
+  yield* sql`UPDATE ai_accounts_sticky SET account_id = ${options.to} WHERE account_id = ${options.from}`
+  yield* sql`UPDATE ai_accounts_model_settings SET account_id = ${options.to} WHERE account_id = ${options.from}`
+  if (options.usage) yield* sql`UPDATE usage_entries SET account = ${options.to} WHERE account = ${options.from}`
+  if (options.receipts) yield* sql`UPDATE ai_provision_receipts SET account = ${options.to} WHERE account = ${options.from}`
+  yield* sql`DELETE FROM ai_accounts WHERE id = ${options.from}`
+  yield* sql`INSERT INTO ai_account_ids (old_id, new_id) VALUES (${options.from}, ${options.to})`
+})
 
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -59,6 +92,42 @@ export const migrations: ReadonlyArray<Migration> = [
         settings TEXT NOT NULL
       )`,
     ),
+  },
+  {
+    // The default account id used to be the route it came from (`claude_work_<32 hex>`), which names every Claude
+    // account "work" and says nothing a person can read. An id that derivation made becomes `<provider>-<label slug>`
+    // (`claude-a`), unique with a numeric suffix; a person's own id is left alone. Every reference to the old ids follows
+    // in the same boot (`./account-id-sweep.ts`), which consumes the mapping recorded here.
+    id: '010-ai-accounts-slugs',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const rows = yield* sql<{
+        readonly id: string
+        readonly kind: string
+        readonly display_name: string
+        readonly provider: string | null
+      }>`SELECT id, kind, display_name, provider FROM ai_accounts ORDER BY created_at ASC, id ASC`
+      const taken = new Set(rows.map(row => row.id))
+      const renames: Array<{ readonly from: string; readonly to: string }> = []
+      for (const row of rows) {
+        if (!oldDefaultId(row.id)) continue
+        const account = { kind: Schema.is(AccountKind)(row.kind) ? row.kind : ('api' as const), provider: row.provider }
+        const to = AccountSlug.unique(
+          AccountSlug.of({ provider: AccountSlug.providerOf(account), label: AccountSlug.labelOf({ displayName: row.display_name, source: row.id, account }) }),
+          taken,
+        )
+        if (to === row.id) continue
+        taken.delete(row.id)
+        taken.add(to)
+        renames.push({ from: row.id, to })
+      }
+      if (renames.length === 0) return
+      yield* sql`CREATE TABLE IF NOT EXISTS ai_account_ids (old_id TEXT PRIMARY KEY, new_id TEXT NOT NULL)`
+      const usage = yield* hasTable(sql, 'usage_entries')
+      const receipts = yield* hasTable(sql, 'ai_provision_receipts')
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one account at a time: the child rows must move before its own row is deleted
+      for (const rename of renames) yield* renameAccount({ sql, from: rename.from, to: rename.to, usage, receipts })
+    }),
   },
 ]
 

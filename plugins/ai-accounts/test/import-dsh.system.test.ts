@@ -204,9 +204,9 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
         // An unsupported kind and a repeated row are reported, never overwritten.
         assert.strictEqual(byId.get('cursor_row')?.action, 'skipped')
         assert.include(byId.get('cursor_row')?.reason ?? '', 'cursor')
-        // DSH ids are kept as they are, so a DSH route (claude_work_<id>/<model>) names the same account here.
-        assert.strictEqual(byId.get('claude_team_a')?.account, 'claude_team_a')
-        assert.strictEqual(byId.get('not a slug')?.account, 'not-a-slug')
+        // A default id is `<provider>-<label slug>` from the row's name, not the route it came from.
+        assert.strictEqual(byId.get('claude_team_a')?.account, 'claude-team-a')
+        assert.strictEqual(byId.get('not a slug')?.account, 'claude-odd')
         assert.strictEqual(byId.get('codex_personal')?.displayName, 'Codex personal')
         assert.strictEqual(preview.counts.home, 6)
         assert.strictEqual(preview.counts.imported, 0)
@@ -229,8 +229,8 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
         assert.isTrue(applied.applied)
         const byId = byInstance(applied.rows)
         assert.isTrue(byId.get('codex_personal')?.imported)
-        assert.strictEqual(byId.get('codex_personal')?.account, 'codex_personal')
-        assert.strictEqual(byId.get('claude_team_a')?.account, 'claude_team_a')
+        assert.strictEqual(byId.get('codex_personal')?.account, 'codex-personal')
+        assert.strictEqual(byId.get('claude_team_a')?.account, 'claude-team-a')
         assert.strictEqual(applied.counts.imported, applied.counts.home + applied.counts.secret)
         assert.strictEqual(applied.counts.secret, 1)
         const accounts = new Map((yield* listedAccounts(kernel)).map(each => [each.account.id, each.account]))
@@ -240,9 +240,9 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
           if (account.kind === 'api') continue
           assert.match(account.profileDir ?? '', /^\//u)
         }
-        assert.deepInclude(accounts.get('codex_personal'), { kind: 'codex', host: 'local', enabled: true, allowExtraUsage: true })
-        assert.strictEqual(accounts.get('claude_parked')?.enabled, false)
-        assert.deepInclude(accounts.get('mistral_bound'), { kind: 'api', provider: 'mistral', secret: 'secret:MISTRAL_IMPORTED' })
+        assert.deepInclude(accounts.get('codex-personal'), { kind: 'codex', host: 'local', enabled: true, allowExtraUsage: true })
+        assert.strictEqual(accounts.get('claude-parked')?.enabled, false)
+        assert.deepInclude(accounts.get('mistral-work'), { kind: 'api', provider: 'mistral', secret: 'secret:MISTRAL_IMPORTED' })
         assert.notInclude(JSON.stringify(applied), planted)
         // The same store applied again: the same ids and directories, and no second copy of any account.
         const again = yield* kernel.invoke(accountsImportFrom, {
@@ -296,13 +296,13 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
     it.effect('a conflicting id or home is reserved and reported, never overwritten', () =>
       Effect.gen(function* () {
         const { kernel, dshHome, root } = yield* fixture
-        yield* kernel.invokeEncoded('accounts.add', { id: 'claude_team_a', kind: 'claude', profileDir: `${root}/claude-work` })
+        yield* kernel.invokeEncoded('accounts.add', { id: 'claude-team-a', kind: 'claude', profileDir: `${root}/claude-work` })
         yield* kernel.invokeEncoded('accounts.add', { id: 'someone-else', kind: 'codex', profileDir: `${root}/codex-shadow` })
         const preview = yield* kernel.invoke(accountsImportFrom, { source: 'dsh', from: dshHome })
         const byId = byInstance(preview.rows)
         // The id and the home another account already holds: reported, with that account named.
         assert.strictEqual(byId.get('claude_team_a')?.action, 'conflict')
-        assert.include(byId.get('claude_team_a')?.reason ?? '', 'claude_team_a')
+        assert.include(byId.get('claude_team_a')?.reason ?? '', 'claude-team-a')
         assert.strictEqual(byId.get('codex_overlay')?.action, 'conflict')
         assert.include(byId.get('codex_overlay')?.reason ?? '', 'someone-else')
         // The two accounts added above, plus this store's own duplicate row.
@@ -310,7 +310,7 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
         assert.strictEqual(preview.counts.imported, 0)
         const after = new Map((yield* listedAccounts(kernel)).map(each => [each.account.id, each.account]))
         assert.strictEqual(after.size, 2)
-        assert.strictEqual(after.get('claude_team_a')?.profileDir, `${root}/claude-work`)
+        assert.strictEqual(after.get('claude-team-a')?.profileDir, `${root}/claude-work`)
         assert.strictEqual(after.get('someone-else')?.profileDir, `${root}/codex-shadow`)
       }),
     )
@@ -319,8 +319,8 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
       Effect.gen(function* () {
         const { kernel, dshHome, root } = yield* fixture
         yield* kernel.invoke(accountsImportFrom, { source: 'dsh', from: dshHome, apply: true })
-        const removed = yield* kernel.invokeEncoded('accounts.remove', { account: 'codex_personal', confirm: true, deleteProfile: true })
-        assert.deepStrictEqual(removed, { account: 'codex_personal', profileDeleted: false })
+        const removed = yield* kernel.invokeEncoded('accounts.remove', { account: 'codex-personal', confirm: true, deleteProfile: true })
+        assert.deepStrictEqual(removed, { account: 'codex-personal', profileDeleted: false })
         const fs = yield* FileSystem.FileSystem
         assert.isTrue(yield* fs.exists(`${root}/codex-shared`))
         assert.isTrue(yield* fs.exists(`${root}/codex-shadow`))
@@ -394,7 +394,7 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
         const { kernel } = yield* accountsKernel({ plugins: [seams()] })
         const applied = yield* kernel.invoke(accountsImportFrom, { source: 'dsh', from: `${root}/dsh`, apply: true }).pipe(withEnv({ HOME: root }))
         const byId = byInstance(applied.rows)
-        assert.deepInclude(byId.get('claude_work'), { action: 'home', kind: 'claude', account: 'claude_work', target: `${root}/.claude`, imported: true })
+        assert.deepInclude(byId.get('claude_work'), { action: 'home', kind: 'claude', account: 'claude-work', target: `${root}/.claude`, imported: true })
         assert.strictEqual(byId.get('claude_other')?.action, 'skipped')
       }),
     )
@@ -420,8 +420,8 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
         assert.strictEqual(byId.get('opencode-go-alex')?.action, 'skipped')
         assert.include(byId.get('opencode-go-alex')?.hint ?? '', 'mao secrets set NOT_HELD_ANYWHERE')
         const accounts = new Map((yield* listedAccounts(kernel)).map(each => [each.account.id, each.account]))
-        assert.deepInclude(accounts.get('opencode-go_mathias'), { kind: 'api', provider: 'opencode-go', secret: 'secret:MISTRAL_IMPORTED', enabled: false })
-        assert.deepInclude(accounts.get('mistral_work'), { kind: 'api', provider: 'mistral', enabled: true })
+        assert.deepInclude(accounts.get('opencode-go-mathias'), { kind: 'api', provider: 'opencode-go', secret: 'secret:MISTRAL_IMPORTED', enabled: false })
+        assert.deepInclude(accounts.get('mistral'), { kind: 'api', provider: 'mistral', enabled: true })
       }),
     )
 
@@ -444,8 +444,8 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
         assert.deepInclude(byId.get('mistral_work'), { action: 'secret', imported: false })
         assert.strictEqual(applied.counts.imported, 1)
         const ids = (yield* listedAccounts(kernel)).map(each => each.account.id)
-        assert.include(ids, 'mistral_other')
-        assert.notInclude(ids, 'mistral_work')
+        assert.include(ids, 'mistral-two')
+        assert.notInclude(ids, 'mistral')
       }),
     )
 
@@ -471,13 +471,13 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
         assert.deepInclude(byId.get('commandcode_cli'), { action: 'secret', kind: 'api', target: 'secret:DSH_COMMANDCODE_CLI', imported: true })
         assert.strictEqual(byId.get('github-copilot_other')?.action, 'skipped')
         const accounts = new Map((yield* listedAccounts(kernel)).map(each => [each.account.id, each.account]))
-        assert.deepInclude(accounts.get('github-copilot_work'), {
+        assert.deepInclude(accounts.get('copilot-1'), {
           kind: 'copilot',
           secret: 'secret:DSH_GITHUB_COPILOT_WORK',
-          profileDir: `${profilesRoot}/copilot/github-copilot_work`,
+          profileDir: `${profilesRoot}/copilot/copilot-1`,
         })
-        assert.deepInclude(accounts.get('mistral_cli'), { kind: 'api', provider: 'mistral', secret: 'secret:DSH_MISTRAL_CLI' })
-        assert.deepInclude(accounts.get('commandcode_cli'), { kind: 'api', provider: 'commandcode', enabled: false })
+        assert.deepInclude(accounts.get('mistral-1'), { kind: 'api', provider: 'mistral', secret: 'secret:DSH_MISTRAL_CLI' })
+        assert.deepInclude(accounts.get('commandcode-1'), { kind: 'api', provider: 'commandcode', enabled: false })
       }),
     )
 

@@ -1,6 +1,8 @@
 import { CallerGrant, callerRootedAtOwner, CurrentInvocation, Kernel } from '@maocode/kernel'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import type { Exposure } from '@maocode/mcp/contracts'
+import { AccountSlug } from './account-slug.ts'
+import { AccountKind } from './contracts.ts'
 import { dshRowAlias } from './dsh-credentials.ts'
 import { AccountsImportFailed, accountsImportFrom, type ImportResult, type ImportRow } from './import-contracts.ts'
 
@@ -89,19 +91,26 @@ const conflicted = (reason: string, hint: string): Placement => ({ _tag: 'stayed
 /** The one file read, under the DSH home a run was pointed at. */
 const storePath = (path: Path.Path, dshHome: string) => path.join(dshHome, 'plugins', 'ai-accounts', 'accounts.json')
 
+/** The maocode kind a DSH row becomes: `github-copilot` is `copilot`, a keyed row is an API account, the rest its own kind. */
+const dshKindOf = (dshKind: string): AccountKind => {
+  if (dshKind === 'github-copilot') return 'copilot'
+  if (keyedKinds.has(dshKind)) return 'api'
+  if (Schema.is(AccountKind)(dshKind)) return dshKind
+  return 'api'
+}
+
 /**
- * The account id a DSH slug becomes: the slug itself whenever maocode accepts it, so a DSH route
- * (`claude_work_<id>/<model>`) names the same account here; derived, so it never moves between runs.
+ * The account id a DSH row gets: `<provider>-<label slug>` from the row's name (`claude-a`, `opencode-go-mathias`), so an
+ * import names accounts for what they are instead of for the route they came from. Two rows that would share a slug get
+ * the numeric suffix `AccountSlug.unique` picks; an id an existing account already holds stays a conflict, because an
+ * import never overwrites an account.
  */
-const accountIdOf = (row: { readonly instanceId: string; readonly kind: string }): string => {
-  const slug = row.instanceId
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/gu, '-')
-    .replace(/-{2,}/gu, '-')
-    .replace(/^[-_]+|[-_]+$/gu, '')
-    .slice(0, 63)
-  if (/^[a-z0-9][a-z0-9_-]{0,62}$/u.test(slug)) return slug
-  return `${row.kind === 'github-copilot' ? 'copilot' : row.kind.replace(/[^a-z0-9-]+/gu, '-')}-dsh`
+const accountIdOf = (row: DshAccountRow): string => {
+  const account = { kind: dshKindOf(row.kind), provider: keyedKinds.has(row.kind) ? row.kind : null }
+  return AccountSlug.of({
+    provider: AccountSlug.providerOf(account),
+    label: AccountSlug.labelOf({ displayName: row.displayName, source: row.instanceId, account }),
+  })
 }
 
 /** A row's home once `~/` is expanded: a relative path (or `~user/`) is nobody's CLI home. */
@@ -426,19 +435,15 @@ const place = (input: {
   readonly seen: Set<string>
 }): Effect.Effect<Planned> =>
   Effect.gen(function* () {
-    const { row, account } = { row: input.row, account: accountIdOf(input.row) }
+    const { row } = input
+    // A row this run already named keeps base; a second row with the same slug takes a numeric suffix. An id an existing
+    // account holds stays a conflict below: the import never overwrites an account.
+    const base = accountIdOf(row)
+    const account = input.usedIds.has(base) ? AccountSlug.unique(base, new Set([...input.takenIds.keys(), ...input.usedIds.keys()])) : base
     const done = (placement: Placement) => Effect.succeed({ row, account, placement })
     if (input.seen.has(row.instanceId))
       return yield* done(conflicted('this DSH row is listed twice in the store', 'Remove the duplicate row in DSH, then re-run.'))
     input.seen.add(row.instanceId)
-    const sameId = input.usedIds.get(account)
-    if (sameId !== undefined)
-      return yield* done(
-        conflicted(
-          `its account id ${account} is already taken by the DSH row ${sameId}`,
-          'Rename one of the two DSH rows (their ids come from the DSH slug), or attach the home you mean with --homes.',
-        ),
-      )
     input.usedIds.set(account, row.instanceId)
     const held = input.takenIds.get(account)
     if (held !== undefined)

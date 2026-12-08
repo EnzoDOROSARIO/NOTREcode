@@ -32,6 +32,7 @@ import {
   type Skipped,
 } from './contracts.ts'
 import { type RecoveryEntry } from './panel-contracts.ts'
+import { AccountSlug } from './account-slug.ts'
 import { type CliKind, type DefaultProfiles, Logins } from './detect.ts'
 import { type Driver, drivers, type ProfileEnvironment, quotaProbeFailure, ShellCommands, TurnWindows } from './drivers.ts'
 import { isMistralApi, readMistralBilling, unreadMistral } from './mistral-billing.ts'
@@ -254,7 +255,21 @@ export const makeAccounts = (deps: AccountsDeps) => {
         hint: 'Pass profileDir: an absolute path on that worker (created with mode 0700 through fleet.run).',
       })
     const existing = yield* deps.store.list({ kind })
-    const id = input.id ?? `${kind}-${existing.length + 1}`
+    // The default id names what the account is: `<provider>-<label slug>` from the name the caller gave, else the provider
+    // and its next number (`claude-1`). A taken id takes a numeric suffix, so creating one never fails on a name.
+    const taken = new Set((yield* deps.store.list({})).map(each => each.account.id))
+    const named = input.displayName === undefined ? undefined : { kind, provider: input.provider ?? null }
+    const id =
+      input.id ??
+      AccountSlug.unique(
+        named === undefined
+          ? `${kind}-${existing.length + 1}`
+          : AccountSlug.of({
+              provider: AccountSlug.providerOf(named),
+              label: AccountSlug.labelOf({ displayName: input.displayName ?? null, source: undefined, account: named }),
+            }),
+        taken,
+      )
     if (Option.isSome(yield* deps.store.get(id)))
       return yield* new AccountExists({ account: id, hint: 'Pick another id, or remove the existing account with accounts.remove.' })
     const now = yield* Clock.currentTimeMillis

@@ -15,7 +15,7 @@ import { callerRootedAtOwner, contribute, definePlugin, Kernel, KernelHandle, Ve
 import { exposeTools } from '@maocode/mcp/contracts'
 import { Secrets } from '@maocode/models'
 import { modelsLimits, modelsList } from '@maocode/models/contracts'
-import { RuntimeProfile } from '@maocode/runtime-contracts/profile'
+import { RuntimeLocations, RuntimeProfile } from '@maocode/runtime-contracts/profile'
 import { registerSecretBackend } from '@maocode/runtime-contracts/secret-backends'
 import { migrate } from '@maocode/storage'
 import { Clock, Config, Context, Effect, FileSystem, Layer, Option, Path, Ref, Schema, Scope } from 'effect'
@@ -89,6 +89,7 @@ import {
   provisionOperations,
 } from './provision-contracts.ts'
 import { provisionPolicy } from './provision-policy.ts'
+import { rewriteAccountIdReferences } from './account-id-sweep.ts'
 import { makeProvisionStore, provisionMigrations } from './provision-store.ts'
 import { makeStore, migrations } from './store.ts'
 import { makeUpdatePlans, updatePlanMigrations } from './update-plans.ts'
@@ -149,9 +150,28 @@ const withFleetChannel = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effec
 const grantGate = (check: Effect.Effect<void, MaintenanceRefused | MaintenanceStoreFailure>) =>
   check.pipe(Effect.mapError(error => new HarnessUpdateUnavailable({ message: error.message, hint: error.hint })))
 
-const defaultProfilesRoot = Effect.gen(function* () {
+/** The installation home this process serves (`MAOCODE_HOME`, else `$HOME/.maocode`): a rename has files to follow there. */
+const installationHome = Effect.gen(function* () {
   const path = yield* Path.Path
   const home = yield* Config.option(Config.String('MAOCODE_HOME'))
+  if (Option.isSome(home) && home.value.trim() !== '') return Option.some(path.resolve(home.value))
+  return Option.map(yield* Config.option(Config.String('HOME')), found => path.join(found, '.maocode'))
+})
+
+/** The project whose `.maocode` config may name an account (`MAOCODE_PROJECT`, else the turn's `MAO_PROJECT`). */
+const projectOf = Effect.gen(function* () {
+  const path = yield* Path.Path
+  const configured = yield* Config.option(Config.String('MAOCODE_PROJECT'))
+  const fromTurn = yield* Config.option(Config.String('MAO_PROJECT'))
+  return Option.map(
+    Option.orElse(configured, () => fromTurn),
+    found => path.resolve(found),
+  )
+})
+
+const defaultProfilesRoot = Effect.gen(function* () {
+  const path = yield* Path.Path
+  const home = yield* installationHome
   if (Option.isSome(home)) return path.join(home.value, 'ai-accounts', 'profiles')
   const user = yield* Config.String('HOME')
   return path.join(user, '.maocode', 'ai-accounts', 'profiles')
@@ -190,6 +210,13 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       const inventory = yield* makeVersionInventory(decoded)
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'ai-accounts', migrations: [...migrations, ...updatePlanMigrations, ...maintenanceMigrations, ...provisionMigrations] })
+      // A one-time id rename (`010-ai-accounts-slugs`) leaves references behind in other plugins' rows and in the config
+      // files; this pass follows them, then clears the mapping. A boot with nothing to rename reads one table name.
+      const locations = Option.getOrUndefined(yield* Effect.serviceOption(RuntimeLocations))
+      yield* rewriteAccountIdReferences({
+        home: locations?.home ?? Option.getOrNull(yield* installationHome),
+        project: locations?.project ?? Option.getOrNull(yield* projectOf),
+      })
       const store = makeStore(sql)
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
