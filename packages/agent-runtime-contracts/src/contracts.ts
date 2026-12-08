@@ -311,6 +311,18 @@ export interface ExternalProtocolArgs {
    * when nobody can answer, and on a full-access thread.
    */
   readonly asks?: 'all' | 'commands' | null
+  /**
+   * The thread's mode lets file edits run unasked (`auto-edit`) while a CLI that cannot ask mid-turn still writes nothing
+   * outside its workspace: the one mode this protocol hands its writable sandbox to, beside `writableDirs`. Absent or
+   * false when the mode asks, and on a full-access thread.
+   */
+  readonly editsAllowed?: boolean
+  /**
+   * Directories outside the CLI's working directory its sandbox must still write, beside the workspace: a jj workspace
+   * keeps its store in another checkout (`<workspace>/.jj/repo` points at it), and a sandboxed CLI that cannot write that
+   * store cannot take the lock that commits its turn.
+   */
+  readonly writableDirs?: ReadonlyArray<string>
 }
 
 /** One call a CLI asks permission for on its own stdin protocol: the request to answer, and the row's call. */

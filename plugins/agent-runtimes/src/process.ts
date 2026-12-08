@@ -17,6 +17,7 @@ import { KeeperClient } from './keeper/client.ts'
 import { KeeperTurns } from './keeper/turns.ts'
 import type { KeeperRecord } from './keeper/wire.ts'
 import { terminalEvents } from './protocol-commandcode.ts'
+import { vcsStoreDirs } from './vcs-store.ts'
 
 /** stderr kept for the run's reason line: enough for the CLI's own error, never the whole transcript. */
 const stderrLines = 20
@@ -172,6 +173,9 @@ export const runExternalProcess = <E>(
       // A CLI that asks permission on its stdin, on a turn someone can answer: its stdin stays open for the answers.
       const ask = request.askPermission
       const prompt = ask === undefined || stdin === null ? undefined : request.protocol.permissionPrompt
+      // A sandboxed CLI writes only inside its working directory: the store a workspace keeps beside it (a jj secondary
+      // workspace, a git worktree) needs `--add-dir`, or the turn cannot take the lock that commits it (owner r119).
+      const writableDirs = request.editsAllowed === true && !request.fullAccess ? yield* vcsStoreDirs(request.cwd) : []
       const args = request.protocol.args({
         prompt: request.prompt,
         sessionId: request.sessionId,
@@ -182,6 +186,8 @@ export const runExternalProcess = <E>(
         images,
         effort: request.effort ?? null,
         asks: prompt === undefined ? null : request.editsAllowed === true ? 'commands' : 'all',
+        editsAllowed: request.editsAllowed === true,
+        writableDirs,
       })
       // The account's profile variables select its CLI session; the base is the calling thread's terminal environment, so
       // a shared server runs this CLI with the terminal that started the turn, not with its own allowlist alone. The lease

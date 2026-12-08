@@ -502,12 +502,17 @@ export const claudeCodeProtocol: ExternalProtocol = {
 }
 
 /**
- * The sandbox a `codex exec` turn runs in. `read-only` denies every write, inside the workspace and outside it, unless the
- * thread's mode is `full-access`: this CLI cannot park a tool call for a person, so handing it a writable sandbox would run
- * a guarded change nobody approved (quality-web-real finding 3). A guarded action goes to the native agent instead, where
- * the kernel's approval card decides it.
+ * The sandbox flags a `codex exec` turn runs under. Codex asks to escalate a write its sandbox refuses, and a headless
+ * turn cannot answer that ask (`approval request failed`, owner r119): so only the mode that asks for nothing gets a
+ * writable sandbox, and it gets the flag that drops approvals and the sandbox together (`-s danger-full-access` alone
+ * keeps the escalation). `auto-edit` writes inside the workspace, plus the store its workspace keeps outside it.
+ * `read-only` stays every mode that would ask: this CLI cannot park a guarded write for a person.
  */
-const codexSandbox = (fullAccess: boolean) => (fullAccess ? 'workspace-write' : 'read-only')
+const codexSandboxArgs = (input: ExternalProtocolArgs): ReadonlyArray<string> => {
+  if (input.fullAccess) return ['--dangerously-bypass-approvals-and-sandbox']
+  if (input.editsAllowed === true) return ['--sandbox', 'workspace-write', ...(input.writableDirs ?? []).flatMap(dir => ['--add-dir', dir])]
+  return ['--sandbox', 'read-only']
+}
 
 /** A TOML key or a TOML basic string: a JSON string literal is both, quoting only what needs it. */
 const tomlKey = (key: string) => (/^[A-Za-z0-9_-]+$/u.test(key) ? key : JSON.stringify(key))
@@ -530,8 +535,7 @@ const codexArgs = (input: ExternalProtocolArgs) => [
   'exec',
   '--json',
   '--skip-git-repo-check',
-  '--sandbox',
-  codexSandbox(input.fullAccess),
+  ...codexSandboxArgs(input),
   ...codexGatewayArgs(input.mcpGateway),
   ...(input.effort == null ? [] : ['-c', `model_reasoning_effort=${JSON.stringify(input.effort)}`]),
   // `codex exec` takes its model before the `resume` subcommand and the prompt, which are the turn's positionals.
@@ -543,8 +547,8 @@ const codexArgs = (input: ExternalProtocolArgs) => [
 ]
 
 /**
- * `codex exec --json --skip-git-repo-check --sandbox read-only|workspace-write [--model <id>] [resume <s>] [--image=<file>…]
- * <prompt>`, no stdin.
+ * `codex exec --json --skip-git-repo-check [--sandbox read-only | --sandbox workspace-write --add-dir <store> |
+ * --dangerously-bypass-approvals-and-sandbox] [--model <id>] [resume <s>] [--image=<file>…] <prompt>`, no stdin.
  */
 export const codexProtocol: ExternalProtocol = {
   id: codexProtocolId,

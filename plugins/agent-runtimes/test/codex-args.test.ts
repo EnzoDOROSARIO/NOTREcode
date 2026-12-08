@@ -109,10 +109,33 @@ describe('the codex protocol argv', () => {
     ])
   })
 
-  it('gives the writable sandbox only to an explicit full-access thread, as it always did', () => {
-    // `codex exec` cannot park a guarded write for a person, so a writable sandbox is the one mode that opted out of asking.
-    assert.deepInclude(codexProtocol.args({ prompt: 'ping', sessionId: null, fullAccess: true }), 'workspace-write')
+  it('runs a full-access thread with Codex’s own bypass, which drops the sandbox and the approvals together', () => {
+    // `--sandbox danger-full-access` alone keeps Codex's approval escalations, and a headless turn cannot answer one
+    // (`approval request failed`, owner r119): the mode that asks for nothing takes the flag that drops both.
     assert.deepStrictEqual(codexProtocol.args({ prompt: 'ping', sessionId: null, fullAccess: true }), [
+      'exec',
+      '--json',
+      '--skip-git-repo-check',
+      '--dangerously-bypass-approvals-and-sandbox',
+      'ping',
+    ])
+  })
+
+  it('gives an auto-edit thread a writable sandbox, plus the store its workspace keeps outside the checkout', () => {
+    // A jj secondary workspace keeps `.jj/repo` in another checkout, and Codex's workspace-write sandbox refuses the lock
+    // that commits the turn unless the store is named (owner r119).
+    assert.deepStrictEqual(codexProtocol.args({ prompt: 'ping', sessionId: null, fullAccess: false, editsAllowed: true, writableDirs: ['/main/.jj/repo'] }), [
+      'exec',
+      '--json',
+      '--skip-git-repo-check',
+      '--sandbox',
+      'workspace-write',
+      '--add-dir',
+      '/main/.jj/repo',
+      'ping',
+    ])
+    // A checkout that keeps its store inside needs no `--add-dir`; a thread whose mode asks stays read-only.
+    assert.deepStrictEqual(codexProtocol.args({ prompt: 'ping', sessionId: null, fullAccess: false, editsAllowed: true }), [
       'exec',
       '--json',
       '--skip-git-repo-check',

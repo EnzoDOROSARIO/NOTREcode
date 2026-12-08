@@ -6,7 +6,7 @@ import { usageRecord } from '@maocode/runtime-contracts/usage'
 import { reportHealth } from '@maocode/observability/health'
 import { activity, approvalDigest, awaitApproval, RunScope, runsRecord } from '@maocode/runs'
 import { type MessagePart, type ModelChange, modelChangePartKind, type ModelRef, messagesSend, threadsModel } from '@maocode/threads/contracts'
-import { approvalsGetMode, isFullAccess, workspaceRoot } from '@maocode/tools-core/contracts'
+import { approvalsGetMode, type ApprovalMode, isFullAccess, workspaceRoot } from '@maocode/tools-core/contracts'
 import type { ChildProcessSpawner } from 'effect/process'
 import { Clock, Duration, Effect, FileSystem, Option, Path, Ref, Result, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
@@ -42,9 +42,12 @@ import { RemoteTurnNotDispatched, runRemoteExternalProcess } from './remote-proc
 
 const participantIdOf = (agent: string) => `agent:${agent}`
 
-/** The journal key of the sandbox policy a non-full-access external turn imposes, and the policy it names. */
+/**
+ * The journal key of the sandbox policy a non-full-access external turn imposes, and the policy it names: a mode that
+ * asks runs read-only, and `auto-edit` writes inside the workspace only (plus the store a workspace keeps outside it).
+ */
 const approvalPolicyProgressKey = 'external-approval-policy'
-const approvalPolicyLabel = 'read-only'
+const approvalPolicyLabel = (mode: ApprovalMode | 'restricted') => (mode === 'auto-edit' ? 'workspace-write' : 'read-only')
 
 /**
  * The agent loop's step stamp, `{ runId, step, promptThrough, model }`: the metadata every message a turn posts names its
@@ -81,11 +84,11 @@ const partOf = (event: ExternalEvent): MessagePart | undefined => {
 
 /**
  * The way out of a refused guarded action on a subscription runtime: this lane cannot park a call for a person, so the CLI
- * runs in a read-only sandbox and the write is denied, not queued. The hint names the native agent, never a wider mode:
+ * runs without a way to ask and the write is denied, not queued. The hint names the native agent, never a wider mode:
  * widening permissions is the person's own decision, made on the approval-mode panel, not a fix a failure suggests.
  */
 const guardedActionRoute =
-  ' A CLI turn cannot ask a person, so the thread runs read-only and a guarded write is refused instead of parked. Run that action with the native agent on the same thread (agent.run without `agent`): it waits on the approval card, and runs once you approve it.'
+  ' A CLI turn cannot ask a person, so a guarded write is refused instead of parked. Run that action with the native agent on the same thread (agent.run without `agent`): it waits on the approval card, and runs once you approve it.'
 
 const failureHint = (binary: string, fullAccess: boolean, protocolHint: string | undefined) =>
   `Check that ${binary} is authenticated and can run in the workspace, read its stderr in the run reason, then call agent.run again. If the CLI says its session is gone, start a fresh one: run the turn again with freshSession: true (\`mao ops run agent.run '{"threadId":"<id>","freshSession":true}'\`).${protocolHint === undefined ? '' : ` ${protocolHint}`}${fullAccess ? '' : guardedActionRoute}`
@@ -233,10 +236,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const fullAccess = mode !== 'restricted' && isFullAccess(mode)
     /**
      * The policy this turn starts its CLI under, journaled once before the process exists, under a key a reader can find:
-     * a subscription turn cannot park a guarded action, so a non-full-access thread runs read-only and the write is refused.
-     * It is a `Progress` entry rather than a warning because a person never reads the server log (quality-web-real finding 3).
+     * a subscription turn cannot park a guarded action, so the mode that asks runs read-only, and `auto-edit` writes inside
+     * the workspace only and refuses the rest. It is a `Progress` entry rather than a warning because a person never reads
+     * the server log (quality-web-real finding 3).
      */
-    if (!fullAccess) yield* scope.progress({ key: approvalPolicyProgressKey, label: approvalPolicyLabel, phase: 'started' })
+    if (!fullAccess) yield* scope.progress({ key: approvalPolicyProgressKey, label: approvalPolicyLabel(mode), phase: 'started' })
     /**
      * A CLI that can ask mid-turn (the Codex app-server) asks the person on this run's own approval card, live: its process
      * waits for the answer, which is journaled under the call and its digest, so a replay of the same call never asks

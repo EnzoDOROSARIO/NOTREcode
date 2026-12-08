@@ -127,18 +127,18 @@ describe('codex app-server: one process per thread', () => {
     }),
   )
 
-  live('opens a full-access thread with the writable sandbox it opted into, on start and on resume', () =>
+  live('opens a full-access thread unsandboxed, on start and on resume', () =>
     Effect.gen(function* () {
       const session = yield* serverOf({ fullAccess: true })
-      assert.match(textsOf(yield* eventsOfTurn(session, 'first')).join('\n'), /approval:never sandbox:workspace-write/)
+      assert.match(textsOf(yield* eventsOfTurn(session, 'first')).join('\n'), /approval:never sandbox:danger-full-access/)
       const resumed = yield* Effect.scoped(
         Effect.gen(function* () {
           const again = yield* serverOf({ threadId: 'thr_stored', fullAccess: true })
           return yield* eventsOfTurn(again, 'again')
         }),
       )
-      // The explicit opt-out is unchanged: a thread whose mode lets every tool run unasked keeps its writable sandbox.
-      assert.match(textsOf(resumed).join('\n'), /approval:never sandbox:workspace-write/)
+      // The explicit opt-out is unchanged: a thread whose mode lets every tool run unasked is not sandboxed at all.
+      assert.match(textsOf(resumed).join('\n'), /approval:never sandbox:danger-full-access/)
     }),
   )
 

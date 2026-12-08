@@ -43,9 +43,10 @@ const approvalPolicy = 'never'
 
 /**
  * The sandbox a thread opens in: read-only, exactly like `codex exec --sandbox read-only`, unless the thread's mode opted
- * out of asking (`full-access`), which keeps the writable sandbox it always had.
+ * out of asking (`full-access`): then nothing is sandboxed, like `codex exec --dangerously-bypass-approvals-and-sandbox`.
+ * `workspace-write` alone would still ask to escalate a write outside the workspace, which nothing here answers.
  */
-const sandbox = (fullAccess: boolean) => (fullAccess ? 'workspace-write' : 'read-only')
+const sandbox = (fullAccess: boolean) => (fullAccess ? 'danger-full-access' : 'read-only')
 
 /** The decision an approval ask is answered with: the one answer that runs nothing and keeps the turn moving. */
 const declineDecision = 'decline'

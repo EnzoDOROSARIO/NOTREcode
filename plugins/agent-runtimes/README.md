@@ -466,8 +466,11 @@ turn that had opened a new session would have posted a second marker with anothe
    `fleet.exec`.
 7. **Crash window.** A crash after posting messages/usage and before the activity commit repeats them on retry.
 8. **No images, attachments or structured output.** Only `Text` parts become the prompt; attachments are ignored.
-9. **Codex defaults.** `codex exec --skip-git-repo-check --sandbox workspace-write`, resuming with `exec resume`; a
-   different sandbox/trust profile is passed through `args`. Project trust is whatever `codex` has on this machine.
+9. **Codex defaults.** `codex exec --skip-git-repo-check` in a read-only sandbox, or `--sandbox workspace-write --add-dir
+   <store>` under `auto-edit` (the store a jj secondary workspace or a git worktree keeps outside the checkout, so the
+   turn can take the lock that commits it), or `--dangerously-bypass-approvals-and-sandbox` on a full-access thread,
+   resuming with `exec resume`; a different sandbox/trust profile is passed through `args`. Project trust is whatever
+   `codex` has on this machine.
 10. **Claude permissions.** A full-access thread runs `bypassPermissions`; any other thread runs the mode that asks
     (`default`, or `acceptEdits` under `auto-edit`) and answers each ask on the run's approval card. Without the approvals
     plugin nothing can answer, so the turn runs `dontAsk` and a call that would prompt is refused.
