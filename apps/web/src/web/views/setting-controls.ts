@@ -1,7 +1,7 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
-import type { SettingKind, SettingSource } from '@maocode/runtime-contracts/settings'
+import type { SettingKind, SettingRequirement, SettingSource } from '@maocode/runtime-contracts/settings'
 import { gripGlyph } from '@maocode/web-plugin/grip'
 import { settingControlSlot } from '@maocode/runtime-contracts/ui'
 import { pageSlots } from '@maocode/web-plugin/page-sources'
@@ -189,6 +189,7 @@ const control = <Msg>(
           path,
           label,
           kind: shape.names,
+          requires: shape.requires,
           value,
           invalid: context.invalid,
           optional,
@@ -1007,6 +1008,8 @@ const pickerView = <Msg>(options: {
   readonly path: ReadonlyArray<string>
   readonly label: string
   readonly kind: SettingKind
+  /** The capabilities a model setting needs of the id it names (`x-requires`): the picker orders and marks rows by them. */
+  readonly requires?: ReadonlyArray<SettingRequirement> | undefined
   readonly value: Schema.Json
   readonly invalid: boolean
   readonly optional: boolean
@@ -1024,7 +1027,16 @@ const pickerView = <Msg>(options: {
     .children(
       IdPicker(options.h, {
         key: `picker:${id}`,
-        props: { id, label: options.label, value: text, invalid: options.invalid, kind: options.kind, clearable: options.optional },
+        props: {
+          id,
+          label: options.label,
+          value: text,
+          invalid: options.invalid,
+          kind: options.kind,
+          // What the Schema says the id must do (`x-requires`): the picker offers those first and marks the rest.
+          requires: options.requires ?? [],
+          clearable: options.optional,
+        },
         onEmit: ({ value }): Msg | undefined =>
           value === undefined ? undefined : value === null ? options.events.unset(options.path) : options.events.set(options.path, value),
       }),

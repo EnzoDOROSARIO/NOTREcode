@@ -1,6 +1,6 @@
 import { builtinPlugins } from '../../../packages/runtime/src/builtins.ts'
 import { declaredKind, inferredKind } from '../../../packages/runtime/src/setting-kinds.ts'
-import { settingKindKey } from '@maocode/runtime-contracts/settings'
+import { settingKindKey, settingRequiresKey } from '@maocode/runtime-contracts/settings'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
 
@@ -80,10 +80,12 @@ const fieldsOf = (root: Schema.Json | undefined): ReadonlyArray<Field> => {
   return fields
 }
 
-/** What a config Schema declares, as `config.schema` sends it: the registry keeps the three `x-` keys a form reads. */
+/** What a config Schema declares, as `config.schema` sends it: the registry keeps the `x-` keys a form reads. */
 const jsonSchemaOf = (schema: Schema.Top): Schema.Json =>
   Schema.decodeUnknownSync(Schema.Json)(
-    Schema.toJsonSchemaDocument(schema, { includeAnnotationKey: key => key === settingKindKey || key === 'x-unit' || key === 'x-source' }).schema,
+    Schema.toJsonSchemaDocument(schema, {
+      includeAnnotationKey: key => key === settingKindKey || key === settingRequiresKey || key === 'x-unit' || key === 'x-source',
+    }).schema,
   )
 
 describe('a setting that holds a model, a secret or an account declares it (x-kind)', () => {
@@ -128,6 +130,19 @@ describe('a setting that holds a model, a secret or an account declares it (x-ki
         assert.notStrictEqual(inferredKind(name), 'secret', name)
       assert.strictEqual(inferredKind('modelSummaryText'), 'model', 'a model named after what it says is still a model')
       assert.isUndefined(inferredKind('account'), 'an account is declared, never inferred')
+    }),
+  )
+
+  it.effect('the vision helper declares that the model it names must read images (x-requires)', () =>
+    Effect.sync(() => {
+      const schema = builtinPlugins.find(entry => entry.id === 'vision')?.configSchema
+      assert.isDefined(schema, 'vision is a built-in with a config Schema')
+      if (schema === undefined) return
+      const model = fieldsOf(jsonSchemaOf(schema)).find(field => field.name === 'model')
+      // An unset `vision.model` runs the cheapest model with vision, so the picker offers those first and reads that
+      // default, never a blind model (`id-picker-component.ts`).
+      assert.deepStrictEqual(model?.schema['x-requires'], ['vision'])
+      assert.strictEqual(model?.schema['x-kind'], 'model')
     }),
   )
 

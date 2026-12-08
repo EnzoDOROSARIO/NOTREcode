@@ -48,6 +48,17 @@ describe('setting shapes from Effect JSON Schemas', () => {
     expect(shapeOf(jsonOf(Schema.String), { secret: true })).toEqual({ kind: 'string', secret: true })
   })
 
+  it('reads the capabilities a named id must have (x-requires) from the node or its allOf', () => {
+    // A plugin declares it beside `x-kind`; Effect moves both annotations into `allOf` beside the field's check.
+    const annotated = Schema.String.check(Schema.isNonEmpty()).annotate({ 'x-kind': 'model', 'x-requires': ['vision'] })
+    const node = Schema.decodeUnknownSync(Schema.Json)(
+      JSON.parse(JSON.stringify(Schema.toJsonSchemaDocument(annotated, { includeAnnotationKey: key => key === 'x-kind' || key === 'x-requires' }).schema)),
+    )
+    expect(shapeOf(node)).toEqual({ kind: 'string', secret: false, names: 'model', requires: ['vision'] })
+    // A requirement alone names no id to pick from: the text stays text, never a picker nobody can fill.
+    expect(shapeOf({ type: 'string', 'x-requires': ['vision'] })).toEqual({ kind: 'string', secret: false })
+  })
+
   it('reads lists, records, groups and values that may be off', () => {
     const probation = shapeOf(jsonOf(Schema.NullOr(Schema.Struct({ windowSeconds: Schema.Int, maxDefects: Schema.Int }))))
     expect(probation.kind).toBe('nullable')

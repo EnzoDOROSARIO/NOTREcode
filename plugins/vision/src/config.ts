@@ -1,9 +1,12 @@
 import { ReasoningEffort } from '@maocode/models/contracts'
-import { settingKindKey } from '@maocode/runtime-contracts/settings'
+import { settingKindKey, settingRequiresKey } from '@maocode/runtime-contracts/settings'
 import { Schema } from 'effect'
 
-/** A `provider/model` id (`models.list` names them): a settings form draws the model picker for it. */
-const ModelId = Schema.String.check(Schema.isNonEmpty()).annotate({ [settingKindKey]: 'model' })
+/**
+ * A `provider/model` id (`models.list` names them): a settings form draws the model picker for it, and offers only the
+ * models that read images first: `vision.look` exists so a blind model can see, so its helper must see (`x-requires`).
+ */
+const ModelId = Schema.String.check(Schema.isNonEmpty()).annotate({ [settingKindKey]: 'model', [settingRequiresKey]: ['vision'] })
 
 /** `plugins.builtin.vision.config`; every field is optional. */
 export const VisionConfig = Schema.Struct({

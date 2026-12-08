@@ -1,5 +1,5 @@
 import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
-import { SettingKind, settingKindKey, SettingSource, settingSourceKey } from '@maocode/runtime-contracts/settings'
+import { SettingKind, settingKindKey, SettingRequirement, settingRequiresKey, SettingSource, settingSourceKey } from '@maocode/runtime-contracts/settings'
 import { Option, Schema } from 'effect'
 
 /**
@@ -31,6 +31,11 @@ export type Shape =
        * that thing's picker, else its searchable list, instead of a text box.
        */
       readonly names?: SettingKind
+      /**
+       * The capabilities the named id must have (`x-requires`, e.g. `['vision']`): the picker offers ids that have them
+       * first, marks the others and reads the default the installation would really run when the value is unset.
+       */
+      readonly requires?: ReadonlyArray<SettingRequirement>
     }
   | {
       readonly kind: 'list'
@@ -213,6 +218,16 @@ const withAllOf = (object: JsonObject): JsonObject => {
 const namesOf = (object: JsonObject | undefined): SettingKind | undefined =>
   object === undefined ? undefined : Option.getOrUndefined(Schema.decodeUnknownOption(SettingKind)(object[settingKindKey]))
 
+/** A node's `x-requires` as the form reads it: the capabilities a named id must have. */
+const DeclaredRequirements = Schema.Array(SettingRequirement)
+
+/** The capabilities a named id must have (`x-requires`), read from the node or its `allOf`; none declared: `undefined`. */
+const requiresOf = (object: JsonObject | undefined): ReadonlyArray<SettingRequirement> | undefined => {
+  if (object === undefined) return undefined
+  const found = Option.getOrUndefined(Schema.decodeUnknownOption(DeclaredRequirements)(object[settingRequiresKey]))
+  return found === undefined || found.length === 0 ? undefined : found
+}
+
 /** The `x-source` a list or an object declares, when it is one the form can read. */
 const sourceOf = (object: JsonObject): SettingSource | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(SettingSource)(object[settingSourceKey]))
 
@@ -268,11 +283,15 @@ const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { 
   // beside a reference (a token's participant id and scope, r18-img4).
   if (type === 'string') {
     // Effect widens the key into `allOf` beside a check, so the annotation sits on either side of it; the registry keeps
-    // the three `x-` keys (`settingUnitKey`, `settingSourceKey`, `settingKindKey`) of the JSON Schema it sends.
+    // the four `x-` keys (`settingUnitKey`, `settingSourceKey`, `settingKindKey`, `settingRequiresKey`) of the JSON
+    // Schema it sends.
     const text = { kind: 'string', secret: options.secret || isReference(object) } as const
     const names = namesOf(object) ?? namesOf(read)
-    // What the text names beyond itself (`x-kind`): a form draws that thing's picker.
-    return names === undefined ? text : { ...text, names }
+    // What the text names beyond itself (`x-kind`): a form draws that thing's picker. A requirement alone names no id a
+    // picker could offer, so the text stays text.
+    if (names === undefined) return text
+    const requires = requiresOf(object) ?? requiresOf(read)
+    return requires === undefined ? { ...text, names } : { ...text, names, requires }
   }
   const source = sourceOf(object)
   if (type === 'array') {

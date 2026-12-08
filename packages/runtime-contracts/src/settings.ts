@@ -167,6 +167,18 @@ export const settingKindKey = 'x-kind'
 export const SettingKind = Schema.Literals(['model', 'account', 'secret'])
 export type SettingKind = typeof SettingKind.Type
 
+/**
+ * The annotation key a setting carries the capabilities the id it names must have (`x-requires: ['vision']`), beside the
+ * `x-kind` that says what kind of id it is. The picker offers the ids that have them first and marks the others (`can't
+ * read images`), and an unset value reads the id the installation would really run (`models.recommend`), never a blind
+ * one. JSON Schema has no such keyword, so the registry keeps this `x-` key when it generates a setting's schema.
+ */
+export const settingRequiresKey = 'x-requires'
+
+/** What a named id must be able to do (`x-requires`): a model that reads images, when `vision`. */
+export const SettingRequirement = Schema.Literals(['vision'])
+export type SettingRequirement = typeof SettingRequirement.Type
+
 export const SettingSource = Schema.Struct({
   operation: Schema.NonEmptyString,
   input: Schema.optionalKey(Schema.Json),

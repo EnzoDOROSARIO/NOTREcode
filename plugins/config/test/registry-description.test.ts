@@ -23,6 +23,23 @@ describe('a built-in setting reads its description', () => {
   })
 })
 
+describe('a setting keeps what its Schema declares (owner 2026-12-08, x-requires)', () => {
+  it('carries x-requires into the JSON Schema the form reads, beside x-kind', () => {
+    const requiring = builtin({
+      id: 'fixture-requires',
+      description: 'x',
+      enabledByDefault: true,
+      config: Schema.Struct({
+        model: Schema.optionalKey(Schema.String.annotate({ 'x-kind': 'model', 'x-requires': ['vision'] })),
+      }),
+      plugins: () => [],
+    })
+    const setting = SettingsCatalog.make({ builtins: [requiring] }).settings.find(each => each.info.key === 'fixture-requires.model')
+    assert.deepStrictEqual(setting?.info.jsonSchema['x-requires'], ['vision'])
+    assert.strictEqual(setting?.info.jsonSchema['x-kind'], 'model')
+  })
+})
+
 describe('a plugin group says when a surface must not offer its switch (owner r26 #6)', () => {
   it('carries the surfaces a built-in hosts and whether it is core', () => {
     const hosting = builtin({

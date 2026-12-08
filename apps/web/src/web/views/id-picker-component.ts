@@ -1,7 +1,7 @@
 import { Command, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Combobox } from '@effect/ui-kit'
-import type { SettingKind } from '@maocode/runtime-contracts/settings'
+import { type SettingKind, SettingRequirement } from '@maocode/runtime-contracts/settings'
 import { Effect, Option, Schema } from 'effect'
 import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'
@@ -14,44 +14,57 @@ import type { SourceItem } from './setting-shape.ts'
  * panel's Models row offers them), so the field reads the chosen id and a word narrows the list. A `secret:ALIAS`
  * reference draws the secrets plugin's own control instead (`setting-controls.ts`); with that plugin off, a searchable
  * list of the aliases `secrets.list` knows. A value no list names yet still shows, so a hand-set id is never drawn as
- * empty.
+ * empty. A model setting may declare the capabilities its id needs (`x-requires`, e.g. `vision`): the picker offers
+ * the models that have them first and marks the rest (`can't read images`) as unpickable, and an unset value reads the
+ * model the installation would really run (`models.recommend`), never a blind one.
  */
+
+/** One id a picker offers, and what it can do beyond being named (`models.list` marks a model that reads images). */
+interface PickableItem {
+  readonly id: string
+  readonly label: string
+  readonly vision?: boolean
+}
 
 /** What a picker offers: one row per known id, headed by model providers where `headed` says so. */
 export interface PickableIds {
-  readonly items: ReadonlyArray<SourceItem>
+  readonly items: ReadonlyArray<PickableItem>
   /** The heading a row sits under (`anthropic`), where a list has headings at all. */
   readonly headingOf?: ((id: string) => string) | undefined
   /** Whether the list is drawn in headed sections, a model under its provider. */
   readonly headed?: boolean | undefined
   /** What an empty field reads, and what the empty row sets: `No model`, `Any account`. */
   readonly emptyLabel: string
+  /** The id the installation would run while the value is unset, per capability (`vision`: `models.recommend { vision: true }`). */
+  readonly defaults?: Readonly<Record<string, string>> | undefined
 }
 
 /** The ids every picker of one settings form picks from, read once as the form opens. */
 const PickedIds = Schema.Struct({
-  models: Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String })),
+  models: Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String, vision: Schema.optionalKey(Schema.Boolean) })),
   accounts: Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String })),
   secrets: Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String })),
+  /** Per capability (`vision`), the id the installation runs while the setting is unset: what the field reads as its default. */
+  defaults: Schema.Record(Schema.String, Schema.String),
 })
 type PickedIds = typeof PickedIds.Type
 
 /** What a field that has not read its ids yet picks from: nothing, so it shows its value and offers no wrong row. */
-const emptyPicked: PickedIds = { models: [], accounts: [], secrets: [] }
+const emptyPicked: PickedIds = { models: [], accounts: [], secrets: [], defaults: {} }
 
 /** `models.list` and `accounts.list` as far as the pickers read them, so an answer with more fields still fits. */
-const ModelRow = Schema.Struct({ id: Schema.String, available: Schema.Boolean })
+const ModelRow = Schema.Struct({ id: Schema.String, available: Schema.Boolean, vision: Schema.optionalKey(Schema.Boolean) })
 const AccountRow = Schema.Struct({
   account: Schema.Struct({ id: Schema.String, displayName: Schema.String, enabled: Schema.optionalKey(Schema.Boolean) }),
 })
 
-const modelRows = (answer: Schema.Json): ReadonlyArray<SourceItem> =>
+const modelRows = (answer: Schema.Json): ReadonlyArray<PickableItem> =>
   (Array.isArray(answer) ? answer : []).flatMap(row => {
     const read = Schema.decodeUnknownOption(ModelRow)(row)
-    return read._tag === 'Some' && read.value.available ? [{ id: read.value.id, label: read.value.id }] : []
+    return read._tag === 'Some' && read.value.available ? [{ id: read.value.id, label: read.value.id, vision: read.value.vision === true }] : []
   })
 
-const accountRows = (answer: Schema.Json): ReadonlyArray<SourceItem> =>
+const accountRows = (answer: Schema.Json): ReadonlyArray<PickableItem> =>
   (Array.isArray(answer) ? answer : []).flatMap(row => {
     const read = Schema.decodeUnknownOption(AccountRow)(row)
     return read._tag === 'Some' && read.value.account.enabled !== false ? [{ id: read.value.account.id, label: read.value.account.displayName }] : []
@@ -61,7 +74,7 @@ const accountRows = (answer: Schema.Json): ReadonlyArray<SourceItem> =>
 const SecretUses = Schema.Array(Schema.Struct({ alias: Schema.String }))
 const SecretRows = Schema.Struct({ uses: SecretUses })
 
-const secretRows = (answer: Schema.Json): ReadonlyArray<SourceItem> => {
+const secretRows = (answer: Schema.Json): ReadonlyArray<PickableItem> => {
   const read = Schema.decodeUnknownOption(SecretRows)(answer)
   return Option.match(read, {
     onNone: () => [],
@@ -69,10 +82,22 @@ const secretRows = (answer: Schema.Json): ReadonlyArray<SourceItem> => {
   })
 }
 
-const noItems = (): ReadonlyArray<SourceItem> => []
+/** `models.recommend { vision: true }`: the model `vision.look` runs when `vision.model` is unset, and whether it is a fallback. */
+const Recommendation = Schema.Struct({ recommended: Schema.NullOr(Schema.String), fallback: Schema.Boolean })
+
+/**
+ * The id each capability's default runs, from `models.recommend` (the same query `vision.look` uses): one foreign id
+ * when the installation has a real capable model, nothing when the recommendation is only a test fallback.
+ */
+const defaultsRow = (answer: Schema.Json): Readonly<Record<string, string>> => {
+  const read = Schema.decodeUnknownOption(Recommendation)(answer)
+  return read._tag === 'Some' && !read.value.fallback && read.value.recommended !== null ? { vision: read.value.recommended } : {}
+}
+
+const noItems = (): ReadonlyArray<PickableItem> => []
 
 /** One row per id, the first reading winning (a model a provider lists twice is one row). */
-const distinct = (items: ReadonlyArray<SourceItem>): ReadonlyArray<SourceItem> => {
+const distinct = <Item extends SourceItem>(items: ReadonlyArray<Item>): ReadonlyArray<Item> => {
   const seen = new Set<string>()
   return items.filter(item => {
     if (seen.has(item.id)) return false
@@ -88,7 +113,7 @@ const providerOf = (id: string) => id.slice(0, Math.max(0, id.indexOf('/')))
 const idsFor = (kind: SettingKind, picked: PickedIds): PickableIds => {
   switch (kind) {
     case 'model':
-      return { items: picked.models, headingOf: providerOf, headed: true, emptyLabel: 'No model' }
+      return { items: picked.models, headingOf: providerOf, headed: true, emptyLabel: 'No model', defaults: picked.defaults }
     case 'account':
       return { items: picked.accounts, emptyLabel: 'Any account' }
     case 'secret':
@@ -180,15 +205,18 @@ const styles = {
     outline: 'none',
     '&[data-highlighted]': { backgroundColor: 'bg-hover' },
     '&[data-selected]': { color: 'fg' },
+    // A model the setting's `x-requires` rules out: read, never picked.
+    '&[data-disabled="true"]': { color: 'fg-subtle', cursor: 'not-allowed' },
     phone: { minHeight: '44px' },
   }),
   entryLabel: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   entryNote: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs' }),
+  entryBlocked: css.class({ flex: 'none', color: 'warning', fontSize: 'xs' }),
   check: css.class({ flex: 'none', color: 'accent' }),
   none: css.class({ paddingInline: 1.25, paddingBlock: 1, color: 'fg-subtle', fontSize: 'sm' }),
 }
 
-const IdPickerMessage = UiSchema.TaggedEnum({
+export const IdPickerMessage = UiSchema.TaggedEnum({
   RequestedOpen: {},
   RequestedClose: {},
   Picked: { value: Schema.String },
@@ -211,6 +239,8 @@ const IdPickerProps = Schema.Struct({
   value: Schema.String,
   invalid: Schema.Boolean,
   kind: Schema.Literals(['model', 'account', 'secret']),
+  /** The capabilities the id must have (`x-requires`): capable rows first, the rest marked and unpickable. */
+  requires: Schema.Array(SettingRequirement),
   /** Whether the empty row is offered: only where the setting may be unset. */
   clearable: Schema.Boolean,
 })
@@ -246,21 +276,51 @@ const visibleGroups = (options: {
   })
 }
 
-/** An option a picker offers: the value it sets, and the name a person reads for it. */
+/** An option a picker offers: the value it sets, the name a person reads for it, and why it may be refused. */
 export interface PickerOption {
   readonly value: string
   readonly label: string
+  /** A row the setting's `x-requires` rules out: shown, marked and not pickable. */
+  readonly disabled?: boolean
+  /** What rules the row out, in a person's words (`can't read images`). */
+  readonly note?: string
+}
+
+/** Whether an id can do what the setting declares it needs (`x-requires`); a setting that needs nothing takes every id. */
+const capableOf = (requires: ReadonlyArray<SettingRequirement>) => (item: PickableItem) => !requires.includes('vision') || item.vision === true
+
+/**
+ * What an unset value really runs: the cheapest model with the capability, read from `models.recommend` with the same
+ * query `vision.look` uses, never a model that cannot. `undefined` where the setting needs nothing, so the field keeps
+ * its own empty label.
+ */
+const defaultLabelOf = (options: { readonly ids: PickableIds; readonly requires: ReadonlyArray<SettingRequirement> }): string | undefined => {
+  if (!options.requires.includes('vision')) return undefined
+  const id = options.ids.defaults?.['vision']
+  return id === undefined ? 'No vision model available' : `Cheapest vision model: ${id}`
 }
 
 /**
- * The options one setting's picker offers: the ids the form read, a value no list names yet kept as its own row (a
- * hand-set id is shown, never dropped), the empty row first where the setting may be unset, and the groups for drawing.
+ * The options one setting's picker offers: the ids the form read, the capable ones first where the setting declares
+ * `x-requires` (the others after them, marked), a value no list names yet kept as its own row (a hand-set id is shown,
+ * never dropped), the empty row first where the setting may be unset, and the groups for drawing.
  */
-const pickerOptions = (options: { readonly ids: PickableIds; readonly value: string; readonly clearable: boolean }): ReadonlyArray<PickerOption> => {
-  const rows = options.ids.items.map(item => ({ value: item.id, label: item.label === item.id ? shortName(item.id) : item.label }))
+export const pickerOptions = (options: {
+  readonly ids: PickableIds
+  readonly value: string
+  readonly requires: ReadonlyArray<SettingRequirement>
+  readonly clearable: boolean
+}): ReadonlyArray<PickerOption> => {
+  const capable = capableOf(options.requires)
+  const rows = [...options.ids.items]
+    .sort((left, right) => Number(!capable(left)) - Number(!capable(right)))
+    .map(item => {
+      const row: PickerOption = { value: item.id, label: item.label === item.id ? shortName(item.id) : item.label }
+      return capable(item) ? row : { ...row, disabled: true, note: "can't read images" }
+    })
   const known = options.value === '' || rows.some(row => row.value === options.value)
   return [
-    ...(options.clearable ? [{ value: '', label: options.ids.emptyLabel }] : []),
+    ...(options.clearable ? [{ value: '', label: defaultLabelOf(options) ?? options.ids.emptyLabel }] : []),
     ...(known ? [] : [{ value: options.value, label: shortName(options.value) }]),
     ...rows,
   ]
@@ -298,6 +358,7 @@ const groupRows = (
               .attr('data-tip', value)
               .children(
                 h.span.class(styles.entryLabel).children(item.label),
+                item.note === undefined ? [] : h.span.class(styles.entryBlocked).attr('data-id-picker-note', value).children(item.note),
                 value === chosen ? h.span.class(styles.check).attr('aria-hidden', 'true').children('✓') : h.span.class(styles.entryNote),
               ),
           ),
@@ -307,7 +368,8 @@ const groupRows = (
 /**
  * Reads the ids a field picks from, as its picker opens: the models an account can call (`models.list`), the accounts
  * (`accounts.list`) and the aliases a secret reference may name (`secrets.list`, for the field the secrets plugin does
- * not draw itself). A read whose plugin is off fails into an empty list, and the field then stays free text.
+ * not draw itself), and the default each capability runs (`models.recommend`, the query `vision.look` uses). A read whose
+ * plugin is off fails into an empty list, and the field then stays free text.
  */
 export class LoadPickedIds extends Command.Service<LoadPickedIds>()('id-picker/LoadPickedIds', { args: {}, success: IdPickerMessage }) {
   static readonly layer = this.toLayer(
@@ -324,12 +386,23 @@ export class LoadPickedIds extends Command.Service<LoadPickedIds>()('id-picker/L
             return client.invokeById('secrets.list', {}).pipe(Effect.map(secretRows), Effect.orElseSucceed(noItems))
         }
       }
+      // The model `vision.look` runs while `vision.model` is unset: the picker reads that default, never a guess of its own.
+      const readVisionDefault = () =>
+        client.invokeById('models.recommend', { vision: true }).pipe(
+          Effect.map(answer => defaultsRow(answer)),
+          Effect.orElseSucceed((): Readonly<Record<string, string>> => ({})),
+        )
       return () =>
-        Effect.all([read('model'), read('account'), read('secret')], { concurrency: 'unbounded' }).pipe(
+        Effect.all([read('model'), read('account'), read('secret'), readVisionDefault()], { concurrency: 'unbounded' }).pipe(
           // One row per id, the first reading winning (a model a provider lists twice is one row).
-          Effect.map(([modelItems, accountItems, secretItems]) =>
+          Effect.map(([modelItems, accountItems, secretItems, defaults]) =>
             IdPickerMessage.PickedIds({
-              picked: { models: [...distinct(modelItems)], accounts: [...distinct(accountItems)], secrets: [...distinct(secretItems)] },
+              picked: {
+                models: [...distinct(modelItems)],
+                accounts: [...distinct(accountItems)],
+                secrets: [...distinct(secretItems)],
+                defaults: { ...defaults },
+              },
             }),
           ),
         )
@@ -351,16 +424,21 @@ export const IdPicker = IdPickerDef.make({
     Highlighted: $ => $,
     Settled: $ => $.evolve({ open: false }),
     Picked: ($, { value }) => $.evolve({ open: false, query: '' }).emit(IdPickerEvents.Chosen({ value: value === '' ? null : value })),
-    PickedIds: ($, { picked }) => $.evolve({ picked: { models: [...picked.models], accounts: [...picked.accounts], secrets: [...picked.secrets] } }),
+    PickedIds: ($, { picked }) =>
+      $.evolve({
+        picked: { models: [...picked.models], accounts: [...picked.accounts], secrets: [...picked.secrets], defaults: { ...picked.defaults } },
+      }),
   },
   // The combobox's own `view` reads the props and the picked value; the field around it only needs the three that draw.
   view: (h, model) => {
     const props = h.props
     // The ids the form lists, read as this field opens (a secret's aliases come from the secrets plugin's own control).
     const ids = idsFor(props.kind, model.picked ?? emptyPicked)
-    const shown = pickerOptions({ ids, value: props.value, clearable: props.clearable })
+    const shown = pickerOptions({ ids, value: props.value, requires: props.requires, clearable: props.clearable })
     const chosen = shown.find(item => item.value === props.value && item.value !== '')
-    return h.span.children(
+    // Unset, a field that needs a capability names the model it runs: the default is a value a person must be able to read.
+    const fallback = props.value === '' && model.picked !== null ? defaultLabelOf({ ids, requires: props.requires }) : undefined
+    return h.span.attr('data-id-picker-needs', props.requires.join(' ')).children(
       Combobox(h, {
         key: 'id-picker',
         props: { open: model.open, value: chosen?.value ?? null, inputValue: model.query, items: [...shown], id: props.id, inputInPopup: true },
@@ -384,7 +462,9 @@ export const IdPicker = IdPickerDef.make({
               .attr('data-id-picker', `${props.id}|${props.kind}`)
               .class(styles.trigger)
               .children(
-                combobox.value(h.span).class(chosen === undefined ? classes(styles.value, styles.empty) : styles.value),
+                fallback === undefined
+                  ? combobox.value(h.span).class(chosen === undefined ? classes(styles.value, styles.empty) : styles.value)
+                  : h.span.class(classes(styles.value, styles.empty)).attr('data-id-picker-default', props.id).children(fallback),
                 h.span.class(styles.chevron).attr('aria-hidden', 'true').children('▾'),
               ),
             combobox.positioner(h.div.class(styles.positioner)).children(
