@@ -223,11 +223,24 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
     return $?
   fi
   SELECTNOTE="FULL sharded: selection refused ($reason)$fullnote"; echo "$SELECTNOTE" >"$G/select.note"
-  [ -n "$misses" ] && echo $misses | tr ' ' '\n' >"$G/selected.files"
+  # selected.files is written on every full run (2026-12-08): a cache that cannot plan — no `--plan` in the gated tree,
+  # a cache env this host lacks — leaves `misses` empty without writing cache-plan.json, so the old `[ -n "$misses" ]`
+  # guard left the file missing and every FULL-refused gate refused in 45 s as "shard plan failed" (03:53-06:04,
+  # l-mute-quarantine, l-main-quarantine-styles, l-main-lander-tmpdir). The whole project's list is the fallback, taken
+  # here the way the shard takes it; if even that fails, the shard lists the project itself.
+  if [ -n "$misses" ]; then
+    echo $misses | tr ' ' '\n' >"$G/selected.files"
+  else
+    ( cd "$W" && timeout 300 pnpm exec vitest list --filesOnly --project unit --json="$G/selected.list.json" >/dev/null 2>"$G/selected.list.err" ) \
+      && node -e 'const fs=require("fs"),[f,root]=process.argv.slice(1);const files=JSON.parse(fs.readFileSync(f,"utf8")).map((e)=>e.file.startsWith(root+"/")?e.file.slice(root.length+1):e.file);if(!files.length)process.exit(1);console.log(files.join("\n"))' "$G/selected.list.json" "$W" >"$G/selected.files" \
+      || { rm -f "$G/selected.files"; SELECTNOTE="$SELECTNOTE; no file list here: the shard lists the project itself"; echo "$SELECTNOTE" >"$G/select.note"; }
+  fi
   # 2026-12-07 (previous version: land-git.sh.bak-shard): the whole project ran on cachyos alone, 13-23 min at load
   # 30-60 and OOM-killed. shard-unit.sh splits it over this host, emi and cachyos by free capacity, retries a dead shard
   # on another host, and writes one merged log; rc 75 = a shard never completed (the host, not the line).
-  local rc; SHARD_FILES="$G/selected.files" bash "$(helper shard-unit.sh tooling/land-shard)" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1; rc=$?
+  # An empty SHARD_FILES makes the shard list the whole project, never a missing path it cannot read.
+  local sf=""; [ -s "$G/selected.files" ] && sf=$G/selected.files
+  local rc; SHARD_FILES="$sf" bash "$(helper shard-unit.sh tooling/land-shard)" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1; rc=$?
   cp "$G/shards/tests.log" "$G/tests.log" 2>/dev/null || cp "$G/shards.out" "$G/tests.log"
   SELECTNOTE="$SELECTNOTE; $(cat "$G/shards/shards.note" 2>/dev/null)"; echo "$SELECTNOTE" >"$G/select.note"
   [ "$rc" = 75 ] && echo "full unit run: a shard never completed ($(cat "$G/shards/shards.note" 2>/dev/null))" >"$G/tests.host"
