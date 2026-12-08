@@ -89,9 +89,9 @@ const cases = (seeded: Seeded): ReadonlyArray<{ readonly name: string; readonly 
   // The `file:line` positional is parsed here, so a missing review reaches the operation and fails the same way.
   { name: 'b8a-review-comment-missing', args: ['review', 'comment', 'no-such-review', 'greeting.txt:1', 'Parity'] },
   { name: 'b8a-inbox', args: ['inbox'] },
-  { name: 'b8a-inbox-all', args: ['inbox', '--all'] },
+  { name: 'b8a-inbox-all', args: ['inbox', '--status', 'all'] },
   { name: 'b8a-inbox-read', args: ['inbox', 'read', seeded.inboxId] },
-  { name: 'b8a-inbox-read-all', args: ['inbox', 'read', '--all'] },
+  { name: 'b8a-inbox-read-all', args: ['inbox', 'read-all'] },
   { name: 'b8a-mcp-add', args: ['mcp', 'add', 'offline', '--url', 'http://127.0.0.1:9/mcp'] },
   { name: 'b8a-mcp-add-missing', args: ['mcp', 'add', 'nothing'] },
   { name: 'b8a-memory-note', args: ['memory', 'note', 'parity note for the remote batch', '--tags', 'render,parity'] },
@@ -177,7 +177,7 @@ describe('B8a prints the same text locally and over --remote-url', () => {
 
         yield* check('b8a-review-comment', ['review', 'comment', seeded.review, 'greeting.txt:1', 'Capitalize it'])
         yield* check('b8a-inbox', ['inbox'])
-        yield* check('b8a-inbox-all', ['inbox', '--all'])
+        yield* check('b8a-inbox-all', ['inbox', '--status', 'all'])
         yield* check('b8a-memory-note', ['memory', 'note', 'parity note for the remote batch', '--tags', 'render,parity'])
         yield* check('b8a-sessions-enable', ['sessions', 'enable', 'claude'])
         yield* check('b8a-sessions-off', ['sessions', 'enable', 'claude', '--off'])

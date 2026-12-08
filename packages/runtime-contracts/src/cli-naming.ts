@@ -24,7 +24,7 @@ export type CliVerdict = typeof CliVerdict.Type
  * `mao review show` (`path`), also reachable as `mao review get` (`aliases`, unlisted in help and completion);
  * `includeRevoked` is `--all` (`flags`, keyed by the dotted input field); `code.diagnostics` takes its files as
  * arguments (`positional`). Every spelling calls the same operation with the same input; `capabilities` only narrows
- * what the one-shot command boots; `verdict` makes a failing result exit non-zero.
+ * what the one-shot command boots; `verdict` makes a failing result exit non-zero; `default` makes the bare group run it.
  */
 export const CliNaming = Schema.Struct({
   path: Schema.optionalKey(Schema.NonEmptyArray(Schema.NonEmptyString)),
@@ -44,5 +44,11 @@ export const CliNaming = Schema.Struct({
    * everything else is one name in the help's GROUPS block.
    */
   featured: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The action a bare group runs: with `inbox.list` marked so, `mao inbox` is `mao inbox list` with its own flags
+   * (`--status all`), not the group's help, and `mao inbox --help` still lists every verb below the word. A group's bare
+   * form prints its help unless a verb declares itself the default, so the choice is made where the command is declared.
+   */
+  default: Schema.optionalKey(Schema.Boolean),
 })
 export type CliNaming = typeof CliNaming.Type

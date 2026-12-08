@@ -170,15 +170,23 @@ const placedAt = (all: ReadonlyArray<Placement>, path: ReadonlyArray<string>, ta
       const command = deeper.length === 0 ? made : Command.withSubcommands(made, deeper)
       return exact.alias ? Command.unlisted(command) : command
     }
-    // A group with a `list` verb runs it when called bare: `mao backlog` is `mao backlog list` with no flags.
-    const list = below.find(each => !each.alias && each.path.length === here.length + 1 && startsWith(each.path, [...here, 'list']))?.command
+    // A verb that declares itself its group's default IS the bare word, with its own flags and arguments
+    // (`mao inbox --status all`); the verbs below the word stay its subcommands, so `mao inbox --help` lists them.
+    const declared = below.find(each => !each.alias && each.path.length === here.length + 1 && startsWith(each.path, here) && each.command.default)?.command
+    // Without one, a group with a `list` verb runs it when called bare: `mao backlog` is `mao backlog list` with no flags.
+    const list =
+      declared === undefined
+        ? below.find(each => !each.alias && each.path.length === here.length + 1 && startsWith(each.path, [...here, 'list']))?.command
+        : undefined
     const group =
-      list === undefined
-        ? Command.make(name)
-        : Command.make(name, {}, () =>
-            handle(list)({ fields: {}, arguments: {}, input: Option.none(), yes: false, remote: false, remoteUrl: Option.none(), server: Option.none() }),
-          )
-    const built = group.pipe(Command.withDescription(groupDescription(here)), Command.withSubcommands(deeper))
+      declared !== undefined
+        ? leaf(declared, name)
+        : list === undefined
+          ? Command.make(name).pipe(Command.withDescription(groupDescription(here)))
+          : Command.make(name, {}, () =>
+              handle(list)({ fields: {}, arguments: {}, input: Option.none(), yes: false, remote: false, remoteUrl: Option.none(), server: Option.none() }),
+            ).pipe(Command.withDescription(groupDescription(here)))
+    const built = deeper.length === 0 ? group : Command.withSubcommands(group, deeper)
     // The letter the group declares beside its summary (`threads` → `t`), so the parser help prints `threads, t`.
     const letter = commandGroupAlias(here.join(' '))
     const made = letter === undefined ? built : Command.withAlias(built, letter)

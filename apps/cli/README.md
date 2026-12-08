@@ -119,7 +119,6 @@ desktop monitor shows.
 | `mao trust` [`--yes`] / `trust status` / `trust revoke [--yes]`                                                                                                          | `trust.status` + `trust.grant` / `trust.revoke`                                   | `TrustReport`                                                                                    |
 | `mao checkpoints list [<thread>]` / `diff <id>` / `rewind <id> [--files] [--conversation] [--yes]`                                                                       | `checkpoints.list/diff/rewind`                                                    | `Checkpoint[]` / diff / `RewindResult`                                                           |
 | `mao ps`, `mao processes list\|start <name> <cmd…>\|logs <name> [-f]\|stop\|restart`                                                                                     | `processes.*` (`-f`: `processes.follow`)                                          | `Process[]` / `Process` / logs (JSONL with -f)                                                   |
-| `mao inbox [--all]` / `inbox read <id…> \| --all`                                                                                                                        | `inbox.list` / `inbox.markRead/markAllRead`                                       | `{items}` / `{marked}`                                                                           |
 | `mao code diagnostics <file…> [--timeout-ms]`                                                                                                                            | `code.diagnostics`                                                                | `{diagnostics, checked, unchecked, truncated}`                                                   |
 | `mao plugins history` / `revert <id> [--restore-files]`                                                                                                                  | `plugins.history` / `plugins.revert`                                              | as the operation                                                                                 |
 | `mao plugins list [query]` / `info <id>`                                                                                                                                 | `plugins.list` / `plugins.info`                                                   | `PluginSummary[]` / `PluginDetail`                                                               |
@@ -239,9 +238,10 @@ exposure's `render` spec (text lines, status lines on stderr, a padded table, or
 [plugins/mcp README](../../plugins/mcp/README.md#exposure-entries-render-cli-complete)), else pretty JSON (a string
 result as text). An exposure's `cli` block spells the command the way people know it (below) and its `complete` names
 the list whose rows complete a flag (`mao backlog move <id> --status <column>`). A generated group with a `list` verb
-runs it when called bare (`mao backlog`); failures are the usual envelope and exit codes (`missing_required` 2 names the
-flag, the kernel's `invalid_value` for Schema failures, `not_found` 4). A field named like a global flag (`json`,
-`input`, `yes`, …) is spelled `--<name>-value`.
+runs it when called bare (`mao backlog`), and a verb whose `cli.default` is true is the group's bare action: `mao inbox`
+IS `mao inbox list`, flags included, while `mao inbox --help` still lists the verbs below the word. Failures are the usual
+envelope and exit codes (`missing_required` 2 names the flag, the kernel's `invalid_value` for Schema failures,
+`not_found` 4). A field named like a global flag (`json`, `input`, `yes`, …) is spelled `--<name>-value`.
 
 **Naming: the exposure's `cli` block.** The id-derived spelling is a fallback; an entry names the command people know
 ([plugins/mcp README](../../plugins/mcp/README.md#exposure-entries-render-cli-complete)):
@@ -253,6 +253,7 @@ flag, the kernel's `invalid_value` for Schema failures, `not_found` 4). A field 
 | `flags`        | `{ includeArchived: 'all', message: { name: 'message', aliases: ['m'] } }` | a field's flag name and its other spellings                                                                                                                                                                                       |
 | `positional`   | `[{ field: 'thread', env: 'MAO_THREAD_ID' }, 'title']`, `['paths']`        | ordered arguments; `env` fills an omitted one; an array field takes every remaining one (`<file…>`); `integer`/`number`/`boolean` fields are converted per the input schema (a non-number is `invalid_value` naming the argument) |
 | `capabilities` | `[]`, `['tools', 'workspace']`                                             | what the one-shot command boots (`[]`: the core profile), so it costs what the hand-written one did                                                                                                                               |
+| `default`      | `inbox.list` → `true`                                                      | the action the bare group runs, with its own flags and arguments, while its help still lists the verbs below it                                                                                                                   |
 
 A missing argument says how to spell it: `mao code diagnostics needs <file…>` / `Run \`mao code diagnostics <file…>\``.
 A failed call prints the operation's own error (`ThreadNotFound (thread nope)`), not `<id> failed: …`as`ops run` does.
@@ -269,9 +270,10 @@ then `trust revoke`, `mcp remove` and `runs list` (third wave).
 recorded in [artifacts/render-parity/](artifacts/render-parity/) before it was deleted (`MAOCODE_RENDER_BASELINE=1`, or a
 comma list of case names), failures included: the second wave is byte-identical in 56 of 56 cases (11 record a failure);
 `trust revoke` and `mcp remove` print the same in 5 of 5 cases once confirmed, and now ask first (destructive: `--yes`,
-a y/n on a terminal, refused in a pipe or with `--json`; `trust-revoke-unconfirmed`, `mcp-remove-unconfirmed`); `runs
-list` deliberately switched to the `runs.list` Table every channel draws (run, state, kind, thread, updated, approval;
-`runs-list*.txt` recorded after the switch, no parity); of the first wave,
+a y/n on a terminal, refused in a pipe or with `--json`; `trust-revoke-unconfirmed`, `mcp-remove-unconfirmed`); `runs list` deliberately switched to the `runs.list` Table every channel draws (run, state, kind, thread, updated, approval;
+`runs-list*.txt` recorded after the switch, no parity); `mao inbox` and `mao inbox read` moved in the same way on
+2026-12-08 (audit #10): the terminal inbox is the exposure's Table and the two mark operations are generated commands,
+so no second renderer exists to drift; of the first wave,
 `models list`, `agents list` and `runs kinds` list more (the generated command boots every capability; the
 `*.hand-written.txt` files keep the old lists). Their old paths still work: `mao reviews get`, `mao runs get`,
 `mao triggers get`, `mao agents get`, `mao envelopes get`, `mao workspaces get`, `mao mcp servers list|refresh|remove` are
@@ -285,24 +287,24 @@ hand-written vs 146.1 ± 7.7 ms generated with `capabilities: []` (without it, t
 
 What stays hand-written, and why:
 
-| Command                                                                                                  | Why it is not generated                                                                                     |
-| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| bare `mao`, `-p`, `repl`, `tui`, `chat`                                                                  | a turn: streams, approvals, Ctrl-C, the REPL's line editor                                                  |
-| `serve`, `mcp serve`, `worker join`                                                                      | long-running processes                                                                                      |
-| `setup`, `plugins add                                                                                    | install                                                                                                     | update                                                                                       | sync                                                     | remove                 | enable | disable     | configure | onboarding`, `packs *`                                                      | prompts (grants, confirmation), the generation diff and onboarding after the call                                                 |
-| `lkg *`, `guide`, `completions`, `__complete`, `ops *`, `tool`                                           | local actions, or any operation by id                                                                       |
-| `wake`                                                                                                   | `<thread> on <source> [target]` shorthand                                                                   |
-| `threads tail`, `runs watch`, `triggers run`, `processes logs`                                           | streams that resume from a cursor or follow (`-f`)                                                          |
-| `threads show`, `threads digest`, `threads steer                                                         | interrupt`, `identity`, `status`, `inbox read`, `tests run`, `share`                                        | several operations per command                                                               |
-| `threads new`, `workspaces create                                                                        | recipe`, `processes start`                                                                                  | fill the project (or `$MAO_THREAD_ID`) from the invocation; `processes start` joins `<cmd…>` |
-| `threads import`, `threads send`, `config set                                                            | import                                                                                                      | edit`                                                                                        | read a file or stdin (`-`), decode it, or open `$EDITOR` |
-| `trust`, `checkpoints rewind`, `workspaces remove`, `devices revoke                                      | self`                                                                                                       | their own confirmation wording                                                               |
-| `triggers remove`                                                                                        | confirms with `--confirm`, not `--yes`                                                                      |
-| `review list`, `envelopes list`, `inbox`, `sessions enable`                                              | a flag maps to another value (`pending` unless `--all`, `active: !--all`, `status: all`, `enabled: !--off`) |
-| `review comment`, `envelopes create`, `mcp add`, `memory note`, `pair`                                   | parse their arguments (`file:line`, `--op` into a scope, `-- <command…>` or `--url`, comma lists)           |
-| `decisions`, `usage`                                                                                     | defaults the operation does not have (`--limit 20`), `--since 7d` parsing                                   |
-| `fleet *`, `federation id`, `accept`, `devices list`, `relay status`, `threads remote list`, `budgets *` | a precondition with its own recovery hint (the feature is off)                                              |
-| `config get                                                                                              | unset                                                                                                       | diff                                                                                         | search                                                   | schema`, `plugins list | info   | permissions | history   | revert`, `skills show`, `tools`, `threads messages`, `workspaces integrate` | conditional or computed text (column widths, per-part message text, value layers, filtered rows) a render spec cannot express yet |
+| Command                                                                                                  | Why it is not generated                                                                           |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| bare `mao`, `-p`, `repl`, `tui`, `chat`                                                                  | a turn: streams, approvals, Ctrl-C, the REPL's line editor                                        |
+| `serve`, `mcp serve`, `worker join`                                                                      | long-running processes                                                                            |
+| `setup`, `plugins add                                                                                    | install                                                                                           | update                                                                                       | sync                                                     | remove                 | enable | disable     | configure | onboarding`, `packs *`                                                      | prompts (grants, confirmation), the generation diff and onboarding after the call                                                 |
+| `lkg *`, `guide`, `completions`, `__complete`, `ops *`, `tool`                                           | local actions, or any operation by id                                                             |
+| `wake`                                                                                                   | `<thread> on <source> [target]` shorthand                                                         |
+| `threads tail`, `runs watch`, `triggers run`, `processes logs`                                           | streams that resume from a cursor or follow (`-f`)                                                |
+| `threads show`, `threads digest`, `threads steer                                                         | interrupt`, `identity`, `status`, `tests run`, `share`                                            | several operations per command                                                               |
+| `threads new`, `workspaces create                                                                        | recipe`, `processes start`                                                                        | fill the project (or `$MAO_THREAD_ID`) from the invocation; `processes start` joins `<cmd…>` |
+| `threads import`, `threads send`, `config set                                                            | import                                                                                            | edit`                                                                                        | read a file or stdin (`-`), decode it, or open `$EDITOR` |
+| `trust`, `checkpoints rewind`, `workspaces remove`, `devices revoke                                      | self`                                                                                             | their own confirmation wording                                                               |
+| `triggers remove`                                                                                        | confirms with `--confirm`, not `--yes`                                                            |
+| `review list`, `envelopes list`, `sessions enable`                                                       | a flag maps to another value (`pending` unless `--all`, `active: !--all`, `enabled: !--off`)      |
+| `review comment`, `envelopes create`, `mcp add`, `memory note`, `pair`                                   | parse their arguments (`file:line`, `--op` into a scope, `-- <command…>` or `--url`, comma lists) |
+| `decisions`, `usage`                                                                                     | defaults the operation does not have (`--limit 20`), `--since 7d` parsing                         |
+| `fleet *`, `federation id`, `accept`, `devices list`, `relay status`, `threads remote list`, `budgets *` | a precondition with its own recovery hint (the feature is off)                                    |
+| `config get                                                                                              | unset                                                                                             | diff                                                                                         | search                                                   | schema`, `plugins list | info   | permissions | history   | revert`, `skills show`, `tools`, `threads messages`, `workspaces integrate` | conditional or computed text (column widths, per-part message text, value layers, filtered rows) a render spec cannot express yet |
 
 A hand-written command at the generated path wins (its table entry must name the operation: `test/generated.test.ts`
 checks it); one at another path lists the operation in its `replaces` field (`wake` replaces `wake.me`, `tools` replaces
@@ -988,7 +990,7 @@ environment, `Stdio.layerTest` for stdin, a scripted line-mode `Terminal` for th
    `ops explain processes.start|stop` shows the approval guard, config switches capabilities off and `status` reports
    no inbox; `mao trust` on a project with a broken `.maocode/config.json` (untrusted: never read; no terminal: exit 1
    with `--yes`; `--yes` grants; trusted: the file's error names it; a fixed file is `changed`; revoke); `mao inbox`,
-   `status` counts, `inbox read <id>`/`--all`, neither is exit 2; a `chat` turn records a checkpoint (`blobs`), its inbox
+   `status` counts, `inbox read <id…>` / `inbox read-all`, an unnamed id is exit 2; a `chat` turn records a checkpoint (`blobs`), its inbox
    row survives the command closing, `checkpoints diff` names the edit, `rewind` needs `--yes`, then restores the file
    and forks the thread; REPL `/rewind` lists and moves the session to the fork; `code diagnostics` on a file no server
    handles is unchecked, no path is exit 2.

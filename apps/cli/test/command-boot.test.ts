@@ -103,18 +103,17 @@ describe('a narrowed hand-written boot answers like the full one', () => {
       60_000,
     )
 
-  live('config get, inbox and review list print what the full boot prints', () =>
+  live('config get and review list print what the full boot prints', () =>
     Effect.gen(function* () {
       const cases: ReadonlyArray<Case> = [
         { command: ['config', 'get'], operation: 'config.get', capabilities: ['config'] },
-        { command: ['inbox'], operation: 'inbox.list', capabilities: [] },
         { command: ['review', 'list'], operation: 'reviews.list', capabilities: [] },
       ]
       for (const each of cases) {
         const result = yield* compared(each)
         assert.deepStrictEqual(result.narrowed, result.full, `mao ${each.command.join(' ')} answers the same`)
         assert.isBelow(result.narrowedIds.length, result.fullIds.length, `mao ${each.command.join(' ')} boots fewer built-ins`)
-        // Every entry its row derived is up; the boot may add one a derived entry requires (`inbox` requires `threads`).
+        // Every entry its row derived is up; the boot may add one a derived entry requires (`reviews` requires `threads`).
         for (const id of result.only) assert.include(result.narrowedIds, id, `${id} was derived but not booted`)
       }
     }),

@@ -61,8 +61,6 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['worker join', () => import('@maocode/fleet/cli/worker').then(module => module.workerJoinCommand)],
   ['worker cache clear', () => import('@maocode/fleet/cli/worker').then(module => module.workerCacheClearCommand)],
   ['tests run', () => import('@maocode/fleet/cli/tests').then(module => module.testsRunCommand)],
-  ['inbox', () => import('@maocode/inbox/cli/inbox').then(module => module.list)],
-  ['inbox read', () => import('@maocode/inbox/cli/inbox').then(module => module.read)],
   ['mcp serve', () => import('@maocode/mcp/cli/mcp').then(module => module.serve)],
   ['mcp add', () => import('@maocode/mcp/cli/mcp').then(module => module.add)],
   ['mcp login', () => import('@maocode/mcp/cli/mcp').then(module => module.login)],

@@ -1,6 +1,6 @@
 $ mao inbox act missing approve --event-id missing
-error: InboxItemNotFound
-hint: Run inbox.list and use an item id from your own inbox.
+error: InboxItemNotFound (ids missing)
+hint: Run `mao inbox --status all` for the ids in your inbox; an id from another participant is not yours to read.
 [exit 4]
 
 $ mao inbox act --help

@@ -1,9 +1,6 @@
-$ mao inbox --all
-nothing needs you · 2 for information
-
-FOR INFORMATION
-  › notification  Build done           now  <id>
-  ✓ finished      Review: default fi…  now  <id>
-    → mao review show <id>-r1
-next: `mao inbox read <id>` marks read · `mao inbox --all` shows read ones
+$ mao inbox --status all
+ID                                    KIND          TITLE
+<id>  notification  Build done
+<id>  finished      Review: default finished (1…
+2 item(s) · `mao inbox read <id>` marks one read, `mao inbox read-all` every one
 

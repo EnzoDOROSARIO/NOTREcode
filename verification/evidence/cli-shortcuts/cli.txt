@@ -23,7 +23,7 @@ cli.shortcuts = {"s":"inbox"}
 [exit 0]
 
 $ mao s
-nothing unread; `mao inbox --all` shows read items too.
+nothing unread; `mao inbox --status all` shows the items already read.
 [exit 0]
 
 $ mao --help

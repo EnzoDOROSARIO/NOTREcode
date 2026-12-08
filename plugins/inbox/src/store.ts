@@ -185,7 +185,12 @@ const toItem = (row: ItemRow, now?: number): InboxItem => ({
 export class InboxStoreIdentity {
   static readonly recipientKey = (participant: ParticipantRef) => JSON.stringify([participant.installation, participant.id])
 
-  static readonly itemNotFound = (ids: ReadonlyArray<string>) => new InboxItemNotFound({ ids, hint: 'Run inbox.list and use an item id from your own inbox.' })
+  static readonly itemNotFound = (ids: ReadonlyArray<string>) =>
+    new InboxItemNotFound({
+      ids,
+      // A command, not the operation id: `mao inbox --status all` is what lists the ids this caller may mark read.
+      hint: 'Run `mao inbox --status all` for the ids in your inbox; an id from another participant is not yours to read.',
+    })
 }
 const sourceKey = (event: { readonly dedupeKey?: string; readonly eventId?: string }) =>
   event.dedupeKey === undefined ? JSON.stringify(['event', event.eventId]) : JSON.stringify(['dedupe', event.dedupeKey])

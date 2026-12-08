@@ -48,6 +48,11 @@ export interface GeneratedCommand {
    * and absent when the letter is taken (`plan.ts` reports why in `dropped`).
    */
   readonly alias: string | undefined
+  /**
+   * The action its group runs when called bare (`cli.default`): `mao inbox` is `mao inbox list` with its flags, and the
+   * group's help still lists the verbs below the word. False everywhere else, where a bare group prints its help.
+   */
+  readonly default: boolean
 }
 
 /** Global and generated flags a field must not shadow; a field that would is spelled `--<name>-value`. */
@@ -184,6 +189,7 @@ const commandOf = (options: {
     idRows,
     verdict: operation.cli?.verdict,
     alias: options.alias,
+    default: operation.cli?.default === true,
   }
 }
 
@@ -382,6 +388,7 @@ const placedCommands = (options: {
     idLists: {},
     idRows: {},
     verdict: each.operation.cli?.verdict,
+    default: each.operation.cli?.default === true,
   }))
 
 /** Build flags only for the placed commands in the requested group, or all commands when no group is named. */
@@ -417,20 +424,26 @@ const withheldAliases = (options: { readonly operations: ReadonlyArray<ExposedOp
 
 /** Table rows for the generated commands, so `mao guide commands`, completion and the REPL read them like the rest. */
 const generatedEntries = (commands: ReadonlyArray<GeneratedCommand>): ReadonlyArray<CommandEntry> =>
-  commands.map(command => {
-    const row: CommandEntry = {
-      path: command.path.join(' '),
-      summary: summaryOf(command),
-      target: { kind: 'operations', operations: [command.exposed.operation] },
-      json: jsonShape(command.exposed.operation),
-      generated: true,
-    }
-    // The letter this verb derived rides with its row, so completion and `mao guide commands` read it like help does.
-    const aliased: CommandEntry = command.alias === undefined ? row : { ...row, alias: command.alias }
-    if (command.positional === undefined || command.idLists[command.positional.flag] === undefined) return aliased
-    const list = command.idLists[command.positional.flag] ?? ''
-    const rows = command.idRows[command.positional.flag]
-    return { ...aliased, complete: rows === undefined ? { list } : { list, rows } }
+  commands.flatMap(command => {
+    const own = command.path.join(' ')
+    // A declared default (`cli.default`) is also the group word a bare call runs it from (`mao inbox` IS `mao inbox list`),
+    // so the table names both paths: a page that tells someone to run `mao inbox` is telling them a command it lists.
+    const bare = command.default && command.path.length > 1 ? [command.path.slice(0, -1).join(' ')] : []
+    return [own, ...bare].map(spelled => {
+      const row: CommandEntry = {
+        path: spelled,
+        summary: summaryOf(command),
+        target: { kind: 'operations', operations: [command.exposed.operation] },
+        json: jsonShape(command.exposed.operation),
+        generated: true,
+      }
+      // The letter this verb derived rides with its row, so completion and `mao guide commands` read it like help does.
+      const aliased: CommandEntry = command.alias === undefined || spelled !== own ? row : { ...row, alias: command.alias }
+      if (command.positional === undefined || command.idLists[command.positional.flag] === undefined) return aliased
+      const list = command.idLists[command.positional.flag] ?? ''
+      const rows = command.idRows[command.positional.flag]
+      return { ...aliased, complete: rows === undefined ? { list } : { list, rows } }
+    })
   })
 
 /**

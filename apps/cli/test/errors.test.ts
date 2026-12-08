@@ -9,6 +9,7 @@ import {
   ResolutionError,
   resolutionError,
 } from '@maocode/kernel'
+import { Schema } from 'effect'
 import { errorHint } from '@maocode/runtime-contracts/error-hints'
 import { cliErrors } from '../src/errors.ts'
 
@@ -116,5 +117,30 @@ describe('a hintless wire error takes the shared table', () => {
   ]
   it.each(hintless)('renders $_tag with errorHint for the cli', error => {
     assert.strictEqual(cliErrors.renderError(error).hint, errorHint({ error, channel: 'cli' }))
+  })
+})
+
+/** A tagged error whose subject is a list of ids: `ids` reads as the ids, not as the tag alone. */
+class ItemsNotFound extends Schema.TaggedError<ItemsNotFound>()('ItemsNotFound', {
+  ids: Schema.Array(Schema.String),
+  hint: Schema.String,
+}) {}
+
+/**
+ * `mao inbox read <id…>` used to name the missing id by hand (`no inbox item named nope`). Its command is generated now,
+ * so the one renderer says it: a tagged error's scalar field and its list of ids, kept to one line and bounded.
+ */
+describe('a tagged error names the subjects it was given', () => {
+  const render = (ids: ReadonlyArray<string>) => cliErrors.renderError(new ItemsNotFound({ ids, hint: 'Run mao inbox --status all' }))
+
+  it('prints the ids, not only the tag', () => {
+    const failure = render(['nope', 'gone'])
+    assert.strictEqual(failure.message, 'ItemsNotFound (ids nope, gone)')
+    assert.strictEqual(failure.code, 'not_found')
+    assert.strictEqual(failure.hint, 'Run mao inbox --status all')
+  })
+
+  it('keeps a long list to one line: three ids and how many more', () => {
+    assert.match(render(['a', 'b', 'c', 'd', 'e']).message, /^ItemsNotFound \(ids a, b, c and 2 more\)$/u)
   })
 })

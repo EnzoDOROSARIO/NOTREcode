@@ -207,13 +207,13 @@ describe.concurrent('W1 wiring', () => {
 
         const neither = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['inbox', 'read'] })
         assert.strictEqual(neither.exitCode, 2)
-        assert.include(neither.stderr, 'mao inbox read --all')
+        assert.include(neither.stderr, 'mao inbox read needs <ids…>')
 
         const marked = yield* run(['inbox', 'read', items[0]?.id ?? '', '--json'])
         assert.deepStrictEqual(parse(marked.stdout), { marked: 1 })
         assert.include((yield* run(['inbox'])).stdout, 'nothing unread')
-        assert.include((yield* run(['inbox', '--all'])).stdout, 'Build done')
-        assert.deepStrictEqual(parse((yield* run(['inbox', 'read', '--all', '--json'])).stdout), { marked: 0 })
+        assert.include((yield* run(['inbox', '--status', 'all'])).stdout, 'Build done')
+        assert.deepStrictEqual(parse((yield* run(['inbox', 'read-all', '--json'])).stdout), { marked: 0 })
       }),
     30_000,
   )

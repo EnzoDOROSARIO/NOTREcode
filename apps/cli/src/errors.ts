@@ -151,12 +151,30 @@ const printWith = (options: RenderOptions): void => {
 const withDetail = (error: CliFailure, lines: ReadonlyArray<string>, options: RenderOptions): CliFailure =>
   options.verbose !== true || lines.length === 0 ? error : failure(error.message, `${error.hint}\n${lines.join('\n')}`, error.code)
 
+/**
+ * A field a tagged error's sentence can name: one scalar, or the list of ids such an error carries. The list is the
+ * subject of every `…NotFound` an operation raises (`InboxItemNotFound`, and the write verbs that take several), so
+ * dropping it printed a tag and nothing a reader could act on.
+ */
+const NamedScalar = Schema.Union([Schema.String, Schema.Number])
+/** The ids a `…NotFound` names, in one field: `InboxItemNotFound`'s `ids`. */
+const NamedList = Schema.Array(NamedScalar)
+
+/** A list of ids on one line: three, then how many more. */
+const namedList = (values: ReadonlyArray<string | number>): string =>
+  values.length > 3 ? `${values.slice(0, 3).map(String).join(', ')} and ${values.length - 3} more` : values.map(String).join(', ')
+
 /** `ThreadNotFound (thread nope)`: a tagged error without a `message` says what went wrong through its tag and fields. */
 const describeTagged = (tag: string, value: unknown): string => {
   const fields = Option.getOrElse(Schema.decodeUnknownOption(ScalarFields)(value), () => ({}))
-  const parts = Object.entries(fields)
-    .filter(([name, field]) => name !== '_tag' && name !== 'hint' && (typeof field === 'string' || typeof field === 'number'))
-    .map(([name, field]) => `${name} ${String(field)}`)
+  const parts = Object.entries(fields).flatMap(([name, raw]) => {
+    if (name === '_tag' || name === 'hint') return []
+    const text = Option.match(Schema.decodeUnknownOption(NamedList)(raw), {
+      onSome: namedList,
+      onNone: () => Option.getOrElse(Schema.decodeUnknownOption(NamedScalar)(raw), () => undefined)?.toString(),
+    })
+    return text === undefined ? [] : [`${name} ${text}`]
+  })
   return parts.length === 0 ? tag : `${tag} (${parts.join(', ')})`
 }
 

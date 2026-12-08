@@ -69,7 +69,10 @@ A `Tool` entry may carry, besides `readOnly`, `destructive` and `title`:
    `{ field, env }` read from the environment when omitted (`{ field: 'thread', env: 'MAO_THREAD_ID' }`), an array field
    last takes every remaining argument (`code diagnostics <file…>`); `capabilities` narrows what the one-shot command
    boots (`[]`: the core profile of threads, runs, inbox, reviews…; `['tools', 'workspace']` adds those CLI
-   capabilities; omitted boots every one). It is a naming field because it is the CLI's cost of the same spelling:
+   capabilities; omitted boots every one); `featured` lists the command as one of the everyday ones in `mao --help`;
+   `default` makes it the action a bare group runs (`inbox.list` → `mao inbox` is `mao inbox list` with its flags, and
+   `mao inbox --help` still lists the verbs below the word). `capabilities` is a naming field because it is the CLI's cost
+   of the same spelling:
    MCP, the web palette and the TUI call the operation in a runtime that is already up and ignore it, and a value the
    CLI does not know is skipped. Without `positional`, a required `id`-like string is the one argument.
 3. `complete`: input field → `{ list, rows? }`, the exposed list operation whose rows' ids complete it (`backlog.move`
