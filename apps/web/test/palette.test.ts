@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { profileSettingsSection } from '@maocode/config/ui-metadata'
 import { profileSection } from '@maocode/participants/ui-metadata'
 import type { PaletteScope } from '@maocode/runtime-contracts/ui'
+import { copyFolderCommand } from '@maocode/host-open/ui-metadata'
 import { landCommand } from '@maocode/workspace-jj/ui-metadata'
 import { pageActions, shellActions } from '../src/web/shell-actions.ts'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
@@ -152,6 +153,34 @@ describe('command palette rows', () => {
     }
   })
 
+  // Owner 2026-12-08: typing “work” led with “Land this thread into its base” and “Copy the thread’s folder path” (their
+  // keywords say “workspace”) above “Open Work”, because the This thread group was listed whole above the Actions one.
+  // Raycast and Linear rank by how well a row matches, across groups: an exact label word beats a keyword prefix, and a
+  // group heading never outranks a better match under it.
+  it('ranks an exact label word above a keyword match in another group (owner 2026-12-08)', () => {
+    const removes = [
+      pageRegistry.registerPageCommand(landCommand),
+      pageRegistry.registerPageCommand(copyFolderCommand),
+      pageRegistry.registerKind({ id: 'workstream.work', title: 'Work', plugin: 'workstream', keywords: 'workstream asks changelog landed queued board' }),
+      pageRegistry.registerKind({ id: 'workspaces', title: 'Workspaces', plugin: 'workspace-jj' }),
+    ]
+    try {
+      const top = (query: string) => PaletteRows.rows({ query, context, actions: pageActions() }).map(row => row.label)[0]
+      assert.strictEqual(top('work'), 'Open Work', 'the label’s word beats a thread command whose keyword starts with it')
+      assert.strictEqual(top('settings'), 'Open settings')
+      assert.strictEqual(top('theme'), 'Theme: dark')
+      assert.strictEqual(top('land'), 'Land this thread into its base')
+      // A keyword match is still a match: it is listed, under the rows whose label names the query.
+      const work = PaletteRows.rows({ query: 'work', context, actions: pageActions() }).map(row => row.label)
+      assert.include(work, 'Land this thread into its base')
+      assert.include(work, "Copy the thread's folder path")
+      assert.isTrue(work.indexOf('Open Work') < work.indexOf('Land this thread into its base'))
+      assert.isTrue(work.indexOf('Open Work') < work.indexOf("Copy the thread's folder path"))
+    } finally {
+      for (const remove of removes.reverse()) remove()
+    }
+  })
+
   it('ranks the row whose label names the query above one whose keywords do (dogfood 2026-12-05 evening #6)', () => {
     const removeKind = pageRegistry.registerKind({ id: 'fleet.hosts', title: 'Fleet', plugin: 'fleet' })
     const removeSection = pageRegistry.registerSettingsSection({
@@ -241,23 +270,23 @@ describe('command palette rows', () => {
     assert.include(keys(true), 'action:run.retry')
   })
 
-  it('fuzzy-filters actions by label or keyword', () => {
+  it('filters actions by the words their label or keywords name, best match first', () => {
     const rows = rowsOf({ query: 'stop', context })
     assert.deepStrictEqual(
       rows.map(row => row.key),
       ['action:run.interrupt'],
     )
+    // A query names whole words (or their start): "sett" no longer lists "Replay this thread" for the letters it scatters.
     const settings = rowsOf({ query: 'sett', context })
     assert.deepStrictEqual(
       settings.map(row => row.key),
       [
         'action:settings.open',
+        'action:settings.section:setup',
+        'action:island.health',
         'action:settings.section:general',
         'action:settings.section:plugins',
-        'action:settings.section:setup',
         'action:settings.tab',
-        'action:island.health',
-        'action:thread.replay',
       ],
     )
     // A registered Settings island is listed for a query naming it, and never at rest: the strip has enough tabs.

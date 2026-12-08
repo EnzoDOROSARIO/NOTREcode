@@ -28,6 +28,84 @@ const wordsStart = (query: string, text: string) => {
     .every(part => words.some(word => word.startsWith(part)))
 }
 
+/** One word of a row's text, and where it starts: an earlier word reads as a better match. */
+interface RowWord {
+  readonly word: string
+  readonly at: number
+}
+
+const wordsIn = (text: string): ReadonlyArray<RowWord> => [...text.toLowerCase().matchAll(/[a-z0-9]+/gu)].map(match => ({ word: match[0], at: match.index }))
+
+/** How well one query word names one word of a row: the word itself, then one it starts, then one that holds it. */
+const wordMatch = (part: string, words: ReadonlyArray<RowWord>): { readonly tier: number; readonly at: number } | null => {
+  const exact = words.find(entry => entry.word === part)
+  if (exact !== undefined) return { tier: 3, at: exact.at }
+  const prefix = words.find(entry => entry.word.startsWith(part))
+  if (prefix !== undefined) return { tier: 2, at: prefix.at }
+  const inside = words.find(entry => entry.word.includes(part))
+  return inside === undefined ? null : { tier: 1, at: inside.at }
+}
+
+/**
+ * One row's quality for a query (owner 2026-12-08: "work" led with commands whose keywords said "workspace", above
+ * "Open Work"). Raycast and Linear rank by match quality across groups: a word the label names exactly beats one it
+ * starts, which beats a keyword's or a description's, and the earliest match in the shortest label wins a tie. A query
+ * word no label, keyword or description names leaves the row out.
+ */
+const qualityOf = (row: PaletteRow, query: string): { readonly tier: number; readonly at: number } | null => {
+  const parts = query
+    .toLowerCase()
+    .split(/[^a-z0-9]+/u)
+    .filter(part => part !== '')
+  if (parts.length === 0) return null
+  const label = wordsIn(row.label)
+  const keywords = wordsIn(row.keywords ?? '')
+  const description = wordsIn(row.description)
+  let tier = Number.POSITIVE_INFINITY
+  let at = 0
+  for (const part of parts) {
+    const own = wordMatch(part, label)
+    // A label match outranks every keyword one (4× the tiers), and a description is the last fallback.
+    let best = own === null ? null : { tier: own.tier * 4, at: own.at }
+    if (best === null) {
+      const keyword = wordMatch(part, keywords)
+      if (keyword !== null) best = { tier: keyword.tier, at: keyword.at }
+    }
+    if (best === null) {
+      const described = wordMatch(part, description)
+      if (described !== null) best = { tier: described.tier - 4, at: described.at }
+    }
+    if (best === null) return null
+    tier = Math.min(tier, best.tier)
+    at += best.at
+  }
+  return { tier, at }
+}
+
+/**
+ * The rows a query names, best match first, as Raycast's and Linear's command menus order them: the group never puts a
+ * worse match above a better one, and this palette's own group (what the focused thread can do now) leads a tie.
+ */
+const rankRows = (rows: ReadonlyArray<PaletteRow>, query: string): ReadonlyArray<PaletteRow> => {
+  const needle = query.trim()
+  if (needle === '') return rows
+  const contextual = (row: PaletteRow) => (row.group === groups.context ? 0 : 1)
+  return rows
+    .flatMap((row, index) => {
+      const quality = qualityOf(row, needle)
+      return quality === null ? [] : [{ row, index, quality }]
+    })
+    .sort(
+      (left, right) =>
+        right.quality.tier - left.quality.tier ||
+        left.row.label.length - right.row.label.length ||
+        left.quality.at - right.quality.at ||
+        contextual(left.row) - contextual(right.row) ||
+        left.index - right.index,
+    )
+    .map(entry => entry.row)
+}
+
 /**
  * The shell actions' rows for this context. A row marked `onQuery` (the theme switch, the profile picker) is listed
  * only for a query whose every word starts one of its own ("dark", "theme", "profile"): a subsequence would offer
@@ -257,28 +335,20 @@ export class PaletteRows {
     if (chosen !== undefined) return listed(chosen, Number.POSITIVE_INFINITY)
     if (tab === everything && query === PaletteScopes.help) return prefixRows(scoped.scopes)
     const actionsOf = (page?: string) =>
-      fuzzyRank(
-        actionRows({ actions: input.actions ?? [], query: { ...input.context, query: input.query }, queried: input.queried ?? {}, page }),
-        query,
-        row => `${row.label} ${row.keywords}`,
-        row => row.label,
-      )
+      rankRows(actionRows({ actions: input.actions ?? [], query: { ...input.context, query: input.query }, queried: input.queried ?? {}, page }), query)
     const object = input.object ?? []
     if (tab === objectPage) return fuzzyRank(object, query, row => `${row.label} ${row.keywords}`)
     if (tab.startsWith('page:')) return actionsOf(tab)
     // ⌘K on a row: its curated actions (eight at most) lead Everything, as This thread leads, the query ranking them too.
     const leading = query === '' ? object : fuzzyRank(object, query, row => `${row.label} ${row.keywords}`)
-    // A contextual row leads, so a query earns it by its words, not by letters scattered over its label (owner round 28:
-    // "settings" spelled across "this thread into its … integrate … ship" put Land first). Raycast and Linear rank their
-    // contextual commands only among what the query names.
+    // A query earns a contextual row by its words, not by letters scattered over its label (owner round 28: "settings"
+    // spelled across "this thread into its … integrate … ship" put Land first), and `rankRows` leads it only on a tie.
     const actions = actionsOf().filter(row => row.group !== groups.context || query === '' || wordsStart(query, `${row.label} ${row.keywords}`))
-    // Linear's contextual commands first: what the focused thread can do now leads the rows the query names.
-    const ordered = [...actions.filter(row => row.group === groups.context), ...actions.filter(row => row.group !== groups.context)]
     // Operation forms live under `>` alone (owner round 28 #14): most operations ask for fields no picker fills, so
     // Everything, like Raycast's root search and Linear's menu, lists only commands that run with what is on screen, and
     // one row that opens the operations a query names, as VS Code's Quick Open keeps commands behind `>`.
     const tools = query === '' ? [] : rankTools(toolRows(input.tools ?? []), query, input.context.threadId !== '')
-    if (tab === commandsOnly) return [...ordered, ...tools]
+    if (tab === commandsOnly) return [...actions, ...tools]
     // A pasted id, or a link that carries one, names a row: it leads, once, as Linear's ⌘K jumps to a pasted issue; the
     // other tabs' rows that open the same target (the Messages hit of that thread) step aside.
     const linked = new Set([query, ...(URL.parse(query)?.searchParams.values() ?? [])])
@@ -288,12 +358,12 @@ export class PaletteRows {
       const rest = scoped.scopes.flatMap(scope =>
         scopeRows(scope, (scoped.rows[scope.id] ?? []).filter(row => row.target !== named.target).slice(0, everythingPerScope), scope.title),
       )
-      return [...scopeRows(namer, [named], namer.title), ...leading, ...ordered, ...tools, ...rest]
+      return [...scopeRows(namer, [named], namer.title), ...leading, ...actions, ...tools, ...rest]
     }
     const scopes = scoped.scopes.flatMap(scope => listed(scope, everythingPerScope))
-    if (query !== '') return [...leading, ...ordered, ...scopes, ...operationsRow(query, tools.length)]
-    const context = ordered.filter(row => row.group === groups.context)
-    return [...leading, ...context, ...scopes, ...ordered.filter(row => row.group !== groups.context)]
+    if (query !== '') return [...leading, ...actions, ...scopes, ...operationsRow(query, tools.length)]
+    const context = actions.filter(row => row.group === groups.context)
+    return [...leading, ...context, ...scopes, ...actions.filter(row => row.group !== groups.context)]
   }
 
   static readonly objectRows = objectRows

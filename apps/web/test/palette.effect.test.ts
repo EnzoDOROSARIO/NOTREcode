@@ -248,8 +248,10 @@ describe('the palette lists and runs', () => {
       const newThread = Locator.attr('data-value', 'action:thread.new')
       s.expect(Locator.inside(newThread, Locator.attr('aria-label', 'Shortcut G then N'))).toExist()
       s.expect(Locator.inside(newThread, Locator.tag('kbd'))).toHaveCount(2)
-      s.type(input, 'nth')
-      s.resolve(ReadScopes, found('nth'))
+      // A query names whole words (palette-rows.ts ranks by them): "new" marks the three characters of the label's own word,
+      // where a scattered "nth" no longer lists the row at all.
+      s.type(input, 'new')
+      s.resolve(ReadScopes, found('new'))
       s.expect(Locator.inside(newThread, Locator.tag('mark'))).toHaveCount(3)
     }),
   )
