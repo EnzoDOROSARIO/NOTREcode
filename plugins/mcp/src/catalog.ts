@@ -1,6 +1,14 @@
 import { type AnyOperation, isUnaryOperation, Kernel } from '@maocode/kernel'
 import { Context, Effect, Option, Schema } from 'effect'
-import { type Exposure, type ResourceDescriptor, type ToolDescriptor, type ToolExposure, toolsExposed, type ToolsListInput } from './contracts.ts'
+import {
+  type Exposure,
+  type ResourceDescriptor,
+  type ToolDescriptor,
+  type ToolExposure,
+  toolDisplayName,
+  toolsExposed,
+  type ToolsListInput,
+} from './contracts.ts'
 
 /**
  * What the harness offers out of the box: reads of its own state, starting a thread and posting to it (what a remote
@@ -117,6 +125,8 @@ const describeTool = (operation: AnyOperation, exposure: ToolExposure | undefine
   const kind = operation.kind === 'query' ? 'query' : 'mutation'
   describes?.describe(operation.id)
   // A descriptor carries a title, a render spec, CLI naming or completions only when the exposure sets them.
+  // A tool with no declared title is named by its description's first sentence: a reader picking tools in Settings
+  // lists a name, never only the raw operation id (`mcp.surface.core`).
   const optional: { -readonly [Key in 'title' | 'render' | 'cli' | 'complete' | 'audience']?: ToolDescriptor[Key] } = {}
   if (exposure?.title !== undefined) optional.title = exposure.title
   if (exposure?.render !== undefined) optional.render = exposure.render
@@ -194,7 +204,11 @@ export const listTools = (input: ToolsListInput) =>
     const describes = Option.getOrUndefined(yield* Effect.serviceOption(ToolDescribes))
     const selected = yield* selectTools(input)
     return {
-      tools: selected.entries.map(entry => describeTool(entry.operation, entry.exposure, describes)),
+      // Each tool carries a title: the exposure's, else its description's first sentence, so Settings lists a name.
+      tools: selected.entries.map(entry => {
+        const described = describeTool(entry.operation, entry.exposure, describes)
+        return described.title === undefined ? { ...described, title: toolDisplayName(entry.operation.description ?? entry.operation.id) } : described
+      }),
       resources: selected.resources,
     }
   })

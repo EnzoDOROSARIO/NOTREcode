@@ -2,6 +2,7 @@ import { contribute, defineOperation } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
 import { CliNaming } from '@maocode/runtime-contracts/cli-naming'
 import { RenderSpec } from '@maocode/runtime-contracts/render'
+import { settingSourceKey } from '@maocode/runtime-contracts/settings'
 
 /**
  * Where a field's candidate values come from: the `id` (or `name`) of each row of an exposed list operation's output, or
@@ -211,10 +212,25 @@ export type SurfaceMode = typeof SurfaceMode.Type
  * progressive surface past either. Every exposed tool stays reachable through `tools.search`, `tools.describe` and
  * `tools.call` either way.
  */
+/**
+ * A tool's name for a person when its exposure declares none: its description's first sentence, cut to a title's
+ * length (`List threads, newest first.` → `List threads, newest first`). The catalogue's titles and the settings form's
+ * chips both read it, so one rule names a tool everywhere it is picked.
+ */
+export const toolDisplayName = (text: string): string => {
+  // Already a name (a free-typed client, `gemini-cli`): no sentence to cut, and the id itself is what it is.
+  if (!/\s/u.test(text.trim())) return text.trim()
+  const [first = ''] = text.split(/(?<=[.!?])\s/u)
+  const cut = first.trim().replace(/[.!?]$/u, '')
+  return cut.length <= 80 ? cut : `${cut.slice(0, 77).trimEnd()}…`
+}
+
 export const ToolSurface = Schema.Struct({
   mode: Schema.optionalKey(SurfaceMode),
   /** Always-listed tools in the progressive surface: operation ids or `prefix.*`. Default: the harness's thread, message and inbox basics. */
-  core: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  core: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
+    [settingSourceKey]: { operation: 'tools.list', path: 'tools', id: 'operation', label: 'title' },
+  }),
   /** `auto` goes progressive past this many tools. Default 40. */
   maxTools: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))),
   /** `auto` goes progressive past this many estimated tokens of tool definitions (4 characters per token). Default 10 000. */
@@ -224,7 +240,7 @@ export const ToolSurface = Schema.Struct({
    * `['claude-code', 'maocode']` (Claude Code's tool search is on by default; maocode agents search `mcp.*`); `[]` gives
    * every client the same surface.
    */
-  flatClients: Schema.optionalKey(Schema.Array(Schema.String)),
+  flatClients: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ [settingSourceKey]: { operation: 'tools.surface', path: 'flatClients' } }),
 })
 export type ToolSurface = typeof ToolSurface.Type
 

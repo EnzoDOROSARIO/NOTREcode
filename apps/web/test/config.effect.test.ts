@@ -456,17 +456,34 @@ describe('Settings › Config on Effect UI', () => {
         )
         .expect(Locator.attr('data-setting-pick', 'agent.run'))
         .toExist()
-      const options = selectProps(s.get(row('budgets.operations')), fieldId('budgets.operations', ['$add']))?.options.map(option => option.value)
-      assert.deepStrictEqual(options, ['models.invoke', 'code.run'])
+      // Every word the source knows but the value does not hold is one click away, under the name its declaration gives.
+      const offered = s.all(Locator.attr('data-setting-offer')).length
+      assert.strictEqual(offered, 2, 'models.invoke and code.run are offered; agent.run is already a chip')
+      s.click(Locator.attr('data-setting-offer', 'code.run'))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'budgets.operations', value: ['agent.run', 'code.run'] }))
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'budgets.operations', message: 'scene' }))
+      const again = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'budgets' })
+      again
+        .resolve(LoadConfig, loadedOps)
+        .resolve(
+          LoadSource,
+          ConfigMessage.LoadedSource({ key: JSON.stringify(['operations.list', null]), items: ['agent.run'].map(id => ({ id, label: 'Run an agent' })) }),
+        )
+        // A chip reads the name its declaration gives it, the id quiet after it.
+        .expect(Locator.attr('data-setting-pick', 'agent.run'))
+        .toHaveText(/^Run an agentagent\.run/)
       s.click(HtmlLocator.role('button', { name: 'Remove agent.run' }))
-        .expectExact(SetConfigValue.make({ scope: null, key: 'budgets.operations', value: [] }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'budgets.operations', value: ['code.run'] }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'budgets.operations', message: 'scene' }))
       const unreadable = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'budgets' })
       unreadable
         .resolve(LoadConfig, loadedOps)
         .resolve(LoadSource, ConfigMessage.LoadedSource({ key: JSON.stringify(['operations.list', null]), items: null }))
-        .expect(Locator.attr('data-setting-token', 'agent.run'))
+        // A declared source that could not be read keeps the words as chips and says what to do, never a dead picker.
+        .expect(Locator.attr('data-setting-unread', 'budgets.operations'))
         .toExist()
+        .expect(Locator.attr('data-setting-unread', 'budgets.operations'))
+        .toHaveText(/could not be read/)
     }),
   )
 

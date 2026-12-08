@@ -375,7 +375,10 @@ const shapeBody = (schema: Schema.Json, options: { readonly secret: boolean } = 
           description: text('description'),
           title: text('title'),
         } satisfies ObjectField
-        return fallback === undefined ? entry : { ...entry, default: fallback }
+        const declared = fallback === undefined ? entry : { ...entry, default: fallback }
+        // A field may name the known words its own list picks from (`core`, `flatClients`): the form reads it.
+        const fieldSource = sourceOf(annotations ?? {})
+        return fieldSource === undefined ? declared : { ...declared, shape: { ...declared.shape, source: fieldSource } as Shape }
       }),
     } satisfies Shape
     return source === undefined ? shape : { ...shape, source }
