@@ -126,6 +126,26 @@ const resolveProfile = (environment: Readonly<Record<string, string | null>>) =>
 const inherited = (env: Readonly<Record<string, string | undefined>>) =>
   Object.fromEntries(Object.entries(env).flatMap(([key, value]) => (value === undefined ? [] : [[key, value] as const])))
 
+/**
+ * The environment a CLI child gets: the caller's terminal variables, the account profile over them, and the MCP gateway's
+ * last. A profile variable set to `null` **clears** the caller's copy of it (the Claude profile drops an inherited API key
+ * that would bill the API instead of the subscription), so the cleared name leaves the map: the child's environment Schema
+ * takes strings, and an `undefined` value fails the spawn instead of clearing the variable (an adopted Claude profile made
+ * every turn a SchemaError, measured 2026-12-08).
+ */
+export const spawnEnvironment = (input: {
+  readonly environment: Readonly<Record<string, string | null>>
+  readonly profile: Readonly<Record<string, string | undefined>>
+  readonly terminal: Readonly<Record<string, string | undefined>> | undefined
+  readonly gateway: Readonly<Record<string, string>>
+}): Record<string, string> => {
+  const layers = [input.terminal ?? {}, input.profile, input.gateway]
+  const cleared = new Set(Object.entries(input.environment).flatMap(([name, value]) => (value === null ? [name] : [])))
+  return Object.fromEntries(
+    layers.flatMap(layer => Object.entries(layer)).flatMap(([name, value]) => (value === undefined || cleared.has(name) ? [] : [[name, value] as const])),
+  )
+}
+
 /** One call a CLI asks permission for mid-turn: the row's call id, tool name and what the call would do. */
 export interface PermissionRequest {
   readonly callId: string
@@ -176,7 +196,7 @@ export const runExternalProcess = <E>(
       const profile = yield* resolveProfile(request.environment)
       const gateway =
         request.mcpGateway == null || request.protocol.gatewayEnvironment === undefined ? {} : request.protocol.gatewayEnvironment(request.mcpGateway)
-      const environment = terminal === undefined ? { ...profile, ...gateway } : { ...terminal, ...profile, ...gateway }
+      const environment = spawnEnvironment({ environment: request.environment, profile, terminal, gateway })
       const encoder = new TextEncoder()
       const answers = yield* Queue.unbounded<string, Cause.Done>()
       const turnEnded = prompt?.turnEnds()
