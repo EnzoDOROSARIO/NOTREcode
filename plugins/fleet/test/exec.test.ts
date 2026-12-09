@@ -40,7 +40,7 @@ const waitUntilGone = (pid: number) =>
 
 /** A worker whose `onMessage` is observable, so a test can prove the coordinator sent `Cancel`. */
 const startObservedWorker = Effect.fn('exec test worker')(function* (input: { readonly workerId: string }) {
-  const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+  const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, minFreeDiskBytes: 1024 * 1024 })
   const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
   const enrollment = yield* kernel.invoke(fleetEnroll, {})
   const fs = yield* FileSystem.FileSystem
@@ -285,7 +285,7 @@ describe('fleet.exec', () => {
     () =>
       live(
         Effect.gen(function* () {
-          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, minFreeDiskBytes: 1024 * 1024 })
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
           const enrollment = yield* kernel.invoke(fleetEnroll, {})
           // An older worker: the same Hello a pre-streaming maocode sends, without the `streams` capability.

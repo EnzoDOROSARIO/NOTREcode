@@ -203,7 +203,7 @@ describe('fleet host roster', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const rejoinFile = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-forget-' }), 'fleet', 'rejoin-tokens.json')
-          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, rejoinFile })
+          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, minFreeDiskBytes: 1024 * 1024, rejoinFile })
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
           yield* kernel.invoke(fleetEnroll, { workerId: 'old-mac' })
           yield* kernel.invoke(fleetEnroll, { workerId: 'studio' })

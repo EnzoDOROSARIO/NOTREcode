@@ -22,7 +22,8 @@ const lifetime = Effect.fn('fleet durable lifetime')(function* (input: {
   readonly workers: number
   readonly prefix: string
 }) {
-  const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+  // A 1 MiB free-disk floor: the 8 GiB production default refuses every worker whose temp home sits on a small tmpfs.
+  const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, minFreeDiskBytes: 1024 * 1024 })
   const services = yield* Layer.build(Layer.mergeAll(SqlitePlatform.node({ filename: input.db }), Workspace.layer(input.root), ShellJobs.layer))
   const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator }), runsPlugin({ lease: 2_000, heartbeat: 500 })]).pipe(
     Effect.provideContext(services),

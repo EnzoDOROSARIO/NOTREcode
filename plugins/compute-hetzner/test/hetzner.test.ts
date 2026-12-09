@@ -60,7 +60,8 @@ const setup = Effect.fn('hetzner test setup')(function* (options: Omit<HetznerPl
   yield* fs.writeFileString(path.join(workspace, 'hello.txt'), 'hello from the workspace\n')
   const scope = yield* Effect.scope
   const context = yield* Effect.context<Layer.Success<typeof platformLayer>>()
-  const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+  // A 1 MiB free-disk floor: the 8 GiB production default refuses every worker whose temp home sits on a small tmpfs.
+  const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, minFreeDiskBytes: 1024 * 1024 })
   // The stub plays the cloud: a created server "boots" by running the worker its user data describes, in-process.
   const boot = (server: StubServer) =>
     Effect.gen(function* () {

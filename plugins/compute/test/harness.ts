@@ -60,4 +60,5 @@ export const boot = Effect.fn('compute test boot')(function* (input: {
   return kernel
 })
 
-export const coordinator = makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+// A 1 MiB free-disk floor: the 8 GiB production default refuses every worker whose temp home sits on a small tmpfs.
+export const coordinator = makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, minFreeDiskBytes: 1024 * 1024 })

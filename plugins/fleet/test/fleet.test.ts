@@ -388,7 +388,7 @@ describe.concurrent('fleet', () => {
       live(
         Effect.gen(function* () {
           // No coordinator is passed in: the plugin builds (and scopes) its own, as the runtime's built-in does.
-          const kernel = yield* makeKernel([hostedFleetPlugin({ listen: { port: 0 }, leaseTtlMs: 10_000, heartbeatMs: 1_000 })])
+          const kernel = yield* makeKernel([hostedFleetPlugin({ listen: { port: 0 }, leaseTtlMs: 10_000, heartbeatMs: 1_000, minFreeDiskMb: 1 })])
           const enrollment = yield* kernel.invoke(fleetEnroll, {})
           assert.match(enrollment.url, /^ws:\/\/[^:]+:\d+$/)
 

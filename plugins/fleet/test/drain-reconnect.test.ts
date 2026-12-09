@@ -40,7 +40,7 @@ describe('fleet drain ends the worker it drained', () => {
     () =>
       live(
         Effect.gen(function* () {
-          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, minFreeDiskBytes: 1024 * 1024 })
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
           // Bound to w1 and spent by this join: the only way back is the rejoin token its Welcome hands out.
           const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'w1' })
@@ -99,7 +99,7 @@ describe('fleet drain ends the worker it drained', () => {
     () =>
       live(
         Effect.gen(function* () {
-          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, minFreeDiskBytes: 1024 * 1024 })
           const workspace = yield* makeWorkspace([])
           const setupServices = yield* Layer.build(Layer.merge(Workspace.layer('/fleet-installation'), ShellJobs.layer))
           const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator })]).pipe(Effect.provide(setupServices))

@@ -100,7 +100,8 @@ export const startCluster = Effect.fn('fleet cluster start')(function* (input: {
   /** More plugins beside the fleet, e.g. one that contributes to fleet.candidates as tailscale does. */
   readonly plugins?: ReadonlyArray<Plugin> | undefined
 }) {
-  const coordinator = yield* makeCoordinator({ leaseTtlMs: input.leaseTtlMs ?? 10_000, heartbeatMs: input.heartbeatMs ?? 1_000 })
+  // A 1 MiB free-disk floor: the 8 GiB production default refuses every worker whose temp home sits on a small tmpfs.
+  const coordinator = yield* makeCoordinator({ leaseTtlMs: input.leaseTtlMs ?? 10_000, heartbeatMs: input.heartbeatMs ?? 1_000, minFreeDiskBytes: 1024 * 1024 })
   const workspaceRoot = input.workspaceRoot ?? installationRoot
   const setupServices = yield* Layer.build(Layer.merge(Workspace.layer(workspaceRoot), ShellJobs.layer))
   const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator, costModel: input.costModel }), ...(input.plugins ?? [])]).pipe(
