@@ -1,9 +1,7 @@
 import { Clock, FileSystem, Path, Effect } from 'effect'
 import {
   type ActionResult,
-  type HeldCommit,
   type IgnoredFile,
-  type LandedState,
   type Leftover,
   type LeftoverAction,
   type LeftoverDetail,
@@ -11,7 +9,7 @@ import {
   LeftoverFailure,
   type PreviewItem,
 } from './contracts.ts'
-import { primaryReason, reasonsOf } from './reason.ts'
+import { Reasons } from './reason.ts'
 
 /**
  * The receipt and the judgement behind every write, kept out of the plugin's wiring so both can be tested as data.
@@ -26,14 +24,14 @@ const stableFacts = (item: Leftover) =>
     item.id,
     item.path ?? '',
     item.removable ? 'r' : 'k',
-    reasonsOf(item).join('+'),
+    Reasons.of(item).join('+'),
     String(item.commits ?? 0),
     String(item.ignoredFiles ?? 0),
     String(item.sizeBytes ?? -1),
   ].join(':')
 
 /** One receipt over a selection, by action, from the list as it is now. */
-export const receiptOf = (input: {
+const receiptOf = (input: {
   readonly action: LeftoverAction
   readonly ids: ReadonlyArray<string>
   readonly items: ReadonlyArray<Leftover>
@@ -107,8 +105,8 @@ const gone = (id: string): Leftover => ({
 })
 
 /** Whether one action can act on one leftover now, and why not: the one place every write re-checks it. */
-export const judgeOf = (action: LeftoverAction, item: Leftover): Judgement => {
-  const reasons = reasonsOf(item)
+const judgeOf = (action: LeftoverAction, item: Leftover): Judgement => {
+  const reasons = Reasons.of(item)
   const commits = item.commits ?? 0
   const files = item.ignoredFiles ?? 0
   const inUse = item.inUse ?? null
@@ -147,7 +145,7 @@ export const refusedToAgent = new LeftoverFailure({
 })
 
 /** The detail of one leftover from its owner's seam, or the reason the row cannot expand. */
-export const detailsOf = (
+const detailsOf = (
   input: { readonly ids: ReadonlyArray<string>; readonly olderThanDays: number; readonly project: string | null },
   invokeDetail: (input: {
     readonly ids: ReadonlyArray<string>
@@ -173,7 +171,7 @@ export const detailsOf = (
   )
 
 /** Copy the ignored files a leftover holds into `destination`, keeping its relative paths. */
-export const rescueFiles = (input: {
+const rescueFiles = (input: {
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   readonly home: string
@@ -213,11 +211,11 @@ interface Results {
 }
 
 /** Everything a write did not answer is reported, never assumed done. */
-export const resultsOf = (ids: ReadonlyArray<string>, answered: ReadonlyMap<string, ActionResult>): Results => ({
+const resultsOf = (ids: ReadonlyArray<string>, answered: ReadonlyMap<string, ActionResult>): Results => ({
   results: ids.map(id => answered.get(id) ?? { id, done: false, message: 'Not a current leftover: run leftovers.list again.' }),
 })
 
-export const groupIdsByKind = (ids: ReadonlyArray<string>): ReadonlyMap<string, ReadonlyArray<string>> => {
+const groupIdsByKind = (ids: ReadonlyArray<string>): ReadonlyMap<string, ReadonlyArray<string>> => {
   const groups = new Map<string, Array<string>>()
   for (const id of ids) {
     const kind = id.slice(0, id.indexOf(':'))
@@ -226,5 +224,12 @@ export const groupIdsByKind = (ids: ReadonlyArray<string>): ReadonlyMap<string, 
   return groups
 }
 
-/** The primary reason, as the CLI prints it beside a row. */
-export { primaryReason }
+/** The receipt, the judgement and the bulk helpers the plugin's writes share: one namespace, so a write and its preview agree by construction. */
+export class Actions {
+  static readonly receiptOf = receiptOf
+  static readonly judgeOf = judgeOf
+  static readonly detailsOf = detailsOf
+  static readonly rescueFiles = rescueFiles
+  static readonly resultsOf = resultsOf
+  static readonly groupIdsByKind = groupIdsByKind
+}

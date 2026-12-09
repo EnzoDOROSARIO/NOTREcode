@@ -23,15 +23,21 @@ const Removal = Schema.Struct({
   outcomes: Schema.Array(Schema.Struct({ id: Schema.String, removed: Schema.Boolean, message: Schema.String })),
 })
 
+/** A diagnostic row's payload: the kind it names. */
+const KindRow = Schema.Struct({ kind: Schema.String })
+
+/** An item row's payload: the id it names. */
+const IdRow = Schema.Struct({ id: Schema.String })
+
 /** The kind a diagnostic row names; `null` on an item row, which names an id instead. */
 const kindOf = (row: ScreenRow): string | null => {
-  const decoded = Schema.decodeUnknownResult(Schema.Struct({ kind: Schema.String }))(row.data)
+  const decoded = Schema.decodeUnknownResult(KindRow)(row.data)
   return Result.isSuccess(decoded) ? decoded.success.kind : null
 }
 
 /** The id a removal takes, or `null` on a row that names none: a kind that could not be read listed nothing to remove. */
 const idOf = (row: ScreenRow): string | null => {
-  const decoded = Schema.decodeUnknownResult(Schema.Struct({ id: Schema.String }))(row.data)
+  const decoded = Schema.decodeUnknownResult(IdRow)(row.data)
   return Result.isSuccess(decoded) ? decoded.success.id : null
 }
 

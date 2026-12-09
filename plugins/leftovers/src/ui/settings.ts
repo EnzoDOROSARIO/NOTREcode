@@ -1,4 +1,4 @@
-import { Component, UiSchema } from '@effect/ui'
+import { UiSchema } from '@effect/ui'
 import { Schema } from 'effect'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
@@ -6,7 +6,6 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { classes, settingsNote } from '@maocode/web-plugin/design'
-import { panelIcons } from '@maocode/web-plugin/panel'
 
 /**
  * Settings › Leftovers, now only the settings: the plugin's own config form is drawn under this island (the Settings

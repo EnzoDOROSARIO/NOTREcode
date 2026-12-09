@@ -11,11 +11,11 @@ import type { Leftover } from './contracts.ts'
  */
 
 /** Every reason a leftover can need a decision, in precedence order. */
-export const leftoverReasons = ['in-use', 'unlanded', 'ignored-files', 'unreadable'] as const
+const leftoverReasons = ['in-use', 'unlanded', 'ignored-files', 'unreadable'] as const
 export type LeftoverReason = (typeof leftoverReasons)[number]
 
 /** The reasons one leftover carries, most protecting first. */
-export const reasonsOf = (item: Leftover): ReadonlyArray<LeftoverReason> => {
+const reasonsOf = (item: Leftover): ReadonlyArray<LeftoverReason> => {
   const reasons: Array<LeftoverReason> = []
   if ((item.inUse ?? null) !== null) reasons.push('in-use')
   if ((item.commits ?? 0) > 0) reasons.push('unlanded')
@@ -26,19 +26,23 @@ export const reasonsOf = (item: Leftover): ReadonlyArray<LeftoverReason> => {
 }
 
 /** Nothing to lose: no holder, no unlanded work, no ignored file, no doubt. */
-export const isSafe = (item: Leftover): boolean => reasonsOf(item).length === 0
+const isSafe = (item: Leftover): boolean => reasonsOf(item).length === 0
 
 /** The one reason a row groups under: the most protecting one, or `safe` when there is none. */
-export const primaryReason = (item: Leftover): LeftoverReason | 'safe' => reasonsOf(item)[0] ?? 'safe'
+const primaryReason = (item: Leftover): LeftoverReason | 'safe' => reasonsOf(item)[0] ?? 'safe'
+
+/** The reason API the panel, the chips and the Storage panel read: one namespace, so no two screens can disagree. */
+export class Reasons {
+  static readonly of = reasonsOf
+  static readonly isSafe = isSafe
+  static readonly primary = primaryReason
+}
 
 /** What a person reads beside a row's reason, in the words the group header uses. */
-export const reasonLabels: Readonly<Record<LeftoverReason | 'safe', string>> = {
+export const reasonLabels = {
   'in-use': 'In use',
   unlanded: 'Holds work',
   'ignored-files': 'Ignored files',
   unreadable: 'Unreadable',
   safe: 'Safe',
-}
-
-/** The group order of the board: what needs the person first, the free money last (Linear's triage order, inverted so the easy win is one key away). */
-export const reasonOrder: ReadonlyArray<LeftoverReason | 'safe'> = ['unlanded', 'ignored-files', 'unreadable', 'safe']
+} satisfies Readonly<Record<LeftoverReason | 'safe', string>>

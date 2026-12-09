@@ -87,7 +87,7 @@ export const Leftover = Schema.Struct({
 export type Leftover = typeof Leftover.Type
 
 /** What every scan narrows by: a grace period, and one project when the caller named one. */
-export const Criteria = Schema.Struct({
+const Criteria = Schema.Struct({
   /** A leftover younger than this many days is left alone: the caller just stopped using it. */
   olderThanDays: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** The project to scan, or null for every project this installation knows. */

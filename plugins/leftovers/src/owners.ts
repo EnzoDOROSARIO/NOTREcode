@@ -31,50 +31,51 @@ export interface Owners {
 }
 
 /** A missing file is an empty ledger; anything else it cannot read is a doubt, and a doubt fails the caller. */
-const read = (deps: { readonly fs: FileSystem.FileSystem; readonly file: string }) =>
-  Effect.gen(function* () {
-    const text = yield* deps.fs.readFileString(deps.file).pipe(
-      Effect.map(Option.some),
-      Effect.catchIf(
-        error => error.reason._tag === 'NotFound',
-        () => Effect.succeed(Option.none<string>()),
+const read = Effect.fn('leftovers owners read')(function* (deps: { readonly fs: FileSystem.FileSystem; readonly file: string }) {
+  const text = yield* deps.fs.readFileString(deps.file).pipe(
+    Effect.map(Option.some),
+    Effect.catchIf(
+      error => error.reason._tag === 'NotFound',
+      () => Effect.succeed(Option.none<string>()),
+    ),
+    Effect.mapError(
+      failure(
+        `could not read the ownership ledger ${deps.file}`,
+        `Fix the permissions of ${deps.file} (or delete it to start an empty ledger), then run leftovers.list again: a ledger the preview cannot read would hide an orphan.`,
       ),
-      Effect.mapError(
-        failure(
-          `could not read the ownership ledger ${deps.file}`,
-          `Fix the permissions of ${deps.file} (or delete it to start an empty ledger), then run leftovers.list again: a ledger the preview cannot read would hide an orphan.`,
-        ),
+    ),
+  )
+  if (Option.isNone(text)) return []
+  return yield* decodeRecords(text.value).pipe(
+    Effect.mapError(
+      failure(
+        `the ownership ledger ${deps.file} is not a ledger`,
+        `Move ${deps.file} aside (the starters record theirs again on the next start), then run leftovers.list again.`,
       ),
-    )
-    if (Option.isNone(text)) return []
-    return yield* decodeRecords(text.value).pipe(
-      Effect.mapError(
-        failure(
-          `the ownership ledger ${deps.file} is not a ledger`,
-          `Move ${deps.file} aside (the starters record theirs again on the next start), then run leftovers.list again.`,
-        ),
-      ),
-    )
-  })
+    ),
+  )
+})
 
 /** Whole-file replacement through a temporary neighbour and a rename: a reader never sees half a ledger. */
-const write = (deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly file: string }, records: ReadonlyArray<OwnedRecord>) =>
-  Effect.gen(function* () {
-    yield* deps.fs
-      .makeDirectory(deps.path.dirname(deps.file), { recursive: true })
-      .pipe(Effect.mapError(failure(`could not create ${deps.path.dirname(deps.file)}`, 'Check that the installation home is writable, then retry.')))
-    const suffix = Array.from(SecureRandom.randomBytesUnsafe(8), byte => byte.toString(16).padStart(2, '0')).join('')
-    const temporary = `${deps.file}.${suffix}.tmp`
-    yield* deps.fs
-      .writeFileString(temporary, `${JSON.stringify(records, null, 2)}\n`)
-      .pipe(Effect.mapError(failure(`could not write ${temporary}`, 'Check that the installation home is writable, then retry.')))
-    yield* deps.fs
-      .rename(temporary, deps.file)
-      .pipe(
-        Effect.mapError(failure(`could not replace ${deps.file}`, 'Another program may be writing the ledger: retry, or check who owns that file.')),
-        Effect.ensuring(deps.fs.remove(temporary, { force: true }).pipe(Effect.ignore)),
-      )
-  })
+const write = Effect.fn('leftovers owners write')(function* (
+  deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly file: string },
+  records: ReadonlyArray<OwnedRecord>,
+) {
+  yield* deps.fs
+    .makeDirectory(deps.path.dirname(deps.file), { recursive: true })
+    .pipe(Effect.mapError(failure(`could not create ${deps.path.dirname(deps.file)}`, 'Check that the installation home is writable, then retry.')))
+  const suffix = Array.from(SecureRandom.randomBytesUnsafe(8), byte => byte.toString(16).padStart(2, '0')).join('')
+  const temporary = `${deps.file}.${suffix}.tmp`
+  yield* deps.fs
+    .writeFileString(temporary, `${JSON.stringify(records, null, 2)}\n`)
+    .pipe(Effect.mapError(failure(`could not write ${temporary}`, 'Check that the installation home is writable, then retry.')))
+  yield* deps.fs
+    .rename(temporary, deps.file)
+    .pipe(
+      Effect.mapError(failure(`could not replace ${deps.file}`, 'Another program may be writing the ledger: retry, or check who owns that file.')),
+      Effect.ensuring(deps.fs.remove(temporary, { force: true }).pipe(Effect.ignore)),
+    )
+})
 
 /** The ledger of one installation home. Reads and writes are whole-file: only a caller that acts on what it read writes. */
 export const makeOwners = (deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly home: string }): Owners => {

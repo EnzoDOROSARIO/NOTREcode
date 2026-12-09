@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Leftover } from '../src/contracts.ts'
-import { judgeOf, receiptOf } from '../src/actions.ts'
-import { isSafe, primaryReason, reasonsOf } from '../src/reason.ts'
+import { Actions } from '../src/actions.ts'
+import { Reasons } from '../src/reason.ts'
 
 /** One leftover with every fact a row draws, so a test states only what it is about. */
 const leftover = (over: Partial<Leftover> & Pick<Leftover, 'id'>): Leftover => ({
@@ -33,26 +33,26 @@ const both = leftover({ id: 'workspace:t3', path: '/dev/w/t3', commits: 2, ignor
 
 describe('what a leftover needs decided', () => {
   it('reads safe as the absence of every reason, and lists the rest most protecting first', () => {
-    assert.deepStrictEqual(reasonsOf(safeCopy), [])
-    assert.strictEqual(isSafe(safeCopy), true)
-    assert.deepStrictEqual(reasonsOf(inUse), ['in-use'])
+    assert.deepStrictEqual(Reasons.of(safeCopy), [])
+    assert.strictEqual(Reasons.isSafe(safeCopy), true)
+    assert.deepStrictEqual(Reasons.of(inUse), ['in-use'])
     // Work is shown even while something holds the copy: the reason groups, it never hides a fact (round 2).
-    assert.deepStrictEqual(reasonsOf({ ...inUse, commits: 3 }), ['in-use', 'unlanded'])
-    assert.deepStrictEqual(reasonsOf(both), ['unlanded', 'ignored-files'])
-    assert.strictEqual(primaryReason(both), 'unlanded')
+    assert.deepStrictEqual(Reasons.of({ ...inUse, commits: 3 }), ['in-use', 'unlanded'])
+    assert.deepStrictEqual(Reasons.of(both), ['unlanded', 'ignored-files'])
+    assert.strictEqual(Reasons.primary(both), 'unlanded')
   })
 
   it('a kind that could not read its item is a doubt, never safe', () => {
     const unreadable = leftover({ id: 'workspace:t9', removable: false, blocker: 'its folder could not be read' })
-    assert.deepStrictEqual(reasonsOf(unreadable), ['unreadable'])
-    assert.strictEqual(isSafe(unreadable), false)
+    assert.deepStrictEqual(Reasons.of(unreadable), ['unreadable'])
+    assert.strictEqual(Reasons.isSafe(unreadable), false)
   })
 })
 
 describe('the receipt', () => {
   it('answers each action per item, and blocks what the action cannot do', () => {
     const items = [safeCopy, holdingWork, holdingFiles, inUse]
-    const remove = receiptOf({ action: 'remove', ids: items.map(item => item.id), items })
+    const remove = Actions.receiptOf({ action: 'remove', ids: items.map(item => item.id), items })
     assert.deepStrictEqual(
       remove.items.map(item => [item.id, item.outcome]),
       [
@@ -65,32 +65,32 @@ describe('the receipt', () => {
     assert.strictEqual(remove.counts.will, 1)
     assert.strictEqual(remove.bytes, 2_000_000_000)
     assert.match(remove.items[1]?.note ?? '', /land or abandon them first/u)
-    assert.strictEqual(judgeOf('land', holdingWork).outcome, 'will')
-    assert.strictEqual(judgeOf('land', inUse).outcome, 'blocked')
-    assert.strictEqual(judgeOf('rescue', holdingFiles).outcome, 'will')
-    assert.strictEqual(judgeOf('abandon', safeCopy).outcome, 'blocked')
+    assert.strictEqual(Actions.judgeOf('land', holdingWork).outcome, 'will')
+    assert.strictEqual(Actions.judgeOf('land', inUse).outcome, 'blocked')
+    assert.strictEqual(Actions.judgeOf('rescue', holdingFiles).outcome, 'will')
+    assert.strictEqual(Actions.judgeOf('abandon', safeCopy).outcome, 'blocked')
   })
 
   it('names an id that is no longer listed as skipped, and never counts it', () => {
-    const receipt = receiptOf({ action: 'remove', ids: ['workspace:gone'], items: [] })
+    const receipt = Actions.receiptOf({ action: 'remove', ids: ['workspace:gone'], items: [] })
     assert.strictEqual(receipt.items[0]?.outcome, 'skipped')
     assert.strictEqual(receipt.counts.will, 0)
     assert.strictEqual(receipt.blocked, null)
   })
 
   it('changes its token when a fact moved, so a write can refuse a stale receipt', () => {
-    const before = receiptOf({ action: 'remove', ids: [safeCopy.id], items: [safeCopy] })
-    const after = receiptOf({ action: 'remove', ids: [safeCopy.id], items: [{ ...safeCopy, sizeBytes: 1 }] })
-    const same = receiptOf({ action: 'remove', ids: [safeCopy.id], items: [safeCopy] })
+    const before = Actions.receiptOf({ action: 'remove', ids: [safeCopy.id], items: [safeCopy] })
+    const after = Actions.receiptOf({ action: 'remove', ids: [safeCopy.id], items: [{ ...safeCopy, sizeBytes: 1 }] })
+    const same = Actions.receiptOf({ action: 'remove', ids: [safeCopy.id], items: [safeCopy] })
     assert.notStrictEqual(before.token, after.token)
     assert.strictEqual(before.token, same.token)
     // A selection that grew cannot reuse a receipt minted for one copy.
-    const wider = receiptOf({ action: 'remove', ids: [safeCopy.id, both.id], items: [safeCopy, both] })
+    const wider = Actions.receiptOf({ action: 'remove', ids: [safeCopy.id, both.id], items: [safeCopy, both] })
     assert.notStrictEqual(before.token, wider.token)
   })
 
   it('sums the bytes of the items it will act on, and says unknown rather than zero', () => {
-    const unknown = receiptOf({
+    const unknown = Actions.receiptOf({
       action: 'remove',
       ids: [leftover({ id: 'workspace:t8', path: '/dev/w/t8' }).id],
       items: [leftover({ id: 'workspace:t8', path: '/dev/w/t8' })],
@@ -100,16 +100,16 @@ describe('the receipt', () => {
   })
 
   it('keeps a rescue only for the ignored files a copy holds', () => {
-    assert.strictEqual(judgeOf('rescue', holdingFiles).outcome, 'will')
-    assert.strictEqual(judgeOf('rescue', safeCopy).outcome, 'blocked')
+    assert.strictEqual(Actions.judgeOf('rescue', holdingFiles).outcome, 'will')
+    assert.strictEqual(Actions.judgeOf('rescue', safeCopy).outcome, 'blocked')
   })
 })
 
 describe('the sizes a row draws', () => {
   it('never turns a missing measurement into zero', () => {
     const unmeasured = leftover({ id: 'workspace:t7', path: '/dev/w/t7' })
-    assert.strictEqual(primaryReason(unmeasured), 'safe')
-    const receipt = receiptOf({ action: 'remove', ids: [unmeasured.id], items: [unmeasured] })
+    assert.strictEqual(Reasons.primary(unmeasured), 'safe')
+    const receipt = Actions.receiptOf({ action: 'remove', ids: [unmeasured.id], items: [unmeasured] })
     assert.strictEqual(receipt.bytes, null)
   })
 })

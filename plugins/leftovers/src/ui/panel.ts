@@ -31,7 +31,7 @@ import {
   leftoversRemove,
   leftoversRescue,
 } from '../contracts.ts'
-import { type LeftoverReason, primaryReason, reasonLabels, reasonsOf } from '../reason.ts'
+import { type LeftoverReason, reasonLabels, Reasons } from '../reason.ts'
 
 /**
  * The Leftovers panel (owner round 84; `docs/research/leftovers-panel-2026-12-07.md`): one table over every abandoned
@@ -609,7 +609,7 @@ const visible = (model: typeof PanelModel.Type): ReadonlyArray<Leftover> => {
     .split(/\s+/u)
     .filter(word => word !== '')
   return model.items.filter(item => {
-    const reasons = reasonsOf(item)
+    const reasons = Reasons.of(item)
     if (!matchesReason(model.reason, reasons)) return false
     if (model.kind !== '' && item.kind !== model.kind) return false
     if (model.path !== '' && item.path !== model.path && item.id !== model.path) return false
@@ -660,7 +660,7 @@ const totalOf = (items: ReadonlyArray<Leftover>): number | null => {
 }
 
 const countReason = (items: ReadonlyArray<Leftover>, reason: string): number =>
-  items.filter(item => (reason === 'safe' ? reasonsOf(item).length === 0 : reasonsOf(item).some(each => each === reason))).length
+  items.filter(item => (reason === 'safe' ? Reasons.of(item).length === 0 : Reasons.of(item).some(each => each === reason))).length
 
 const detailOf = (model: typeof PanelModel.Type, id: string): LeftoverDetail | null | undefined => model.details[id]
 
@@ -700,7 +700,7 @@ const labelOfReason = (key: string): string | undefined => reasonLabelOf.get(key
 const groupKeyOf = (group: string, item: Leftover): string => {
   if (group === 'kind') return item.kind
   if (group === 'project') return item.project ?? 'No project'
-  return primaryReason(item)
+  return Reasons.primary(item)
 }
 
 /** The section titles, GitHub's "Active" / "Stale" in this panel's words: what is at stake, then what is safe to remove. */
@@ -731,7 +731,7 @@ const holdsOf = (item: Leftover): string => {
     item.inUse === null || item.inUse === undefined ? null : `used by ${item.inUse.by}${item.inUse.pid === null ? '' : ` ${String(item.inUse.pid)}`}`,
     (item.commits ?? 0) === 0 ? null : TextKit.plural({ count: item.commits ?? 0, one: 'commit' }),
     (item.ignoredFiles ?? 0) === 0 ? null : TextKit.plural({ count: item.ignoredFiles ?? 0, one: 'ignored file' }),
-    reasonsOf(item).includes('unreadable') ? 'not readable' : null,
+    Reasons.of(item).includes('unreadable') ? 'not readable' : null,
   ].filter((part): part is string => part !== null)
   if (parts.length === 0) return 'nothing'
   const [first = '', ...rest] = parts
@@ -760,7 +760,7 @@ const verbNotes = { land: 'keeps a bookmark', abandon: 'undoable', rescue: 'copi
 
 /** The row's own action, as GitHub's trash-and-`⋯`: the one verb its state points at, then the drawer. */
 const rowActions = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, item: Leftover) => {
-  const verb = verbFor(item, reasonsOf(item))
+  const verb = verbFor(item, Reasons.of(item))
   const open = model.expanded === item.id
   return h.div.class(styles.actions).children(
     verb === undefined
@@ -836,7 +836,7 @@ const fileRows = (h: Html.H<typeof PanelMessage.Type>, files: LeftoverDetail['fi
 /** The drawer under an opened row: where it is, the work and files it holds as lines, and the verbs the row has no room for. */
 const detailView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, item: Leftover) => {
   const detail = detailOf(model, item.id)
-  const reasons = reasonsOf(item)
+  const reasons = Reasons.of(item)
   const primary = verbFor(item, reasons)
   const others = (['abandon', 'remove'] as const).filter(
     verb => verb !== primary && (verb === 'abandon' ? reasons.includes('unlanded') : reasons.includes('ignored-files') && !reasons.includes('unlanded')),
@@ -873,7 +873,7 @@ const detailView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMode
 }
 
 const rowView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, item: Leftover, largest: number) => {
-  const reason = primaryReason(item)
+  const reason = Reasons.primary(item)
   const hasSize = (item.sizeBytes ?? null) !== null
   const open = model.expanded === item.id
   const selected = model.selected.includes(item.id)
@@ -1032,7 +1032,7 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
 const selectionBar = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type) => {
   const chosen = model.items.filter(item => model.selected.includes(item.id))
   const known = totalOf(chosen)
-  const safe = chosen.filter(item => reasonsOf(item).length === 0).length
+  const safe = chosen.filter(item => Reasons.of(item).length === 0).length
   const action = (verb: LeftoverAction) =>
     Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PanelMessage.Asked({ action: verb }) })
       .attr('data-bulk-action', verb)
@@ -1259,7 +1259,7 @@ export const PanelNoDeps = PanelDef.make({
   view: (h, model) => {
     const rows = sorted(model, visible(model))
     const groups = groupsOf(model, rows)
-    const safe = model.items.filter(item => reasonsOf(item).length === 0)
+    const safe = model.items.filter(item => Reasons.of(item).length === 0)
     const unread = model.kinds.filter(kind => kind.state !== 'ok')
     const empty = model.q === '' && model.reason === ''
     const largest = Math.max(0, ...rows.map(item => item.sizeBytes ?? 0))

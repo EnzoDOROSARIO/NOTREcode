@@ -10,7 +10,6 @@ import {
   type LeftoverAction,
   leftoverFailure,
   LeftoverFailure,
-  type LeftoverDetail,
   type LeftoverOwner,
   leftoversAbandon,
   leftoversAbandonWork,
@@ -30,11 +29,11 @@ import {
   leftoverKinds,
   type Outcome,
 } from './contracts.ts'
-import { detailsOf, groupIdsByKind, receiptOf, refusedToAgent, rescueFiles, resultsOf, staleMessage } from './actions.ts'
+import { Actions, refusedToAgent, staleMessage } from './actions.ts'
 import { ownedReap, ownedScan } from './owned.ts'
 import { makeOwners, type Owners } from './owners.ts'
 import { leftoversPanel, leftoversSettingsSection } from './ui-metadata.ts'
-import { reasonsOf } from './reason.ts'
+import { Reasons } from './reason.ts'
 
 export interface LeftoversOptions {
   /** The kinds to fan out over. Default: every kind this installation can list. */
@@ -65,14 +64,13 @@ interface Gated {
 const defaultOlderThanDays = 7
 
 /** `MAOCODE_HOME`, else `$HOME/.maocode`: where the ownership ledger of this installation lives. */
-const resolveHome = (configured: string | undefined) =>
-  Effect.gen(function* () {
-    if (configured !== undefined) return configured
-    const explicit = yield* Config.option(Config.String('MAOCODE_HOME'))
-    if (Option.isSome(explicit)) return explicit.value
-    const userHome = yield* Config.option(Config.String('HOME'))
-    return Option.isSome(userHome) ? `${userHome.value}/.maocode` : undefined
-  })
+const resolveHome = Effect.fn('leftovers resolve home')(function* (configured: string | undefined) {
+  if (configured !== undefined) return configured
+  const explicit = yield* Config.option(Config.String('MAOCODE_HOME'))
+  if (Option.isSome(explicit)) return explicit.value
+  const userHome = yield* Config.option(Config.String('HOME'))
+  return Option.isSome(userHome) ? `${userHome.value}/.maocode` : undefined
+})
 
 /**
  * Leftover state as one preview and one removal: `leftovers.list` fans out over the configured kinds, and
@@ -248,7 +246,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
             sizeBytes,
             inUse: inUse.state === 'in-use' ? { by: inUse.by ?? 'a session', pid: inUse.pid } : null,
           }
-          const reasons = reasonsOf(withFacts)
+          const reasons = Reasons.of(withFacts)
           return { ...withFacts, reasons: [...reasons] }
         })
 
@@ -294,7 +292,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         Effect.gen(function* () {
           const criteria = criteriaOf(input)
           const { items, kinds } = yield* list(wire(criteria))
-          return receiptOf({ action: input.action, ids: [...input.ids], items, kinds })
+          return Actions.receiptOf({ action: input.action, ids: [...input.ids], items, kinds })
         }).pipe(Effect.withSpan('leftovers preview', { attributes: { action: input.action, count: input.ids.length } }))
 
       /** One row's detail from its owner's seam; a kind with no owner says so on that row. */
@@ -303,8 +301,9 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           const criteria = criteriaOf(input)
           const kernel = yield* Kernel
           const details = yield* Effect.forEach(
-            groupIdsByKind(input.ids),
-            ([, ids]) => detailsOf({ ids, ...criteria }, detailInput => kernel.invoke(leftoversDetail, { ids: [...detailInput.ids], ...wire(criteria) })),
+            Actions.groupIdsByKind(input.ids),
+            ([, ids]) =>
+              Actions.detailsOf({ ids, ...criteria }, detailInput => kernel.invoke(leftoversDetail, { ids: [...detailInput.ids], ...wire(criteria) })),
             { concurrency: 4 },
           )
           return { details: details.flat() }
@@ -342,7 +341,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           const kernel = yield* Kernel
           const answered = new Map<string, ActionResult>([...refused].map(([id, message]) => [id, { id, done: false, message }]))
           yield* Effect.forEach(
-            groupIdsByKind([...ready.keys()]),
+            Actions.groupIdsByKind([...ready.keys()]),
             ([kind, ids]) =>
               kernel.invoke(leftoversLandWork, { ids: [...ids], ...wire(criteriaOf(input)) }).pipe(
                 Effect.map(results => {
@@ -356,7 +355,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
               ),
             { concurrency: 2 },
           ).pipe(Effect.withSpan('leftovers land', { attributes: { count: ready.size } }))
-          return resultsOf(input.ids, answered)
+          return Actions.resultsOf(input.ids, answered)
         })
 
       /** Drops each kind's held commits through its owner's `leftovers.abandonWork` (reversible with `vcs.undo`). */
@@ -366,7 +365,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           const kernel = yield* Kernel
           const answered = new Map<string, ActionResult>([...refused].map(([id, message]) => [id, { id, done: false, message }]))
           yield* Effect.forEach(
-            groupIdsByKind([...ready.keys()]),
+            Actions.groupIdsByKind([...ready.keys()]),
             ([kind, ids]) =>
               kernel.invoke(leftoversAbandonWork, { ids: [...ids], ...wire(criteriaOf(input)) }).pipe(
                 Effect.map(results => {
@@ -381,7 +380,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
               ),
             { concurrency: 2 },
           ).pipe(Effect.withSpan('leftovers abandon', { attributes: { count: ready.size } }))
-          return resultsOf(input.ids, answered)
+          return Actions.resultsOf(input.ids, answered)
         })
 
       /** Copies the ignored files out before a removal, which is the only thing that makes them survive the folder. */
@@ -392,7 +391,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           if (Option.isNone(fs) || Option.isNone(path) || home === undefined) {
             for (const id of ready.keys())
               answered.set(id, { id, done: false, message: 'Saving files needs a filesystem and an installation home; set MAOCODE_HOME.' })
-            return { ...resultsOf(input.ids, answered), saved: [] }
+            return { ...Actions.resultsOf(input.ids, answered), saved: [] }
           }
           const kernel = yield* Kernel
           const saved: Array<{ path: string; to: string; sizeBytes: number }> = []
@@ -401,7 +400,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
             id =>
               Effect.gen(function* () {
                 const criteria = criteriaOf(input)
-                const details = yield* detailsOf({ ids: [id], ...criteria }, detailInput =>
+                const details = yield* Actions.detailsOf({ ids: [id], ...criteria }, detailInput =>
                   kernel.invoke(leftoversDetail, { ids: [...detailInput.ids], ...wire(criteria) }),
                 )
                 const detail = details[0]
@@ -409,7 +408,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
                   answered.set(id, { id, done: false, message: detail?.error ?? 'It holds no ignored file to save.' })
                   return
                 }
-                const outcome = yield* rescueFiles({
+                const outcome = yield* Actions.rescueFiles({
                   fs: fs.value,
                   path: path.value,
                   home,
@@ -427,7 +426,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
               }),
             { concurrency: 2 },
           ).pipe(Effect.withSpan('leftovers rescue', { attributes: { count: ready.size } }))
-          return { ...resultsOf(input.ids, answered), saved }
+          return { ...Actions.resultsOf(input.ids, answered), saved }
         })
 
       /** Reaps one kind's ids through its owner; every id the owner refuses still gets an outcome. */
@@ -468,7 +467,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           // touched: the receipt is the permission, and a receipt that missed an item is stale.
           const explained = [...skipped]
           yield* Effect.forEach(
-            groupIdsByKind(explained),
+            Actions.groupIdsByKind(explained),
             ([kind, ids]) =>
               configured.includes(kind)
                 ? Effect.map(reapKind(kind, [...ids], criteria), outcomes => {
@@ -484,7 +483,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
             { concurrency: 4, discard: true },
           )
           yield* Effect.forEach(
-            groupIdsByKind([...ready.keys()]),
+            Actions.groupIdsByKind([...ready.keys()]),
             ([kind, ids]) =>
               Effect.gen(function* () {
                 if (!configured.includes(kind)) {

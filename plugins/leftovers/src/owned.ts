@@ -105,23 +105,22 @@ export const ownedScan = (deps: { readonly owners: Owners }) => (criteria: Crite
   }).pipe(Effect.withSpan('leftovers scan owned'), Effect.mapError(leftoverFailure))
 
 /** The command line the operating system reports for `pid`, or `None` when it no longer runs (or cannot be read). */
-const liveCommand = (spawner: Effect.Success<typeof ChildProcessSpawner.ChildProcessSpawner>, pid: number) =>
-  Effect.gen(function* () {
-    const output = yield* Effect.scoped(
-      Effect.gen(function* () {
-        // `-ww` keeps the whole argv on one line: a narrow `ps` truncates it, and a truncated line is exactly the partial
-        // evidence this match refuses. The line is compared as reported, never rebuilt from arguments.
-        const handle = yield* spawner.spawn(
-          ChildProcess.make('ps', ['-p', String(pid), '-ww', '-o', 'command='], { stdin: 'ignore', forceKillAfter: '2 seconds' }),
-        )
-        const [code, text] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
-        return { code: Number(code), text: (text ?? '').trim() }
-      }),
-    ).pipe(Effect.option)
-    if (Option.isNone(output)) return Option.none<string>()
-    if (output.value.code !== 0 || output.value.text === '') return Option.none<string>()
-    return Option.some(output.value.text)
-  })
+const liveCommand = Effect.fn('leftovers owned live command')(function* (spawner: Effect.Success<typeof ChildProcessSpawner.ChildProcessSpawner>, pid: number) {
+  const output = yield* Effect.scoped(
+    Effect.gen(function* () {
+      // `-ww` keeps the whole argv on one line: a narrow `ps` truncates it, and a truncated line is exactly the partial
+      // evidence this match refuses. The line is compared as reported, never rebuilt from arguments.
+      const handle = yield* spawner.spawn(
+        ChildProcess.make('ps', ['-p', String(pid), '-ww', '-o', 'command='], { stdin: 'ignore', forceKillAfter: '2 seconds' }),
+      )
+      const [code, text] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
+      return { code: Number(code), text: (text ?? '').trim() }
+    }),
+  ).pipe(Effect.option)
+  if (Option.isNone(output)) return Option.none<string>()
+  if (output.value.code !== 0 || output.value.text === '') return Option.none<string>()
+  return Option.some(output.value.text)
+})
 
 /**
  * Stops one pid this record started, and proves it is gone before answering `removed: true`. The proof is the whole

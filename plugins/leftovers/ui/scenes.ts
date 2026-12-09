@@ -144,7 +144,7 @@ const preview = {
   },
 }
 
-export const leftoversScenes = defineScenes({
+export default defineScenes({
   plugin: 'leftovers',
   scenes: [
     {
@@ -179,5 +179,3 @@ export const leftoversScenes = defineScenes({
     },
   ],
 })
-
-export default leftoversScenes

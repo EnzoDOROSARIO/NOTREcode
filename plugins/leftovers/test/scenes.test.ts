@@ -1,0 +1,44 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
+import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { leftoversList, leftoversPreview } from '../src/contracts.ts'
+import scenes from '../ui/scenes.ts'
+
+/** The Leftovers panel's scenes (`plugins/leftovers/ui/scenes.ts`) answer its reads through their Schemas. */
+const kernelFor = (id: string) => {
+  const found = scenes.scenes.find(each => each.id === id)
+  assert.isDefined(found, `scene ${id} is declared`)
+  return Effect.runSync(SceneKernel.make({ scene: id, fixtures: found.fixtures }))
+}
+
+describe('the Leftovers panel scenes', () => {
+  it('declares the entry states, a phone viewport and the populated tray', () => {
+    assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/leftovers/ui/scenes.ts', scenes }]), [
+      'leftovers-empty',
+      'leftovers-error',
+      'leftovers-loading',
+      'leftovers-panel',
+      'leftovers-panel-phone',
+    ])
+  })
+
+  it.effect('the populated scene decodes as leftovers.list and leftovers.preview: the copies, their reasons and the receipt', () =>
+    Effect.gen(function* () {
+      const kernel = kernelFor('leftovers-panel')
+      const listed = yield* kernel.client.invoke(leftoversList, {})
+      assert.deepStrictEqual(
+        listed.items.map(item => item.id),
+        ['workspace:t1', 'jj-workspace:/dev/maocode|agent-x', 'jj-workspace:/dev/maocode|agent-y', 'workspace:t3', 'process:orphan-tsc'],
+      )
+      assert.deepStrictEqual(
+        listed.kinds.map(kind => `${kind.kind}:${kind.count}`),
+        ['workspace:2', 'jj-workspace:2', 'process:1'],
+      )
+      const receipt = yield* kernel.client.invoke(leftoversPreview, { action: 'remove', ids: ['workspace:t1'] })
+      assert.strictEqual(receipt.token, 'scene-token')
+      assert.deepStrictEqual(receipt.counts, { will: 1, blocked: 1, skipped: 0 })
+      assert.deepStrictEqual(kernel.refusedCalls(), [])
+    }),
+  )
+})
