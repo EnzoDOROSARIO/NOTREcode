@@ -105,7 +105,7 @@ describe('mao checks, questions, turns: adopted from dshfiles', () => {
         const asked = yield* step('questions-ask-expired', 'questions', 'ask', 'Ship the release today?', '--timeout-seconds', '1', '--thread', 't1')
         assert.include(asked.output, 'expired')
         const pending = yield* step('questions-list', 'questions', 'list')
-        assert.include(pending.output, 'no pending questions')
+        assert.include(pending.output, 'no open questions')
 
         const turns = yield* step('turns-summary', 'turns', 'summary', 't1')
         assert.include(turns.output, 'no agent turns in this thread yet')
