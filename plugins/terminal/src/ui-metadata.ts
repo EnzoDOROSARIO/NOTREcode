@@ -14,6 +14,8 @@ export const terminalPanel = {
   description: 'A shell in the thread’s workspace that survives reloads and restarts.',
   icon: 'terminal',
   multiple: true,
+  // A shell fills its pane: no centered page, and its edge is the terminal's own (owner 2026-12-08, pageColumn).
+  pageColumn: false,
   opensIn: 'bottom',
   paletteLabel: 'Open a terminal',
   keywords: 'shell console pty command line',

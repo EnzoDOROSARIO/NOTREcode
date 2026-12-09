@@ -9,6 +9,8 @@ export const sideChatPanel = {
   icon: 'chat',
   multiple: true,
   params: ['threadId'],
+  // A conversation column fills its pane, as the thread's own does.
+  pageColumn: false,
   opensIn: 'right',
   paletteLabel: 'Ask in a side chat',
   description: 'A side question about this thread, answered without touching it.',

@@ -21,7 +21,7 @@ import {
   type SplitNode,
 } from '../layout/schema.ts'
 import { orderSlot } from '../order.ts'
-import { type Body, Bodies, type Params, type Registry, slotItemKey } from './body.ts'
+import { type Body, Bodies, type PanelKind, type Params, type Registry, slotItemKey } from './body.ts'
 import { type GroupAction, LayoutMessage, type LayoutModel, layoutsMenu } from './model.ts'
 import type { RailPopoverInputs } from './rail-popovers.ts'
 
@@ -1044,6 +1044,12 @@ export interface LayoutViewInputs<M, RV = never> {
   readonly tabLabel?: (panel: Panel) => LayoutChild<M, RV> | null | undefined
   /** Draws a panel whose kind has no body (the shell's own views). */
   readonly panelView?: (panel: Panel) => LayoutChild<M, RV>
+  /**
+   * Frames a panel whose kind carries a body (a plugin's view), so the shell draws its page column and the one width
+   * handle around it: the kind declares how wide its page is (`PanelKind.pageColumn`) and nothing about the handle, as
+   * golden rule 16 asks. Absent, a body draws as it always did.
+   */
+  readonly panelFrame?: (panel: Panel, kind: Pick<PanelKind, 'id' | 'pageColumn'>, body: LayoutChild<M, RV>) => LayoutChild<M, RV>
   /** A live title for a panel (a thread's current name); `undefined` falls back to the panel's own title, then its kind's. */
   readonly panelTitle?: (panel: Panel) => string | undefined
   /** How many things wait in a panel (its kind's `badge`), drawn as a pill on its rail item and its tab; none or 0 draws nothing. */
@@ -1280,7 +1286,13 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .class(styles.placeholder)
           .attr('role', 'alert')
           .children(`No plugin provides "${panel.kind}" panels any more. Close this tab, or install the plugin again to get it back.`)
-      if (kind.body !== undefined) return hostedBody({ key: kind.id, instance: panel.id, input: panel.params, panel: true })
+      if (kind.body !== undefined) {
+        const hosted = hostedBody({ key: kind.id, instance: panel.id, input: panel.params, panel: true })
+        // SAFETY: the host's frame only nests the body it is handed — it draws a wrapper around it and returns it, so the
+        // element's requirement parameters (the host's `RV` and the body's `R`) are the same at run time; TypeScript keeps
+        // them apart because they are separate parameters of one element.
+        return inputs.panelFrame === undefined ? hosted : (inputs.panelFrame(panel, kind, hosted as unknown as LayoutChild<M, RV>) as Out)
+      }
       return inputs.panelView === undefined ? h.p.class(styles.placeholder).children(titleOf(panel)) : inputs.panelView(panel)
     }
 

@@ -141,6 +141,14 @@ export const panelClasses = {
   page: `${documentColumnClass} ${css.class(pageBase)}`,
   /** The page of a list of rows: the 880 px lane, so a status never sits a screen away from its name. */
   pageLane: `${documentColumnClass} ${css.class(pageBase, { maxWidth: '880px' })}`,
+  /**
+   * The shell's page column for a panel kind that declares one (`PanelKind.pageColumn`): the column every panel page is,
+   * drawn by the shell around a view that brings no page of its own. A view that brings one keeps it: the handle paints
+   * that column instead, so the shell's own stays inert (no padding, no gap of its own: the pane's inset stays the pane's).
+   */
+  column: css.class({ boxSizing: 'border-box', width: '100%', maxWidth: '1200px', minWidth: 0, marginInline: 'auto' }),
+  /** The 880 px lane of the same. */
+  columnLane: css.class({ boxSizing: 'border-box', width: '100%', maxWidth: '880px', minWidth: 0, marginInline: 'auto' }),
   /** Title block at the start, the panel's actions at the end; on a phone the actions wrap under the title. */
   // It stays at the pane's top while the content scrolls under it (owner round 13 item 10): part of the page's inset
   // above it is its own padding, so a stuck title keeps a gap to the pane's edge.

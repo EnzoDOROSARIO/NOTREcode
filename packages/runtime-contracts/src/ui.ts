@@ -595,6 +595,13 @@ export const UiContribution = Schema.Union([
     badge: Schema.optionalKey(PanelBadge),
     /** What the view offers as a whole, drawn by the frame on its title row, or its sidebar's bar in a sidebar; at most eight. */
     actions: Schema.optionalKey(Schema.Array(PanelAction).check(Schema.isMaxLength(8))),
+    /**
+     * How the shell draws this panel as a page: `page` (default) centres its content in a 1200 px column, `lane` in an
+     * 880 px one, and `false` fills the pane (a terminal, a browser). Every page carries the shared width handle on its
+     * left edge — drag it, nudge it with the arrows, press Home or double-click for the default — and two panels of one
+     * kind keep their own widths. A page whose view brings its own column keeps that column's width instead.
+     */
+    pageColumn: Schema.optionalKey(Schema.Union([Schema.Literals(['page', 'lane']), Schema.Literal(false)])),
     source: UiSource,
   }).check(
     Schema.makeFilter(kind =>

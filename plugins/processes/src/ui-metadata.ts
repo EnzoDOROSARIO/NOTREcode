@@ -68,6 +68,8 @@ export const previewPanel = {
   description: 'The web app a thread builds, in a browser beside it.',
   icon: 'monitor',
   multiple: true,
+  // A page loaded in a frame fills its pane; its own viewport is the one that matters.
+  pageColumn: false,
   params: ['threadId'],
   retargets: true,
   // Beside the thread, as the Codex app and Claude Code desktop draw their browser; a phone shows it in place.

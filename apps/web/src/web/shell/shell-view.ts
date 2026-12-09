@@ -30,6 +30,7 @@ import { RailOrganize } from './rail-organize.ts'
 import { RailFolderIcons } from './rail-folder-icons.ts'
 import { paletteFrame } from './palette-frame.ts'
 import { makeRegion, type RegionOptions, ShellRegions } from './regions.ts'
+import { PanelPage } from './panel-page.ts'
 import { SettingsSectionsPart } from './settings-sections-part.ts'
 import { StatusItems } from './status-items.ts'
 import { TabMenu } from './tab-menu.ts'
@@ -540,13 +541,17 @@ export const makeShellView = (options: ShellViewOptions) => {
         )
     }
     const entry = islands.find(candidate => candidate.id === panel.kind)
+    // Every panel page comes from the shell (golden rule 16): the kind declares its column, the shell draws it and the
+    // one width handle beside it, so a view needs no page class of its own, and one that declares `false` fills its pane.
     if (entry !== undefined)
-      return h.div
-        .class(shellStyles.panelPadding)
-        .children(
-          island(h, entry, { params: panel.params, key: panel.id, instance: panel.id }),
-          DocumentColumnChild(h, { key: `document-column:${panel.id}`, props: { panel: panel.id, kind: panel.kind } }),
-        )
+      return h.div.class(shellStyles.panelPadding).children(
+        PanelPage(h, {
+          panel: panel.id,
+          kindId: panel.kind,
+          kind: registry.kind(panel.kind),
+          children: [island(h, entry, { params: panel.params, key: panel.id, instance: panel.id })],
+        }),
+      )
     return h.p.class(shellStyles.panelPadding).children(`No view for the ${panel.kind} panel: enable the plugin that provides it, or close this tab.`)
   }
 
@@ -767,6 +772,9 @@ export const makeShellView = (options: ShellViewOptions) => {
               layoutView(h, model.panels, {
                 wrap: toPanels,
                 panelView: panel => panelView(h, model, panel),
+                // Every plugin panel's page and width handle come from the shell (golden rule 16): the kind declares
+                // `pageColumn`, `PanelPage` draws the column and the one handle, and `false` leaves the pane alone.
+                panelFrame: (panel, kind, body) => PanelPage(h, { panel: panel.id, kindId: kind.id, kind, children: [body] }),
                 panelTitle: panel => ShellRead.panelTitle(model, panel),
                 badge: panel => badgeOf(model, panel.kind),
                 // A view whose plugin is gone leaves the rail; Organize rail lists it greyed with a Remove.

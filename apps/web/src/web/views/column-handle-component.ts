@@ -1,7 +1,7 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Effect, Option, Queue, Schema, Stream } from 'effect'
-import { documentColumnClass } from '@maocode/web-plugin/document-column'
+import { documentColumnClass, documentColumnFallback } from '@maocode/web-plugin/document-column'
 import { PanelUrl } from '@maocode/web-plugin/url-state'
 import { css } from '../design/css.ts'
 import { DocumentWidth } from '../document-width.ts'
@@ -206,7 +206,11 @@ const hostOf = (node: HTMLElement): HTMLElement | null => {
 }
 
 const columnOf = (node: HTMLElement): HTMLElement | null => {
-  const column = hostOf(node)?.querySelector(`.${documentColumnClass}`)
+  const host = hostOf(node)
+  if (host === null) return null
+  // The view's own page first (it keeps the width its class gives it), else the shell's column around a view that
+  // brought none (`PanelKind.pageColumn`): a panel with no page class still gets one, with no wiring of its own.
+  const column = host.querySelector(`.${documentColumnClass}`) ?? host.querySelector(`[${documentColumnFallback}]`)
   return column instanceof HTMLElement ? column : null
 }
 
@@ -258,6 +262,10 @@ const DocumentColumnMount = Mount.makeStream('DocumentColumnWidth', { args: { wi
       const check = () => {
         const column = columnOf(node)
         if (column === null) return
+        // The shell's own column only holds a page whose view brought none: over a view that brought its own page it
+        // must not cap the width the handle writes on that page (a page wider than the column would stay clipped).
+        const fallback = host.querySelector(`[${documentColumnFallback}]`)
+        if (fallback instanceof HTMLElement) fallback.style.maxWidth = column === fallback ? '' : 'none'
         // A page that just appeared has its own default still: measuring it before the width is written keeps a reset
         // going back to the class's width, not to the last drag.
         if (column !== seen) {

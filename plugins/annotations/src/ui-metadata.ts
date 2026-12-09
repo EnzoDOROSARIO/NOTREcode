@@ -42,6 +42,8 @@ export const annotationsPanel = {
   description: 'The passages you quoted in this thread, with your comments, waiting for your next message.',
   icon: 'chat',
   params: ['threadId'],
+  // An overlay layer over the thread, drawn in the pane's own coordinates.
+  pageColumn: false,
   opensIn: 'beside',
   paletteLabel: 'Show annotations',
   source: { _tag: 'Island', module: '@maocode/annotations/ui/panel' },

@@ -40,6 +40,8 @@ export const boardPanel = {
   description: 'The kanban board: every backlog item by column, its sheet, and the agent that works on it.',
   icon: 'kanban',
   multiple: false,
+  // A board's columns share the pane's width; a centered page would squeeze the last column.
+  pageColumn: false,
   /** `item`: the card whose sheet opens with the board (the palette's Backlog row); omitted opens the board alone. */
   params: ['item'],
   paletteLabel: 'Open the board',

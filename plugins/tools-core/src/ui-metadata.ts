@@ -27,6 +27,8 @@ export const filesPanel = {
   title: 'Files',
   icon: 'folder',
   multiple: true,
+  // A viewer and editor: it takes the pane's width so lines and diffs stay whole.
+  pageColumn: false,
   // `goto`: opened by Go to file (⌘P), the panel puts the caret in its Go to file box.
   params: ['threadId', 'path', 'line', 'goto'],
   instanceKey: 'path',

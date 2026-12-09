@@ -12,6 +12,8 @@ export const threadListPanel = {
   icon: 'threads',
   multiple: false,
   description: 'Every thread, grouped by state or project, with search, filters and row actions.',
+  // A list that fills a sidebar or a pane, as DSH's thread list does: no centered page.
+  pageColumn: false,
   keywords: 'conversations sessions history sidebar',
   source: { _tag: 'Island', module: '@maocode/threads/ui/thread-list' },
 } satisfies UiContribution
