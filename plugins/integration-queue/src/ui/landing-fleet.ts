@@ -66,10 +66,14 @@ const glyphOf = (entry: LandingQueueEntry): string => {
   }
 }
 
-/** The refusal reason a row folds behind Why: the ledger's detail, or the state's own sentence when it carries none. */
+/**
+ * The refusal reason a row folds behind Why. Only a failed attempt has one: a queued line's last event is who queued it
+ * and a running one's is its batch, neither of which a person needs behind a button.
+ */
 const reasonOf = (entry: LandingQueueEntry): string => {
+  if (entry.status !== 'refused' && entry.status !== 'host-failed') return ''
   if (entry.detail !== null && entry.detail !== '') return entry.detail
-  return entry.status === 'refused' || entry.status === 'host-failed' ? 'The lander refused the batch and the ledger carries no reason.' : ''
+  return 'The lander refused the batch and the ledger carries no reason.'
 }
 
 const rowView = (h: Html.H<typeof LandingFleetMessage.Type>, entry: LandingQueueEntry, expanded: boolean) => {

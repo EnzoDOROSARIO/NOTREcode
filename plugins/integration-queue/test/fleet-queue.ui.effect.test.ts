@@ -69,6 +69,11 @@ describe('Fleet landing queue panel', () => {
         .toHaveText('Refused')
         .expect(Locator.inside(row('l-r120-beta'), Locator.attr('data-fleet-status')))
         .toHaveText('Queued · #2')
+        // Only a failed attempt folds a reason: a queued line's detail is who queued it, not why it stopped.
+        .expect(Locator.attr('data-fleet-why', 'l-r120-beta'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-fleet-why', 'l-r120-gamma'))
+        .toBeAbsent()
     }),
   )
 
