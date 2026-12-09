@@ -318,7 +318,10 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
             Effect.logWarning(`shared server: boot recovery of ${project} failed; runs it left stay stranded until the next boot`, cause),
           ),
         )
-        const tokens = new Map([[options.token, { participant: runtime.config.participant, scope: { project } as const }]])
+        // The slot token is the person at this keyboard: minted per daemon boot into the home's slot (mode 0600) and handed
+        // only to terminals here, so its calls carry the owner's standing, as a call in the terminal's own process does. Without
+        // it the transport roots the caller at a session that is not the owner, and every owner-only unit refuses it.
+        const tokens = new Map([[options.token, { participant: runtime.config.participant, scope: { project } as const, owner: true }]])
         const app = yield* makeTransportApp({ expose: sharedServerExposure, health: false }).pipe(
           Effect.provideService(Kernel, kernel),
           Effect.provide(layerStaticTokens(tokens)),
