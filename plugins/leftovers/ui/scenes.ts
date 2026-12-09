@@ -1,0 +1,144 @@
+import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import type { KindReport, Leftover } from '../src/contracts.ts'
+
+/**
+ * The Leftovers panel's scenes (`plugins/leftovers/src/ui/panel.ts`, owner round 84): the tray of abandoned copies as the
+ * real component draws it — a table grouped by reason, a copy that holds work blocked until it is landed or abandoned, one
+ * that still holds ignored files, one a session is using, a size nobody measured, the read still in flight, a read that
+ * failed, and nothing left over. The fixture answers `leftovers.list`, the one call the panel makes on open.
+ */
+
+const now = 1_766_000_000_000
+const day = 86_400_000
+
+const leftover = (over: Partial<Leftover> & Pick<Leftover, 'id'>): Leftover => ({
+  kind: 'workspace',
+  title: `copy ${over.id}`,
+  detail: `detail ${over.id}`,
+  since: now - 18 * day,
+  removable: true,
+  blocker: null,
+  owner: { thread: null, by: null, test: false, pid: null, since: now },
+  ownerGone: true,
+  ...over,
+})
+
+const items: ReadonlyArray<Leftover> = [
+  leftover({ id: 'workspace:t1', title: 'agent-web-ux-r84', path: '/dev/maocode-threads/agent-web-ux-r84', project: '/dev/maocode', sizeBytes: 2_400_000_000 }),
+  leftover({
+    id: 'jj-workspace:/dev/maocode|agent-x',
+    kind: 'jj-workspace',
+    title: 'agent-x',
+    path: '/dev/maocode/.jj-workspaces/agent-x',
+    project: '/dev/maocode',
+    commits: 2,
+    removable: false,
+    blocker: 'Land its changes first.',
+    sizeBytes: 1_200_000_000,
+  }),
+  leftover({
+    id: 'jj-workspace:/dev/maocode|agent-y',
+    kind: 'jj-workspace',
+    title: 'agent-y',
+    path: '/dev/maocode/.jj-workspaces/agent-y',
+    project: '/dev/maocode',
+    ignoredFiles: 1,
+    sizeBytes: 860_000_000,
+  }),
+  leftover({
+    id: 'workspace:t3',
+    title: 'agent-busy',
+    path: '/dev/maocode-threads/agent-busy',
+    project: '/dev/maocode',
+    inUse: { by: 'node', pid: 4321 },
+    sizeBytes: 1_800_000_000,
+  }),
+  leftover({ id: 'process:orphan-tsc', kind: 'process', title: 'tsc --watch', path: null, sizeBytes: null }),
+]
+
+const kinds: ReadonlyArray<KindReport> = [
+  { kind: 'workspace', state: 'ok', count: 2, message: null },
+  { kind: 'jj-workspace', state: 'ok', count: 2, message: null },
+  { kind: 'process', state: 'ok', count: 1, message: null },
+]
+
+const list = (listed: ReadonlyArray<Leftover>) => ({
+  ok: true as const,
+  output: { items: listed, kinds, asOf: now - 4 * 60_000, cached: false },
+})
+
+/** What the opened row holds: the commits nothing durable keeps, and the ignored file a delete would destroy. */
+const detail = {
+  ok: true as const,
+  output: {
+    details: [
+      {
+        id: 'jj-workspace:/dev/maocode|agent-x',
+        path: '/dev/maocode/.jj-workspaces/agent-x',
+        target: 'leftovers/agent-x',
+        commits: [
+          {
+            changeId: 'qwerty123456',
+            commitId: 'abcdef123456',
+            description: 'fix retry backoff when the queue drains',
+            at: now - 3 * day,
+            filesChanged: 2,
+            insertions: 38,
+            deletions: 12,
+            landed: 'no',
+            pushed: false,
+          },
+          {
+            changeId: 'zxcvbn654321',
+            commitId: 'fedcba654321',
+            description: '(no description)',
+            at: now - 2 * day,
+            filesChanged: 1,
+            insertions: 4,
+            deletions: 0,
+            landed: 'no',
+            pushed: false,
+          },
+        ],
+        files: [{ path: '.env', sizeBytes: 128, looksSecret: true }],
+        inUse: null,
+        sizeBytes: 1_200_000_000,
+        error: null,
+      },
+    ],
+  },
+}
+
+export const leftoversScenes = defineScenes({
+  plugin: 'leftovers',
+  scenes: [
+    {
+      id: 'leftovers-panel',
+      label: 'The tray: work, files, in use, safe',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [
+        { operation: 'leftovers.list', reply: list(items) },
+        { operation: 'leftovers.inspect', reply: detail },
+      ],
+    },
+    {
+      id: 'leftovers-panel-phone',
+      label: 'The tray on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [{ operation: 'leftovers.list', reply: list(items) }],
+    },
+    { id: 'leftovers-empty', label: 'Nothing left over', state: 'empty', viewport: 'desktop', fixtures: [{ operation: 'leftovers.list', reply: list([]) }] },
+    { id: 'leftovers-loading', label: 'Reading the tray', state: 'loading', viewport: 'desktop', fixtures: [] },
+    {
+      id: 'leftovers-error',
+      label: 'A read that failed',
+      state: 'error',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'leftovers.list', reply: { ok: false as const, error: 'KernelClientError: the server restarted; read again' } }],
+    },
+  ],
+})
+
+export default leftoversScenes

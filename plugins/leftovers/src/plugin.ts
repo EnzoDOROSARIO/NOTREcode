@@ -1,33 +1,50 @@
 import { Host } from '@maocode/host'
-import { contribute, contributeEach, definePlugin, Kernel } from '@maocode/kernel'
+import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel } from '@maocode/kernel'
 import { ChildProcessSpawner } from 'effect/process'
-import { Config, Effect, FileSystem, Option, Path } from 'effect'
+import { Config, Clock, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import {
+  type ActionResult,
   type KindReport,
   type KindState,
   type Leftover,
+  type LeftoverAction,
   leftoverFailure,
   LeftoverFailure,
+  type LeftoverDetail,
   type LeftoverOwner,
-  leftoverKinds,
+  leftoversAbandon,
+  leftoversAbandonWork,
+  leftoversDetail,
   leftoversDisown,
+  leftoversInspect,
+  leftoversLand,
+  leftoversLandWork,
   leftoversList,
   leftoversOwn,
   leftoversOwnerGone,
+  leftoversPreview,
   leftoversReap,
   leftoversRemove,
+  leftoversRescue,
   leftoversScan,
+  leftoverKinds,
   type Outcome,
 } from './contracts.ts'
+import { detailsOf, groupIdsByKind, receiptOf, refusedToAgent, rescueFiles, resultsOf, staleMessage } from './actions.ts'
 import { ownedReap, ownedScan } from './owned.ts'
 import { makeOwners, type Owners } from './owners.ts'
-import { leftoversSettingsSection } from './ui-metadata.ts'
+import { leftoversPanel, leftoversSettingsSection } from './ui-metadata.ts'
+import { reasonsOf } from './reason.ts'
 
 export interface LeftoversOptions {
   /** The kinds to fan out over. Default: every kind this installation can list. */
   readonly kinds?: ReadonlyArray<string>
   /** Grace period: a leftover younger than this many days is left alone. Default 7. */
   readonly olderThanDays?: number
+  /** Answer the last scan while it is younger than `autoScanIntervalMinutes`. Default off. */
+  readonly autoScan?: boolean
+  /** How long a scan stays fresh with `autoScan` on. Default 60. */
+  readonly autoScanIntervalMinutes?: number
   /**
    * Installation home the ownership ledger lives under (`<home>/leftovers/owners.json`). Default `MAOCODE_HOME`, else
    * `$HOME/.maocode`, the same rule `packages/runtime` and the processes supervisor resolve.
@@ -38,10 +55,14 @@ export interface LeftoversOptions {
 /** One kind's scan result: its report plus what it listed. */
 type KindBucket = KindReport & { readonly items: ReadonlyArray<Leftover> }
 
-const defaultOlderThanDays = 7
+/** What a gate leaves for the write: the ids it may act on, the ids it refuses in words, and the ones no longer listed. */
+interface Gated {
+  readonly ready: ReadonlyMap<string, string>
+  readonly refused: ReadonlyMap<string, string>
+  readonly skipped: ReadonlyArray<string>
+}
 
-/** The kind of an id: everything before its first `:`, which is the key `leftovers.scan` dispatches on. */
-const kindOf = (id: string): string => id.slice(0, id.indexOf(':'))
+const defaultOlderThanDays = 7
 
 /** `MAOCODE_HOME`, else `$HOME/.maocode`: where the ownership ledger of this installation lives. */
 const resolveHome = (configured: string | undefined) =>
@@ -74,7 +95,23 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
   definePlugin({
     id: 'leftovers',
     version: '0.1.0',
-    operations: [leftoversScan, leftoversReap, leftoversList, leftoversRemove, leftoversOwn, leftoversDisown, leftoversOwnerGone],
+    operations: [
+      leftoversScan,
+      leftoversReap,
+      leftoversDetail,
+      leftoversList,
+      leftoversPreview,
+      leftoversInspect,
+      leftoversLand,
+      leftoversAbandon,
+      leftoversRescue,
+      leftoversRemove,
+      leftoversOwn,
+      leftoversDisown,
+      leftoversOwnerGone,
+      leftoversLandWork,
+      leftoversAbandonWork,
+    ],
     setup: Effect.gen(function* () {
       const configured = [...new Set(options.kinds ?? leftoverKinds)]
       const threshold = options.olderThanDays ?? defaultOlderThanDays
@@ -103,6 +140,10 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         olderThanDays: input.olderThanDays ?? threshold,
         project: input.project ?? null,
       })
+
+      /** The criteria as an operation input carries them: a null project is left out, never encoded. */
+      const wire = (criteria: { readonly olderThanDays: number; readonly project: string | null }) =>
+        criteria.project === null ? { olderThanDays: criteria.olderThanDays } : { olderThanDays: criteria.olderThanDays, project: criteria.project }
 
       /** One kind's scan: a missing owner or a failed scan is a report, never a failed preview. */
       const readKind = (kind: string, criteria: { readonly olderThanDays: number; readonly project: string | null }) =>
@@ -149,21 +190,245 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           return { ...item, ownerGone: state.state === 'gone' }
         })
 
+      /**
+       * The Storage panel's answer, called by operation id and never imported: `plugins/disk` is not a dependency of this
+       * package, and an installation without it must keep working (golden rule 1). One decode at this boundary, then the
+       * facts are typed; a missing plugin is `null` bytes and `unknown` liveness, never 0 and never `idle` (rule 19).
+       */
+      const DiskSizes = Schema.Struct({
+        sizes: Schema.Array(
+          Schema.Struct({
+            path: Schema.String,
+            sizeBytes: Schema.NullOr(Schema.Int),
+            uniqueBytes: Schema.NullOr(Schema.Int),
+            measuredAt: Schema.NullOr(Schema.Int),
+            estimated: Schema.Boolean,
+          }),
+        ),
+      })
+      const DiskLiveness = Schema.Struct({
+        state: Schema.Literals(['in-use', 'idle', 'unknown']),
+        by: Schema.NullOr(Schema.String),
+        pid: Schema.NullOr(Schema.Int),
+      })
+      const decodeSizes = Schema.decodeUnknownOption(DiskSizes)
+      const decodeLiveness = Schema.decodeUnknownOption(DiskLiveness)
+
+      /** What holds each folder now, in one place: the Storage panel's own probe, so the two panels cannot disagree. */
+      const livenessOf = (item: Leftover) =>
+        Effect.gen(function* () {
+          if (item.path === null || item.path === undefined) return { state: 'unknown' as const, by: null, pid: null }
+          const kernel = yield* Kernel
+          const wire = yield* kernel.invokeEncoded('disk.liveness', { path: item.path }).pipe(Effect.option)
+          if (Option.isNone(wire)) return { state: 'unknown' as const, by: null, pid: null }
+          const decoded = decodeLiveness(wire.value)
+          return Option.isSome(decoded) ? decoded.value : { state: 'unknown' as const, by: null, pid: null }
+        })
+
+      /** The bytes every row costs, in one batched read of the Storage panel's snapshot. */
+      const sizesOf = (items: ReadonlyArray<Leftover>) =>
+        Effect.gen(function* () {
+          const paths = [...new Set(items.flatMap(item => (item.path === null || item.path === undefined ? [] : [item.path])))]
+          if (paths.length === 0) return new Map<string, number | null>()
+          const kernel = yield* Kernel
+          const wire = yield* kernel.invokeEncoded('disk.sizes', { paths }).pipe(Effect.option)
+          if (Option.isNone(wire)) return new Map<string, number | null>(paths.map(path => [path, null]))
+          const decoded = decodeSizes(wire.value)
+          if (Option.isNone(decoded)) return new Map<string, number | null>(paths.map(path => [path, null]))
+          return new Map<string, number | null>(decoded.value.sizes.map(size => [size.path, size.sizeBytes] as const))
+        })
+
+      /** Every row with the reasons it needs a decision, what holds it, and what it costs: the scan's facts, judged once. */
+      const enriched = (item: Leftover, sizes: ReadonlyMap<string, number | null>) =>
+        Effect.gen(function* () {
+          const inUse = yield* livenessOf(item)
+          const sizeBytes = item.path === null || item.path === undefined ? null : (sizes.get(item.path) ?? null)
+          const withFacts: Leftover = {
+            ...item,
+            sizeBytes,
+            inUse: inUse.state === 'in-use' ? { by: inUse.by ?? 'a session', pid: inUse.pid } : null,
+          }
+          const reasons = reasonsOf(withFacts)
+          return { ...withFacts, reasons: [...reasons] }
+        })
+
+      /**
+       * The last answer, while it is fresh: with `autoScan` on, a panel reopened within the window serves it instead of
+       * shelling out to every owner again; `refresh` (the panel's Rescan, the CLI's `--refresh`) scans now. Without the
+       * cache the scan is what keeps opening the panel honest, so the answer says which it was and when it ran.
+       */
+      const lastScan = yield* Ref.make<{
+        readonly at: number
+        readonly key: string
+        readonly answer: { items: Array<Leftover>; kinds: Array<KindReport> }
+      } | null>(null)
+      const autoScanMs = options.autoScan === true ? (options.autoScanIntervalMinutes ?? 60) * 60_000 : 0
+
       const list = (input: typeof leftoversList.input.Type) =>
         Effect.gen(function* () {
           const requested = [...new Set(input.kinds ?? configured)]
           const criteria = criteriaOf(input)
+          const key = `${requested.join(',')}|${String(criteria.olderThanDays)}|${criteria.project ?? ''}`
+          const cached = yield* Ref.get(lastScan)
+          const now = yield* Clock.currentTimeMillis
+          if (autoScanMs > 0 && input.refresh !== true && cached !== null && cached.key === key && now - cached.at < autoScanMs)
+            return { ...cached.answer, asOf: cached.at, cached: true }
           const buckets = yield* Effect.forEach(requested, kind => readKind(kind, criteria), { concurrency: 4 })
-          const items = yield* Effect.forEach(
+          const judged = yield* Effect.forEach(
             buckets.flatMap(bucket => bucket.items),
             judgeOwner,
             { concurrency: 8 },
           )
-          return {
+          const sizes = yield* sizesOf(judged)
+          const items = yield* Effect.forEach(judged, item => enriched(item, sizes), { concurrency: 6 })
+          const answer = {
             items,
             kinds: buckets.map(({ kind, state, count, message }) => ({ kind, state, count, message })),
           }
+          yield* Ref.set(lastScan, { at: now, key, answer })
+          return { ...answer, asOf: now, cached: false }
         }).pipe(Effect.withSpan('leftovers list', { attributes: { kinds: (input.kinds ?? configured).length } }))
+
+      /** The receipt for an action: one read, so a panel never renders a receipt the rows disagree with. */
+      const preview = (input: typeof leftoversPreview.input.Type) =>
+        Effect.gen(function* () {
+          const criteria = criteriaOf(input)
+          const { items, kinds } = yield* list(wire(criteria))
+          return receiptOf({ action: input.action, ids: [...input.ids], items, kinds })
+        }).pipe(Effect.withSpan('leftovers preview', { attributes: { action: input.action, count: input.ids.length } }))
+
+      /** One row's detail from its owner's seam; a kind with no owner says so on that row. */
+      const inspect = (input: typeof leftoversInspect.input.Type) =>
+        Effect.gen(function* () {
+          const criteria = criteriaOf(input)
+          const kernel = yield* Kernel
+          const details = yield* Effect.forEach(
+            groupIdsByKind(input.ids),
+            ([, ids]) => detailsOf({ ids, ...criteria }, detailInput => kernel.invoke(leftoversDetail, { ids: [...detailInput.ids], ...wire(criteria) })),
+            { concurrency: 4 },
+          )
+          return { details: details.flat() }
+        }).pipe(Effect.withSpan('leftovers inspect', { attributes: { count: input.ids.length } }))
+
+      /**
+       * The one gate every write takes: a person, a fresh token, and only the ids the receipt said would act. A refusal is
+       * answered per id in words (the write changes nothing), so a caller always sees what happened and what to do.
+       */
+      const gate = (
+        input: { readonly ids: ReadonlyArray<string>; readonly expectedToken?: string | undefined } & typeof leftoversLand.input.Type,
+        action: LeftoverAction,
+      ) =>
+        Effect.gen(function* () {
+          const caller = (yield* CurrentInvocation).participant
+          if (caller.kind !== 'human')
+            return {
+              ready: new Map<string, string>(),
+              refused: new Map(input.ids.map(id => [id, refusedToAgent.message])),
+              skipped: [],
+            } satisfies Gated
+          const criteria = criteriaOf(input)
+          const receipt = yield* preview({ action, ids: [...input.ids], ...wire(criteria) })
+          if (input.expectedToken !== undefined && input.expectedToken !== receipt.token)
+            return { ready: new Map<string, string>(), refused: new Map(input.ids.map(id => [id, staleMessage])), skipped: [] } satisfies Gated
+          const refused = new Map(receipt.items.filter(item => item.outcome === 'blocked').map(item => [item.id, item.note ?? 'It cannot be acted on now.']))
+          const skipped = receipt.items.filter(item => item.outcome === 'skipped').map(item => item.id)
+          return { ready: new Map(receipt.items.filter(item => item.outcome === 'will').map(item => [item.id, ''])), refused, skipped } satisfies Gated
+        })
+
+      /** Lands each kind's ids through its owner's `leftovers.landWork`; everything refused is answered in words. */
+      const land = (input: typeof leftoversLand.input.Type) =>
+        Effect.gen(function* () {
+          const { ready, refused } = yield* gate(input, 'land')
+          const kernel = yield* Kernel
+          const answered = new Map<string, ActionResult>([...refused].map(([id, message]) => [id, { id, done: false, message }]))
+          yield* Effect.forEach(
+            groupIdsByKind([...ready.keys()]),
+            ([kind, ids]) =>
+              kernel.invoke(leftoversLandWork, { ids: [...ids], ...wire(criteriaOf(input)) }).pipe(
+                Effect.map(results => {
+                  for (const result of results) answered.set(result.id, result)
+                }),
+                Effect.catch(error =>
+                  Effect.sync(() => {
+                    for (const id of ids) answered.set(id, { id, done: false, message: `Landing ${kind} leftovers failed: ${leftoverFailure(error).message}` })
+                  }),
+                ),
+              ),
+            { concurrency: 2 },
+          ).pipe(Effect.withSpan('leftovers land', { attributes: { count: ready.size } }))
+          return resultsOf(input.ids, answered)
+        })
+
+      /** Drops each kind's held commits through its owner's `leftovers.abandonWork` (reversible with `vcs.undo`). */
+      const abandon = (input: typeof leftoversAbandon.input.Type) =>
+        Effect.gen(function* () {
+          const { ready, refused } = yield* gate(input, 'abandon')
+          const kernel = yield* Kernel
+          const answered = new Map<string, ActionResult>([...refused].map(([id, message]) => [id, { id, done: false, message }]))
+          yield* Effect.forEach(
+            groupIdsByKind([...ready.keys()]),
+            ([kind, ids]) =>
+              kernel.invoke(leftoversAbandonWork, { ids: [...ids], ...wire(criteriaOf(input)) }).pipe(
+                Effect.map(results => {
+                  for (const result of results) answered.set(result.id, result)
+                }),
+                Effect.catch(error =>
+                  Effect.sync(() => {
+                    for (const id of ids)
+                      answered.set(id, { id, done: false, message: `Abandoning ${kind} leftovers failed: ${leftoverFailure(error).message}` })
+                  }),
+                ),
+              ),
+            { concurrency: 2 },
+          ).pipe(Effect.withSpan('leftovers abandon', { attributes: { count: ready.size } }))
+          return resultsOf(input.ids, answered)
+        })
+
+      /** Copies the ignored files out before a removal, which is the only thing that makes them survive the folder. */
+      const rescue = (input: typeof leftoversRescue.input.Type) =>
+        Effect.gen(function* () {
+          const { ready, refused } = yield* gate(input, 'rescue')
+          const answered = new Map<string, ActionResult>([...refused].map(([id, message]) => [id, { id, done: false, message }]))
+          if (Option.isNone(fs) || Option.isNone(path) || home === undefined) {
+            for (const id of ready.keys())
+              answered.set(id, { id, done: false, message: 'Saving files needs a filesystem and an installation home; set MAOCODE_HOME.' })
+            return { ...resultsOf(input.ids, answered), saved: [] }
+          }
+          const kernel = yield* Kernel
+          const saved: Array<{ path: string; to: string; sizeBytes: number }> = []
+          yield* Effect.forEach(
+            [...ready.keys()],
+            id =>
+              Effect.gen(function* () {
+                const criteria = criteriaOf(input)
+                const details = yield* detailsOf({ ids: [id], ...criteria }, detailInput =>
+                  kernel.invoke(leftoversDetail, { ids: [...detailInput.ids], ...wire(criteria) }),
+                )
+                const detail = details[0]
+                if (detail === undefined || detail.error !== null || detail.path === null || detail.files.length === 0) {
+                  answered.set(id, { id, done: false, message: detail?.error ?? 'It holds no ignored file to save.' })
+                  return
+                }
+                const outcome = yield* rescueFiles({
+                  fs: fs.value,
+                  path: path.value,
+                  home,
+                  id,
+                  root: detail.path,
+                  files: [...detail.files],
+                  destination: input.destination,
+                }).pipe(Effect.result)
+                if (outcome._tag === 'Failure') {
+                  answered.set(id, { id, done: false, message: outcome.failure.message })
+                  return
+                }
+                saved.push(...outcome.success.saved)
+                answered.set(id, { id, done: true, message: `Saved ${outcome.success.saved.length} file(s) to ${outcome.success.destination}.` })
+              }),
+            { concurrency: 2 },
+          ).pipe(Effect.withSpan('leftovers rescue', { attributes: { count: ready.size } }))
+          return { ...resultsOf(input.ids, answered), saved }
+        })
 
       /** Reaps one kind's ids through its owner; every id the owner refuses still gets an outcome. */
       const reapKind = (kind: string, ids: ReadonlyArray<string>, criteria: { readonly olderThanDays: number; readonly project: string | null }) =>
@@ -190,16 +455,36 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
       const remove = (input: typeof leftoversRemove.input.Type) =>
         Effect.gen(function* () {
           const criteria = criteriaOf(input)
-          const groups = new Map<string, Array<string>>()
+          // The receipt is the permission: only the ids it said would act are touched, and a person must have asked.
+          const { ready, refused, skipped } = yield* gate(input, 'remove')
+          const answered = new Map<string, Outcome>([...refused].map(([id, message]) => [id, { id, removed: false, message }]))
           for (const id of input.ids) {
-            const kind = kindOf(id)
-            const ids = groups.get(kind) ?? []
-            ids.push(id)
-            groups.set(kind, ids)
+            const kind = id.slice(0, id.indexOf(':'))
+            if (!configured.includes(kind))
+              answered.set(id, { id, removed: false, message: `Unknown leftover kind ${kind}: leftovers.list names the kinds this installation lists.` })
           }
-          const answered = new Map<string, Outcome>()
+          // An id the receipt did not clear still gets its owner's own words: the reap re-scans and refuses, so a person
+          // reads why instead of a generic line. Anything that would have been removed is reported instead, never
+          // touched: the receipt is the permission, and a receipt that missed an item is stale.
+          const explained = [...skipped]
           yield* Effect.forEach(
-            groups,
+            groupIdsByKind(explained),
+            ([kind, ids]) =>
+              configured.includes(kind)
+                ? Effect.map(reapKind(kind, [...ids], criteria), outcomes => {
+                    for (const outcome of outcomes)
+                      answered.set(
+                        outcome.id,
+                        outcome.removed
+                          ? { id: outcome.id, removed: false, message: 'It became removable since the receipt: read the list again before removing it.' }
+                          : { id: outcome.id, removed: false, message: outcome.message },
+                      )
+                  })
+                : Effect.void,
+            { concurrency: 4, discard: true },
+          )
+          yield* Effect.forEach(
+            groupIdsByKind([...ready.keys()]),
             ([kind, ids]) =>
               Effect.gen(function* () {
                 if (!configured.includes(kind)) {
@@ -215,7 +500,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
                 for (const outcome of outcomes) answered.set(outcome.id, outcome)
               }),
             { concurrency: 4, discard: true },
-          ).pipe(Effect.withSpan('leftovers remove', { attributes: { kinds: groups.size, count: input.ids.length } }))
+          ).pipe(Effect.withSpan('leftovers remove', { attributes: { count: input.ids.length } }))
           return {
             outcomes: input.ids.map((id): Outcome => answered.get(id) ?? { id, removed: false, message: 'Not a current leftover: run leftovers.list again.' }),
           }
@@ -248,6 +533,11 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
 
       return [
         contribute(leftoversList).impl({ name: 'fan-out', strength: 'default', run: list }),
+        contribute(leftoversPreview).impl({ name: 'receipt', strength: 'default', run: preview }),
+        contribute(leftoversInspect).impl({ name: 'fan-out', strength: 'default', run: inspect }),
+        contribute(leftoversLand).impl({ name: 'fan-out', strength: 'default', run: land }),
+        contribute(leftoversAbandon).impl({ name: 'fan-out', strength: 'default', run: abandon }),
+        contribute(leftoversRescue).impl({ name: 'fan-out', strength: 'default', run: rescue }),
         contribute(leftoversRemove).impl({ name: 'fan-out', strength: 'default', run: remove }),
         contribute(leftoversOwn).impl({ name: 'ledger', strength: 'default', run: own }),
         contribute(leftoversDisown).impl({ name: 'ledger', strength: 'default', run: disown }),
@@ -264,9 +554,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           run: (input: { readonly kind: string; readonly ids: ReadonlyArray<string> } & { readonly olderThanDays: number; readonly project: string | null }) =>
             Effect.flatMap(owners, ledger => ownedReap(ownedDeps(ledger))(input)),
         }),
-        // Its Settings section: an Effect UI island, declared by id rather than through `@maocode/docklayout/contracts`,
-        // which would close the docklayout → mcp → tools-core → inbox → runs → leftovers workspace cycle. A kernel
-        // without the layout plugin simply keeps no entry.
+        // Its Settings section and its panel: data declared by id, because a plugin may not depend on the layout package.
         contributeEach({
           select: operation => operation.id === 'ui.contributions',
           build: () => ({
@@ -274,7 +562,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
             name: 'ui-leftovers',
             map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
               // A Settings section is in no slot: a slot-filtered read leaves it out.
-              Effect.succeed(input.slot === undefined ? [...entries, leftoversSettingsSection] : entries),
+              Effect.succeed(input.slot === undefined ? [...entries, leftoversPanel, leftoversSettingsSection] : entries),
           }),
         }),
       ]

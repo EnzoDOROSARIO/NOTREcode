@@ -308,7 +308,8 @@ describe('the ownership ledger', () => {
             {
               id: 'owned:job/shell-1',
               removed: false,
-              message: 'This record has neither a pid nor a marked folder: it cannot prove what to remove. Delete the leftover yourself.',
+              // The receipt carries the owner's blocker line; removal changes nothing and says why.
+              message: 'No recorded command line or marked folder proves what to remove.',
             },
           ])
           // Nothing was removed, so the preview still holds both rows.

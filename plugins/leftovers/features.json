@@ -48,30 +48,6 @@
       ]
     },
     {
-      "id": "settings",
-      "title": "Manage leftovers in Settings",
-      "summary": "Preview the leftovers grouped by their owner, remove the ones whose record proves the removal after a confirm, and read why the others cannot go yet, in Settings.",
-      "surfaces": ["web"],
-      "operations": ["leftovers.list", "leftovers.remove"],
-      "proof": [
-        {
-          "kind": "unit",
-          "file": "plugins/leftovers/test/ui.effect.test.ts",
-          "test": "scene: the preview groups leftovers by owner, marks the gone one, and only the proven row offers Remove"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/leftovers/test/ui.effect.test.ts",
-          "test": "scene: Remove asks about that one row, then invokes leftovers.remove once and draws the owner\u2019s refusal"
-        },
-        {
-          "kind": "screenshot",
-          "desktop": "apps/web/artifacts/leftovers-desktop-01-settings.png",
-          "phone": "apps/web/artifacts/leftovers-phone-01-settings.png"
-        }
-      ]
-    },
-    {
       "id": "owned",
       "title": "Remove what outlived its owner",
       "summary": "Every process, server, daemon, background job or scratch home a starter records is listed once the thread, run, test or person that owns it is gone, and removal takes the proof the record carries.",
@@ -101,6 +77,70 @@
         {
           "kind": "cli",
           "recording": "apps/cli/artifacts/leftovers-preview.txt"
+        }
+      ]
+    },
+    {
+      "id": "settings",
+      "title": "Leftover settings, and a way into the panel",
+      "summary": "Grace period, the kinds to list and auto-scan stay in Settings, with one button that opens the Leftovers panel where the list and the actions live.",
+      "surfaces": ["web"],
+      "operations": ["leftovers.abandonWork", "leftovers.detail", "leftovers.landWork", "leftovers.list", "leftovers.preview"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/settings.effect.test.ts",
+          "test": "scene: the section offers one way out, and it opens the Leftovers panel"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/scene-leftovers-panel-1280-dark.png",
+          "phone": "apps/web/artifacts/scene-leftovers-panel-phone-390-dark.png"
+        }
+      ]
+    },
+    {
+      "id": "panel",
+      "title": "Decide about leftovers in their own panel",
+      "summary": "One table of every abandoned copy, process, parked run and expired artifact, grouped by the reason it needs a decision or by kind, with the work each holds as rows, per-row Land / Abandon / Save / Remove receipts, bulk selection and a keyboard path; Settings keeps only the grace period, the kinds and auto-scan.",
+      "surfaces": ["web"],
+      "operations": [
+        "leftovers.abandon",
+        "leftovers.abandonWork",
+        "leftovers.detail",
+        "leftovers.inspect",
+        "leftovers.land",
+        "leftovers.landWork",
+        "leftovers.list",
+        "leftovers.preview",
+        "leftovers.remove",
+        "leftovers.rescue"
+      ],
+      "proof": [
+        {
+          "kind": "scene",
+          "file": "plugins/leftovers/test/panel.effect.test.ts",
+          "test": "scene: the summary counts what needs a decision, and rows group by reason with their work and size"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/leftovers/test/panel.effect.test.ts",
+          "test": "scene: selecting a row shows the bar, and Remove opens a receipt that names what it will do"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/actions.test.ts",
+          "test": "answers each action per item, and blocks what the action cannot do"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/actions.test.ts",
+          "test": "changes its token when a fact moved, so a write can refuse a stale receipt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/scene-leftovers-panel-1280-dark.png",
+          "phone": "apps/web/artifacts/scene-leftovers-panel-phone-390-dark.png"
         }
       ]
     }

@@ -5845,6 +5845,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin

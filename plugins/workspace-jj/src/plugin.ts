@@ -13,6 +13,7 @@ import { gitGuardContributions } from './git-guard.ts'
 import { landingContributions } from './landing.ts'
 import { makeJj } from './jj.ts'
 import { jjWorkspaceLeftovers } from './jj-leftovers.ts'
+import { WorkspaceLeftovers } from './leftover-actions.ts'
 import { workspaceLeftovers } from './leftovers.ts'
 import { shellTrailerContributions } from './shell-trailers.ts'
 import { makeRecipeStore, makeStore, migrations } from './store.ts'
@@ -186,6 +187,9 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
         // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.
         ...workspaceLeftovers,
         ...jjWorkspaceLeftovers({ jj, fs, path }),
+        ...WorkspaceLeftovers.detail({ jj, fs, path }),
+        ...WorkspaceLeftovers.land({ jj }),
+        ...WorkspaceLeftovers.abandon({ jj }),
         // The VCS graph: one repository's history and its writes, through git, or jj when the repository is jj's.
         ...vcsHistoryContributions({ jj, git, fs, path, jjBackend: options.vcsJj ?? true }),
         // Its panel: selected by id, not through `@maocode/docklayout/contracts`, so a kernel without the layout plugin

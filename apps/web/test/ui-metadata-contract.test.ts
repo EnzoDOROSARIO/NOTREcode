@@ -6,7 +6,7 @@ import { subagentsPanel } from '@maocode/delegation/ui-metadata'
 import { UiContribution } from '@maocode/runtime-contracts/ui'
 import { dropsPanel } from '@maocode/drop/ui-metadata'
 import { notificationsLauncher, pushSettingsSection } from '@maocode/inbox/ui-metadata'
-import { leftoversSettingsSection } from '@maocode/leftovers/ui-metadata'
+import { leftoversPanel, leftoversSettingsSection } from '@maocode/leftovers/ui-metadata'
 import { poolsPanel } from '@maocode/pools/ui-metadata'
 import { promptsPanel } from '@maocode/prompt-stash/ui-metadata'
 import { pairLauncher } from '@maocode/webmcp/ui-metadata'
@@ -37,6 +37,7 @@ const entries = [
   ['delegation', subagentsPanel],
   ['drop', dropsPanel],
   ['inbox', againstContract(pushSettingsSection)],
+  ['leftovers', againstContract(leftoversPanel)],
   ['leftovers', againstContract(leftoversSettingsSection)],
   ['pools', poolsPanel],
   ['prompt-stash', promptsPanel],

@@ -7,7 +7,7 @@ import { Effect, Ref, Schema } from 'effect'
 import { type Leftover, leftoversList, leftoversReap, leftoversRemove, leftoversScan, type Outcome } from '../src/contracts.ts'
 import { leftoversExposureEntries } from '../src/exposures.ts'
 import { leftoversPlugin } from '../src/index.ts'
-import { leftoversSettingsSection } from '../src/ui-metadata.ts'
+import { leftoversPanel, leftoversSettingsSection } from '../src/ui-metadata.ts'
 
 /**
  * What the runtime built-in contributes around the plugin (`packages/runtime/src/leftovers-builtin.ts`): the exposure
@@ -110,7 +110,7 @@ describe('leftovers', () => {
       })
       assert.deepStrictEqual(removed.outcomes, [
         { id: 'fixture:a', removed: true, message: 'Removed.' },
-        { id: 'fixture:b', removed: false, message: 'Not a current leftover: run leftovers.list again.' },
+        { id: 'fixture:b', removed: false, message: 'a fixture blocker says why' },
         { id: 'fixture:forged', removed: false, message: 'Not a current leftover: run leftovers.list again.' },
         { id: 'nobody:x', removed: false, message: 'Enable the plugin that owns nobody leftovers, or drop it from leftovers.kinds.' },
         { id: 'ghost:x', removed: false, message: 'Unknown leftover kind ghost: leftovers.list names the kinds this installation lists.' },
@@ -133,8 +133,16 @@ describe('leftovers', () => {
       assert.deepStrictEqual(yield* exposedIds(kernel), [
         'Tool:leftovers.list',
         'Tool:leftovers.remove',
+        'Tool:leftovers.preview',
+        'Tool:leftovers.inspect',
+        'Tool:leftovers.land',
+        'Tool:leftovers.abandon',
+        'Tool:leftovers.rescue',
         'Internal:leftovers.scan',
         'Internal:leftovers.reap',
+        'Internal:leftovers.detail',
+        'Internal:leftovers.landWork',
+        'Internal:leftovers.abandonWork',
         'Internal:leftovers.own',
         'Internal:leftovers.disown',
         'Internal:leftovers.ownerGone',
@@ -144,14 +152,20 @@ describe('leftovers', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('contributes its Settings section as an Effect UI island (drawn in ui.effect.test.ts)', () =>
+  it.effect('contributes its panel and its Settings section as Effect UI islands (driven in panel.effect.test.ts)', () =>
     Effect.gen(function* () {
       const reaped = yield* Ref.make<ReadonlyArray<string>>([])
       const kernel = yield* withKernel(reaped)
-      const sections = (yield* kernel.invoke(uiContributions, {})).filter(entry => entry._tag === 'SettingsSection')
+      const contributions = yield* kernel.invoke(uiContributions, {})
+      const sections = contributions.filter(entry => entry._tag === 'SettingsSection')
       assert.deepStrictEqual(
         sections.map(entry => [entry.id, 'source' in entry ? entry.source : null]),
         [['leftovers.settings', leftoversSettingsSection.source]],
+      )
+      const panels = contributions.filter(entry => entry._tag === 'PanelKind')
+      assert.deepStrictEqual(
+        panels.map(entry => [entry.id, 'source' in entry ? entry.source : null]),
+        [['leftovers', leftoversPanel.source]],
       )
     }).pipe(Effect.scoped),
   )

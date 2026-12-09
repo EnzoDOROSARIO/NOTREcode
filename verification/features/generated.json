@@ -1513,6 +1513,17 @@
         ]
       }
     },
+    "leftovers/panel": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-leftovers-settings-desktop.png",
+          "apps/web/artifacts/generated/settings-leftovers-settings-phone.png"
+        ],
+        "from": [
+          "settings:leftovers.settings"
+        ]
+      }
+    },
     "leftovers/preview": {
       "cli": {
         "files": [

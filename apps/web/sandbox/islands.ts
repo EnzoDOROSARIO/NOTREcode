@@ -246,6 +246,22 @@ const drawn = {
         })
       }),
   },
+  leftovers: {
+    draw: ({ element, client, scene }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/leftovers/ui/panel'))
+        yield* mountIsland({
+          component: module.default.component,
+          events: module.default.events,
+          props: {},
+          element,
+          layer: kernelLayer(client),
+          onEvent: () => {},
+        })
+        // The tray's own row, opened as a person would: the commits and files it holds, read on demand.
+        if (scene === 'leftovers-panel') yield* pressWhenDrawn(element, '[data-leftover="jj-workspace:/dev/maocode|agent-x"] [data-row-action="expand"]')
+      }),
+  },
   activity: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {

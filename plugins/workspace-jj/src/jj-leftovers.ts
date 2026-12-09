@@ -171,8 +171,22 @@ const scanStale = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; 
             since: entry.at ?? null,
             owner: ownership,
             ownerGone: false,
+            project,
+            path: entry.root,
+            commits: 0,
+            ignoredFiles: 0,
           }
-          if (inspection._tag === 'Doubt') return { ...base, leftover: { ...leftover, detail: entry.root, removable: false, blocker: inspection.reason } }
+          if (inspection._tag === 'Doubt')
+            return {
+              ...base,
+              leftover: {
+                ...leftover,
+                detail: entry.root,
+                removable: false,
+                blocker: inspection.reason,
+                blockers: [{ message: inspection.reason, action: null }],
+              },
+            }
           const held = inspection.held
           const ignored = inspection.ignored
           const notes = [
@@ -190,7 +204,35 @@ const scanStale = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; 
               : `Its folder holds ${ignored.length} ignored file(s) \`jj\` does not track, so deleting it would lose them: ${namedFiles(ignored)}. Move or delete them first, then run leftovers.list again.`,
           ].filter((blocker): blocker is string => blocker !== null)
           const blocker = blockers.length === 0 ? null : blockers.join(' ')
-          return { ...base, leftover: { ...leftover, detail, removable: blocker === null, blocker } }
+          return {
+            ...base,
+            leftover: {
+              ...leftover,
+              detail,
+              removable: blocker === null,
+              blocker,
+              commits: held.length,
+              ignoredFiles: ignored.length,
+              blockers: [
+                ...(held.length === 0
+                  ? []
+                  : [
+                      {
+                        message: `It holds ${String(held.length)} commit(s) nothing durable keeps: land them onto a bookmark, or abandon them.`,
+                        action: 'land' as const,
+                      },
+                    ]),
+                ...(ignored.length === 0
+                  ? []
+                  : [
+                      {
+                        message: `It holds ${String(ignored.length)} ignored file(s) a delete would destroy: save them first.`,
+                        action: 'rescue' as const,
+                      },
+                    ]),
+              ],
+            },
+          }
         }),
       { concurrency: 2 },
     )

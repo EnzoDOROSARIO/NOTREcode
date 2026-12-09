@@ -48,6 +48,8 @@ const scan = (criteria: Criteria) =>
               blocker: null,
               owner: { thread: workspace.thread, by: null, test: false, pid: null, since: workspace.createdAt },
               ownerGone: true,
+              project: workspace.project,
+              path: workspace.path,
             }
           const archivedAt = thread.value.archivedAt
           if (archivedAt === null || archivedAt > cutoff) return undefined
@@ -61,6 +63,8 @@ const scan = (criteria: Criteria) =>
             blocker: null,
             owner: { thread: workspace.thread, by: null, test: false, pid: null, since: workspace.createdAt },
             ownerGone: true,
+            project: workspace.project,
+            path: workspace.path,
           }
         }),
       { concurrency: 4 },

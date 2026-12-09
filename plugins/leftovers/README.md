@@ -8,15 +8,20 @@ is the one place this package ends a process or deletes a folder itself, and onl
 
 ## What it provides
 
-| Operation             | Kind     | Notes                                                                                                                                                 |
-| --------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `leftovers.list`      | query    | The preview, over the configured kinds, and one report per kind: `ok`, `unavailable` (no owner loaded) or `failed` (with why)                         |
-| `leftovers.remove`    | mutation | `confirm: true` required. Re-scans per kind, removes only ids still listed as removable, answers `{ removed: false, message }` for anything else      |
-| `leftovers.scan`      | query    | Internal seam: owners contribute an impl matched on the kind                                                                                          |
-| `leftovers.reap`      | mutation | Internal seam: owners remove only the ids a fresh scan lists as removable                                                                             |
-| `leftovers.own`       | mutation | Internal seam: a starter records what it leaves running, under the thread, run, test or person that owns it, with the proof removal needs             |
-| `leftovers.disown`    | mutation | Internal seam: the owner stopped what it started, so the record goes                                                                                  |
-| `leftovers.ownerGone` | query    | Internal seam: whether the owner recorded for a leftover is gone (an archived or purged thread, a dead test or CLI pid); an unanswered key is unknown |
+| Operation             | Kind     | Notes                                                                                                                                                                                                         |
+| --------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `leftovers.list`      | query    | The preview, over the configured kinds, and one report per kind: `ok`, `unavailable` (no owner loaded) or `failed` (with why), plus the reasons, counters, size and holder of each item and the read's `asOf` |
+| `leftovers.inspect`   | query    | One row's detail: the held commits, the ignored files, the bookmark land would use                                                                                                                            |
+| `leftovers.preview`   | query    | The receipt of `land`, `abandon`, `rescue` or `remove`: items, counts, bytes, the token a write takes back                                                                                                    |
+| `leftovers.land`      | mutation | Person-only: integrates the work onto a durable ref through each owner's `leftovers.landWork` seam                                                                                                            |
+| `leftovers.abandon`   | mutation | Person-only: drops the held commits through each owner's `leftovers.abandonWork` (reversible with `vcs.undo`)                                                                                                 |
+| `leftovers.rescue`    | mutation | Person-only: copies the ignored files out into `<home>/leftovers/rescued/<id>`                                                                                                                                |
+| `leftovers.remove`    | mutation | `confirm: true` and the receipt's `expectedToken`; only the ids the receipt said would act are touched, and a person must have asked                                                                          |
+| `leftovers.scan`      | query    | Internal seam: owners contribute an impl matched on the kind                                                                                                                                                  |
+| `leftovers.reap`      | mutation | Internal seam: owners remove only the ids a fresh scan lists as removable                                                                                                                                     |
+| `leftovers.own`       | mutation | Internal seam: a starter records what it leaves running, under the thread, run, test or person that owns it, with the proof removal needs                                                                     |
+| `leftovers.disown`    | mutation | Internal seam: the owner stopped what it started, so the record goes                                                                                                                                          |
+| `leftovers.ownerGone` | query    | Internal seam: whether the owner recorded for a leftover is gone (an archived or purged thread, a dead test or CLI pid); an unanswered key is unknown                                                         |
 
 The default kinds are `process`, `workspace`, `jj-workspace`, `run`, `artifact`, `owned` and `worker-run`. Each is contributed by the plugin
 that owns it, only when that plugin is loaded; a kind with no owner shows `unavailable` and hides no other kind. Every item
@@ -67,10 +72,12 @@ read are refusals naming the next step, never a guess.
 
 `plugins.builtin.leftovers.config`:
 
-| Field           | Default                                                                          | Meaning                                        |
-| --------------- | -------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `kinds`         | `process`, `workspace`, `jj-workspace`, `run`, `artifact`, `owned`, `worker-run` | The kinds to fan out over                      |
-| `olderThanDays` | `7`                                                                              | Grace period: a younger leftover is left alone |
+| Field                     | Default                                                                          | Meaning                                                            |
+| ------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `kinds`                   | `process`, `workspace`, `jj-workspace`, `run`, `artifact`, `owned`, `worker-run` | The kinds to fan out over                                          |
+| `olderThanDays`           | `7`                                                                              | Grace period: a younger leftover is left alone                     |
+| `autoScan`                | `false`                                                                          | Answer the last scan while it is fresh instead of scanning on open |
+| `autoScanIntervalMinutes` | `60`                                                                             | How long a scan stays fresh with auto-scan on                      |
 
 Nothing runs until an operation is called: loading the plugin registers the operations and the Settings section only.
 
@@ -87,11 +94,27 @@ refused by `workspaces.remove` and reported as that refusal.
 `blocked`, and `x` asks once, then calls `leftovers.remove` with `confirm: true` for that row's id. The module is declared in
 `maocode.tui` and loaded the first time the screen opens.
 
-## Settings
+## The Leftovers panel
 
-`Settings › Leftovers` (`settings.sections`, the Effect UI island `src/ui/leftovers.ts`) groups the preview by the owner the
-record names, marks the owner that is gone, offers Remove on the rows whose record proves the removal, shows the owner's
-refusal on every other row, and asks for confirmation before calling `leftovers.remove` with that one id.
+The list lives in its own panel (`src/ui/panel.ts`, panel kind `leftovers`), not in Settings (owner round 84; design in
+`docs/research/leftovers-panel-2026-12-07.md`). One table over every kind, grouped by **the reason it needs a decision**
+(`Holds work`, `In use`, `Ignored files`, `Unreadable`, `Safe`) or by kind or project, sortable by size, age or name, with
+a reason chip per group, a search, and the read's age. A row shows the copy, its reasons, how many commits and ignored
+files it holds, what it costs and its age; `?` when nothing measured it, never `0`. Opening a row reads
+`leftovers.inspect` and draws the held commits (change, commit, subject, age, files, whether a bookmark already keeps it)
+and the ignored files as rows — the sentence the old Settings card printed is gone.
+
+Four verbs, each behind a receipt (`leftovers.preview`): **land** (a thread workspace through `workspaces.integrate`, a
+stray JJ workspace through a `leftovers/<name>` bookmark), **abandon** (through `vcs.abandon`, which Undo brings back),
+**save files** (copies the ignored files out before a removal) and **remove** (through each owner's own reap). A write
+takes the receipt's token back, so a selection that moved returns a fresh receipt and changes nothing. `j`/`k` walk the
+rows, `x` selects the open one, `a` selects the group, `l`/`d`/`r` open that verb's receipt, `Esc` closes it; the row
+actions, the selection bar and the receipt are also typed page commands, so the palette reaches them. Grouping, sorting,
+the reason filter, the search, the selection and the `path` a cross-link carries live in the address bar.
+
+`Settings › Leftovers` keeps only the settings: the grace period, the kinds and auto-scan, plus one button that opens the
+panel. The size column and the "in use" reason come from `plugins/disk` by operation id — `disk.sizes` (batched, from its
+snapshot) and `disk.liveness` — decoded here, so an installation without that plugin shows `?` and keeps working.
 
 ## Design notes
 

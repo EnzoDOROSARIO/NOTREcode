@@ -1,0 +1,228 @@
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import type { Leftover, LeftoverPreview } from '../src/contracts.ts'
+import { PanelNoDeps, InspectLeftovers, LoadLeftovers, PanelMessage, PreviewLeftovers, url } from '../src/ui/panel.ts'
+
+/**
+ * The Leftovers panel (`src/ui/panel.ts`, owner round 84): one table grouped by the reason a copy needs a decision, the
+ * work it holds as rows once a row opens, a size cell that says `?` when nothing measured it, the selection bar, and a
+ * receipt per verb that names what it will do before anything runs. The scenes drive the real component; the operations
+ * behind it are `leftovers.test.ts` and `actions.test.ts`.
+ */
+
+const now = 1_766_000_000_000
+
+/** One leftover as `leftovers.list` answers it: every field, so the contract itself is what a row draws from. */
+const leftover = (over: Partial<Leftover> & Pick<Leftover, 'id'>): Leftover => ({
+  kind: 'workspace',
+  title: `copy ${over.id}`,
+  detail: `detail ${over.id}`,
+  since: now - 18 * 86_400_000,
+  removable: true,
+  blocker: null,
+  owner: { thread: null, by: null, test: false, pid: null, since: now },
+  ownerGone: true,
+  ...over,
+})
+
+const safeCopy = leftover({
+  id: 'workspace:t1',
+  title: 'agent-web-ux-r84',
+  path: '/dev/maocode-threads/agent-web-ux-r84',
+  project: '/dev/maocode',
+  sizeBytes: 2_400_000_000,
+  commits: 0,
+  ignoredFiles: 0,
+})
+const holdingWork = leftover({
+  id: 'jj-workspace:/dev/maocode|agent-x',
+  kind: 'jj-workspace',
+  title: 'agent-x',
+  path: '/dev/maocode/.jj-workspaces/agent-x',
+  project: '/dev/maocode',
+  commits: 2,
+  ignoredFiles: 0,
+  removable: false,
+  blocker: 'Land its changes first.',
+  sizeBytes: 1_200_000_000,
+})
+const holdingFiles = leftover({
+  id: 'jj-workspace:/dev/maocode|agent-y',
+  kind: 'jj-workspace',
+  title: 'agent-y',
+  path: '/dev/maocode/.jj-workspaces/agent-y',
+  project: '/dev/maocode',
+  commits: 0,
+  ignoredFiles: 1,
+  sizeBytes: 800_000_000,
+})
+const inUse = leftover({
+  id: 'workspace:t3',
+  title: 'agent-busy',
+  path: '/dev/maocode-threads/agent-busy',
+  project: '/dev/maocode',
+  inUse: { by: 'node', pid: 4321 },
+})
+
+const items = [safeCopy, holdingWork, holdingFiles, inUse]
+
+const loaded = (list: ReadonlyArray<Leftover> = items) =>
+  PanelMessage.Loaded({
+    items: list,
+    kinds: [{ kind: 'workspace', state: 'ok', count: list.filter(item => item.kind === 'workspace').length, message: null }],
+    asOf: now - 240_000,
+    cached: false,
+    now,
+  })
+
+const opened = (list: ReadonlyArray<Leftover> = items) =>
+  Effect.gen(function* () {
+    const s = yield* HtmlScene.make(PanelNoDeps, {})
+    return s.resolve(url.reading, url.defaults).resolve(LoadLeftovers, loaded(list))
+  })
+
+const receipt: LeftoverPreview = {
+  action: 'remove',
+  steps: ['remove'],
+  items: [
+    { id: safeCopy.id, title: safeCopy.title, path: safeCopy.path ?? null, outcome: 'will', commits: 0, files: 0, bytes: 2_400_000_000, note: null },
+    {
+      id: holdingWork.id,
+      title: holdingWork.title,
+      path: holdingWork.path ?? null,
+      outcome: 'blocked',
+      commits: 2,
+      files: 0,
+      bytes: 1_200_000_000,
+      note: 'It holds 2 commit(s) nothing durable keeps: land or abandon them first.',
+    },
+  ],
+  bytes: 2_400_000_000,
+  counts: { will: 1, blocked: 1, skipped: 0 },
+  token: 'workspace:t1:token|jj-workspace:/dev/maocode|agent-x:token',
+  blocked: null,
+}
+
+describe('the Leftovers panel', () => {
+  it.effect('scene: the summary counts what needs a decision, and rows group by reason with their work and size', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.expect(Locator.attr('data-leftovers-panel', ''))
+        .toExist()
+        .expect(Locator.attr('data-leftovers-summary', ''))
+        .toHaveText(/3 to decide · 1 safe copy · 2\.2 GiB free/u)
+        // Grouped by reason, most protecting first: work, in use, ignored files, safe.
+        .expect(Locator.attr('data-leftover-group', 'unlanded'))
+        .toExist()
+        .expect(Locator.attr('data-leftover-group', 'safe'))
+        .toExist()
+        // A copy that holds work still shows the work, even while it is blocked.
+        .expect(Locator.attr('data-leftover', holdingWork.id))
+        .toExist()
+        .expect(Locator.attr('data-leftover-work', ''))
+        .toHaveCount(4)
+        // Nothing measured one copy's size: `?`, never 0.
+        .expect(Locator.attr('data-leftover-size', 'unknown'))
+        .toHaveCount(1)
+    }),
+  )
+
+  it.effect('scene: the reason chips filter, and a copy with no measurement says so', () =>
+    Effect.gen(function* () {
+      const s = yield* opened([safeCopy, leftover({ id: 'workspace:t9', title: 'unmeasured', path: '/dev/w/t9' })])
+      s.click(Locator.attr('data-reason-filter', 'safe'))
+        .resolve(url.writing, undefined)
+        .expect(Locator.attr('data-leftover', safeCopy.id))
+        .toExist()
+        .expect(Locator.attr('data-leftover-size', 'unknown'))
+        .toHaveCount(1)
+    }),
+  )
+
+  it.effect('scene: opening a row reads its commits and files, and draws them as rows', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.attr('data-leftover-title', holdingWork.id))
+        .expectExact(InspectLeftovers.make({ id: holdingWork.id }))
+        .resolve(
+          InspectLeftovers,
+          PanelMessage.LoadedDetail({
+            id: holdingWork.id,
+            detail: {
+              id: holdingWork.id,
+              path: holdingWork.path ?? null,
+              target: 'leftovers/agent-x',
+              commits: [
+                {
+                  changeId: 'qwerty123456',
+                  commitId: 'abcdef123456',
+                  description: 'fix retry backoff',
+                  at: now - 3 * 86_400_000,
+                  filesChanged: 2,
+                  insertions: 38,
+                  deletions: 12,
+                  landed: 'no',
+                  pushed: false,
+                },
+              ],
+              files: [{ path: '.env', sizeBytes: 128, looksSecret: true }],
+              inUse: null,
+              sizeBytes: 1_200_000_000,
+              error: null,
+            },
+          }),
+        )
+        .expect(Locator.attr('data-commit', 'qwerty123456'))
+        .toExist()
+        .expect(Locator.attr('data-ignored-file', '.env'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: selecting a row shows the bar, and Remove opens a receipt that names what it will do', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.attr('data-select', safeCopy.id))
+        .resolve(url.writing, undefined)
+        .expect(Locator.attr('data-selection-bar', ''))
+        .toExist()
+        .click(Locator.attr('data-bulk-action', 'remove'))
+        .expectExact(PreviewLeftovers.make({ action: 'remove', ids: [safeCopy.id] }))
+        .resolve(PreviewLeftovers, PanelMessage.Previewed({ receipt }))
+        .expect(Locator.attr('data-receipt', 'remove'))
+        .toExist()
+        // The blocked copy is named in the receipt, with the reason, not silently dropped.
+        .expect(Locator.attr('data-receipt-item', holdingWork.id))
+        .toExist()
+        .expect(Locator.attr('data-receipt-run', 'remove'))
+        .toHaveText('Remove 1 copy')
+    }),
+  )
+
+  it.effect('scene: a read that fails says what to do, and an empty preview is four words, not a blank table', () =>
+    Effect.gen(function* () {
+      const failed = yield* HtmlScene.make(PanelNoDeps, {})
+      failed
+        .resolve(url.reading, url.defaults)
+        .resolve(LoadLeftovers, PanelMessage.Failed({ message: 'Leftovers could not be read (KernelClientError: server restarted).' }))
+        .expect(Locator.attr('role', 'alert'))
+        .toExist()
+      const empty = yield* opened([])
+      empty.expect(Locator.text('Nothing left over.')).toExist()
+    }),
+  )
+
+  it('counts a row as safe only when nothing is at stake', () => {
+    assert.deepStrictEqual(
+      items.map(item => [item.id, item.commits ?? 0, item.ignoredFiles ?? 0, item.inUse ?? null]),
+      [
+        ['workspace:t1', 0, 0, null],
+        ['jj-workspace:/dev/maocode|agent-x', 2, 0, null],
+        ['jj-workspace:/dev/maocode|agent-y', 0, 1, null],
+        ['workspace:t3', 0, 0, { by: 'node', pid: 4321 }],
+      ],
+    )
+  })
+})

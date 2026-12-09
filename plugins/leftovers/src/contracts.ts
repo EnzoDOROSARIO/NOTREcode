@@ -54,6 +54,35 @@ export const Leftover = Schema.Struct({
    * `leftovers.ownerGone`, so a scan answers `false` and a doubt is never reported as gone.
    */
   ownerGone: Schema.Boolean,
+  /**
+   * Every reason this leftover needs a decision, in precedence order: `in-use` > `unlanded` > `ignored-files` >
+   * `unreadable`. Empty means safe. A row can be several at once, and `safe` is never a reason here: it is the absence
+   * of one, so "select all safe" cannot sweep a copy that still holds work.
+   */
+  reasons: Schema.optionalKey(Schema.Array(Schema.Literals(['in-use', 'unlanded', 'ignored-files', 'unreadable']))).annotate({
+    description: 'Every reason this leftover needs a decision; empty means safe. Derived by `leftovers.list`, never by an owner.',
+  }),
+  /** The project the leftover belongs to (its absolute path), when its owner knows one. */
+  project: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** The folder it owns, when it has one: the row's path, and the identity the Storage panel joins on. */
+  path: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** How many commits it holds that nothing durable keeps (`leftovers.inspect` lists them). */
+  commits: Schema.optionalKey(Schema.Int),
+  /** How many ignored files a delete would destroy. */
+  ignoredFiles: Schema.optionalKey(Schema.Int),
+  /** What holds it right now (a turn, a supervised process), or null: fail-closed, an unknown holder is never null. */
+  inUse: Schema.optionalKey(Schema.NullOr(Schema.Struct({ by: Schema.String, pid: Schema.NullOr(Schema.Int) }))),
+  /** Why it cannot be decided yet, each with the one action that unblocks it. */
+  blockers: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        message: Schema.String,
+        action: Schema.NullOr(Schema.Literals(['land', 'abandon', 'rescue', 'wait'])),
+      }),
+    ),
+  ),
+  /** What the folder costs on disk, when the Storage panel answered; null draws `?`, never 0. */
+  sizeBytes: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 })
 export type Leftover = typeof Leftover.Type
 
@@ -263,8 +292,11 @@ export const leftoversList = defineOperation({
       description: 'Grace period: younger leftovers are left alone. Default: the configured threshold (7 days).',
     }),
     project: Schema.optionalKey(Schema.String).annotate({ description: 'Only this project’s leftovers (its absolute path).' }),
+    refresh: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Scan now instead of answering the last scan while it is fresh (`leftovers.autoScan`). The panel’s Rescan sends it.',
+    }),
   }),
-  output: Schema.Struct({ items: Schema.Array(Leftover), kinds: Schema.Array(KindReport) }),
+  output: Schema.Struct({ items: Schema.Array(Leftover), kinds: Schema.Array(KindReport), asOf: Schema.Int, cached: Schema.Boolean }),
 })
 
 export const leftoversRemove = defineOperation({
@@ -277,10 +309,252 @@ export const leftoversRemove = defineOperation({
       description: 'The ids leftovers.list returned.',
     }),
     confirm: Schema.Literal(true).annotate({ description: 'Must be true: this removes what the ids name.' }),
+    /** The token `leftovers.preview` answered for the same ids: a selection that moved returns a fresh receipt and changes nothing. */
+    expectedToken: Schema.optionalKey(Schema.String),
     olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
       description: 'The grace period the preview used. Default: the configured threshold.',
     }),
     project: Schema.optionalKey(Schema.String).annotate({ description: 'The project the preview was narrowed to, if any.' }),
   }),
   output: Schema.Struct({ outcomes: Schema.Array(Outcome) }),
+})
+
+/**
+ * What a person can do about a leftover, and what `leftovers.preview` receipts: `land` integrates the work it holds onto
+ * a durable ref, `abandon` drops that work from the history (reversible through the repository's own operation log),
+ * `rescue` copies the ignored files somewhere safe, and `remove` deletes the copy. They are separate operations, not one
+ * with a mode: each has its own gate, its own receipt and its own outcome.
+ */
+export const LeftoverAction = Schema.Literals(['land', 'abandon', 'rescue', 'remove'])
+export type LeftoverAction = typeof LeftoverAction.Type
+
+/**
+ * How the work a copy holds stands against durable refs: `durable-ref` is reachable from a bookmark (local or remote),
+ * `content` means a patch-equivalent change is there although the commit id is not (squash- or rebase-merged),
+ * `other-copy` means the same change exists only in another abandoned copy — which is **not** safe — `no` means nowhere
+ * durable, and `unknown` is a doubt that keeps the copy out of the safe group.
+ */
+export const LandedState = Schema.Literals(['durable-ref', 'content', 'other-copy', 'no', 'unknown'])
+export type LandedState = typeof LandedState.Type
+
+/** One revision a copy holds that no durable ref keeps, as the panel draws it: a row, never a sentence. */
+export const HeldCommit = Schema.Struct({
+  changeId: Schema.String,
+  commitId: Schema.String,
+  /** Its first description line, `(no description)` when it has none. */
+  description: Schema.String,
+  /** Epoch milliseconds of its commit time. */
+  at: Schema.Int,
+  filesChanged: Schema.Int,
+  insertions: Schema.Int,
+  deletions: Schema.Int,
+  landed: LandedState,
+  /** True when the commit is also on a remote bookmark. */
+  pushed: Schema.Boolean,
+})
+export type HeldCommit = typeof HeldCommit.Type
+
+/** One ignored file a delete would destroy: the path, what it costs and a name-and-pattern hint, never its contents. */
+export const IgnoredFile = Schema.Struct({
+  path: Schema.String,
+  sizeBytes: Schema.Int,
+  /** Its name looks like a secret (`.env`, a key, a credential store): the receipt says so before anything is deleted. */
+  looksSecret: Schema.Boolean,
+})
+export type IgnoredFile = typeof IgnoredFile.Type
+
+/** One row's expansion, loaded when a person opens it: the commits and files, and how the work stands. */
+export const LeftoverDetail = Schema.Struct({
+  id: LeftoverId,
+  path: Schema.NullOr(Schema.String),
+  /** Where `land` would put the work (a bookmark name), or null when the copy holds nothing to land. */
+  target: Schema.NullOr(Schema.String),
+  commits: Schema.Array(HeldCommit),
+  files: Schema.Array(IgnoredFile),
+  inUse: Schema.NullOr(Schema.Struct({ by: Schema.String, pid: Schema.NullOr(Schema.Int) })),
+  /** The bytes the folder costs, as the Storage seam answered; null when nothing measured it. */
+  sizeBytes: Schema.NullOr(Schema.Int),
+  /** Why it cannot be inspected, when the owner refused or failed: the row keeps its last facts and says this. */
+  error: Schema.NullOr(Schema.String),
+})
+export type LeftoverDetail = typeof LeftoverDetail.Type
+
+/** One item of a receipt: what the action would do to it, or why it is blocked. */
+export const PreviewItem = Schema.Struct({
+  id: LeftoverId,
+  title: Schema.String,
+  path: Schema.NullOr(Schema.String),
+  /** `will` acts on it, `blocked` leaves it and names why, `skipped` is already gone. */
+  outcome: Schema.Literals(['will', 'blocked', 'skipped']),
+  commits: Schema.Int,
+  files: Schema.Int,
+  bytes: Schema.NullOr(Schema.Int),
+  note: Schema.NullOr(Schema.String),
+})
+export type PreviewItem = typeof PreviewItem.Type
+
+/**
+ * The receipt of a proposed action: the exact items, the steps it runs in order (a copy that needs rescue-then-remove is
+ * one review, not two screens), the bytes, and a `token` over the items' stable facts. The write takes the token back:
+ * anything that changed since the preview returns a fresh receipt and changes nothing.
+ */
+export const LeftoverPreview = Schema.Struct({
+  action: LeftoverAction,
+  steps: Schema.Array(LeftoverAction),
+  items: Schema.Array(PreviewItem),
+  /** The bytes the selection would free now, or null when nothing measured it. */
+  bytes: Schema.NullOr(Schema.Int),
+  /** Every count the receipt prints: what will act, what is blocked, what is already gone. */
+  counts: Schema.Struct({ will: Schema.Int, blocked: Schema.Int, skipped: Schema.Int }),
+  token: Schema.String,
+  /** Why nothing can run, when the whole receipt is blocked (a live copy in a remove selection, say). */
+  blocked: Schema.NullOr(Schema.String),
+})
+export type LeftoverPreview = typeof LeftoverPreview.Type
+
+/** What one write did to one id: `done: false` always says why, and what to do next. */
+export const ActionResult = Schema.Struct({ id: LeftoverId, done: Schema.Boolean, message: Schema.String })
+export type ActionResult = typeof ActionResult.Type
+
+/** The ids, the confirmation and the receipt's token: one object every write takes. */
+const confirmed = {
+  ids: Schema.Array(LeftoverId).check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
+    description: 'The ids `leftovers.list` returned.',
+  }),
+  confirm: Schema.Literal(true).annotate({ description: 'Must be true: this changes or removes what the ids name.' }),
+  /** The token `leftovers.preview` answered for the same action and ids: a moved item returns a fresh receipt. */
+  expectedToken: Schema.optionalKey(Schema.String).annotate({ description: 'The preview token; omitted skips the staleness check.' }),
+  olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+    description: 'The grace period the preview used. Default: the configured threshold.',
+  }),
+  project: Schema.optionalKey(Schema.String).annotate({ description: 'The project the preview was narrowed to, if any.' }),
+} as const
+
+const humanOnly = 'Only a person may run it, with `confirm: true`. Runs only when the user asked.'
+
+/**
+ * The receipt for a proposed action: what it would do, item by item, in the order it would do it. Changes nothing, so a
+ * panel, a CLI and an agent can all show it before a person decides.
+ */
+export const leftoversPreview = defineOperation({
+  id: 'leftovers.preview',
+  kind: 'query',
+  description:
+    'The receipt of a proposed `land`, `abandon`, `rescue` or `remove` over the ids `leftovers.list` returned: the exact items, the steps in order, the bytes it would free, what is blocked and why, and a token the write takes back so a receipt cannot act on a world that moved. Changes nothing. Read-only.',
+  input: Schema.Struct({
+    action: LeftoverAction,
+    ids: Schema.Array(LeftoverId).check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({ description: 'The ids to review.' }),
+    olderThanDays: confirmed.olderThanDays,
+    project: confirmed.project,
+  }),
+  output: LeftoverPreview,
+})
+
+/** One row's expansion: the commits and ignored files it holds, read on demand so a hundred rows cost nothing. */
+export const leftoversInspect = defineOperation({
+  id: 'leftovers.inspect',
+  kind: 'query',
+  description:
+    'One leftover’s detail: the commits it holds that no durable ref keeps (change and commit id, subject, time, files, lines added and removed, and whether a durable ref or a patch-equivalent change already has them), the ignored files a delete would destroy with their sizes, what holds it right now, and the bookmark `land` would use. Read-only.',
+  input: Schema.Struct({
+    ids: Schema.Array(LeftoverId).check(Schema.isMinLength(1), Schema.isMaxLength(50)).annotate({ description: 'The ids to inspect.' }),
+    olderThanDays: confirmed.olderThanDays,
+    project: confirmed.project,
+  }),
+  output: Schema.Struct({ details: Schema.Array(LeftoverDetail) }),
+})
+
+/** `land`: fan out over the owners' `leftovers.landWork` for the ids, one outcome per id. */
+export const leftoversLand = defineOperation({
+  id: 'leftovers.land',
+  kind: 'mutation',
+  ownerOnly: true,
+  description: `Integrates the work a leftover holds onto a durable ref, through the operation that owns it: a thread workspace lands through workspaces.integrate (rebase onto its base, then advance the base), and a JJ workspace no thread owns gets a bookmark (vcs.bookmark.set) so its work is never lost; nothing is pushed. Preview it with leftovers.preview first. ${humanOnly}`,
+  input: Schema.Struct({ ...confirmed }),
+  output: Schema.Struct({ results: Schema.Array(ActionResult) }),
+  error: LeftoverFailure,
+})
+
+/** `abandon`: fan out over the owners' `leftovers.abandonWork`; `vcs.undo` brings it back. */
+export const leftoversAbandon = defineOperation({
+  id: 'leftovers.abandon',
+  kind: 'mutation',
+  ownerOnly: true,
+  description: `Drops the commits a leftover holds from the history through the operation that owns it (vcs.abandon, one revision at a time); the repository's own operation log brings them back (vcs.undo), so the receipt says it is reversible. Nothing is deleted and no folder goes. ${humanOnly}`,
+  input: Schema.Struct({ ...confirmed }),
+  output: Schema.Struct({ results: Schema.Array(ActionResult) }),
+  error: LeftoverFailure,
+})
+
+/**
+ * The seam a kind answers to land its own work: the owner knows where a copy's commits must go, so leftovers never
+ * encodes another plugin's input itself. A kind that holds no commits refuses in words.
+ */
+export const leftoversLandWork = defineOperation({
+  id: 'leftovers.landWork',
+  kind: 'mutation',
+  seam: true,
+  description:
+    'Internal seam: integrates the work of one kind’s ids onto a durable ref, through that owner’s own operations (workspaces.integrate, vcs.bookmark.set). Nothing a kind does not hold is touched; runs only when the user asked.',
+  input: Schema.Struct({
+    ids: Schema.Array(LeftoverId).check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+    olderThanDays: confirmed.olderThanDays,
+    project: confirmed.project,
+  }),
+  output: Schema.Array(ActionResult),
+  matchKey: input => input.ids.map(id => id.slice(0, id.indexOf(':'))).join(','),
+})
+
+/** The seam a kind answers to abandon its own work, through the owner's `vcs.abandon`. */
+export const leftoversAbandonWork = defineOperation({
+  id: 'leftovers.abandonWork',
+  kind: 'mutation',
+  seam: true,
+  description:
+    'Internal seam: drops the commits of one kind’s ids from the history, one revision at a time through the owner’s vcs.abandon; vcs.undo brings them back. Nothing is deleted; runs only when the user asked.',
+  input: Schema.Struct({
+    ids: Schema.Array(LeftoverId).check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+    olderThanDays: confirmed.olderThanDays,
+    project: confirmed.project,
+  }),
+  output: Schema.Array(ActionResult),
+  matchKey: input => input.ids.map(id => id.slice(0, id.indexOf(':'))).join(','),
+})
+
+/** `rescue`: copy the ignored files somewhere safe before the copy is removed; the only action for what no ref keeps. */
+export const leftoversRescue = defineOperation({
+  id: 'leftovers.rescue',
+  kind: 'mutation',
+  ownerOnly: true,
+  description: `Copies the ignored files a leftover holds (a .env, a local config, downloaded data) into a folder the caller names, so removing the copy cannot destroy them; answers each file it saved. ${humanOnly}`,
+  input: Schema.Struct({
+    ...confirmed,
+    /** Where to copy them; omitted uses `<home>/leftovers/rescued/<id>`. */
+    destination: Schema.optionalKey(Schema.String),
+  }),
+  output: Schema.Struct({
+    results: Schema.Array(ActionResult),
+    /** The files it wrote, with where each one went. */
+    saved: Schema.Array(Schema.Struct({ path: Schema.String, to: Schema.String, sizeBytes: Schema.Int })),
+  }),
+  error: LeftoverFailure,
+})
+
+/**
+ * The seam an owner answers to expand one of its rows: the commits it holds, the ignored files, the bookmark `land`
+ * would use. No provider means the panel says so on the row instead of inventing a detail.
+ */
+export const leftoversDetail = defineOperation({
+  id: 'leftovers.detail',
+  kind: 'query',
+  seam: true,
+  description:
+    'Internal seam: one owner’s rows expanded — the commits each holds that no durable ref keeps, the ignored files a delete would destroy, what holds it now and the bookmark land would use. An owner that cannot answer is null, and the row says why. Read-only.',
+  input: Schema.Struct({
+    ids: Schema.Array(LeftoverId).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
+    olderThanDays: confirmed.olderThanDays,
+    project: confirmed.project,
+  }),
+  output: Schema.Array(LeftoverDetail),
+  matchKey: input => input.ids.map(id => id.slice(0, id.indexOf(':'))).join(','),
 })

@@ -58,7 +58,7 @@ const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>, items: Ref.Ref<ReadonlyArr
         run: input =>
           Effect.andThen(
             record('leftovers.list', input),
-            Effect.map(Ref.get(items), current => ({ items: current, kinds })),
+            Effect.map(Ref.get(items), current => ({ items: current, kinds, asOf: 0, cached: false })),
           ),
       }),
       contribute(leftoversRemove).impl({

@@ -10,7 +10,9 @@
     "./exposures": "./src/exposures.ts",
     "./tui/leftovers": "./src/tui/leftovers.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./ui/leftovers": "./src/ui/leftovers.ts"
+    "./ui/leftovers": "./src/ui/leftovers.ts",
+    "./ui/panel": "./src/ui/panel.ts",
+    "./ui/settings": "./src/ui/settings.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
@@ -19,6 +21,7 @@
     "@maocode/design": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },

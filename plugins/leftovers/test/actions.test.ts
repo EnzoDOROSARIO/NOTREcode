@@ -1,0 +1,115 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Leftover } from '../src/contracts.ts'
+import { judgeOf, receiptOf } from '../src/actions.ts'
+import { isSafe, primaryReason, reasonsOf } from '../src/reason.ts'
+
+/** One leftover with every fact a row draws, so a test states only what it is about. */
+const leftover = (over: Partial<Leftover> & Pick<Leftover, 'id'>): Leftover => ({
+  kind: 'workspace',
+  title: `title ${over.id}`,
+  detail: `detail ${over.id}`,
+  since: 1_700_000_000_000,
+  removable: true,
+  blocker: null,
+  owner: null,
+  ownerGone: true,
+  ...over,
+})
+
+const safeCopy = leftover({ id: 'workspace:t1', path: '/dev/w/t1', project: '/dev', sizeBytes: 2_000_000_000 })
+const holdingWork = leftover({
+  id: 'jj-workspace:/dev|agent-x',
+  kind: 'jj-workspace',
+  path: '/dev/w/x',
+  project: '/dev',
+  commits: 3,
+  sizeBytes: 1_000_000_000,
+  removable: false,
+  blocker: 'Land its changes first.',
+})
+const holdingFiles = leftover({ id: 'jj-workspace:/dev|agent-y', kind: 'jj-workspace', path: '/dev/w/y', project: '/dev', ignoredFiles: 2, sizeBytes: 500 })
+const inUse = leftover({ id: 'workspace:t2', path: '/dev/w/t2', inUse: { by: 'node', pid: 4321 }, sizeBytes: 10 })
+const both = leftover({ id: 'workspace:t3', path: '/dev/w/t3', commits: 2, ignoredFiles: 1, sizeBytes: 300 })
+
+describe('what a leftover needs decided', () => {
+  it('reads safe as the absence of every reason, and lists the rest most protecting first', () => {
+    assert.deepStrictEqual(reasonsOf(safeCopy), [])
+    assert.strictEqual(isSafe(safeCopy), true)
+    assert.deepStrictEqual(reasonsOf(inUse), ['in-use'])
+    // Work is shown even while something holds the copy: the reason groups, it never hides a fact (round 2).
+    assert.deepStrictEqual(reasonsOf({ ...inUse, commits: 3 }), ['in-use', 'unlanded'])
+    assert.deepStrictEqual(reasonsOf(both), ['unlanded', 'ignored-files'])
+    assert.strictEqual(primaryReason(both), 'unlanded')
+  })
+
+  it('a kind that could not read its item is a doubt, never safe', () => {
+    const unreadable = leftover({ id: 'workspace:t9', removable: false, blocker: 'its folder could not be read' })
+    assert.deepStrictEqual(reasonsOf(unreadable), ['unreadable'])
+    assert.strictEqual(isSafe(unreadable), false)
+  })
+})
+
+describe('the receipt', () => {
+  it('answers each action per item, and blocks what the action cannot do', () => {
+    const items = [safeCopy, holdingWork, holdingFiles, inUse]
+    const remove = receiptOf({ action: 'remove', ids: items.map(item => item.id), items })
+    assert.deepStrictEqual(
+      remove.items.map(item => [item.id, item.outcome]),
+      [
+        ['workspace:t1', 'will'],
+        ['jj-workspace:/dev|agent-x', 'blocked'],
+        ['jj-workspace:/dev|agent-y', 'blocked'],
+        ['workspace:t2', 'blocked'],
+      ],
+    )
+    assert.strictEqual(remove.counts.will, 1)
+    assert.strictEqual(remove.bytes, 2_000_000_000)
+    assert.match(remove.items[1]?.note ?? '', /land or abandon them first/u)
+    assert.strictEqual(judgeOf('land', holdingWork).outcome, 'will')
+    assert.strictEqual(judgeOf('land', inUse).outcome, 'blocked')
+    assert.strictEqual(judgeOf('rescue', holdingFiles).outcome, 'will')
+    assert.strictEqual(judgeOf('abandon', safeCopy).outcome, 'blocked')
+  })
+
+  it('names an id that is no longer listed as skipped, and never counts it', () => {
+    const receipt = receiptOf({ action: 'remove', ids: ['workspace:gone'], items: [] })
+    assert.strictEqual(receipt.items[0]?.outcome, 'skipped')
+    assert.strictEqual(receipt.counts.will, 0)
+    assert.strictEqual(receipt.blocked, null)
+  })
+
+  it('changes its token when a fact moved, so a write can refuse a stale receipt', () => {
+    const before = receiptOf({ action: 'remove', ids: [safeCopy.id], items: [safeCopy] })
+    const after = receiptOf({ action: 'remove', ids: [safeCopy.id], items: [{ ...safeCopy, sizeBytes: 1 }] })
+    const same = receiptOf({ action: 'remove', ids: [safeCopy.id], items: [safeCopy] })
+    assert.notStrictEqual(before.token, after.token)
+    assert.strictEqual(before.token, same.token)
+    // A selection that grew cannot reuse a receipt minted for one copy.
+    const wider = receiptOf({ action: 'remove', ids: [safeCopy.id, both.id], items: [safeCopy, both] })
+    assert.notStrictEqual(before.token, wider.token)
+  })
+
+  it('sums the bytes of the items it will act on, and says unknown rather than zero', () => {
+    const unknown = receiptOf({
+      action: 'remove',
+      ids: [leftover({ id: 'workspace:t8', path: '/dev/w/t8' }).id],
+      items: [leftover({ id: 'workspace:t8', path: '/dev/w/t8' })],
+    })
+    assert.strictEqual(unknown.bytes, null)
+    assert.strictEqual(unknown.items[0]?.bytes, null)
+  })
+
+  it('keeps a rescue only for the ignored files a copy holds', () => {
+    assert.strictEqual(judgeOf('rescue', holdingFiles).outcome, 'will')
+    assert.strictEqual(judgeOf('rescue', safeCopy).outcome, 'blocked')
+  })
+})
+
+describe('the sizes a row draws', () => {
+  it('never turns a missing measurement into zero', () => {
+    const unmeasured = leftover({ id: 'workspace:t7', path: '/dev/w/t7' })
+    assert.strictEqual(primaryReason(unmeasured), 'safe')
+    const receipt = receiptOf({ action: 'remove', ids: [unmeasured.id], items: [unmeasured] })
+    assert.strictEqual(receipt.bytes, null)
+  })
+})
