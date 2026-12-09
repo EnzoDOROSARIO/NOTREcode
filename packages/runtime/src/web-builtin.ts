@@ -88,6 +88,13 @@ const WebConfig = Schema.Struct({
       default: {},
     }),
   ),
+  documentWidth: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.Int.check(Schema.isBetween({ minimum: 480, maximum: 1600 }))).annotate({
+      description:
+        "The width in pixels of each panel page, by panel kind (`inbox`, `settings-section`): drag a page's edge or nudge it with the arrows to set one panel's own width (the address bar keeps it), or double-click the edge to come back here. Unset, a page keeps its own default (1200 px, or 880 for a list), and a phone always fills its width. Every open page follows a change.",
+      default: {},
+    }),
+  ),
   statusChips: Schema.optionalKey(
     Schema.Struct({
       order: Schema.Array(Schema.String),

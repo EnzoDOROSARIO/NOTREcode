@@ -78,6 +78,8 @@ const FollowFrame = Component.lazy('FollowFrame', () => import('../views/follow-
 /** The folded tag's status-bar chip, from the same chunk: a follow that is tucked away loads one module, not two. */
 const FollowTagChip = Component.lazy('FollowTagChip', () => import('../views/follow-frame.ts').then(module => module.FollowTagChip))
 const SettingsDialogChild = Component.lazy('SettingsDialog', () => import('./settings-dialog.ts').then(module => module.SettingsDialog))
+/** A panel's width handle, keyed by the panel: two unkeyed handles would share one instance once a panel is copied. */
+const DocumentColumnChild = Component.lazy('DocumentColumn', () => import('../views/column-handle-component.ts').then(module => module.DocumentColumn))
 
 const identity = (message: ShellMessage) => message
 /** Whether the right side area holds a panel and shows it: DSH's top bar toggle says Hide then. */
@@ -522,18 +524,29 @@ export const makeShellView = (options: ShellViewOptions) => {
       return h.div
         .class(classes(shellStyles.settingsTab, phoneTargets))
         .attr('data-settings-panel', '')
-        .children(settingsSections(h, model, panel.id))
+        .children(
+          settingsSections(h, model, panel.id),
+          DocumentColumnChild(h, { key: `document-column:${panel.id}`, props: { panel: panel.id, kind: panel.kind } }),
+        )
     if (panel.kind === shellKinds.settingsSection) {
       const section = typeof panel.params['section'] === 'string' && panel.params['section'] !== '' ? panel.params['section'] : 'general'
       return h.div
         .key(`settings-section:${panel.id}`)
         .class(classes(shellStyles.panelPadding, phoneTargets))
         .attr('data-settings-section-tab', section)
-        .children(settingsSectionPanel(h, model, panel.id, section))
+        .children(
+          settingsSectionPanel(h, model, panel.id, section),
+          DocumentColumnChild(h, { key: `document-column:${panel.id}`, props: { panel: panel.id, kind: panel.kind } }),
+        )
     }
     const entry = islands.find(candidate => candidate.id === panel.kind)
     if (entry !== undefined)
-      return h.div.class(shellStyles.panelPadding).children(island(h, entry, { params: panel.params, key: panel.id, instance: panel.id }))
+      return h.div
+        .class(shellStyles.panelPadding)
+        .children(
+          island(h, entry, { params: panel.params, key: panel.id, instance: panel.id }),
+          DocumentColumnChild(h, { key: `document-column:${panel.id}`, props: { panel: panel.id, kind: panel.kind } }),
+        )
     return h.p.class(shellStyles.panelPadding).children(`No view for the ${panel.kind} panel: enable the plugin that provides it, or close this tab.`)
   }
 

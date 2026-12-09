@@ -761,6 +761,7 @@ const generalTopics: ReadonlyArray<{
     keys: [
       { key: 'web.regions', label: 'Page regions' },
       { key: 'web.statusChips', label: 'Status bar chips' },
+      { key: 'web.documentWidth', label: 'Panel widths' },
     ],
   },
 ]

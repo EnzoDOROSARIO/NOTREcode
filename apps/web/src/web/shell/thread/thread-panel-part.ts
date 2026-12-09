@@ -1550,7 +1550,16 @@ const columnHandle = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
     .children(
       ColumnHandle(h, {
         key: `column-handle:${inputs.panel}`,
-        props: { id: scopedId('column-handle'), width, min: narrowestColumn, max: widestColumn },
+        props: {
+          id: scopedId('column-handle'),
+          width,
+          min: narrowestColumn,
+          max: widestColumn,
+          scope: '[data-thread-panel]',
+          track: null,
+          label: 'Conversation width',
+          tip: 'Drag to resize the conversation; double-click to reset',
+        },
         onEmit: event => inputs.wrap(ThreadPanelMessage.ResizedColumn({ width: event.width })),
       }),
     )

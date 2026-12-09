@@ -5,12 +5,12 @@ import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { islands } from '../effect-ui/islands.ts'
 import { iconMasks, isMask } from '@maocode/web-plugin/icons'
+import { documentColumnClass } from '@maocode/web-plugin/document-column'
 import { type SettingsCategory, SettingsGroups, type SettingsIndex, type SettingsSection } from '../settings-groups.ts'
 import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import type { PaletteCommand } from '../ui-control/palette-command.ts'
 import { PageUrl, SettingsOrigin } from '../url-state.ts'
 import { settingsSectionsFacts } from '../views/settings-sections-facts.ts'
-import { deviceStore } from './device-store.ts'
 import { settingsPanelLink } from './settings-panels.ts'
 import type { ShellRegistry } from './shell-layout.ts'
 
@@ -23,9 +23,7 @@ import type { ShellRegistry } from './shell-layout.ts'
  * section from the narrowed list keeps them and scrolls those results to it (VS Code's settings editor).
  *
  * The boundary between the list and the shown section is a splitter, as VS Code's settings editor has one: dragged, or
- * moved with the arrows (Home or a double-click for the default). The shown section's right edge is a handle the same
- * way (owner r70 #4): its content is as wide as the person drags it, and wider by default on a wide pane (VS Code's
- * settings editor grows to 1400 px). Each panel instance keeps both widths, on this device, across reloads.
+ * moved with the arrows (Home or a double-click for the default), and each panel instance keeps the width it chose.
  */
 export const SettingsSectionsModel = Schema.Struct({
   /** Searches section words and every setting's key and description (`configQ`). */
@@ -37,10 +35,6 @@ export const SettingsSectionsModel = Schema.Struct({
   focused: Schema.String,
   /** A phone pushed past the list into the shown section's panel; a wide screen always draws both. */
   pushed: Schema.Boolean,
-  /** The width each panel instance chose for its section list, by panel id (`SettingsSectionsPart.columns`). */
-  listWidths: Schema.Record(Schema.String, Schema.Number),
-  /** The width each panel instance chose for the shown section's content, by panel id; none follows the pane. */
-  contentWidths: Schema.Record(Schema.String, Schema.Number),
   /**
    * The section the list last showed, and the plugin whose views its `Open …` row offers, as the list's own draws keep
    * them (`SettingsSectionsFacts.asked`, run by the island at each draw): kept across a search, so a search shows the last
@@ -60,10 +54,6 @@ export const SettingsSectionsMessage = UiSchema.TaggedEnum({
   Opened: { value: Schema.String, push: Schema.Boolean },
   Back: {},
   FocusSet: {},
-  /** One panel's section list was dragged or nudged that wide; `null` goes back to the default. */
-  Resized: { panel: Schema.String, width: Schema.NullOr(Schema.Number) },
-  /** One panel's section content was dragged or nudged that wide; `null` goes back to the pane's default. */
-  ResizedContent: { panel: Schema.String, width: Schema.NullOr(Schema.Number) },
   /** The section's `Open …` row: the view it names opens in the layout (`r85 forms`, item 5). */
   OpenedView: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json), section: Schema.String },
 })
@@ -165,41 +155,17 @@ interface SettingsSectionsStep {
   readonly selected?: string
 }
 
-/** Both widths per panel, as this device keeps them: a reload opens each Settings panel as wide as it was left. */
-const SettingsWidths = Schema.Struct({ list: Schema.Record(Schema.String, Schema.Number), content: Schema.Record(Schema.String, Schema.Number) })
-type SettingsWidths = typeof SettingsWidths.Type
-
-const widthsStore = deviceStore('maocode.settings.widths', SettingsWidths, { list: {}, content: {} })
-
-const RememberWidths = Command.make('RememberSettingsWidths', { args: SettingsWidths.fields }, (widths: SettingsWidths) =>
-  Effect.sync(() => widthsStore.write(widths)).pipe(Effect.as(Component.noop)),
-)
-
 const init = (): SettingsSectionsModel => {
   const url = PageUrl.read()
-  const kept = widthsStore.read()
   return {
     query: url.configQ,
     modified: url.configOnly,
     origin: url.settingsIn,
     focused: '',
     pushed: false,
-    listWidths: kept.list,
-    contentWidths: kept.content,
     shown: { section: '', plugin: '' },
   }
 }
-
-/** One panel's width set (`null`: forgotten, back to the default), the others kept, and the result kept for the next load. */
-const withWidth = (widths: Readonly<Record<string, number>>, panel: string, width: number | null) => {
-  const { [panel]: _chosen, ...others } = widths
-  return width === null ? others : { ...others, [panel]: width }
-}
-
-const resized = (model: SettingsSectionsModel): SettingsSectionsStep => ({
-  model,
-  commands: [RememberWidths.make({ list: model.listWidths, content: model.contentWidths })],
-})
 
 const writing = (model: SettingsSectionsModel): SettingsSectionsStep => ({
   model,
@@ -233,55 +199,14 @@ const update = (model: SettingsSectionsModel, message: SettingsSectionsMessage):
       return { model: { ...model, pushed: false }, commands: [] }
     case 'FocusSet':
       return { model, commands: [] }
-    // Per panel instance: two Settings panels each keep the widths they were given, and a reset forgets one only.
-    case 'Resized':
-      return resized({ ...model, listWidths: withWidth(model.listWidths, message.panel, message.width === null ? null : clampListWidth(message.width)) })
-    case 'ResizedContent':
-      return resized({
-        ...model,
-        contentWidths: withWidth(model.contentWidths, message.panel, message.width === null ? null : clampContentWidth(message.width)),
-      })
   }
 }
 
-/** The section list's width until a panel picks one, and the narrowest and widest a person can drag it (VS Code's). */
-const defaultListWidth = 260
-const narrowestListWidth = 180
-const widestListWidth = 440
-/** The splitter's own column: wide enough to grab, its line one pixel down the middle. */
-const splitterWidth = 5
-
-const clampListWidth = (width: number) => Math.round(Math.min(widestListWidth, Math.max(narrowestListWidth, width)))
-
-/**
- * The shown section's content: until a panel picks a width it is 880 px, growing with a wide pane to 1200 px (VS Code's
- * settings editor grows its content to 1400 px; Linear keeps a narrow column). A dragged width holds between these.
+/** A Settings page's column is a panel page like any other: it carries `documentColumnClass` and reads its width from the
+ * shell's handle, which starts at the 880 px lane below. The list keeps its fixed 260 px column, so the section is what
+ * grows.
  */
-const defaultContentWidth = 'max(880px, min(1200px, 75cqi))'
-const narrowestContentWidth = 560
-const widestContentWidth = 2400
-
-const clampContentWidth = (width: number) => Math.round(Math.min(widestContentWidth, Math.max(narrowestContentWidth, width)))
-
-/** The width a panel's section list gets: the one it chose, else the default. */
-const listWidth = (model: SettingsSectionsModel, panel: string): number => model.listWidths[panel] ?? defaultListWidth
-
-/**
- * The grid the section list and the shown section share: the list at this panel's width, the splitter's column, then
- * the section. A stacked pane (a narrow sidebar, a phone) draws the two above each other instead, where the splitter is
- * hidden and a column template does nothing.
- */
-const listColumns = (model: SettingsSectionsModel, panel: string): string => `${listWidth(model, panel)}px ${splitterWidth}px minmax(0, 1fr)`
-
-/**
- * The two width handles (`views/settings-splitters.ts`), loaded with Settings' first draw rather than with the page: the
- * list's column keeps its width meanwhile and the content's handle sits over its edge, so nothing moves when they come.
- */
-const SettingsListSplitter = Component.lazy('SettingsListSplitter', () => import('../views/settings-splitters.ts').then(module => module.SettingsListSplitter))
-const SettingsContentHandle = Component.lazy('SettingsContentHandle', () =>
-  import('../views/settings-splitters.ts').then(module => module.SettingsContentHandle),
-)
-
+const settingsPageWidth = '880px'
 const maskOf = (name: string | undefined, fallback: string) => (name !== undefined && isMask(name) ? iconMasks[name] : fallback)
 
 /** The shell's own sections, with the plugin whose settings each covers; always listed, and found by the palette. */
@@ -369,11 +294,12 @@ const allSections = (registry: ShellRegistry, index: SettingsIndex, enabled: Rea
 }
 
 const styles = {
-  // DSH's settings page: the list in its own column beside the shown section, each scrolling on its own, the splitter
-  // between them; a phone shows one of the two at a time, and a narrow pane (a sidebar, a stacked half) stacks the list
-  // above the section. The list's column is each panel's own width, so its template comes from `listColumns`.
+  // DSH's settings page: the list in its own column beside the shown section, each scrolling on its own; a phone shows
+  // one of the two at a time, and a narrow pane (a sidebar, a stacked half) stacks the list above the section.
   layout: css.class({
     display: 'grid',
+    // A literal: the stylesheet extractor reads a static declaration, not one a template builds at runtime.
+    gridTemplateColumns: '260px minmax(0, 1fr)',
     gridTemplateRows: 'minmax(0, 1fr)',
     flex: '1 1 auto',
     height: '100%',
@@ -381,7 +307,7 @@ const styles = {
     wide: { paneCompact: { display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
     phone: { display: 'flex', flexDirection: 'column', overflow: 'hidden' },
   }),
-  // The list column: its own scroll. The rule against the section is the splitter's line, down the middle of its strip.
+  // The list column: its own scroll, and the hairline against the section it sits beside.
   host: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -391,17 +317,21 @@ const styles = {
     paddingBlock: 2,
     paddingInline: 1.5,
     backgroundColor: 'bg-sidebar',
+    borderRightWidth: '1px',
+    borderRightStyle: 'solid',
+    borderRightColor: 'border',
     wide: {
       paneCompact: {
         flex: '0 1 auto',
         maxHeight: '40%',
         overflowY: 'auto',
+        borderRightWidth: 0,
         borderBottomWidth: '1px',
         borderBottomStyle: 'solid',
         borderBottomColor: 'border',
       },
     },
-    phone: { flex: '1 1 auto', padding: 2, backgroundColor: 'transparent' },
+    phone: { flex: '1 1 auto', padding: 2, backgroundColor: 'transparent', borderRightWidth: 0 },
     '&[data-pushed="true"]': { flex: '0 0 auto', paddingBottom: 0 },
   }),
   /** A view drawn on the shared panel page loses its inset and its title here: the section header names it already. */
@@ -416,13 +346,12 @@ const styles = {
     '& [data-panel-header]': { display: 'none' },
   }),
   page: css.class({
-    position: 'relative',
     display: 'flex',
     flexDirection: 'column',
     gap: 3,
     boxSizing: 'border-box',
     width: '100%',
-    maxWidth: defaultContentWidth,
+    maxWidth: settingsPageWidth,
     marginInline: 'auto',
     paddingTop: 1.5,
     paddingBottom: 3,
@@ -545,7 +474,7 @@ interface SettingsSectionsInputs<M, R> {
   readonly phone: boolean
   readonly registry: ShellRegistry
   readonly index: SettingsIndex
-  /** The panel instance drawing this (the Settings tab's id, `''` for the dialog): it keeps the section list's width. */
+  /** The panel instance drawing this (the Settings tab's id, `''` for the dialog): it keys one list per instance. */
   readonly panel: string
   /** The enabled plugins, once `plugins.list` answered. */
   readonly enabled: ReadonlyArray<string> | undefined
@@ -737,21 +666,6 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
     active.value !== 'general' &&
     inputs.index.plugins.some(plugin => plugin.id === active.plugin && plugin.settings.length > 0)
   const results = model.modified && model.query.trim() === '' ? 'Modified settings' : 'Search results'
-  // The content at the width this panel chose, else the pane's default; its handle on the right edge.
-  const chosen = model.contentWidths[inputs.panel]
-  const page = (...children: ReadonlyArray<View.Content<M, R> | null>) =>
-    h.div
-      .class(styles.page)
-      .attr('data-settings-page', '')
-      .style(chosen === undefined ? {} : { maxWidth: `${chosen}px` })
-      .children(
-        ...children,
-        SettingsContentHandle(h, {
-          key: `settings-content-handle:${inputs.panel}`,
-          props: { width: chosen ?? 880, min: narrowestContentWidth, max: widestContentWidth },
-          onEmit: event => inputs.wrap(SettingsSectionsMessage.ResizedContent({ panel: inputs.panel, width: event.width })),
-        }),
-      )
   /**
    * The section's `Open …` row: the view its plugin declares, opened in the layout beside the settings (item 5). The
    * plugin is what this draw computed for the shown section, so the row never waits for the list to answer.
@@ -785,7 +699,13 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
         .attr('aria-label', results)
         .attr('data-settings-section-panel', 'search')
         .children(
-          page(head(results, iconMasks.search, null, ''), inputs.form({ plugin: '', query: model.query, modified: model.modified }), openRow(shownSection)),
+          h.div
+            .class(classes(documentColumnClass, styles.page))
+            .children(
+              head(results, iconMasks.search, null, ''),
+              inputs.form({ plugin: '', query: model.query, modified: model.modified }),
+              openRow(shownSection),
+            ),
         )
     : active === undefined
       ? panelBox
@@ -793,29 +713,18 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
           .attr('aria-labelledby', 'settings-section-title')
           .attr('data-settings-section-panel', active.value)
           .children(
-            page(
-              head(active.label, active.icon, active.group, active.description),
-              active.value.startsWith('config:') ? inputs.form({ plugin: active.plugin, query: '', modified: false }) : inputs.draw(active.value),
-              ownsForm ? inputs.form({ plugin: active.plugin, query: '', modified: false, omit: active.draws ?? [] }) : null,
-              openRow(active),
-            ),
+            h.div
+              .class(classes(documentColumnClass, styles.page))
+              .children(
+                head(active.label, active.icon, active.group, active.description),
+                active.value.startsWith('config:') ? inputs.form({ plugin: active.plugin, query: '', modified: false }) : inputs.draw(active.value),
+                ownsForm ? inputs.form({ plugin: active.plugin, query: '', modified: false, omit: active.draws ?? [] }) : null,
+                openRow(active),
+              ),
           )
-  // A phone pushes the panel past the full-screen list, with Back; a wide page draws both columns, the splitter between.
-  const columns = { gridTemplateColumns: listColumns(model, inputs.panel) }
-  if (listedPhone) return h.div.class(styles.layout).attr('data-settings-layout', '').style(columns).children(host)
-  return h.div
-    .class(styles.layout)
-    .attr('data-settings-layout', '')
-    .style(columns)
-    .children(
-      host,
-      SettingsListSplitter(h, {
-        key: `settings-list-splitter:${inputs.panel}`,
-        props: { width: listWidth(model, inputs.panel), min: narrowestListWidth, max: widestListWidth },
-        onEmit: event => inputs.wrap(SettingsSectionsMessage.Resized({ panel: inputs.panel, width: event.width })),
-      }),
-      panel,
-    )
+  // A phone pushes the panel past the full-screen list, with Back; a wide page draws both columns.
+  if (listedPhone) return h.div.class(styles.layout).children(host)
+  return h.div.class(styles.layout).children(host, panel)
 }
 
 export class SettingsSectionsPart {
@@ -824,6 +733,4 @@ export class SettingsSectionsPart {
   static readonly view = view
   static readonly sections = allSections
   static readonly focusSearch = FocusSearch.make
-  /** The grid a panel's section list and shown section share (its width per panel instance). */
-  static readonly columns = listColumns
 }

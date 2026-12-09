@@ -32,6 +32,7 @@
     "./clipboard": "./src/clipboard.ts",
     "./page-address": "./src/page-address.ts",
     "./panel": "./src/panel.ts",
+    "./document-column": "./src/document-column.ts",
     "./quote-marks": "./src/quote-marks.ts",
     "./icons": "./src/icons.ts",
     "./shell-channel": "./src/shell-channel.ts",

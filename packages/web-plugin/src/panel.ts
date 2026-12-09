@@ -1,6 +1,7 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { css } from '@maocode/design/css'
+import { documentColumnClass } from './document-column.ts'
 import { gripGlyph } from './grip.ts'
 
 /**
@@ -133,10 +134,13 @@ const pageBase = {
 } as const
 
 export const panelClasses = {
-  /** The page: the pane's inset (24, 12 narrow), the content centred past 1200 px, groups 20 apart. */
-  page: css.class(pageBase),
+  /**
+   * The page: the pane's inset (24, 12 narrow), the content centred past 1200 px, groups 20 apart. It carries
+   * `documentColumnClass`, so every page gets the shell's width handle without marking itself.
+   */
+  page: `${documentColumnClass} ${css.class(pageBase)}`,
   /** The page of a list of rows: the 880 px lane, so a status never sits a screen away from its name. */
-  pageLane: css.class(pageBase, { maxWidth: '880px' }),
+  pageLane: `${documentColumnClass} ${css.class(pageBase, { maxWidth: '880px' })}`,
   /** Title block at the start, the panel's actions at the end; on a phone the actions wrap under the title. */
   // It stays at the pane's top while the content scrolls under it (owner round 13 item 10): part of the page's inset
   // above it is its own padding, so a stuck title keeps a gap to the pane's edge.
