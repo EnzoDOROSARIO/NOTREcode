@@ -12,6 +12,13 @@ import { fixtureTools, scratch, session, settled } from './harness.ts'
 
 const model = 'scripted/default'
 
+/**
+ * Every case boots a runtime with its SQLite files through `session`, and the nine run concurrently. Alone on cachyos
+ * (2026-12-09, load 12 on 12 cores) the slowest took 5.8 s; in a full run at load 20 five of them hit the 10 s default.
+ * 15 s is the kernel-boot budget the sibling files (reasoning-effort, model-visibility) already give.
+ */
+const kernelBoot = 15_000
+
 const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), timeout)
 
@@ -98,7 +105,7 @@ describe.concurrent('agent modes, prompt prefix and context inspector', () => {
           }),
         )
       }),
-    10_000,
+    kernelBoot,
   )
 
   live(
@@ -130,7 +137,7 @@ describe.concurrent('agent modes, prompt prefix and context inspector', () => {
           }),
         )
       }),
-    10_000,
+    kernelBoot,
   )
 
   live(
@@ -150,7 +157,7 @@ describe.concurrent('agent modes, prompt prefix and context inspector', () => {
         )
       }),
     // Boots the local runtime profile on a temp home (SQLite, every built-in): about 1 s alone, more under a loaded machine.
-    10_000,
+    kernelBoot,
   )
 
   live(
@@ -208,7 +215,7 @@ describe.concurrent('agent modes, prompt prefix and context inspector', () => {
         assert.notStrictEqual(moving[1]?.system, moving[0]?.system)
         assert.isUndefined(moving[0]?.cache)
       }),
-    10_000,
+    kernelBoot,
   )
 
   live(
@@ -239,7 +246,7 @@ describe.concurrent('agent modes, prompt prefix and context inspector', () => {
         )
       }),
     // Boots the local runtime profile on a temp home (SQLite, every built-in): about 1 s alone, more under a loaded machine.
-    10_000,
+    kernelBoot,
   )
 
   live(
@@ -258,7 +265,7 @@ describe.concurrent('agent modes, prompt prefix and context inspector', () => {
         )
       }),
     // Boots the local runtime profile on a temp home (SQLite, every built-in): about 1 s alone, more under a loaded machine.
-    10_000,
+    kernelBoot,
   )
 
   live(
@@ -285,7 +292,7 @@ describe.concurrent('agent modes, prompt prefix and context inspector', () => {
         )
       }),
     // Boots the local runtime profile on a temp home (SQLite, every built-in): about 1 s alone, more under a loaded machine.
-    10_000,
+    kernelBoot,
   )
 
   live(
@@ -344,7 +351,7 @@ describe.concurrent('agent modes, prompt prefix and context inspector', () => {
         )
       }),
     // Boots the local runtime profile on a temp home (SQLite, every built-in): about 1 s alone, more under a loaded machine.
-    10_000,
+    kernelBoot,
   )
 
   live(
