@@ -27,8 +27,9 @@
     "id": "disk"
   },
   "devDependencies": {
+    "@effect/platform-node": "catalog:",
     "@maocode/kernel-test": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
-    "@effect/platform-node": "catalog:"
+    "happy-dom": "catalog:"
   }
 }

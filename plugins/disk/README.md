@@ -13,7 +13,9 @@ for the whole selection (Docker's unique/shared, Nix's roots, DaisyDisk's tray).
 | `disk.usage`       | query    | The volume and its floor, each thread's workspace (size, unique, shared, role breakdown, running/idle/stale/unknown, why it is blocked), the shared caches, the unattributed folder, the last reclaims, and how old the numbers are.         |
 | `disk.scan`        | mutation | Starts a walk in the background and answers at once; `disk.usage` keeps serving the previous snapshot meanwhile.                                                                                                                              |
 | `disk.preview`     | query    | The receipt for a selection: the items, the bytes that die with one item and with the whole set, the bytes that stay shared, the rebuild cost, what is skipped and why, and the free bytes the person will be held to. Changes nothing.       |
-| `disk.reclaim`     | mutation | Removes what a fresh preview listed, through the owner (`workspaces.remove`; pnpm's own `store prune`). Human-only (the kernel's approval path), `confirm: true` and the preview's `expectedFreeBytes`; a mismatch returns a fresh preview. |
+| `disk.reclaim`     | mutation | Prunes the shared package store a fresh preview listed, through pnpm's own prune. Human-only (the kernel's approval path), `confirm: true` and the preview's `expectedFreeBytes`; a mismatch returns a fresh preview. |
+| `disk.sizes`       | query    | Internal seam: the bytes of named real paths from the last walk (`null` when not measured, never 0), with the walk's age and whether clones make them an estimate. |
+| `disk.liveness`    | query    | Internal seam: `in-use` / `idle` / `unknown` for one folder, with the process or write that holds it. Fail closed, one judgement for every panel. |
 | `disk.headroom`    | query    | Whether a heavy install or build fits above the floor, and the one reclaim that would make room. The pre-flight.                                                                                                                             |
 | `disk.roots`       | query    | Internal seam: each plugin that owns a root contributes it; the configured extra roots and the caches maocode knows are added here.                                                                                                         |
 | `disk.rootAssign`  | mutation | Adds one folder to what is measured, with its label and kind, through `config.set` (`disk.roots`).                                                                                                                                            |
@@ -38,8 +40,10 @@ Every operation is exposed on every channel through the exposure entries: `mao d
 
 1. A workspace is blocked when a supervised process's cwd is inside it, when it was written within `disk.liveWriteMs`
    (default 10 min), or when nobody could tell. Blocked items are listed with the action that would unblock them.
-2. A removal goes through the operation that owns the item. A workspace with unintegrated work is refused by
-   `workspaces.remove` itself, and the failure is reported, never forced.
+2. The store prune goes through pnpm's own `store prune`. Removing a **workspace** is not offered here: the Leftovers
+   panel owns land/abandon/remove for every path (one eligibility rule, one place that can rescue work), calls
+   `workspaces.remove` as the last mile, and reads this plugin's `disk.sizes` and `disk.liveness`; the Storage row
+   carries a read-only "Review in Leftovers" link whose panel param is the workspace's real root path.
 3. Only a person passes the reclaim gate; an agent is offered the preview and the headroom check.
 4. `freedBytes` is the measured free-space delta at settle, and each reclaim is recorded in `disk.ledger` with what it
    promised, so the panel can show how far its estimates have been off.
@@ -53,7 +57,8 @@ Every operation is exposed on every channel through the exposure entries: `mao d
 
 - `plugins/disk/test/walk.test.ts` — hard links counted once, order independence, role breakdown, set-level reclaimable,
   a missing root.
-- `plugins/disk/test/disk.test.ts` — attribution and roles through a real kernel, the preview skipping a workspace a
-  process is using, refusals changing nothing, the human-only reclaim and its ledger row, the headroom pre-flight.
+- `plugins/disk/test/disk.test.ts` — attribution and roles through a real kernel, the two seams (bytes by path with
+  `null` for an unmeasured folder, liveness naming the process that holds one), the store-prune refusal changing
+  nothing, the warning crossing, the headroom pre-flight.
 - `bench/disk-walk` — the full walk measured on this Mac's 152 real thread workspaces (numbers in its README).
 - The Storage panel's scenes and captures: `plugins/disk/ui/scenes.ts` (see the plugin's `features.json`).

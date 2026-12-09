@@ -424,8 +424,9 @@ an agent tool:
 7. **Open**: whether a thread's `node_modules` should be reclaimed by the plugin or always rebuilt from the recipe (the
    latter is safer and slower); whether the dependency tree belongs in the workspace recipe at all (a shared store per
    project would make most of the problem disappear — Vibe's compaction idea, a plan row of its own); directory-level
-   incremental reuse (v1 caches the snapshot and walks in the background, a measured full walk first — see
-   `bench/disk-walk`).
+   incremental reuse, now measured: a full walk of the 152 real workspaces reads 9 559 806 files and 842 216 folders in
+   293 s (32 584 files/s, `bench/disk-walk`), which is why v1 keeps the snapshot cached and the walk in a background fiber
+   and defers per-directory reuse to a second pass with these numbers as its baseline.
 
 ## 7. Adopt / adapt / reject log (adopt-from-reference)
 
@@ -495,6 +496,62 @@ arrow.
 Both corrections are folded into §6.2–§6.7 above: holder-set accounting and set-level reclaimable, permanent-delete
 default with rebuild cost, per-root freshness and scan states, coverage and inline assignment, the separate store flow,
 per-item owner markers and execution-time revalidation, the full-disk path, `disk.headroom`, and the reclaim ledger.
+
+## 8b. What phase 2 measured (2026-12-07)
+
+1. **The walk**, `bench/disk-walk`, one process, the real 152 thread workspaces of this Mac: 9 559 806 files, 842 216
+   folders, 194 047 254 528 on-disk bytes, **293 s** wall time (32 584 files/s), 0 errors, not truncated. With the default
+   2 M-file budget it stops at 2 000 000 files and 39.7 GB in 50 s and says it is partial. So a full walk is a five-minute
+   background job, not a request-path read, and `disk.usage` answers from the snapshot with its age.
+2. **Hard links in the real workspaces**: `sharedBytes = 0` for all of them — these `node_modules` are copies, not links
+   into the pnpm store (one sampled file was `nlink=1`), which is why deleting a workspace there really frees its bytes.
+   The holder-set path still matters for the store it found (22 GB) and for any install that links.
+3. **The panel captures**: `apps/web/artifacts/generated/panel-disk-{desktop,phone}.png` from the proof generator (empty
+   scratch state), plus the populated scenes `apps/web/artifacts/scene-disk-*-{1280,390}-dark.png` from the scene
+   capture runner, which is the pair the visual council judges.
+4. **Deviations from the design above, kept honest**: reclaim covers a whole thread workspace and a shared store's own
+   prune (a role-level reclaim — dependencies only — is deferred until the holder sets carry roles); the panel's state is
+   sort + expanded row in the URL, not filters; the watcher reads the volume every 5 minutes (`disk.watchIntervalMs`)
+   and the same check also runs on every `disk.usage`, so a warning fires without the panel open.
+
+## 8b2. The Leftovers split (2026-12-08)
+
+The owner's leftovers ask (r84-leftovers, recorded in its `docs/research/leftovers-panel-2026-12-07.md` §6, plan row 28)
+splits the two panels by question, not by object: Leftovers owns eligibility and the verbs for an abandoned copy
+(land / abandon / remove / rescue), Storage owns measurement, roots, stores and unattributed bytes. The lead confirmed
+it. What that changed here:
+
+1. `disk.reclaim` now prunes **only** the shared package store, through pnpm's own prune. Whole-workspace reclaim left
+   the plugin: `workspaces.remove` (the one operation that forgets and deletes a workspace, which refuses unintegrated
+   work) is driven from one place, Leftovers, so two panels cannot disagree about what is eligible.
+2. A thread row's only action is the read-only "Review in Leftovers" link: `page.panel.open { kind: 'leftovers',
+   params: { path: <root path> } }`, and the reverse link names this panel with `{ path }` (read from `IslandParams`,
+   the row is focused and sorted first).
+3. Two internal seams, contributed under `whenLoaded`, so the Leftovers panel works without this plugin and this plugin
+   works without it: `disk.sizes({ paths })` answers each real path's bytes from the last walk, with its age and whether
+   it is estimated, and **null** for a path it did not measure (never 0); `disk.liveness({ path })` answers one
+   fail-closed judgement — `in-use` (with the process that holds it, or the write that was too recent), `idle`, or
+   `unknown`.
+
+## 8c. The visual council (2026-12-07, three seats)
+
+Judged on `apps/web/artifacts/scene-disk-populated-1280-dark.png` and `scene-disk-phone-390-dark.png` (the populated
+Storage panel, dark, desktop and phone). Seats: DeepSeek 4.1 Flash (pixels), GPT Sol (pixels), Mistral Vibe (pixels in
+round 3, the written description in the final round — the vibe CLI lost its attachment in one round and said so).
+
+| Round | Flash | Sol | Vibe | Median | What the seats named |
+| ----- | ----- | --- | ---- | ------ | -------------------- |
+| 1 | 6 | 6.5 | 7 | **6.5** | phone rows balloon, an idle row said "reclaim once it is idle", the two-tone bar did not read as unique/shared, an unlabelled number, "288 h ago", accent meant both used and freeable, no legend |
+| 2 | — (empty answer: the seat spent its budget reasoning) | 7 | refused to score without its attachment | **7** | phone prelude too long, badges and figures shift with width, mute contrast |
+| 3 | 7 | — (its invocation failed) | 7 | **7** | running row still showed a plain "reclaimable" number, phone footer stacked into two lines, the legend mixed two taxonomies, no visible used fill |
+| final | 8 | 8 | 8 | **8** | ship; only nits left (row rhythm and micro-label contrast at 390 px, a compact sort menu on a phone) |
+
+Fixes applied between rounds, in the seats' order of impact: one honest state model ("after turn", "· unknown", each
+blocked row naming what its state means), one footer line with the actions right-aligned, the used fill visible again
+and accent reserved for reclaimable, the two-tone legend trimmed to two swatches, labelled tabular figures
+("2.4 GB reclaimable" / "3.1 GB total"), durations in days past 48 h, and a shorter caveat. Left as deliberate: the
+phone sort row keeps three buttons (the header already wraps them) and the bars stay 6 px (a data-dense list, not a
+chart). Median **8/8/8** = 8, the bar AGENTS plugin rule 9 sets.
 
 ## 9. Decision and next step
 

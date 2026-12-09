@@ -79,6 +79,13 @@
     },
     {
       "kind": "panel",
+      "plugin": "disk",
+      "id": "disk",
+      "title": "Storage",
+      "threadView": false
+    },
+    {
+      "kind": "panel",
       "plugin": "runs",
       "id": "elsewhere",
       "title": "Running elsewhere",
@@ -1162,6 +1169,41 @@
         ],
         "from": [
           "panel:subagents"
+        ]
+      }
+    },
+    "disk/panel": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-disk-desktop.png",
+          "apps/web/artifacts/generated/panel-disk-phone.png"
+        ],
+        "from": [
+          "panel:disk"
+        ]
+      }
+    },
+    "disk/reclaim": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/disk.preview.txt",
+          "apps/cli/artifacts/generated/disk.reclaim.txt"
+        ],
+        "from": [
+          "op:disk.preview",
+          "op:disk.reclaim"
+        ]
+      }
+    },
+    "disk/usage": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/disk.scan.txt",
+          "apps/cli/artifacts/generated/disk.headroom.txt"
+        ],
+        "from": [
+          "op:disk.scan",
+          "op:disk.headroom"
         ]
       }
     },

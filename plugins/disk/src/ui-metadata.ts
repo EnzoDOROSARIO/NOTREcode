@@ -6,7 +6,7 @@ import type { UiContribution } from '@maocode/runtime-contracts/ui'
  * opens with or without a thread, in the rail, and two instances keep their own receipt and selection
  * (`docs/research/disk-usage-2026-12-07.md`).
  */
-export const diskPanel = {
+const diskPanel = {
   _tag: 'PanelKind',
   plugin: 'disk',
   id: 'disk',
@@ -15,6 +15,9 @@ export const diskPanel = {
   icon: 'package',
   rail: true,
   multiple: true,
+  // No declared params: the panel opens bare (palette, rail, link) and reads an optional `path` from `IslandParams`
+  // when a Leftovers row links to it (`page.panel.open { kind: 'disk', params: { path: <root> } }`).
+  params: [],
   keywords: 'disk space storage cleanup reclaim prune workspace node_modules cache volume free space',
   source: { _tag: 'Island', module: '@maocode/disk/ui/panel' },
 } satisfies UiContribution

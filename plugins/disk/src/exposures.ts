@@ -5,21 +5,10 @@
 
 import type { Exposure } from '@maocode/mcp/contracts'
 
-export type DiskExposureEntry =
-  | {
-      readonly _tag: 'Tool'
-      readonly operation: string
-      readonly title: string
-      readonly readOnly: boolean
-      readonly destructive?: boolean
-      readonly cli: { readonly path: ReadonlyArray<string> }
-      readonly render: { readonly _tag: 'Text'; readonly lines: ReadonlyArray<unknown> }
-    }
-  | { readonly _tag: 'Internal'; readonly operation: string; readonly reason: string }
-
 /**
- * `mao disk`: the volume in one line, each thread by what reclaiming it frees, then the shared stores. `mao disk preview
- * --id <thread>` is the receipt; `mao disk reclaim --id <thread> --expected-free-bytes <n> --yes` acts on it.
+ * `mao disk`: the volume in one line, each thread by what reclaiming it would free, then the shared stores. `mao disk preview
+ * --id <store>` is the receipt; `mao disk reclaim --id <store> --expected-free-bytes <n> --yes` acts on it. Removing a
+ * workspace is the Leftovers panel's job, and Storage links to it.
  */
 export const diskExposureEntries = [
   {
@@ -62,11 +51,11 @@ export const diskExposureEntries = [
     render: {
       _tag: 'Text',
       lines: [
-        '[[{kind}: {items.length} item(s), frees {expectedFreeBytes|bytes}]]',
+        '[[{kind}: {items.length} store(s), frees {expectedFreeBytes|bytes}]]',
         { each: 'items', lines: ['  {label|pad:40}{sizeBytes|bytes|pad:10}{rebuild}'] },
         { each: 'skipped', lines: ['  skipped {label}: {detail} — {action}'] },
         '[[stays shared: {staysSharedBytes|bytes} · {stale}]]',
-        'next: mao disk reclaim --kind {kind} --id <id> --expected-free-bytes {expectedFreeBytes} --yes',
+        'next: mao disk reclaim --id <store> --expected-free-bytes {expectedFreeBytes} --yes',
       ],
     },
   },

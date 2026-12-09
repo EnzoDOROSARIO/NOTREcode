@@ -7,7 +7,7 @@
 import type { Migration } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import type { DiskStore, DiskThread, DiskLedgerRow, RoleBytes } from './contracts.ts'
+import type { DiskStore, DiskThread, DiskLedgerRow } from './contracts.ts'
 import type { DiskLink, DiskRootUsage } from './walk.ts'
 
 export interface DiskSnapshot {
@@ -214,6 +214,3 @@ export const makeDiskStore = (sql: SqlClient.SqlClient) => {
   return { load, save, links, appendLedger, ledger }
 }
 
-export type DiskStoreApi = ReturnType<typeof makeDiskStore>
-
-export const rolesOf = (roles: RoleBytes): RoleBytes => ({ ...roles })

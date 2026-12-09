@@ -1,0 +1,156 @@
+{
+  "plugin": "disk",
+  "features": [
+    {
+      "id": "usage",
+      "title": "What takes the disk",
+      "summary": "One read names the volume and its warning floor, each thread's workspace with its size, the bytes only it holds, the bytes it shares, and what is inside it, the shared caches maocode knows, and anything nobody claims, with how old the numbers are. It also answers two seams for the Leftovers panel: the bytes of any measured real path (null when unknown) and one fail-closed liveness judgement.",
+      "surfaces": [
+        "cli",
+        "agent",
+        "server"
+      ],
+      "operations": [
+        "disk.usage",
+        "disk.scan",
+        "disk.headroom",
+        "disk.sizes",
+        "disk.liveness"
+      ],
+      "settings": [
+        "disk.floorBytes",
+        "disk.percentFloor",
+        "disk.includeCaches"
+      ],
+      "vision": [
+        "5.30"
+      ],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/disk/test/walk.test.ts",
+          "test": "counts a hard link shared by two roots once and attributes it to both as shared"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/disk/test/walk.test.ts",
+          "test": "gives the same numbers whatever order the roots are walked in"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/disk/test/disk.test.ts",
+          "test": "attributes a workspace to its thread, breaks it down by role and keeps the volume"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/disk/test/disk.test.ts",
+          "test": "answers the pre-flight headroom and scans on demand"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/generated/disk.headroom.txt"
+        }
+      ]
+    },
+    {
+      "id": "panel",
+      "title": "Storage panel",
+      "summary": "The volume bar with its warning floor, the threads ranked by what reclaiming them would free with a unique/shared bar, the shared stores, the unattributed folders and the receipt before a reclaim; each panel keeps its own sort and expanded row.",
+      "surfaces": [
+        "web"
+      ],
+      "operations": [
+        "disk.usage",
+        "disk.preview",
+        "disk.reclaim"
+      ],
+      "settings": [
+        "disk.liveWriteMs",
+        "disk.staleAfterMs"
+      ],
+      "vision": [
+        "5.30"
+      ],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/disk/test/panel.effect.test.ts",
+          "test": "scene: ranks threads by reclaimable bytes, with the four facts one click away"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/disk/test/panel.effect.test.ts",
+          "test": "two panels keep their own sort and expanded row: changing one leaves the other alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/disk/test/scenes.test.ts",
+          "test": "the populated scene decodes as a disk.usage answer with a reclaimable workspace and a blocked one"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/generated/panel-disk-desktop.png",
+          "phone": "apps/web/artifacts/generated/panel-disk-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "reclaim",
+      "title": "Reclaim after a preview",
+      "summary": "A receipt for a shared store lists the bytes its own prune would free and what a later install re-downloads; only a person confirms. Removing a thread workspace is the Leftovers panel\u2019s job: Storage links to it and gives it the bytes and the liveness answer.",
+      "surfaces": [
+        "cli",
+        "agent",
+        "server"
+      ],
+      "operations": [
+        "disk.preview",
+        "disk.reclaim"
+      ],
+      "settings": [
+        "disk.liveWriteMs"
+      ],
+      "vision": [
+        "5.30"
+      ],
+      "proof": [
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/generated/disk.reclaim.txt"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/disk/test/disk.test.ts",
+          "test": "refuses the store prune to an agent before anything is removed, and a mismatched receipt changes nothing"
+        }
+      ]
+    },
+    {
+      "id": "warning",
+      "title": "Warn before the disk fills",
+      "summary": "Free space crossing the floor publishes one notice for the owner, carrying the reclaimable idle bytes; it resolves when the volume recovers and arms again for the next crossing.",
+      "surfaces": [
+        "agent",
+        "server"
+      ],
+      "operations": [
+        "disk.usage"
+      ],
+      "settings": [
+        "disk.floorBytes",
+        "disk.percentFloor",
+        "disk.warn"
+      ],
+      "vision": [
+        "5.30"
+      ],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/disk/test/disk.test.ts",
+          "test": "warns once per crossing, resolves when space recovers and re-arms for the next one"
+        }
+      ]
+    }
+  ]
+}

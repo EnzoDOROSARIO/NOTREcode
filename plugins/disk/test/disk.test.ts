@@ -2,9 +2,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, makeKernel, withInvocation, type KernelShape } from '@maocode/kernel'
 import { agent, human } from '@maocode/kernel-test/invocation'
+import { notifyPublish, notifyResolve } from '@maocode/runtime-contracts/notifications'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { diskHeadroom, diskPreview, diskReclaim, diskScan, diskUsage } from '../src/contracts.ts'
+import { diskHeadroom, diskLiveness, diskPreview, diskReclaim, diskScan, diskSizes, diskUsage } from '../src/contracts.ts'
 import { makeDiskPlugin } from '../src/plugin.ts'
 
 const gib = 1024 ** 3
@@ -47,15 +48,19 @@ const workspacesRemove = defineOperation({
 
 interface Fixtures {
   readonly workspaces: ReadonlyArray<{ thread: string; path: string; project: string }>
-  readonly processes: ReadonlyArray<{ name: string; cwd: string; status: string }>
+  readonly processes: ReadonlyArray<{ name: string; cwd: string; status: string; pid: number | null }>
   readonly removed: Array<string>
+  /** Changed between reads by the warning test: this is the volume's free space. */
+  readonly volume: { availableBytes: number }
+  readonly notifications: Array<{ kind: string; title: string }>
+  readonly resolved: Array<string>
 }
 
 const standIns = (fixtures: Fixtures) =>
   definePlugin({
     id: 'disk-test-stand-ins',
     version: '1.0.0',
-    operations: [workspacesList, threadsList, processesList, hostMetrics, workspacesRemove],
+    operations: [workspacesList, threadsList, processesList, hostMetrics, workspacesRemove, notifyPublish, notifyResolve],
     setup: Effect.succeed([
       contribute(workspacesList).impl({ name: 'rows', strength: 'default', run: () => Effect.succeed([...fixtures.workspaces]) }),
       contribute(threadsList).impl({
@@ -71,7 +76,25 @@ const standIns = (fixtures: Fixtures) =>
       contribute(hostMetrics).impl({
         name: 'volume',
         strength: 'default',
-        run: () => Effect.succeed({ disk: { path: '/volume', totalBytes: 460 * gib, availableBytes: 40 * gib } }),
+        run: () => Effect.succeed({ disk: { path: '/volume', totalBytes: 460 * gib, availableBytes: fixtures.volume.availableBytes } }),
+      }),
+      contribute(notifyPublish).impl({
+        name: 'recorder',
+        strength: 'default',
+        run: input =>
+          Effect.sync(() => {
+            fixtures.notifications.push({ kind: input.kind, title: input.title })
+            return { _tag: 'Accepted' as const }
+          }),
+      }),
+      contribute(notifyResolve).impl({
+        name: 'recorder',
+        strength: 'default',
+        run: input =>
+          Effect.sync(() => {
+            fixtures.resolved.push(input.dedupeKey ?? input.kind)
+            return { _tag: 'Accepted' as const }
+          }),
       }),
       contribute(workspacesRemove).impl({
         name: 'rows',
@@ -115,7 +138,7 @@ describe('the disk plugin', () => {
       const filename = yield* databaseFile
       const tree = yield* makeTree
       yield* Effect.gen(function* () {
-        const fixtures: Fixtures = { workspaces: [{ thread: 't1', path: tree.one, project: '/project' }], processes: [], removed: [] }
+        const fixtures: Fixtures = { workspaces: [{ thread: 't1', path: tree.one, project: '/project' }], processes: [], removed: [], volume: { availableBytes: 40 * gib }, notifications: [], resolved: [] }
         const kernel = yield* makeKernel([standIns(fixtures), makeDiskPlugin({ liveWriteMs: 0, staleAfterMs: 60 * 60_000, scan: true, includeCaches: false, inlineScan: true })])
         const usage = yield* firstUsage(kernel)
         assert.notStrictEqual(usage.scan.at, null, 'the inline walk has a snapshot by the first read')
@@ -135,7 +158,7 @@ describe('the disk plugin', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-  it.live('previews what frees, skips a workspace a process is using, and refusals change nothing', () =>
+  it.live('answers a leftover\'s bytes by path, null when the walk did not measure it, and judges liveness fail-closed', () =>
     Effect.gen(function* () {
       const filename = yield* databaseFile
       const tree = yield* makeTree
@@ -145,56 +168,88 @@ describe('the disk plugin', () => {
             { thread: 't1', path: tree.one, project: '/project' },
             { thread: 't2', path: tree.two, project: '/project' },
           ],
-          processes: [{ name: 'vite', cwd: tree.two, status: 'running' }],
+          processes: [{ name: 'vite', cwd: tree.two, status: 'running', pid: 4242 }],
           removed: [],
+          volume: { availableBytes: 40 * gib },
+          notifications: [],
+          resolved: [],
         }
         const kernel = yield* makeKernel([standIns(fixtures), makeDiskPlugin({ liveWriteMs: 0, staleAfterMs: 60 * 60_000, scan: true, includeCaches: false, inlineScan: true })])
         yield* firstUsage(kernel)
-        const ok = yield* kernel.invoke(diskPreview, { kind: 'thread-workspace', ids: ['t1'] })
-        assert.strictEqual(ok.items.length, 1)
-        assert.strictEqual(ok.skipped.length, 0)
-        assert.isAtLeast(ok.expectedFreeBytes, 4096)
-        assert.isTrue(ok.permanent)
-        const blocked = yield* kernel.invoke(diskPreview, { kind: 'thread-workspace', ids: ['t2'] })
-        assert.strictEqual(blocked.items.length, 0)
-        assert.strictEqual(blocked.skipped[0]?.reason, 'running')
-        assert.strictEqual(blocked.skipped[0]?.action, 'reclaim once that turn ends')
-        const wrongBytes = yield* Effect.flip(
-          kernel.invoke(diskReclaim, { kind: 'thread-workspace', ids: ['t1'], expectedFreeBytes: ok.expectedFreeBytes + 1, confirm: true }),
-        )
-        if (wrongBytes._tag !== 'DiskReclaimRefused') assert.fail(`expected a refusal, got ${wrongBytes._tag}`)
-        assert.strictEqual(fixtures.removed.length, 0, 'a refusal changes nothing')
+        const sizes = yield* kernel.invoke(diskSizes, { paths: [tree.one, '/not/measured'] })
+        const measured = sizes.sizes.find(row => row.path === tree.one)
+        assert.isDefined(measured)
+        assert.isAtLeast(measured.sizeBytes ?? 0, 4096, 'the measured workspace has bytes')
+        assert.isNotNull(measured.measuredAt)
+        // APFS can share bytes a walk cannot see, so the walk labels itself estimated on this Mac.
+        if (globalThis.process.platform === 'darwin') assert.isTrue(measured.estimated)
+        assert.strictEqual(sizes.sizes.find(row => row.path === '/not/measured')?.sizeBytes, null, 'unknown is null, never 0')
+        const busy = yield* kernel.invoke(diskLiveness, { path: tree.two })
+        assert.strictEqual(busy.state, 'in-use')
+        assert.strictEqual(busy.by, 'vite')
+        assert.strictEqual(busy.pid, 4242)
+        const idle = yield* kernel.invoke(diskLiveness, { path: tree.one })
+        assert.strictEqual(idle.state, 'idle')
+        const preview = yield* kernel.invoke(diskPreview, { kind: 'store-prune', ids: ['cache:none'] })
+        assert.strictEqual(preview.items.length, 0)
+        assert.strictEqual(preview.skipped[0]?.reason, 'not-found')
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-  it.live('reclaims through workspaces.remove only for a person, and records what it promised', () =>
+  it.live('refuses the store prune to an agent before anything is removed, and a mismatched receipt changes nothing', () =>
     Effect.gen(function* () {
       const filename = yield* databaseFile
       const tree = yield* makeTree
       yield* Effect.gen(function* () {
-        const fixtures: Fixtures = { workspaces: [{ thread: 't1', path: tree.one, project: '/project' }], processes: [], removed: [] }
+        const fixtures: Fixtures = { workspaces: [{ thread: 't1', path: tree.one, project: '/project' }], processes: [], removed: [], volume: { availableBytes: 40 * gib }, notifications: [], resolved: [] }
         const kernel = yield* makeKernel([standIns(fixtures), makeDiskPlugin({ liveWriteMs: 0, staleAfterMs: 60 * 60_000, scan: true, includeCaches: false, inlineScan: true })])
         yield* firstUsage(kernel)
-        const receipt = yield* kernel.invoke(diskPreview, { kind: 'thread-workspace', ids: ['t1'] })
         const asAgent = yield* Effect.flip(
-          kernel
-            .invoke(diskReclaim, { kind: 'thread-workspace', ids: ['t1'], expectedFreeBytes: receipt.expectedFreeBytes, confirm: true })
-            .pipe(withInvocation(agent('coder', { correlationId: 'test-disk-agent' }))),
+          kernel.invoke(diskReclaim, { kind: 'store-prune', ids: ['cache:none'], expectedFreeBytes: 0, confirm: true }).pipe(withInvocation(agent('coder', { correlationId: 'test-disk-agent' }))),
         )
         if (asAgent._tag !== 'DiskReclaimRefused') assert.fail(`expected a refusal, got ${asAgent._tag}`)
         assert.strictEqual(asAgent.reason, 'not-a-person')
-        assert.strictEqual(fixtures.removed.length, 0)
-        const result = yield* kernel
-          .invoke(diskReclaim, { kind: 'thread-workspace', ids: ['t1'], expectedFreeBytes: receipt.expectedFreeBytes, confirm: true })
-          .pipe(withInvocation(human('alice', { correlationId: 'test-disk-reclaim' })))
-        assert.deepStrictEqual(fixtures.removed, ['t1'])
-        assert.strictEqual(result.removed.length, 1)
-        assert.strictEqual(result.promisedBytes, receipt.expectedFreeBytes)
-        assert.isAtLeast(result.freedBytes, 0)
-        const after = yield* kernel.invoke(diskUsage, {})
-        assert.strictEqual(after.ledger.length, 1)
-        assert.strictEqual(after.ledger[0]?.items, 1)
+        const wrongBytes = yield* Effect.flip(
+          kernel
+            .invoke(diskReclaim, { kind: 'store-prune', ids: ['cache:none'], expectedFreeBytes: 1, confirm: true })
+            .pipe(withInvocation(human('alice', { correlationId: 'test-disk-reclaim' }))),
+        )
+        if (wrongBytes._tag !== 'DiskReclaimRefused') assert.fail(`expected a refusal, got ${wrongBytes._tag}`)
+        assert.strictEqual(wrongBytes.reason, 'expected-bytes')
+        assert.lengthOf(fixtures.removed, 0, 'nothing was removed')
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('warns once per crossing, resolves when space recovers and re-arms for the next one', () =>
+    Effect.gen(function* () {
+      const filename = yield* databaseFile
+      const tree = yield* makeTree
+      const fixtures: Fixtures = {
+        workspaces: [{ thread: 't1', path: tree.one, project: '/project' }],
+        processes: [],
+        removed: [],
+        volume: { availableBytes: 10 * gib },
+        notifications: [],
+        resolved: [],
+      }
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([
+          standIns(fixtures),
+          makeDiskPlugin({ liveWriteMs: 0, staleAfterMs: 60 * 60_000, scan: true, includeCaches: false, inlineScan: true, watchIntervalMs: 3_600_000 }),
+        ])
+        yield* firstUsage(kernel)
+        assert.lengthOf(fixtures.notifications, 1, 'the first read under the floor publishes one notice')
+        assert.strictEqual(fixtures.notifications[0]?.kind, 'disk.lowSpace')
+        yield* firstUsage(kernel)
+        assert.lengthOf(fixtures.notifications, 1, 'a second read on the same crossing publishes nothing')
+        fixtures.volume.availableBytes = 40 * gib
+        yield* firstUsage(kernel)
+        assert.lengthOf(fixtures.resolved, 1, 'recovering resolves the notice')
+        fixtures.volume.availableBytes = 10 * gib
+        yield* firstUsage(kernel)
+        assert.lengthOf(fixtures.notifications, 2, 'the next crossing arms again')
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
@@ -204,7 +259,7 @@ describe('the disk plugin', () => {
       const filename = yield* databaseFile
       const tree = yield* makeTree
       yield* Effect.gen(function* () {
-        const fixtures: Fixtures = { workspaces: [{ thread: 't1', path: tree.one, project: '/project' }], processes: [], removed: [] }
+        const fixtures: Fixtures = { workspaces: [{ thread: 't1', path: tree.one, project: '/project' }], processes: [], removed: [], volume: { availableBytes: 40 * gib }, notifications: [], resolved: [] }
         const kernel = yield* makeKernel([standIns(fixtures), makeDiskPlugin({ liveWriteMs: 0, staleAfterMs: 60 * 60_000, scan: true, includeCaches: false, inlineScan: true })])
         yield* firstUsage(kernel)
         const headroom = yield* kernel.invoke(diskHeadroom, { needBytes: 100 * gib })

@@ -391,6 +391,20 @@ const drawn = {
         })
       }),
   },
+  disk: {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@maocode/disk/ui/panel'))
+        yield* mountIsland({
+          component: module.Disk,
+          events: module.DiskEvents,
+          props: {},
+          element,
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, {})),
+          onEvent: () => {},
+        })
+      }),
+  },
   plans: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {

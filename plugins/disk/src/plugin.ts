@@ -7,6 +7,7 @@
 
 import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
+import { NotificationKinds } from '@maocode/runtime-contracts/notifications'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { migrate } from '@maocode/storage'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -17,28 +18,34 @@ import {
   type DiskReceipt,
   type DiskReclaimResult,
   type DiskRoot,
+  type DiskSize,
   type DiskStore,
   type DiskThread,
   type DiskThreadState,
-  type ReclaimKind,
   type DiskUsage,
   DiskFailure,
   DiskReclaimRefused,
   diskHeadroom,
+  diskLiveness,
   diskPreview,
   diskReclaim,
   diskRootAssign,
   diskRoots,
+  diskSizes,
   diskScan,
   diskUsage,
 } from './contracts.ts'
 import { diskExposureEntries } from './exposures.ts'
 import { diskUi } from './ui-metadata.ts'
-import { previewReclaim, type PreviewThread } from './preview.ts'
+import { previewPrune } from './preview.ts'
 import { makeDiskStore, migrations, type DiskSnapshot } from './store.ts'
 import { walkRoots, type DiskRootUsage } from './walk.ts'
 
 export interface DiskPluginOptions extends DiskConfig {
+  /** Publish `disk.lowSpace` and resolve it again when the volume recovers. Default true. */
+  readonly watch?: boolean | undefined
+  /** How often the volume is checked while the installation runs. Default 5 minutes. */
+  readonly watchIntervalMs?: number | undefined
   /** Test seam: run the walk inside `disk.scan` and `disk.usage` instead of a background fiber, so a test needs no polling. */
   readonly inlineScan?: boolean | undefined
 }
@@ -51,7 +58,7 @@ const defaultMaxFiles = 2_000_000
 
 const WorkspaceRow = Schema.Struct({ thread: Schema.String, path: Schema.String, project: Schema.String })
 const ThreadRow = Schema.Struct({ id: Schema.String, title: Schema.String })
-const ProcessRow = Schema.Struct({ name: Schema.String, cwd: Schema.String, status: Schema.String })
+const ProcessRow = Schema.Struct({ name: Schema.String, cwd: Schema.String, status: Schema.String, pid: Schema.NullOr(Schema.Int) })
 const HostDisk = Schema.Struct({ disk: Schema.NullOr(Schema.Struct({ path: Schema.String, totalBytes: Schema.Number, availableBytes: Schema.Number })) })
 const ThreadListAnswer = Schema.Struct({ threads: Schema.Array(ThreadRow) })
 const WorkspaceList = Schema.Array(WorkspaceRow)
@@ -80,11 +87,28 @@ const decodeOr = <A>(option: Option.Option<unknown>, schema: Schema.Codec<A, unk
 
 const env = (key: string): string | undefined => globalThis.process?.env?.[key]
 
+/** Free bytes in one short line: the notice is read in a phone banner, not in the panel. */
+const readable = (value: number): string => {
+  if (value >= 1024 ** 3) return `${(value / 1024 ** 3).toFixed(1)} GB`
+  if (value >= 1024 ** 2) return `${(value / 1024 ** 2).toFixed(0)} MB`
+  return `${String(Math.max(0, Math.round(value / 1024)))} KB`
+}
+
+/** One kind per producer, declared where it is written: a low volume, once per crossing, resolved when it recovers. */
+const lowSpaceKind = NotificationKinds.define({
+  id: 'disk.lowSpace',
+  title: 'Free disk space is low',
+  version: 1,
+  payload: Schema.Struct({ availableBytes: Schema.Number, floorBytes: Schema.Number }),
+  severity: 'failed',
+  producer: 'disk',
+})
+
 export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
   definePlugin({
     id: 'disk',
     version: '0.1.0',
-    operations: [diskUsage, diskScan, diskPreview, diskReclaim, diskHeadroom, diskRoots, diskRootAssign],
+    operations: [diskUsage, diskScan, diskPreview, diskReclaim, diskHeadroom, diskRoots, diskRootAssign, diskSizes, diskLiveness],
     setup: Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -235,6 +259,73 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
 
       const scanState = yield* Ref.make<{ state: DiskUsage['scan']['state']; startedAt: number | null }>({ state: 'idle', startedAt: null })
       const scanning = yield* Ref.make(false)
+      const warningArmed = yield* Ref.make(true)
+      const watcherStarted = yield* Ref.make(false)
+
+      /** What an idle reclaim would free, for the notice's one actionable number. */
+      const idleReclaimable = (snapshot: DiskSnapshot | undefined): number => {
+        if (snapshot === undefined) return 0
+        const idle = new Set(snapshot.threads.filter(thread => thread.state === 'idle' || thread.state === 'stale').map(thread => thread.rootId))
+        return snapshot.roots.filter(usage => idle.has(usage.root.id)).reduce((sum, usage) => sum + usage.uniqueBytes, 0)
+      }
+
+      /**
+       * One crossing, one notice: publish when free space falls under the floor while armed, then disarm; resolve the same
+       * dedupe key when it recovers and arm again. Called from every read and from the watcher, so whichever comes first
+       * fires it and the second call is a no-op.
+       */
+      const checkWarning = (volumeValue: { path: string; totalBytes: number; availableBytes: number }, snapshot: DiskSnapshot | undefined) =>
+        Effect.gen(function* () {
+          if (options.watch === false) return
+          const floor = floorOf(volumeValue)
+          const low = volumeValue.availableBytes < floor
+          const armed = yield* Ref.get(warningArmed)
+          const dedupeKey = `disk.lowSpace:${volumeValue.path}`
+          if (low && armed) {
+            yield* Ref.set(warningArmed, false)
+            const reclaimable = idleReclaimable(snapshot)
+            yield* NotificationKinds.publish({
+              kind: lowSpaceKind,
+              payload: { availableBytes: volumeValue.availableBytes, floorBytes: floor },
+              audience: { _tag: 'Owner' },
+              eventId: `disk.lowSpace:${volumeValue.path}:${String(Date.now())}`,
+              occurredAt: Date.now(),
+              subject: { kind: 'volume', id: volumeValue.path, label: volumeValue.path },
+              title: `Low disk space: ${readable(volumeValue.availableBytes)} free`,
+              body:
+                reclaimable > 0
+                  ? `${readable(volumeValue.availableBytes)} free, under the ${readable(floor)} floor. ${readable(reclaimable)} is reclaimable from idle threads; open Storage to see the receipt.`
+                  : `${readable(volumeValue.availableBytes)} free, under the ${readable(floor)} floor. Open Storage to see what takes the space.`,
+              groupKey: dedupeKey,
+              dedupeKey,
+            })
+            return
+          }
+          if (!low && !armed) {
+            yield* Ref.set(warningArmed, true)
+            yield* NotificationKinds.resolve({ kind: lowSpaceKind, dedupeKey, resolution: 'resolved', resolvedAt: Date.now() })
+          }
+        })
+
+      /** The watcher: the warning must fire when nobody has the panel open, so it reads the volume on its own interval. */
+      const watchOnce = () =>
+        Effect.gen(function* () {
+          const volumeValue = yield* volume().pipe(Effect.catch(() => Effect.succeed(null)))
+          if (volumeValue === null) return
+          yield* checkWarning(volumeValue, yield* store.load())
+        })
+
+      const startWatcher = () =>
+        Effect.gen(function* () {
+          if (options.watch === false) return
+          const started = yield* Ref.get(watcherStarted)
+          if (started) return
+          yield* Ref.set(watcherStarted, true)
+          const interval = options.watchIntervalMs ?? 5 * 60_000
+          yield* Effect.forkDetach(
+            Effect.forever(Effect.andThen(Effect.sleep(interval), watchOnce())),
+          )
+        })
 
       const runningProcess = (rows: ReadonlyArray<{ name: string; cwd: string; status: string }>, rootPath: string): string | null =>
         rows.find(row => row.status === 'running' && inside(row.cwd, rootPath))?.name ?? null
@@ -384,6 +475,8 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           const loaded = yield* store.load()
           if (loaded === undefined && settings.scan) yield* startScan()
           const snapshot = loaded ?? (yield* store.load())
+          yield* startWatcher()
+          yield* checkWarning(volumeValue, snapshot)
           const ledger = yield* store.ledger()
           if (snapshot === undefined) {
             const current = yield* Ref.get(scanState)
@@ -439,70 +532,29 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           }
         })
 
-      const previewOf = (kind: ReclaimKind, ids: ReadonlyArray<string>): Effect.Effect<DiskReceipt, DiskFailure, Kernel> =>
+      /** The shared-store receipt; workspaces are Leftovers' to remove (one eligibility rule for every path). */
+      const previewOf = (ids: ReadonlyArray<string>): Effect.Effect<DiskReceipt, DiskFailure, Kernel> =>
         Effect.gen(function* () {
-          if (kind !== 'thread-workspace' && kind !== 'store-prune')
-            return yield* new DiskFailure({
-              message: `${kind} is not reclaimable yet`,
-              hint: 'Reclaim a whole thread workspace or a shared store: `mao disk preview --kind thread-workspace --id <thread>`.',
-            })
           const snapshot = yield* store.load()
           if (snapshot === undefined)
             return yield* new DiskFailure({
               message: 'nothing has been walked yet, so there is no preview to show',
               hint: 'Run `mao disk scan`, or open the Storage panel once so the first walk starts.',
             })
-          const rows = yield* processes()
-          const threads = withLiveness(snapshot.threads, rows, Date.now())
-          const links = yield* store.links()
-          const previewThreads = threads.map(
-            (thread): PreviewThread => ({
-              thread: thread.thread,
-              title: thread.title,
-              rootId: thread.rootId,
-              path: thread.path,
-              state: thread.state,
-              lastWriteAt: thread.lastWriteAt,
-              sizeBytes: thread.sizeBytes,
-              uniqueBytes: thread.uniqueBytes,
-              runningProcess: runningProcess(rows, thread.path),
-            }),
-          )
-          return previewReclaim({
-            kind,
-            ids,
-            roots: snapshot.roots,
-            links,
-            threads: previewThreads,
-            stores: snapshot.stores,
-            now: Date.now(),
-            scannedAt: snapshot.at,
-            staleAfterMs: settings.staleAfterMs,
-            liveWriteMs: settings.liveWriteMs,
-          })
+          return previewPrune({ ids, stores: snapshot.stores, scannedAt: snapshot.at, staleAfterMs: settings.staleAfterMs })
         })
 
-      const reclaim = (input: { kind: ReclaimKind; ids: ReadonlyArray<string>; expectedFreeBytes: number }) =>
+      const reclaim = (input: { ids: ReadonlyArray<string>; expectedFreeBytes: number }) =>
         Effect.gen(function* () {
-          if (input.kind !== 'thread-workspace' && input.kind !== 'store-prune')
-            return yield* new DiskReclaimRefused({
-              reason: 'failed',
-              message: `${input.kind} is not reclaimable yet`,
-              hint: 'Reclaim a whole thread workspace or a shared store: `mao disk reclaim --kind thread-workspace --id <thread> --yes`.',
-            })
           const invocation = yield* CurrentInvocation
           if (invocation.participant.kind !== 'human')
             return yield* new DiskReclaimRefused({
               reason: 'not-a-person',
-              message: 'only a person can remove a thread workspace',
-              hint: 'Ask the person to run it: `mao disk reclaim --kind thread-workspace --id <thread>` or the Storage panel’s Reclaim button.',
+              message: 'only a person can prune the shared store',
+              hint: 'Ask the person to run it: `mao disk reclaim --id <store> --yes`, or the Storage panel’s Reclaim button.',
             })
-          const receipt = yield* previewOf(input.kind, input.ids).pipe(
-            Effect.catch(error =>
-              Effect.fail(
-                new DiskReclaimRefused({ reason: 'failed', message: error.message, hint: error.hint }),
-              ),
-            ),
+          const receipt = yield* previewOf(input.ids).pipe(
+            Effect.catch(error => Effect.fail(new DiskReclaimRefused({ reason: 'failed', message: error.message, hint: error.hint }))),
           )
           if (receipt.expectedFreeBytes !== input.expectedFreeBytes)
             return yield* new DiskReclaimRefused({
@@ -512,31 +564,18 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
             })
           if (receipt.items.length === 0)
             return yield* new DiskReclaimRefused({
-              reason: 'live',
-              message: 'nothing in the selection can be reclaimed now',
-              hint: receipt.skipped[0]?.action ?? 'Preview again once the sessions using it have gone idle.',
+              reason: 'not-found',
+              message: 'nothing in the selection can be pruned',
+              hint: 'Preview a shared store the last walk measured: `mao disk` lists them.',
             })
-          const kernel = yield* Kernel
           const before = yield* volume().pipe(
             Effect.catch(error => Effect.fail(new DiskReclaimRefused({ reason: 'failed', message: error.message, hint: error.hint }))),
           )
           const removed: Array<{ id: string; label: string; bytes: number }> = []
           const failed: Array<{ id: string; label: string; reason: string; hint: string }> = []
-          // One item at a time: each removal is reported on its own, and a failed one must not stop the others.
-          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- per-item receipts are the point
+          // One prune at a time: the store's own command is the unit of work, and each receipt row reports its own result.
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one store prune per receipt row
           for (const item of receipt.items) {
-            if (input.kind === 'thread-workspace') {
-              const answer = yield* kernel.invokeEncoded('workspaces.remove', { thread: item.id, confirm: true }).pipe(Effect.result)
-              if (answer._tag === 'Success') removed.push({ id: item.id, label: item.label, bytes: item.uniqueBytes })
-              else
-                failed.push({
-                  id: item.id,
-                  label: item.label,
-                  reason: answer.failure._tag,
-                  hint: 'Integrate or snapshot its work first: removing a workspace refuses one with unintegrated changes.',
-                })
-              continue
-            }
             const text = yield* run('pnpm', ['store', 'prune'])
             if (text === undefined) failed.push({ id: item.id, label: item.label, reason: 'pnpm store prune did not answer', hint: 'Run `pnpm store prune` in a shell to see the error.' })
             else removed.push({ id: item.id, label: item.label, bytes: item.uniqueBytes })
@@ -546,9 +585,48 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           )
           const freedBytes = Math.max(0, after.availableBytes - before.availableBytes)
           const promisedBytes = receipt.expectedFreeBytes
-          yield* store.appendLedger({ at: Date.now(), kind: input.kind, items: removed.length, promisedBytes, freedBytes })
-          const result: DiskReclaimResult = { kind: input.kind, removed, failed, promisedBytes, freedBytes }
+          yield* store.appendLedger({ at: Date.now(), kind: 'store-prune', items: removed.length, promisedBytes, freedBytes })
+          const result: DiskReclaimResult = { kind: 'store-prune', removed, failed, promisedBytes, freedBytes }
           return result
+        })
+
+      /** The bytes of named real paths, from the last walk; a path it did not measure answers null, never 0. */
+      const sizesOf = (paths: ReadonlyArray<string>): Effect.Effect<{ sizes: ReadonlyArray<DiskSize> }, never, Kernel> =>
+        Effect.gen(function* () {
+          const snapshot = yield* store.load()
+          const byPath = new Map((snapshot?.roots ?? []).map(usage => [usage.root.path, usage]))
+          return {
+            sizes: paths.map(path => {
+              const usage = byPath.get(path)
+              return {
+                path,
+                sizeBytes: usage?.sizeBytes ?? null,
+                uniqueBytes: usage?.uniqueBytes ?? null,
+                measuredAt: snapshot?.at ?? null,
+                estimated: (snapshot?.accuracy ?? 'estimated') === 'estimated',
+              } satisfies DiskSize
+            }),
+          }
+        })
+
+      /** One liveness judgement for every panel: fail closed, with the process that holds it when one does. */
+      const livenessOf = (at: string) =>
+        Effect.gen(function* () {
+          const rows = yield* processes()
+          const holder = rows.find(row => row.status === 'running' && inside(row.cwd, at))
+          if (holder !== undefined) return { state: 'in-use' as const, by: holder.name, pid: holder.pid }
+          const snapshot = yield* store.load()
+          if (snapshot === undefined) return { state: 'unknown' as const, by: null, pid: null }
+          const thread = snapshot.threads.find(row => row.path === at)
+          if (thread === undefined) return { state: 'idle' as const, by: null, pid: null }
+          const wroteRecently = thread.lastWriteAt !== null && Date.now() - thread.lastWriteAt < settings.liveWriteMs
+          if (wroteRecently)
+            return {
+              state: 'in-use' as const,
+              by: `written ${Math.max(1, Math.round((Date.now() - (thread.lastWriteAt ?? Date.now())) / 60_000))} minutes ago`,
+              pid: null,
+            }
+          return { state: 'idle' as const, by: null, pid: null }
         })
 
       const headroom = (needBytes: number) =>
@@ -605,16 +683,14 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
         contribute(diskRoots).impl({ name: 'plugins', strength: 'default', run: () => Effect.map(resolveRoots(), roots => ({ roots })) }),
         contribute(diskUsage).impl({ name: 'snapshot', strength: 'default', run: () => usage().pipe(Effect.withSpan('disk usage read')) }),
         contribute(diskScan).impl({ name: 'background', strength: 'default', run: () => startScan() }),
-        contribute(diskPreview).impl({
-          name: 'receipt',
-          strength: 'default',
-          run: input => previewOf(input.kind, input.ids),
-        }),
+        contribute(diskPreview).impl({ name: 'receipt', strength: 'default', run: input => previewOf(input.ids) }),
         contribute(diskReclaim).impl({
           name: 'owner-operations',
           strength: 'default',
-          run: input => reclaim({ kind: input.kind, ids: input.ids, expectedFreeBytes: input.expectedFreeBytes }),
+          run: input => reclaim({ ids: input.ids, expectedFreeBytes: input.expectedFreeBytes }),
         }),
+        contribute(diskSizes).impl({ name: 'snapshot', strength: 'default', run: input => sizesOf(input.paths) }),
+        contribute(diskLiveness).impl({ name: 'processes', strength: 'default', run: input => livenessOf(input.path) }),
         contribute(diskHeadroom).impl({ name: 'volume', strength: 'default', run: input => headroom(input.needBytes) }),
         contribute(diskRootAssign).impl({ name: 'config', strength: 'default', run: input => assignRoot(input) }),
         contributeUi({ plugin: 'disk', entries: diskUi }),
