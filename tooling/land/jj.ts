@@ -862,6 +862,12 @@ const repositoryRoot = (context: Context) =>
  * creates (`<repo-parent>/agent-<name>`). A name that belongs to another checkout, or a folder that is not the one jj
  * lists for that workspace, refuses the land before any write: nothing else may be rewritten or deleted.
  */
+/**
+ * The folder an agent workspace lives in, beside the repository: `agent:workspace <name>` names the workspace
+ * `agent-<name>` and the lead's older tooling names it `<name>`; both put it at `agent-<name>`.
+ */
+const agentFolder = (workspace: string): string => (workspace.startsWith('agent-') ? workspace : `agent-${workspace}`)
+
 const assertWorkspace = (context: Context, workspace: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -880,7 +886,7 @@ const assertWorkspace = (context: Context, workspace: string) =>
     }
     // Compare canonical paths: a temp root is /var/folders on macOS while jj reports /private/var/folders.
     const real = (directory: string) => fs.realPath(directory).pipe(Effect.catchTag('PlatformError', () => Effect.succeed(directory)))
-    const expected = path.join(path.dirname(repository), `agent-${workspace}`)
+    const expected = path.join(path.dirname(repository), agentFolder(workspace))
     const [actual, wanted] = [path.resolve(yield* real(holder.root)), path.resolve(yield* real(expected))]
     if (actual !== wanted) {
       return yield* new StepRefused({
@@ -918,6 +924,7 @@ export const Land = {
   setBookmark,
   pushBookmark,
   verifyPushed,
+  agentFolder,
   assertWorkspace,
   prepareStack,
   repositoryRoot,

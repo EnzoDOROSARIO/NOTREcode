@@ -193,6 +193,20 @@ describe('land', () => {
   )
 
   it.live(
+    'accepts the workspace name `agent:workspace` gives, `agent-<name>` at `agent-<name>`',
+    () =>
+      Effect.gen(function* () {
+        const repository = yield* scratch()
+        const path = yield* Path.Path
+        yield* repository.jj(repository.repo, ['workspace', 'add', '--name', 'agent-beta', '--revision', trunk, path.join(repository.root, 'agent-beta')])
+        yield* agentWorkspace(repository)
+        assert.isTrue(Exit.isSuccess(yield* Effect.exit(Land.assertWorkspace(repository.context, 'agent-beta'))))
+        assert.isTrue(Exit.isSuccess(yield* Effect.exit(Land.assertWorkspace(repository.context, 'alpha'))))
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
     'leaves the workspace the suite runs from untouched, even when a land runs inside it',
     () =>
       Effect.gen(function* () {

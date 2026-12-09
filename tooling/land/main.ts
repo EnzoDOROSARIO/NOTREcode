@@ -179,7 +179,7 @@ const removeLandedWorkspace = (context: Context, workspace: string) =>
       return
     }
     const real = (directory: string) => fs.realPath(directory).pipe(Effect.catchTag('PlatformError', () => Effect.succeed('')))
-    const expected = path.join(path.dirname(yield* real(context.cwd)), `agent-${workspace}`)
+    const expected = path.join(path.dirname(yield* real(context.cwd)), Land.agentFolder(workspace))
     const actual = yield* real(holder.root)
     if (actual === '' || path.resolve(actual) !== path.resolve(expected)) {
       yield* Console.error(`land: ${holder.root} is not ${expected} (not created by this tooling); leaving it in place.`)
