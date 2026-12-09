@@ -119,7 +119,9 @@ export const DiskUsage = Schema.Struct({
 })
 export type DiskUsage = typeof DiskUsage.Type
 
-const ReclaimKind = Schema.Literals(['store-prune'])
+const ReclaimKind = Schema.Literals(['store-prune']).annotate({
+  description: 'The shared store kind a reclaim acts on: `store-prune` is the pnpm package store.',
+})
 
 const DiskReceiptItem = Schema.Struct({
   id: Schema.String,
@@ -287,7 +289,9 @@ export const diskReclaim = defineOperation({
     'Prunes the shared package store that a fresh `disk.preview` listed, through pnpm’s own prune: never more than the receipt named, never a workspace (Leftovers owns removing those). Needs `confirm: true` and the preview’s `expectedFreeBytes`; refusal returns a new preview and changes nothing. Only a person may run it. Runs only when the user asked.',
   input: Schema.Struct({
     kind: ReclaimKind,
-    ids: Schema.Array(Schema.NonEmptyString),
+    ids: Schema.Array(Schema.NonEmptyString).annotate({
+      description: 'The shared store ids to prune, exactly as a fresh `disk.preview` listed them.',
+    }),
     expectedFreeBytes: Bytes.annotate({ description: 'The `expectedFreeBytes` of the preview the person saw.' }),
     confirm: Schema.Literal(true).annotate({ description: 'Must be true: this deletes files.' }),
   }),
@@ -327,9 +331,11 @@ export const diskRootAssign = defineOperation({
   description:
     'Adds one folder to what `disk.usage` measures, with its label and kind, so the next walk attributes it. Configuration, not deletion. Runs only when the person asked.',
   input: Schema.Struct({
-    path: Schema.NonEmptyString,
-    label: Schema.optionalKey(Schema.NonEmptyString),
-    kind: Schema.optionalKey(Schema.Literals(['thread', 'store', 'artifacts', 'other'])),
+    path: Schema.NonEmptyString.annotate({ description: 'Absolute path of the folder to measure on the next walk.' }),
+    label: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'What to call the folder; the folder name by default.' }),
+    kind: Schema.optionalKey(Schema.Literals(['thread', 'store', 'artifacts', 'other'])).annotate({
+      description: 'How to group it in `mao disk`: `thread` is a workspace, `store` a shared cache, `artifacts` build output.',
+    }),
   }),
   output: Schema.Struct({ root: DiskRoot }),
   error: DiskFailure,
