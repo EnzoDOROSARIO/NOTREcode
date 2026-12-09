@@ -7,7 +7,12 @@ description: Ask several models from different providers to review maocode as if
 
 A reviewer who reads our plans repeats our plans. A reviewer who meets the code cold, deciding whether to adopt it,
 says what is actually there. So: strip our story, ask one question per run, and check every claim before it changes
-anything. `ask-council` is for debating a decision over rounds; this skill is a one-shot outside read.
+anything. `ask-council` is for debating a decision over rounds; this skill is an outside read.
+
+Use it also on a design that will be built into existing code (storage, protocols, concurrency, a new package): give
+the seats the design text in the prompt and the code as the snapshot, and repeat per revision. The r76 sync design
+reached 8 in three knowledge-only `ask-council` rounds and 5 here, where the seats found a stale-send and a power-loss
+defect in the code it would sit on ([lessons](../../../docs/research/council-and-design-lessons-2026-12-08.md#6-blind-vs-normal-does-it-change-the-verdict)).
 
 ## 1. Write the prompts
 
@@ -92,4 +97,5 @@ done
 1. A prompt that mentions maocode, a plan or the answer you hope for.
 2. Acting on a claim nobody checked on main.
 3. An empty or preamble-only answer counted as a score.
-4. Running seats in the live workspace instead of the snapshot.
+4. Running seats in the live workspace instead of the snapshot: `codex exec` inside a checkout reads the repository and
+   named the product in three Discover rounds.

@@ -45,12 +45,23 @@ keeps its geometry (see "Panels").
    bare dot when a label fits.
 10. **One title, one action.** A view draws its name once: a panel does not restate its tab, a card does not restate
     the page, and a section does not restate the view (the `h1` stays for screen readers either way). A surface has at
-    most one primary action; its destructive action comes last and separated by a divider, never beside Send.
+    most one primary action; its destructive action comes last and separated by a divider, never beside Send. The same
+    holds for every fact: a step, a count, a folder or a search field appears once per surface. Showing a fact twice was
+    the visual councils' most frequent fix (the plan step and "2 to land" twice, Workspace repeating Folder, two search
+    fields on one phone page; `docs/research/council-and-design-lessons-2026-12-08.md`).
 11. **Unknown is not empty.** Four states, four sentences: not read yet, reading, read-and-nothing, failed. A blank
     box means nothing and no one can tell which of the four it was. The mapping is in "Components" and every one of
     the four offers one recovery. Stale is not failed: a read the server refuses for this person, or one that is only
     old, keeps the last value it had marked as stale (or hides the row), never a red error line, unless the person can
-    act on it.
+    act on it. The layout has the same rule: no box, column or popover row drawn empty and no label without its value;
+    fill it or do not draw it (an empty Context column and Token usage labels with no values each scored as broken).
+12. **One line per row, the rest folds.** Row meta never wraps: it ends in an ellipsis with the full value in the tip;
+    controls end on the row's right edge; descriptions stop at 72ch; a decided, resolved or applied item folds to one
+    line with a way back to it.
+13. **One grid per view.** Cards of one list share one geometry; an item with no picture is a compact icon card, not an
+    empty frame (mixed card shapes scored lowest however they were drawn).
+14. **The action names its result.** "Send 2", "to" before a destination picker, "Reverted <key> to <value>", Restore
+    rather than a bare Revert or Undo.
 
 ## Type
 
@@ -287,8 +298,13 @@ rule, truncating each status word to a dot and letting the row menu overlap the 
    numbers are the same numbers ("Measures"): the phone is the narrow case, not a third layout.
 9. One way back, one primary action: the leading slot holds a single Back (or Cancel), and a view never offers a second
    Cancel in its footer or a Back that closes a sheet instead of the view it names.
+10. The results start above the fold. Search, segments, a layout row, notes and chips stacked over a list fold into one
+    search and one Display menu (Linear's) so the first row sits within about 250 px of the top on a 390 px phone; it sat
+    at 470 px in Discover before.
 
 ## Adding a rule
 
 Run `learn-taste` at the end of a session that corrected the UI; a rule lands here with its why, and a rule a check can
-enforce lands as a check (`test/styles.test.ts`, `test/theme-tokens.test.ts`, `test/redesign.system.test.ts`).
+enforce lands as a check (`test/styles.test.ts`, `test/theme-tokens.test.ts`, `test/redesign.system.test.ts`,
+`test/control-radius.test.ts` for radii and pills, `test/sentence-case-guard.test.ts` for uppercase labels and weights
+above 600).

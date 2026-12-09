@@ -5,6 +5,22 @@ description: Convene a council of models from different providers as parallel re
 
 # Ask the council
 
+## Which council for which question
+
+Evidence: [council-and-design-lessons-2026-12-08.md](../../../docs/research/council-and-design-lessons-2026-12-08.md).
+
+| Question                                                                  | Council                                                                                   |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Which option, which product to copy, before anything is built             | `ask-rephrased` round 1, then this skill on our default; read the findings, not the score |
+| A new or redesigned screen, before it lands                               | [replicate-best](../replicate-best/SKILL.md) §5 visual council                            |
+| A design that touches storage, protocols, concurrency or existing modules | [blind-council](../blind-council/SKILL.md) on the snapshot plus the design, per revision  |
+| How maocode compares from outside                                         | [blind-council](../blind-council/SKILL.md), one question per run                          |
+| A diff or a plan already written                                          | this skill, seats with read access to the diff                                            |
+| A small, reversible choice                                                | none: decide and record it                                                                |
+
+A knowledge-only council grades the story it is told: the r76 sync design reached 8 from every seat in three rounds
+while blind seats reading the code scored it 5 and found defects the design text hid.
+
 ## Before convening
 
 1. Fix what you already know is wrong and run the relevant checks: the council reviews the current state.
@@ -48,6 +64,19 @@ The owner may name other seats or efforts; his choice wins.
 1. One full pass is one round. Act on the findings you agree with, then start a fresh round.
 2. Continue until every seat is satisfied or the disagreement is understood and recorded.
 3. Keep scope: decline out-of-scope requests, record them as follow-ups.
+4. A decision round's score measures how much of the seats' own advice was folded in (round 2 "our default" scores 7
+   from almost every seat, round 3 "folded" 8): the findings and references are the result, never the number alone.
+5. Before reading a median, save each seat's answer in a round folder with a `round.json` manifest and run
+   `node --run council:check -- <folder>/round.json`: it refuses an empty or preamble answer, a single provider, and
+   for a visual round a seat with no picture, a link instead of a picture, or no Opus seat.
+
+## Seat biases
+
+1. Opus is the strict seat (6–7.5 typical on screens) and scores the chrome around the change; ask it for an
+   "outside this change" list scored apart.
+2. Sol sticks at 8 and, run inside a checkout, reads the repository and names the product: run it from outside.
+3. Flash swings the most (8.5 → 7 → 6 on an unchanged pair) and scores a text description as if it were the screen:
+   it counts only when `flash-seat.sh --image` wrote its `.saw` file, four pictures at most per call.
 
 ## Report
 
