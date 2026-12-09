@@ -170,8 +170,9 @@ describe.concurrent('json contract and exit codes', () => {
         assert.strictEqual(human.exitCode, 4)
         assert.match(human.stderr, /^error: ThreadNotFound \(thread nope\)$/m)
       }),
-    // Four `main` runs; measured alone at load 37: 3.7 s, so the flat 10 s still timed out in a full run.
-    15_000,
+    // Four `main` runs; measured alone on cachyos 2026-12-09 at load 18 (12 cores): 7.1 s, and the 15 s budget timed out in
+    // a full run at load 25.
+    30_000,
   )
 
   live(
@@ -198,8 +199,9 @@ describe.concurrent('json contract and exit codes', () => {
         )(status.stdout)
         assert.strictEqual(info.home, dirs.home)
       }),
-    // Four in-process CLI boots (~0.7 s idle, 1.96 s in a green full run): measured alone at load 37, 4.4 s.
-    15_000,
+    // Four in-process CLI boots: measured alone on cachyos 2026-12-09 at load 18 (12 cores), 8.0 s, and the 15 s budget
+    // timed out in a full run at load 25.
+    30_000,
   )
 
   live('bare mao without a terminal prints the tiered help and exits 0', () =>
@@ -343,8 +345,8 @@ describe.concurrent('guide and context', () => {
         const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['status'], env: { MAO_THREAD_ID: thread.id } })
         assert.include(status.stdout, `MAO_THREAD_ID ${thread.id}`)
       }),
-    // Three CLI runs, measured alone at load 37: 3.1 s.
-    15_000,
+    // Three CLI runs; measured alone on cachyos 2026-12-09 at load 18 (12 cores): 4.2 s, and 15 s timed out in a full run.
+    30_000,
   )
 
   // The r28 fleet report: `mao op run --remote fleet.run` from a turn's shell reached the Fleet panel as "Busy" with no
@@ -368,8 +370,8 @@ describe.concurrent('guide and context', () => {
         })
         assert.strictEqual(decodeThread(named.stdout).id, second.id)
       }),
-    // Four CLI runs.
-    15_000,
+    // Four CLI runs; measured alone on cachyos 2026-12-09 at load 18 (12 cores): 4.3 s, and 15 s timed out in a full run.
+    30_000,
   )
 
   // Only queries and label-only mutations take the turn's thread: a raw mutation that omits `thread` must never act on the
