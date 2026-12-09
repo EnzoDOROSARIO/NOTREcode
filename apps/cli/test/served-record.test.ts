@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@maocode/host'
-import { Effect, FileSystem, Logger, Option, Path, Schema, type Scope } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Logger, Option, Path, Ref, Schema, type Scope } from 'effect'
 import { ServedAddress, served } from '../src/served.ts'
 
 /**
@@ -37,6 +37,28 @@ const warningsOf = (effect: Effect.Effect<void, never, FileSystem.FileSystem | P
   })
 
 const decode = (text: string) => Schema.decodeUnknownSync(Schema.fromJsonString(ServedAddress))(text)
+
+/**
+ * The real file system, holding the move that would put a record back `served.json` until a reader has looked at the path
+ * while it was empty. No clock: the gate is the reader itself, so a handover that takes the only record of a serving home
+ * away fails on its absence and one that leaves a successor's record where it is never opens the gate at all.
+ */
+const watchedRecord = (options: {
+  readonly recordFile: string
+  readonly real: FileSystem.FileSystem
+  readonly emptied: Ref.Ref<boolean>
+  readonly sawEmpty: Deferred.Deferred<void>
+}) =>
+  ({
+    ...options.real,
+    rename: (from, to) =>
+      Effect.gen(function* () {
+        if ((yield* Ref.get(options.emptied)) && String(to) === options.recordFile) yield* Deferred.await(options.sawEmpty)
+        const leaving = String(from) === options.recordFile && String(to) !== options.recordFile
+        yield* options.real.rename(from, to)
+        if (leaving) yield* Ref.set(options.emptied, true)
+      }),
+  }) satisfies FileSystem.FileSystem
 
 describe('the address file a `mao serve` records', () => {
   live(
@@ -85,6 +107,64 @@ describe('the address file a `mao serve` records', () => {
           ),
           'the stop leaves no `served.json.<pid>.stopping` behind',
         )
+      }),
+    10_000,
+  )
+
+  live(
+    'a handover never leaves the path without a record a reader can find',
+    () =>
+      Effect.gen(function* () {
+        const real = yield* FileSystem.FileSystem
+        const dirs = yield* scratch
+        const host = yield* Host
+        const started = yield* Deferred.make<void>()
+        const sawEmpty = yield* Deferred.make<void>()
+        const emptied = yield* Ref.make(false)
+        const shared = { real, emptied, sawEmpty, recordFile: dirs.recordFile }
+        yield* Effect.gen(function* () {
+          yield* served.record({ home: dirs.home, url: 'http://127.0.0.1:7340' })
+          const mine = decode(yield* dirs.fs.readFileString(dirs.recordFile))
+          // The successor's write, the way `record` makes it: a neighbour renamed over the path, so the old one's record
+          // stays readable until the new one is in place.
+          const successor = { ...mine, pid: host.pid + 1 }
+          const neighbour = `${dirs.recordFile}.${String(successor.pid)}.tmp`
+          yield* dirs.fs.writeFileString(neighbour, JSON.stringify(successor))
+          const reads = yield* Ref.make(0)
+          const absent = yield* Ref.make(0)
+          const stop = yield* Ref.make(false)
+          const reader = Effect.gen(function* () {
+            while (!(yield* Ref.get(stop))) {
+              const text = yield* dirs.fs.readFileString(dirs.recordFile).pipe(Effect.option)
+              yield* Ref.update(reads, count => count + 1)
+              if (Option.isNone(text)) {
+                yield* Ref.update(absent, count => count + 1)
+                yield* Deferred.succeed(sawEmpty, undefined).pipe(Effect.ignore)
+              } else yield* Deferred.succeed(started, undefined).pipe(Effect.ignore)
+              yield* Effect.yieldNow
+            }
+          })
+          const fiber = yield* Effect.forkScoped(reader)
+          // The reader is on the path before anything moves it.
+          yield* Deferred.await(started)
+          // The successor records itself while the old one still serves, then the old one stops: the handover the HMR
+          // breaker read in.
+          yield* dirs.fs.rename(neighbour, dirs.recordFile)
+          yield* served.forget(dirs.home)
+          yield* Ref.set(stop, true)
+          yield* Fiber.join(fiber)
+          assert.isAbove(yield* Ref.get(reads), 1, 'the reader ran while the old server stopped')
+          assert.strictEqual(
+            yield* Ref.get(absent),
+            0,
+            'a reader during the handover always finds a record: no home that serves looks serverless, not even for the length of a rename',
+          )
+          assert.strictEqual(
+            decode(yield* dirs.fs.readFileString(dirs.recordFile)).pid,
+            successor.pid,
+            'the record on the path is still the successor\u2019s when the old server is done stopping',
+          )
+        }).pipe(Effect.provideService(FileSystem.FileSystem, watchedRecord(shared)))
       }),
     10_000,
   )

@@ -440,11 +440,12 @@ export const runServe = (options: ServeOptions) =>
               yield* Effect.forkChild(serveHandoff.recoverWhenGone({ kernel, previous: previous.value }))
               yield* Effect.forkChild(serveHandoff.startBackgroundWhenTrusted({ runtime, previous: previous.value }))
             }
+            // Record the address before announcing: `mao web login` in another terminal, a launcher or a test that reacts to
+            // the printed URL must find where the page answers.
+            yield* served.record({ home: runtime.config.home, url: running.url })
             yield* announceEndpoints({ out, url: running.url, wsUrl: running.wsUrl })
             // The address is known now: `mao serve :7340` is what a system monitor should show, not `mao serve`.
             titleProcess(serveTitle(running.url))
-            // Record the address before announcing: `mao web login` in another terminal must find where the page answers.
-            yield* served.record({ home: runtime.config.home, url: running.url })
             // A daemon another command started keeps serving this home after this pid dies: name it, and the one command that
             // stops it, so "kill the pid mao serve printed" is not the advice somebody follows into a second runtime.
             for (const other of yield* served.otherServers(runtime.config.home))

@@ -61,7 +61,10 @@ const safeLeaveHint = "Restart without --safe or unset MAOCODE_SAFE to boot with
 /** Whether this process runs the recovery boot: the same provider read the runtime makes, so `--safe` and the variable agree. */
 const safeBoot: Effect.Effect<boolean> = Effect.map(configOption('MAOCODE_SAFE'), Option.match({ onNone: () => false, onSome: value => value !== '' }))
 
-/** Records the bound address of this `mao serve`: a temporary neighbour renamed over it, mode 0600, like the slot files. */
+/**
+ * Records the bound address of this `mao serve`: a temporary neighbour named for this pid (two servers recording at once never
+ * share one) renamed over the path, mode 0600, like the slot files.
+ */
 const record = (options: { readonly home: string; readonly url: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -81,8 +84,8 @@ const record = (options: { readonly home: string; readonly url: string }) =>
       safeHint: safe ? safeLeaveHint : null,
       build,
     }
-    yield* fs.writeFileString(`${file}.tmp`, JSON.stringify(address), { mode: 0o600 })
-    yield* fs.rename(`${file}.tmp`, file)
+    yield* fs.writeFileString(`${file}.${String(host.pid)}.tmp`, JSON.stringify(address), { mode: 0o600 })
+    yield* fs.rename(`${file}.${String(host.pid)}.tmp`, file)
   }).pipe(
     // The record is how another command finds this server (`mao web login`, `mao serve restart`): a boot that cannot
     // write it still serves, but says so instead of leaving those commands waiting on a file that never appears.
@@ -95,10 +98,12 @@ const record = (options: { readonly home: string; readonly url: string }) =>
   )
 
 /**
- * Removes this process's record when it stops, and never another `mao serve`'s: the record is renamed off its path first,
- * so the bytes this process removes are exactly the ones it took. A server that drains after a handoff races the successor
- * that is recording itself; reading `served.json` and then removing that path (what this did) deletes the successor's
- * record, and every readiness poll and `mao web login` after it sees a home that serves and says it does not.
+ * Removes this process's record when it stops, and never another `mao serve`'s. The record is read first and left alone
+ * when it names another pid: a successor that recorded itself while this one drained owns the path now, and moving the path
+ * aside to compare pids (what this did) made a serving home look serverless for the length of the move, which is the window
+ * an HMR breaker's reader found empty. Only a record that still names this pid, or none, is this process's to remove; the
+ * move is kept for the record this process read as its own, so a successor that writes between the read and the move gets
+ * its record back instead of losing it.
  */
 const forget = (home: string) =>
   Effect.gen(function* () {
@@ -107,6 +112,9 @@ const forget = (home: string) =>
     const host = yield* Host
     const file = yield* recordFile(home)
     const taken = path.join(path.dirname(file), `served.json.${String(host.pid)}.stopping`)
+    const current = yield* fs.readFileString(file).pipe(Effect.option)
+    const named = Option.flatMap(current, body => Schema.decodeUnknownOption(Schema.fromJsonString(ServedAddress))(body))
+    if (Option.isSome(named) && named.value.pid !== host.pid) return
     const mine = yield* fs.rename(file, taken).pipe(
       Effect.as(true),
       Effect.catchIf(
