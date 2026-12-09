@@ -211,7 +211,6 @@ const styles = {
     fontSize: '2xs',
     fontWeight: 'medium',
     color: 'fg-muted',
-    textTransform: 'uppercase',
   }),
   row: css.class({ borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'border' }),
   rowHead: css.class({

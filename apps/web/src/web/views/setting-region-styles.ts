@@ -27,7 +27,7 @@ export const styles = {
   title: css.class({ margin: 0, fontSize: 'md', fontWeight: 'medium' }),
   caption: css.class({ color: 'fg-subtle', fontSize: 'xs', fontFamily: 'mono' }),
   zone: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
-  zoneLabel: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', textTransform: 'uppercase', letterSpacing: 'open' }),
+  zoneLabel: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
   list: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0, padding: 0, listStyle: 'none' }),
   row: css.class({
     display: 'grid',
