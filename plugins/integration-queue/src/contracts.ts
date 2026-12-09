@@ -377,7 +377,10 @@ export const IntegrationQueueOptions = Schema.Struct({
    * The fleet's landing queue files, when this installation should show the one the lead's scripts run. Off by default:
    * without it `landing.*` refuses and the panel says how to point it at them, and the shell consumer is unaffected.
    */
-  fleet: Schema.optionalKey(LandingFleet),
+  fleet: Schema.optionalKey(LandingFleet).annotate({
+    description:
+      'The fleet landing queue this installation shows in the Fleet panel: the absolute `queue` and `ledger` paths, and optionally `qadd` and `repo`. Off by default; without it the `landing.*` operations refuse and say how to point it at the files.',
+  }),
 })
 export type IntegrationQueueOptions = typeof IntegrationQueueOptions.Type
 
