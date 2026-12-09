@@ -31,7 +31,11 @@ const thread = (id: string, title: string, unique: number, total: number) => ({
 const usageFixture = (): DiskUsage =>
   Schema.decodeUnknownSync(diskUsage.output)({
     volume: { path: '/volume', totalBytes: 460 * gib, availableBytes: 40 * gib, floorBytes: 23 * gib },
-    threads: [thread('t1', 'Fix the disk', 1 * gib, 8 * gib), thread('t2', 'Ship the panel', 4 * gib, 4 * gib), thread('t3', 'Land the batch', 16 * gib, 16 * gib)],
+    threads: [
+      thread('t1', 'Fix the disk', 1 * gib, 8 * gib),
+      thread('t2', 'Ship the panel', 4 * gib, 4 * gib),
+      thread('t3', 'Land the batch', 16 * gib, 16 * gib),
+    ],
     stores: [
       {
         id: 'cache:pnpm-store',
@@ -74,16 +78,10 @@ describe('Storage on Effect UI', () => {
   it.effect('scene: ranks threads by reclaimable bytes, with the four facts one click away', () =>
     Effect.gen(function* () {
       const scene = yield* fresh()
-      scene
-        .expect(Locator.attr('data-disk-thread'))
-        .toHaveCount(3)
-        .expect(Locator.attr('data-disk-reclaimable'))
-        .toHaveCount(3)
+      scene.expect(Locator.attr('data-disk-thread')).toHaveCount(3).expect(Locator.attr('data-disk-reclaimable')).toHaveCount(3)
       scene.expect(Locator.attr('data-disk-sort', 'reclaimable')).toHaveAttribute('aria-pressed', 'true')
       scene.expect(Locator.attr('data-disk-action', 'expand')).toHaveCount(3)
-      scene
-        .click(Locator.inside(Locator.attr('data-disk-thread', 't1'), HtmlLocator.role('button', { name: 'Breakdown' })))
-        .resolve(diskUrl.writing, undefined)
+      scene.click(Locator.inside(Locator.attr('data-disk-thread', 't1'), HtmlLocator.role('button', { name: 'Breakdown' }))).resolve(diskUrl.writing, undefined)
       scene.expect(Locator.attr('data-disk-thread')).toHaveCount(3)
       scene.expect(Locator.inside(Locator.attr('data-disk-thread', 't1'), Locator.text('dependencies'))).toHaveCount(1)
     }),
@@ -99,9 +97,7 @@ describe('Storage on Effect UI', () => {
       second.expect(Locator.attr('data-disk-sort', 'size')).toHaveAttribute('aria-pressed', 'false')
       second.expect(Locator.attr('data-disk-sort', 'reclaimable')).toHaveAttribute('aria-pressed', 'true')
 
-      first
-        .click(Locator.inside(Locator.attr('data-disk-thread', 't1'), HtmlLocator.role('button', { name: 'Breakdown' })))
-        .resolve(diskUrl.writing, undefined)
+      first.click(Locator.inside(Locator.attr('data-disk-thread', 't1'), HtmlLocator.role('button', { name: 'Breakdown' }))).resolve(diskUrl.writing, undefined)
       first.expect(Locator.inside(Locator.attr('data-disk-thread', 't1'), Locator.text('dependencies'))).toHaveCount(1)
       second.expect(Locator.text('dependencies')).toHaveCount(0)
       second.expect(Locator.attr('data-disk-action', 'expand')).toHaveCount(3)
@@ -111,7 +107,9 @@ describe('Storage on Effect UI', () => {
   it.effect('scene: an empty installation says where a root comes from, and an error names its failure', () =>
     Effect.gen(function* () {
       const scene = yield* HtmlScene.make(DiskNoDeps, {})
-      scene.resolve(diskUrl.reading, diskUrl.defaults).resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), threads: [], stores: [], roots: [] }, focus: '' }))
+      scene
+        .resolve(diskUrl.reading, diskUrl.defaults)
+        .resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), threads: [], stores: [], roots: [] }, focus: '' }))
       scene.expect(Locator.attr('data-disk-empty')).toHaveCount(1)
       const failed = yield* HtmlScene.make(DiskNoDeps, {})
       failed.resolve(diskUrl.reading, diskUrl.defaults).resolve(LoadUsage, DiskMessage.Failed({ message: 'the free space of this machine could not be read' }))

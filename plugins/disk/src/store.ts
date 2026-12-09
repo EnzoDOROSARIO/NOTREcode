@@ -145,7 +145,9 @@ const decodeLinkRow = Schema.decodeUnknownEffect(LinkRowSchema)
 export const makeDiskStore = (sql: SqlClient.SqlClient) => {
   const load = () =>
     Effect.gen(function* () {
-      const rows = yield* sql<typeof SnapshotRowSchema.Type>`SELECT at, elapsed_ms AS elapsedMs, files, dirs, truncated, accuracy, uncertainty, roots, threads, stores, unattributed, errors FROM disk_snapshot WHERE id = 1`
+      const rows = yield* sql<
+        typeof SnapshotRowSchema.Type
+      >`SELECT at, elapsed_ms AS elapsedMs, files, dirs, truncated, accuracy, uncertainty, roots, threads, stores, unattributed, errors FROM disk_snapshot WHERE id = 1`
       const raw = rows[0]
       if (raw === undefined) return undefined
       const row = yield* Schema.decodeUnknownEffect(SnapshotRowSchema)(raw)
@@ -213,4 +215,3 @@ export const makeDiskStore = (sql: SqlClient.SqlClient) => {
 
   return { load, save, links, appendLedger, ledger }
 }
-

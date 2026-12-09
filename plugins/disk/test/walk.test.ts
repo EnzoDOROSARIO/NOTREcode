@@ -57,7 +57,9 @@ describe('the disk walk', () => {
       const forward = yield* walkRoots({ roots: [root('one', one), root('two', two)] })
       const backward = yield* walkRoots({ roots: [root('two', two), root('one', one)] })
       const numbers = (walk: typeof forward) =>
-        [...walk.roots].sort((left, right) => left.root.id.localeCompare(right.root.id)).map(usage => ({ id: usage.root.id, unique: usage.uniqueBytes, shared: usage.sharedBytes }))
+        [...walk.roots]
+          .sort((left, right) => left.root.id.localeCompare(right.root.id))
+          .map(usage => ({ id: usage.root.id, unique: usage.uniqueBytes, shared: usage.sharedBytes }))
       assert.deepStrictEqual(numbers(forward), numbers(backward))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

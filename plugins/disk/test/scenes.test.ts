@@ -28,7 +28,10 @@ describe('the Storage panel scenes', () => {
       const kernel = kernelFor('disk-populated')
       const usage = yield* kernel.client.invoke(diskUsage, {})
       assert.isAbove(usage.threads.length, 1)
-      assert.isTrue(usage.threads.some(thread => thread.blocked !== null), 'one workspace is in use')
+      assert.isTrue(
+        usage.threads.some(thread => thread.blocked !== null),
+        'one workspace is in use',
+      )
       assert.isTrue(usage.stores.length >= 1)
       assert.deepStrictEqual(kernel.refusedCalls(), [])
     }),

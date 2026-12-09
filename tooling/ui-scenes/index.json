@@ -649,13 +649,7 @@
                     "targetVersion": "2.1.400",
                     "channel": "registry latest",
                     "manager": "npm",
-                    "argv": [
-                      "/usr/local/bin/npm",
-                      "install",
-                      "--global",
-                      "--ignore-scripts",
-                      "claude@2.1.400"
-                    ],
+                    "argv": ["/usr/local/bin/npm", "install", "--global", "--ignore-scripts", "claude@2.1.400"],
                     "effects": "Replaces the claude package inside /usr/local with 2.1.400 through npm; lifecycle scripts do not run.",
                     "rollback": "npm install --global --ignore-scripts claude@2.1.314",
                     "lockKey": "/usr/local",
@@ -758,13 +752,7 @@
                         "targetVersion": "2.1.400",
                         "channel": "registry latest",
                         "manager": "npm",
-                        "argv": [
-                          "/usr/local/bin/npm",
-                          "install",
-                          "--global",
-                          "--ignore-scripts",
-                          "claude@2.1.400"
-                        ],
+                        "argv": ["/usr/local/bin/npm", "install", "--global", "--ignore-scripts", "claude@2.1.400"],
                         "effects": "Replaces the claude package inside /usr/local with 2.1.400 through npm; lifecycle scripts do not run.",
                         "rollback": "npm install --global --ignore-scripts claude@2.1.314",
                         "lockKey": "/usr/local",
@@ -1090,9 +1078,7 @@
               "output": [
                 {
                   "account": "claude-work",
-                  "threads": [
-                    "thr_1"
-                  ]
+                  "threads": ["thr_1"]
                 }
               ]
             }
@@ -1398,9 +1384,7 @@
               "output": [
                 {
                   "account": "claude-work",
-                  "threads": [
-                    "thr_1"
-                  ]
+                  "threads": ["thr_1"]
                 }
               ]
             }
@@ -4063,9 +4047,7 @@
                     "body": "A deep link names one scene, so a capture, a docs page and a person load the same page.",
                     "status": "doing",
                     "priority": "high",
-                    "tags": [
-                      "sandbox"
-                    ],
+                    "tags": ["sandbox"],
                     "assignee": {
                       "id": "explorer",
                       "kind": "agent"
@@ -4108,9 +4090,7 @@
                     "body": "",
                     "status": "todo",
                     "priority": "urgent",
-                    "tags": [
-                      "capture"
-                    ],
+                    "tags": ["capture"],
                     "assignee": null,
                     "parent": null,
                     "attention": "blocked",
@@ -4169,9 +4149,7 @@
                     "body": "",
                     "status": "backlog",
                     "priority": "low",
-                    "tags": [
-                      "sync"
-                    ],
+                    "tags": ["sync"],
                     "assignee": null,
                     "parent": null,
                     "attention": "tracker",
@@ -4256,9 +4234,7 @@
                     "body": "",
                     "status": "todo",
                     "priority": "medium",
-                    "tags": [
-                      "sandbox"
-                    ],
+                    "tags": ["sandbox"],
                     "assignee": null,
                     "parent": "k3f9",
                     "attention": "none",
@@ -4284,10 +4260,7 @@
                     "body": "Seen on the phone layout:\n- start a run\n- drop the network\n- press `Retry`",
                     "status": "backlog",
                     "priority": "high",
-                    "tags": [
-                      "bug",
-                      "web"
-                    ],
+                    "tags": ["bug", "web"],
                     "assignee": null,
                     "parent": null,
                     "attention": "none",
@@ -4313,9 +4286,7 @@
                     "body": "",
                     "status": "backlog",
                     "priority": "none",
-                    "tags": [
-                      "question"
-                    ],
+                    "tags": ["question"],
                     "assignee": null,
                     "parent": null,
                     "attention": "none",
@@ -4341,9 +4312,7 @@
                     "body": "",
                     "status": "backlog",
                     "priority": "none",
-                    "tags": [
-                      "idea"
-                    ],
+                    "tags": ["idea"],
                     "assignee": null,
                     "parent": null,
                     "attention": "none",
@@ -4369,9 +4338,7 @@
                     "body": "",
                     "status": "todo",
                     "priority": "medium",
-                    "tags": [
-                      "board"
-                    ],
+                    "tags": ["board"],
                     "assignee": {
                       "id": "astahmer",
                       "kind": "human"
@@ -4400,10 +4367,7 @@
                     "body": "",
                     "status": "todo",
                     "priority": "low",
-                    "tags": [
-                      "board",
-                      "url"
-                    ],
+                    "tags": ["board", "url"],
                     "assignee": null,
                     "parent": null,
                     "attention": "none",
@@ -4429,9 +4393,7 @@
                     "body": "Use the timeline renderer (`@maocode/web-plugin/markdown`) so a comment reads like a message.",
                     "status": "doing",
                     "priority": "high",
-                    "tags": [
-                      "peek"
-                    ],
+                    "tags": ["peek"],
                     "assignee": {
                       "id": "astahmer",
                       "kind": "human"
@@ -4460,9 +4422,7 @@
                     "body": "",
                     "status": "review",
                     "priority": "medium",
-                    "tags": [
-                      "keyboard"
-                    ],
+                    "tags": ["keyboard"],
                     "assignee": {
                       "id": "explorer",
                       "kind": "agent"
@@ -4491,9 +4451,7 @@
                     "body": "",
                     "status": "done",
                     "priority": "low",
-                    "tags": [
-                      "board"
-                    ],
+                    "tags": ["board"],
                     "assignee": null,
                     "parent": null,
                     "attention": "none",
@@ -4546,9 +4504,7 @@
                   "body": "A deep link names one scene, so a capture, a docs page and a person load the same page.",
                   "status": "doing",
                   "priority": "high",
-                  "tags": [
-                    "sandbox"
-                  ],
+                  "tags": ["sandbox"],
                   "assignee": {
                     "id": "explorer",
                     "kind": "agent"
@@ -4639,10 +4595,7 @@
                   "tokens": 48210,
                   "costMicros": 182000
                 },
-                "children": [
-                  "c1h8",
-                  "c2h9"
-                ]
+                "children": ["c1h8", "c2h9"]
               }
             }
           }
@@ -4693,9 +4646,7 @@
                     "body": "A deep link names one scene, so a capture, a docs page and a person load the same page.",
                     "status": "doing",
                     "priority": "high",
-                    "tags": [
-                      "sandbox"
-                    ],
+                    "tags": ["sandbox"],
                     "assignee": {
                       "id": "explorer",
                       "kind": "agent"
@@ -4738,9 +4689,7 @@
                     "body": "",
                     "status": "todo",
                     "priority": "urgent",
-                    "tags": [
-                      "capture"
-                    ],
+                    "tags": ["capture"],
                     "assignee": null,
                     "parent": null,
                     "attention": "blocked",
@@ -4799,9 +4748,7 @@
                     "body": "",
                     "status": "backlog",
                     "priority": "low",
-                    "tags": [
-                      "sync"
-                    ],
+                    "tags": ["sync"],
                     "assignee": null,
                     "parent": null,
                     "attention": "tracker",
@@ -4886,9 +4833,7 @@
                     "body": "",
                     "status": "todo",
                     "priority": "medium",
-                    "tags": [
-                      "sandbox"
-                    ],
+                    "tags": ["sandbox"],
                     "assignee": null,
                     "parent": "k3f9",
                     "attention": "none",
@@ -4914,10 +4859,7 @@
                     "body": "Seen on the phone layout:\n- start a run\n- drop the network\n- press `Retry`",
                     "status": "backlog",
                     "priority": "high",
-                    "tags": [
-                      "bug",
-                      "web"
-                    ],
+                    "tags": ["bug", "web"],
                     "assignee": null,
                     "parent": null,
                     "attention": "none",
@@ -4943,9 +4885,7 @@
                     "body": "",
                     "status": "backlog",
                     "priority": "none",
-                    "tags": [
-                      "question"
-                    ],
+                    "tags": ["question"],
                     "assignee": null,
                     "parent": null,
                     "attention": "none",
@@ -4971,9 +4911,7 @@
                     "body": "",
                     "status": "backlog",
                     "priority": "none",
-                    "tags": [
-                      "idea"
-                    ],
+                    "tags": ["idea"],
                     "assignee": null,
                     "parent": null,
                     "attention": "none",
@@ -4999,9 +4937,7 @@
                     "body": "",
                     "status": "todo",
                     "priority": "medium",
-                    "tags": [
-                      "board"
-                    ],
+                    "tags": ["board"],
                     "assignee": {
                       "id": "astahmer",
                       "kind": "human"
@@ -5030,10 +4966,7 @@
                     "body": "",
                     "status": "todo",
                     "priority": "low",
-                    "tags": [
-                      "board",
-                      "url"
-                    ],
+                    "tags": ["board", "url"],
                     "assignee": null,
                     "parent": null,
                     "attention": "none",
@@ -5059,9 +4992,7 @@
                     "body": "Use the timeline renderer (`@maocode/web-plugin/markdown`) so a comment reads like a message.",
                     "status": "doing",
                     "priority": "high",
-                    "tags": [
-                      "peek"
-                    ],
+                    "tags": ["peek"],
                     "assignee": {
                       "id": "astahmer",
                       "kind": "human"
@@ -5090,9 +5021,7 @@
                     "body": "",
                     "status": "review",
                     "priority": "medium",
-                    "tags": [
-                      "keyboard"
-                    ],
+                    "tags": ["keyboard"],
                     "assignee": {
                       "id": "explorer",
                       "kind": "agent"
@@ -5121,9 +5050,7 @@
                     "body": "",
                     "status": "done",
                     "priority": "low",
-                    "tags": [
-                      "board"
-                    ],
+                    "tags": ["board"],
                     "assignee": null,
                     "parent": null,
                     "attention": "none",
@@ -5212,9 +5139,7 @@
                     "body": "A deep link names one scene, so a capture, a docs page and a person load the same page.",
                     "status": "doing",
                     "priority": "high",
-                    "tags": [
-                      "sandbox"
-                    ],
+                    "tags": ["sandbox"],
                     "assignee": {
                       "id": "explorer",
                       "kind": "agent"
@@ -5257,9 +5182,7 @@
                     "body": "",
                     "status": "todo",
                     "priority": "urgent",
-                    "tags": [
-                      "capture"
-                    ],
+                    "tags": ["capture"],
                     "assignee": null,
                     "parent": null,
                     "attention": "blocked",
@@ -5318,9 +5241,7 @@
                     "body": "",
                     "status": "backlog",
                     "priority": "low",
-                    "tags": [
-                      "sync"
-                    ],
+                    "tags": ["sync"],
                     "assignee": null,
                     "parent": null,
                     "attention": "tracker",
@@ -5405,9 +5326,7 @@
                     "body": "",
                     "status": "todo",
                     "priority": "medium",
-                    "tags": [
-                      "sandbox"
-                    ],
+                    "tags": ["sandbox"],
                     "assignee": null,
                     "parent": "k3f9",
                     "attention": "none",
@@ -5433,10 +5352,7 @@
                     "body": "Seen on the phone layout:\n- start a run\n- drop the network\n- press `Retry`",
                     "status": "backlog",
                     "priority": "high",
-                    "tags": [
-                      "bug",
-                      "web"
-                    ],
+                    "tags": ["bug", "web"],
                     "assignee": null,
                     "parent": null,
                     "attention": "none",
@@ -5462,9 +5378,7 @@
                     "body": "",
                     "status": "backlog",
                     "priority": "none",
-                    "tags": [
-                      "question"
-                    ],
+                    "tags": ["question"],
                     "assignee": null,
                     "parent": null,
                     "attention": "none",
@@ -5490,9 +5404,7 @@
                     "body": "",
                     "status": "backlog",
                     "priority": "none",
-                    "tags": [
-                      "idea"
-                    ],
+                    "tags": ["idea"],
                     "assignee": null,
                     "parent": null,
                     "attention": "none",
@@ -5518,9 +5430,7 @@
                     "body": "",
                     "status": "todo",
                     "priority": "medium",
-                    "tags": [
-                      "board"
-                    ],
+                    "tags": ["board"],
                     "assignee": {
                       "id": "astahmer",
                       "kind": "human"
@@ -5549,10 +5459,7 @@
                     "body": "",
                     "status": "todo",
                     "priority": "low",
-                    "tags": [
-                      "board",
-                      "url"
-                    ],
+                    "tags": ["board", "url"],
                     "assignee": null,
                     "parent": null,
                     "attention": "none",
@@ -5578,9 +5485,7 @@
                     "body": "Use the timeline renderer (`@maocode/web-plugin/markdown`) so a comment reads like a message.",
                     "status": "doing",
                     "priority": "high",
-                    "tags": [
-                      "peek"
-                    ],
+                    "tags": ["peek"],
                     "assignee": {
                       "id": "astahmer",
                       "kind": "human"
@@ -5609,9 +5514,7 @@
                     "body": "",
                     "status": "review",
                     "priority": "medium",
-                    "tags": [
-                      "keyboard"
-                    ],
+                    "tags": ["keyboard"],
                     "assignee": {
                       "id": "explorer",
                       "kind": "agent"
@@ -5640,9 +5543,7 @@
                     "body": "",
                     "status": "done",
                     "priority": "low",
-                    "tags": [
-                      "board"
-                    ],
+                    "tags": ["board"],
                     "assignee": null,
                     "parent": null,
                     "attention": "none",
@@ -5788,16 +5689,11 @@
                     },
                     {
                       "_tag": "OpenChildren",
-                      "items": [
-                        "c2h9"
-                      ]
+                      "items": ["c2h9"]
                     }
                   ],
                   "dependsOn": [],
-                  "children": [
-                    "c1h8",
-                    "c2h9"
-                  ]
+                  "children": ["c1h8", "c2h9"]
                 },
                 {
                   "id": "w2e5",
@@ -5827,9 +5723,7 @@
                       "status": "todo"
                     }
                   ],
-                  "dependsOn": [
-                    "a9k4"
-                  ],
+                  "dependsOn": ["a9k4"],
                   "children": []
                 },
                 {
@@ -5969,16 +5863,11 @@
                     },
                     {
                       "_tag": "OpenChildren",
-                      "items": [
-                        "c2h9"
-                      ]
+                      "items": ["c2h9"]
                     }
                   ],
                   "dependsOn": [],
-                  "children": [
-                    "c1h8",
-                    "c2h9"
-                  ]
+                  "children": ["c1h8", "c2h9"]
                 },
                 {
                   "id": "w2e5",
@@ -6008,9 +5897,7 @@
                       "status": "todo"
                     }
                   ],
-                  "dependsOn": [
-                    "a9k4"
-                  ],
+                  "dependsOn": ["a9k4"],
                   "children": []
                 },
                 {
@@ -6093,9 +5980,7 @@
                     "body": "A deep link names one scene, so a capture, a docs page and a person load the same page.",
                     "status": "doing",
                     "priority": "high",
-                    "tags": [
-                      "sandbox"
-                    ],
+                    "tags": ["sandbox"],
                     "assignee": {
                       "id": "explorer",
                       "kind": "agent"
@@ -6138,9 +6023,7 @@
                     "body": "",
                     "status": "todo",
                     "priority": "urgent",
-                    "tags": [
-                      "capture"
-                    ],
+                    "tags": ["capture"],
                     "assignee": null,
                     "parent": null,
                     "attention": "blocked",
@@ -6199,9 +6082,7 @@
                     "body": "",
                     "status": "backlog",
                     "priority": "low",
-                    "tags": [
-                      "sync"
-                    ],
+                    "tags": ["sync"],
                     "assignee": null,
                     "parent": null,
                     "attention": "tracker",
@@ -6286,9 +6167,7 @@
                     "body": "",
                     "status": "todo",
                     "priority": "medium",
-                    "tags": [
-                      "sandbox"
-                    ],
+                    "tags": ["sandbox"],
                     "assignee": null,
                     "parent": "k3f9",
                     "attention": "none",
@@ -6314,10 +6193,7 @@
                     "body": "Seen on the phone layout:\n- start a run\n- drop the network\n- press `Retry`",
                     "status": "backlog",
                     "priority": "high",
-                    "tags": [
-                      "bug",
-                      "web"
-                    ],
+                    "tags": ["bug", "web"],
                     "assignee": null,
                     "parent": null,
                     "attention": "none",
@@ -6343,9 +6219,7 @@
                     "body": "",
                     "status": "backlog",
                     "priority": "none",
-                    "tags": [
-                      "question"
-                    ],
+                    "tags": ["question"],
                     "assignee": null,
                     "parent": null,
                     "attention": "none",
@@ -6371,9 +6245,7 @@
                     "body": "",
                     "status": "backlog",
                     "priority": "none",
-                    "tags": [
-                      "idea"
-                    ],
+                    "tags": ["idea"],
                     "assignee": null,
                     "parent": null,
                     "attention": "none",
@@ -6399,9 +6271,7 @@
                     "body": "",
                     "status": "todo",
                     "priority": "medium",
-                    "tags": [
-                      "board"
-                    ],
+                    "tags": ["board"],
                     "assignee": {
                       "id": "astahmer",
                       "kind": "human"
@@ -6430,10 +6300,7 @@
                     "body": "",
                     "status": "todo",
                     "priority": "low",
-                    "tags": [
-                      "board",
-                      "url"
-                    ],
+                    "tags": ["board", "url"],
                     "assignee": null,
                     "parent": null,
                     "attention": "none",
@@ -6459,9 +6326,7 @@
                     "body": "Use the timeline renderer (`@maocode/web-plugin/markdown`) so a comment reads like a message.",
                     "status": "doing",
                     "priority": "high",
-                    "tags": [
-                      "peek"
-                    ],
+                    "tags": ["peek"],
                     "assignee": {
                       "id": "astahmer",
                       "kind": "human"
@@ -6490,9 +6355,7 @@
                     "body": "",
                     "status": "review",
                     "priority": "medium",
-                    "tags": [
-                      "keyboard"
-                    ],
+                    "tags": ["keyboard"],
                     "assignee": {
                       "id": "explorer",
                       "kind": "agent"
@@ -6521,9 +6384,7 @@
                     "body": "",
                     "status": "done",
                     "priority": "low",
-                    "tags": [
-                      "board"
-                    ],
+                    "tags": ["board"],
                     "assignee": null,
                     "parent": null,
                     "attention": "none",
@@ -6576,9 +6437,7 @@
                   "body": "A deep link names one scene, so a capture, a docs page and a person load the same page.",
                   "status": "doing",
                   "priority": "high",
-                  "tags": [
-                    "sandbox"
-                  ],
+                  "tags": ["sandbox"],
                   "assignee": {
                     "id": "explorer",
                     "kind": "agent"
@@ -6669,10 +6528,7 @@
                   "tokens": 48210,
                   "costMicros": 182000
                 },
-                "children": [
-                  "c1h8",
-                  "c2h9"
-                ]
+                "children": ["c1h8", "c2h9"]
               }
             }
           }
@@ -7814,10 +7670,7 @@
                         }
                       ],
                       "apply": "live",
-                      "scopes": [
-                        "installation",
-                        "project"
-                      ],
+                      "scopes": ["installation", "project"],
                       "secret": false,
                       "description": "What the agent may change without asking",
                       "note": null
@@ -7848,10 +7701,7 @@
                         }
                       ],
                       "apply": "live",
-                      "scopes": [
-                        "installation",
-                        "project"
-                      ],
+                      "scopes": ["installation", "project"],
                       "secret": false,
                       "description": "Turn the mouse on for the terminal UI",
                       "note": null
@@ -7882,10 +7732,7 @@
                         }
                       ],
                       "apply": "live",
-                      "scopes": [
-                        "installation",
-                        "project"
-                      ],
+                      "scopes": ["installation", "project"],
                       "secret": false,
                       "description": "Ask again when a project’s files change",
                       "note": null
@@ -11042,14 +10889,7 @@
                 "visibility": "shared",
                 "approvals": "everyone",
                 "createdBy": "local",
-                "rights": [
-                  "read",
-                  "comment",
-                  "queue",
-                  "steer",
-                  "approve",
-                  "manage"
-                ],
+                "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
                 "enforced": true,
                 "grants": []
               }
@@ -11129,41 +10969,24 @@
                 "visibility": "shared",
                 "approvals": "everyone",
                 "createdBy": "local",
-                "rights": [
-                  "read",
-                  "comment",
-                  "queue",
-                  "steer",
-                  "approve",
-                  "manage"
-                ],
+                "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
                 "enforced": true,
                 "grants": [
                   {
                     "participant": "bea",
-                    "rights": [
-                      "read",
-                      "comment",
-                      "queue",
-                      "steer"
-                    ],
+                    "rights": ["read", "comment", "queue", "steer"],
                     "grantedBy": "local",
                     "at": 1796490000000
                   },
                   {
                     "participant": "guest:inv_lee:*",
-                    "rights": [
-                      "read",
-                      "comment"
-                    ],
+                    "rights": ["read", "comment"],
                     "grantedBy": "local",
                     "at": 1796490000000
                   },
                   {
                     "participant": "guest:inv_link:*",
-                    "rights": [
-                      "read"
-                    ],
+                    "rights": ["read"],
                     "grantedBy": "local",
                     "at": 1796490000000
                   }
@@ -11184,10 +11007,7 @@
                     "role": "commenter",
                     "target": "person",
                     "name": "Lee",
-                    "rights": [
-                      "read",
-                      "comment"
-                    ],
+                    "rights": ["read", "comment"],
                     "createdBy": "local",
                     "createdAt": 1796482800000,
                     "expiresAt": 1796576400000,
@@ -11209,9 +11029,7 @@
                     "role": "viewer",
                     "target": "anyone",
                     "name": null,
-                    "rights": [
-                      "read"
-                    ],
+                    "rights": ["read"],
                     "createdBy": "local",
                     "createdAt": 1796482800000,
                     "expiresAt": 1796576400000,
@@ -11281,41 +11099,24 @@
                 "visibility": "shared",
                 "approvals": "everyone",
                 "createdBy": "local",
-                "rights": [
-                  "read",
-                  "comment",
-                  "queue",
-                  "steer",
-                  "approve",
-                  "manage"
-                ],
+                "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
                 "enforced": true,
                 "grants": [
                   {
                     "participant": "bea",
-                    "rights": [
-                      "read",
-                      "comment",
-                      "queue",
-                      "steer"
-                    ],
+                    "rights": ["read", "comment", "queue", "steer"],
                     "grantedBy": "local",
                     "at": 1796490000000
                   },
                   {
                     "participant": "guest:inv_lee:*",
-                    "rights": [
-                      "read",
-                      "comment"
-                    ],
+                    "rights": ["read", "comment"],
                     "grantedBy": "local",
                     "at": 1796490000000
                   },
                   {
                     "participant": "guest:inv_link:*",
-                    "rights": [
-                      "read"
-                    ],
+                    "rights": ["read"],
                     "grantedBy": "local",
                     "at": 1796490000000
                   }
@@ -11336,10 +11137,7 @@
                     "role": "commenter",
                     "target": "person",
                     "name": "Lee",
-                    "rights": [
-                      "read",
-                      "comment"
-                    ],
+                    "rights": ["read", "comment"],
                     "createdBy": "local",
                     "createdAt": 1796482800000,
                     "expiresAt": 1796576400000,
@@ -11361,9 +11159,7 @@
                     "role": "viewer",
                     "target": "anyone",
                     "name": null,
-                    "rights": [
-                      "read"
-                    ],
+                    "rights": ["read"],
                     "createdBy": "local",
                     "createdAt": 1796482800000,
                     "expiresAt": 1796576400000,
@@ -11439,11 +11235,7 @@
                 "visibility": "shared",
                 "approvals": "everyone",
                 "createdBy": "local",
-                "rights": [
-                  "read",
-                  "queue",
-                  "steer"
-                ],
+                "rights": ["read", "queue", "steer"],
                 "enforced": true,
                 "grants": []
               }
@@ -11489,14 +11281,7 @@
                 "visibility": "shared",
                 "approvals": "by-role",
                 "createdBy": "local",
-                "rights": [
-                  "read",
-                  "comment",
-                  "queue",
-                  "steer",
-                  "approve",
-                  "manage"
-                ],
+                "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
                 "enforced": true,
                 "grants": []
               }
@@ -11520,14 +11305,7 @@
                 "visibility": "shared",
                 "approvals": "everyone",
                 "createdBy": "local",
-                "rights": [
-                  "read",
-                  "comment",
-                  "queue",
-                  "steer",
-                  "approve",
-                  "manage"
-                ],
+                "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
                 "enforced": true,
                 "grants": []
               }
@@ -11631,9 +11409,7 @@
                   "scope": "personal",
                   "kind": "user",
                   "text": "Explain the fix before applying it, then apply it.",
-                  "tags": [
-                    "style"
-                  ],
+                  "tags": ["style"],
                   "project": null,
                   "thread": null,
                   "redactions": 0,
@@ -11644,9 +11420,7 @@
                   "scope": "project",
                   "kind": "project",
                   "text": "Never reach for `as unknown as`.\nNarrow at the boundary and take the decoded type inside.",
-                  "tags": [
-                    "antislop"
-                  ],
+                  "tags": ["antislop"],
                   "project": "maocode",
                   "thread": null,
                   "redactions": 1,
@@ -11657,9 +11431,7 @@
                   "scope": "project",
                   "kind": "reference",
                   "text": "The Effect 4.1 reference checkout is ~/.references/effect-4.1.0.",
-                  "tags": [
-                    "effect"
-                  ],
+                  "tags": ["effect"],
                   "project": "maocode",
                   "thread": null,
                   "redactions": 0,
@@ -11670,10 +11442,7 @@
                   "scope": "team",
                   "kind": "feedback",
                   "text": "A review names the file and the line, never just the file.",
-                  "tags": [
-                    "review",
-                    "team"
-                  ],
+                  "tags": ["review", "team"],
                   "project": null,
                   "thread": null,
                   "redactions": 0,
@@ -11715,9 +11484,7 @@
               "output": {
                 "rules": [],
                 "quietWindows": [],
-                "channels": [
-                  "in-app"
-                ],
+                "channels": ["in-app"],
                 "kinds": [
                   {
                     "id": "questions.asked",
@@ -11934,13 +11701,7 @@
                   {
                     "quiet": {
                       "zone": "Europe/Paris",
-                      "days": [
-                        "monday",
-                        "tuesday",
-                        "wednesday",
-                        "thursday",
-                        "friday"
-                      ],
+                      "days": ["monday", "tuesday", "wednesday", "thursday", "friday"],
                       "start": "22:00",
                       "end": "07:30"
                     },
@@ -11948,11 +11709,7 @@
                     "updatedAt": 1796490000000
                   }
                 ],
-                "channels": [
-                  "desktop",
-                  "push",
-                  "in-app"
-                ],
+                "channels": ["desktop", "push", "in-app"],
                 "kinds": [
                   {
                     "id": "questions.asked",
@@ -12279,13 +12036,7 @@
                   {
                     "quiet": {
                       "zone": "Europe/Paris",
-                      "days": [
-                        "monday",
-                        "tuesday",
-                        "wednesday",
-                        "thursday",
-                        "friday"
-                      ],
+                      "days": ["monday", "tuesday", "wednesday", "thursday", "friday"],
                       "start": "22:00",
                       "end": "07:30"
                     },
@@ -12293,11 +12044,7 @@
                     "updatedAt": 1796490000000
                   }
                 ],
-                "channels": [
-                  "desktop",
-                  "push",
-                  "in-app"
-                ],
+                "channels": ["desktop", "push", "in-app"],
                 "kinds": [
                   {
                     "id": "questions.asked",
@@ -13048,9 +12795,7 @@
                     "output": null,
                     "pin": {
                       "identity": "scene",
-                      "plugins": [
-                        "plans@0.1.0"
-                      ]
+                      "plugins": ["plans@0.1.0"]
                     },
                     "activities": [],
                     "redrives": 0
@@ -13063,9 +12808,7 @@
                         "title": "Bump effect and @effect/* to 4.1",
                         "condition": {
                           "_tag": "Checks",
-                          "checks": [
-                            "typecheck"
-                          ]
+                          "checks": ["typecheck"]
                         }
                       },
                       {
@@ -13100,9 +12843,7 @@
                       "title": "Bump effect and @effect/* to 4.1",
                       "condition": {
                         "_tag": "Checks",
-                        "checks": [
-                          "typecheck"
-                        ]
+                        "checks": ["typecheck"]
                       },
                       "state": "done",
                       "rounds": 1,
@@ -13242,9 +12983,7 @@
                     "output": null,
                     "pin": {
                       "identity": "scene",
-                      "plugins": [
-                        "plans@0.1.0"
-                      ]
+                      "plugins": ["plans@0.1.0"]
                     },
                     "activities": [],
                     "redrives": 0
@@ -13257,9 +12996,7 @@
                         "title": "Port the exporter to the new client",
                         "condition": {
                           "_tag": "Checks",
-                          "checks": [
-                            "typecheck"
-                          ]
+                          "checks": ["typecheck"]
                         }
                       },
                       {
@@ -13267,9 +13004,7 @@
                         "title": "Make the exporter suite pass",
                         "condition": {
                           "_tag": "Checks",
-                          "checks": [
-                            "unit"
-                          ]
+                          "checks": ["unit"]
                         }
                       },
                       {
@@ -13288,9 +13023,7 @@
                       "title": "Port the exporter to the new client",
                       "condition": {
                         "_tag": "Checks",
-                        "checks": [
-                          "typecheck"
-                        ]
+                        "checks": ["typecheck"]
                       },
                       "state": "done",
                       "rounds": 6,
@@ -13302,9 +13035,7 @@
                       "title": "Make the exporter suite pass",
                       "condition": {
                         "_tag": "Checks",
-                        "checks": [
-                          "unit"
-                        ]
+                        "checks": ["unit"]
                       },
                       "state": "waiting",
                       "rounds": 20,
@@ -13418,9 +13149,7 @@
                     "output": null,
                     "pin": {
                       "identity": "scene",
-                      "plugins": [
-                        "plans@0.1.0"
-                      ]
+                      "plugins": ["plans@0.1.0"]
                     },
                     "activities": [],
                     "redrives": 0
@@ -13433,9 +13162,7 @@
                         "title": "Bump effect and @effect/* to 4.1",
                         "condition": {
                           "_tag": "Checks",
-                          "checks": [
-                            "typecheck"
-                          ]
+                          "checks": ["typecheck"]
                         }
                       },
                       {
@@ -13470,9 +13197,7 @@
                       "title": "Bump effect and @effect/* to 4.1",
                       "condition": {
                         "_tag": "Checks",
-                        "checks": [
-                          "typecheck"
-                        ]
+                        "checks": ["typecheck"]
                       },
                       "state": "done",
                       "rounds": 1,
@@ -13570,13 +13295,7 @@
                 "fetchedAt": null,
                 "canApply": false,
                 "blocked": null,
-                "commands": [
-                  "cd /home/pat/maocode",
-                  "git fetch origin main",
-                  "git merge --ff-only origin/main",
-                  "pnpm install",
-                  "mao serve restart"
-                ],
+                "commands": ["cd /home/pat/maocode", "git fetch origin main", "git merge --ff-only origin/main", "pnpm install", "mao serve restart"],
                 "unavailable": null
               }
             }
@@ -13701,13 +13420,7 @@
                 "fetchedAt": null,
                 "canApply": true,
                 "blocked": null,
-                "commands": [
-                  "cd /home/pat/maocode",
-                  "git fetch origin main",
-                  "git merge --ff-only origin/main",
-                  "pnpm install",
-                  "mao serve restart"
-                ],
+                "commands": ["cd /home/pat/maocode", "git fetch origin main", "git merge --ff-only origin/main", "pnpm install", "mao serve restart"],
                 "unavailable": null
               }
             }
@@ -13783,13 +13496,7 @@
                 "fetchedAt": null,
                 "canApply": true,
                 "blocked": null,
-                "commands": [
-                  "cd /home/pat/maocode",
-                  "git fetch origin main",
-                  "git merge --ff-only origin/main",
-                  "pnpm install",
-                  "mao serve restart"
-                ],
+                "commands": ["cd /home/pat/maocode", "git fetch origin main", "git merge --ff-only origin/main", "pnpm install", "mao serve restart"],
                 "unavailable": null
               }
             }
@@ -16223,9 +15930,7 @@
                     "variable": "MAOCODE_SECRET_DISCORD_TOKEN",
                     "state": "set",
                     "store": "keychain",
-                    "scopes": [
-                      "global"
-                    ],
+                    "scopes": ["global"],
                     "uses": [
                       {
                         "source": "config",
@@ -16241,9 +15946,7 @@
                     "variable": "MAOCODE_SECRET_HETZNER_TOKEN",
                     "state": "set",
                     "store": "keychain",
-                    "scopes": [
-                      "global"
-                    ],
+                    "scopes": ["global"],
                     "uses": [
                       {
                         "source": "config",
@@ -16259,9 +15962,7 @@
                     "variable": "MAOCODE_SECRET_OPENAI_API_KEY",
                     "state": "set",
                     "store": "file",
-                    "scopes": [
-                      "global"
-                    ],
+                    "scopes": ["global"],
                     "uses": [
                       {
                         "source": "config",
@@ -16277,9 +15978,7 @@
                     "variable": "MAOCODE_SECRET_GITHUB_TOKEN",
                     "state": "missing",
                     "store": null,
-                    "scopes": [
-                      "global"
-                    ],
+                    "scopes": ["global"],
                     "uses": [
                       {
                         "source": "config",
@@ -16321,9 +16020,7 @@
                     "variable": "MAOCODE_SECRET_DISCORD_TOKEN",
                     "state": "set",
                     "store": "keychain",
-                    "scopes": [
-                      "global"
-                    ],
+                    "scopes": ["global"],
                     "uses": [
                       {
                         "source": "config",
@@ -16339,9 +16036,7 @@
                     "variable": "MAOCODE_SECRET_HETZNER_TOKEN",
                     "state": "set",
                     "store": "keychain",
-                    "scopes": [
-                      "global"
-                    ],
+                    "scopes": ["global"],
                     "uses": [
                       {
                         "source": "config",
@@ -16357,9 +16052,7 @@
                     "variable": "MAOCODE_SECRET_OPENAI_API_KEY",
                     "state": "set",
                     "store": "file",
-                    "scopes": [
-                      "global"
-                    ],
+                    "scopes": ["global"],
                     "uses": [
                       {
                         "source": "config",
@@ -16375,9 +16068,7 @@
                     "variable": "MAOCODE_SECRET_GITHUB_TOKEN",
                     "state": "missing",
                     "store": null,
-                    "scopes": [
-                      "global"
-                    ],
+                    "scopes": ["global"],
                     "uses": [
                       {
                         "source": "config",
@@ -16508,9 +16199,7 @@
                     "variable": "MAOCODE_SECRET_DISCORD_TOKEN",
                     "state": "set",
                     "store": "keychain",
-                    "scopes": [
-                      "global"
-                    ],
+                    "scopes": ["global"],
                     "uses": [
                       {
                         "source": "config",
@@ -16526,9 +16215,7 @@
                     "variable": "MAOCODE_SECRET_HETZNER_TOKEN",
                     "state": "set",
                     "store": "keychain",
-                    "scopes": [
-                      "global"
-                    ],
+                    "scopes": ["global"],
                     "uses": [
                       {
                         "source": "config",
@@ -16544,9 +16231,7 @@
                     "variable": "MAOCODE_SECRET_OPENAI_API_KEY",
                     "state": "set",
                     "store": "file",
-                    "scopes": [
-                      "global"
-                    ],
+                    "scopes": ["global"],
                     "uses": [
                       {
                         "source": "config",
@@ -16562,9 +16247,7 @@
                     "variable": "MAOCODE_SECRET_GITHUB_TOKEN",
                     "state": "missing",
                     "store": null,
-                    "scopes": [
-                      "global"
-                    ],
+                    "scopes": ["global"],
                     "uses": [
                       {
                         "source": "config",
@@ -17365,10 +17048,7 @@
                   "description": "Write a commit title and body the changelog can read.",
                   "origin": "installed",
                   "path": "~/.maocode/skills/conventional-commits",
-                  "files": [
-                    "SKILL.md",
-                    "references/examples.md"
-                  ],
+                  "files": ["SKILL.md", "references/examples.md"],
                   "pack": null
                 },
                 {
@@ -17376,9 +17056,7 @@
                   "description": "Turn a range of commits into the release notes this project ships.",
                   "origin": "project",
                   "path": "/home/emi/dev/maocode/skills/release-notes",
-                  "files": [
-                    "SKILL.md"
-                  ],
+                  "files": ["SKILL.md"],
                   "pack": null
                 },
                 {
@@ -17386,11 +17064,7 @@
                   "description": "Turn an AI-looking interface into a designed one.",
                   "origin": "installed",
                   "path": "~/.maocode/skills/unslop",
-                  "files": [
-                    "SKILL.md",
-                    "references/checklist.md",
-                    "references/type.md"
-                  ],
+                  "files": ["SKILL.md", "references/checklist.md", "references/type.md"],
                   "pack": "ui-pack"
                 }
               ]
@@ -17405,10 +17079,7 @@
                 "description": "Write a commit title and body the changelog can read.",
                 "origin": "installed",
                 "path": "~/.maocode/skills/conventional-commits",
-                "files": [
-                  "SKILL.md",
-                  "references/examples.md"
-                ],
+                "files": ["SKILL.md", "references/examples.md"],
                 "pack": null,
                 "instructions": "Conventional Commit titles: `<type>(<scope>): <summary>` in the imperative, under 72 characters.\n\nThe body says why, then the red/green evidence: the test that failed before the change and the run that passed after it.",
                 "contents": null
@@ -17433,10 +17104,7 @@
                   "description": "Write a commit title and body the changelog can read.",
                   "origin": "installed",
                   "path": "~/.maocode/skills/conventional-commits",
-                  "files": [
-                    "SKILL.md",
-                    "references/examples.md"
-                  ],
+                  "files": ["SKILL.md", "references/examples.md"],
                   "pack": null
                 },
                 {
@@ -17444,9 +17112,7 @@
                   "description": "Turn a range of commits into the release notes this project ships.",
                   "origin": "project",
                   "path": "/home/emi/dev/maocode/skills/release-notes",
-                  "files": [
-                    "SKILL.md"
-                  ],
+                  "files": ["SKILL.md"],
                   "pack": null
                 },
                 {
@@ -17454,11 +17120,7 @@
                   "description": "Turn an AI-looking interface into a designed one.",
                   "origin": "installed",
                   "path": "~/.maocode/skills/unslop",
-                  "files": [
-                    "SKILL.md",
-                    "references/checklist.md",
-                    "references/type.md"
-                  ],
+                  "files": ["SKILL.md", "references/checklist.md", "references/type.md"],
                   "pack": "ui-pack"
                 }
               ]
@@ -17473,10 +17135,7 @@
                 "description": "Write a commit title and body the changelog can read.",
                 "origin": "installed",
                 "path": "~/.maocode/skills/conventional-commits",
-                "files": [
-                  "SKILL.md",
-                  "references/examples.md"
-                ],
+                "files": ["SKILL.md", "references/examples.md"],
                 "pack": null,
                 "instructions": "Conventional Commit titles: `<type>(<scope>): <summary>` in the imperative, under 72 characters.\n\nThe body says why, then the red/green evidence: the test that failed before the change and the run that passed after it.",
                 "contents": null
@@ -18217,11 +17876,7 @@
                     "muted": false,
                     "source": "create",
                     "since": 1796479200000,
-                    "events": [
-                      "turn",
-                      "question",
-                      "goal"
-                    ]
+                    "events": ["turn", "question", "goal"]
                   },
                   {
                     "thread": "th-phone",
@@ -18229,11 +17884,7 @@
                     "muted": false,
                     "source": "prompt",
                     "since": 1796487600000,
-                    "events": [
-                      "turn",
-                      "question",
-                      "goal"
-                    ]
+                    "events": ["turn", "question", "goal"]
                   },
                   {
                     "thread": "th-login",
@@ -18241,11 +17892,7 @@
                     "muted": true,
                     "source": "create",
                     "since": 1796396400000,
-                    "events": [
-                      "turn",
-                      "question",
-                      "goal"
-                    ]
+                    "events": ["turn", "question", "goal"]
                   }
                 ],
                 "watchers": [
@@ -18255,11 +17902,7 @@
                     "muted": false,
                     "source": "prompt",
                     "since": 1796472000000,
-                    "events": [
-                      "turn",
-                      "question",
-                      "goal"
-                    ]
+                    "events": ["turn", "question", "goal"]
                   }
                 ]
               }
@@ -18373,11 +18016,7 @@
                     "muted": false,
                     "source": "create",
                     "since": 1796479200000,
-                    "events": [
-                      "turn",
-                      "question",
-                      "goal"
-                    ]
+                    "events": ["turn", "question", "goal"]
                   },
                   {
                     "thread": "th-phone",
@@ -18385,11 +18024,7 @@
                     "muted": false,
                     "source": "prompt",
                     "since": 1796487600000,
-                    "events": [
-                      "turn",
-                      "question",
-                      "goal"
-                    ]
+                    "events": ["turn", "question", "goal"]
                   },
                   {
                     "thread": "th-login",
@@ -18397,11 +18032,7 @@
                     "muted": true,
                     "source": "create",
                     "since": 1796396400000,
-                    "events": [
-                      "turn",
-                      "question",
-                      "goal"
-                    ]
+                    "events": ["turn", "question", "goal"]
                   }
                 ],
                 "watchers": [
@@ -18411,11 +18042,7 @@
                     "muted": false,
                     "source": "prompt",
                     "since": 1796472000000,
-                    "events": [
-                      "turn",
-                      "question",
-                      "goal"
-                    ]
+                    "events": ["turn", "question", "goal"]
                   }
                 ]
               }
@@ -18525,11 +18152,7 @@
             "reply": {
               "ok": true,
               "output": {
-                "paths": [
-                  "src/upload.ts",
-                  "test/upload.test.ts",
-                  "src/upload-queue.ts"
-                ],
+                "paths": ["src/upload.ts", "test/upload.test.ts", "src/upload-queue.ts"],
                 "total": 3,
                 "truncated": false
               }
@@ -18738,11 +18361,7 @@
             "reply": {
               "ok": true,
               "output": {
-                "paths": [
-                  "src/upload.ts",
-                  "test/upload.test.ts",
-                  "src/upload-queue.ts"
-                ],
+                "paths": ["src/upload.ts", "test/upload.test.ts", "src/upload-queue.ts"],
                 "total": 3,
                 "truncated": false
               }
@@ -18951,11 +18570,7 @@
             "reply": {
               "ok": true,
               "output": {
-                "paths": [
-                  "src/upload.ts",
-                  "test/upload.test.ts",
-                  "src/upload-queue.ts"
-                ],
+                "paths": ["src/upload.ts", "test/upload.test.ts", "src/upload-queue.ts"],
                 "total": 3,
                 "truncated": false
               }
@@ -19164,11 +18779,7 @@
             "reply": {
               "ok": true,
               "output": {
-                "paths": [
-                  "src/upload.ts",
-                  "test/upload.test.ts",
-                  "src/upload-queue.ts"
-                ],
+                "paths": ["src/upload.ts", "test/upload.test.ts", "src/upload-queue.ts"],
                 "total": 3,
                 "truncated": false
               }
@@ -19377,11 +18988,7 @@
             "reply": {
               "ok": true,
               "output": {
-                "paths": [
-                  "src/upload.ts",
-                  "test/upload.test.ts",
-                  "src/upload-queue.ts"
-                ],
+                "paths": ["src/upload.ts", "test/upload.test.ts", "src/upload-queue.ts"],
                 "total": 3,
                 "truncated": false
               }
@@ -19590,11 +19197,7 @@
             "reply": {
               "ok": true,
               "output": {
-                "paths": [
-                  "src/upload.ts",
-                  "test/upload.test.ts",
-                  "src/upload-queue.ts"
-                ],
+                "paths": ["src/upload.ts", "test/upload.test.ts", "src/upload-queue.ts"],
                 "total": 3,
                 "truncated": false
               }
@@ -19932,11 +19535,7 @@
               "output": {
                 "components": [],
                 "tokens": [],
-                "themes": [
-                  "default",
-                  "warm",
-                  "contrast"
-                ],
+                "themes": ["default", "warm", "contrast"],
                 "failures": []
               }
             }
@@ -19983,10 +19582,7 @@
                     "group": "Actions",
                     "source": "import { Button } from '@effect/ui-kit'; import { buttonClasses } from '@maocode/web-plugin/button-classes'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Button",
-                      "@maocode/web-plugin/button-classes"
-                    ],
+                    "covers": ["@effect/ui-kit#Button", "@maocode/web-plugin/button-classes"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -19995,73 +19591,55 @@
                       {
                         "id": "primary",
                         "label": "Primary: The one main action of a view.",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "secondary",
                         "label": "Secondary: Every other action.",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "accent",
                         "label": "Accent: A step forward that is not the main action.",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "ghost",
                         "label": "Ghost: A quiet action in a toolbar or a row.",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "danger",
                         "label": "Danger: Destroys something; asks first.",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "sizes",
                         "label": "Sizes: default, Sm, Xs",
-                        "states": [
-                          "size"
-                        ],
+                        "states": ["size"],
                         "code": ""
                       },
                       {
                         "id": "disabled",
                         "label": "Disabled",
-                        "states": [
-                          "disabled"
-                        ],
+                        "states": ["disabled"],
                         "code": ""
                       },
                       {
                         "id": "loading",
                         "label": "Loading: busy and not pressable, the words say what runs",
-                        "states": [
-                          "loading"
-                        ],
+                        "states": ["loading"],
                         "code": ""
                       },
                       {
                         "id": "icon",
                         "label": "Icon only: the name is its aria-label",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       }
                     ]
@@ -20072,9 +19650,7 @@
                     "group": "Actions",
                     "source": "import { headerChip } from '@maocode/web-plugin/header-chip'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/header-chip"
-                    ],
+                    "covers": ["@maocode/web-plugin/header-chip"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20083,17 +19659,13 @@
                       {
                         "id": "quiet",
                         "label": "Quiet, outlined, opening a list",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "open",
                         "label": "Open: its list is showing",
-                        "states": [
-                          "open"
-                        ],
+                        "states": ["open"],
                         "code": ""
                       }
                     ]
@@ -20104,9 +19676,7 @@
                     "group": "Display",
                     "source": "import { CountBadge } from '@maocode/web-plugin/count-badge'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/count-badge"
-                    ],
+                    "covers": ["@maocode/web-plugin/count-badge"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20115,25 +19685,19 @@
                       {
                         "id": "tones",
                         "label": "Accent and danger",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "large",
                         "label": "Past 99",
-                        "states": [
-                          "long"
-                        ],
+                        "states": ["long"],
                         "code": ""
                       },
                       {
                         "id": "mixed",
                         "label": "Mixed: several views counting at once, their tones as stacked dots",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       }
                     ]
@@ -20144,9 +19708,7 @@
                     "group": "Display",
                     "source": "import { iconMasks } from '@maocode/web-plugin/icons'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/icons"
-                    ],
+                    "covers": ["@maocode/web-plugin/icons"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20155,9 +19717,7 @@
                       {
                         "id": "all",
                         "label": "Every glyph",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -20168,10 +19728,7 @@
                     "group": "Display",
                     "source": "import { markdownNodes, InlineMarkdown } from '@maocode/web-plugin/markdown'; import { prose } from '@maocode/web-plugin/markdown-blocks'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/markdown",
-                      "@maocode/web-plugin/markdown-blocks"
-                    ],
+                    "covers": ["@maocode/web-plugin/markdown", "@maocode/web-plugin/markdown-blocks"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20180,17 +19737,13 @@
                       {
                         "id": "blocks",
                         "label": "Blocks: heading, list, code, table",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       },
                       {
                         "id": "inline",
                         "label": "Inline: one line, code and strong",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       }
                     ]
@@ -20201,9 +19754,7 @@
                     "group": "Display",
                     "source": "import { providerIcon } from '@maocode/web-plugin/provider-icon'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/provider-icon"
-                    ],
+                    "covers": ["@maocode/web-plugin/provider-icon"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20212,9 +19763,7 @@
                       {
                         "id": "brands",
                         "label": "Every brand, and the fallback letter",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       }
                     ]
@@ -20225,10 +19774,7 @@
                     "group": "Display",
                     "source": "import { qrView } from '@maocode/web-plugin/qr'; import { encodeQr } from '@maocode/web-plugin/qr-encode'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/qr",
-                      "@maocode/web-plugin/qr-encode"
-                    ],
+                    "covers": ["@maocode/web-plugin/qr", "@maocode/web-plugin/qr-encode"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20237,9 +19783,7 @@
                       {
                         "id": "pairing",
                         "label": "A pairing link",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -20250,9 +19794,7 @@
                     "group": "Feedback",
                     "source": "import { stackCard, stackRow, stackIcons, stackText } from '@maocode/web-plugin/stack-card'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/stack-card"
-                    ],
+                    "covers": ["@maocode/web-plugin/stack-card"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20261,17 +19803,13 @@
                       {
                         "id": "folded",
                         "label": "Folded: one line, running",
-                        "states": [
-                          "loading"
-                        ],
+                        "states": ["loading"],
                         "code": ""
                       },
                       {
                         "id": "open",
                         "label": "Open: output tail and foot",
-                        "states": [
-                          "open"
-                        ],
+                        "states": ["open"],
                         "code": ""
                       }
                     ]
@@ -20291,18 +19829,13 @@
                       {
                         "id": "ticked-unticked",
                         "label": "Ticked and unticked",
-                        "states": [
-                          "default",
-                          "selected"
-                        ],
+                        "states": ["default", "selected"],
                         "code": ""
                       },
                       {
                         "id": "disabled",
                         "label": "Disabled, ticked and unticked",
-                        "states": [
-                          "disabled"
-                        ],
+                        "states": ["disabled"],
                         "code": ""
                       }
                     ]
@@ -20313,10 +19846,7 @@
                     "group": "Forms",
                     "source": "import { SelectField } from '@maocode/web-plugin/select-field'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/select-field",
-                      "@effect/ui-kit#Select"
-                    ],
+                    "covers": ["@maocode/web-plugin/select-field", "@effect/ui-kit#Select"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20325,25 +19855,19 @@
                       {
                         "id": "default",
                         "label": "Default",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       },
                       {
                         "id": "placeholder",
                         "label": "Placeholder, wide",
-                        "states": [
-                          "empty"
-                        ],
+                        "states": ["empty"],
                         "code": ""
                       },
                       {
                         "id": "disabled",
                         "label": "Disabled",
-                        "states": [
-                          "disabled"
-                        ],
+                        "states": ["disabled"],
                         "code": ""
                       }
                     ]
@@ -20354,9 +19878,7 @@
                     "group": "Forms",
                     "source": "import { switchControl } from '@maocode/web-plugin/switch'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/switch"
-                    ],
+                    "covers": ["@maocode/web-plugin/switch"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20365,26 +19887,19 @@
                       {
                         "id": "on-off",
                         "label": "On and off",
-                        "states": [
-                          "default",
-                          "selected"
-                        ],
+                        "states": ["default", "selected"],
                         "code": ""
                       },
                       {
                         "id": "label-after",
                         "label": "Words after the track",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "disabled",
                         "label": "Disabled",
-                        "states": [
-                          "disabled"
-                        ],
+                        "states": ["disabled"],
                         "code": ""
                       }
                     ]
@@ -20395,9 +19910,7 @@
                     "group": "Layout",
                     "source": "import { truncate, srOnly, inlineError, phoneTargets, classes } from '@maocode/web-plugin/design'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/design"
-                    ],
+                    "covers": ["@maocode/web-plugin/design"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20406,33 +19919,25 @@
                       {
                         "id": "truncate",
                         "label": "truncate: one line, cut",
-                        "states": [
-                          "long"
-                        ],
+                        "states": ["long"],
                         "code": ""
                       },
                       {
                         "id": "inline-error",
                         "label": "inlineError: what failed, in danger ink",
-                        "states": [
-                          "error"
-                        ],
+                        "states": ["error"],
                         "code": ""
                       },
                       {
                         "id": "sr-only",
                         "label": "srOnly: read, not shown",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       },
                       {
                         "id": "phone-targets",
                         "label": "phoneTargets: every control 44 px on a phone",
-                        "states": [
-                          "size"
-                        ],
+                        "states": ["size"],
                         "code": ""
                       }
                     ]
@@ -20443,9 +19948,7 @@
                     "group": "Layout",
                     "source": "import { grabHandle, gripGlyph } from '@maocode/web-plugin/grip'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/grip"
-                    ],
+                    "covers": ["@maocode/web-plugin/grip"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20454,9 +19957,7 @@
                       {
                         "id": "handle",
                         "label": "A row with a grip",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -20467,9 +19968,7 @@
                     "group": "Layout",
                     "source": "import { PanelParts, panelClasses, panelIcons } from '@maocode/web-plugin/panel'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/panel"
-                    ],
+                    "covers": ["@maocode/web-plugin/panel"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20478,66 +19977,49 @@
                       {
                         "id": "header",
                         "label": "Header with a count and one primary action",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       },
                       {
                         "id": "toolbar",
                         "label": "Toolbar: search and a segmented filter",
-                        "states": [
-                          "selected"
-                        ],
+                        "states": ["selected"],
                         "code": ""
                       },
                       {
                         "id": "rows",
                         "label": "Rows: title, meta, aside; a long title wraps",
-                        "states": [
-                          "default",
-                          "long"
-                        ],
+                        "states": ["default", "long"],
                         "code": ""
                       },
                       {
                         "id": "chips",
                         "label": "Chips: one tone each",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "empty",
                         "label": "Empty: what is missing and the one action",
-                        "states": [
-                          "empty"
-                        ],
+                        "states": ["empty"],
                         "code": ""
                       },
                       {
                         "id": "error",
                         "label": "Failed: what failed, how to recover, Retry",
-                        "states": [
-                          "error"
-                        ],
+                        "states": ["error"],
                         "code": ""
                       },
                       {
                         "id": "loading",
                         "label": "Loading: skeleton rows",
-                        "states": [
-                          "loading"
-                        ],
+                        "states": ["loading"],
                         "code": ""
                       },
                       {
                         "id": "unknown",
                         "label": "Unknown: not read yet, never “none”",
-                        "states": [
-                          "empty"
-                        ],
+                        "states": ["empty"],
                         "code": ""
                       }
                     ]
@@ -20548,9 +20030,7 @@
                     "group": "Overlays",
                     "source": "import { AlertDialog } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#AlertDialog"
-                    ],
+                    "covers": ["@effect/ui-kit#AlertDialog"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20559,11 +20039,7 @@
                       {
                         "id": "delete",
                         "label": "Press to ask",
-                        "states": [
-                          "default",
-                          "open",
-                          "variant"
-                        ],
+                        "states": ["default", "open", "variant"],
                         "code": ""
                       }
                     ]
@@ -20574,9 +20050,7 @@
                     "group": "Overlays",
                     "source": "import { anchoredPanel } from '@maocode/web-plugin/anchored-panel'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/anchored-panel"
-                    ],
+                    "covers": ["@maocode/web-plugin/anchored-panel"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20585,10 +20059,7 @@
                       {
                         "id": "add-flow",
                         "label": "Press to open the add-flow",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -20599,9 +20070,7 @@
                     "group": "Overlays",
                     "source": "import { Combobox } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Combobox"
-                    ],
+                    "covers": ["@effect/ui-kit#Combobox"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20610,11 +20079,7 @@
                       {
                         "id": "operations",
                         "label": "Press, type, pick",
-                        "states": [
-                          "default",
-                          "open",
-                          "empty"
-                        ],
+                        "states": ["default", "open", "empty"],
                         "code": ""
                       }
                     ]
@@ -20625,9 +20090,7 @@
                     "group": "Overlays",
                     "source": "import { Dialog } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Dialog"
-                    ],
+                    "covers": ["@effect/ui-kit#Dialog"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20636,10 +20099,7 @@
                       {
                         "id": "rename",
                         "label": "Press to open",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -20650,9 +20110,7 @@
                     "group": "Overlays",
                     "source": "import { dialogClasses, closeButton, closeGlyph } from '@maocode/web-plugin/dialog-chrome'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/dialog-chrome"
-                    ],
+                    "covers": ["@maocode/web-plugin/dialog-chrome"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20661,17 +20119,13 @@
                       {
                         "id": "card",
                         "label": "The card: title, ghost close, body, actions",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       },
                       {
                         "id": "close",
                         "label": "The close button alone, named by its label",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       }
                     ]
@@ -20682,9 +20136,7 @@
                     "group": "Overlays",
                     "source": "import { Drawer } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Drawer"
-                    ],
+                    "covers": ["@effect/ui-kit#Drawer"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20693,10 +20145,7 @@
                       {
                         "id": "bottom-sheet",
                         "label": "Press to open, swipe down to close",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -20707,10 +20156,7 @@
                     "group": "Overlays",
                     "source": "import { Menu } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Menu",
-                      "@effect/ui-kit#MenuTrigger"
-                    ],
+                    "covers": ["@effect/ui-kit#Menu", "@effect/ui-kit#MenuTrigger"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20719,10 +20165,7 @@
                       {
                         "id": "commands",
                         "label": "Press, then pick with the keyboard or a click",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -20733,9 +20176,7 @@
                     "group": "Overlays",
                     "source": "import { Popover } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Popover"
-                    ],
+                    "covers": ["@effect/ui-kit#Popover"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20744,10 +20185,7 @@
                       {
                         "id": "press",
                         "label": "Press to open",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -20758,9 +20196,7 @@
                     "group": "Overlays",
                     "source": "import { PreviewCard } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#PreviewCard"
-                    ],
+                    "covers": ["@effect/ui-kit#PreviewCard"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20769,10 +20205,7 @@
                       {
                         "id": "revision",
                         "label": "Hover or focus the link",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -20783,9 +20216,7 @@
                     "group": "Overlays",
                     "source": "import { Tooltip } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Tooltip"
-                    ],
+                    "covers": ["@effect/ui-kit#Tooltip"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -20794,10 +20225,7 @@
                       {
                         "id": "hover",
                         "label": "Hover or focus the button",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -22461,11 +21889,7 @@
                     ]
                   }
                 ],
-                "themes": [
-                  "default",
-                  "warm",
-                  "contrast"
-                ],
+                "themes": ["default", "warm", "contrast"],
                 "failures": []
               }
             }
@@ -22490,17 +21914,9 @@
                     "group": "Actions",
                     "source": "import { Button } from '@effect/ui-kit'; import { buttonClasses } from '@maocode/web-plugin/button-classes'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Button",
-                      "@maocode/web-plugin/button-classes"
-                    ],
+                    "covers": ["@effect/ui-kit#Button", "@maocode/web-plugin/button-classes"],
                     "description": "The kit's Button (press by click, Space or Enter) dressed in one of buttonClasses: a variant and a size; a press shifts its fill, never its scale. At most one primary per view.",
-                    "keywords": [
-                      "action",
-                      "press",
-                      "cta",
-                      "icon button"
-                    ],
+                    "keywords": ["action", "press", "cta", "icon button"],
                     "props": [
                       {
                         "name": "props.disabled",
@@ -22530,73 +21946,55 @@
                       {
                         "id": "primary",
                         "label": "Primary: The one main action of a view.",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": "Button(h, { props: { type: 'button' }, onPress: Message.Pressed() }).class(buttonClasses.primary).children('Approve')"
                       },
                       {
                         "id": "secondary",
                         "label": "Secondary: Every other action.",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": "Button(h, { props: { type: 'button' }, onPress: Message.Pressed() }).class(buttonClasses.secondary).children('Reject')"
                       },
                       {
                         "id": "accent",
                         "label": "Accent: A step forward that is not the main action.",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": "Button(h, { props: { type: 'button' }, onPress: Message.Pressed() }).class(buttonClasses.accent).children('Next step')"
                       },
                       {
                         "id": "ghost",
                         "label": "Ghost: A quiet action in a toolbar or a row.",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": "Button(h, { props: { type: 'button' }, onPress: Message.Pressed() }).class(buttonClasses.ghost).children('Cancel')"
                       },
                       {
                         "id": "danger",
                         "label": "Danger: Destroys something; asks first.",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": "Button(h, { props: { type: 'button' }, onPress: Message.Pressed() }).class(buttonClasses.danger).children('Remove plugin')"
                       },
                       {
                         "id": "sizes",
                         "label": "Sizes: default, Sm, Xs",
-                        "states": [
-                          "size"
-                        ],
+                        "states": ["size"],
                         "code": "Button(h, { onPress }).class(buttonClasses.secondarySm).children('Small')"
                       },
                       {
                         "id": "disabled",
                         "label": "Disabled",
-                        "states": [
-                          "disabled"
-                        ],
+                        "states": ["disabled"],
                         "code": "Button(h, { props: { type: 'button', disabled: true }, onPress }).class(buttonClasses.primary).children('Approve')"
                       },
                       {
                         "id": "loading",
                         "label": "Loading: busy and not pressable, the words say what runs",
-                        "states": [
-                          "loading"
-                        ],
+                        "states": ["loading"],
                         "code": "Button(h, { props: { type: 'button', disabled: true }, onPress }).class(buttonClasses.primary).attr('aria-busy', 'true').children('Saving…')"
                       },
                       {
                         "id": "icon",
                         "label": "Icon only: the name is its aria-label",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": "Button(h, { onPress }).attr('aria-label', 'Search').class(buttonClasses.icon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true'))"
                       }
                     ]
@@ -22607,9 +22005,7 @@
                     "group": "Actions",
                     "source": "import { headerChip } from '@maocode/web-plugin/header-chip'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/header-chip"
-                    ],
+                    "covers": ["@maocode/web-plugin/header-chip"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -22618,17 +22014,13 @@
                       {
                         "id": "quiet",
                         "label": "Quiet, outlined, opening a list",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "open",
                         "label": "Open: its list is showing",
-                        "states": [
-                          "open"
-                        ],
+                        "states": ["open"],
                         "code": ""
                       }
                     ]
@@ -22639,9 +22031,7 @@
                     "group": "Display",
                     "source": "import { CountBadge } from '@maocode/web-plugin/count-badge'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/count-badge"
-                    ],
+                    "covers": ["@maocode/web-plugin/count-badge"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -22650,25 +22040,19 @@
                       {
                         "id": "tones",
                         "label": "Accent and danger",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "large",
                         "label": "Past 99",
-                        "states": [
-                          "long"
-                        ],
+                        "states": ["long"],
                         "code": ""
                       },
                       {
                         "id": "mixed",
                         "label": "Mixed: several views counting at once, their tones as stacked dots",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       }
                     ]
@@ -22679,9 +22063,7 @@
                     "group": "Display",
                     "source": "import { iconMasks } from '@maocode/web-plugin/icons'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/icons"
-                    ],
+                    "covers": ["@maocode/web-plugin/icons"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -22690,9 +22072,7 @@
                       {
                         "id": "all",
                         "label": "Every glyph",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -22703,10 +22083,7 @@
                     "group": "Display",
                     "source": "import { markdownNodes, InlineMarkdown } from '@maocode/web-plugin/markdown'; import { prose } from '@maocode/web-plugin/markdown-blocks'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/markdown",
-                      "@maocode/web-plugin/markdown-blocks"
-                    ],
+                    "covers": ["@maocode/web-plugin/markdown", "@maocode/web-plugin/markdown-blocks"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -22715,17 +22092,13 @@
                       {
                         "id": "blocks",
                         "label": "Blocks: heading, list, code, table",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       },
                       {
                         "id": "inline",
                         "label": "Inline: one line, code and strong",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       }
                     ]
@@ -22736,9 +22109,7 @@
                     "group": "Display",
                     "source": "import { providerIcon } from '@maocode/web-plugin/provider-icon'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/provider-icon"
-                    ],
+                    "covers": ["@maocode/web-plugin/provider-icon"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -22747,9 +22118,7 @@
                       {
                         "id": "brands",
                         "label": "Every brand, and the fallback letter",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       }
                     ]
@@ -22760,10 +22129,7 @@
                     "group": "Display",
                     "source": "import { qrView } from '@maocode/web-plugin/qr'; import { encodeQr } from '@maocode/web-plugin/qr-encode'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/qr",
-                      "@maocode/web-plugin/qr-encode"
-                    ],
+                    "covers": ["@maocode/web-plugin/qr", "@maocode/web-plugin/qr-encode"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -22772,9 +22138,7 @@
                       {
                         "id": "pairing",
                         "label": "A pairing link",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -22785,9 +22149,7 @@
                     "group": "Feedback",
                     "source": "import { stackCard, stackRow, stackIcons, stackText } from '@maocode/web-plugin/stack-card'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/stack-card"
-                    ],
+                    "covers": ["@maocode/web-plugin/stack-card"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -22796,17 +22158,13 @@
                       {
                         "id": "folded",
                         "label": "Folded: one line, running",
-                        "states": [
-                          "loading"
-                        ],
+                        "states": ["loading"],
                         "code": ""
                       },
                       {
                         "id": "open",
                         "label": "Open: output tail and foot",
-                        "states": [
-                          "open"
-                        ],
+                        "states": ["open"],
                         "code": ""
                       }
                     ]
@@ -22826,18 +22184,13 @@
                       {
                         "id": "ticked-unticked",
                         "label": "Ticked and unticked",
-                        "states": [
-                          "default",
-                          "selected"
-                        ],
+                        "states": ["default", "selected"],
                         "code": ""
                       },
                       {
                         "id": "disabled",
                         "label": "Disabled, ticked and unticked",
-                        "states": [
-                          "disabled"
-                        ],
+                        "states": ["disabled"],
                         "code": ""
                       }
                     ]
@@ -22848,10 +22201,7 @@
                     "group": "Forms",
                     "source": "import { SelectField } from '@maocode/web-plugin/select-field'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/select-field",
-                      "@effect/ui-kit#Select"
-                    ],
+                    "covers": ["@maocode/web-plugin/select-field", "@effect/ui-kit#Select"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -22860,25 +22210,19 @@
                       {
                         "id": "default",
                         "label": "Default",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       },
                       {
                         "id": "placeholder",
                         "label": "Placeholder, wide",
-                        "states": [
-                          "empty"
-                        ],
+                        "states": ["empty"],
                         "code": ""
                       },
                       {
                         "id": "disabled",
                         "label": "Disabled",
-                        "states": [
-                          "disabled"
-                        ],
+                        "states": ["disabled"],
                         "code": ""
                       }
                     ]
@@ -22889,9 +22233,7 @@
                     "group": "Forms",
                     "source": "import { switchControl } from '@maocode/web-plugin/switch'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/switch"
-                    ],
+                    "covers": ["@maocode/web-plugin/switch"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -22900,26 +22242,19 @@
                       {
                         "id": "on-off",
                         "label": "On and off",
-                        "states": [
-                          "default",
-                          "selected"
-                        ],
+                        "states": ["default", "selected"],
                         "code": ""
                       },
                       {
                         "id": "label-after",
                         "label": "Words after the track",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "disabled",
                         "label": "Disabled",
-                        "states": [
-                          "disabled"
-                        ],
+                        "states": ["disabled"],
                         "code": ""
                       }
                     ]
@@ -22930,9 +22265,7 @@
                     "group": "Layout",
                     "source": "import { truncate, srOnly, inlineError, phoneTargets, classes } from '@maocode/web-plugin/design'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/design"
-                    ],
+                    "covers": ["@maocode/web-plugin/design"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -22941,33 +22274,25 @@
                       {
                         "id": "truncate",
                         "label": "truncate: one line, cut",
-                        "states": [
-                          "long"
-                        ],
+                        "states": ["long"],
                         "code": ""
                       },
                       {
                         "id": "inline-error",
                         "label": "inlineError: what failed, in danger ink",
-                        "states": [
-                          "error"
-                        ],
+                        "states": ["error"],
                         "code": ""
                       },
                       {
                         "id": "sr-only",
                         "label": "srOnly: read, not shown",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       },
                       {
                         "id": "phone-targets",
                         "label": "phoneTargets: every control 44 px on a phone",
-                        "states": [
-                          "size"
-                        ],
+                        "states": ["size"],
                         "code": ""
                       }
                     ]
@@ -22978,9 +22303,7 @@
                     "group": "Layout",
                     "source": "import { grabHandle, gripGlyph } from '@maocode/web-plugin/grip'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/grip"
-                    ],
+                    "covers": ["@maocode/web-plugin/grip"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -22989,9 +22312,7 @@
                       {
                         "id": "handle",
                         "label": "A row with a grip",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -23002,9 +22323,7 @@
                     "group": "Layout",
                     "source": "import { PanelParts, panelClasses, panelIcons } from '@maocode/web-plugin/panel'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/panel"
-                    ],
+                    "covers": ["@maocode/web-plugin/panel"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -23013,66 +22332,49 @@
                       {
                         "id": "header",
                         "label": "Header with a count and one primary action",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       },
                       {
                         "id": "toolbar",
                         "label": "Toolbar: search and a segmented filter",
-                        "states": [
-                          "selected"
-                        ],
+                        "states": ["selected"],
                         "code": ""
                       },
                       {
                         "id": "rows",
                         "label": "Rows: title, meta, aside; a long title wraps",
-                        "states": [
-                          "default",
-                          "long"
-                        ],
+                        "states": ["default", "long"],
                         "code": ""
                       },
                       {
                         "id": "chips",
                         "label": "Chips: one tone each",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "empty",
                         "label": "Empty: what is missing and the one action",
-                        "states": [
-                          "empty"
-                        ],
+                        "states": ["empty"],
                         "code": ""
                       },
                       {
                         "id": "error",
                         "label": "Failed: what failed, how to recover, Retry",
-                        "states": [
-                          "error"
-                        ],
+                        "states": ["error"],
                         "code": ""
                       },
                       {
                         "id": "loading",
                         "label": "Loading: skeleton rows",
-                        "states": [
-                          "loading"
-                        ],
+                        "states": ["loading"],
                         "code": ""
                       },
                       {
                         "id": "unknown",
                         "label": "Unknown: not read yet, never “none”",
-                        "states": [
-                          "empty"
-                        ],
+                        "states": ["empty"],
                         "code": ""
                       }
                     ]
@@ -23083,9 +22385,7 @@
                     "group": "Overlays",
                     "source": "import { AlertDialog } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#AlertDialog"
-                    ],
+                    "covers": ["@effect/ui-kit#AlertDialog"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -23094,11 +22394,7 @@
                       {
                         "id": "delete",
                         "label": "Press to ask",
-                        "states": [
-                          "default",
-                          "open",
-                          "variant"
-                        ],
+                        "states": ["default", "open", "variant"],
                         "code": ""
                       }
                     ]
@@ -23109,9 +22405,7 @@
                     "group": "Overlays",
                     "source": "import { anchoredPanel } from '@maocode/web-plugin/anchored-panel'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/anchored-panel"
-                    ],
+                    "covers": ["@maocode/web-plugin/anchored-panel"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -23120,10 +22414,7 @@
                       {
                         "id": "add-flow",
                         "label": "Press to open the add-flow",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -23134,9 +22425,7 @@
                     "group": "Overlays",
                     "source": "import { Combobox } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Combobox"
-                    ],
+                    "covers": ["@effect/ui-kit#Combobox"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -23145,11 +22434,7 @@
                       {
                         "id": "operations",
                         "label": "Press, type, pick",
-                        "states": [
-                          "default",
-                          "open",
-                          "empty"
-                        ],
+                        "states": ["default", "open", "empty"],
                         "code": ""
                       }
                     ]
@@ -23160,9 +22445,7 @@
                     "group": "Overlays",
                     "source": "import { Dialog } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Dialog"
-                    ],
+                    "covers": ["@effect/ui-kit#Dialog"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -23171,10 +22454,7 @@
                       {
                         "id": "rename",
                         "label": "Press to open",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -23185,9 +22465,7 @@
                     "group": "Overlays",
                     "source": "import { dialogClasses, closeButton, closeGlyph } from '@maocode/web-plugin/dialog-chrome'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/dialog-chrome"
-                    ],
+                    "covers": ["@maocode/web-plugin/dialog-chrome"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -23196,17 +22474,13 @@
                       {
                         "id": "card",
                         "label": "The card: title, ghost close, body, actions",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       },
                       {
                         "id": "close",
                         "label": "The close button alone, named by its label",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       }
                     ]
@@ -23217,9 +22491,7 @@
                     "group": "Overlays",
                     "source": "import { Drawer } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Drawer"
-                    ],
+                    "covers": ["@effect/ui-kit#Drawer"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -23228,10 +22500,7 @@
                       {
                         "id": "bottom-sheet",
                         "label": "Press to open, swipe down to close",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -23242,10 +22511,7 @@
                     "group": "Overlays",
                     "source": "import { Menu } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Menu",
-                      "@effect/ui-kit#MenuTrigger"
-                    ],
+                    "covers": ["@effect/ui-kit#Menu", "@effect/ui-kit#MenuTrigger"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -23254,10 +22520,7 @@
                       {
                         "id": "commands",
                         "label": "Press, then pick with the keyboard or a click",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -23268,9 +22531,7 @@
                     "group": "Overlays",
                     "source": "import { Popover } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Popover"
-                    ],
+                    "covers": ["@effect/ui-kit#Popover"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -23279,10 +22540,7 @@
                       {
                         "id": "press",
                         "label": "Press to open",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -23293,9 +22551,7 @@
                     "group": "Overlays",
                     "source": "import { PreviewCard } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#PreviewCard"
-                    ],
+                    "covers": ["@effect/ui-kit#PreviewCard"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -23304,10 +22560,7 @@
                       {
                         "id": "revision",
                         "label": "Hover or focus the link",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -23318,9 +22571,7 @@
                     "group": "Overlays",
                     "source": "import { Tooltip } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Tooltip"
-                    ],
+                    "covers": ["@effect/ui-kit#Tooltip"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -23329,10 +22580,7 @@
                       {
                         "id": "hover",
                         "label": "Hover or focus the button",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -24996,11 +24244,7 @@
                     ]
                   }
                 ],
-                "themes": [
-                  "default",
-                  "warm",
-                  "contrast"
-                ],
+                "themes": ["default", "warm", "contrast"],
                 "failures": []
               }
             }
@@ -25025,10 +24269,7 @@
                     "group": "Actions",
                     "source": "import { Button } from '@effect/ui-kit'; import { buttonClasses } from '@maocode/web-plugin/button-classes'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Button",
-                      "@maocode/web-plugin/button-classes"
-                    ],
+                    "covers": ["@effect/ui-kit#Button", "@maocode/web-plugin/button-classes"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25037,73 +24278,55 @@
                       {
                         "id": "primary",
                         "label": "Primary: The one main action of a view.",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "secondary",
                         "label": "Secondary: Every other action.",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "accent",
                         "label": "Accent: A step forward that is not the main action.",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "ghost",
                         "label": "Ghost: A quiet action in a toolbar or a row.",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "danger",
                         "label": "Danger: Destroys something; asks first.",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "sizes",
                         "label": "Sizes: default, Sm, Xs",
-                        "states": [
-                          "size"
-                        ],
+                        "states": ["size"],
                         "code": ""
                       },
                       {
                         "id": "disabled",
                         "label": "Disabled",
-                        "states": [
-                          "disabled"
-                        ],
+                        "states": ["disabled"],
                         "code": ""
                       },
                       {
                         "id": "loading",
                         "label": "Loading: busy and not pressable, the words say what runs",
-                        "states": [
-                          "loading"
-                        ],
+                        "states": ["loading"],
                         "code": ""
                       },
                       {
                         "id": "icon",
                         "label": "Icon only: the name is its aria-label",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       }
                     ]
@@ -25114,9 +24337,7 @@
                     "group": "Actions",
                     "source": "import { headerChip } from '@maocode/web-plugin/header-chip'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/header-chip"
-                    ],
+                    "covers": ["@maocode/web-plugin/header-chip"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25125,17 +24346,13 @@
                       {
                         "id": "quiet",
                         "label": "Quiet, outlined, opening a list",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "open",
                         "label": "Open: its list is showing",
-                        "states": [
-                          "open"
-                        ],
+                        "states": ["open"],
                         "code": ""
                       }
                     ]
@@ -25146,9 +24363,7 @@
                     "group": "Display",
                     "source": "import { CountBadge } from '@maocode/web-plugin/count-badge'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/count-badge"
-                    ],
+                    "covers": ["@maocode/web-plugin/count-badge"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25157,25 +24372,19 @@
                       {
                         "id": "tones",
                         "label": "Accent and danger",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "large",
                         "label": "Past 99",
-                        "states": [
-                          "long"
-                        ],
+                        "states": ["long"],
                         "code": ""
                       },
                       {
                         "id": "mixed",
                         "label": "Mixed: several views counting at once, their tones as stacked dots",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       }
                     ]
@@ -25186,9 +24395,7 @@
                     "group": "Display",
                     "source": "import { iconMasks } from '@maocode/web-plugin/icons'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/icons"
-                    ],
+                    "covers": ["@maocode/web-plugin/icons"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25197,9 +24404,7 @@
                       {
                         "id": "all",
                         "label": "Every glyph",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -25210,10 +24415,7 @@
                     "group": "Display",
                     "source": "import { markdownNodes, InlineMarkdown } from '@maocode/web-plugin/markdown'; import { prose } from '@maocode/web-plugin/markdown-blocks'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/markdown",
-                      "@maocode/web-plugin/markdown-blocks"
-                    ],
+                    "covers": ["@maocode/web-plugin/markdown", "@maocode/web-plugin/markdown-blocks"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25222,17 +24424,13 @@
                       {
                         "id": "blocks",
                         "label": "Blocks: heading, list, code, table",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       },
                       {
                         "id": "inline",
                         "label": "Inline: one line, code and strong",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       }
                     ]
@@ -25243,9 +24441,7 @@
                     "group": "Display",
                     "source": "import { providerIcon } from '@maocode/web-plugin/provider-icon'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/provider-icon"
-                    ],
+                    "covers": ["@maocode/web-plugin/provider-icon"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25254,9 +24450,7 @@
                       {
                         "id": "brands",
                         "label": "Every brand, and the fallback letter",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       }
                     ]
@@ -25267,10 +24461,7 @@
                     "group": "Display",
                     "source": "import { qrView } from '@maocode/web-plugin/qr'; import { encodeQr } from '@maocode/web-plugin/qr-encode'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/qr",
-                      "@maocode/web-plugin/qr-encode"
-                    ],
+                    "covers": ["@maocode/web-plugin/qr", "@maocode/web-plugin/qr-encode"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25279,9 +24470,7 @@
                       {
                         "id": "pairing",
                         "label": "A pairing link",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -25292,9 +24481,7 @@
                     "group": "Feedback",
                     "source": "import { stackCard, stackRow, stackIcons, stackText } from '@maocode/web-plugin/stack-card'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/stack-card"
-                    ],
+                    "covers": ["@maocode/web-plugin/stack-card"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25303,17 +24490,13 @@
                       {
                         "id": "folded",
                         "label": "Folded: one line, running",
-                        "states": [
-                          "loading"
-                        ],
+                        "states": ["loading"],
                         "code": ""
                       },
                       {
                         "id": "open",
                         "label": "Open: output tail and foot",
-                        "states": [
-                          "open"
-                        ],
+                        "states": ["open"],
                         "code": ""
                       }
                     ]
@@ -25333,18 +24516,13 @@
                       {
                         "id": "ticked-unticked",
                         "label": "Ticked and unticked",
-                        "states": [
-                          "default",
-                          "selected"
-                        ],
+                        "states": ["default", "selected"],
                         "code": ""
                       },
                       {
                         "id": "disabled",
                         "label": "Disabled, ticked and unticked",
-                        "states": [
-                          "disabled"
-                        ],
+                        "states": ["disabled"],
                         "code": ""
                       }
                     ]
@@ -25355,10 +24533,7 @@
                     "group": "Forms",
                     "source": "import { SelectField } from '@maocode/web-plugin/select-field'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/select-field",
-                      "@effect/ui-kit#Select"
-                    ],
+                    "covers": ["@maocode/web-plugin/select-field", "@effect/ui-kit#Select"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25367,25 +24542,19 @@
                       {
                         "id": "default",
                         "label": "Default",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       },
                       {
                         "id": "placeholder",
                         "label": "Placeholder, wide",
-                        "states": [
-                          "empty"
-                        ],
+                        "states": ["empty"],
                         "code": ""
                       },
                       {
                         "id": "disabled",
                         "label": "Disabled",
-                        "states": [
-                          "disabled"
-                        ],
+                        "states": ["disabled"],
                         "code": ""
                       }
                     ]
@@ -25396,9 +24565,7 @@
                     "group": "Forms",
                     "source": "import { switchControl } from '@maocode/web-plugin/switch'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/switch"
-                    ],
+                    "covers": ["@maocode/web-plugin/switch"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25407,26 +24574,19 @@
                       {
                         "id": "on-off",
                         "label": "On and off",
-                        "states": [
-                          "default",
-                          "selected"
-                        ],
+                        "states": ["default", "selected"],
                         "code": ""
                       },
                       {
                         "id": "label-after",
                         "label": "Words after the track",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "disabled",
                         "label": "Disabled",
-                        "states": [
-                          "disabled"
-                        ],
+                        "states": ["disabled"],
                         "code": ""
                       }
                     ]
@@ -25437,9 +24597,7 @@
                     "group": "Layout",
                     "source": "import { truncate, srOnly, inlineError, phoneTargets, classes } from '@maocode/web-plugin/design'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/design"
-                    ],
+                    "covers": ["@maocode/web-plugin/design"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25448,33 +24606,25 @@
                       {
                         "id": "truncate",
                         "label": "truncate: one line, cut",
-                        "states": [
-                          "long"
-                        ],
+                        "states": ["long"],
                         "code": ""
                       },
                       {
                         "id": "inline-error",
                         "label": "inlineError: what failed, in danger ink",
-                        "states": [
-                          "error"
-                        ],
+                        "states": ["error"],
                         "code": ""
                       },
                       {
                         "id": "sr-only",
                         "label": "srOnly: read, not shown",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       },
                       {
                         "id": "phone-targets",
                         "label": "phoneTargets: every control 44 px on a phone",
-                        "states": [
-                          "size"
-                        ],
+                        "states": ["size"],
                         "code": ""
                       }
                     ]
@@ -25485,9 +24635,7 @@
                     "group": "Layout",
                     "source": "import { grabHandle, gripGlyph } from '@maocode/web-plugin/grip'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/grip"
-                    ],
+                    "covers": ["@maocode/web-plugin/grip"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25496,9 +24644,7 @@
                       {
                         "id": "handle",
                         "label": "A row with a grip",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -25509,9 +24655,7 @@
                     "group": "Layout",
                     "source": "import { PanelParts, panelClasses, panelIcons } from '@maocode/web-plugin/panel'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/panel"
-                    ],
+                    "covers": ["@maocode/web-plugin/panel"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25520,66 +24664,49 @@
                       {
                         "id": "header",
                         "label": "Header with a count and one primary action",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       },
                       {
                         "id": "toolbar",
                         "label": "Toolbar: search and a segmented filter",
-                        "states": [
-                          "selected"
-                        ],
+                        "states": ["selected"],
                         "code": ""
                       },
                       {
                         "id": "rows",
                         "label": "Rows: title, meta, aside; a long title wraps",
-                        "states": [
-                          "default",
-                          "long"
-                        ],
+                        "states": ["default", "long"],
                         "code": ""
                       },
                       {
                         "id": "chips",
                         "label": "Chips: one tone each",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "empty",
                         "label": "Empty: what is missing and the one action",
-                        "states": [
-                          "empty"
-                        ],
+                        "states": ["empty"],
                         "code": ""
                       },
                       {
                         "id": "error",
                         "label": "Failed: what failed, how to recover, Retry",
-                        "states": [
-                          "error"
-                        ],
+                        "states": ["error"],
                         "code": ""
                       },
                       {
                         "id": "loading",
                         "label": "Loading: skeleton rows",
-                        "states": [
-                          "loading"
-                        ],
+                        "states": ["loading"],
                         "code": ""
                       },
                       {
                         "id": "unknown",
                         "label": "Unknown: not read yet, never “none”",
-                        "states": [
-                          "empty"
-                        ],
+                        "states": ["empty"],
                         "code": ""
                       }
                     ]
@@ -25590,9 +24717,7 @@
                     "group": "Overlays",
                     "source": "import { AlertDialog } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#AlertDialog"
-                    ],
+                    "covers": ["@effect/ui-kit#AlertDialog"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25601,11 +24726,7 @@
                       {
                         "id": "delete",
                         "label": "Press to ask",
-                        "states": [
-                          "default",
-                          "open",
-                          "variant"
-                        ],
+                        "states": ["default", "open", "variant"],
                         "code": ""
                       }
                     ]
@@ -25616,9 +24737,7 @@
                     "group": "Overlays",
                     "source": "import { anchoredPanel } from '@maocode/web-plugin/anchored-panel'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/anchored-panel"
-                    ],
+                    "covers": ["@maocode/web-plugin/anchored-panel"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25627,10 +24746,7 @@
                       {
                         "id": "add-flow",
                         "label": "Press to open the add-flow",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -25641,9 +24757,7 @@
                     "group": "Overlays",
                     "source": "import { Combobox } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Combobox"
-                    ],
+                    "covers": ["@effect/ui-kit#Combobox"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25652,11 +24766,7 @@
                       {
                         "id": "operations",
                         "label": "Press, type, pick",
-                        "states": [
-                          "default",
-                          "open",
-                          "empty"
-                        ],
+                        "states": ["default", "open", "empty"],
                         "code": ""
                       }
                     ]
@@ -25667,9 +24777,7 @@
                     "group": "Overlays",
                     "source": "import { Dialog } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Dialog"
-                    ],
+                    "covers": ["@effect/ui-kit#Dialog"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25678,10 +24786,7 @@
                       {
                         "id": "rename",
                         "label": "Press to open",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -25692,9 +24797,7 @@
                     "group": "Overlays",
                     "source": "import { dialogClasses, closeButton, closeGlyph } from '@maocode/web-plugin/dialog-chrome'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/dialog-chrome"
-                    ],
+                    "covers": ["@maocode/web-plugin/dialog-chrome"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25703,17 +24806,13 @@
                       {
                         "id": "card",
                         "label": "The card: title, ghost close, body, actions",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       },
                       {
                         "id": "close",
                         "label": "The close button alone, named by its label",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       }
                     ]
@@ -25724,9 +24823,7 @@
                     "group": "Overlays",
                     "source": "import { Drawer } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Drawer"
-                    ],
+                    "covers": ["@effect/ui-kit#Drawer"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25735,10 +24832,7 @@
                       {
                         "id": "bottom-sheet",
                         "label": "Press to open, swipe down to close",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -25749,10 +24843,7 @@
                     "group": "Overlays",
                     "source": "import { Menu } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Menu",
-                      "@effect/ui-kit#MenuTrigger"
-                    ],
+                    "covers": ["@effect/ui-kit#Menu", "@effect/ui-kit#MenuTrigger"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25761,10 +24852,7 @@
                       {
                         "id": "commands",
                         "label": "Press, then pick with the keyboard or a click",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -25775,9 +24863,7 @@
                     "group": "Overlays",
                     "source": "import { Popover } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Popover"
-                    ],
+                    "covers": ["@effect/ui-kit#Popover"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25786,10 +24872,7 @@
                       {
                         "id": "press",
                         "label": "Press to open",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -25800,9 +24883,7 @@
                     "group": "Overlays",
                     "source": "import { PreviewCard } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#PreviewCard"
-                    ],
+                    "covers": ["@effect/ui-kit#PreviewCard"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25811,10 +24892,7 @@
                       {
                         "id": "revision",
                         "label": "Hover or focus the link",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -25825,9 +24903,7 @@
                     "group": "Overlays",
                     "source": "import { Tooltip } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Tooltip"
-                    ],
+                    "covers": ["@effect/ui-kit#Tooltip"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -25836,10 +24912,7 @@
                       {
                         "id": "hover",
                         "label": "Hover or focus the button",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -28527,11 +27600,7 @@
                     ]
                   }
                 ],
-                "themes": [
-                  "default",
-                  "warm",
-                  "contrast"
-                ],
+                "themes": ["default", "warm", "contrast"],
                 "failures": []
               }
             }
@@ -28556,10 +27625,7 @@
                     "group": "Actions",
                     "source": "import { Button } from '@effect/ui-kit'; import { buttonClasses } from '@maocode/web-plugin/button-classes'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Button",
-                      "@maocode/web-plugin/button-classes"
-                    ],
+                    "covers": ["@effect/ui-kit#Button", "@maocode/web-plugin/button-classes"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -28568,73 +27634,55 @@
                       {
                         "id": "primary",
                         "label": "Primary: The one main action of a view.",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "secondary",
                         "label": "Secondary: Every other action.",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "accent",
                         "label": "Accent: A step forward that is not the main action.",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "ghost",
                         "label": "Ghost: A quiet action in a toolbar or a row.",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "danger",
                         "label": "Danger: Destroys something; asks first.",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "sizes",
                         "label": "Sizes: default, Sm, Xs",
-                        "states": [
-                          "size"
-                        ],
+                        "states": ["size"],
                         "code": ""
                       },
                       {
                         "id": "disabled",
                         "label": "Disabled",
-                        "states": [
-                          "disabled"
-                        ],
+                        "states": ["disabled"],
                         "code": ""
                       },
                       {
                         "id": "loading",
                         "label": "Loading: busy and not pressable, the words say what runs",
-                        "states": [
-                          "loading"
-                        ],
+                        "states": ["loading"],
                         "code": ""
                       },
                       {
                         "id": "icon",
                         "label": "Icon only: the name is its aria-label",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       }
                     ]
@@ -28645,9 +27693,7 @@
                     "group": "Actions",
                     "source": "import { headerChip } from '@maocode/web-plugin/header-chip'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/header-chip"
-                    ],
+                    "covers": ["@maocode/web-plugin/header-chip"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -28656,17 +27702,13 @@
                       {
                         "id": "quiet",
                         "label": "Quiet, outlined, opening a list",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "open",
                         "label": "Open: its list is showing",
-                        "states": [
-                          "open"
-                        ],
+                        "states": ["open"],
                         "code": ""
                       }
                     ]
@@ -28677,9 +27719,7 @@
                     "group": "Display",
                     "source": "import { CountBadge } from '@maocode/web-plugin/count-badge'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/count-badge"
-                    ],
+                    "covers": ["@maocode/web-plugin/count-badge"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -28688,25 +27728,19 @@
                       {
                         "id": "tones",
                         "label": "Accent and danger",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "large",
                         "label": "Past 99",
-                        "states": [
-                          "long"
-                        ],
+                        "states": ["long"],
                         "code": ""
                       },
                       {
                         "id": "mixed",
                         "label": "Mixed: several views counting at once, their tones as stacked dots",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       }
                     ]
@@ -28717,9 +27751,7 @@
                     "group": "Display",
                     "source": "import { iconMasks } from '@maocode/web-plugin/icons'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/icons"
-                    ],
+                    "covers": ["@maocode/web-plugin/icons"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -28728,9 +27760,7 @@
                       {
                         "id": "all",
                         "label": "Every glyph",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -28741,10 +27771,7 @@
                     "group": "Display",
                     "source": "import { markdownNodes, InlineMarkdown } from '@maocode/web-plugin/markdown'; import { prose } from '@maocode/web-plugin/markdown-blocks'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/markdown",
-                      "@maocode/web-plugin/markdown-blocks"
-                    ],
+                    "covers": ["@maocode/web-plugin/markdown", "@maocode/web-plugin/markdown-blocks"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -28753,17 +27780,13 @@
                       {
                         "id": "blocks",
                         "label": "Blocks: heading, list, code, table",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       },
                       {
                         "id": "inline",
                         "label": "Inline: one line, code and strong",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       }
                     ]
@@ -28774,9 +27797,7 @@
                     "group": "Display",
                     "source": "import { providerIcon } from '@maocode/web-plugin/provider-icon'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/provider-icon"
-                    ],
+                    "covers": ["@maocode/web-plugin/provider-icon"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -28785,9 +27806,7 @@
                       {
                         "id": "brands",
                         "label": "Every brand, and the fallback letter",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       }
                     ]
@@ -28798,10 +27817,7 @@
                     "group": "Display",
                     "source": "import { qrView } from '@maocode/web-plugin/qr'; import { encodeQr } from '@maocode/web-plugin/qr-encode'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/qr",
-                      "@maocode/web-plugin/qr-encode"
-                    ],
+                    "covers": ["@maocode/web-plugin/qr", "@maocode/web-plugin/qr-encode"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -28810,9 +27826,7 @@
                       {
                         "id": "pairing",
                         "label": "A pairing link",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -28823,9 +27837,7 @@
                     "group": "Feedback",
                     "source": "import { stackCard, stackRow, stackIcons, stackText } from '@maocode/web-plugin/stack-card'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/stack-card"
-                    ],
+                    "covers": ["@maocode/web-plugin/stack-card"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -28834,17 +27846,13 @@
                       {
                         "id": "folded",
                         "label": "Folded: one line, running",
-                        "states": [
-                          "loading"
-                        ],
+                        "states": ["loading"],
                         "code": ""
                       },
                       {
                         "id": "open",
                         "label": "Open: output tail and foot",
-                        "states": [
-                          "open"
-                        ],
+                        "states": ["open"],
                         "code": ""
                       }
                     ]
@@ -28864,18 +27872,13 @@
                       {
                         "id": "ticked-unticked",
                         "label": "Ticked and unticked",
-                        "states": [
-                          "default",
-                          "selected"
-                        ],
+                        "states": ["default", "selected"],
                         "code": ""
                       },
                       {
                         "id": "disabled",
                         "label": "Disabled, ticked and unticked",
-                        "states": [
-                          "disabled"
-                        ],
+                        "states": ["disabled"],
                         "code": ""
                       }
                     ]
@@ -28886,10 +27889,7 @@
                     "group": "Forms",
                     "source": "import { SelectField } from '@maocode/web-plugin/select-field'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/select-field",
-                      "@effect/ui-kit#Select"
-                    ],
+                    "covers": ["@maocode/web-plugin/select-field", "@effect/ui-kit#Select"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -28898,25 +27898,19 @@
                       {
                         "id": "default",
                         "label": "Default",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       },
                       {
                         "id": "placeholder",
                         "label": "Placeholder, wide",
-                        "states": [
-                          "empty"
-                        ],
+                        "states": ["empty"],
                         "code": ""
                       },
                       {
                         "id": "disabled",
                         "label": "Disabled",
-                        "states": [
-                          "disabled"
-                        ],
+                        "states": ["disabled"],
                         "code": ""
                       }
                     ]
@@ -28927,9 +27921,7 @@
                     "group": "Forms",
                     "source": "import { switchControl } from '@maocode/web-plugin/switch'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/switch"
-                    ],
+                    "covers": ["@maocode/web-plugin/switch"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -28938,26 +27930,19 @@
                       {
                         "id": "on-off",
                         "label": "On and off",
-                        "states": [
-                          "default",
-                          "selected"
-                        ],
+                        "states": ["default", "selected"],
                         "code": ""
                       },
                       {
                         "id": "label-after",
                         "label": "Words after the track",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       },
                       {
                         "id": "disabled",
                         "label": "Disabled",
-                        "states": [
-                          "disabled"
-                        ],
+                        "states": ["disabled"],
                         "code": ""
                       }
                     ]
@@ -28968,9 +27953,7 @@
                     "group": "Layout",
                     "source": "import { truncate, srOnly, inlineError, phoneTargets, classes } from '@maocode/web-plugin/design'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/design"
-                    ],
+                    "covers": ["@maocode/web-plugin/design"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -28979,33 +27962,25 @@
                       {
                         "id": "truncate",
                         "label": "truncate: one line, cut",
-                        "states": [
-                          "long"
-                        ],
+                        "states": ["long"],
                         "code": ""
                       },
                       {
                         "id": "inline-error",
                         "label": "inlineError: what failed, in danger ink",
-                        "states": [
-                          "error"
-                        ],
+                        "states": ["error"],
                         "code": ""
                       },
                       {
                         "id": "sr-only",
                         "label": "srOnly: read, not shown",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       },
                       {
                         "id": "phone-targets",
                         "label": "phoneTargets: every control 44 px on a phone",
-                        "states": [
-                          "size"
-                        ],
+                        "states": ["size"],
                         "code": ""
                       }
                     ]
@@ -29016,9 +27991,7 @@
                     "group": "Layout",
                     "source": "import { grabHandle, gripGlyph } from '@maocode/web-plugin/grip'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/grip"
-                    ],
+                    "covers": ["@maocode/web-plugin/grip"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -29027,9 +28000,7 @@
                       {
                         "id": "handle",
                         "label": "A row with a grip",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -29040,22 +28011,9 @@
                     "group": "Layout",
                     "source": "import { PanelParts, panelClasses, panelIcons } from '@maocode/web-plugin/panel'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/panel"
-                    ],
+                    "covers": ["@maocode/web-plugin/panel"],
                     "description": "One look for every panel (DSH): a page inset, a header with a title, a count and the actions, a toolbar of search and segmented filters, rows or cards, and the four states — loading, empty, failed, unknown.",
-                    "keywords": [
-                      "header",
-                      "toolbar",
-                      "filter",
-                      "list",
-                      "row",
-                      "card",
-                      "empty state",
-                      "error state",
-                      "skeleton",
-                      "chips"
-                    ],
+                    "keywords": ["header", "toolbar", "filter", "list", "row", "card", "empty state", "error state", "skeleton", "chips"],
                     "props": [
                       {
                         "name": "PanelParts.header",
@@ -29093,66 +28051,49 @@
                       {
                         "id": "header",
                         "label": "Header with a count and one primary action",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": "PanelParts.header(h, { title: 'Whiteboards', count: 3, subtitle: 'Boards you and your agents draw on', actions: [Button(h, { onPress }).class(buttonClasses.primarySm).children('New board')] })"
                       },
                       {
                         "id": "toolbar",
                         "label": "Toolbar: search and a segmented filter",
-                        "states": [
-                          "selected"
-                        ],
+                        "states": ["selected"],
                         "code": "h.div.class(panelClasses.toolbar).children(h.input.attr('type', 'search').class(panelClasses.search), PanelParts.segmented(h, { label: 'Status', value: 'open', options, onPick }))"
                       },
                       {
                         "id": "rows",
                         "label": "Rows: title, meta, aside; a long title wraps",
-                        "states": [
-                          "default",
-                          "long"
-                        ],
+                        "states": ["default", "long"],
                         "code": "h.ul.class(panelClasses.list).children(h.li.class(panelClasses.row).children(h.div.class(panelClasses.rowMain).children(h.p.class(panelClasses.rowTitle).children(title), h.p.class(panelClasses.rowMeta).children(meta)), h.span.class(panelClasses.rowAside).children('3h')))"
                       },
                       {
                         "id": "chips",
                         "label": "Chips: one tone each",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": "h.div.class(panelClasses.chips).children(h.span.class(panelClasses.chipSuccess).children('Done'))"
                       },
                       {
                         "id": "empty",
                         "label": "Empty: what is missing and the one action",
-                        "states": [
-                          "empty"
-                        ],
+                        "states": ["empty"],
                         "code": "PanelParts.empty(h, { icon: panelIcons.inbox, title: 'No boards yet', text: 'A board keeps a drawing next to the thread.', action: { label: 'New board', onPress } })"
                       },
                       {
                         "id": "error",
                         "label": "Failed: what failed, how to recover, Retry",
-                        "states": [
-                          "error"
-                        ],
+                        "states": ["error"],
                         "code": "PanelParts.error(h, { message: 'The boards could not be read.', recovery: 'Run `mao doctor`, then retry.', action: { label: 'Retry', onPress } })"
                       },
                       {
                         "id": "loading",
                         "label": "Loading: skeleton rows",
-                        "states": [
-                          "loading"
-                        ],
+                        "states": ["loading"],
                         "code": "PanelParts.loading(h, { label: 'Reading boards' })"
                       },
                       {
                         "id": "unknown",
                         "label": "Unknown: not read yet, never “none”",
-                        "states": [
-                          "empty"
-                        ],
+                        "states": ["empty"],
                         "code": "PanelParts.unknown(h, { retry: Message.Retried() })"
                       }
                     ]
@@ -29163,9 +28104,7 @@
                     "group": "Overlays",
                     "source": "import { AlertDialog } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#AlertDialog"
-                    ],
+                    "covers": ["@effect/ui-kit#AlertDialog"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -29174,11 +28113,7 @@
                       {
                         "id": "delete",
                         "label": "Press to ask",
-                        "states": [
-                          "default",
-                          "open",
-                          "variant"
-                        ],
+                        "states": ["default", "open", "variant"],
                         "code": ""
                       }
                     ]
@@ -29189,9 +28124,7 @@
                     "group": "Overlays",
                     "source": "import { anchoredPanel } from '@maocode/web-plugin/anchored-panel'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/anchored-panel"
-                    ],
+                    "covers": ["@maocode/web-plugin/anchored-panel"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -29200,10 +28133,7 @@
                       {
                         "id": "add-flow",
                         "label": "Press to open the add-flow",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -29214,9 +28144,7 @@
                     "group": "Overlays",
                     "source": "import { Combobox } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Combobox"
-                    ],
+                    "covers": ["@effect/ui-kit#Combobox"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -29225,11 +28153,7 @@
                       {
                         "id": "operations",
                         "label": "Press, type, pick",
-                        "states": [
-                          "default",
-                          "open",
-                          "empty"
-                        ],
+                        "states": ["default", "open", "empty"],
                         "code": ""
                       }
                     ]
@@ -29240,9 +28164,7 @@
                     "group": "Overlays",
                     "source": "import { Dialog } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Dialog"
-                    ],
+                    "covers": ["@effect/ui-kit#Dialog"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -29251,10 +28173,7 @@
                       {
                         "id": "rename",
                         "label": "Press to open",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -29265,9 +28184,7 @@
                     "group": "Overlays",
                     "source": "import { dialogClasses, closeButton, closeGlyph } from '@maocode/web-plugin/dialog-chrome'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@maocode/web-plugin/dialog-chrome"
-                    ],
+                    "covers": ["@maocode/web-plugin/dialog-chrome"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -29276,17 +28193,13 @@
                       {
                         "id": "card",
                         "label": "The card: title, ghost close, body, actions",
-                        "states": [
-                          "default"
-                        ],
+                        "states": ["default"],
                         "code": ""
                       },
                       {
                         "id": "close",
                         "label": "The close button alone, named by its label",
-                        "states": [
-                          "variant"
-                        ],
+                        "states": ["variant"],
                         "code": ""
                       }
                     ]
@@ -29297,9 +28210,7 @@
                     "group": "Overlays",
                     "source": "import { Drawer } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Drawer"
-                    ],
+                    "covers": ["@effect/ui-kit#Drawer"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -29308,10 +28219,7 @@
                       {
                         "id": "bottom-sheet",
                         "label": "Press to open, swipe down to close",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -29322,10 +28230,7 @@
                     "group": "Overlays",
                     "source": "import { Menu } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Menu",
-                      "@effect/ui-kit#MenuTrigger"
-                    ],
+                    "covers": ["@effect/ui-kit#Menu", "@effect/ui-kit#MenuTrigger"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -29334,10 +28239,7 @@
                       {
                         "id": "commands",
                         "label": "Press, then pick with the keyboard or a click",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -29348,9 +28250,7 @@
                     "group": "Overlays",
                     "source": "import { Popover } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Popover"
-                    ],
+                    "covers": ["@effect/ui-kit#Popover"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -29359,10 +28259,7 @@
                       {
                         "id": "press",
                         "label": "Press to open",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -29373,9 +28270,7 @@
                     "group": "Overlays",
                     "source": "import { PreviewCard } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#PreviewCard"
-                    ],
+                    "covers": ["@effect/ui-kit#PreviewCard"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -29384,10 +28279,7 @@
                       {
                         "id": "revision",
                         "label": "Hover or focus the link",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -29398,9 +28290,7 @@
                     "group": "Overlays",
                     "source": "import { Tooltip } from '@effect/ui-kit'",
                     "declaredBy": "@maocode/web-plugin/kit-entries",
-                    "covers": [
-                      "@effect/ui-kit#Tooltip"
-                    ],
+                    "covers": ["@effect/ui-kit#Tooltip"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -29409,10 +28299,7 @@
                       {
                         "id": "hover",
                         "label": "Hover or focus the button",
-                        "states": [
-                          "default",
-                          "open"
-                        ],
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -31076,11 +29963,7 @@
                     ]
                   }
                 ],
-                "themes": [
-                  "default",
-                  "warm",
-                  "contrast"
-                ],
+                "themes": ["default", "warm", "contrast"],
                 "failures": []
               }
             }
@@ -31346,9 +30229,7 @@
                         "subject": "feat(tui): draw every screen from its plugin’s scenes"
                       }
                     ],
-                    "featuresAdded": [
-                      "attach a terminal to a running server"
-                    ],
+                    "featuresAdded": ["attach a terminal to a running server"],
                     "featuresRemoved": []
                   }
                 ],
@@ -31515,9 +30396,7 @@
                         "subject": "fix(diff): review the files a stopped turn changed"
                       }
                     ],
-                    "featuresAdded": [
-                      "MCP gateway for CLI agents"
-                    ],
+                    "featuresAdded": ["MCP gateway for CLI agents"],
                     "featuresRemoved": []
                   },
                   {
@@ -31845,9 +30724,7 @@
                         "subject": "fix(diff): review the files a stopped turn changed"
                       }
                     ],
-                    "featuresAdded": [
-                      "MCP gateway for CLI agents"
-                    ],
+                    "featuresAdded": ["MCP gateway for CLI agents"],
                     "featuresRemoved": []
                   },
                   {
@@ -31947,9 +30824,7 @@
                         "subject": "fix(diff): review the files a stopped turn changed"
                       }
                     ],
-                    "featuresAdded": [
-                      "MCP gateway for CLI agents"
-                    ],
+                    "featuresAdded": ["MCP gateway for CLI agents"],
                     "featuresRemoved": []
                   },
                   {

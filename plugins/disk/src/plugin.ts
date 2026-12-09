@@ -132,28 +132,30 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
       const configuredRoots = yield* Ref.make(options.roots ?? [])
 
       const run = (command: string, args: ReadonlyArray<string>): Effect.Effect<string | undefined> =>
-        Effect.scoped(Effect.gen(function* () {
-          const handle = yield* spawner
-            .spawn(ChildProcess.make(command, [...args], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', forceKillAfter: '1 second' }))
-            .pipe(Effect.option)
-          if (Option.isNone(handle)) return undefined
-          const collected = yield* Effect.all(
-            [
-              handle.value.stdout.pipe(
-                Stream.decodeText(),
-                Stream.runFold(
-                  () => '',
-                  (text, chunk) => (text.length >= 4096 ? text : text + chunk),
+        Effect.scoped(
+          Effect.gen(function* () {
+            const handle = yield* spawner
+              .spawn(ChildProcess.make(command, [...args], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', forceKillAfter: '1 second' }))
+              .pipe(Effect.option)
+            if (Option.isNone(handle)) return undefined
+            const collected = yield* Effect.all(
+              [
+                handle.value.stdout.pipe(
+                  Stream.decodeText(),
+                  Stream.runFold(
+                    () => '',
+                    (text, chunk) => (text.length >= 4096 ? text : text + chunk),
+                  ),
                 ),
-              ),
-              handle.value.exitCode,
-            ],
-            { concurrency: 'unbounded' },
-          ).pipe(Effect.option, Effect.scoped)
-          if (Option.isNone(collected)) return undefined
-          const [stdout, exitCode] = collected.value
-          return Number(exitCode) === 0 ? stdout : undefined
-        })).pipe(Effect.catch(() => Effect.succeed(undefined)))
+                handle.value.exitCode,
+              ],
+              { concurrency: 'unbounded' },
+            ).pipe(Effect.option, Effect.scoped)
+            if (Option.isNone(collected)) return undefined
+            const [stdout, exitCode] = collected.value
+            return Number(exitCode) === 0 ? stdout : undefined
+          }),
+        ).pipe(Effect.catch(() => Effect.succeed(undefined)))
 
       const volume = (): Effect.Effect<{ path: string; totalBytes: number; availableBytes: number }, DiskFailure, Kernel> =>
         Effect.gen(function* () {
@@ -228,25 +230,33 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           const [workspaces, titles, caches, configured] = yield* Effect.all([workspaceRows(), titleMap(), knownCaches(), Ref.get(configuredRoots)], {
             concurrency: 'unbounded',
           })
-          const workspaceRoots = workspaces.map(
-            (row): DiskRoot => ({
-              id: `workspace:${row.thread}`,
-              path: row.path,
-              label: titles.get(row.thread) ?? row.project.split('/').filter(part => part !== '').at(-1) ?? row.thread,
-              kind: 'thread',
-              source: 'workspace',
-              thread: row.thread,
-            }),
-          )
-          const configRoots = configured.map(
-            (root): DiskRoot => ({
-              id: `config:${root.path}`,
-              path: root.path,
-              label: root.label ?? (root.path.split('/').filter(part => part !== '').at(-1) ?? root.path),
-              kind: root.kind ?? 'other',
-              source: 'config',
-            }),
-          )
+          const workspaceRoots = workspaces.map((row): DiskRoot => ({
+            id: `workspace:${row.thread}`,
+            path: row.path,
+            label:
+              titles.get(row.thread) ??
+              row.project
+                .split('/')
+                .filter(part => part !== '')
+                .at(-1) ??
+              row.thread,
+            kind: 'thread',
+            source: 'workspace',
+            thread: row.thread,
+          }))
+          const configRoots = configured.map((root): DiskRoot => ({
+            id: `config:${root.path}`,
+            path: root.path,
+            label:
+              root.label ??
+              root.path
+                .split('/')
+                .filter(part => part !== '')
+                .at(-1) ??
+              root.path,
+            kind: root.kind ?? 'other',
+            source: 'config',
+          }))
           return [...workspaceRoots, ...configRoots, ...caches.roots]
         })
 
@@ -322,9 +332,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           if (started) return
           yield* Ref.set(watcherStarted, true)
           const interval = options.watchIntervalMs ?? 5 * 60_000
-          yield* Effect.forkDetach(
-            Effect.forever(Effect.andThen(Effect.sleep(interval), watchOnce())),
-          )
+          yield* Effect.forkDetach(Effect.forever(Effect.andThen(Effect.sleep(interval), watchOnce())))
         })
 
       const runningProcess = (rows: ReadonlyArray<{ name: string; cwd: string; status: string }>, rootPath: string): string | null =>
@@ -336,7 +344,11 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
         return now - thread.lastWriteAt < settings.liveWriteMs ? 'idle' : 'stale'
       }
 
-      const withLiveness = (threads: ReadonlyArray<DiskThread>, rows: ReadonlyArray<{ name: string; cwd: string; status: string }>, now: number): ReadonlyArray<DiskThread> =>
+      const withLiveness = (
+        threads: ReadonlyArray<DiskThread>,
+        rows: ReadonlyArray<{ name: string; cwd: string; status: string }>,
+        now: number,
+      ): ReadonlyArray<DiskThread> =>
         threads.map(thread => {
           const running = runningProcess(rows, thread.path)
           const state = livenessState(thread, running, now)
@@ -358,22 +370,20 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
       ): ReadonlyArray<DiskThread> => {
         const threads = roots
           .filter(usage => usage.root.kind === 'thread' && usage.root.thread !== undefined)
-          .map(
-            (usage): DiskThread => ({
-              thread: usage.root.thread ?? '',
-              title: titles.get(usage.root.thread ?? '') ?? usage.root.label,
-              rootId: usage.root.id,
-              path: usage.root.path,
-              state: 'unknown',
-              blocked: null,
-              sizeBytes: usage.sizeBytes,
-              allocatedBytes: usage.sizeBytes,
-              uniqueBytes: usage.uniqueBytes,
-              sharedBytes: usage.sharedBytes,
-              roles: usage.roles,
-              lastWriteAt: usage.lastWriteMs,
-            }),
-          )
+          .map((usage): DiskThread => ({
+            thread: usage.root.thread ?? '',
+            title: titles.get(usage.root.thread ?? '') ?? usage.root.label,
+            rootId: usage.root.id,
+            path: usage.root.path,
+            state: 'unknown',
+            blocked: null,
+            sizeBytes: usage.sizeBytes,
+            allocatedBytes: usage.sizeBytes,
+            uniqueBytes: usage.uniqueBytes,
+            sharedBytes: usage.sharedBytes,
+            roles: usage.roles,
+            lastWriteAt: usage.lastWriteMs,
+          }))
         return withLiveness(threads, rows, now)
       }
 
@@ -577,7 +587,13 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one store prune per receipt row
           for (const item of receipt.items) {
             const text = yield* run('pnpm', ['store', 'prune'])
-            if (text === undefined) failed.push({ id: item.id, label: item.label, reason: 'pnpm store prune did not answer', hint: 'Run `pnpm store prune` in a shell to see the error.' })
+            if (text === undefined)
+              failed.push({
+                id: item.id,
+                label: item.label,
+                reason: 'pnpm store prune did not answer',
+                hint: 'Run `pnpm store prune` in a shell to see the error.',
+              })
             else removed.push({ id: item.id, label: item.label, bytes: item.uniqueBytes })
           }
           const after = yield* volume().pipe(
@@ -672,7 +688,13 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
             root: {
               id: `config:${absolute}`,
               path: absolute,
-              label: input.label ?? (absolute.split('/').filter(part => part !== '').at(-1) ?? absolute),
+              label:
+                input.label ??
+                absolute
+                  .split('/')
+                  .filter(part => part !== '')
+                  .at(-1) ??
+                absolute,
               kind: input.kind ?? ('other' as const),
               source: 'config' as const,
             },

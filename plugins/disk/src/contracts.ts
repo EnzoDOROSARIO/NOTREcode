@@ -39,7 +39,9 @@ export const DiskThread = Schema.Struct({
   title: Schema.String,
   rootId: Schema.String,
   path: Schema.String,
-  state: DiskThreadState.annotate({ description: '`running` a turn is executing, `idle` written recently, `stale` not for a while, `unknown` nobody could tell.' }),
+  state: DiskThreadState.annotate({
+    description: '`running` a turn is executing, `idle` written recently, `stale` not for a while, `unknown` nobody could tell.',
+  }),
   blocked: Schema.NullOr(Schema.String).annotate({ description: 'Why this row cannot be reclaimed now; null when it can.' }),
   sizeBytes: Bytes,
   allocatedBytes: Bytes,
@@ -56,7 +58,9 @@ export const DiskStore = Schema.Struct({
   path: Schema.String,
   kind: Schema.Literals(['package-store', 'compile-cache', 'harness-cache']),
   sizeBytes: Bytes,
-  reclaimableBytes: Schema.NullOr(Bytes).annotate({ description: 'What the store’s owner says its own cleanup would free; null when the owner cannot answer.' }),
+  reclaimableBytes: Schema.NullOr(Bytes).annotate({
+    description: 'What the store’s owner says its own cleanup would free; null when the owner cannot answer.',
+  }),
   owner: Schema.String.annotate({ description: 'The command that cleans it, in a person’s words.' }),
   hint: Schema.String,
 })
@@ -70,7 +74,9 @@ const DiskScan = Schema.Struct({
   elapsedMs: Schema.NullOr(Bytes),
   files: Bytes,
   dirs: Bytes,
-  roots: Schema.Array(Schema.Struct({ rootId: Schema.String, at: Schema.NullOr(Millis) })).annotate({ description: 'One per root: how old its numbers are. The header shows the oldest.' }),
+  roots: Schema.Array(Schema.Struct({ rootId: Schema.String, at: Schema.NullOr(Millis) })).annotate({
+    description: 'One per root: how old its numbers are. The header shows the oldest.',
+  }),
   errors: Schema.Array(Schema.Struct({ path: Schema.String, reason: Schema.String })),
   truncated: Schema.Boolean.annotate({ description: 'True when the walk stopped at its file budget; the totals are a floor, not the whole tree.' }),
   accuracy: Schema.Literals(['exact', 'estimated']).annotate({
@@ -190,7 +196,9 @@ const DiskConfig = Schema.Struct({
   staleAfterMs: Schema.optionalKey(Bytes).annotate({ description: 'Show the snapshot as stale after this long. Default 10 minutes.' }),
   liveWriteMs: Schema.optionalKey(Bytes).annotate({ description: 'A root written this recently counts as live. Default 10 minutes.' }),
   maxFiles: Schema.optionalKey(Bytes).annotate({ description: 'Stop a walk after this many files and mark it partial. Default 2 000 000.' }),
-  includeCaches: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Measure the shared caches maocode knows (the pnpm store, the compile cache). Default on.' }),
+  includeCaches: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Measure the shared caches maocode knows (the pnpm store, the compile cache). Default on.',
+  }),
 })
 export type DiskConfig = typeof DiskConfig.Type
 

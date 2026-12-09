@@ -47,10 +47,7 @@ export const previewPrune = (input: PreviewInput): DiskReceipt => {
     skipped,
     uniqueBytes: setBytes,
     setBytes,
-    staysSharedBytes: Math.max(
-      0,
-      items.reduce((sum, item) => sum + item.sizeBytes, 0) - setBytes,
-    ),
+    staysSharedBytes: Math.max(0, items.reduce((sum, item) => sum + item.sizeBytes, 0) - setBytes),
     expectedFreeBytes: setBytes,
     permanent: true,
     scannedAt: input.scannedAt,

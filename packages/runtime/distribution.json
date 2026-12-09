@@ -142,14 +142,7 @@
     "@maocode/tui",
     "@maocode/web-auth"
   ],
-  "bootstrap": [
-    "@maocode/config",
-    "@maocode/events-bus",
-    "@maocode/mcp",
-    "@maocode/plugin-manager",
-    "@maocode/storage-sqlite",
-    "@maocode/toolchain"
-  ],
+  "bootstrap": ["@maocode/config", "@maocode/events-bus", "@maocode/mcp", "@maocode/plugin-manager", "@maocode/storage-sqlite", "@maocode/toolchain"],
   "offline": [
     "@maocode/agent-loop",
     "@maocode/inbox",

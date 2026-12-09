@@ -9,7 +9,9 @@ import { makeDiskPlugin } from '../src/plugin.ts'
 const a = defineOperation({ id: 'workspaces.list', kind: 'query', description: 'test', input: Schema.Struct({}), output: Schema.Json })
 const b = defineOperation({ id: 'threads.list', kind: 'query', description: 'test', input: Schema.Struct({}), output: Schema.Json })
 const standIns = definePlugin({
-  id: 'probe-stand-ins', version: '1.0.0', operations: [a, b],
+  id: 'probe-stand-ins',
+  version: '1.0.0',
+  operations: [a, b],
   setup: Effect.succeed([
     contribute(a).impl({ name: 'rows', strength: 'default', run: () => Effect.succeed([]) }),
     contribute(b).impl({ name: 'rows', strength: 'default', run: () => Effect.succeed({ threads: [], next: null }) }),

@@ -92,7 +92,10 @@ export default defineScenes({
       fixtures: [
         {
           operation: 'disk.usage',
-          reply: { ok: true, output: { ...populated, volume: { ...volume, availableBytes: g(320) }, threads: [], stores: [], unattributed: [], ledger: [], roots: [] } },
+          reply: {
+            ok: true,
+            output: { ...populated, volume: { ...volume, availableBytes: g(320) }, threads: [], stores: [], unattributed: [], ledger: [], roots: [] },
+          },
         },
       ],
     },
@@ -102,7 +105,12 @@ export default defineScenes({
       label: 'The walk could not read the volume',
       state: 'error',
       viewport: 'desktop',
-      fixtures: [{ operation: 'disk.usage', reply: { ok: false, error: 'DiskFailure: the free space of this machine could not be read — load the host-monitor built-in' } }],
+      fixtures: [
+        {
+          operation: 'disk.usage',
+          reply: { ok: false, error: 'DiskFailure: the free space of this machine could not be read — load the host-monitor built-in' },
+        },
+      ],
     },
     {
       id: 'disk-populated',

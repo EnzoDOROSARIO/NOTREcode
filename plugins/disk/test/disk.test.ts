@@ -138,8 +138,18 @@ describe('the disk plugin', () => {
       const filename = yield* databaseFile
       const tree = yield* makeTree
       yield* Effect.gen(function* () {
-        const fixtures: Fixtures = { workspaces: [{ thread: 't1', path: tree.one, project: '/project' }], processes: [], removed: [], volume: { availableBytes: 40 * gib }, notifications: [], resolved: [] }
-        const kernel = yield* makeKernel([standIns(fixtures), makeDiskPlugin({ liveWriteMs: 0, staleAfterMs: 60 * 60_000, scan: true, includeCaches: false, inlineScan: true })])
+        const fixtures: Fixtures = {
+          workspaces: [{ thread: 't1', path: tree.one, project: '/project' }],
+          processes: [],
+          removed: [],
+          volume: { availableBytes: 40 * gib },
+          notifications: [],
+          resolved: [],
+        }
+        const kernel = yield* makeKernel([
+          standIns(fixtures),
+          makeDiskPlugin({ liveWriteMs: 0, staleAfterMs: 60 * 60_000, scan: true, includeCaches: false, inlineScan: true }),
+        ])
         const usage = yield* firstUsage(kernel)
         assert.notStrictEqual(usage.scan.at, null, 'the inline walk has a snapshot by the first read')
         assert.strictEqual(usage.threads.length, 1)
@@ -158,7 +168,7 @@ describe('the disk plugin', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-  it.live('answers a leftover\'s bytes by path, null when the walk did not measure it, and judges liveness fail-closed', () =>
+  it.live("answers a leftover's bytes by path, null when the walk did not measure it, and judges liveness fail-closed", () =>
     Effect.gen(function* () {
       const filename = yield* databaseFile
       const tree = yield* makeTree
@@ -174,7 +184,10 @@ describe('the disk plugin', () => {
           notifications: [],
           resolved: [],
         }
-        const kernel = yield* makeKernel([standIns(fixtures), makeDiskPlugin({ liveWriteMs: 0, staleAfterMs: 60 * 60_000, scan: true, includeCaches: false, inlineScan: true })])
+        const kernel = yield* makeKernel([
+          standIns(fixtures),
+          makeDiskPlugin({ liveWriteMs: 0, staleAfterMs: 60 * 60_000, scan: true, includeCaches: false, inlineScan: true }),
+        ])
         yield* firstUsage(kernel)
         const sizes = yield* kernel.invoke(diskSizes, { paths: [tree.one, '/not/measured'] })
         const measured = sizes.sizes.find(row => row.path === tree.one)
@@ -202,11 +215,23 @@ describe('the disk plugin', () => {
       const filename = yield* databaseFile
       const tree = yield* makeTree
       yield* Effect.gen(function* () {
-        const fixtures: Fixtures = { workspaces: [{ thread: 't1', path: tree.one, project: '/project' }], processes: [], removed: [], volume: { availableBytes: 40 * gib }, notifications: [], resolved: [] }
-        const kernel = yield* makeKernel([standIns(fixtures), makeDiskPlugin({ liveWriteMs: 0, staleAfterMs: 60 * 60_000, scan: true, includeCaches: false, inlineScan: true })])
+        const fixtures: Fixtures = {
+          workspaces: [{ thread: 't1', path: tree.one, project: '/project' }],
+          processes: [],
+          removed: [],
+          volume: { availableBytes: 40 * gib },
+          notifications: [],
+          resolved: [],
+        }
+        const kernel = yield* makeKernel([
+          standIns(fixtures),
+          makeDiskPlugin({ liveWriteMs: 0, staleAfterMs: 60 * 60_000, scan: true, includeCaches: false, inlineScan: true }),
+        ])
         yield* firstUsage(kernel)
         const asAgent = yield* Effect.flip(
-          kernel.invoke(diskReclaim, { kind: 'store-prune', ids: ['cache:none'], expectedFreeBytes: 0, confirm: true }).pipe(withInvocation(agent('coder', { correlationId: 'test-disk-agent' }))),
+          kernel
+            .invoke(diskReclaim, { kind: 'store-prune', ids: ['cache:none'], expectedFreeBytes: 0, confirm: true })
+            .pipe(withInvocation(agent('coder', { correlationId: 'test-disk-agent' }))),
         )
         if (asAgent._tag !== 'DiskReclaimRefused') assert.fail(`expected a refusal, got ${asAgent._tag}`)
         assert.strictEqual(asAgent.reason, 'not-a-person')
@@ -259,8 +284,18 @@ describe('the disk plugin', () => {
       const filename = yield* databaseFile
       const tree = yield* makeTree
       yield* Effect.gen(function* () {
-        const fixtures: Fixtures = { workspaces: [{ thread: 't1', path: tree.one, project: '/project' }], processes: [], removed: [], volume: { availableBytes: 40 * gib }, notifications: [], resolved: [] }
-        const kernel = yield* makeKernel([standIns(fixtures), makeDiskPlugin({ liveWriteMs: 0, staleAfterMs: 60 * 60_000, scan: true, includeCaches: false, inlineScan: true })])
+        const fixtures: Fixtures = {
+          workspaces: [{ thread: 't1', path: tree.one, project: '/project' }],
+          processes: [],
+          removed: [],
+          volume: { availableBytes: 40 * gib },
+          notifications: [],
+          resolved: [],
+        }
+        const kernel = yield* makeKernel([
+          standIns(fixtures),
+          makeDiskPlugin({ liveWriteMs: 0, staleAfterMs: 60 * 60_000, scan: true, includeCaches: false, inlineScan: true }),
+        ])
         yield* firstUsage(kernel)
         const headroom = yield* kernel.invoke(diskHeadroom, { needBytes: 100 * gib })
         assert.isFalse(headroom.fits)
