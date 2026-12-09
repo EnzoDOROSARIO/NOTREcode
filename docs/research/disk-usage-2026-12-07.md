@@ -27,7 +27,7 @@ yourself instead of letting agents pick paths. then your disk view can name ever
 | One `node_modules` per workspace | **143 GB** across 78 trees at depth ≤ 2 (of the 181 GB total) | `find … -name node_modules -print0 \| xargs -0 du -s -m` summed |
 | Thread `.tmp` scratch folders | **0.5 GB** total | `du -s -m …/*/.tmp` summed |
 
-Caveat on the numbers: the 19:08 cleanup already removed the worst offenders, so every cache reading above is *after* the fire. The owner's report of a 48 GB Node compile cache is therefore **unverified** — the two compile caches measurable now are 185 MB and 364 MB — and a pre-cleanup snapshot would be the only way to check it. What the readings do show is the shape of the problem: ~181 GB in thread workspaces, ~22 GB in one shared store, and a volume at 86 %.
+Caveat on the numbers: the 19:08 cleanup already removed the worst offenders, so every cache reading above is *after* the fire. The 48 GB Node compile cache is **measured, since deleted**: the r82-disk helper measured it before removing it on 2026-12-07 (lead's report, 19:0x; not re-verifiable here because the directory is gone — the two compile caches left today are 185 MB and 364 MB). That one figure is why the shared caches are measured and shown beside the thread workspaces instead of being ignored. What the readings do show is the shape of the problem: ~181 GB in thread workspaces, ~22 GB in one shared store, and a volume at 86 %.
 
 What went wrong, stated as the person's pain: nobody could answer *which thread* used the space, *what inside it* (checkout,
 dependencies, scratch, artifacts), *how much would deleting it actually free* when most of it is hard-linked to the pnpm
@@ -266,11 +266,13 @@ days), `unknown` (the liveness check could not answer — treated as running for
 3. **On-disk bytes, not apparent bytes:** use the allocated block count (`stat` blocks × block size) where the platform
    reports it; a JS `stat` walk that reports logical size lies about sparse files and compressed volumes. `--apparent`
    shows the logical sum for comparison (ncdu's toggle), and any root where blocks are unavailable is labelled logical.
-4. **APFS clones:** a full clone (Finder "Duplicate", `cp -c`) shares extents and cannot be detected from a JS/Effect
-   walk; partial clones cannot be counted even by native tools (DaisyDisk says so itself). Clone accounting is therefore
-   **estimated** on a volume whose platform reports clones, bounded by comparing the sum of every root's on-disk bytes
-   with the volume's `usedBytes`; the difference is shown as "shared with clones/snapshots (estimated)". After a reclaim
-   the measured `availableBytes` delta is the truth, and the receipt says it replaced the estimate.
+4. **Clones (APFS) and reflinks (btrfs):** a full clone (`cp -c`, Finder "Duplicate") or a btrfs reflink shares
+   extents and cannot be detected from a JS/Effect walk; partial clones cannot be counted even by native tools
+   (DaisyDisk says so itself). The rule is the same on both platforms: hard links are counted exactly (inode holder
+   sets), and a copy-on-write copy is two files that look independent to the walk, so the volume says **estimated**
+   (macOS: APFS; Linux: `stat -f -c %T` reporting btrfs), bounded by comparing every root's on-disk bytes with the
+   volume's `usedBytes`. After a reclaim the measured `availableBytes` delta is the truth, and the receipt says it
+   replaced the estimate.
 5. **The store is not deletable by us:** a shared store's `reclaimableBytes` comes from its owner (for pnpm, the answer
    its own prune reports or the size of unreferenced packages; for the Node compile cache, entries whose source hash is
    gone). The plugin shows the number and runs the owner's prune; it never walks a store and deletes store files.
@@ -335,10 +337,11 @@ irreversible large action and gets the strictest preview.
    reason (live session, recent write, unknown owner, unintegrated work), the **rebuild cost** per item ("dependencies:
    `pnpm install`, ~40 s measured" — the column that turns reclaim into a real tradeoff), and the snapshot's per-root
    age. This is the receipt DaisyDisk's tray, Nix's `--print-dead` and Docker's cleanup sheet converge on.
-3. **Confirm** requires `confirm: true`, the preview's `expectedFreeBytes`, and a token only a person's confirmation can
-   mint; an agent gets `disk.preview` and `disk.reclaim` refuses without that token (the agent is also the workspace
-   owner, so it must never self-authorize — plugin rule 2, decision made by a person). A mismatch (the volume, an item or
-   its owner changed) returns a fresh preview and changes nothing.
+3. **Confirm** requires `confirm: true` and the preview's `expectedFreeBytes`. There is no second token system:
+   `disk.reclaim` is a write operation whose description says a person runs it, and the kernel's human-only approval
+   path gates it (the same gate `host.kill` uses; plugin rule 2, one concern, one system). An agent gets `disk.preview`
+   and `disk.headroom` and is refused the removal. A mismatch (the volume, an item or its owner changed) returns a fresh
+   preview and changes nothing.
 4. **Execute** through the owner, re-validating every gate at execution time, not at preview time (minutes pass between
    confirm and delete): workspace tree → `workspaces.remove` (which already refuses unintegrated work unless forced);
    dependencies/scratch/artifacts → the plugin's own removal of *only* those roles, inside the workspace it validated,
@@ -403,7 +406,7 @@ an agent tool:
    path (from the supervisor's records, not a `lsof` scrape if avoidable); a write within the window; unknown owner →
    protected. A lease (`disk lease <root>`) is the explicit way for an external harness to hold a root.
 4. **Agents get read and propose, never self-authorize**: `disk.usage`, `disk.preview`, `disk.headroom` are open to an
-   agent; `disk.reclaim` needs a token a person's confirmation mints. The preventative verb (`disk.headroom`) is the more
+   agent; `disk.reclaim` is human-only through the existing approval path. The preventative verb (`disk.headroom`) is the more
    valuable one: a heavy install asks "is there room for this build" before it fills the disk.
 
 3. **Scale**: 500 roots, ~1 M files, one walk; the snapshot table is bounded (one row per directory, pruned when a root
@@ -414,10 +417,15 @@ an agent tool:
    the same; reflinks are the Linux clone case and share the same "estimated" label).
 5. **Privacy**: paths are local, never sent to a model or a peer by default; a paired host's view needs the `disk` grant
    the host-monitor reads already use (peer operation `peers.disk.usage`), and the receipt never includes file contents.
-6. **Open**: whether a thread's `node_modules` should be reclaimed by the plugin or always rebuilt from the recipe (the
-   latter is safer and slower); whether the first release walks the volume's *whole* home or only declared roots (owned,
-   bounded, no Full Disk Access); whether the dependency tree belongs in the workspace recipe at all (a shared store
-   per project would make most of the problem disappear — Vibe's compaction idea, a plan row of its own).
+6. **Decided (lead, 2026-12-07)**: the first release measures **only declared roots** — each thread workspace from
+   `workspaces.list`, the caches maocode knows (the pnpm store path and the Node compile cache), and any folder a person
+   assigns. No whole-home walk and no Full Disk Access; walking everything is a later setting, not the default, because
+   the owned, bounded set is what the plugin can attribute and what a person can confirm.
+7. **Open**: whether a thread's `node_modules` should be reclaimed by the plugin or always rebuilt from the recipe (the
+   latter is safer and slower); whether the dependency tree belongs in the workspace recipe at all (a shared store per
+   project would make most of the problem disappear — Vibe's compaction idea, a plan row of its own); directory-level
+   incremental reuse (v1 caches the snapshot and walks in the background, a measured full walk first — see
+   `bench/disk-walk`).
 
 ## 7. Adopt / adapt / reject log (adopt-from-reference)
 
@@ -436,7 +444,7 @@ an agent tool:
 | Per-session space ledger (delta over time) | Vibe answer | **adopt** | Turns cleanup into policy; nearly free from snapshots | snapshot diff rows | test: two snapshots yield a delta |
 | Reclaim ledger: promised vs measured bytes, rolling error per kind | Vibe round 2 | **adopt** | The numbers are the weak part; the ledger is the cheapest guard | `disk.reclaimLedger` | test: promised 10, measured 4 → error recorded |
 | Rebuild cost per reclaim item | Vibe round 2 | **adopt** | Turns reclaim into a real tradeoff ("deps: `pnpm install`, ~40 s") | preview receipt | test: cost present for dependencies |
-| Reclaim only on a person-minted token; agents get read + propose + headroom | Sol and Vibe round 2; plugin rule 2 | **adopt** | The agent is also the workspace owner and must not self-authorize | `disk.reclaim`, `disk.headroom` | test: agent call without token refused |
+| Reclaim only through the human-only approval path; agents get read + propose + headroom | Sol and Vibe round 2; plugin rule 2 | **adopt** | The agent is also the workspace owner and must not self-authorize | `disk.reclaim`, `disk.headroom` | test: an agent's call is refused, a person's goes through |
 | Separate store-prune flow and confirm from session reclaim | Vibe round 2 | **adopt** | Mixed confirmation is how a week gets bricked | panel + CLI | test: one flow cannot carry both kinds |
 | Trash as the removal default | Vibe round 1 (dropped in round 2) | **reject** | On the same volume trash frees nothing; the big items are regenerable | — | — |
 | Pre-checked "select idle and large" | Vibe round 2 | **reject** | A pre-checked destructive set is "prune everything" with a hat | ranked suggestion line instead | — |
@@ -491,7 +499,8 @@ per-item owner markers and execution-time revalidation, the full-disk path, `dis
 ## 9. Decision and next step
 
 Recorded as `CANDIDATE` in [plans/work/README.md](../../plans/work/README.md) row 27 and as VISION line 30 in section 5.
-Nothing is built; code starts only on the lead's go.
+Go received 2026-12-07 22:1x: declared roots only, the existing human-only approval path, Linux/btrfs labelled, the walk
+measured on the real 152 workspaces into `bench/disk-walk`, and the panel held to a visual council median ≥ 8.
 
 Phase 2 scope, in build order (each with the test that fails first):
 
@@ -500,7 +509,7 @@ Phase 2 scope, in build order (each with the test that fails first):
    blocks with a logical fallback, incremental reuse by directory stamp plus a periodic reconcile, and the per-root
    snapshot. Tests: two hard-linked roots, a clone marked estimated, sparse file, roles, an unchanged rescan reuses.
 2. **Liveness and preview** (`disk.preview`, `disk.reclaim`): fail-closed protection (running turn, supervised process
-   cwd, write window, unknown owner), the receipt with rebuild cost and skipped reasons, the person-minted token, the
+   cwd, write window, unknown owner), the receipt with rebuild cost and skipped reasons, the human-only gate,
    separate store flow, execution-time revalidation with owner markers, and the measured-after delta.
 3. **The warning** (`disk.lowSpace` through `notify.publish`): one notice per crossing per day, the recovery resolve, the
    re-arm, and the empty/error states when no notifier is loaded.

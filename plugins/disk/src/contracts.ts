@@ -1,0 +1,300 @@
+/**
+ * The disk plugin's operations: what each root costs, what deleting it would really free, and the preview a person
+ * confirms before anything is removed. Sizes are on-disk bytes; `shared` counts bytes another root still holds, so
+ * `unique + shared` is the size and only `unique` (or a set whose every holder is selected) dies with a removal.
+ */
+
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+
+const Bytes = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+export const DiskRole = Schema.Literals(['checkout', 'dependencies', 'scratch', 'artifacts'])
+export type DiskRole = typeof DiskRole.Type
+
+export const RoleBytes = Schema.Struct({
+  checkout: Bytes.annotate({ description: 'The checkout itself: sources, history and anything unrecognised.' }),
+  dependencies: Bytes.annotate({ description: 'Installed dependency trees (`node_modules`, `.venv`, `vendor`).' }),
+  scratch: Bytes.annotate({ description: 'Scratch folders (`.tmp`, `tmp`).' }),
+  artifacts: Bytes.annotate({ description: 'Build output, caches and logs (`dist`, `build`, `.next`, `coverage`, `target`).' }),
+})
+export type RoleBytes = typeof RoleBytes.Type
+
+export const DiskRootKind = Schema.Literals(['thread', 'store', 'artifacts', 'other'])
+export type DiskRootKind = typeof DiskRootKind.Type
+
+/** Where a root came from: a thread's workspace record, the plugin's own settings, or a cache maocode knows. */
+export const DiskRootSource = Schema.Literals(['workspace', 'config', 'cache', 'artifact'])
+export type DiskRootSource = typeof DiskRootSource.Type
+
+export const DiskRoot = Schema.Struct({
+  id: Schema.String.annotate({ description: 'Stable id: the source, the kind and the real path.' }),
+  path: Schema.String.annotate({ description: 'Absolute, real path of the folder measured.' }),
+  label: Schema.String.annotate({ description: 'What a person calls it: a thread title, or the store’s name.' }),
+  kind: DiskRootKind,
+  source: DiskRootSource,
+  thread: Schema.optionalKey(Schema.String).annotate({ description: 'The thread this root belongs to, when it belongs to one.' }),
+})
+export type DiskRoot = typeof DiskRoot.Type
+
+export const DiskThreadState = Schema.Literals(['running', 'idle', 'stale', 'unknown'])
+export type DiskThreadState = typeof DiskThreadState.Type
+
+export const DiskThread = Schema.Struct({
+  thread: Schema.String,
+  title: Schema.String,
+  rootId: Schema.String,
+  path: Schema.String,
+  state: DiskThreadState.annotate({ description: '`running` a turn is executing, `idle` written recently, `stale` not for a while, `unknown` nobody could tell.' }),
+  blocked: Schema.NullOr(Schema.String).annotate({ description: 'Why this row cannot be reclaimed now; null when it can.' }),
+  sizeBytes: Bytes,
+  allocatedBytes: Bytes,
+  uniqueBytes: Bytes.annotate({ description: 'Bytes whose only holder is this root: what deleting it alone frees.' }),
+  sharedBytes: Bytes.annotate({ description: 'Bytes another root also holds; deleting this root alone frees none of them.' }),
+  roles: RoleBytes,
+  lastWriteAt: Schema.NullOr(Millis),
+})
+export type DiskThread = typeof DiskThread.Type
+
+export const DiskStore = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  path: Schema.String,
+  kind: Schema.Literals(['package-store', 'compile-cache', 'harness-cache']),
+  sizeBytes: Bytes,
+  reclaimableBytes: Schema.NullOr(Bytes).annotate({ description: 'What the store’s owner says its own cleanup would free; null when the owner cannot answer.' }),
+  owner: Schema.String.annotate({ description: 'The command that cleans it, in a person’s words.' }),
+  hint: Schema.String,
+})
+export type DiskStore = typeof DiskStore.Type
+
+export const DiskVolume = Schema.Struct({
+  path: Schema.String,
+  totalBytes: Bytes,
+  availableBytes: Bytes,
+  floorBytes: Bytes.annotate({ description: 'Free space below which the warning fires.' }),
+})
+export type DiskVolume = typeof DiskVolume.Type
+
+export const DiskScanState = Schema.Literals(['idle', 'queued', 'running', 'done', 'partial', 'failed'])
+export type DiskScanState = typeof DiskScanState.Type
+
+export const DiskRootAge = Schema.Struct({ rootId: Schema.String, at: Schema.NullOr(Millis) })
+
+export const DiskScan = Schema.Struct({
+  state: DiskScanState,
+  mode: Schema.Literals(['full', 'cached']),
+  at: Schema.NullOr(Millis).annotate({ description: 'When the walk last finished.' }),
+  startedAt: Schema.NullOr(Millis),
+  elapsedMs: Schema.NullOr(Bytes),
+  files: Bytes,
+  dirs: Bytes,
+  roots: Schema.Array(DiskRootAge).annotate({ description: 'One per root: how old its numbers are. The header shows the oldest.' }),
+  errors: Schema.Array(Schema.Struct({ path: Schema.String, reason: Schema.String })),
+  truncated: Schema.Boolean.annotate({ description: 'True when the walk stopped at its file budget; the totals are a floor, not the whole tree.' }),
+  accuracy: Schema.Literals(['exact', 'estimated']).annotate({
+    description: '`estimated` when the volume shares bytes the walk cannot see (APFS or btrfs clones), so unique sizes are an upper bound.',
+  }),
+  uncertainty: Schema.NullOr(Schema.String).annotate({ description: 'What makes the numbers estimated, in one sentence, when they are.' }),
+})
+export type DiskScan = typeof DiskScan.Type
+
+export const DiskLedgerRow = Schema.Struct({
+  at: Millis,
+  kind: Schema.String,
+  items: Schema.Int,
+  promisedBytes: Bytes,
+  freedBytes: Bytes,
+})
+export type DiskLedgerRow = typeof DiskLedgerRow.Type
+
+export const DiskUsage = Schema.Struct({
+  volume: DiskVolume,
+  threads: Schema.Array(DiskThread),
+  stores: Schema.Array(DiskStore),
+  unattributed: Schema.Array(
+    Schema.Struct({
+      path: Schema.String,
+      label: Schema.String,
+      sizeBytes: Bytes,
+      hint: Schema.String,
+    }),
+  ),
+  scan: DiskScan,
+  ledger: Schema.Array(DiskLedgerRow).annotate({ description: 'The last reclaims: what was promised and what was freed.' }),
+  roots: Schema.Array(DiskRoot),
+})
+export type DiskUsage = typeof DiskUsage.Type
+
+export const ReclaimKind = Schema.Literals(['thread-workspace', 'thread-dependencies', 'thread-scratch', 'thread-artifacts', 'store-prune'])
+export type ReclaimKind = typeof ReclaimKind.Type
+
+export const DiskReceiptItem = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  kind: ReclaimKind,
+  path: Schema.NullOr(Schema.String),
+  sizeBytes: Bytes,
+  uniqueBytes: Bytes.annotate({ description: 'Bytes that die with this one item.' }),
+  setBytes: Bytes.annotate({ description: 'Bytes that die with the whole selection.' }),
+  rebuild: Schema.NullOr(Schema.String).annotate({ description: 'What it costs to get this back, when it is regenerable.' }),
+  permanent: Schema.Boolean.annotate({ description: 'True when the removal is permanent; false when it moves to the trash.' }),
+})
+export type DiskReceiptItem = typeof DiskReceiptItem.Type
+
+export const DiskSkipped = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  reason: Schema.Literals(['running', 'recent-write', 'unknown-owner', 'unintegrated', 'outside-root', 'not-found']),
+  detail: Schema.String,
+  action: Schema.NullOr(Schema.String).annotate({ description: 'The one thing that would unblock it, e.g. “reclaim at end of turn”.' }),
+})
+export type DiskSkipped = typeof DiskSkipped.Type
+
+export const DiskReceipt = Schema.Struct({
+  kind: ReclaimKind,
+  items: Schema.Array(DiskReceiptItem),
+  skipped: Schema.Array(DiskSkipped),
+  uniqueBytes: Bytes,
+  setBytes: Bytes,
+  staysSharedBytes: Bytes.annotate({ description: 'Bytes the selection holds but something else still holds too; removing it frees none of them.' }),
+  expectedFreeBytes: Bytes.annotate({ description: 'What the person is told will be freed; the reclaim must carry it back unchanged.' }),
+  permanent: Schema.Boolean,
+  scannedAt: Schema.NullOr(Millis),
+  stale: Schema.Boolean,
+})
+export type DiskReceipt = typeof DiskReceipt.Type
+
+export const DiskReclaimResult = Schema.Struct({
+  kind: ReclaimKind,
+  removed: Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String, bytes: Bytes })),
+  failed: Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String, reason: Schema.String, hint: Schema.String })),
+  promisedBytes: Bytes,
+  freedBytes: Bytes.annotate({ description: 'The measured change in free space at settle; the only number that is true.' }),
+})
+export type DiskReclaimResult = typeof DiskReclaimResult.Type
+
+export class DiskFailure extends Schema.TaggedError<DiskFailure>()('DiskFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class DiskReclaimRefused extends Schema.TaggedError<DiskReclaimRefused>()('DiskReclaimRefused', {
+  reason: Schema.Literals(['not-a-person', 'no-confirm', 'stale-preview', 'expected-bytes', 'live', 'not-found', 'outside-root', 'failed']),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** One configured extra root: a folder a harness outside maocode uses, or a cache with a label. */
+export const DiskRootSetting = Schema.Struct({
+  path: Schema.NonEmptyString.annotate({ description: 'Absolute path of the folder to measure.' }),
+  label: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'What to call it; the folder name by default.' }),
+  kind: Schema.optionalKey(DiskRootKind),
+})
+
+const DiskConfig = Schema.Struct({
+  roots: Schema.optionalKey(Schema.Array(DiskRootSetting)).annotate({
+    description: 'Extra folders to measure (one `path`, optional `label` and `kind` each), beside each thread’s workspace and the caches maocode knows.',
+  }),
+  floorBytes: Schema.optionalKey(Bytes).annotate({ description: 'Free space below which `disk.lowSpace` fires. Default 15 GiB.' }),
+  percentFloor: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))).annotate({
+    description: 'Free space percentage below which the warning fires. Default 5.',
+  }),
+  warn: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Publish a notice when free space crosses the floor. Default on.' }),
+  scan: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Walk the roots in the background while somebody reads. Default on.' }),
+  staleAfterMs: Schema.optionalKey(Bytes).annotate({ description: 'Show the snapshot as stale after this long. Default 10 minutes.' }),
+  liveWriteMs: Schema.optionalKey(Bytes).annotate({ description: 'A root written this recently counts as live. Default 10 minutes.' }),
+  maxFiles: Schema.optionalKey(Bytes).annotate({ description: 'Stop a walk after this many files and mark it partial. Default 2 000 000.' }),
+  includeCaches: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Measure the shared caches maocode knows (the pnpm store, the compile cache). Default on.' }),
+})
+export type DiskConfig = typeof DiskConfig.Type
+export { DiskConfig as diskConfig }
+
+export const diskUsage = defineOperation({
+  id: 'disk.usage',
+  kind: 'query',
+  description:
+    'What the disk holds for this installation: the volume’s free space and floor, each thread’s workspace with its size, unique bytes, shared bytes, role breakdown and whether it is in use, the shared caches maocode knows, anything nobody claims, the last reclaims and how old the numbers are. Read-only.',
+  input: Schema.Struct({}),
+  output: DiskUsage,
+  error: DiskFailure,
+})
+
+export const diskScan = defineOperation({
+  id: 'disk.scan',
+  kind: 'mutation',
+  description:
+    'Starts a walk of the configured roots and returns at once; the numbers arrive when it finishes and `disk.usage` serves the previous snapshot until then. Runs only when the person asked for fresh numbers.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ state: DiskScanState, startedAt: Millis }),
+  error: DiskFailure,
+})
+
+export const diskPreview = defineOperation({
+  id: 'disk.preview',
+  kind: 'query',
+  description:
+    'The receipt for a reclaim: the exact items, the bytes that die with one item and with the whole selection, the bytes that stay shared, the rebuild cost, what is skipped and why, and the free bytes the person will be told. Changes nothing. Read-only.',
+  input: Schema.Struct({
+    kind: ReclaimKind,
+    ids: Schema.Array(Schema.NonEmptyString).annotate({ description: 'The items to reclaim: root ids, thread ids, artifact ids or the store id, as `disk.usage` lists them.' }),
+  }),
+  output: DiskReceipt,
+  error: DiskFailure,
+})
+
+export const diskReclaim = defineOperation({
+  id: 'disk.reclaim',
+  kind: 'mutation',
+  description:
+    'Removes what a fresh `disk.preview` listed, through the operation that owns each item: never a workspace a live thread is using, never more than the receipt named. Needs `confirm: true` and the preview’s `expectedFreeBytes`; refusal returns a new preview and changes nothing. Only a person may run it. Runs only when the user asked.',
+  input: Schema.Struct({
+    kind: ReclaimKind,
+    ids: Schema.Array(Schema.NonEmptyString),
+    expectedFreeBytes: Bytes.annotate({ description: 'The `expectedFreeBytes` of the preview the person saw.' }),
+    confirm: Schema.Literal(true).annotate({ description: 'Must be true: this deletes files.' }),
+  }),
+  output: DiskReclaimResult,
+  error: DiskReclaimRefused,
+})
+
+export const diskHeadroom = defineOperation({
+  id: 'disk.headroom',
+  kind: 'query',
+  description:
+    'Whether this installation can fit a heavy install or build now: the free bytes against the floor, the reclaimable idle bytes, and the one reclaim that would make room. The pre-flight a build can ask before it fills the disk. Read-only.',
+  input: Schema.Struct({ needBytes: Bytes.annotate({ description: 'How much space the next step needs.' }) }),
+  output: Schema.Struct({
+    fits: Schema.Boolean,
+    availableBytes: Bytes,
+    floorBytes: Bytes,
+    reclaimableIdleBytes: Bytes,
+    suggestion: Schema.NullOr(Schema.String).annotate({ description: 'The one reclaim that would make room, when one would.' }),
+  }),
+  error: DiskFailure,
+})
+
+export const diskRoots = defineOperation({
+  id: 'disk.roots',
+  kind: 'query',
+  seam: true,
+  description:
+    'Internal seam: the roots this installation measures, contributed by the plugins that own them (thread workspaces, artifacts, caches) plus the configured ones. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ roots: Schema.Array(DiskRoot) }),
+})
+
+export const diskRootAssign = defineOperation({
+  id: 'disk.rootAssign',
+  kind: 'mutation',
+  description:
+    'Adds one folder to what `disk.usage` measures, with its label and kind, so the next walk attributes it. Configuration, not deletion. Runs only when the person asked.',
+  input: Schema.Struct({
+    path: Schema.NonEmptyString,
+    label: Schema.optionalKey(Schema.NonEmptyString),
+    kind: Schema.optionalKey(DiskRootKind),
+  }),
+  output: Schema.Struct({ root: DiskRoot }),
+  error: DiskFailure,
+})

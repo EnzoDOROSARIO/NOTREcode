@@ -1,0 +1,59 @@
+# @maocode/disk
+
+What this installation's threads and shared caches cost on disk, what reclaiming them would really free, and a preview a
+person confirms first. Researched in
+[docs/research/disk-usage-2026-12-07.md](../../docs/research/disk-usage-2026-12-07.md): the only honest unit is the
+bytes that die when a set of holders goes, so the walk counts each inode once, keeps its holders, and the receipt answers
+for the whole selection (Docker's unique/shared, Nix's roots, DaisyDisk's tray).
+
+## Operations
+
+| Operation          | Kind     | What it does                                                                                                                                                                                                                                  |
+| ------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `disk.usage`       | query    | The volume and its floor, each thread's workspace (size, unique, shared, role breakdown, running/idle/stale/unknown, why it is blocked), the shared caches, the unattributed folder, the last reclaims, and how old the numbers are.         |
+| `disk.scan`        | mutation | Starts a walk in the background and answers at once; `disk.usage` keeps serving the previous snapshot meanwhile.                                                                                                                              |
+| `disk.preview`     | query    | The receipt for a selection: the items, the bytes that die with one item and with the whole set, the bytes that stay shared, the rebuild cost, what is skipped and why, and the free bytes the person will be held to. Changes nothing.       |
+| `disk.reclaim`     | mutation | Removes what a fresh preview listed, through the owner (`workspaces.remove`; pnpm's own `store prune`). Human-only (the kernel's approval path), `confirm: true` and the preview's `expectedFreeBytes`; a mismatch returns a fresh preview. |
+| `disk.headroom`    | query    | Whether a heavy install or build fits above the floor, and the one reclaim that would make room. The pre-flight.                                                                                                                             |
+| `disk.roots`       | query    | Internal seam: each plugin that owns a root contributes it; the configured extra roots and the caches maocode knows are added here.                                                                                                         |
+| `disk.rootAssign`  | mutation | Adds one folder to what is measured, with its label and kind, through `config.set` (`disk.roots`).                                                                                                                                            |
+
+Every operation is exposed on every channel through the exposure entries: `mao disk`, `mao disk preview --id <thread>`,
+`mao disk reclaim --id <thread> --expected-free-bytes <n> --yes`, the MCP tools, the palette, and the Storage panel.
+
+## What it measures
+
+- **Declared roots only** (lead decision, 2026-12-07): each thread workspace from `workspaces.list`, the pnpm store path,
+  the Node compile cache, and folders a person assigns. No whole-home walk, no Full Disk Access.
+- **One walk, holder sets.** A file with more than one link is recorded with the roots that reach it and how many links
+  the walk found there. A root's `uniqueBytes` are the bytes whose only holder it is; `sharedBytes` are bytes another root
+  also holds; `externalBytes` are bytes partly held outside every measured root (counted once, never offered as free).
+- **On-disk bytes** from the platform's block count, so a sparse file is measured as the space it takes.
+- **Clones are estimated**: APFS clones and btrfs reflinks share extents a walk cannot see, so a volume that can share
+  bytes is labelled `estimated` with the reason, and a reclaim's measured free-space delta replaces the estimate.
+- **Off the request path**: the walk runs in a detached fiber (`disk walk` span); every read answers from the SQLite
+  snapshot with its age, schedules a refresh when it is stale, and never blocks. The warning check never walks.
+
+## Safety
+
+1. A workspace is blocked when a supervised process's cwd is inside it, when it was written within `disk.liveWriteMs`
+   (default 10 min), or when nobody could tell. Blocked items are listed with the action that would unblock them.
+2. A removal goes through the operation that owns the item. A workspace with unintegrated work is refused by
+   `workspaces.remove` itself, and the failure is reported, never forced.
+3. Only a person passes the reclaim gate; an agent is offered the preview and the headroom check.
+4. `freedBytes` is the measured free-space delta at settle, and each reclaim is recorded in `disk.ledger` with what it
+   promised, so the panel can show how far its estimates have been off.
+
+## Settings
+
+`plugins.builtin.disk.config`: `roots` (extra folders), `floorBytes` (15 GiB), `percentFloor` (5 %), `warn`, `scan`,
+`staleAfterMs` (10 min), `liveWriteMs` (10 min), `maxFiles` (2 000 000), `includeCaches`.
+
+## Proof
+
+- `plugins/disk/test/walk.test.ts` — hard links counted once, order independence, role breakdown, set-level reclaimable,
+  a missing root.
+- `plugins/disk/test/disk.test.ts` — attribution and roles through a real kernel, the preview skipping a workspace a
+  process is using, refusals changing nothing, the human-only reclaim and its ledger row, the headroom pre-flight.
+- `bench/disk-walk` — the full walk measured on this Mac's 152 real thread workspaces (numbers in its README).
+- The Storage panel's scenes and captures: `plugins/disk/ui/scenes.ts` (see the plugin's `features.json`).

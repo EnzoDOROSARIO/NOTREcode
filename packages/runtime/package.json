@@ -57,6 +57,7 @@
     "@maocode/delegation": "workspace:*",
     "@maocode/diagrams": "workspace:*",
     "@maocode/discovery": "workspace:*",
+    "@maocode/disk": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/drafts": "workspace:*",
     "@maocode/drop": "workspace:*",

@@ -43,6 +43,7 @@
     "@maocode/design": "workspace:*",
     "@maocode/diagrams": "workspace:*",
     "@maocode/discover-ui": "workspace:*",
+    "@maocode/disk": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/drafts": "workspace:*",
     "@maocode/drop": "workspace:*",

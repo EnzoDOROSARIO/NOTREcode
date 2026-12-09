@@ -6,6 +6,7 @@ import { annotationsBuiltin } from '@maocode/annotations/builtin'
 import { catchUpBuiltin } from '@maocode/catch-up/builtin'
 import { commentsBuiltin } from '@maocode/comments/builtin'
 import { diagramsBuiltin } from '@maocode/diagrams/builtin'
+import { diskBuiltin } from '@maocode/disk/builtin'
 import { dropBuiltin } from '@maocode/drop/builtin'
 import { evalsBuiltin } from '@maocode/evals/builtin'
 import { forkSyncBuiltin } from '@maocode/fork-sync/builtin'
@@ -15,8 +16,8 @@ import { inspectBuiltin } from '@maocode/inspect/builtin'
 import { projectScriptsBuiltin } from '@maocode/project-scripts/builtin'
 import { secretSharingBuiltin } from '@maocode/secret-sharing/builtin'
 import { tailscaleBuiltin } from '@maocode/tailscale/builtin'
-import { threadTitlesBuiltin } from '@maocode/thread-titles/builtin'
 import { themesBuiltin } from '@maocode/themes/builtin'
+import { threadTitlesBuiltin } from '@maocode/thread-titles/builtin'
 import { timestampsBuiltin } from '@maocode/timestamps/builtin'
 import { tunnelBuiltin } from '@maocode/tunnel/builtin'
 import { tweetContextBuiltin } from '@maocode/tweet-context/builtin'
@@ -43,6 +44,7 @@ export type CarriedPackages = {
   readonly '@maocode/catch-up': typeof import('@maocode/catch-up')
   readonly '@maocode/comments': typeof import('@maocode/comments')
   readonly '@maocode/diagrams': typeof import('@maocode/diagrams')
+  readonly '@maocode/disk': typeof import('@maocode/disk')
   readonly '@maocode/drop': typeof import('@maocode/drop')
   readonly '@maocode/evals': typeof import('@maocode/evals')
   readonly '@maocode/fork-sync': typeof import('@maocode/fork-sync')
@@ -52,8 +54,8 @@ export type CarriedPackages = {
   readonly '@maocode/project-scripts': typeof import('@maocode/project-scripts')
   readonly '@maocode/secret-sharing': typeof import('@maocode/secret-sharing')
   readonly '@maocode/tailscale': typeof import('@maocode/tailscale')
-  readonly '@maocode/thread-titles': typeof import('@maocode/thread-titles')
   readonly '@maocode/themes': typeof import('@maocode/themes')
+  readonly '@maocode/thread-titles': typeof import('@maocode/thread-titles')
   readonly '@maocode/timestamps': typeof import('@maocode/timestamps')
   readonly '@maocode/tunnel': typeof import('@maocode/tunnel')
   readonly '@maocode/tweet-context': typeof import('@maocode/tweet-context')
@@ -73,6 +75,7 @@ export const pluginBuiltinEntries = {
   '@maocode/catch-up': () => builtin(catchUpBuiltin),
   '@maocode/comments': () => builtin(commentsBuiltin),
   '@maocode/diagrams': () => builtin(diagramsBuiltin),
+  '@maocode/disk': () => builtin(diskBuiltin),
   '@maocode/drop': () => builtin(dropBuiltin),
   '@maocode/evals': () => builtin(evalsBuiltin),
   '@maocode/fork-sync': () => builtin(forkSyncBuiltin),
@@ -82,8 +85,8 @@ export const pluginBuiltinEntries = {
   '@maocode/project-scripts': () => builtin(projectScriptsBuiltin),
   '@maocode/secret-sharing': () => builtin(secretSharingBuiltin),
   '@maocode/tailscale': () => builtin(tailscaleBuiltin),
-  '@maocode/thread-titles': () => builtin(threadTitlesBuiltin),
   '@maocode/themes': () => builtin(themesBuiltin),
+  '@maocode/thread-titles': () => builtin(threadTitlesBuiltin),
   '@maocode/timestamps': () => builtin(timestampsBuiltin),
   '@maocode/tunnel': () => builtin(tunnelBuiltin),
   '@maocode/tweet-context': () => builtin(tweetContextBuiltin),

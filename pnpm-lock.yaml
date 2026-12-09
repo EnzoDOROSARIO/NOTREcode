@@ -952,6 +952,9 @@ importers:
       '@maocode/discover-ui':
         specifier: workspace:*
         version: link:../../packages/discover-ui
+      '@maocode/disk':
+        specifier: workspace:*
+        version: link:../../plugins/disk
       '@maocode/docklayout':
         specifier: workspace:*
         version: link:../../packages/docklayout
@@ -1872,6 +1875,9 @@ importers:
       '@maocode/discovery':
         specifier: workspace:*
         version: link:../../plugins/discovery
+      '@maocode/disk':
+        specifier: workspace:*
+        version: link:../../plugins/disk
       '@maocode/docklayout':
         specifier: workspace:*
         version: link:../docklayout
@@ -4643,6 +4649,46 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.7
+
+  plugins/disk:
+    dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7))(effect@4.1.7)
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
 
   plugins/drafts:
     dependencies:
