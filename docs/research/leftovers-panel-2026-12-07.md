@@ -2,8 +2,8 @@
 
 Question: the installation's leftovers — abandoned thread workspaces, JJ workspaces nothing owns, orphaned processes,
 parked runs, expired artifacts and records in the ownership ledger — are previewed today as a Settings section of stacked
-cards, each with a paragraph of prose. The owner's ask: *"the leftover settings should be dedicated to settings; leftovers
-should have a dedicated panel with better UI/UX"*, replicated from the best software for the job. This note records what
+cards, each with a paragraph of prose. The owner's ask: _"the leftover settings should be dedicated to settings; leftovers
+should have a dedicated panel with better UI/UX"_, replicated from the best software for the job. This note records what
 today's screen actually does, the references studied, the neutral ask and the outside answers, the panel design that
 follows, and how it stays one system with the Storage panel (`plugins/disk`).
 
@@ -21,16 +21,16 @@ argument that a cleanup list belongs where the cleanup settings are.
 
 What that costs, stated as the person's tasks:
 
-| The person needs | What the screen gives | Why it fails |
-| --- | --- | --- |
-| Decide per copy: safe, holds work, holds ignored files, in use | one card per item, the facts mixed in one `detail` sentence and one `blocker` sentence | 47 paragraphs cannot be compared; the eye cannot column-align what is written as prose |
-| See the work that exists nowhere else | commits joined into a sentence by the owner's scan (`jj-leftovers.ts:179`, `held.join('; ')` → *"it still holds 2 change(s) nothing else keeps: a1b2 fix retry backoff; c3d4 (no description)"*) | not selectable, not sortable, no age or size per commit, a no-description commit reads as an error |
-| Know what to do when it is blocked | `blockers.join(' ').` (`jj-leftovers.ts:186-192`): *"Land those changes (integrate them onto a bookmark) or abandon them, then run leftovers.list again."* | a sentence telling the person to run a command; the action it names (land, abandon) is not on the screen |
-| Clear the clearly-finished ones in one go | one Remove per card, one confirmation each, one `leftovers.remove` call per id | 30 safe copies take 30 dialogs; no selection, no total |
-| See what a copy costs | nothing | the list has no size; the 2026-12-07 disk measurements (152 thread workspaces, 181 GB) show size is half the reason to act |
-| Act from the keyboard | one button and a dialog | nothing else is reachable |
-| Work on a phone | cards in the Settings dialog, whose layout is a two-column shell | the very surface the person is already avoiding |
-| Keep scanning | a Refresh button | no freshness, no state, no background scan; each open re-runs `jj workspace list` and `jj log` per project |
+| The person needs                                               | What the screen gives                                                                                                                                                                            | Why it fails                                                                                                               |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| Decide per copy: safe, holds work, holds ignored files, in use | one card per item, the facts mixed in one `detail` sentence and one `blocker` sentence                                                                                                           | 47 paragraphs cannot be compared; the eye cannot column-align what is written as prose                                     |
+| See the work that exists nowhere else                          | commits joined into a sentence by the owner's scan (`jj-leftovers.ts:179`, `held.join('; ')` → _"it still holds 2 change(s) nothing else keeps: a1b2 fix retry backoff; c3d4 (no description)"_) | not selectable, not sortable, no age or size per commit, a no-description commit reads as an error                         |
+| Know what to do when it is blocked                             | `blockers.join(' ').` (`jj-leftovers.ts:186-192`): _"Land those changes (integrate them onto a bookmark) or abandon them, then run leftovers.list again."_                                       | a sentence telling the person to run a command; the action it names (land, abandon) is not on the screen                   |
+| Clear the clearly-finished ones in one go                      | one Remove per card, one confirmation each, one `leftovers.remove` call per id                                                                                                                   | 30 safe copies take 30 dialogs; no selection, no total                                                                     |
+| See what a copy costs                                          | nothing                                                                                                                                                                                          | the list has no size; the 2026-12-07 disk measurements (152 thread workspaces, 181 GB) show size is half the reason to act |
+| Act from the keyboard                                          | one button and a dialog                                                                                                                                                                          | nothing else is reachable                                                                                                  |
+| Work on a phone                                                | cards in the Settings dialog, whose layout is a two-column shell                                                                                                                                 | the very surface the person is already avoiding                                                                            |
+| Keep scanning                                                  | a Refresh button                                                                                                                                                                                 | no freshness, no state, no background scan; each open re-runs `jj workspace list` and `jj log` per project                 |
 
 Two structural problems behind the symptoms. **Ownership is the wrong first axis**: the grouping answers "who started
 it", which the person rarely knows and cannot act on, instead of "what must I decide", which is the whole task. And
@@ -43,11 +43,11 @@ mostly a contract change plus a view, not a new scan.
 
 ## 2. The need, rephrased and asked out (ask-rephrased)
 
-The neutral description (no product names, no screen, no code) was sent to fresh models: *a developer runs dozens of
+The neutral description (no product names, no screen, no code) was sent to fresh models: _a developer runs dozens of
 agent sessions in parallel, each in its own copy of a repository; 50–150 abandoned copies accumulate; each holds unlanded
 commits or ignored files or is in use; there is no single place to see them, so triage happens in a hurry and
 destructively; the person wants one screen with the facts, grouping, per-row previews, bulk selection, keyboard and a
-phone layout.* The prompt and every answer are verbatim in
+phone layout._ The prompt and every answer are verbatim in
 [leftovers-panel-2026-12-07-seats.md](leftovers-panel-2026-12-07-seats.md). The round-2 default was sent to the same seats;
 §8 records what they changed.
 
@@ -57,7 +57,7 @@ What the seats converged on before seeing our design:
    `safe` (Sol, Vibe, Flash independently). One primary reason per row for grouping, plus counters for the rest, because
    a copy can be all four at once.
 2. **The commits are the row detail**, with fixed columns (id, subject, age, changed files, diffstat), and "safe" must
-   mean *nothing exists nowhere else* — which is stricter than "not merged", so merge-state alone lies
+   mean _nothing exists nowhere else_ — which is stricter than "not merged", so merge-state alone lies
    (Vibe: `merged, unpushed` is not safe either).
 3. **Preview as a receipt, generated from the row's own data** (Docker's cleanup sheet, DaisyDisk's collector tray, Nix's
    dry run): names the exact objects, the bytes actually freed, and what cannot be undone.
@@ -82,7 +82,7 @@ What the seats converged on before seeing our design:
   bulk selection; deleted branches offered a **Restore** button.
   ([Managing branches in your repository](https://docs.github.com/en/pull-requests/how-tos/commit-changes/managing-branches-within-your-repository))
 - **The strongest lesson is not the list: it is `Automatically delete head branches`** — the option that deletes the head
-  branch *when the PR merges*, so the backlog never forms. The setting lives in repository settings, next to the merge
+  branch _when the PR merges_, so the backlog never forms. The setting lives in repository settings, next to the merge
   policy it belongs to, not in a cleanup screen.
   ([Managing the automatic deletion of branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-the-automatic-deletion-of-branches))
 - **Taking:** one flat table with per-row state and a bulk delete; restore as the undo for a deletion; **and the
@@ -90,7 +90,7 @@ What the seats converged on before seeing our design:
   offer "and remove the copy" at the moment it succeeds (one checkbox in the land receipt), which is where GitHub's
   auto-delete puts it.
 - **Skipping:** the remote-host model (a copy's commits may never be pushed), PR-centric state as the only notion of
-  "landed", and the branch list's lack of size and liveness — both of which decide *our* rows.
+  "landed", and the branch list's lack of size and liveness — both of which decide _our_ rows.
 
 ### 3.2 VS Code: Source Control, worktrees, and the Worktree Cleanup editor
 
@@ -104,7 +104,7 @@ What the seats converged on before seeing our design:
   "marks listed sessions done, commits nonignored changes, including untracked files, to their branches, and schedules
   the worktree folders for removal. Branches and session history are retained, so restoring a session re-creates its
   worktree. Worktrees used by other sessions or chats are protected." A CAUTION says ignored files in removed worktrees
-  are deleted — *"copy out any local configuration or other ignored files you need before confirming cleanup."*
+  are deleted — _"copy out any local configuration or other ignored files you need before confirming cleanup."_
   ([Work with agents in worktrees](https://code.visualstudio.com/docs/agents/run/worktrees))
 - **Measurements/states (recall, current Insiders):** a two-pane editor, an inactivity filter row at the top, a
   checkbox list of worktrees with name/branch/path/estimated size, the count of selected items in the action button, and
@@ -125,7 +125,7 @@ What the seats converged on before seeing our design:
   has its own prompt naming what goes ("WARNING! This will remove all dangling images."). ([Prune unused Docker objects](https://docs.docker.com/engine/manage-resources/pruning/),
   [`docker system prune`](https://docs.docker.com/reference/cli/docker/system/prune/))
 - **Taking:** "unused" as a **filter over one list**, not a separate screen; rows that are in use stay visible and are not
-  selectable; the bulk sheet is the confirmation (exact list + total); the destructive default is the *narrow* one
+  selectable; the bulk sheet is the confirmation (exact list + total); the destructive default is the _narrow_ one
   (dangling images) and the broad one is a second, explicitly named action.
 - **Skipping:** the object taxonomy (containers vs images has no analog; our kinds are decided by the owners that
   contribute them), "prune all unused" as a single button, and any automatic prune.
@@ -149,7 +149,7 @@ What the seats converged on before seeing our design:
   Decline asks for a reason. Grouping and display are independent menus ("Group by", "Order by") and saved views.
   ([Triage](https://linear.app/docs/triage))
 - **Taking:** the queue framing (this is a triage inbox, not a report); the conditional selection bar with count + verbs;
-  grouping and sorting as separate controls that never hide rows; a *reason* on the destructive verb (`abandon` asks
+  grouping and sorting as separate controls that never hide rows; a _reason_ on the destructive verb (`abandon` asks
   "why" once for the selection, which feeds the ownership ledger and the person's own later review); keyboard verbs on the
   focused row.
 - **Skipping:** assignment/priority/comment semantics, notifications per row, saved views (URL state covers it), and
@@ -172,28 +172,28 @@ What the seats converged on before seeing our design:
 - **LazyGit** (Vibe): a footer of context keys that changes with focus, `space` select vs `enter` drill-in, and a
   list-as-confirmation for destructive acts. Taking: the key hints and the space/enter split.
 - **Graphite / GitHub merge state** (Vibe): cleanup scoped to "merged only", unmerged visibly left alone. Taking: the
-  ranked suggestion is a *safe* suggestion, and everything else needs the person.
+  ranked suggestion is a _safe_ suggestion, and everything else needs the person.
 
 ## 4. Comparison table: element → best reference → maocode today → verdict
 
-| Element | Best reference | maocode today | Verdict |
-| --- | --- | --- | --- |
-| A dedicated view for the queue | VS Code Worktree Cleanup | a Settings section | **Copy**: panel kind `leftovers`, Settings keeps thresholds only |
-| Four plain states with precedence | Linear status, Docker "in use", npkill "sensitive" | prose in `blocker` | **Build** on one Schema enum, judged once in the scan |
-| One row per item, fixed columns | GitHub branches, npkill | one card per item | **Copy**: 44 px rows, facts as columns/counters |
-| Commits as rows with id, subject, age, diffstat | VS Code Source Control / GitLens | one sentence per copy | **Copy**: `leftovers.inspect` detail, monospace ids, lazy |
-| "Landed" is not "reachable" | — (seats) | reachability over bookmarks/working copies | **Build**: patch-id equivalence under a **durable** ref; a copy in another abandoned copy is not safe |
-| Group by reason, or by kind | Linear "Group by" | by owner only | **Copy**: segmented group-by, reason default, kind second |
-| Select all safe in a group | npkill `a`, Linear bulk | none | **Copy**: per-group select-all + ranked suggestion line |
-| Preview receipt before every action | Docker clean-up sheet, DaisyDisk tray, Nix dry run | a title+detail confirm per item | **Copy**: one receipt per verb, from the row's data, exact effects |
-| Undo where the tool allows it | GitHub restore, `vcs.undo` | none | **Copy**: abandon is undoable (`vcs.undo`); remove is not, and says so |
-| In-use protection | Docker in-use rows, VS Code protected worktrees | `ownerGone` only; liveness not on the screen | **Copy**: liveness seam; protected rows visible, struck-through, skipped |
-| Delete at the moment of success | GitHub auto-delete head branches | none | **Copy**: "and remove the copy" in the land receipt |
-| Age + size columns, `older than` filter | npkill | none | **Copy**: from the Storage panel's numbers, not a second walk |
-| Keyboard-first triage | Linear, LazyGit | one button | **Copy**: keys are typed page commands, shown in the palette |
-| Cached index, lazy detail | Sol/Vibe/Flash | live `jj` per open | **Build**: one snapshot, `asOf` per kind, background rescan |
-| Session manifest / heartbeat | seats' idea (no product) | the ownership ledger already has an owner + pid | **Adapt**: extend `leftovers.own` with a heartbeat, do not add a second manifest |
-| Opaque "recommended cleanup" | macOS Storage (anti-pattern) | — | **Reject** |
+| Element                                         | Best reference                                     | maocode today                                   | Verdict                                                                                               |
+| ----------------------------------------------- | -------------------------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| A dedicated view for the queue                  | VS Code Worktree Cleanup                           | a Settings section                              | **Copy**: panel kind `leftovers`, Settings keeps thresholds only                                      |
+| Four plain states with precedence               | Linear status, Docker "in use", npkill "sensitive" | prose in `blocker`                              | **Build** on one Schema enum, judged once in the scan                                                 |
+| One row per item, fixed columns                 | GitHub branches, npkill                            | one card per item                               | **Copy**: 44 px rows, facts as columns/counters                                                       |
+| Commits as rows with id, subject, age, diffstat | VS Code Source Control / GitLens                   | one sentence per copy                           | **Copy**: `leftovers.inspect` detail, monospace ids, lazy                                             |
+| "Landed" is not "reachable"                     | — (seats)                                          | reachability over bookmarks/working copies      | **Build**: patch-id equivalence under a **durable** ref; a copy in another abandoned copy is not safe |
+| Group by reason, or by kind                     | Linear "Group by"                                  | by owner only                                   | **Copy**: segmented group-by, reason default, kind second                                             |
+| Select all safe in a group                      | npkill `a`, Linear bulk                            | none                                            | **Copy**: per-group select-all + ranked suggestion line                                               |
+| Preview receipt before every action             | Docker clean-up sheet, DaisyDisk tray, Nix dry run | a title+detail confirm per item                 | **Copy**: one receipt per verb, from the row's data, exact effects                                    |
+| Undo where the tool allows it                   | GitHub restore, `vcs.undo`                         | none                                            | **Copy**: abandon is undoable (`vcs.undo`); remove is not, and says so                                |
+| In-use protection                               | Docker in-use rows, VS Code protected worktrees    | `ownerGone` only; liveness not on the screen    | **Copy**: liveness seam; protected rows visible, struck-through, skipped                              |
+| Delete at the moment of success                 | GitHub auto-delete head branches                   | none                                            | **Copy**: "and remove the copy" in the land receipt                                                   |
+| Age + size columns, `older than` filter         | npkill                                             | none                                            | **Copy**: from the Storage panel's numbers, not a second walk                                         |
+| Keyboard-first triage                           | Linear, LazyGit                                    | one button                                      | **Copy**: keys are typed page commands, shown in the palette                                          |
+| Cached index, lazy detail                       | Sol/Vibe/Flash                                     | live `jj` per open                              | **Build**: one snapshot, `asOf` per kind, background rescan                                           |
+| Session manifest / heartbeat                    | seats' idea (no product)                           | the ownership ledger already has an owner + pid | **Adapt**: extend `leftovers.own` with a heartbeat, do not add a second manifest                      |
+| Opaque "recommended cleanup"                    | macOS Storage (anti-pattern)                       | —                                               | **Reject**                                                                                            |
 
 ## 5. The design: a Leftovers panel
 
@@ -218,17 +218,17 @@ What the seats converged on before seeing our design:
 `Leftover` today is `{id, kind, title, detail, since, removable, blocker, owner, ownerGone}`. The panel needs facts, not
 strings, so `Leftover` gains (all derived once in the scan, never in the view):
 
-| Field | Type | Why |
-| --- | --- | --- |
-| `reason` | `Literal('in-use' \| 'unlanded' \| 'ignored-files' \| 'unreadable' \| 'safe')` | the group and the chip. **It is a grouping label only, never the row's facts**: round 2's correction — an `in-use` copy can hold three unlanded commits, and hiding them under the group is how work gets lost |
-| `reasons` | `Array<Reason>` | every reason that is true, in precedence order; filters match any. `safe` is only true when `reasons` is empty (nothing else holds it), so "select all safe" means *nothing to lose*, not *labelled safe* |
-| `project` | `string \| null` | the "Group by project" axis and the section header |
-| `path` | `string \| null` | the second line of the row, the copy action, the Storage join |
-| `sizeBytes` | `number \| null` | from the Storage panel's seam (§6); `null` draws `?` |
-| `commits` | `number` (`0` when none) | the counter `3 commits`, drawn on **every** row whatever its group |
-| `ignoredFiles` | `number` | the counter `4 ignored files`, likewise |
-| `inUse` | `{ by: string; pid: int \| null } \| null` | `in use — node 4321`, and the blocker as an action |
-| `blockers` | `Array<{ id: string; message: string; action: LeftoverAction \| null }>` | the sentence becomes data: one line, one button |
+| Field          | Type                                                                           | Why                                                                                                                                                                                                            |
+| -------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reason`       | `Literal('in-use' \| 'unlanded' \| 'ignored-files' \| 'unreadable' \| 'safe')` | the group and the chip. **It is a grouping label only, never the row's facts**: round 2's correction — an `in-use` copy can hold three unlanded commits, and hiding them under the group is how work gets lost |
+| `reasons`      | `Array<Reason>`                                                                | every reason that is true, in precedence order; filters match any. `safe` is only true when `reasons` is empty (nothing else holds it), so "select all safe" means _nothing to lose_, not _labelled safe_      |
+| `project`      | `string \| null`                                                               | the "Group by project" axis and the section header                                                                                                                                                             |
+| `path`         | `string \| null`                                                               | the second line of the row, the copy action, the Storage join                                                                                                                                                  |
+| `sizeBytes`    | `number \| null`                                                               | from the Storage panel's seam (§6); `null` draws `?`                                                                                                                                                           |
+| `commits`      | `number` (`0` when none)                                                       | the counter `3 commits`, drawn on **every** row whatever its group                                                                                                                                             |
+| `ignoredFiles` | `number`                                                                       | the counter `4 ignored files`, likewise                                                                                                                                                                        |
+| `inUse`        | `{ by: string; pid: int \| null } \| null`                                     | `in use — node 4321`, and the blocker as an action                                                                                                                                                             |
+| `blockers`     | `Array<{ id: string; message: string; action: LeftoverAction \| null }>`       | the sentence becomes data: one line, one button                                                                                                                                                                |
 
 The prose fields stay (the CLI prints them; a person reading `mao leftovers` still gets a sentence) but the panel never
 renders them.
@@ -278,15 +278,15 @@ workspaces older than 30 days" works and Back restores it.
 **The table.** A real table: one sticky header row (`□`, Item, Reason, Work, Size, Age, `⋯`), rows of 44 px, grouped by
 an expandable header (`▸ Safe · 39 · 44.2 GB`, with `Select all 39`), and each row:
 
-| Cell | Content |
-| --- | --- |
-| `□` | selection checkbox (44 px target on a phone; `X` from the keyboard) |
-| Item | title (`agent-web-ux-r84-leftovers`), second line: the path in mono, middle-truncated, the thread link and the project; `owner gone` as a chip, not a word inside a sentence |
+| Cell   | Content                                                                                                                                                                                                                                                        |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `□`    | selection checkbox (44 px target on a phone; `X` from the keyboard)                                                                                                                                                                                            |
+| Item   | title (`agent-web-ux-r84-leftovers`), second line: the path in mono, middle-truncated, the thread link and the project; `owner gone` as a chip, not a word inside a sentence                                                                                   |
 | Reason | one chip, glyph + word: `● safe`, `◆ holds work`, `▲ ignored files`, `■ in use`, `? unreadable`; a second, smaller counter when `reasons` has more (`+2`). Round 2: the chip groups, the counters tell the truth, so an `in use` row still reads `◆ 3 commits` |
-| Work | `3 commits · 41 KB` and `4 files · 128 MB` as counters (`—` when none), drawn on every row; `same change in 2 copies` when `landed` is `other-copy`; a click expands |
-| Size | `2.4 GB` in `tabular-nums`; `?` with `title`/tooltip "Storage is off" when the seam answers null |
-| Age | `18 d` (last write), absolute date on hover and for the screen reader |
-| `⋯` | the one primary action as an icon button (`Land…` / `Remove…`) and a menu with the other two |
+| Work   | `3 commits · 41 KB` and `4 files · 128 MB` as counters (`—` when none), drawn on every row; `same change in 2 copies` when `landed` is `other-copy`; a click expands                                                                                           |
+| Size   | `2.4 GB` in `tabular-nums`; `?` with `title`/tooltip "Storage is off" when the seam answers null                                                                                                                                                               |
+| Age    | `18 d` (last write), absolute date on hover and for the screen reader                                                                                                                                                                                          |
+| `⋯`    | the one primary action as an icon button (`Land…` / `Remove…`) and a menu with the other two                                                                                                                                                                   |
 
 Worst cases the row must survive: a 200-character path (truncate in the middle, the tail is the discriminating part), a
 commit description with no space in it, 0 commits (`—`, not `0`), unknown size, a kind whose scan failed (a row in a
@@ -340,21 +340,21 @@ accessible name, never a blank cell.
 Every key is a typed page command (golden rule 12), so the palette lists it with its key and WebMCP/TUI/replay drive the
 same command. In the panel:
 
-| Key | Command |
-| --- | --- |
-| `j` / `k`, `↓` / `↑` | move the focused row (`page.leftovers.next` / `previous`) |
-| `space` / `x` | toggle the focused row's selection |
-| `Shift` + move | extend the selection |
-| `a` | select all in the focused group (safe rows only when the group mixes) |
-| `→` / `Enter` | expand the focused row; `←` / `Esc` folds it back |
-| `/` | search; `Esc` clears |
-| `1` `2` `3` `4` | group by reason, kind, project, session |
-| `s` | cycle the sort |
-| `l` | `Land…` for the selection or the focused row |
-| `d` | `Abandon…` |
-| `r` | `Remove…` |
-| `?` | the shortcut sheet |
-| `G` then `S`/`W`/`F`/`U` | jump to the Safe / Work / Files / In use group |
+| Key                      | Command                                                               |
+| ------------------------ | --------------------------------------------------------------------- |
+| `j` / `k`, `↓` / `↑`     | move the focused row (`page.leftovers.next` / `previous`)             |
+| `space` / `x`            | toggle the focused row's selection                                    |
+| `Shift` + move           | extend the selection                                                  |
+| `a`                      | select all in the focused group (safe rows only when the group mixes) |
+| `→` / `Enter`            | expand the focused row; `←` / `Esc` folds it back                     |
+| `/`                      | search; `Esc` clears                                                  |
+| `1` `2` `3` `4`          | group by reason, kind, project, session                               |
+| `s`                      | cycle the sort                                                        |
+| `l`                      | `Land…` for the selection or the focused row                          |
+| `d`                      | `Abandon…`                                                            |
+| `r`                      | `Remove…`                                                             |
+| `?`                      | the shortcut sheet                                                    |
+| `G` then `S`/`W`/`F`/`U` | jump to the Safe / Work / Files / In use group                        |
 
 No key acts without its receipt: `l`, `d`, `r` open the preview; the receipt's primary button takes `Enter`. Keys are
 inactive while a text field has focus; the row's focus ring is `:focus-visible` and the sticky header never covers the
@@ -402,7 +402,7 @@ receipt's primary names only what will happen: `Remove 10 copies` when 2 of 12 a
    operation. The leftovers plugin never signals a pid or deletes a folder itself (its existing rule).
 5. **No dedupe of work it does not own:** two copies holding the same change are grouped in the expansion and the
    receipt lands the one the person picked, naming the siblings; it never auto-picks which copy's work survives (round 2).
-5. **Not a cron nag:** the panel does not notify. When a scan finds *new* unlanded work and `autoScan` is on, it may add
+6. **Not a cron nag:** the panel does not notify. When a scan finds _new_ unlanded work and `autoScan` is on, it may add
    one inbox row per day (`inbox` attention item, one action "Review leftovers"), never a desktop notification per item.
 
 ### 5.7 Build order (each with the test that fails first)
@@ -443,9 +443,9 @@ The Storage panel (`plugins/disk`, designed the same day in its own helper threa
 Threads table is ranked by reclaimable space. That table and this one contain the same workspaces. The rule that keeps
 them from becoming two lists:
 
-1. **Split by question, not by object.** Leftovers answers *"what must I decide about this copy?"* — eligibility: safe,
-   holds work, holds files, in use — and its verbs are land, abandon and remove. Storage answers *"where did the bytes
-   go, and what frees them?"* — volume, stores, unique vs shared bytes, reclaim receipts — and its unit is a root or a
+1. **Split by question, not by object.** Leftovers answers _"what must I decide about this copy?"_ — eligibility: safe,
+   holds work, holds files, in use — and its verbs are land, abandon and remove. Storage answers _"where did the bytes
+   go, and what frees them?"_ — volume, stores, unique vs shared bytes, reclaim receipts — and its unit is a root or a
    store. A row that appears in both appears for a different reason and with a different default action.
 2. **One row identity.** Both key a workspace by its real root path (`Workspace.root`), so a cross-link is a path, not a
    lookup. Leftovers ids stay `leftover:<kind>:<key>`; Storage keeps its root ids. Neither plugin imports the other:
@@ -460,7 +460,7 @@ them from becoming two lists:
    supervisor, thread status) behind a small `leftovers.liveness` seam (`{ path }` → `{ state, by, pid }`). Both panels
    ask it; Storage's fail-closed reclaim and Leftovers' `in-use` chip cannot disagree.
 5. **One removal operation.** `workspaces.remove` is the only thing that forgets and deletes a workspace, and it refuses
-   unintegrated work. Storage's reclaim of a *workspace* therefore delegates to the same eligibility receipt and the same
+   unintegrated work. Storage's reclaim of a _workspace_ therefore delegates to the same eligibility receipt and the same
    operation; Storage's own reclaim is for dependencies, scratch, artifacts and stores — things Leftovers does not list
    and must not delete. A workspace holding work is never reclaimed from Storage: its row shows `Review in Leftovers` and
    opens this panel filtered to that path.
@@ -479,27 +479,27 @@ them from becoming two lists:
 
 ## 7. Adopt / adapt / reject log (adopt-from-reference)
 
-| Item | Source | Verdict | Why | Where it lands | Proof (phase 2) |
-| --- | --- | --- | --- | --- | --- |
-| A dedicated view, not a Settings section | VS Code Worktree Cleanup | **adopt** | The product with this exact problem put the queue in its own editor | panel kind `leftovers` | test: the panel opens, the Settings section draws no list |
-| Auto-clean at the moment work lands | GitHub auto-delete head branches | **adopt** | The backlog never forms | land receipt checkbox | test: a clean land with the box removes the copy |
-| Flat table, per-row state, bulk delete | GitHub branches | **adopt** | 47 rows need columns, not cards | the table | screenshot 1280/390 |
-| Branch retained while the folder goes | VS Code worktrees | **adopt** | Our land-then-remove is the same promise | land receipt | test: land keeps a bookmark, remove deletes only the folder |
-| Protected by use, shown not dropped | VS Code cleanup, Docker in-use | **adopt** | A hidden row is a lie about the pile | selection receipt skipped list | test: in-use row skipped and named |
-| "Unused" as a filter, narrow default | Docker prune | **adopt** | Broad destruction is a second, named action | reason filter, suggestion line | test: the suggestion contains safe rows only |
-| Selection bar with count and verbs | Linear triage | **adopt** | Keyboard path and bulk in one | selection bar | test: bar appears on selection only |
-| Group-by and sort independent | Linear Display | **adopt** | Grouping must never hide rows | toolbar | test: sort applies inside groups |
-| Reason asked on responsibility-taking | Linear Decline | **adapt** | Recorded in the ledger, not demanded every time | abandon receipt | test: a reason is stored on the ledger row |
-| Age + size + `older than` | npkill | **adopt** | Two dimensions decide a copy | columns + filter | test: filter hides younger rows |
-| Range select, select-all | npkill | **adopt** | 30 safe copies in two keys | keys `x`/`a`/shift | test: extend by shift |
-| Cached index, lazy detail | Sol/Vibe/Flash | **adopt** | 152 workspaces cannot scan per open | snapshot + inspect | test: second list runs no `jj` |
-| Content-landed detection (patch-id) | Flash round 1 | **adopt** | Reachability lies after squash/rebase | `landedElsewhere` | test: a cherry-picked commit reads `content` |
-| Session manifest with a heartbeat | Vibe round 1 | **adapt** | The ownership ledger already records owner + pid; extend it | `leftovers.own` | test: a heartbeat makes a copy in-use until it expires |
-| Recommendation that does not name what goes | macOS Storage | **reject** | Golden rule 17 | — | — |
-| Auto-prune / auto-delete without a person | Docker prune defaults | **reject** | The person decides removal | — | — |
-| Commit everything on cleanup | VS Code Worktree Cleanup | **reject** | Commits work nobody reviewed | land/abandon do it deliberately | — |
-| Sunburst/treemap as the screen | DaisyDisk/GrandPerspective | **reject** | Answers "which file", not "which copy" | — | — |
-| A second panel that lists bytes | merging with Storage | **reject** | One concern one system; the split and seam are §6 | — | — |
+| Item                                        | Source                           | Verdict    | Why                                                                 | Where it lands                  | Proof (phase 2)                                             |
+| ------------------------------------------- | -------------------------------- | ---------- | ------------------------------------------------------------------- | ------------------------------- | ----------------------------------------------------------- |
+| A dedicated view, not a Settings section    | VS Code Worktree Cleanup         | **adopt**  | The product with this exact problem put the queue in its own editor | panel kind `leftovers`          | test: the panel opens, the Settings section draws no list   |
+| Auto-clean at the moment work lands         | GitHub auto-delete head branches | **adopt**  | The backlog never forms                                             | land receipt checkbox           | test: a clean land with the box removes the copy            |
+| Flat table, per-row state, bulk delete      | GitHub branches                  | **adopt**  | 47 rows need columns, not cards                                     | the table                       | screenshot 1280/390                                         |
+| Branch retained while the folder goes       | VS Code worktrees                | **adopt**  | Our land-then-remove is the same promise                            | land receipt                    | test: land keeps a bookmark, remove deletes only the folder |
+| Protected by use, shown not dropped         | VS Code cleanup, Docker in-use   | **adopt**  | A hidden row is a lie about the pile                                | selection receipt skipped list  | test: in-use row skipped and named                          |
+| "Unused" as a filter, narrow default        | Docker prune                     | **adopt**  | Broad destruction is a second, named action                         | reason filter, suggestion line  | test: the suggestion contains safe rows only                |
+| Selection bar with count and verbs          | Linear triage                    | **adopt**  | Keyboard path and bulk in one                                       | selection bar                   | test: bar appears on selection only                         |
+| Group-by and sort independent               | Linear Display                   | **adopt**  | Grouping must never hide rows                                       | toolbar                         | test: sort applies inside groups                            |
+| Reason asked on responsibility-taking       | Linear Decline                   | **adapt**  | Recorded in the ledger, not demanded every time                     | abandon receipt                 | test: a reason is stored on the ledger row                  |
+| Age + size + `older than`                   | npkill                           | **adopt**  | Two dimensions decide a copy                                        | columns + filter                | test: filter hides younger rows                             |
+| Range select, select-all                    | npkill                           | **adopt**  | 30 safe copies in two keys                                          | keys `x`/`a`/shift              | test: extend by shift                                       |
+| Cached index, lazy detail                   | Sol/Vibe/Flash                   | **adopt**  | 152 workspaces cannot scan per open                                 | snapshot + inspect              | test: second list runs no `jj`                              |
+| Content-landed detection (patch-id)         | Flash round 1                    | **adopt**  | Reachability lies after squash/rebase                               | `landedElsewhere`               | test: a cherry-picked commit reads `content`                |
+| Session manifest with a heartbeat           | Vibe round 1                     | **adapt**  | The ownership ledger already records owner + pid; extend it         | `leftovers.own`                 | test: a heartbeat makes a copy in-use until it expires      |
+| Recommendation that does not name what goes | macOS Storage                    | **reject** | Golden rule 17                                                      | —                               | —                                                           |
+| Auto-prune / auto-delete without a person   | Docker prune defaults            | **reject** | The person decides removal                                          | —                               | —                                                           |
+| Commit everything on cleanup                | VS Code Worktree Cleanup         | **reject** | Commits work nobody reviewed                                        | land/abandon do it deliberately | —                                                           |
+| Sunburst/treemap as the screen              | DaisyDisk/GrandPerspective       | **reject** | Answers "which file", not "which copy"                              | —                               | —                                                           |
+| A second panel that lists bytes             | merging with Storage             | **reject** | One concern one system; the split and seam are §6                   | —                               | —                                                           |
 
 ## 8. Round 2 (the default design shown to the seats)
 
@@ -568,11 +568,11 @@ opened row showing its commits), scored /10 by two DeepSeek 4.1 Flash seats thro
 screenshot could be paired, so each round judged the panel against the references described here rather than beside their
 pixels — a gap in the method, recorded rather than hidden.
 
-| Round | Seat A | Seat B | Median | What the seats named, and what changed |
-| --- | --- | --- | --- | --- |
-| 1 | 4.6 | — | 4.6 | Row verbs looked truncated; the "remove is blocked" rule invisible; `1 files` grammar; status dots in the wrong colour jobs. Fixed: full verbs (`Land`, `Abandon`, `Save files`, `Remove`) with a preview tip; an in-use copy names its holder instead of offering a refused verb; plural counts; the reason glyph/word carries every state with attention = warning and doubt = danger; the summary became one decision line. |
-| 2 | 6.2 | — | 6.2 | The holder sat where the verbs belong; zero counters inconsistent; phone rows four lines tall; absolute date in the summary; `Select all` on a one-row group; `Looks secret / yes`. Fixed: the holder moved beside the reason; an em dash for nothing; a phone hides the wide verb (the overflow and the receipt carry it); the summary's age is relative; `Select all` hidden on singles; the ignored-file flag reads as a word. |
-| 3 | 7 | 4 | 5.5 | Seat A: mobile summary wraps, unknown `?` unexplained, zero-count chips look enabled. Seat B contradicted round 2 (asked for the holder back in the action column) and misread two items; both kept the contrast of monospaced paths and the mobile filter wrapping as gaps. Fixed after the round: paths at 12 px in a readable role. |
+| Round | Seat A | Seat B | Median | What the seats named, and what changed                                                                                                                                                                                                                                                                                                                                                                                            |
+| ----- | ------ | ------ | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | 4.6    | —      | 4.6    | Row verbs looked truncated; the "remove is blocked" rule invisible; `1 files` grammar; status dots in the wrong colour jobs. Fixed: full verbs (`Land`, `Abandon`, `Save files`, `Remove`) with a preview tip; an in-use copy names its holder instead of offering a refused verb; plural counts; the reason glyph/word carries every state with attention = warning and doubt = danger; the summary became one decision line.    |
+| 2     | 6.2    | —      | 6.2    | The holder sat where the verbs belong; zero counters inconsistent; phone rows four lines tall; absolute date in the summary; `Select all` on a one-row group; `Looks secret / yes`. Fixed: the holder moved beside the reason; an em dash for nothing; a phone hides the wide verb (the overflow and the receipt carry it); the summary's age is relative; `Select all` hidden on singles; the ignored-file flag reads as a word. |
+| 3     | 7      | 4      | 5.5    | Seat A: mobile summary wraps, unknown `?` unexplained, zero-count chips look enabled. Seat B contradicted round 2 (asked for the holder back in the action column) and misread two items; both kept the contrast of monospaced paths and the mobile filter wrapping as gaps. Fixed after the round: paths at 12 px in a readable role.                                                                                            |
 
 **After round 4** (the lead's four concrete fixes, added and **not rescored**: they stopped the rounds): the phone's
 commit rows stack (subject and state, then ids, then age and lines) instead of a six-column grid, one main verb stays
@@ -613,3 +613,84 @@ Sources: [GitHub: managing branches](https://docs.github.com/en/pull-requests/ho
 r83-disk helper's workspace, not on `main`).
 Unverified: VS Code's exact Worktree Cleanup measurements (recall: the doc describes its flow and protections, not its
 pixels), macOS Storage category contents, and Linear's current triage keys beyond the documented verbs.
+
+## 10. The redesign from GitHub's branches page, compared with the panel that shipped (2026-12-08)
+
+The owner: land the panel as it is, try a council redesign, then compare both, "which isn't bad either". The four rounds of
+§9 pointed at the layout, not the polish, so this pass changed the layout only: the operations, previews, receipts,
+person-only writes, URL fields and keys are untouched; the diff is `plugins/leftovers/src/ui/panel.ts` and its test.
+
+**The need, asked neutrally** (ask-rephrased; the question and both answers verbatim in
+[council-2026-12-08/](leftovers-panel-2026-12-07-refs/council-2026-12-08/)). Neither seat saw our screen. Flash named
+Docker Desktop, GitHub Desktop and Linear; Sol named GitKraken, GitHub's branches page, Docker Desktop and Linear. Both
+said the same three things: the name leads the row and one status sits beside it instead of a wall of equal columns,
+the per-copy facts go into a drawer, and the row ends with one state-dependent verb. Sol's one idea we had already built
+(the receipt bound to the copy's state, re-checked before it runs); Flash's (a shareable dry-run plan a second person
+reviews) is recorded, not built.
+
+**What was copied from GitHub's branches page** ([capture](leftovers-panel-2026-12-07-refs/ref-github-branches.png)):
+a full-width search; one segmented filter with counts (Default / Active / Stale there, All / Holds work / In use /
+Ignored files / Safe here); one titled section per state, each its own bordered card with its own column header
+(Copy · Updated · Holds · Size · Action); the name as a tinted mono label (the branch chip) with a copy button beside it;
+a thin bar under the size (GitHub's ahead/behind bars, scaled to the largest copy); one verb and `⋯` at the end of the row
+(the trash icon and `⋯`); and the card's footer as the section's one bulk verb ("View more branches" there,
+`Remove all 2 · 2.2 GiB…` in Safe to remove). Not copied: the left sidebar (a panel inside a dock has no room for it),
+avatars, the pull-request column. Kept from the shipped panel: the selection bar, the receipt pane, the keys.
+
+**Changed against the shipped panel**, all view-side:
+
+1. The Reason column is gone: the section says the reason, and the row's Holds cell says what is at stake in words
+   (`2 commits`, `1 ignored file`, `Used by node 4321`, `nothing`), a glyph beside it.
+2. A row's own verb previews that copy alone (`AskedFor`, a panel message). In the shipped panel a row's Land with
+   nothing open and another copy selected previewed the selection instead; the new test
+   `a row's own verb previews that copy alone` fails on 43517277adc8 and passes here.
+3. The drawer drops the path line it repeated, keeps headed tables for commits (Subject, Change, Updated, Lines, State)
+   and ignored files (Path, Size, Flag), and offers the verbs the row has no room for (Abandon, with "Undo brings them
+   back").
+4. The phone keeps every fact on two lines (name and path; then holds, size, age) with the verb and its consequence on
+   the right, and turns the segmented filter into a `Show` select beside Group and Sort, one row.
+5. The two-instance test the panel lacked (writing plugins rule 7): a filter, a selection and an open row in one panel
+   leave the other as it was.
+
+**The council, scoring both side by side** against the same four references (GitHub branches, Docker prune, VS Code
+worktrees, Apple Manage storage — the pictures in the refs folder, sent as pixels). Seats: DeepSeek 4.1 Flash on two
+accounts through the seat script, GPT Sol through `codex exec -i`. A and B were shuffled each round
+(r1 A = redesign, r2 A = shipped, r3 A = redesign). The Opus seat is the builder (this helper), so it judged nothing blind
+and its score is listed apart. Every answer verbatim: [council-2026-12-08/](leftovers-panel-2026-12-07-refs/council-2026-12-08/).
+
+| Round | What changed in the redesign before it                                                                                            | Redesign (mathias / alex / Sol) | Median  | Shipped (mathias / alex / Sol) | Median  | Would ship            |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------- | ------------------------------ | ------- | --------------------- |
+| 1     | first build                                                                                                                       | 7 / 8 / 7                       | **7**   | 7.5 / 7 / 7.5                  | **7.5** | shipped 2, redesign 1 |
+| 2     | the verb's consequence under it, Remove labelled on a phone, headed commit table, the path under the name, the phone filter wraps | 7.5 / 7.5 / 7.5                 | **7.5** | 7 / 7 / 7                      | **7**   | redesign 3            |
+| 3     | full verbs (`Land`, not `Land…`), Rescan labelled, no repeated path in the drawer, the phone filter as one Show select            | 7.5 / 8 / 7.5                   | **7.5** | 6.5 / 7.5 / 7                  | **7**   | redesign 3            |
+| —     | builder's own score (Opus 5.5, not blind)                                                                                         | 7.5                             |         | 6.5                            |         | redesign              |
+
+Round 3, per axis (median of the three seats):
+
+| Axis                                                       | Redesign | Shipped |
+| ---------------------------------------------------------- | -------- | ------- |
+| Layout                                                     | 8        | 8       |
+| Density                                                    | 7        | 8.5     |
+| Type                                                       | 7.5      | 8       |
+| States (open row, unknown size, in use, reversible vs not) | 8.5      | 7       |
+| Polish                                                     | 7.5      | 8       |
+| Phone                                                      | 7.5      | 6.5     |
+| Overall                                                    | **7.5**  | **7**   |
+
+Captures, same fixture, dark, chrome-free (the panel's island in the scenes viewer, one row opened on a desktop):
+shipped [1280](leftovers-panel-2026-12-07-refs/current-43517277-1280.png) and
+[390](leftovers-panel-2026-12-07-refs/current-43517277-390.png); redesign round 3
+[1280](leftovers-panel-2026-12-07-refs/redesign-1280.png) and [390](leftovers-panel-2026-12-07-refs/redesign-390.png)
+(round 1: [1280](leftovers-panel-2026-12-07-refs/redesign-r1-1280.png), [390](leftovers-panel-2026-12-07-refs/redesign-r1-390.png)).
+
+**Reading.** The shipped panel scores higher here (7 to 7.5) than in §9 (4.6 to 6), because it was judged beside an
+alternative and with the reference pictures, not alone; the seats like its density and its single table. The redesign
+wins on states and phone, loses on density, and every seat would ship it from round 2 on. Neither reaches 8. What the
+seats still name for the redesign: one shared column header instead of one per section (two seats), tighter rows and
+section gaps (two), and a visible preview step in the captures (two — the receipt exists, but no capture shows it,
+on either side). For the shipped panel: the phone (filter clipped, small targets, metadata dropped) and the
+reversible/irreversible distinction.
+
+**Recommendation (this helper's):** the redesign, as a revision on top of the shipped line — it fixes a real row-verb
+bug, adds the missing two-instance test, and the seats preferred it in the last two rounds — but neither is
+council-approved at 8; the owner picks.

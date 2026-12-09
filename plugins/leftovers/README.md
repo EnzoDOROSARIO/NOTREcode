@@ -97,12 +97,13 @@ refused by `workspaces.remove` and reported as that refusal.
 ## The Leftovers panel
 
 The list lives in its own panel (`src/ui/panel.ts`, panel kind `leftovers`), not in Settings (owner round 84; design in
-`docs/research/leftovers-panel-2026-12-07.md`). One table over every kind, grouped by **the reason it needs a decision**
-(`Holds work`, `In use`, `Ignored files`, `Unreadable`, `Safe`) or by kind or project, sortable by size, age or name, with
-a reason chip per group, a search, and the read's age. A row shows the copy, its reasons, how many commits and ignored
-files it holds, what it costs and its age; `?` when nothing measured it, never `0`. Opening a row reads
-`leftovers.inspect` and draws the held commits (change, commit, subject, age, files, whether a bookmark already keeps it)
-and the ignored files as rows — the sentence the old Settings card printed is gone.
+`docs/research/leftovers-panel-2026-12-07.md`; layout after GitHub's branches page, §10). A search, one filter with a
+count per state, then one card per section — grouped by **the reason it needs a decision** (`Holds work`, `In use`,
+`Holds ignored files`, `Could not be read`, `Safe to remove`) or by kind or project, sortable by size, age or name. A row
+shows the copy's name and path, when it was last written, what it holds in words (`2 commits`, `Used by node 4321`,
+`nothing`), its size with a bar scaled to the largest copy (`not measured` when nothing measured it, never `0`), and its
+one verb with that verb's consequence under it. Opening a row reads `leftovers.inspect` and draws the held commits
+(subject, change, age, lines, whether a bookmark already keeps it) and the ignored files as headed rows.
 
 Four verbs, each behind a receipt (`leftovers.preview`): **land** (a thread workspace through `workspaces.integrate`, a
 stray JJ workspace through a `leftovers/<name>` bookmark), **abandon** (through `vcs.abandon`, which Undo brings back),

@@ -214,6 +214,48 @@ describe('the Leftovers panel', () => {
     }),
   )
 
+  it.effect('scene: a row’s own verb previews that copy alone, whatever else is selected', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.attr('data-select', safeCopy.id))
+        .resolve(url.writing, undefined)
+        .click(Locator.attr('data-row-action', 'land'))
+        .expectExact(PreviewLeftovers.make({ action: 'land', ids: [holdingWork.id] }))
+        .resolve(PreviewLeftovers, PanelMessage.Previewed({ receipt: { ...receipt, action: 'land' } }))
+        .expect(Locator.attr('data-receipt', 'land'))
+        .toExist()
+    }),
+  )
+
+  // Writing-plugins rule 7: two panels of the kind keep their own filter, selection and open row.
+  it.effect('two panels keep their own state: a filter, a selection and an open row in one leave the other as it was', () =>
+    Effect.gen(function* () {
+      const first = yield* opened()
+      const second = yield* opened()
+      first
+        .click(Locator.attr('data-reason-filter', 'safe'))
+        .resolve(url.writing, undefined)
+        .click(Locator.attr('data-select', safeCopy.id))
+        .resolve(url.writing, undefined)
+        .click(Locator.attr('data-leftover-title', safeCopy.id))
+        .expectExact(InspectLeftovers.make({ id: safeCopy.id }))
+        .resolve(InspectLeftovers, PanelMessage.LoadedDetail({ id: safeCopy.id, detail: null }))
+        .expect(Locator.attr('data-leftover', holdingWork.id))
+        .toBeAbsent()
+        .expect(Locator.attr('data-selection-bar', ''))
+        .toExist()
+      second
+        .expect(Locator.attr('data-leftover', holdingWork.id))
+        .toExist()
+        .expect(Locator.attr('data-selection-bar', ''))
+        .toBeAbsent()
+        .expect(Locator.attr('data-leftover-detail', safeCopy.id))
+        .toBeAbsent()
+      assert.lengthOf(first.all(Locator.attr('data-leftover-group', 'unlanded')), 0, 'the first panel shows only its own filter')
+      assert.lengthOf(second.all(Locator.attr('data-leftover-group', 'unlanded')), 1)
+    }),
+  )
+
   it('counts a row as safe only when nothing is at stake', () => {
     assert.deepStrictEqual(
       items.map(item => [item.id, item.commits ?? 0, item.ignoredFiles ?? 0, item.inUse ?? null]),

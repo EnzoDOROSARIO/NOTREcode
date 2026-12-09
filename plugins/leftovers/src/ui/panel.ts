@@ -90,6 +90,8 @@ export const PanelMessage = UiSchema.TaggedEnum({
   ClearedSelection: {},
   ToggledExpand: { id: Schema.String },
   Asked: { action: LeftoverAction },
+  /** A row's own verb, or a section's bulk one: the preview for exactly these copies, whatever else is selected. */
+  AskedFor: { action: LeftoverAction, ids: Schema.Array(Schema.String) },
   Confirmed: {},
   ClosedReceipt: {},
   Refreshed: {},
@@ -203,297 +205,314 @@ export class RunLeftovers extends Command.Service<RunLeftovers>()('leftovers/Run
   )
 }
 
+// The layout is GitHub's branches page (docs/research/leftovers-panel-2026-12-07.md §10): a full-width search, one
+// segmented filter, then one bordered card per section with its own column header, one line per copy, and the row's one
+// verb beside `⋯`. The columns below are the card's; a narrow pane folds each row to two lines.
+const rowColumns = '20px minmax(0, 1fr) 7rem 11rem 8rem 8.5rem'
+
 const styles = {
   board: css.class({ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, paddingBottom: 6 }),
   summary: css.class({
     display: 'flex',
     flexWrap: 'wrap',
     alignItems: 'baseline',
-    gap: 1.5,
     margin: 0,
+    marginTop: -1.5,
+    whiteSpace: 'pre-wrap',
     color: 'fg-muted',
     fontSize: 'sm',
     fontVariantNumeric: 'tabular-nums',
   }),
-  toolbar: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minWidth: 0 }),
+  sep: css.class({ color: 'fg-subtle' }),
+  asOf: css.class({ paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
   search: css.class({
-    flex: '1 1 180px',
-    minWidth: '120px',
-    height: '28px',
     boxSizing: 'border-box',
+    width: '100%',
+    minWidth: 0,
+    height: '32px',
     paddingInline: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'field-edge',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    _placeholder: { color: 'fg-subtle' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-1px' },
+    phone: { height: '44px', fontSize: 'base' },
+  }),
+  filters: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    minWidth: 0,
+    flexWrap: 'wrap',
+    // A phone keeps the filter on one line and scrolls it, so the sections start one row lower, not four.
+  }),
+  segmented: css.class({ flex: '0 1 auto', minWidth: 0, paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
+  phoneOnly: css.class({ display: 'none', paneNarrow: { display: 'contents' }, phone: { display: 'contents' } }),
+  view: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    marginInlineStart: 'auto',
+    flex: 'none',
+    paneNarrow: { marginInlineStart: 0 },
+    phone: { marginInlineStart: 0 },
+  }),
+  section: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
+  sectionHead: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0, minHeight: '24px' }),
+  sectionTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold', color: 'fg' }),
+  sectionMeta: css.class({ color: 'fg-subtle', fontSize: 'sm', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
+  sectionAction: css.class({ marginInlineStart: 'auto' }),
+  card: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: 0,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
     borderRadius: 'md',
-    backgroundColor: 'bg',
-    color: 'fg',
-    font: 'inherit',
-    fontSize: 'sm',
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
-    phone: { height: '44px' },
+    backgroundColor: 'bg-raised',
+    overflow: 'hidden',
   }),
-  chips: css.class({
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: 0.5,
-    minWidth: 0,
-    // A phone scrolls the filters on one row instead of wrapping them into a paragraph of chips.
-    paneNarrow: { flexWrap: 'nowrap', overflowX: 'auto', maxWidth: '100%', scrollbarWidth: 'none' },
-    phone: { flexWrap: 'nowrap', overflowX: 'auto', maxWidth: '100%', scrollbarWidth: 'none' },
-  }),
-  chip: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.5,
-    minHeight: '28px',
-    paddingInline: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'transparent',
-    borderRadius: 'md',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    '&[data-active]': { backgroundColor: 'bg-muted', borderColor: 'border', color: 'fg', fontWeight: 'medium' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
-    phone: { minHeight: '44px' },
-  }),
-  table: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
   headRow: css.class({
     display: 'grid',
-    gridTemplateColumns: '28px minmax(0, 1fr) 8.5rem 7rem 6rem 4.5rem 6.5rem',
+    gridTemplateColumns: rowColumns,
     alignItems: 'center',
     columnGap: 2,
     paddingInline: 2,
-    height: '28px',
-    color: 'fg-subtle',
-    fontSize: '3xs',
+    height: '32px',
+    backgroundColor: 'bg-muted',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    fontWeight: 'medium',
     borderBottomWidth: '1px',
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
     paneNarrow: { display: 'none' },
     phone: { display: 'none' },
   }),
-  group: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, '& + &': { marginTop: 2 } }),
-  groupHead: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 1,
-    width: '100%',
-    minHeight: '32px',
-    paddingInline: 1,
-    border: 0,
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'border',
-    backgroundColor: 'transparent',
-    color: 'fg',
-    font: 'inherit',
-    textAlign: 'left',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
-    phone: { minHeight: '44px' },
-  }),
-  groupName: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'semibold', minWidth: 0 }),
-  groupMeta: css.class({ color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
-  selectAll: css.class({ marginInlineStart: 'auto', color: 'fg-muted', fontSize: 'xs' }),
+  end: css.class({ textAlign: 'right' }),
   row: css.class({
     boxSizing: 'border-box',
     display: 'grid',
-    gridTemplateColumns: '28px minmax(0, 1fr) 8.5rem 7rem 6rem 4.5rem 6.5rem',
+    gridTemplateColumns: rowColumns,
     alignItems: 'center',
     columnGap: 2,
-    rowGap: 0.5,
-    minHeight: '44px',
+    minHeight: '48px',
     paddingBlock: 1,
     paddingInline: 2,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
     _hover: { backgroundColor: 'bg-hover' },
     '&[data-selected]': { backgroundColor: 'bg-muted' },
-    paneNarrow: { gridTemplateColumns: '28px minmax(0, 1fr) auto', paddingInline: 1.5 },
-    phone: { gridTemplateColumns: '28px minmax(0, 1fr) auto', paddingInline: 1.5, minHeight: '64px' },
+    // Two lines on a narrow pane: the box, the name and the verb; then what it holds, its size and its age.
+    paneNarrow: {
+      gridTemplateColumns: '28px minmax(0, 1fr) auto',
+      gridTemplateAreas: '"check name actions" "check facts facts"',
+      rowGap: 0.5,
+      columnGap: 1,
+      paddingInline: 1.5,
+    },
+    phone: {
+      gridTemplateColumns: '28px minmax(0, 1fr) auto',
+      gridTemplateAreas: '"check name actions" "check facts facts"',
+      rowGap: 0.5,
+      columnGap: 1,
+      paddingInline: 1.5,
+      minHeight: '64px',
+    },
   }),
-  checkCell: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'center' }),
+  checkCell: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paneNarrow: { gridArea: 'check', alignSelf: 'stretch' },
+    phone: { gridArea: 'check', alignSelf: 'stretch', minWidth: '28px', minHeight: '44px' },
+  }),
   check: css.class({ width: '16px', height: '16px', margin: 0, accentColor: 'accent', cursor: 'pointer' }),
-  item: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
-  title: css.class({
+  name: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 0.25,
     minWidth: 0,
-    padding: 0,
-    border: 0,
-    backgroundColor: 'transparent',
-    color: 'fg',
-    font: 'inherit',
-    fontSize: 'sm',
-    fontWeight: 'medium',
-    textAlign: 'left',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    cursor: 'pointer',
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px', borderRadius: 'xs' },
+    paneNarrow: { gridArea: 'name' },
+    phone: { gridArea: 'name' },
   }),
-  path: css.class({
-    margin: 0,
-    color: 'fg-muted',
-    fontFamily: 'mono',
-    fontSize: '3xs',
-    minWidth: 0,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  }),
-  reason: css.class({
+  // GitHub's branch name: a quiet tinted label in the mono face, the one accent on the page, and the row's disclosure.
+  chip: css.class({
     display: 'inline-flex',
     alignItems: 'center',
     gap: 0.5,
-    fontSize: 'sm',
-    whiteSpace: 'nowrap',
     minWidth: 0,
-    // A phone stacks three facts: the name, the reason, then the counters and the size on one line.
-    paneNarrow: { gridColumn: '2 / 3', gridRow: '2' },
-    phone: { gridColumn: '2 / 3', gridRow: '2' },
-  }),
-  dot: css.class({
-    flex: 'none',
-    width: '7px',
-    height: '7px',
-    borderRadius: 'round',
-    backgroundColor: 'fg-subtle',
-    '&[data-reason="unlanded"]': { backgroundColor: 'warning' },
-    '&[data-reason="in-use"]': { backgroundColor: 'warning' },
-    '&[data-reason="ignored-files"]': { backgroundColor: 'fg' },
-    '&[data-reason="unreadable"]': { backgroundColor: 'danger' },
-  }),
-  work: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 0.25,
+    maxWidth: '100%',
+    height: '24px',
+    paddingInline: 0.75,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'accent-subtle',
+    color: 'accent-ink',
+    fontFamily: 'mono',
     fontSize: 'xs',
-    color: 'fg-muted',
-    fontVariantNumeric: 'tabular-nums',
-    minWidth: 0,
-    paneNarrow: { gridColumn: '2 / 3', gridRow: '3', justifySelf: 'start' },
-    phone: { gridColumn: '2 / 3', gridRow: '3', justifySelf: 'start' },
+    cursor: 'pointer',
+    _hover: { textDecoration: 'underline' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
   }),
-  needs: css.class({ color: 'warning-ink', fontSize: '3xs' }),
-  size: css.class({
-    fontSize: 'sm',
-    fontVariantNumeric: 'tabular-nums',
-    color: 'fg',
-    whiteSpace: 'nowrap',
-    paneNarrow: { gridColumn: '2 / 3', gridRow: '3', justifySelf: 'end' },
-    phone: { gridColumn: '2 / 3', gridRow: '3', justifySelf: 'end' },
-  }),
-  unknown: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
-  // A held copy names its holder where the verbs would be: a word, not a disabled button with no reason.
-  // The verb and what it does, stacked: a phone keeps the verb (the row's decision) and drops the note for space.
-  verbCell: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.25, minWidth: 0 }),
-  consequence: css.class({ color: 'fg-subtle', fontSize: '3xs', whiteSpace: 'nowrap', paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
+  chipText: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   chevron: css.class({
     flex: 'none',
-    color: 'fg-subtle',
     fontSize: '3xs',
     transitionProperty: 'transform',
     transitionDuration: 'fast',
     transitionTimingFunction: 'out',
   }),
   chevronOpen: css.class({ transform: 'rotate(90deg)' }),
-  held: css.class({ color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
-  heldWide: css.class({ paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
-  age: css.class({
-    fontSize: 'xs',
+  nameLine: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, maxWidth: '100%' }),
+  where: css.class({
+    maxWidth: '100%',
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
     color: 'fg-muted',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+  }),
+  verbCell: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.25, minWidth: 0 }),
+  consequence: css.class({ color: 'fg-muted', fontSize: '3xs', whiteSpace: 'nowrap' }),
+  copyIcon: css.class({ flex: 'none', paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
+  // On a desktop the facts are the row's own columns; on a narrow pane they are one muted line, the work first.
+  facts: css.class({
+    display: 'contents',
+    paneNarrow: { gridArea: 'facts', display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.5, rowGap: 0.25, minWidth: 0 },
+    phone: { gridArea: 'facts', display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.5, rowGap: 0.25, minWidth: 0 },
+  }),
+  updated: css.class({
+    color: 'fg-muted',
+    fontSize: 'sm',
     whiteSpace: 'nowrap',
     fontVariantNumeric: 'tabular-nums',
+    paneNarrow: { order: 3, fontSize: 'xs' },
+    phone: { order: 3, fontSize: 'xs' },
+  }),
+  holds: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.75,
+    minWidth: 0,
+    color: 'fg',
+    fontSize: 'sm',
+    whiteSpace: 'nowrap',
+    fontVariantNumeric: 'tabular-nums',
+    '&[data-reason="safe"]': { color: 'fg-subtle' },
+    paneNarrow: { order: 1, fontSize: 'xs' },
+    phone: { order: 1, fontSize: 'xs' },
+  }),
+  holdsText: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }),
+  glyph: css.class({
+    flex: 'none',
+    width: '8px',
+    height: '8px',
+    borderRadius: 'round',
+    backgroundColor: 'fg-subtle',
+    '&[data-reason="unlanded"]': { backgroundColor: 'warning' },
+    '&[data-reason="in-use"]': { backgroundColor: 'accent' },
+    '&[data-reason="ignored-files"]': { backgroundColor: 'warning' },
+    '&[data-reason="unreadable"]': { backgroundColor: 'danger' },
+    '&[data-reason="safe"]': { backgroundColor: 'transparent', borderWidth: '1px', borderStyle: 'solid', borderColor: 'fg-subtle' },
+  }),
+  // The size and its bar under it, as GitHub draws ahead/behind: the largest copy in the list fills the track.
+  size: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-end',
+    gap: 0.5,
+    minWidth: 0,
+    fontSize: 'sm',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'fg',
+    whiteSpace: 'nowrap',
+    paneNarrow: { order: 2, flexDirection: 'row', fontSize: 'xs', color: 'fg-muted' },
+    phone: { order: 2, flexDirection: 'row', fontSize: 'xs', color: 'fg-muted' },
+  }),
+  unknown: css.class({ color: 'fg-subtle' }),
+  track: css.class({
+    display: 'block',
+    width: '100%',
+    height: '3px',
+    borderRadius: 'full',
+    backgroundColor: 'bg-muted',
+    overflow: 'hidden',
     paneNarrow: { display: 'none' },
     phone: { display: 'none' },
   }),
+  fill: css.class({ display: 'block', height: '100%', borderRadius: 'full', backgroundColor: 'fg-subtle', marginInlineStart: 'auto' }),
   actions: css.class({
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'flex-end',
     gap: 0.5,
-    paneNarrow: { gridColumn: '3 / 4', gridRow: '1 / 3' },
-    phone: { gridColumn: '3 / 4', gridRow: '1 / 3' },
+    paneNarrow: { gridArea: 'actions' },
+    phone: { gridArea: 'actions' },
   }),
-  detail: css.class({ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 1.5, paddingBlock: 1, minWidth: 0 }),
-  detailTable: css.class({
+  // The opened row's drawer, under it in the same card: inset to the name's column, on the page's own surface.
+  detail: css.class({
     display: 'flex',
     flexDirection: 'column',
-    minWidth: 0,
+    gap: 1,
+    paddingBlock: 1,
+    paddingRight: 2,
+    paddingLeft: 6,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    backgroundColor: 'bg',
+    paneNarrow: { paddingInline: 1.5 },
+    phone: { paddingInline: 1.5 },
+  }),
+  block: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
+  blockTitle: css.class({ margin: 0, marginBottom: 0.5, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
+  // One held commit per line: the subject leads, the ids and facts follow muted; a narrow pane stacks them.
+  itemHead: css.class({ color: 'fg-muted', fontSize: 'xs', paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
+  item: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) 7rem 5rem 5rem 7rem',
+    alignItems: 'baseline',
+    columnGap: 2,
+    paddingBlock: 0.75,
+    fontSize: 'sm',
     fontVariantNumeric: 'tabular-nums',
-    // The table stacks on a narrow pane, so it never needs a horizontal scroll: the columns become two lines.
-    paneNarrow: { maxWidth: '100%' },
-    phone: { maxWidth: '100%' },
-  }),
-  detailHead: css.class({
-    paneNarrow: { display: 'none' },
-    phone: { display: 'none' },
-    display: 'grid',
-    gridTemplateColumns: '7rem 6rem minmax(0, 1fr) 5.5rem 4.5rem 7rem',
-    columnGap: 1.5,
-    color: 'fg-subtle',
-    fontSize: '3xs',
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'border',
-    paddingBlock: 0.5,
-  }),
-  detailRow: css.class({
-    display: 'grid',
-    // Dense: the subject takes the column left free between the ids and the age, whatever order the stack draws it in.
-    gridAutoFlow: 'row dense',
-    gridTemplateColumns: '7rem 6rem minmax(0, 1fr) 5.5rem 4.5rem 7rem',
-    columnGap: 1.5,
-    fontSize: 'xs',
-    paddingBlock: 0.5,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
-    // Stacked inside a narrow pane: subject first, the ids and facts under it, the state at the end of the subject line.
-    paneNarrow: {
-      gridTemplateColumns: 'minmax(0, 1fr) auto',
-      gridTemplateAreas: '"subject state" "ids facts"',
-      rowGap: 0.25,
-      columnGap: 1,
-      paddingBlock: 1,
-    },
-    phone: {
-      gridTemplateColumns: 'minmax(0, 1fr) auto',
-      gridTemplateAreas: '"subject state" "ids facts"',
-      rowGap: 0.25,
-      columnGap: 1,
-      paddingBlock: 1,
-    },
+    paneNarrow: { display: 'flex', flexWrap: 'wrap', columnGap: 1.5, rowGap: 0.25 },
+    phone: { display: 'flex', flexWrap: 'wrap', columnGap: 1.5, rowGap: 0.25 },
   }),
-  // The commit row keeps six columns on a desktop and three stacked areas on a phone: the two containers dissolve
-  // (`display: contents`) so their children take the desktop columns, and become the stacked lines inside a narrow pane.
-  cellSubject: css.class({ gridColumn: '3', minWidth: 0, overflow: 'hidden', paneNarrow: { gridArea: 'subject' }, phone: { gridArea: 'subject' } }),
-  cellState: css.class({ gridColumn: '6', whiteSpace: 'nowrap', minWidth: 0, paneNarrow: { gridArea: 'state' }, phone: { gridArea: 'state' } }),
-  cellIds: css.class({
-    display: 'contents',
-    paneNarrow: { display: 'flex', gap: 1, gridArea: 'ids' },
-    phone: { display: 'flex', gap: 1, gridArea: 'ids' },
+  subject: css.class({
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    color: 'fg',
+    paneNarrow: { flex: '1 1 100%' },
+    phone: { flex: '1 1 100%' },
   }),
-  cellFacts: css.class({
-    display: 'contents',
-    paneNarrow: { display: 'flex', gap: 1, justifyContent: 'flex-end', gridArea: 'facts' },
-    phone: { display: 'flex', gap: 1, justifyContent: 'flex-end', gridArea: 'facts' },
-  }),
-  cellChange: css.class({ gridColumn: '1' }),
-  cellCommit: css.class({ gridColumn: '2' }),
-  cellAge: css.class({ gridColumn: '4' }),
-  cellLines: css.class({ gridColumn: '5' }),
-  pathLine: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, flexWrap: 'wrap' }),
-  mono: css.class({ fontFamily: 'mono', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
-  clip: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  muted: css.class({ color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
+  mono: css.class({ fontFamily: 'mono', color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
+  secret: css.class({ color: 'warning-ink', fontSize: 'xs', whiteSpace: 'nowrap' }),
+  more: css.class({ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }),
   blocked: css.class({ margin: 0, color: 'danger-ink', fontSize: 'xs', overflowWrap: 'anywhere' }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  // The card's footer, GitHub's "View more branches": here the section's one bulk verb.
+  foot: css.class({
+    display: 'flex',
+    justifyContent: 'center',
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    paddingBlock: 0.5,
+  }),
   bar: css.class({
     position: 'sticky',
     bottom: 0,
@@ -504,15 +523,13 @@ const styles = {
     gap: 1,
     paddingBlock: 1,
     paddingInline: 2,
-    borderTopWidth: '1px',
-    borderTopStyle: 'solid',
-    borderTopColor: 'border',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
     backgroundColor: 'bg-raised',
-    boxShadow: 'control',
+    boxShadow: 'popover',
   }),
-  // The summary's parts: a phone drops the read's age, keeping both facts that decide.
-  sep: css.class({ color: 'fg-muted' }),
-  asOf: css.class({ paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
   barText: css.class({ margin: 0, fontSize: 'sm', fontVariantNumeric: 'tabular-nums', color: 'fg' }),
   spacer: css.class({ marginInlineStart: 'auto' }),
   receipt: css.class({
@@ -525,15 +542,17 @@ const styles = {
     maxHeight: '60%',
     overflowY: 'auto',
     padding: 2,
-    borderTopWidth: '1px',
-    borderTopStyle: 'solid',
-    borderTopColor: 'border-strong',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'lg',
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
     phone: { maxHeight: '80%', padding: 1.5 },
   }),
   receiptHead: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }),
   receiptTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
+  receiptList: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
   receiptRow: css.class({
     display: 'grid',
     gridTemplateColumns: 'minmax(0, 1fr) 7rem minmax(0, 1.4fr)',
@@ -545,8 +564,10 @@ const styles = {
     paneNarrow: { gridTemplateColumns: 'minmax(0, 1fr)', rowGap: 0.25 },
     phone: { gridTemplateColumns: 'minmax(0, 1fr)', rowGap: 0.25 },
   }),
+  clip: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   receiptFoot: css.class({ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }),
   danger: css.class({ color: 'danger-ink' }),
+  skeleton: css.class({ height: '48px', '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
 }
 
 const groupLabels = { reason: 'Reason', kind: 'Kind', project: 'Project' } as const
@@ -611,7 +632,11 @@ const groupsOf = (model: typeof PanelModel.Type, items: ReadonlyArray<Leftover>)
     map.set(key, [...(map.get(key) ?? []), item])
   }
   const keys = model.group === 'reason' ? reasonGroupOrder.filter(key => map.has(key)) : [...map.keys()].sort()
-  return keys.map(key => ({ key, label: model.group === 'reason' ? (labelOfReason(key) ?? key) : key, items: map.get(key) ?? [] }))
+  return keys.map(key => ({
+    key,
+    label: model.group === 'reason' ? (sectionLabels.get(key) ?? labelOfReason(key) ?? key) : model.group === 'kind' ? (kindLabels.get(key) ?? key) : key,
+    items: map.get(key) ?? [],
+  }))
 }
 
 const sorted = (model: typeof PanelModel.Type, items: ReadonlyArray<Leftover>): ReadonlyArray<Leftover> => {
@@ -676,7 +701,41 @@ const groupKeyOf = (group: string, item: Leftover): string => {
   return primaryReason(item)
 }
 
-/** What an opened row says: the commits and files when they arrived, and the one line that explains a doubt. */
+/** The section titles, GitHub's "Active" / "Stale" in this panel's words: what is at stake, then what is safe to remove. */
+const sectionLabels = new Map<string, string>(
+  Object.entries({
+    unlanded: 'Holds work',
+    'in-use': 'In use',
+    'ignored-files': 'Holds ignored files',
+    unreadable: 'Could not be read',
+    safe: 'Safe to remove',
+  }),
+)
+
+/** A kind as a person reads it beside the name. */
+const kindLabels = new Map<string, string>(
+  Object.entries({
+    workspace: 'thread copy',
+    'jj-workspace': 'jj workspace',
+    process: 'process',
+    run: 'run',
+    artifact: 'artifact',
+  }),
+)
+
+/** The one line that says what a copy holds: the holder first, then the work, then the files; nothing is a dash. */
+const holdsOf = (item: Leftover): string => {
+  const parts = [
+    item.inUse === null || item.inUse === undefined ? null : `used by ${item.inUse.by}${item.inUse.pid === null ? '' : ` ${String(item.inUse.pid)}`}`,
+    (item.commits ?? 0) === 0 ? null : TextKit.plural({ count: item.commits ?? 0, one: 'commit' }),
+    (item.ignoredFiles ?? 0) === 0 ? null : TextKit.plural({ count: item.ignoredFiles ?? 0, one: 'ignored file' }),
+    reasonsOf(item).includes('unreadable') ? 'not readable' : null,
+  ].filter((part): part is string => part !== null)
+  if (parts.length === 0) return 'nothing'
+  const [first = '', ...rest] = parts
+  return [first.charAt(0).toUpperCase() + first.slice(1), ...rest].join(' · ')
+}
+
 /** The one line a row says while it has no detail, or a doubt instead of one. */
 const detailBody = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, detail: LeftoverDetail | null | undefined) => {
   if (detail === undefined) return h.p.class(styles.note).children(model.busy ? 'Reading what it holds…' : 'What it holds is read when the row opens.')
@@ -684,220 +743,220 @@ const detailBody = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMode
   return h.p.class(styles.blocked).children(detail.error ?? 'Its owner could not read what it holds.')
 }
 
-const reasonChip = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, value: string, label: string, count: number) =>
-  h.button
-    .key(`chip-${value === '' ? 'all' : value}`)
-    .attr('type', 'button')
-    .attr('data-reason-filter', value)
-    .attr('data-active', model.reason === value ? '' : undefined)
-    .attr('aria-pressed', model.reason === value ? 'true' : 'false')
-    .class(styles.chip)
-    .on('click', () => PanelMessage.PickedReason({ value }))
-    .children(`${label} ${String(count)}`)
+const verbLabels = { land: 'Land', abandon: 'Abandon', rescue: 'Save files', remove: 'Remove' } as const
 
-/** The row's own action: the one verb its reason points at, then the expansion. Remove only when nothing is at stake. */
+/** What each verb does, said where the verb is (its tip and its accessible name): the whole job is telling Land from Remove. */
+const verbConsequences = {
+  land: 'keeps the commits on a bookmark',
+  abandon: 'drops the commits; Undo brings them back',
+  rescue: 'copies the ignored files out',
+  remove: 'deletes the folder; cannot be undone',
+} as const
+
+/** The verb's consequence in two words, under it in the row: Land and Remove must never look alike. */
+const verbNotes = { land: 'keeps a bookmark', abandon: 'undoable', rescue: 'copies them out', remove: 'cannot be undone' } as const
+
+/** The row's own action, as GitHub's trash-and-`⋯`: the one verb its state points at, then the drawer. */
 const rowActions = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, item: Leftover) => {
-  const reasons = reasonsOf(item)
-  const verb = verbFor(item, reasons)
-  if (verb === undefined)
-    return h.div.class(styles.actions).children(
-      Button(h, { props: { type: 'button' }, onPress: PanelMessage.ToggledExpand({ id: model.expanded === item.id ? '' : item.id }) })
-        .attr('data-row-action', 'expand')
-        .attr('aria-label', `What ${item.title} holds`)
-        .attr('aria-expanded', model.expanded === item.id ? 'true' : 'false')
-        .class(classes(buttonClasses.iconSm, phoneTargets))
-        .children(h.span.attr('aria-hidden', 'true').class(iconMasks.dots)),
-    )
-  const label = { land: 'Land', abandon: 'Abandon', rescue: 'Save', remove: 'Remove' }[verb]
-  // Quiet, visible, and in the row: what the verb does, because the difference between Land and Remove is the whole job.
-  const consequence = {
-    land: 'keeps a bookmark',
-    abandon: 'undoable',
-    rescue: 'copies them out',
-    remove: 'cannot be undone',
-  }[verb]
+  const verb = verbFor(item, reasonsOf(item))
+  const open = model.expanded === item.id
   return h.div.class(styles.actions).children(
-    h.span.class(styles.verbCell).children(
-      Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PanelMessage.Asked({ action: verb }) })
-        .attr('data-row-action', verb)
-        .attr('aria-label', `${label} ${item.title}: opens a preview first`)
-        .class(classes(verb === 'remove' ? buttonClasses.dangerGhost : buttonClasses.ghostSm, phoneTargets))
-        .children(label),
-      h.span.attr('data-consequence', verb).class(styles.consequence).children(consequence),
-    ),
-    Button(h, { props: { type: 'button' }, onPress: PanelMessage.ToggledExpand({ id: model.expanded === item.id ? '' : item.id }) })
+    verb === undefined
+      ? null
+      : h.span
+          .class(styles.verbCell)
+          .children(verbButton(h, model, item, verb), h.span.attr('data-consequence', verb).class(styles.consequence).children(verbNotes[verb])),
+    Button(h, { props: { type: 'button' }, onPress: PanelMessage.ToggledExpand({ id: open ? '' : item.id }) })
       .attr('data-row-action', 'expand')
-      .attr('aria-label', `What ${item.title} holds`)
-      .attr('aria-expanded', model.expanded === item.id ? 'true' : 'false')
+      .attr('aria-label', `${open ? 'Hide' : 'Show'} what ${item.title} holds`)
+      .attr('aria-expanded', open ? 'true' : 'false')
       .class(classes(buttonClasses.iconSm, phoneTargets))
       .children(h.span.attr('aria-hidden', 'true').class(iconMasks.dots)),
   )
 }
 
+/** The row's verb as a button: Remove is the danger one, with its icon; the others are quiet secondaries. */
+const verbButton = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, item: Leftover, verb: LeftoverAction) =>
+  verb === 'remove'
+    ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PanelMessage.AskedFor({ action: verb, ids: [item.id] }) })
+        .attr('data-row-action', verb)
+        .attr('aria-label', `Remove ${item.title}: ${verbConsequences.remove}; opens a preview first`)
+        .attr('data-tip', `Remove… · ${verbConsequences.remove}`)
+        .class(classes(buttonClasses.dangerGhost, phoneTargets))
+        .children(h.span.attr('aria-hidden', 'true').class(iconMasks.trash), 'Remove')
+    : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PanelMessage.AskedFor({ action: verb, ids: [item.id] }) })
+        .attr('data-row-action', verb)
+        .attr('aria-label', `${verbLabels[verb]} ${item.title}: ${verbConsequences[verb]}; opens a preview first`)
+        .attr('data-tip', `${verbLabels[verb]} · ${verbConsequences[verb]}`)
+        .class(classes(buttonClasses.secondarySm, phoneTargets))
+        .children(verbLabels[verb])
+
 const commitRows = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, detail: LeftoverDetail) =>
-  h.div.class(styles.detailTable).children(
+  h.div.class(styles.block).children(
+    h.h4.class(styles.blockTitle).children(`${TextKit.plural({ count: detail.commits.length, one: 'commit' })} nothing else keeps`),
     h.div
-      .class(styles.detailHead)
-      .children(
-        h.span.children('Change'),
-        h.span.children('Commit'),
-        h.span.children('Subject'),
-        h.span.children('Age'),
-        h.span.children('Lines'),
-        h.span.children('State'),
-      ),
+      .class(classes(styles.item, styles.itemHead))
+      .children(h.span.children('Subject'), h.span.children('Change'), h.span.children('Updated'), h.span.children('Lines'), h.span.children('State')),
     ...detail.commits.map(commit =>
       h.div
         .key(commit.changeId)
         .attr('data-commit', commit.changeId)
         .attr('data-table-row', '')
-        .class(styles.detailRow)
+        .class(styles.item)
         .children(
-          h.span
-            .class(styles.cellIds)
-            .children(
-              h.span.class(classes(styles.mono, styles.cellChange)).attr('data-tip', commit.changeId).children(commit.changeId.slice(0, 12)),
-              h.span.class(classes(styles.mono, styles.cellCommit)).children(commit.commitId.slice(0, 12)),
-            ),
-          h.span
-            .class(styles.cellFacts)
-            .children(
-              h.span.class(styles.cellAge).children(ageOf(model, commit.at, 'row')),
-              h.span.class(styles.cellLines).children(`+${String(commit.insertions)} −${String(commit.deletions)}`),
-            ),
-          h.span.class(styles.cellSubject).children(h.span.class(styles.clip).attr('data-tip', commit.description).children(commit.description)),
-          h.span.class(styles.cellState).attr('data-landed', commit.landed).children(landedLabel(commit)),
+          h.span.class(styles.subject).attr('data-tip', commit.description).children(commit.description),
+          h.span.class(styles.mono).attr('data-tip', `change ${commit.changeId} · commit ${commit.commitId}`).children(commit.changeId.slice(0, 12)),
+          h.span.class(styles.muted).children(ageOf(model, commit.at, 'detail')),
+          h.span.class(styles.muted).children(`+${String(commit.insertions)} −${String(commit.deletions)}`),
+          h.span.class(styles.muted).attr('data-landed', commit.landed).children(landedLabel(commit)),
         ),
     ),
   )
 
 const fileRows = (h: Html.H<typeof PanelMessage.Type>, files: LeftoverDetail['files']) =>
-  h.div.class(styles.detailTable).children(
-    h.div
-      .class(styles.detailHead)
-      .children(
-        h.span.children('Ignored file'),
-        h.span.children('Size'),
-        h.span.children(''),
-        h.span.children(''),
-        h.span.children(''),
-        h.span.children('Sensitive'),
-      ),
+  h.div.class(styles.block).children(
+    h.h4.class(styles.blockTitle).children(`${TextKit.plural({ count: files.length, one: 'ignored file' })} a removal would delete`),
+    h.div.class(classes(styles.item, styles.itemHead)).children(h.span.children('Path'), h.span.children('Size'), h.span.children('Flag')),
     ...files.map(file =>
       h.div
         .key(file.path)
         .attr('data-ignored-file', file.path)
         .attr('data-table-row', '')
-        .class(styles.detailRow)
+        .class(styles.item)
         .children(
-          h.span.class(styles.clip).attr('data-tip', file.path).children(file.path),
-          h.span.children(bytes(file.sizeBytes)),
-          h.span.children(''),
-          h.span.children(''),
-          h.span.children(''),
-          h.span.children(file.looksSecret ? 'name looks secret' : ''),
+          h.span.class(classes(styles.subject, styles.mono)).attr('data-tip', file.path).children(file.path),
+          h.span.class(styles.muted).children(bytes(file.sizeBytes)),
+          h.span.class(file.looksSecret ? styles.secret : styles.muted).children(file.looksSecret ? 'looks secret' : ''),
         ),
     ),
   )
 
+/** The drawer under an opened row: where it is, the work and files it holds as lines, and the verbs the row has no room for. */
 const detailView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, item: Leftover) => {
   const detail = detailOf(model, item.id)
+  const reasons = reasonsOf(item)
+  const primary = verbFor(item, reasons)
+  const others = (['abandon', 'remove'] as const).filter(
+    verb => verb !== primary && (verb === 'abandon' ? reasons.includes('unlanded') : reasons.includes('ignored-files') && !reasons.includes('unlanded')),
+  )
   return h.div
+    .key(`${item.id}-detail`)
     .attr('data-leftover-detail', item.id)
     .class(styles.detail)
     .children(
-      item.path === null || item.path === undefined
-        ? null
-        : h.span.children(
-            h.p.class(styles.path).attr('data-tip', item.path).children(item.path),
-            Button(h, { props: { type: 'button' }, onPress: PanelMessage.Copied({ text: item.path }) })
-              .attr('data-row-action', 'copy-path')
-              .class(classes(buttonClasses.ghostSm, phoneTargets))
-              .children('Copy path'),
-          ),
       detail === undefined || detail === null || detail.error !== null
         ? detailBody(h, model, detail)
         : [
-            detail.commits.length === 0 ? h.p.class(styles.note).children('No commit that nothing else keeps.') : commitRows(h, model, detail),
+            detail.commits.length === 0 ? null : commitRows(h, model, detail),
             detail.files.length === 0 ? null : fileRows(h, detail.files),
-            (item.blockers ?? []).length === 0
-              ? null
-              : h.div.children(...(item.blockers ?? []).map((blocker, index) => h.p.key(String(index)).class(styles.blocked).children(blocker.message))),
+            detail.commits.length === 0 && detail.files.length === 0 ? h.p.class(styles.note).children('Nothing in it that is not kept elsewhere.') : null,
           ],
+      (item.blockers ?? []).length === 0
+        ? null
+        : h.div.children(...(item.blockers ?? []).map((blocker, index) => h.p.key(String(index)).class(styles.blocked).children(blocker.message))),
+      others.length === 0
+        ? null
+        : h.div.class(styles.more).children(
+            ...others.map(verb =>
+              Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PanelMessage.AskedFor({ action: verb, ids: [item.id] }) })
+                .key(verb)
+                .attr('data-row-action', verb)
+                .attr('data-tip', verbConsequences[verb])
+                .class(classes(verb === 'remove' ? buttonClasses.dangerGhost : buttonClasses.ghostSm, phoneTargets))
+                .children(verbLabels[verb]),
+            ),
+            h.span.class(styles.muted).children(others.map(verb => `${verbLabels[verb]} ${verbConsequences[verb]}`).join(' · ')),
+          ),
     )
 }
 
-const rowView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, item: Leftover) => {
-  const reasons = reasonsOf(item)
+const rowView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, item: Leftover, largest: number) => {
   const reason = primaryReason(item)
   const hasSize = (item.sizeBytes ?? null) !== null
   const open = model.expanded === item.id
-  return h.div
-    .key(item.id)
-    .attr('data-leftover', item.id)
-    .attr('data-reason', reason)
-    .attr('data-selected', model.selected.includes(item.id) ? '' : undefined)
-    .attr('role', 'row')
-    .class(styles.row)
-    .children(
-      h.div.class(styles.checkCell).children(
-        h.input
-          .attr('type', 'checkbox')
-          .attr('data-select', item.id)
-          .attr('aria-label', `Select ${item.title}`)
-          .attr('checked', model.selected.includes(item.id) ? '' : undefined)
-          .class(styles.check)
-          .on('change', () => PanelMessage.ToggledSelect({ id: item.id })),
-      ),
-      h.div.class(styles.item).children(
-        h.button
-          .attr('type', 'button')
-          .attr('data-leftover-title', item.id)
-          .attr('data-tip', item.title)
-          .attr('aria-expanded', open ? 'true' : 'false')
-          .class(styles.title)
-          .on('click', () => PanelMessage.ToggledExpand({ id: open ? '' : item.id }))
-          .children(
-            h.span
-              .attr('aria-hidden', 'true')
-              .class(classes(styles.chevron, open ? styles.chevronOpen : false))
-              .children('▸'),
-            item.title,
+  const selected = model.selected.includes(item.id)
+  const share = hasSize && largest > 0 ? Math.max(4, Math.round(((item.sizeBytes ?? 0) / largest) * 100)) : 0
+  return [
+    h.div
+      .key(item.id)
+      .attr('data-leftover', item.id)
+      .attr('data-reason', reason)
+      .attr('data-selected', selected ? '' : undefined)
+      .attr('data-open', open ? '' : undefined)
+      .attr('role', 'row')
+      .class(styles.row)
+      .children(
+        h.div.class(styles.checkCell).children(
+          h.input
+            .attr('type', 'checkbox')
+            .attr('data-select', item.id)
+            .attr('aria-label', `Select ${item.title}`)
+            .attr('checked', selected ? '' : undefined)
+            .class(styles.check)
+            .on('change', () => PanelMessage.ToggledSelect({ id: item.id })),
+        ),
+        h.div.class(styles.name).children(
+          h.div.class(styles.nameLine).children(
+            h.button
+              .attr('type', 'button')
+              .attr('data-leftover-title', item.id)
+              .attr('data-tip', item.path ?? item.title)
+              .attr('aria-expanded', open ? 'true' : 'false')
+              .class(styles.chip)
+              .on('click', () => PanelMessage.ToggledExpand({ id: open ? '' : item.id }))
+              .children(
+                h.span
+                  .attr('aria-hidden', 'true')
+                  .class(classes(styles.chevron, open ? styles.chevronOpen : false))
+                  .children('▸'),
+                h.span.class(styles.chipText).children(item.title),
+              ),
+            item.path === null || item.path === undefined
+              ? null
+              : Button(h, { props: { type: 'button' }, onPress: PanelMessage.Copied({ text: item.path }) })
+                  .attr('data-row-action', 'copy-name')
+                  .attr('aria-label', `Copy the path of ${item.title}`)
+                  .attr('data-tip', 'Copy path')
+                  .class(classes(buttonClasses.iconSm, styles.copyIcon))
+                  .children(h.span.attr('aria-hidden', 'true').class(iconMasks.copy)),
           ),
-        h.p
-          .class(styles.path)
-          .attr('data-tip', item.path ?? '')
-          .children(`${item.kind} · ${item.path ?? item.detail}`),
+          h.span
+            .class(styles.where)
+            .attr('data-tip', item.path ?? item.detail)
+            .children(`${kindLabels.get(item.kind) ?? item.kind} · ${item.path ?? item.detail}`),
+        ),
+        h.div.class(styles.facts).children(
+          h.span
+            .class(styles.updated)
+            .attr('data-tip', item.since === null || item.since === undefined ? '' : TextKit.timestamp({ at: item.since }))
+            .children(ageOf(model, item.since, 'detail')),
+          h.span
+            .attr('data-leftover-work', '')
+            .attr('data-leftover-reason', reason)
+            .attr('data-reason', reason)
+            .class(styles.holds)
+            .children(
+              h.span.attr('aria-hidden', 'true').class(styles.glyph).attr('data-reason', reason),
+              h.span.class(styles.holdsText).children(holdsOf(item)),
+            ),
+          h.span
+            .attr('data-leftover-size', hasSize ? String(item.sizeBytes) : 'unknown')
+            .attr('data-tip', hasSize ? '' : 'Nothing measured it: the Storage panel is off')
+            .class(classes(styles.size, hasSize ? false : styles.unknown))
+            .children(
+              hasSize ? bytes(item.sizeBytes) : 'not measured',
+              hasSize
+                ? h.span
+                    .attr('aria-hidden', 'true')
+                    .class(styles.track)
+                    .children(h.span.class(styles.fill).style({ width: `${String(share)}%` }))
+                : null,
+            ),
+        ),
+        rowActions(h, model, item),
       ),
-      h.span
-        .attr('data-leftover-reason', reason)
-        .class(styles.reason)
-        .children(
-          h.span.attr('aria-hidden', 'true').class(styles.dot).attr('data-reason', reason),
-          reasonLabels[reason],
-          reasons.length > 1 ? h.span.class(styles.groupMeta).children(` +${String(reasons.length - 1)}`) : [],
-          item.inUse === null || item.inUse === undefined
-            ? []
-            : h.span.attr('data-leftover-held', '').class(classes(styles.held, styles.heldWide)).children(`· ${item.inUse.by}`),
-        ),
-      h.span
-        .attr('data-leftover-work', '')
-        .class(styles.work)
-        .children(
-          (item.commits ?? 0) === 0 && (item.ignoredFiles ?? 0) === 0
-            ? '—'
-            : `${TextKit.plural({ count: item.commits ?? 0, one: 'commit' })} · ${TextKit.plural({ count: item.ignoredFiles ?? 0, one: 'file' })}`,
-        ),
-      h.span
-        .attr('data-leftover-size', hasSize ? String(item.sizeBytes) : 'unknown')
-        .class(classes(styles.size, hasSize ? false : styles.unknown))
-        .attr('data-tip', hasSize ? '' : 'Nothing measured it: the Storage panel is off')
-        .attr('aria-label', hasSize ? undefined : 'Not measured')
-        .children(hasSize ? bytes(item.sizeBytes) : 'not measured'),
-      h.span.class(styles.age).children(ageOf(model, item.since, 'row')),
-      rowActions(h, model, item),
-      model.expanded === item.id ? detailView(h, model, item) : [],
-    )
+    open ? detailView(h, model, item) : null,
+  ]
 }
 
 const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, receipt: LeftoverPreview) => {
@@ -919,7 +978,7 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
         .children(
           h.h3.class(styles.receiptTitle).children(primary),
           h.span
-            .class(styles.groupMeta)
+            .class(styles.sectionMeta)
             .children(
               [
                 receipt.bytes === null ? null : `${bytes(receipt.bytes)} freed`,
@@ -931,7 +990,7 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
             ),
         ),
       receipt.blocked === null ? [] : h.p.class(styles.blocked).children(receipt.blocked),
-      h.div.class(styles.detailTable).children(
+      h.div.class(styles.receiptList).children(
         ...receipt.items.map(item =>
           h.div
             .key(item.id)
@@ -941,7 +1000,7 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
             .children(
               h.span.class(styles.clip).children(item.title),
               h.span
-                .class(styles.groupMeta)
+                .class(styles.muted)
                 .children(`${TextKit.plural({ count: item.commits, one: 'commit' })} · ${TextKit.plural({ count: item.files, one: 'file' })}`),
               h.span.class(item.outcome === 'blocked' ? styles.danger : styles.note).children(item.note ?? `${bytes(item.bytes)} freed`),
             ),
@@ -972,11 +1031,12 @@ const selectionBar = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMo
   const chosen = model.items.filter(item => model.selected.includes(item.id))
   const known = totalOf(chosen)
   const safe = chosen.filter(item => reasonsOf(item).length === 0).length
-  const action = (verb: LeftoverAction, label: string) =>
+  const action = (verb: LeftoverAction) =>
     Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PanelMessage.Asked({ action: verb }) })
       .attr('data-bulk-action', verb)
+      .attr('data-tip', verbConsequences[verb])
       .class(classes(verb === 'remove' ? buttonClasses.dangerGhost : buttonClasses.ghostSm, phoneTargets))
-      .children(label)
+      .children(verbLabels[verb])
   return h.div
     .attr('data-selection-bar', '')
     .attr('role', 'toolbar')
@@ -986,16 +1046,72 @@ const selectionBar = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMo
       h.p
         .class(styles.barText)
         .children(`${String(chosen.length)} selected${known === null ? '' : ` · ${bytes(known)}`}${safe === chosen.length ? ' · all safe' : ''}`),
-      action('land', 'Land…'),
-      action('abandon', 'Abandon…'),
-      action('rescue', 'Save files…'),
-      action('remove', 'Remove…'),
+      action('land'),
+      action('abandon'),
+      action('rescue'),
+      action('remove'),
       h.span.class(styles.spacer).children(
         Button(h, { props: { type: 'button' }, onPress: PanelMessage.ClearedSelection() })
           .attr('data-bulk-action', 'clear')
           .class(classes(buttonClasses.ghostSm, phoneTargets))
           .children('Clear'),
       ),
+    )
+}
+
+/** One section: its title and totals, then the card with its own column header, its rows and its one bulk verb. */
+const sectionView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, group: RowGroup, largest: number) => {
+  const total = totalOf(group.items)
+  const safe = model.group === 'reason' && group.key === 'safe'
+  return h.section
+    .key(group.key)
+    .attr('data-leftover-group', group.key)
+    .attr('aria-label', group.label)
+    .class(styles.section)
+    .children(
+      h.div.class(styles.sectionHead).children(
+        h.h3.class(styles.sectionTitle).children(group.label),
+        h.span.class(styles.sectionMeta).children(`${String(group.items.length)}${total === null ? '' : ` · ${bytes(total)}`}`),
+        group.items.length < 2
+          ? null
+          : h.span.class(styles.sectionAction).children(
+              Button(h, { props: { type: 'button' }, onPress: PanelMessage.SelectGroup({ ids: group.items.map(item => item.id) }) })
+                .attr('data-group-header', group.key)
+                .attr('aria-label', `Select all ${String(group.items.length)} in ${group.label}`)
+                .class(classes(buttonClasses.ghostSm, phoneTargets))
+                .children('Select all'),
+            ),
+      ),
+      h.div
+        .class(styles.card)
+        .attr('role', 'table')
+        .attr('aria-label', group.label)
+        .children(
+          h.div
+            .class(styles.headRow)
+            .attr('role', 'row')
+            .children(
+              h.span.attr('role', 'columnheader').attr('aria-label', 'Selected').children(''),
+              h.span.attr('role', 'columnheader').children('Copy'),
+              h.span.attr('role', 'columnheader').children('Updated'),
+              h.span.attr('role', 'columnheader').children('Holds'),
+              h.span.attr('role', 'columnheader').class(styles.end).children('Size'),
+              h.span.attr('role', 'columnheader').class(styles.end).children('Action'),
+            ),
+          ...group.items.flatMap(item => rowView(h, model, item, largest)),
+          safe && group.items.length > 1
+            ? h.div.class(styles.foot).children(
+                Button(h, {
+                  props: { type: 'button', disabled: model.busy },
+                  onPress: PanelMessage.AskedFor({ action: 'remove', ids: group.items.map(item => item.id) }),
+                })
+                  .attr('data-bulk-action', 'remove-safe')
+                  .attr('data-tip', verbConsequences.remove)
+                  .class(classes(buttonClasses.dangerGhost, phoneTargets))
+                  .children(`Remove all ${String(group.items.length)}${total === null ? '' : ` · ${bytes(total)}`}…`),
+              )
+            : null,
+        ),
     )
 }
 
@@ -1118,6 +1234,8 @@ export const PanelNoDeps = PanelDef.make({
       if (ids.length === 0) return $.evolve({ notice: 'Select a copy first, or open one.' })
       return $.evolve({ busy: true, notice: '' }).run(PreviewLeftovers.make({ action, ids }))
     },
+    AskedFor: ($, { action, ids }) =>
+      ids.length === 0 ? $.evolve({}) : $.evolve({ busy: true, notice: '' }).run(PreviewLeftovers.make({ action, ids: [...ids] })),
     Confirmed: $ => {
       const receipt = $.model.receipt
       if (receipt === null) return $.evolve({ busy: false })
@@ -1136,8 +1254,23 @@ export const PanelNoDeps = PanelDef.make({
     const groups = groupsOf(model, rows)
     const safe = model.items.filter(item => reasonsOf(item).length === 0)
     const unread = model.kinds.filter(kind => kind.state !== 'ok')
-    const asOf = model.asOf === 0 ? '' : TextKit.age({ now: model.now, at: model.asOf, style: 'detail' })
     const empty = model.q === '' && model.reason === ''
+    const largest = Math.max(0, ...rows.map(item => item.sizeBytes ?? 0))
+    const filters = [
+      { value: '', label: 'All', count: model.items.length },
+      ...(
+        [
+          ['unlanded', 'Holds work'],
+          ['in-use', 'In use'],
+          ['ignored-files', 'Ignored files'],
+          ['unreadable', 'Unreadable'],
+          ['safe', 'Safe'],
+        ] as const
+      )
+        .map(([value, label]) => ({ value, label, count: countReason(model.items, value) }))
+        // A filter that would show nothing is noise; the one a link selected stays, so the URL still reads.
+        .filter(option => option.count > 0 || model.reason === option.value),
+    ]
     return h.section
       .attr('data-panel-page', '')
       .attr('data-leftovers-panel', '')
@@ -1150,6 +1283,66 @@ export const PanelNoDeps = PanelDef.make({
           title: 'Leftovers',
           count: model.loaded ? model.items.length : undefined,
           actions: [
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PanelMessage.Refreshed() })
+              .attr('data-leftovers-action', 'refresh')
+              .class(classes(buttonClasses.secondarySm, phoneTargets))
+              .attr('aria-label', model.busy ? 'Scanning…' : 'Rescan')
+              .children(h.span.attr('aria-hidden', 'true').class(iconMasks.refresh), model.busy ? 'Scanning…' : 'Rescan'),
+          ],
+        }),
+        h.p
+          .attr('data-leftovers-summary', '')
+          .class(styles.summary)
+          .children(
+            model.loaded
+              ? [
+                  h.span.key('decide').children(`${String(model.items.length - safe.length)} to decide`),
+                  h.span
+                    .key('free')
+                    .children(` · ${TextKit.plural({ count: safe.length, one: 'safe copy', many: 'safe copies' })} · ${bytes(totalOf(safe))} free`),
+                  model.asOf === 0
+                    ? null
+                    : h.span
+                        .key('asof')
+                        .class(classes(styles.sep, styles.asOf))
+                        .children(` · read ${TextKit.age({ now: model.now, at: model.asOf, style: 'detail' })}${model.cached ? ' (cached)' : ''}`),
+                ]
+              : 'Reading what the installation no longer needs…',
+          ),
+        model.error === '' ? [] : h.p.attr('role', 'alert').class(classes(settingsNote, inlineError)).children(model.error),
+        model.notice === '' ? [] : h.p.attr('data-leftovers-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
+        h.input
+          .attr('type', 'search')
+          .attr('data-leftovers-search', '')
+          .attr('aria-label', 'Search leftovers')
+          .attr('placeholder', 'Search copies')
+          .attr('value', model.q)
+          .class(styles.search)
+          .on('input', ({ value }: { readonly value: string }) => PanelMessage.Typed({ value })),
+        h.div.class(styles.filters).children(
+          h.div.class(styles.segmented).children(
+            PanelParts.segmented(h, {
+              label: 'Show',
+              value: model.reason,
+              marker: 'data-reason-filter',
+              options: filters.map(option => ({ value: option.value, label: `${option.label} ${String(option.count)}` })),
+              onPick: value => PanelMessage.PickedReason({ value }),
+            }),
+          ),
+          h.div.class(styles.view).children(
+            h.span.class(styles.phoneOnly).children(
+              SelectField(h, {
+                key: 'leftovers-show',
+                props: {
+                  id: 'leftovers-show',
+                  label: 'Show',
+                  // A select cannot show an empty value: All reads as `all`, which the reason filter takes as no filter.
+                  value: model.reason === '' ? 'all' : model.reason,
+                  options: filters.map(option => ({ value: option.value === '' ? 'all' : option.value, label: `${option.label} ${String(option.count)}` })),
+                },
+                onEmit: ({ value }) => PanelMessage.PickedReason({ value }),
+              }),
+            ),
             SelectField(h, {
               key: 'leftovers-group',
               props: {
@@ -1170,113 +1363,28 @@ export const PanelNoDeps = PanelDef.make({
               },
               onEmit: ({ value }) => PanelMessage.PickedSort({ value }),
             }),
-            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PanelMessage.Refreshed() })
-              .attr('data-leftovers-action', 'refresh')
-              .class(classes(buttonClasses.ghostSm, phoneTargets))
-              .children(model.busy ? 'Scanning…' : 'Rescan'),
-          ],
-        }),
-        h.p
-          .attr('data-leftovers-summary', '')
-          .class(styles.summary)
-          .children(
-            model.loaded
-              ? [
-                  h.span.key('decide').children(`${String(model.items.length - safe.length)} to decide`),
-                  h.span
-                    .key('free')
-                    .class(styles.sep)
-                    .children(` · ${TextKit.plural({ count: safe.length, one: 'safe copy', many: 'safe copies' })} · ${bytes(totalOf(safe))} free`),
-                  asOf === ''
-                    ? null
-                    : h.span
-                        .key('asof')
-                        .class(classes(styles.sep, styles.asOf))
-                        .children(` · as of ${TextKit.age({ now: model.now, at: model.asOf, style: 'row' })}${model.cached ? ' (cached)' : ''}`),
-                ]
-              : 'Reading what the installation no longer needs…',
-          ),
-        model.error === '' ? [] : h.p.attr('role', 'alert').class(classes(settingsNote, inlineError)).children(model.error),
-        model.notice === '' ? [] : h.p.attr('data-leftovers-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
-        h.div.class(styles.toolbar).children(
-          h.input
-            .attr('type', 'search')
-            .attr('data-leftovers-search', '')
-            .attr('aria-label', 'Search leftovers')
-            .attr('placeholder', 'Search name, path, project')
-            .attr('value', model.q)
-            .class(styles.search)
-            .on('input', ({ value }: { readonly value: string }) => PanelMessage.Typed({ value })),
-          h.div.class(styles.chips).children(
-            reasonChip(h, model, '', 'All', model.items.length),
-            ...(
-              [
-                ['unlanded', 'Holds work'],
-                ['in-use', 'In use'],
-                ['ignored-files', 'Ignored files'],
-                ['unreadable', 'Unreadable'],
-                ['safe', 'Safe'],
-              ] as const
-            ).flatMap(([value, label]) => {
-              const count = countReason(model.items, value)
-              // A filter that would show nothing is noise; the chip a link selected stays, so the URL still reads.
-              if (count === 0 && model.reason !== value) return []
-              return [reasonChip(h, model, value, label, count)]
-            }),
           ),
         ),
         !model.loaded
-          ? [...Array(6)].map((_, index) =>
-              h.div
-                .key(`skeleton-${String(index)}`)
-                .attr('data-leftover-skeleton', '')
-                .class(styles.row)
-                .children(h.span.class(styles.note).children('Reading…')),
-            )
+          ? h.div
+              .key('skeleton')
+              .class(styles.card)
+              .children(
+                [...Array(6)].map((_, index) =>
+                  h.div
+                    .key(`skeleton-${String(index)}`)
+                    .attr('data-leftover-skeleton', '')
+                    .class(styles.skeleton)
+                    .children(index === 0 ? h.span.class(styles.note).children('Reading…') : null),
+                ),
+              )
           : rows.length === 0
             ? PanelParts.empty(h, {
                 title: empty ? 'Nothing left over.' : 'No leftovers match.',
                 text: empty ? undefined : 'Clear the filters to see the rest.',
                 action: empty ? undefined : { label: 'Clear filters', onPress: PanelMessage.PickedReason({ value: '' }) },
               })
-            : h.div
-                .key('groups')
-                .class(styles.table)
-                .attr('role', 'table')
-                .attr('aria-label', 'Leftovers')
-                .children(
-                  h.div.class(styles.headRow).attr('role', 'row').children(
-                    h.span.attr('role', 'columnheader').children(''), // the checkbox column
-                    h.span.attr('role', 'columnheader').children('Item'),
-                    h.span.attr('role', 'columnheader').children('Reason'),
-                    h.span.attr('role', 'columnheader').children('Work'),
-                    h.span.attr('role', 'columnheader').children('Size'),
-                    h.span.attr('role', 'columnheader').children('Age'),
-                    h.span.attr('role', 'columnheader').attr('data-align', 'end').children('Actions'),
-                  ),
-                  ...groups.map(group =>
-                    h.div
-                      .key(group.key)
-                      .attr('data-leftover-group', group.key)
-                      .class(styles.group)
-                      .children(
-                        h.button
-                          .attr('type', 'button')
-                          .attr('data-group-header', group.key)
-                          .attr('aria-label', `Select all ${String(group.items.length)} in ${group.label}`)
-                          .class(styles.groupHead)
-                          .on('click', () => PanelMessage.SelectGroup({ ids: group.items.map(item => item.id) }))
-                          .children(
-                            h.h3.class(styles.groupName).children(group.label),
-                            h.span.class(styles.groupMeta).children(`${String(group.items.length)} · ${bytes(totalOf(group.items))}`),
-                            group.items.length === 1 ? [] : h.span.class(styles.selectAll).children('Select all'),
-                          ),
-                        ...group.items.map(item => rowView(h, model, item)),
-                      ),
-                  ),
-                ),
-        model.selected.length === 0 ? [] : selectionBar(h, model),
-        model.receipt === null ? [] : receiptView(h, model, model.receipt),
+            : groups.map(group => sectionView(h, model, group, largest)),
         unread.length === 0
           ? []
           : h.div.children(
@@ -1289,6 +1397,8 @@ export const PanelNoDeps = PanelDef.make({
                   .children(`${kind.kind} · ${kind.state}${kind.message === null ? '' : `: ${kind.message}`}`),
               ),
             ),
+        model.selected.length === 0 ? [] : selectionBar(h, model),
+        model.receipt === null ? [] : receiptView(h, model, model.receipt),
       )
   },
 })
