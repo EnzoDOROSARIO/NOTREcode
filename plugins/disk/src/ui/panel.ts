@@ -67,6 +67,7 @@ export const DiskMessage = UiSchema.TaggedEnum({
   Scanned: { state: Schema.String },
   ClickedPreview: { kind: Schema.Literal('store-prune'), id: Schema.String },
   ClickedReview: { path: Schema.String },
+  ToggledCaveat: {},
   Previewed: { receipt: diskPreview.output },
   ReadUrl: { sort: Schema.String, expanded: Schema.String },
   ClickedSort: { sort: Schema.String },
@@ -228,7 +229,8 @@ const styles = {
     phone: { flexDirection: 'column', alignItems: 'flex-start', gap: 0.5 },
   }),
   title: css.class({ fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
-  split: css.class({ display: 'flex', height: '6px', borderRadius: 'xs', overflow: 'hidden', backgroundColor: 'bg-muted' }),
+  splitTrack: css.class({ backgroundColor: 'bg-muted', borderRadius: 'xs', overflow: 'hidden' }),
+  split: css.class({ display: 'flex', height: '6px' }),
   unique: css.class({ backgroundColor: 'accent' }),
   shared: css.class({ backgroundColor: 'border-strong' }),
   legend: css.class({ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center', color: 'fg-muted', fontSize: 'xs' }),
@@ -236,7 +238,23 @@ const styles = {
   legendUnique: css.class({ display: 'inline-block', width: '10px', height: '6px', borderRadius: 'xs', backgroundColor: 'accent' }),
   legendShared: css.class({ display: 'inline-block', width: '10px', height: '6px', borderRadius: 'xs', backgroundColor: 'border-strong' }),
   roles: css.class({ color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }),
-  chip: css.class({ fontSize: 'xs', color: 'fg-muted', borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'sm', paddingInline: 0.75 }),
+  // Status is plain text: no border, no pill (owner rule, DESIGN.md).
+  chip: css.class({ fontSize: 'xs', color: 'fg-muted' }),
+  quietLink: css.class({ color: 'fg-muted', fontSize: 'sm' }),
+  linkButton: css.class({
+    display: 'inline',
+    background: 'none',
+    borderWidth: 0,
+    padding: 0,
+    color: 'fg-muted',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    textDecoration: 'none',
+    _hover: { textDecoration: 'underline', color: 'fg' },
+  }),
+  touch: css.class({ phone: { minHeight: '44px !important', minWidth: '44px !important' } }),
+  warning: css.class({ color: 'danger-ink', fontSize: 'sm' }),
+  caveat: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5 }),
   receipt: css.class({ display: 'flex', flexDirection: 'column', gap: 1, padding: 1.75, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'md' }),
   receiptHead: css.class({ display: 'flex', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap', fontWeight: 'medium' }),
   never: css.class({ fontSize: 'sm', color: 'fg-muted' }),
@@ -246,6 +264,7 @@ const IslandPathParams = Schema.Struct({ path: Schema.optionalKey(Schema.String)
 
 const DiskModel = Schema.Struct({
   focusPath: Schema.String,
+  caveatOpen: Schema.Boolean,
   sort: Schema.String,
   expanded: Schema.String,
   usage: Schema.NullOr(diskUsage.output),
@@ -259,9 +278,11 @@ type DiskModel = typeof DiskModel.Type
 
 const DiskDef = Html.component({ name: 'Storage', model: DiskModel, message: DiskMessage, events: IslandEvents })
 
-const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread) => {
+const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread, maxTotal: number) => {
   const reclaimable = Math.max(0, thread.uniqueBytes)
   const total = Math.max(1, thread.sizeBytes)
+  // Every bar shares one scale (the largest workspace), so a short row cannot look as comparable as a full one.
+  const widthShare = Math.max(2, Math.round((thread.sizeBytes / Math.max(1, maxTotal)) * 100))
   const uniqueShare = Math.round((thread.uniqueBytes / total) * 100)
   return h.li
     .key(thread.thread)
@@ -285,14 +306,16 @@ const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread) => 
             h.span.class(styles.number).children(`${bytes(thread.sizeBytes)} total`),
           ),
         ),
-      h.div
-        .attr('role', 'img')
-        .attr('aria-label', `${bytes(thread.uniqueBytes)} frees when this workspace goes, ${bytes(thread.sharedBytes)} stays shared`)
-        .class(styles.split)
-        .children(
-          h.div.class(styles.unique).attr('style', `width:${String(uniqueShare)}%`),
-          h.div.class(styles.shared).attr('style', `width:${String(100 - uniqueShare)}%`),
-        ),
+      h.div.class(styles.splitTrack).attr('style', `width:${String(widthShare)}%`).children(
+        h.div
+          .attr('role', 'img')
+          .attr('aria-label', `${bytes(thread.uniqueBytes)} frees when this workspace goes, ${bytes(thread.sharedBytes)} stays shared; bar scaled to the largest workspace`)
+          .class(styles.split)
+          .children(
+            h.div.class(styles.unique).attr('style', `width:${String(uniqueShare)}%`),
+            h.div.class(styles.shared).attr('style', `width:${String(100 - uniqueShare)}%`),
+          ),
+      ),
       model.expanded === thread.thread
         ? h.div.class(styles.roles).children(
             `checkout ${bytes(thread.roles.checkout)} · dependencies ${bytes(thread.roles.dependencies)} · scratch ${bytes(thread.roles.scratch)} · artifacts ${bytes(thread.roles.artifacts)} · unique ${bytes(thread.uniqueBytes)} · shared ${bytes(thread.sharedBytes)}`,
@@ -308,9 +331,11 @@ const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread) => 
             .attr('data-disk-action', 'expand')
             .class(buttonClasses.secondarySm)
             .children(model.expanded === thread.thread ? 'Hide breakdown' : 'Breakdown'),
-          Button(h, { props: { type: 'button' }, onPress: DiskMessage.ClickedReview({ path: thread.path }) })
+          h.button
+            .attr('type', 'button')
             .attr('data-disk-action', 'review')
-            .class(buttonClasses.ghost)
+            .class(styles.linkButton)
+            .on('click', DiskMessage.ClickedReview({ path: thread.path }))
             .children('Review in Leftovers…'),
           thread.blocked === null ? h.span : h.span.class(styles.never).children(reclaimWords(thread.state)),
         ),
@@ -368,7 +393,7 @@ const receiptView = DiskDef.fragment((h, model: DiskModel) => {
 
 export const DiskNoDeps = DiskDef.make({
   init: $ =>
-    $.set({ focusPath: '', sort: 'reclaimable', expanded: '', usage: null, receipt: null, notice: '', error: '', busy: false })
+    $.set({ focusPath: '', caveatOpen: false, sort: 'reclaimable', expanded: '', usage: null, receipt: null, notice: '', error: '', busy: false })
       .run(LoadUsage.make(), diskUrl.load(values => DiskMessage.ReadUrl({ sort: values.sort, expanded: values.expanded }))),
   update: {
     ReadUrl: ($, { sort, expanded }) => $.evolve({ sort, expanded }),
@@ -384,6 +409,7 @@ export const DiskNoDeps = DiskDef.make({
     ClickedPreview: ($, { kind, id }) => $.evolve({ busy: true, receipt: null, error: '' }).run(Preview.make({ kind, id })),
     Previewed: ($, { receipt }) => $.evolve({ receipt, busy: false, error: '' }),
     ClickedReview: ($, { path }) => $.emit(IslandEvents.OpenPanel({ kind: 'leftovers', params: { path } })),
+    ToggledCaveat: $ => $.evolve({ caveatOpen: !$.model.caveatOpen }),
     Cancelled: $ => $.evolve({ receipt: null, busy: false }),
     ClickedReclaim: $ => {
       const receipt = $.model.receipt
@@ -447,12 +473,32 @@ export const DiskNoDeps = DiskDef.make({
               h.div.class(styles.tick).attr('style', `left:${String(Math.max(0, 100 - floorPercent))}%`),
             ),
           h.div.class(styles.facts).children(
-            h.span.children(`${bytes(usage.volume.availableBytes)} free of ${bytes(usage.volume.totalBytes)}`),
-            h.span.children(`warn below ${bytes(usage.volume.floorBytes)}`),
+            h.span.children(`used ${bytes(usage.volume.totalBytes - usage.volume.availableBytes)} of ${bytes(usage.volume.totalBytes)}`),
+            h.span.children(`${bytes(usage.volume.availableBytes)} free`),
+            h.span.class(usage.volume.availableBytes < usage.volume.floorBytes ? styles.warning : styles.never).children(
+              usage.volume.availableBytes < usage.volume.floorBytes
+                ? `under the ${bytes(usage.volume.floorBytes)} floor: reclaim or prune now`
+                : `warn below ${bytes(usage.volume.floorBytes)}`,
+            ),
             h.span.children(`walk ${minutesAgo(usage.scan.at)} · ${usage.scan.accuracy}`),
-            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DiskMessage.ClickedScan() }).attr('data-disk-action', 'scan').class(buttonClasses.secondarySm).children('Rescan'),
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DiskMessage.ClickedScan() })
+              .attr('data-disk-action', 'scan')
+              .class(buttonClasses.secondarySm)
+              .class(styles.touch)
+              .children('Rescan'),
           ),
-          usage.scan.uncertainty === null ? h.span : h.span.class(styles.roles).children(usage.scan.uncertainty),
+          usage.scan.uncertainty === null
+            ? h.span
+            : h.div.class(styles.caveat).children(
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-disk-action', 'caveat')
+                  .attr('aria-expanded', String(model.caveatOpen))
+                  .class(styles.linkButton)
+                  .on('click', DiskMessage.ToggledCaveat())
+                  .children(model.caveatOpen ? 'Hide why it is estimated' : 'Why these sizes are estimated'),
+                model.caveatOpen ? h.span.class(styles.roles).children(usage.scan.uncertainty) : h.span,
+              ),
           usage.scan.errors.length === 0 ? h.span : h.span.class(styles.roles).children(usage.scan.errors.map(error => `${error.path}: ${error.reason}`).join(' · ')),
         ),
         model.error === '' ? h.span : h.p.attr('data-disk-error', '').attr('role', 'alert').class(panelClasses.error).children(model.error),
@@ -464,6 +510,7 @@ export const DiskNoDeps = DiskDef.make({
             ...sortOrders.map(order =>
               Button(h, { props: { type: 'button' }, onPress: DiskMessage.ClickedSort({ sort: order }) })
                 .attr('data-disk-sort', order)
+                .class(styles.touch)
                 .attr('aria-pressed', String((model.sort === '' ? 'reclaimable' : model.sort) === order))
                 .class(model.sort === order ? buttonClasses.secondarySm : buttonClasses.ghost)
                 .children(sortLabels[order]),
@@ -487,7 +534,7 @@ export const DiskNoDeps = DiskDef.make({
               )
           : h.ul.attr('data-disk-threads', '').class(panelClasses.list).children(...sortedThreads(usage.threads, model.sort)
                 .toSorted((left, right) => (left.path === model.focusPath ? -1 : right.path === model.focusPath ? 1 : 0))
-                .map(thread => threadRow(h, model, thread))),
+                .map(thread => threadRow(h, model, thread, Math.max(...usage.threads.map(row => row.sizeBytes), 1)))),
         h.h2.class(panelClasses.sectionTitle).children('Shared stores'),
         usage.stores.length === 0
           ? h.p.class(panelClasses.note).children('No shared cache is measured on this machine.')
@@ -503,6 +550,7 @@ export const DiskNoDeps = DiskDef.make({
                       Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DiskMessage.ClickedPreview({ kind: 'store-prune', id: store.id }) })
                         .attr('data-disk-action', 'preview-store')
                         .class(buttonClasses.secondarySm)
+                        .class(styles.touch)
                         .children('Preview prune…'),
                     ),
                   ),
