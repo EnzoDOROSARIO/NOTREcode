@@ -1,0 +1,15 @@
+1. **8**
+
+2. **What works best**
+- The ordering is clean and obvious: two running lanes, then `Queued #1–#20`, then `Recent`; no refusal interrupts the queued order.
+- The single right-hand verdict column is consistent and legible: `Landing`, `Queued #n`, `Pushed <sha>`, `Refused`, all aligned to the same right edge.
+- The refusal treatment is much better: collapsed `l-r124-epsilon` shows the gate and first failing file inline and truncated on phone; expanded `l-r124-delta` shows the full text. The mobile `Refresh` control also reads as a real 44 px target beside the title.
+
+3. **Problems that still block an 8**
+- **None.** I do not see a blocker-level issue in these screenshots. Two small polish notes: the phone header count `22` sits very close to “Fleet landing queue” and can read as part of the title rather than a separate count; and the expanded phone refusal text uses the same muted 13 px treatment for timestamp, lane/host, and failure text, so the failure block is slightly flat. Neither stops the panel being ready.
+
+4. **Round-1 items**
+All hold in the visible pixels. The header count is **22** (`2` running + `20` queued); helper copy is gone; `Refresh` is beside the title and 44 px-ish on phone; the queue is ordered running → queued → recent; every visible assigned row carries lane/host. `l-r124-epsilon` has no lane/host shown, but it is **not visible** whether it had one. Refusal summaries are inline on the closed row and full on the opened row. Desktop density is roughly 48 px per queued row; phone rows are taller because metadata wraps, which is appropriate.
+
+5. **Anything broken**
+No panel-level overlap, clipped text, horizontal overflow, or duplicated row is visible. Long phone refusal text wraps inside the panel boundary. The only visible clipping is the app-shell tab label “Fleet landing …”, which is outside the panel. Accessible names for icon-only shell controls are **not visible** in a screenshot.

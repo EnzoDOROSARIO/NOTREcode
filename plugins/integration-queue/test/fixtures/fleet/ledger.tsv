@@ -1,10 +1,35 @@
-1	2026-12-08 20:00:00	l-r120-delta	queued	by=land-line
-2	2026-12-08 20:01:00	l-r120-delta	running	batch of 1 on m1-perso (lane 1) mode=full
-3	2026-12-08 20:05:00	l-r120-delta	pushed	(git batch of 1) aaaa1111 gate 3m00s (install 1 typecheck 8 lint 34 fmt 3 regen 12 map 5 features 5 tests 179 system 32 s; cache hits 230)
-4	2026-12-08 20:10:00	l-r120-alpha	refused	CONFLICTS VISION.md plugins/agent-loop/src/turn.ts 
-5	2026-12-08 20:20:00	l-r120-beta	refused	NOT_PUSHED agent-imp-l-r120-beta gate=tests first=reds new=1 already-red-on-main=0 flaky=0; first new: plugins/workstream/test/board.test.ts > Work board > rows carry their queue place; reran alone on cachyos,m1 (skip emi unreachable)
-6	2026-12-08 20:30:00	l-r120-beta	queued	by=land-line
-7	2026-12-08 20:40:00	l-r120-gamma	running	batch of 2 on cachyos-x8664-alex (lane 2) mode=selected
-8	2026-12-08 20:50:00	l-r120-epsilon	cancelled	by=lead
-9	not-a-date	l-r120-zeta	refused	broken row
-10	2026-12-08 20:55:00	l-r120-eta	exploded	not a state
+1	2026-12-08 21:40:00	l-r124-gamma	queued	by=land-line
+2	2026-12-08 21:44:10	l-r124-gamma	running	batch of 1 on m1-perso (lane 1) mode=selected
+3	2026-12-08 21:47:22	l-r124-gamma	pushed	(git batch of 1) 8f3a2c1 gate 3m12s (install 1 typecheck 9 lint 34 fmt 3 regen 12 map 5 features 5 tests 181 system 33 s; cache hits 230)
+4	2026-12-08 22:02:00	l-r124-epsilon	queued	by=lead
+5	2026-12-08 22:05:15	l-r124-epsilon	refused	CONFLICTS VISION.md plugins/agent-loop/src/turn.ts
+6	2026-12-08 22:30:00	l-r124-delta	queued	by=land-line
+7	2026-12-08 22:31:20	l-r124-delta	running	batch of 1 on cachyos-x8664-alex (lane 2) mode=selected
+8	2026-12-08 22:34:51	l-r124-delta	refused	NOT_PUSHED agent-imp-l-r124-delta gate=tests first=reds new=2 already-red-on-main=0 flaky=0; first new: packages/web-plugin/test/panel.system.test.ts > Panel parts > header count is the queue depth, not the history; reran alone on cachyos,m1 (skip emi unreachable)
+9	2026-12-08 23:10:00	l-r124-zeta	queued	by=land-line
+10	2026-12-08 23:12:40	l-r124-zeta	running	batch of 1 on cachyos-x8664-alex (lane 2) mode=selected
+11	2026-12-08 23:15:02	l-r124-zeta	pushed	(git batch of 1) 3d9f1e0 gate 2m22s (install 1 typecheck 7 lint 30 fmt 3 regen 12 map 5 features 5 tests 162 system 29 s; cache hits 204)
+12	2026-12-08 23:20:00	l-r124-hmrb56	queued	by=lead
+13	2026-12-08 23:21:00	l-r124-boardcli	queued	by=land-line
+14	2026-12-08 23:22:00	l-r124-swarm6	queued	by=lead
+15	2026-12-08 23:23:00	l-r124-lazytab2	queued	by=land-line
+16	2026-12-08 23:24:00	l-r124-workux4	queued	by=lead
+17	2026-12-08 23:25:00	l-r124-q2fix	queued	by=lead
+18	2026-12-08 23:26:00	l-r124-mdlinks	queued	by=land-line
+19	2026-12-08 23:27:00	l-r124-doctor	queued	by=lead
+20	2026-12-08 23:28:00	l-r124-traces	queued	by=land-line
+21	2026-12-08 23:29:00	l-r124-inbox	queued	by=lead
+22	2026-12-08 23:30:00	l-r124-graph	queued	by=land-line
+23	2026-12-08 23:31:00	l-r124-palette	queued	by=lead
+24	2026-12-08 23:32:00	l-r124-forms	queued	by=land-line
+25	2026-12-08 23:33:00	l-r124-lazy	queued	by=lead
+26	2026-12-08 23:34:00	l-r124-urlstate	queued	by=land-line
+27	2026-12-08 23:35:00	l-r124-presets	queued	by=lead
+28	2026-12-08 23:36:00	l-r124-registry	queued	by=land-line
+29	2026-12-08 23:37:00	l-r124-hmrb2	queued	by=lead
+30	2026-12-08 23:38:00	l-r124-landq2	queued	by=lead
+31	2026-12-08 23:39:00	l-r124-verdict	queued	by=land-line
+32	2026-12-08 23:45:00	l-r124-alpha	queued	by=land-line
+33	2026-12-08 23:46:00	l-r124-beta	queued	by=land-line
+34	2026-12-09 00:39:10	l-r124-alpha	running	batch of 1 on m1-perso (lane 1) mode=selected
+35	2026-12-09 00:41:05	l-r124-beta	running	batch of 1 on cachyos-x8664-alex (lane 2) mode=selected

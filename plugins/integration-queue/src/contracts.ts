@@ -213,6 +213,12 @@ export const LandingQueueEntry = Schema.Struct({
   lane: Schema.NullOr(Schema.Int),
   /** The lander its last `running` event names, when it is running. */
   lander: Schema.NullOr(Schema.String),
+  /** The gate a refusal names (`gate=tests`), null on any other state or when the ledger names none. */
+  gate: Schema.NullOr(Schema.String),
+  /** The first failing test a refusal names, null when it refused on something else (a conflict). */
+  firstRed: Schema.NullOr(Schema.String),
+  /** The commit a pushed event names (`(git batch of 2) 8f3a2c1`), null on any other state. */
+  sha: Schema.NullOr(Schema.String),
 })
 export type LandingQueueEntry = typeof LandingQueueEntry.Type
 
@@ -232,6 +238,10 @@ export const LandingHistoryRow = Schema.Struct({
   gateSeconds: Schema.NullOr(Schema.Int),
   /** The same time as the ledger writes it (`3m00s`), so a channel prints one word for it. */
   gateText: Schema.NullOr(Schema.String),
+  /** The gate a refusal names (`gate=tests`), null on a verdict that did not refuse or named none. */
+  gate: Schema.NullOr(Schema.String),
+  /** The commit a pushed verdict names (`(git batch of 1) 8f3a2c1`), null on any other verdict. */
+  sha: Schema.NullOr(Schema.String),
   /** The first failing test a refusal names (`first new: …`), null when it refused on something else (a conflict). */
   firstRed: Schema.NullOr(Schema.String),
   /** The verdict's whole detail, what the panel folds behind “Why”. */

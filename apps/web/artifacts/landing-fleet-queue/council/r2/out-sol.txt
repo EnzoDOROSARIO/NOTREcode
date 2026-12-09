@@ -1,0 +1,19 @@
+OUGABOUGA
+
+**SHOWCASE**
+
+**Score 7**
+
+**Works best**
+
+1. ✓ Landing now, Queued, and Recent scan in order. The header’s 22 matches the two running lanes plus 20 waiting branches. Recent has its own count of four.
+2. ✓ Refusal previews explain the failure inline. The closed conflict preview ends in an ellipsis on the phone, and the opened test failure wraps beneath its branch.
+3. ✓ Desktop queue rows are about 52 px tall, tighter than GitHub’s reference. Refresh sits beside the title and is 44 px tall on the phone.
+
+**What blocks an 8**
+
+1. **Phone verdict alignment, round 1 item 2.** In the scrolled view, the Recent strip and most dividers stop about 12 px before the card’s right border. The closed `Refused` label sits about 24 px right of the open one, with its chevron against the border. Run the strips and dividers across the card and give every verdict the same right inset.
+2. **Phone row density, round 1 item 3.** Queued #19 and #20 wrap the clock time onto its own line, making those rows about 19 px taller than the queued rows at the top. Let metadata use the width beneath the verdict so the hash and timestamp fit on one line at 390 px.
+3. **Desktop metadata spacing.** The timestamp runs into `lane 1`, and `Pushed` nearly touches its SHA. Add a visible separator before the lane and a small gap before the SHA.
+
+⚠ Accessible names, horizontal scroll range, and whether `l-r124-epsilon` has lane or host data are not visible.

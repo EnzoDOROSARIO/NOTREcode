@@ -59,8 +59,12 @@ interface DefinedVerdict {
   readonly lander: string | null
   /** The `gate 3m00s` a pushed row carries, in seconds. */
   readonly gateSeconds: number | null
+  /** The `gate=tests` a refusal names, without its `gate=` prefix. */
+  readonly gate: string | null
   /** The first failing test a refusal names (`first new: …`), not the conflicts a conflict row lists. */
   readonly firstRed: string | null
+  /** The commit a pushed event names (`(git batch of 1) 8f3a2c1`). */
+  readonly sha: string | null
 }
 
 /** The word the ledger uses for a gate time: `3m00s` for 180 seconds, `42s` under a minute. */
@@ -82,17 +86,25 @@ const gateSecondsOf = (detail: string): number | null => {
   return minutes * 60 + Number.parseInt(match[2], 10)
 }
 
+/** The `gate=tests` a refusal names, up to the fields that follow it. */
+const gateOf = (detail: string): string | null => /(?:^|\s)gate=([A-Za-z][A-Za-z0-9_-]*)/u.exec(detail)?.[1] ?? null
+
 /** The `first new:` test a refusal names, up to the status fields that follow it. */
 const firstRedOf = (detail: string): string | null => {
   const match = /first new: ([^;]+)/u.exec(detail)
   return match?.[1]?.trim() ?? null
 }
 
+/** The commit a pushed event names, `(git batch of 2) 8f3a2c1`, up to the gate time that follows it. */
+const shaOf = (detail: string): string | null => /\(git batch of \d+\) ([0-9a-f]{7,40})\b/u.exec(detail)?.[1] ?? null
+
 const definedVerdict = (detail: string): DefinedVerdict => ({
   lane: laneOf(detail),
   lander: landerOf(detail),
   gateSeconds: gateSecondsOf(detail),
+  gate: gateOf(detail),
   firstRed: firstRedOf(detail),
+  sha: shaOf(detail),
 })
 
 /** The ledger's last event for each bookmark, the one that says where that line stands now. */
@@ -107,7 +119,8 @@ const queueEntries = (input: { readonly queue: string; readonly ledger: string }
   const last = lastEvents(parseLedger(input.ledger))
   return parseQueue(input.queue).map((line, index) => {
     const event = last.get(line.bookmark)
-    const running = event?.state === 'running' ? definedVerdict(event.detail) : null
+    const defined = event === undefined ? null : definedVerdict(event.detail)
+    const running = event?.state === 'running' ? defined : null
     return {
       position: index + 1,
       id: line.id,
@@ -117,6 +130,9 @@ const queueEntries = (input: { readonly queue: string; readonly ledger: string }
       detail: event?.detail ?? null,
       lane: running?.lane ?? null,
       lander: running?.lander ?? null,
+      gate: defined?.gate ?? null,
+      firstRed: defined?.firstRed ?? null,
+      sha: defined?.sha ?? null,
     }
   })
 }
@@ -151,6 +167,8 @@ const historyRows = (input: { readonly ledger: string; readonly limit: number })
       lander: batch?.lander ?? null,
       gateSeconds: defined.gateSeconds,
       gateText: gateTextOf(defined.gateSeconds),
+      gate: defined.gate,
+      sha: defined.sha,
       firstRed: defined.firstRed,
       detail: event.detail,
     })

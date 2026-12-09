@@ -71,23 +71,27 @@ describe('landing.queue', () => {
       withQueue(({ kernel, fleet }) =>
         Effect.gen(function* () {
           const entries = yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))
+          assert.strictEqual(entries.length, 22)
           assert.deepStrictEqual(
-            entries.map(entry => [entry.position, entry.id, entry.bookmark, entry.status]),
+            entries.slice(0, 3).map(entry => [entry.position, entry.id, entry.bookmark, entry.status]),
             [
-              [1, 'aa11bb22cc33', 'l-r120-alpha', 'refused'],
-              [2, 'bb22cc33dd44', 'l-r120-beta', 'queued'],
-              [3, 'cc33dd44ee55', 'l-r120-gamma', 'running'],
+              [1, 'd8162c4a9f70', 'l-r124-alpha', 'running'],
+              [2, 'e9273d5b0a81', 'l-r124-beta', 'running'],
+              [3, '4f1c9a2b7d10', 'l-r124-hmrb56', 'queued'],
             ],
           )
-          // The refusal detail is the last verdict's own text, with the trailing space the ledger carries cut.
-          assert.strictEqual(entries[0]?.detail, 'CONFLICTS VISION.md plugins/agent-loop/src/turn.ts')
-          assert.isNull(entries[0]?.lane)
-          // A requeued line is queued again: its last event and its time, not the refusal before it.
-          assert.strictEqual(entries[1]?.since, '2026-12-08 20:30:00')
-          assert.strictEqual(entries[1]?.detail, 'by=land-line')
           // A running line names the lane and the lander its event was written on.
-          assert.strictEqual(entries[2]?.lane, 2)
-          assert.strictEqual(entries[2]?.lander, 'cachyos-x8664-alex')
+          assert.strictEqual(entries[0]?.detail, 'batch of 1 on m1-perso (lane 1) mode=selected')
+          assert.strictEqual(entries[0]?.lane, 1)
+          assert.strictEqual(entries[0]?.lander, 'm1-perso')
+          assert.strictEqual(entries[1]?.lane, 2)
+          assert.strictEqual(entries[1]?.lander, 'cachyos-x8664-alex')
+          // A queued line's last event is who queued it, not why anything stopped.
+          assert.strictEqual(entries[2]?.since, '2026-12-08 23:20:00')
+          assert.strictEqual(entries[2]?.detail, 'by=lead')
+          assert.isNull(entries[2]?.gate)
+          assert.isNull(entries[2]?.firstRed)
+          assert.isNull(entries[2]?.sha)
           assert.isTrue(fleet.queue.endsWith('land-queue.txt'))
         }),
       ),
@@ -100,16 +104,17 @@ describe('landing.queue', () => {
       withQueue(({ kernel, fleet }) =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
-          yield* fs.writeFileString(fleet.queue, 'dd44ee55ff66 l-r120-delta\neeff00112233 l-r120-never-seen\n')
+          yield* fs.writeFileString(fleet.queue, 'dd44ee55ff66 l-r124-zeta\neeff00112233 l-r124-never-seen\n')
           const entries = yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))
           assert.deepStrictEqual(
             entries.map(entry => [entry.bookmark, entry.status]),
             [
-              ['l-r120-delta', 'pushed'],
-              ['l-r120-never-seen', 'queued'],
+              ['l-r124-zeta', 'pushed'],
+              ['l-r124-never-seen', 'queued'],
             ],
           )
-          assert.match(entries[0]?.detail ?? '', /gate 3m00s/u)
+          assert.match(entries[0]?.detail ?? '', /gate 2m22s/u)
+          assert.strictEqual(entries[0]?.sha, '3d9f1e0')
           assert.isNull(entries[1]?.since)
         }),
       ),
@@ -144,23 +149,31 @@ describe('landing.history', () => {
           assert.deepStrictEqual(
             history.rows.map(row => [row.bookmark, row.verdict]),
             [
-              ['l-r120-epsilon', 'cancelled'],
-              ['l-r120-beta', 'refused'],
-              ['l-r120-alpha', 'refused'],
-              ['l-r120-delta', 'pushed'],
+              ['l-r124-zeta', 'pushed'],
+              ['l-r124-delta', 'refused'],
+              ['l-r124-epsilon', 'refused'],
+              ['l-r124-gamma', 'pushed'],
             ],
           )
-          const pushed = history.rows[3]
-          assert.strictEqual(pushed?.gateSeconds, 180)
-          assert.strictEqual(pushed?.gateText, '3m00s')
-          assert.strictEqual(pushed?.lane, 1)
-          assert.strictEqual(pushed?.lander, 'm1-perso')
+          const pushed = history.rows[0]
+          assert.strictEqual(pushed?.gateSeconds, 142)
+          assert.strictEqual(pushed?.gateText, '2m22s')
+          assert.strictEqual(pushed?.sha, '3d9f1e0')
+          assert.strictEqual(pushed?.lane, 2)
+          assert.strictEqual(pushed?.lander, 'cachyos-x8664-alex')
+          assert.isNull(pushed?.firstRed)
           const refused = history.rows[1]
-          assert.strictEqual(refused?.firstRed, 'plugins/workstream/test/board.test.ts > Work board > rows carry their queue place')
+          assert.strictEqual(
+            refused?.firstRed,
+            'packages/web-plugin/test/panel.system.test.ts > Panel parts > header count is the queue depth, not the history',
+          )
+          assert.strictEqual(refused?.gate, 'tests')
+          assert.isNull(refused?.sha)
           assert.isNull(refused?.gateSeconds)
           assert.isNull(refused?.gateText)
           assert.isNull(history.rows[2]?.firstRed)
           assert.strictEqual(history.rows[2]?.detail, 'CONFLICTS VISION.md plugins/agent-loop/src/turn.ts')
+          assert.strictEqual(history.rows[3]?.sha, '8f3a2c1')
         }),
       ),
     20_000,
@@ -176,17 +189,19 @@ describe('landing writes', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const ledgerBefore = yield* fs.readFileString(fleet.ledger)
-          const reordered = yield* kernel.invoke(landingReorder, { bookmark: 'l-r120-gamma', before: 'l-r120-alpha' }).pipe(withInvocation(alice))
+          const reordered = yield* kernel.invoke(landingReorder, { bookmark: 'l-r124-landq2', before: 'l-r124-hmrb56' }).pipe(withInvocation(alice))
+          assert.strictEqual(reordered.length, 22)
           assert.deepStrictEqual(
-            reordered.map(entry => entry.bookmark),
-            ['l-r120-gamma', 'l-r120-alpha', 'l-r120-beta'],
+            reordered.slice(0, 4).map(entry => entry.bookmark),
+            ['l-r124-alpha', 'l-r124-beta', 'l-r124-landq2', 'l-r124-hmrb56'],
           )
-          const dropped = yield* kernel.invoke(landingDrop, { bookmark: 'l-r120-alpha' }).pipe(withInvocation(alice))
-          assert.deepStrictEqual(
-            dropped.map(entry => entry.bookmark),
-            ['l-r120-gamma', 'l-r120-beta'],
-          )
-          assert.strictEqual(yield* fs.readFileString(fleet.queue), 'cc33dd44ee55 l-r120-gamma\nbb22cc33dd44 l-r120-beta\n')
+          const dropped = yield* kernel.invoke(landingDrop, { bookmark: 'l-r124-hmrb56' }).pipe(withInvocation(alice))
+          assert.strictEqual(dropped.length, 21)
+          assert.ok(!dropped.some(entry => entry.bookmark === 'l-r124-hmrb56'))
+          const lines = (yield* fs.readFileString(fleet.queue)).trimEnd().split('\n')
+          assert.strictEqual(lines.length, 21)
+          assert.strictEqual(lines[2], '8b9c0d1e2f34 l-r124-landq2')
+          assert.ok(!lines.some(line => line.endsWith('l-r124-hmrb56')))
           assert.strictEqual(yield* fs.readFileString(fleet.ledger), ledgerBefore)
           assert.isTrue(fleet.queue.startsWith(path.sep))
         }),
@@ -203,7 +218,7 @@ describe('landing writes', () => {
           const path = yield* Path.Path
           const before = yield* fs.readFileString(fleet.queue)
           yield* fs.makeDirectory(path.join(path.dirname(fleet.queue), '.qadd.lock'))
-          const error = yield* Effect.flip(kernel.invoke(landingDrop, { bookmark: 'l-r120-alpha' }).pipe(withInvocation(alice)))
+          const error = yield* Effect.flip(kernel.invoke(landingDrop, { bookmark: 'l-r124-alpha' }).pipe(withInvocation(alice)))
           assert.strictEqual(error._tag, 'LandingQueueBusy')
           assert.include(error.hint, 'qadd')
           assert.strictEqual(yield* fs.readFileString(fleet.queue), before)
@@ -258,10 +273,8 @@ describe('landing writes', () => {
           }),
         ]).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') })))
         const entries = yield* kernel.invoke(landingEnqueue, { id: 'ff00ff00ff00', bookmark: 'l-r121-new' }).pipe(withInvocation(alice))
-        assert.deepStrictEqual(
-          entries.map(entry => entry.bookmark),
-          ['l-r120-alpha', 'l-r120-beta', 'l-r120-gamma', 'l-r121-new'],
-        )
+        assert.strictEqual(entries.length, 23)
+        assert.strictEqual(entries[22]?.bookmark, 'l-r121-new')
         assert.include(yield* fs.readFileString(fleet.queue), 'ff00ff00ff00 l-r121-new')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     25_000,

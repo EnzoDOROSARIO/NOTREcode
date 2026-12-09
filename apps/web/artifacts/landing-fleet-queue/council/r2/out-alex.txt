@@ -1,0 +1,16 @@
+1. **Score: 8**
+
+2. **What works best**
+- Section order is correct and immediately readable: running lanes, 20 queued in order, then Recent; no refusal pollutes the queued stack.
+- The single right-hand verdict column is consistent and weighted sensibly (`Landing`, `Queued #n`, `Pushed <sha>`, red `Refused`).
+- Refusal handling is solid: collapsed rows show a truncated gate/first-red line, opened rows show the full text; mobile reflows cleanly without horizontal overflow.
+
+3. **Problems that still keep it from being a 9**
+- **Phone header spacing/alignment — 390 px header.** The count `22` sits flush against the `Refresh` button, and the 44 px button is optically lower than the title block rather than centered with it. A good version leaves an 8–12 px gutter before the button and aligns the button’s optical center with the title/count line.
+- **Refused-reason hierarchy — Recent rows.** The gate/first-red text is the same low-contrast gray as metadata; on phone the expanded `delta` reason wraps into five fairly loose lines and `epsilon` truncates at the panel edge. A good version gives the gate slightly more weight/contrast and uses a clean ellipsis plus a hanging indent for wrapped expanded text.
+
+4. **Round 1 items**
+- All four hold. Header `22` is correct as active queue depth (2 running + 20 queued; Recent excluded). Refresh is 44 px on phone. Helper copy is gone. The expanded refusal exists. Lane/host is shown where visible; `epsilon` has no lane/host shown, so whether it “has one” is not visible.
+
+5. **Broken**
+- No visible overlap, clipped row text, horizontal overflow, duplicate row, or unlabeled panel control in the screenshots. The phone header is tight, but not visibly broken at this resolution.
