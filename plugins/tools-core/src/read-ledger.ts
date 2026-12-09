@@ -77,14 +77,14 @@ export const makeReadLedger = (options: { readonly readAt?: boolean; readonly st
 
   /**
    * One owner's receipts as a copy, so the caller reads them and cannot reach into the ledger: dropping a key here
-   * would silently allow a blind write next time. Storage rows come first and this process's own receipts win, since a
-   * read it took is at least as new as the row it wrote.
+   * would silently allow a blind write next time. Every receipt is written through, so a stored row is the newest any
+   * process recorded and wins over the one this process kept, which another process may have outdated since; this
+   * process's receipts fill in only where the store has no row (or there is no store).
    */
   const snapshot = (owner: string) =>
     Effect.gen(function* () {
-      const stored = store === undefined ? [] : yield* store.all(owner)
-      const merged = new Map<string, ReadReceipt>(stored)
-      for (const [absolute, receipt] of owners.get(owner) ?? []) merged.set(absolute, receipt)
+      const merged = new Map<string, ReadReceipt>(owners.get(owner) ?? [])
+      for (const [absolute, receipt] of store === undefined ? [] : yield* store.all(owner)) merged.set(absolute, receipt)
       return Array.from(merged)
     })
 
