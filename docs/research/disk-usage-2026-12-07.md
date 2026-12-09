@@ -545,6 +545,7 @@ round 3, the written description in the final round — the vibe CLI lost its at
 | 2 | — (empty answer: the seat spent its budget reasoning) | 7 | refused to score without its attachment | **7** | phone prelude too long, badges and figures shift with width, mute contrast |
 | 3 | 7 | — (its invocation failed) | 7 | **7** | running row still showed a plain "reclaimable" number, phone footer stacked into two lines, the legend mixed two taxonomies, no visible used fill |
 | final | 8 | 8 | 8 | **8** | ship; only nits left (row rhythm and micro-label contrast at 390 px, a compact sort menu on a phone) |
+| after the Leftovers split (3 image seats: Flash mathias, Flash alex, Sol) | 8 | 7 (alex) / 7 (Sol, replacing the text-only seat) | — | **7** | row bars imply parity across rows because each is drawn to its own ratio; the volume bar needs used/free/threshold text, not a bare tick; repeated "Review in Leftovers…" is noisy on a phone; status chips read as pills; the below-warning state should be louder |
 
 Fixes applied between rounds, in the seats' order of impact: one honest state model ("after turn", "· unknown", each
 blocked row naming what its state means), one footer line with the actions right-aligned, the used fill visible again
