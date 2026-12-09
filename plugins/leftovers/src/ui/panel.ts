@@ -262,7 +262,7 @@ const styles = {
     paneNarrow: { marginInlineStart: 0 },
     phone: { marginInlineStart: 0 },
   }),
-  section: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
+  section: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 0 }),
   sectionHead: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0, minHeight: '24px' }),
   sectionTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold', color: 'fg' }),
   sectionMeta: css.class({ color: 'fg-subtle', fontSize: 'sm', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
@@ -285,13 +285,15 @@ const styles = {
     columnGap: 2,
     paddingInline: 2,
     height: '32px',
+    marginBottom: -1,
     backgroundColor: 'bg-muted',
     color: 'fg-muted',
     fontSize: 'xs',
     fontWeight: 'medium',
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'border',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
     paneNarrow: { display: 'none' },
     phone: { display: 'none' },
   }),
@@ -302,8 +304,8 @@ const styles = {
     gridTemplateColumns: rowColumns,
     alignItems: 'center',
     columnGap: 2,
-    minHeight: '48px',
-    paddingBlock: 1,
+    minHeight: '44px',
+    paddingBlock: 0.75,
     paddingInline: 2,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
     _hover: { backgroundColor: 'bg-hover' },
@@ -349,7 +351,7 @@ const styles = {
     gap: 0.5,
     minWidth: 0,
     maxWidth: '100%',
-    height: '24px',
+    height: '22px',
     paddingInline: 0.75,
     border: 0,
     borderRadius: 'sm',
@@ -865,7 +867,7 @@ const detailView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMode
                 .class(classes(verb === 'remove' ? buttonClasses.dangerGhost : buttonClasses.ghostSm, phoneTargets))
                 .children(verbLabels[verb]),
             ),
-            h.span.class(styles.muted).children(others.map(verb => `${verbLabels[verb]} ${verbConsequences[verb]}`).join(' · ')),
+            h.span.class(styles.muted).children(others.map(verb => verbConsequences[verb]).join(' · ')),
           ),
     )
 }
@@ -883,7 +885,7 @@ const rowView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.T
       .attr('data-reason', reason)
       .attr('data-selected', selected ? '' : undefined)
       .attr('data-open', open ? '' : undefined)
-      .attr('role', 'row')
+      .attr('role', 'listitem')
       .class(styles.row)
       .children(
         h.div.class(styles.checkCell).children(
@@ -1059,7 +1061,23 @@ const selectionBar = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMo
     )
 }
 
-/** One section: its title and totals, then the card with its own column header, its rows and its one bulk verb. */
+/** The one column header every section's card lines up under (the seats' round 3: one header, not one per card). */
+const columnHeader = (h: Html.H<typeof PanelMessage.Type>) =>
+  h.div
+    .key('columns')
+    .attr('data-leftovers-columns', '')
+    .class(styles.headRow)
+    .attr('aria-hidden', 'true')
+    .children(
+      h.span.children(''),
+      h.span.children('Copy'),
+      h.span.children('Updated'),
+      h.span.children('Holds'),
+      h.span.class(styles.end).children('Size'),
+      h.span.class(styles.end).children('Action'),
+    )
+
+/** One section: its title and totals, then the card with its rows and its one bulk verb. */
 const sectionView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, group: RowGroup, largest: number) => {
   const total = totalOf(group.items)
   const safe = model.group === 'reason' && group.key === 'safe'
@@ -1084,20 +1102,9 @@ const sectionView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
       ),
       h.div
         .class(styles.card)
-        .attr('role', 'table')
+        .attr('role', 'list')
         .attr('aria-label', group.label)
         .children(
-          h.div
-            .class(styles.headRow)
-            .attr('role', 'row')
-            .children(
-              h.span.attr('role', 'columnheader').attr('aria-label', 'Selected').children(''),
-              h.span.attr('role', 'columnheader').children('Copy'),
-              h.span.attr('role', 'columnheader').children('Updated'),
-              h.span.attr('role', 'columnheader').children('Holds'),
-              h.span.attr('role', 'columnheader').class(styles.end).children('Size'),
-              h.span.attr('role', 'columnheader').class(styles.end).children('Action'),
-            ),
           ...group.items.flatMap(item => rowView(h, model, item, largest)),
           safe && group.items.length > 1
             ? h.div.class(styles.foot).children(
@@ -1384,7 +1391,7 @@ export const PanelNoDeps = PanelDef.make({
                 text: empty ? undefined : 'Clear the filters to see the rest.',
                 action: empty ? undefined : { label: 'Clear filters', onPress: PanelMessage.PickedReason({ value: '' }) },
               })
-            : groups.map(group => sectionView(h, model, group, largest)),
+            : [columnHeader(h), ...groups.map(group => sectionView(h, model, group, largest))],
         unread.length === 0
           ? []
           : h.div.children(

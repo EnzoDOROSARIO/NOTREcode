@@ -694,3 +694,12 @@ reversible/irreversible distinction.
 **Recommendation (this helper's):** the redesign, as a revision on top of the shipped line — it fixes a real row-verb
 bug, adds the missing two-instance test, and the seats preferred it in the last two rounds — but neither is
 council-approved at 8; the owner picks.
+
+**Decision (owner, 2026-12-08): the redesign.** Before it lands, the three gaps the round-3 seats named were closed
+without another round: one shared column header above every section's card instead of one per card; tighter rows
+(44 px instead of 48, 6 px padding instead of 8, a 22 px name label, 6 px between a section's title and its card); and
+the preview step captured, from a `leftovers.preview` fixture the panel scenes now carry: a row's Remove opens the
+receipt naming what goes, the bytes it frees and the copy it skips because it holds work
+([1280](leftovers-panel-2026-12-07-refs/redesign-preview-1280.png),
+[390](leftovers-panel-2026-12-07-refs/redesign-preview-390.png)). The drawer's second-verb note no longer repeats the
+verb. `redesign-{1280,390}.png` are retaken after these changes.

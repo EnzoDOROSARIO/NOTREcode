@@ -109,6 +109,41 @@ const detail = {
   },
 }
 
+/** The receipt a row's Remove opens: what goes, what it frees, and the copy that stays because it holds work. */
+const preview = {
+  ok: true as const,
+  output: {
+    action: 'remove',
+    steps: ['remove'],
+    items: [
+      {
+        id: 'workspace:t1',
+        title: 'agent-web-ux-r84',
+        path: '/dev/maocode-threads/agent-web-ux-r84',
+        outcome: 'will',
+        commits: 0,
+        files: 0,
+        bytes: 2_400_000_000,
+        note: null,
+      },
+      {
+        id: 'jj-workspace:/dev/maocode|agent-x',
+        title: 'agent-x',
+        path: '/dev/maocode/.jj-workspaces/agent-x',
+        outcome: 'blocked',
+        commits: 2,
+        files: 0,
+        bytes: 1_200_000_000,
+        note: 'It holds 2 commits nothing durable keeps: land or abandon them first.',
+      },
+    ],
+    bytes: 2_400_000_000,
+    counts: { will: 1, blocked: 1, skipped: 0 },
+    token: 'scene-token',
+    blocked: null,
+  },
+}
+
 export const leftoversScenes = defineScenes({
   plugin: 'leftovers',
   scenes: [
@@ -120,6 +155,7 @@ export const leftoversScenes = defineScenes({
       fixtures: [
         { operation: 'leftovers.list', reply: list(items) },
         { operation: 'leftovers.inspect', reply: detail },
+        { operation: 'leftovers.preview', reply: preview },
       ],
     },
     {
@@ -127,7 +163,10 @@ export const leftoversScenes = defineScenes({
       label: 'The tray on a phone',
       state: 'phone',
       viewport: 'phone',
-      fixtures: [{ operation: 'leftovers.list', reply: list(items) }],
+      fixtures: [
+        { operation: 'leftovers.list', reply: list(items) },
+        { operation: 'leftovers.preview', reply: preview },
+      ],
     },
     { id: 'leftovers-empty', label: 'Nothing left over', state: 'empty', viewport: 'desktop', fixtures: [{ operation: 'leftovers.list', reply: list([]) }] },
     { id: 'leftovers-loading', label: 'Reading the tray', state: 'loading', viewport: 'desktop', fixtures: [] },
