@@ -87,11 +87,12 @@ it('runs typecheck, then lint on the change, then the tests a change selects, in
       scripts: { typecheck: 'node t.ts', 'lint:changed': 'node l.ts', 'test:select': 'node s.ts' },
       changed: [],
       vitest: '/repo/node_modules/.bin/vitest',
+      base: 'abc123',
     }),
   ).toEqual([
     { name: 'typecheck', command: ['node', '--run', 'typecheck'] },
-    { name: 'lint:changed', command: ['node', '--run', 'lint:changed'] },
-    { name: 'tests', command: ['node', '--run', 'test:select', '--', '--run'] },
+    { name: 'lint:changed', command: ['node', '--run', 'lint:changed', '--', '--base', 'abc123'] },
+    { name: 'tests', command: ['node', '--run', 'test:select', '--', '--run', '--base', 'abc123'] },
   ])
 })
 
@@ -101,16 +102,22 @@ it('falls back to vitest over the changed paths when the package declares no `te
       scripts: { typecheck: 'node t.ts', 'lint:changed': 'node l.ts' },
       changed: ['packages/x/src/a.ts', 'plugins/y/b.ts'],
       vitest: '/repo/node_modules/.bin/vitest',
+      base: '@-',
     }),
   ).toEqual([
     { name: 'typecheck', command: ['node', '--run', 'typecheck'] },
-    { name: 'lint:changed', command: ['node', '--run', 'lint:changed'] },
+    { name: 'lint:changed', command: ['node', '--run', 'lint:changed', '--', '--base', '@-'] },
     { name: 'tests', command: ['/repo/node_modules/.bin/vitest', 'related', 'packages/x/src/a.ts', 'plugins/y/b.ts', '--run'] },
   ])
 })
 
 it('skips the fallback when there is no changed path to select a test from', () => {
-  const steps = Check.steps({ scripts: { typecheck: 'node t.ts', 'lint:changed': 'node l.ts' }, changed: [], vitest: '/repo/node_modules/.bin/vitest' })
+  const steps = Check.steps({
+    scripts: { typecheck: 'node t.ts', 'lint:changed': 'node l.ts' },
+    changed: [],
+    vitest: '/repo/node_modules/.bin/vitest',
+    base: '@-',
+  })
   expect(steps[2]).toEqual({ name: 'tests', command: [], skip: 'nothing changed, so nothing to select tests from' })
 })
 
@@ -183,6 +190,84 @@ it.live(
       expect(report.outcomes.map(outcome => `${outcome.step} ${outcome.status}`)).toEqual(['typecheck ok', 'lint:changed red', 'tests skipped'])
       expect(report.outcomes[1]?.exit).toBe(1)
       expect(result.code).toBe(1)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  60_000,
+)
+
+/**
+ * A clone whose `main@origin` is one commit, with the change committed on top and an empty `@`: the shape an agent leaves
+ * after `jj commit`. Its lint step prints the arguments it was given and its vitest prints what it was asked to relate.
+ */
+const stacked = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const dir = yield* fs.makeTempDirectoryScoped()
+  const config = path.join(dir, 'jj-config.toml')
+  yield* fs.writeFileString(config, 'user.name = "Check Changed"\nuser.email = "check-changed@example.invalid"\n')
+  const env = {
+    JJ_CONFIG: config,
+    GIT_AUTHOR_NAME: 'Check Changed',
+    GIT_AUTHOR_EMAIL: 'check-changed@example.invalid',
+    GIT_COMMITTER_NAME: 'Check Changed',
+    GIT_COMMITTER_EMAIL: 'check-changed@example.invalid',
+  }
+  const exec = (command: string, args: ReadonlyArray<string>, cwd: string) =>
+    Effect.gen(function* () {
+      const result = yield* Gates.runCommand({ command, args, cwd, env, timeout: '20 seconds' })
+      expect(result.code, result.stderr).toBe(0)
+      return result.stdout.trim()
+    })
+  const origin = path.join(dir, 'origin')
+  yield* fs.makeDirectory(origin)
+  yield* exec('git', ['init', '-q', '-b', 'main'], origin)
+  yield* fs.writeFileString(path.join(origin, 'seed.ts'), 'export const seed = 1\n')
+  yield* exec('git', ['add', '.'], origin)
+  yield* exec('git', ['commit', '-q', '-m', 'seed'], origin)
+  const root = path.join(dir, 'clone')
+  yield* exec('jj', ['git', 'clone', origin, root], dir)
+  yield* fs.writeFileString(path.join(root, 'typecheck.ts'), green('ran typecheck'))
+  yield* fs.writeFileString(path.join(root, 'lint-changed.ts'), "console.log(`lint ${process.argv.slice(2).join(' ')}`)\n")
+  yield* fs.writeFileString(
+    path.join(root, 'package.json'),
+    `${JSON.stringify({ name: 'check-fixture', private: true, type: 'module', scripts: { typecheck: 'node typecheck.ts', 'lint:changed': 'node lint-changed.ts' } })}\n`,
+  )
+  yield* fs.writeFileString(path.join(root, 'work.ts'), 'export const work = 1\n')
+  const vitest = path.join(root, 'node_modules/.bin/vitest')
+  yield* fs.makeDirectory(path.dirname(vitest), { recursive: true })
+  yield* fs.writeFileString(vitest, '#!/bin/sh\necho "vitest $@"\n')
+  yield* fs.chmod(vitest, 0o755)
+  yield* fs.writeFileString(path.join(root, '.gitignore'), 'node_modules/\n')
+  yield* exec('jj', ['commit', '-m', 'work'], root)
+  const main = yield* exec('jj', ['log', '-r', 'main@origin', '--no-graph', '-T', 'commit_id'], root)
+  return {
+    main,
+    run: (...args: ReadonlyArray<string>) => Gates.runCommand({ command: 'node', args: [tool, ...args], cwd: root, env, timeout: '60 seconds' }),
+  }
+})
+
+it.live(
+  'reads the whole stack since main@origin, so an empty `@` on top of committed work still lints and tests that work',
+  () =>
+    Effect.gen(function* () {
+      const { main, run } = yield* stacked
+      const result = yield* run()
+      expect(result.stdout).toContain(`lint --base ${main}`)
+      expect(result.stdout).toMatch(/vitest related .*work\.ts/u)
+      expect(result.stdout).not.toContain('seed.ts')
+      expect(result.code, result.stderr).toBe(0)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  60_000,
+)
+
+it.live(
+  '--working-copy reads `@` alone, which is empty here, so the fallback has nothing to relate',
+  () =>
+    Effect.gen(function* () {
+      const { run } = yield* stacked
+      const result = yield* run('--working-copy')
+      expect(result.stdout).toContain('lint --base @-')
+      expect(result.stdout).toContain('skip tests: nothing changed, so nothing to select tests from')
+      expect(result.code, result.stderr).toBe(0)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   60_000,
 )

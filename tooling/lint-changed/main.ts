@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Console, Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Console, Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { LintRatchet } from '../lint-ratchet/ratchet.ts'
 
@@ -16,7 +16,18 @@ import { LintRatchet } from '../lint-ratchet/ratchet.ts'
  * The oxlint binary and the config come from this checkout (`tooling/lint-ratchet/../..`), while the files and the caps come
  * from the jj workspace the command runs in, so the tool lints any workspace with the rules it lives next to. A deleted file stays
  * in `jj diff --name-only`: it is skipped rather than handed to oxlint, which cannot read a path that is not there.
+ *
+ * `--base <rev>` reads a whole stack instead of `@` alone: the files changed from `<rev>` to `@`, judged against `<rev>`.
+ * `node --run check` passes the stack's fork point with main, so an empty `@` on top of finished work still lints that work.
  */
+
+/** `--base <rev>` or `--base=<rev>`; `@-` (the working-copy change alone) when absent. */
+const baseOf = (args: ReadonlyArray<string>): string => {
+  const index = args.indexOf('--base')
+  const inline = args.find(arg => arg.startsWith('--base='))
+  if (inline !== undefined) return inline.slice('--base='.length)
+  return (index === -1 ? undefined : args[index + 1]) ?? '@-'
+}
 
 /** The extensions oxlint parses. Anything else in the diff (Markdown, JSON, images) has no finding to count. */
 const lintableExtensions: ReadonlySet<string> = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'])
@@ -102,7 +113,9 @@ const program = Effect.gen(function* () {
   if (rootRun.code !== 0) return yield* insideWorkspace(rootRun)
   const root = rootRun.stdout.trim()
 
-  const diffRun = yield* capture({ command: 'jj', args: ['--no-pager', '--color=never', 'diff', '--name-only'], cwd: root }).pipe(
+  const base = baseOf(yield* (yield* Stdio.Stdio).args)
+  const range = base === '@-' ? [] : ['--from', base, '--to', '@']
+  const diffRun = yield* capture({ command: 'jj', args: ['--no-pager', '--color=never', 'diff', '--name-only', ...range], cwd: root }).pipe(
     Effect.withSpan('jj changed list'),
   )
   if (diffRun.code !== 0) return yield* insideWorkspace(diffRun)
@@ -122,10 +135,10 @@ const program = Effect.gen(function* () {
 
   const report = yield* lint({ dir: root, entries: present, span: 'oxlint changed run' })
 
-  // What those same paths held at `@-`: the only baseline that separates a finding the change added from one it inherited.
+  // What those same paths held at the base (`@-` by default): the only baseline that separates a finding the change added from one it inherited.
   const parentRun = yield* capture({
     command: 'jj',
-    args: ['--no-pager', '--color=never', '--ignore-working-copy', 'log', '-r', '@-', '--no-graph', '-T', 'commit_id'],
+    args: ['--no-pager', '--color=never', '--ignore-working-copy', 'log', '-r', base, '--no-graph', '-T', 'commit_id'],
     cwd: root,
   }).pipe(Effect.withSpan('jj parent read'))
   const parent = parentRun.code === 0 ? parentRun.stdout.split('\n')[0]?.trim() : undefined
@@ -176,7 +189,7 @@ const program = Effect.gen(function* () {
   if (errors.length > 0 || added.length > 0) {
     return yield* new LintChangedFailed({
       message: `${errors.length} lint error(s), ${added.length} warning rule(s) this change adds findings to.`,
-      hint: 'Fix the findings above (each names its file and line). Warnings only go down: a rule may keep what `@-` already had in the files a change touches, never more, and a cap is never raised.',
+      hint: `Fix the findings above (each names its file and line). Warnings only go down: a rule may keep what \`${base}\` already had in the files a change touches, never more, and a cap is never raised.`,
     })
   }
   const warnings = Object.values(counts).reduce((sum, count) => sum + count, 0)

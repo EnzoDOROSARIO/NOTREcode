@@ -17,7 +17,14 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * The full set stays `pnpm run test` and `node --run typecheck:all`, which is what `node --run land` runs before it pushes: a
  * change reads this while it is being written, not instead of the gate. One summary line per step (`ok typecheck 3.1 s`,
  * `red lint:changed: <first line>`), and `--json` prints the three outcomes for a script or an agent.
+ *
+ * The change is the whole stack since `fork_point(@ | main@origin)`, not `@` alone: an agent that committed its work and
+ * sits on an empty `@` used to lint nothing and run the whole unit suite. `--working-copy` reads `@` alone, as before, and
+ * a workspace with no `main@origin` falls back to it.
  */
+
+/** The revset a stack is read from: where it left main, so commits main gained since are not this change's. */
+const stackBase = 'fork_point(@ | main@origin)'
 
 /** One check: the command that runs it, or the reason there is nothing to run. */
 interface CheckStep {
@@ -36,11 +43,13 @@ const checkSteps = (input: {
   readonly scripts: Readonly<Record<string, string | undefined>>
   readonly changed: ReadonlyArray<string>
   readonly vitest: string
+  /** The revision the change is read against: the stack's fork point with main, or `@-` for the working copy alone. */
+  readonly base: string
 }): ReadonlyArray<CheckStep> => [
   { name: 'typecheck', command: ['node', '--run', 'typecheck'] },
-  { name: 'lint:changed', command: ['node', '--run', 'lint:changed'] },
+  { name: 'lint:changed', command: ['node', '--run', 'lint:changed', '--', '--base', input.base] },
   input.scripts['test:select'] !== undefined
-    ? { name: 'tests', command: ['node', '--run', 'test:select', '--', '--run'] }
+    ? { name: 'tests', command: ['node', '--run', 'test:select', '--', '--run', '--base', input.base] }
     : input.changed.length === 0
       ? { name: 'tests', command: [], skip: 'nothing changed, so nothing to select tests from' }
       : { name: 'tests', command: [input.vitest, 'related', ...input.changed, '--run'] },
@@ -143,7 +152,8 @@ const vitestOf = (input: { readonly root: string; readonly checkout: string }) =
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const json = (yield* (yield* Stdio.Stdio).args).includes('--json')
+  const args = yield* (yield* Stdio.Stdio).args
+  const json = args.includes('--json')
   const checkout = path.resolve(import.meta.dirname, '..', '..')
 
   const rooted = yield* capture({ command: 'jj', args: ['--no-pager', '--color=never', 'root'] })
@@ -164,16 +174,21 @@ const program = Effect.gen(function* () {
   )
   const scripts = manifest.scripts ?? {}
 
+  const forked = args.includes('--working-copy')
+    ? undefined
+    : yield* capture({ command: 'jj', args: ['--no-pager', '--color=never', 'log', '-r', stackBase, '--no-graph', '-T', 'commit_id'], cwd: root })
+  const base = forked === undefined || forked.code !== 0 ? '@-' : forked.stdout.split('\n')[0]?.trim() || '@-'
+
   // Only the fallback reads the diff, and only it: `test:select` works out its own set from the same workspace.
   const changed =
     scripts['test:select'] !== undefined
       ? []
-      : (yield* capture({ command: 'jj', args: ['--no-pager', '--color=never', 'diff', '--name-only'], cwd: root })).stdout
+      : (yield* capture({ command: 'jj', args: ['--no-pager', '--color=never', 'diff', '--name-only', '--from', base, '--to', '@'], cwd: root })).stdout
           .split('\n')
           .map(line => line.trim())
           .filter(line => line !== '')
 
-  const steps = checkSteps({ scripts, changed, vitest: yield* vitestOf({ root, checkout }) })
+  const steps = checkSteps({ scripts, changed, vitest: yield* vitestOf({ root, checkout }), base })
   const outcomes: Array<CheckOutcome> = []
   let stop = ''
 

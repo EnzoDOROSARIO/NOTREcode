@@ -55,7 +55,7 @@ const scratch = Effect.gen(function* () {
     root,
     jj,
     write,
-    run: () => Gates.runCommand({ command: 'node', args: [tool], cwd: root, env, timeout: '90 seconds' }),
+    run: (...args: ReadonlyArray<string>) => Gates.runCommand({ command: 'node', args: [tool, ...args], cwd: root, env, timeout: '90 seconds' }),
   }
 })
 
@@ -148,6 +148,24 @@ it.live(
       const result = yield* run()
       expect(result.stdout).toContain('no changed files')
       expect(result.code).toBe(0)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  60_000,
+)
+
+it.live(
+  '--base reads a committed change under an empty `@`, judged against that base',
+  () =>
+    Effect.gen(function* () {
+      const { jj, write, run } = yield* scratch
+      const base = yield* jj(['log', '-r', '@-', '--no-graph', '-T', 'commit_id'])
+      yield* write('packages/x/src/untyped.ts', uncappedError)
+      yield* jj(['commit', '-m', 'work'])
+      const alone = yield* run()
+      expect(alone.stdout).toContain('no changed files to lint')
+      expect(alone.code).toBe(0)
+      const stacked = yield* run('--base', base)
+      expect(stacked.stderr).toContain('error eslint(no-unused-vars) packages/x/src/untyped.ts:2')
+      expect(stacked.code).toBe(1)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   60_000,
 )
