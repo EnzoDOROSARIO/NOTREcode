@@ -433,6 +433,12 @@
       "reason": "The Discord half of chat-bridge's ChatAdapter: REST posting and slash-command interactions, and two inbound transports chosen by chat-bridge.transport (a Gateway socket, or the Cloudflare relay Worker). The second transport is configuration of the same adapter, already behind one switch, and no other platform lives here."
     },
     {
+      "plugin": "plugins/disk",
+      "verdict": "keep",
+      "concerns": ["workspace and cache cost measurement", "preview-first reclaim", "low-space notice"],
+      "reason": "One face, measured once: the walk and its store say what a thread workspace and a cache cost, the reclaim acts on that measurement through a preview a person confirms, and the low-space notice is the same read on a timer. The Storage and Leftovers views draw those results and own no lifecycle of their own, so a second implementation replaces the measurement or the reclaim behind the operations, not a part of this package."
+    },
+    {
       "plugin": "plugins/workstream",
       "verdict": "split",
       "concerns": ["work files and their hierarchy", "asks", "stage board", "recap and changelog"],

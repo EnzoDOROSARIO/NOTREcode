@@ -121,6 +121,10 @@ const processReaders = [
   'plugins/agent-runtimes/src/keeper/keeper-main.ts',
   // The codemode sandbox child talks to its parent over the raw process channel, before any Effect runtime exists.
   'plugins/codemode/src/sandbox-runner.ts',
+  // The disk plugin reads the home it measures (`MAOCODE_HOME`, then `HOME`) and the platform that says whether the volume
+  // can share bytes between copies. Both are read once while the plugin sets itself up: `Config` needs a provider every
+  // embedder and this plugin's own tests would have to carry, and no Effect service knows the platform.
+  'plugins/disk/src/plugin.ts',
   // The agent-browser sidecar child reads its profile directory from argv and talks over stdin/stdout, before any Effect
   // runtime exists; the supervisor that spawns it is a normal Effect service.
   'plugins/agent-browser/src/sidecar.ts',
@@ -221,6 +225,9 @@ const processReaders = [
   // The web frame bench spawns `mao` with this Node's own `execPath` and sets the exit code for a failed run: the
   // process it runs in is what it starts from, not a service it forgot to use.
   'bench/web-frame/frame.ts',
+  // The disk walk runs over real roots in its own process, outside any Effect runtime: it takes its roots and file ceiling
+  // from the environment and sets the exit code for a failed measurement.
+  'bench/disk-walk/measure.ts',
 ]
 
 /**

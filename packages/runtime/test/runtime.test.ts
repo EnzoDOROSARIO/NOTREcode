@@ -155,6 +155,9 @@ describe('local profile', () => {
               'catch-up',
               'themes',
               'tunnel',
+              // Distributed last: it reads thread titles and publishes the low-space notice, so it loads once every plugin
+              // it reads is up.
+              'disk',
             ],
           })
           assert.isNumber(info.bootMillis)

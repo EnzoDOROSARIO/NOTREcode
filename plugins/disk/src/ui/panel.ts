@@ -359,7 +359,7 @@ const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread, max
             .attr('type', 'button')
             .attr('data-disk-action', 'review')
             .attr('aria-label', `Review ${thread.title} in Leftovers`)
-            .attr('title', 'Review in Leftovers')
+            .attr('data-tip', 'Review in Leftovers')
             .class(styles.linkButton)
             .on('click', DiskMessage.ClickedReview({ path: thread.path }))
             .children('Leftovers'),

@@ -516,7 +516,7 @@ per-item owner markers and execution-time revalidation, the full-disk path, `dis
 
 ## 8b2. The Leftovers split (2026-12-08)
 
-The owner's leftovers ask (r84-leftovers, recorded in its `docs/research/leftovers-panel-2026-12-07.md` §6, plan row 28)
+The owner's leftovers ask (r84-leftovers, plan row 28)
 splits the two panels by question, not by object: Leftovers owns eligibility and the verbs for an abandoned copy
 (land / abandon / remove / rescue), Storage owns measurement, roots, stores and unattributed bytes. The lead confirmed
 it. What that changed here:
