@@ -112,7 +112,7 @@ const styles = {
     borderBottomStyle: 'solid',
     borderBottomColor: 'warning',
   }),
-  bannerTitle: css.class({ textTransform: 'uppercase', letterSpacing: 'open', fontSize: 'xs', fontWeight: 700 }),
+  bannerTitle: css.class({ fontSize: 'xs', fontWeight: 'medium' }),
   bannerDetail: css.class({ color: 'fg-muted', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   controls: css.class({
     display: 'flex',

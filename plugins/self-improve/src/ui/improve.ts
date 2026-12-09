@@ -231,7 +231,7 @@ const styles = {
   /** Title, then the one line under it: the finding, never the finding's type as a badge in front of it. */
   titleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1.5, flexWrap: 'wrap' }),
   title: css.class({ flex: '1 1 auto', minWidth: '0px', margin: 0, fontSize: 'md', fontWeight: 'medium', overflowWrap: 'anywhere' }),
-  target: css.class({ flex: 'none', color: 'fg-muted', fontSize: '2xs', textTransform: 'uppercase', letterSpacing: 'open' }),
+  target: css.class({ flex: 'none', color: 'fg-muted', fontSize: '2xs' }),
   /** “3 more” after the example, in place: the same quiet link watchtower uses for Show all. */
   more: css.class({
     border: 0,
@@ -282,7 +282,7 @@ const styles = {
     fontFamily: 'mono',
     overflowWrap: 'anywhere',
   }),
-  proofStep: css.class({ color: 'fg-muted', fontSize: 'xs', textTransform: 'uppercase', letterSpacing: 'open', marginRight: 1 }),
+  proofStep: css.class({ color: 'fg-muted', fontSize: 'xs', marginRight: 1 }),
   diff: css.class({
     margin: 0,
     padding: 1,

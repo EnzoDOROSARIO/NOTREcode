@@ -245,7 +245,7 @@ const styles = {
     borderRadius: 'lg',
     backgroundColor: 'bg-hover',
   }),
-  or: css.class({ display: 'flex', alignItems: 'center', gap: 1, color: 'fg-muted', fontSize: 'xs', textTransform: 'uppercase', letterSpacing: 'open' }),
+  or: css.class({ display: 'flex', alignItems: 'center', gap: 1, color: 'fg-muted', fontSize: 'xs' }),
   rule: css.class({ flex: '1', borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' }),
 }
 

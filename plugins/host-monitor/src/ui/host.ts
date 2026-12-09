@@ -237,7 +237,7 @@ const styles = {
     minWidth: 0,
     phone: { flexDirection: 'column', alignItems: 'flex-start', gap: 0.25 },
   }),
-  tileLabel: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium', textTransform: 'uppercase', letterSpacing: 'open' }),
+  tileLabel: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
   tileValue: css.class({
     margin: 0,
     fontSize: 'xl',

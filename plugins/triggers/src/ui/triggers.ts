@@ -163,7 +163,7 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     phone: { minHeight: '44px', flexBasis: '100%' },
   }),
-  state: css.class({ color: 'fg-muted', fontSize: 'xs', textTransform: 'uppercase', letterSpacing: 'open', whiteSpace: 'nowrap', flexShrink: 0 }),
+  state: css.class({ color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap', flexShrink: 0 }),
   summary: css.class({ flex: '1 1 auto', minWidth: '0px' }),
   factsLine: css.class({ color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap', flexShrink: 0 }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
@@ -179,7 +179,7 @@ const styles = {
   }),
   fire: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap', fontSize: 'sm', overflowWrap: 'anywhere' }),
   at: css.class({ color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
-  outcome: css.class({ color: 'fg-muted', fontSize: 'xs', textTransform: 'uppercase', letterSpacing: 'open', whiteSpace: 'nowrap' }),
+  outcome: css.class({ color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
   reason: css.class({ flex: '1 1 200px', minWidth: '0px' }),
 }
 

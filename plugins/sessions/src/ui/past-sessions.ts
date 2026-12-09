@@ -209,7 +209,7 @@ const styles = {
   detail: css.class({ paddingTop: 0.5 }),
   messages: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 1, paddingInline: 1.75, paddingBottom: 1.25 }),
   message: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, fontSize: 'sm', overflowWrap: 'anywhere' }),
-  role: css.class({ color: 'fg-muted', fontSize: 'xs', textTransform: 'uppercase', letterSpacing: 'open' }),
+  role: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   text: css.class({ margin: 0, whiteSpace: 'pre-wrap' }),
 }
 

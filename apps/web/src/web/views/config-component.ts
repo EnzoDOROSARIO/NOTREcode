@@ -680,7 +680,7 @@ const styles = {
     outlineWidth: 0,
   }),
   themeGroup: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
-  themeGroupTitle: css.class({ margin: 0, fontSize: 'xs', fontWeight: 'medium', color: 'fg-muted', textTransform: 'uppercase', letterSpacing: 'open' }),
+  themeGroupTitle: css.class({ margin: 0, fontSize: 'xs', fontWeight: 'medium', color: 'fg-muted' }),
   themeEmpty: css.class({ margin: 0, paddingBlock: 1.5, fontSize: 'sm', color: 'fg-muted' }),
   // The Motion switch and its frame rate on one line that never wraps; a phone puts the line under the row's words.
   motionLine: css.class({ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'nowrap', whiteSpace: 'nowrap', minWidth: 0 }),

@@ -729,7 +729,7 @@ const styles = {
     listStyle: 'none',
   }),
   addsItem: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
-  addsLabel: css.class({ color: 'fg-subtle', fontSize: 'xs', textTransform: 'uppercase' }),
+  addsLabel: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
   features: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 1.5 }),
   feature: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
   featureTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'medium', color: 'fg' }),

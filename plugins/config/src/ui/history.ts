@@ -152,8 +152,6 @@ const styles = {
     color: 'fg-muted',
     fontSize: 'xs',
     fontWeight: 'medium',
-    textTransform: 'uppercase',
-    $raw: { letterSpacing: '0.04em' },
   }),
   list: css.class({ margin: 0, padding: 0, listStyle: 'none', borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg' }),
   row: css.class({

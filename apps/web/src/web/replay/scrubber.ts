@@ -208,7 +208,6 @@ const styles = {
     fontSize: 'xs',
     fontWeight: 'medium',
     color: 'fg-muted',
-    textTransform: 'uppercase',
   }),
   /** One settings row: its name at the start, its control or value at the end (iOS Settings). */
   row: css.class({
