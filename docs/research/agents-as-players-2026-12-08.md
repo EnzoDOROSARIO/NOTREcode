@@ -4,8 +4,8 @@ Owner ask (2026-12-08, through the web-ux lead), verbatim: "Could (should?) suba
 players of the parent thread, reusing the multiplayer features, so they could comment etc.? Not sure it's worth it."
 
 Status: `DECIDED` 2026-12-08 (Opus council seat, folded in §2): build C1 only; C2 and C3 are `DEFERRED` rows in
-[plans/31](../31-deferred.md). Design only, nothing built. Verified against main `190c0f28` on 2026-12-08.
-Related: [swarm](../../plans/work/swarm.md) (`85ede846bdc2`, the fan-out this would show),
+[plans/31](../../plans/31-deferred.md). Design only, nothing built. Verified against main `190c0f28` on 2026-12-08.
+Related: the swarm plan (`85ede846bdc2`, retired; the fan-out this would show),
 [multiplayer UX](../../plans/work/multiplayer.md), [delegation](../../plugins/delegation/README.md),
 [participants](../../plugins/participants/README.md), [presence](../../plugins/presence/README.md),
 [comments](../../plugins/comments/README.md), [agent-mail](../../plugins/agent-mail/README.md).
@@ -25,7 +25,7 @@ A council seat scored the first draft 6/10 and 8/10 once the C1 source and the p
 | A delegated child             | Its **own thread** with its own turn: `threads.create` + `messages.send` + `agent.run`, in the background; the coordinator ends its turn and is woken by one report message "Subagent results" posted by the trigger participant                                            | [delegation README:3-27](../../plugins/delegation/README.md), `delegation.report` in `plugins/delegation/src/contracts.ts:100`                                                                                                 |
 | How the parent shows children | A folded dock row per still-working child (fold, spinner, task title, model, elapsed, "↗" to its thread; open: its tool calls, its last message, Open beside, Stop subagent behind a person's dialog) and one quiet "Subagent run completed" notice per child that reported | `plugins/delegation/src/ui/subagent-rows.ts:26-40`, `plugins/delegation/src/ui/results-notice.ts:14-22`                                                                                                                        |
 | Inline child runs             | `runChild` children of one run (same thread, `parentRunId`), listed by `runs.children`; the durable saga machinery, not a UI voice                                                                                                                                          | `plugins/runs/src/children.ts:14-27`, `plugins/runs/src/contracts.ts:539`                                                                                                                                                      |
-| Caps                          | 8 tasks per call, 8 unreported children per thread, depth 2; the planned swarm raises the fan-out to 15 with its own loop                                                                                                                                                   | `plugins/delegation/src/plugin.ts:169-171`, [swarm §0 D3](../../plans/work/swarm.md)                                                                                                                                           |
+| Caps                          | 8 tasks per call, 8 unreported children per thread, depth 2; the planned swarm raises the fan-out to 15 with its own loop                                                                                                                                                   | `plugins/delegation/src/plugin.ts:169-171`, the swarm plan §0 D3                                                                                                                                           |
 | Participant identity          | Every id has a profile: `agent:<preset>`, `run:<id>`, `trigger:<id>`, `human`, `device`, `peer`, `service`; one resolved name/kind/colour/avatar for every renderer                                                                                                         | [participants README](../../plugins/participants/README.md)                                                                                                                                                                    |
 | Agent naming inside a thread  | Presence names the agent, not the run ("its agent", D47), shows what it does ("waiting for approval") and where it runs; a subagent is meant to read as its parent's agent                                                                                                  | `plugins/presence/ui/watching.js:14-40`, [VISION 33](../../VISION.md) (`○`, missing: follow and mention bound to the agent rather than its run)                                                                                |
 | Presence scope                | **Per thread.** A run of _this_ thread appears (`source: 'run'`); a child's run lives in the child's thread, so the parent's watcher stack shows the lead and no children (C1 folds them in, §4)                                                                            | [presence README](../../plugins/presence/README.md) §Participants                                                                                                                                                              |
@@ -245,7 +245,7 @@ exists as data + trigger, not as child routing), comments (`copy` the anchor, `s
 1. **The person at the root of every action.** Linear's human-assignee-plus-delegate is the closest, and maocode already
    stores the chain (`onBehalfOf`, `chain`) on every message. A child that speaks must carry that chain; a child that
    speaks _as the person_ would launder accountability.
-2. **A swarm of siblings on one task with declared path claims** ([swarm §0 D4](../../plans/work/swarm.md)). No reference
+2. **A swarm of siblings on one task with declared path claims** (the swarm plan §0 D4). No reference
    product runs 15 parallel workers with a file-claim check; a "players" UI for that has no reference, which is why the
    first slice should be the cheapest one (presence), not a chat surface.
 3. **People-discussion deliberately outside agent context.** Every reference lets the agent read the thread it is in;
@@ -309,13 +309,13 @@ Keep the lead as the only author of parent-thread messages. One slice ships; the
    5. **Grouping:** from 4 children up, one "N workers" entry, and no join/leave notices for children (they are not
       leases). Children do not count against `maxWatchers` (`plugins/presence/src/settings.ts:70`, 50 by default), which
       slices the watcher list at `plugins/presence/src/plugin.ts:542`.
-2. **C2 — mention-to-steer** (`S/M`, **deferred**, [plans/31](../31-deferred.md)): `@<child>` in the parent resolves a
+2. **C2 — mention-to-steer** (`S/M`, **deferred**, [plans/31](../../plans/31-deferred.md)): `@<child>` in the parent resolves a
    live child and delivers through `agents.send`'s `run:<id>` route as an explicit, priced wake. Blocked on two things:
    a measured need, and a mention that binds to the **agent**, not to `run:<id>` (VISION 33's missing "mention bound to
    the agent rather than its run"), or a retry strands every mention. If it is ever built, its route passes `wake: false`
    by default (`agents.send` wakes by default, `plugins/agent-mail/src/contracts.ts:94`) and dedupes against the inbox
    mention row the same `@name` already writes.
-3. **C3 — milestone comments** (`M`, opt-in per thread, **deferred**, [plans/31](../31-deferred.md)): one comment per
+3. **C3 — milestone comments** (`M`, opt-in per thread, **deferred**, [plans/31](../../plans/31-deferred.md)): one comment per
    milestone, anchored on the message, tool call or diff the child worked on, authored as its own participant, kept
    people-side. Deferred because no measured need exists, and because it is the one slice that touches the rule "no agent
    context reads comments": the one-way version (a person's reply is forwarded to the child on its next turn, the child's
@@ -330,7 +330,7 @@ Keep the lead as the only author of parent-thread messages. One slice ships; the
 | Item                                   | Cost                                                                                                                                                                           | Basis                                                                                                                   |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
 | Child speech in the parent history (B) | ~200–350 tokens per post, re-sent on every later lead turn (cheap when cached; a cache read is ~0.1× input)                                                                    | message size from existing delegation notices, `agent-loop` README §cache                                               |
-| A wake                                 | one model turn: the thread's prefix + history, ~5–15 k input tokens on a normal thread, plus output                                                                            | `agent.context` estimates; Flash at $0.30/1M in, $1.20/1M out, $0.006/1M cached ([swarm §5](../../plans/work/swarm.md)) |
+| A wake                                 | one model turn: the thread's prefix + history, ~5–15 k input tokens on a normal thread, plus output                                                                            | `agent.context` estimates; Flash at $0.30/1M in, $1.20/1M out, $0.006/1M cached (the swarm plan §5) |
 | 15 children × 3 posts, no wakes (B)    | ~11 k tokens added once ≈ $0.003, plus attention cost                                                                                                                          | arithmetic above                                                                                                        |
 | 15 children × 3 posts, each waking (B) | ~45 turns × ~8 k tokens ≈ 360 k tokens ≈ $0.11, plus 45 lead turns of latency                                                                                                  | same                                                                                                                    |
 | Presence roll-up (C1)                  | 0 tokens; one `delegation.byParent` rows read plus one `runs.get` per live child while the parent header is visible (≤ 8 children today, ≤ 15 with the swarm); no message scan | `presence` heartbeat design, `plugins/delegation/src/plugin.ts:178`                                                     |
@@ -372,7 +372,7 @@ cost $0.003 displace real work at the top of the window and travel into every ch
 **C1 only** (council, 2026-12-08), built to the five requirements in §4 C1. It is what "players" means with no product
 risk, and it fixes a real absence today: the parent's presence reads 0 while fifteen runs work.
 
-Deferred as `plans/31` rows, each with its reopen condition ([plans/31](../31-deferred.md)):
+Deferred as `plans/31` rows, each with its reopen condition ([plans/31](../../plans/31-deferred.md)):
 
 1. **C2 mention-to-steer** — reopens on a measured need (people steering a child from the parent) **and** a mention that
    binds to the agent rather than `run:<id>` (VISION 33). Then: `wake: false` by default, dedupe against the inbox
@@ -393,7 +393,7 @@ needs-you inbox; helper-to-helper chat; a second identity model next to particip
 - Unverified: the C1 read cost per heartbeat (`byParent` + one `runs.get` per live child) was not measured; it is bounded
   by 8 children per thread today and 15 with the swarm.
 - Open for the lead: whether the child presence belongs in `presence` at all, or in the swarm's own S6 panel
-  ([swarm §4](../../plans/work/swarm.md)), which already draws task rows — the cheaper home if that panel lands first.
+  (the swarm plan §4), which already draws task rows — the cheaper home if that panel lands first.
 - Open for the owner, only if C3 is ever built: the two-way version (an agent reads the comments addressed in) is the rule
   change; the one-way version (`plans/31`'s row) does not.
 
