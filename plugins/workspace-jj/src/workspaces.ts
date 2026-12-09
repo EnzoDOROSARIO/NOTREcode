@@ -599,6 +599,51 @@ export const workspaceContributions = ({
       })
     })
 
+  /**
+   * A base bookmark that a local move and a git import both moved is conflicted even when every side sits on one line
+   * (the git ref lagged behind a landing). That is a fast-forward jj could not settle alone: move the bookmark to the
+   * newest side, so this workspace and every later read of `base` resolve. Sides on different lines are left alone,
+   * with the candidates and the way out in the error.
+   */
+  const settleFastForwardBase = (project: string, base: string): Effect.Effect<void, JjCommandFailed> =>
+    jj.text(['log', '--no-graph', '-r', base, '-T', 'commit_id'], { cwd: project, ignoreWorkingCopy: true }).pipe(
+      Effect.asVoid,
+      Effect.catch(error => {
+        const bookmark = /Name `([^`]+)` is conflicted/.exec(error.stderr)?.[1]
+        if (bookmark === undefined) return Effect.fail(error)
+        return Effect.gen(function* () {
+          const sides = (yield* jj.text(
+            [
+              'bookmark',
+              'list',
+              `exact:${bookmark}`,
+              '-T',
+              'if(conflict, removed_targets.map(|c| c.commit_id()).join(" ") ++ " " ++ added_targets.map(|c| c.commit_id()).join(" ") ++ "\\n")',
+            ],
+            { cwd: project, ignoreWorkingCopy: true },
+          ))
+            .split(/\s+/)
+            .filter(side => side !== '')
+          const heads = (yield* jj.text(['log', '--no-graph', '-r', `heads(${sides.join(' | ')})`, '-T', 'commit_id ++ "\\n"'], {
+            cwd: project,
+            ignoreWorkingCopy: true,
+          }))
+            .split('\n')
+            .filter(head => head !== '')
+          const [head] = heads
+          if (sides.length === 0 || heads.length !== 1 || head === undefined)
+            return yield* new JjCommandFailed({
+              command: error.command,
+              exitCode: error.exitCode,
+              stderr: error.stderr,
+              hint: `\`${bookmark}\` is conflicted between revisions on different lines in ${project}: pick one with \`jj bookmark set ${bookmark} -r <revision>\` (often \`${bookmark}@origin\`), then create the workspace again`,
+            })
+          yield* jj.text(['bookmark', 'set', bookmark, '-r', head], { cwd: project, ignoreWorkingCopy: true })
+          yield* Effect.logInfo(`workspace base: settled conflicted bookmark ${bookmark} forward to ${head} in ${project}`)
+        })
+      }),
+    )
+
   /** Creates every worktree of a project: JJ workspaces and git worktrees on the thread's branch, submodules nested. */
   const createRepos = (thread: string, root: string, planned: ReadonlyArray<PlannedRepo>, multi: boolean) => {
     const created: Array<WorkspaceRepo> = []
@@ -643,6 +688,7 @@ export const workspaceContributions = ({
               }
             } else {
               const name = multi ? `${workspaceName(thread)}-${repo.name}` : workspaceName(thread)
+              yield* settleFastForwardBase(repo.project, from)
               yield* jj.text(['workspace', 'add', directory, '--name', name, '-r', from], { cwd: repo.project })
             }
             created.push({ name: repo.name, project: repo.project, path: directory, vcs: repo.vcs, base: from, role: repo.role })

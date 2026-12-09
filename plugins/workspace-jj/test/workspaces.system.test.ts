@@ -12,10 +12,63 @@ import {
   workspacesSnapshot,
   workspacesStatus,
 } from '../src/contracts.ts'
-import { asThread, autoWorkspaceKernel, initRepo, installationRoot, services, workspaceKernel } from './harness.ts'
+import { asThread, autoWorkspaceKernel, initRepo, installationRoot, services, testGit, workspaceKernel } from './harness.ts'
 import { threadsArchiveHolds } from '@maocode/threads/contracts'
 
 describe.concurrent('jj thread workspaces', () => {
+  /** `main` moved by jj to `c` while its git ref went back to `a`: jj records a conflict whose sides all sit on one line. */
+  const conflictMain = (root: string, jj: Effect.Success<typeof initRepo>['jj'], sideways: boolean) =>
+    Effect.gen(function* () {
+      const git = yield* testGit
+      const commit = (message: string) =>
+        Effect.gen(function* () {
+          yield* jj.text(['describe', '-m', message], { cwd: root })
+          const id = yield* jj.text(['log', '--no-graph', '-r', '@', '-T', 'commit_id'], { cwd: root })
+          yield* jj.text(['new'], { cwd: root })
+          return id
+        })
+      const a = yield* commit('a')
+      yield* jj.text(['bookmark', 'set', 'main', '-r', a], { cwd: root })
+      const b = yield* commit('b')
+      if (sideways) yield* jj.text(['new', a], { cwd: root })
+      const c = yield* commit('c')
+      yield* jj.text(['bookmark', 'set', 'main', '-r', b], { cwd: root })
+      yield* git.text(['update-ref', 'refs/heads/main', a], { cwd: root })
+      yield* jj.text(['--ignore-working-copy', 'bookmark', 'set', 'main', '--allow-backwards', '-r', c], { cwd: root })
+      const listed = yield* jj.text(['bookmark', 'list', 'main'], { cwd: root })
+      assert.include(listed, 'conflicted', 'the fixture leaves main conflicted')
+      return c
+    })
+
+  it.live(
+    'a base bookmark conflicted along one line is settled forward and the workspace is created',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const newest = yield* conflictMain(root, jj, false)
+        const kernel = yield* workspaceKernel()
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'ff', project: root })
+        assert.strictEqual(workspace.base, 'main')
+        assert.strictEqual(yield* jj.text(['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], { cwd: root }), newest)
+        assert.strictEqual(yield* jj.text(['log', '--no-graph', '-r', '@-', '-T', 'commit_id'], { cwd: workspace.path }), newest)
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'a base bookmark conflicted across lines is refused with the way to pick a side',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        yield* conflictMain(root, jj, true)
+        const kernel = yield* workspaceKernel()
+        const error = yield* Effect.flip(kernel.invoke(workspacesCreate, { thread: 'sideways', project: root }))
+        assert.strictEqual(error._tag, 'JjCommandFailed')
+        if (error._tag === 'JjCommandFailed') assert.include(error.hint, 'jj bookmark set main -r')
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
   it.live(
     'unlanded revisions hold the thread out of auto-archive until they are integrated',
     () =>
