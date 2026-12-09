@@ -1,0 +1,19 @@
+OUGABOUGA
+
+## SHOWCASE
+
+**Score: 8**
+
+**Works best**
+
+1. Shaded group headers and right-aligned statuses make Landing now, Queued and Recent easy to scan. Desktop rows feel compact against the GitHub reference.
+2. At 390 px, both card edges stay aligned. Timestamps fit on one line, lane numbers remain readable, and the collapsed conflict preview ends inside the border.
+3. The red × and green check make verdicts distinguishable at a glance. `Pushed` has the same dark weight as the other statuses, and the expanded check now reads darker than the timestamp.
+
+**Remaining polish, ranked**
+
+1. **Opened refusal on phone.** The assertion starts on line three, after a path that breaks at `web-`. Give the assertion more weight and let the quieter path wrap at slashes.
+2. **Pushed rows at both widths.** `Pushed` nearly touches the SHA. Add 4–6 px so the verdict and commit read separately.
+3. **Panel header at both widths.** The Round 2 spacing issue remains. `22` sits about 8 px from the title and 12 px from Refresh. Keep the count with the title and align Refresh with the card’s right edge.
+
+The scrolled desktop capture shows a clipped sliver of queued row #13 beneath the sticky header. Accessible names and duplicate screen-reader announcements are not visible in the screenshots.

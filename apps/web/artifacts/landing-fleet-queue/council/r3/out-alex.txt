@@ -1,0 +1,17 @@
+**1. Score: 8**
+
+**2. What works best**
+- **Phone containment:** the card stays inside 390 without horizontal pan; the refusal chevron is inset from the edge, and the long `conflicts · VISION.md…` line truncates cleanly with an ellipsis.
+- **Verdict semantics:** green check + `Pushed`, red x + `Refused`, muted mono sha, and consistent label weight make settled rows much faster to scan. The collapsed/opened chevrons read correctly.
+- **Hierarchy and alignment:** section counts, right-aligned statuses, branch-first rows, and single-line timestamp/lane chips are consistent; the phone correctly drops the host and keeps `lane n` only.
+
+**3. Remaining problems, ranked**
+1. **Phone header spacing is still tight.** At 390, the `22` sits only about 7–8 px from “Fleet landing queue” and about 17 px from `Refresh`; it reads almost as a suffix to the title. A good version gives the count 12–16 px on both sides, or wraps it as a small neutral count pill with the same baseline.
+2. **Desktop queued rows are still relatively airy for a 20-item queue.** Each one-line queued row is about 51 px tall, so only `Queued #1–#9` are visible at 1280×800. A slightly tighter desktop-only row height, around 40–42 px, would improve scanning without touching the phone touch targets.
+3. **Expanded refusal text is legible but visually loose.** On phone, the opened delta test wraps into four full-width lines directly under the metadata; it would read more as a detail block with a small left inset or tighter leading, while keeping the darker weight. This is polish, not a hard blocker.
+
+**4. Round 2 fixes**
+Mostly hold. Phone overflow is fixed; verdict glyphs/weights are fixed; timestamp nowrap, the `·` separator, phone lane-only metadata, and darker expanded refusal text all hold. The **header count spacing** note only partly holds: on phone the `22` is still noticeably close to the title.
+
+**5. Broken-looking items**
+No visible overlap, clipped panel text, horizontal overflow, duplicated row, or obvious missing accessible name in the panel. The only truncation is intentional ellipsis. Icon-only app-shell controls are outside this panel, so their accessible names are **not visible** here.

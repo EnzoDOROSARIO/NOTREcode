@@ -1,0 +1,21 @@
+1. **Score: 8**
+
+2. **What works best**
+- Clear hierarchy: `Landing now` / `Queued` / `Recent` headers with right-aligned counts, plus distinct icons for running, queued, pushed, and refused.
+- Recent verdicts now read correctly: red x-circle for refused, green check for pushed, consistent label weight, muted mono sha, and a dark expanded failure block.
+- Phone containment works: no horizontal overflow, timestamps stay on one line, the lane chip is shortened to `lane n`, and the long conflict line ellipsizes instead of forcing width.
+
+3. **Remaining problems — no hard blocker to 8; ranked polish**
+1. **Header count spacing** — desktop `22` starts roughly 8 px after the title and still reads glued to it; phone is similar. A good version gives the count a consistent 12–16 px gap from the title, or treats it as a padded badge.
+2. **Phone Recent right gutter** — `Refused ⌄` ends about 6 px from the card edge (card right ≈ 374, label ≈ 368), while `Queued #17` / `Pushed` reserve roughly 14–16 px. It looks crowded and too close to the old overflow failure. A good version aligns every row-end label and chevron to the same right inset.
+3. **Desktop opened failure alignment** — the opened delta failure text starts around x444, while the collapsed epsilon check line starts around x412; the same content type jumps left edge on open. A good version uses one shared left edge for failure text and keeps the 4 px metadata-to-check gap in both states.
+
+4. **Round 2 fixes that do / do not hold**
+- **Phone horizontal overflow:** holds. No visible horizontal pan, the Recent card is back on the same 16 px margins, and long lines ellipsize.
+- **Verdict weight and glyph:** holds. Red x / green check, `Pushed` is no longer grey, sha alone is muted mono.
+- **Metadata line:** holds. Desktop has the `·` between timestamp and lane; phone keeps the timestamp nowrap and shows only `lane n`.
+- **Header count spacing:** does not hold; `22` is still very close to the title on desktop.
+- **Expanded refusal text weight:** holds; it is dark and readable. The phone opened delta row does show a larger blank gap before the failing-test block than the stated 4 px, so that spacing is not perfectly consistent.
+
+5. **Broken?**
+No visible horizontal overflow, overlap, or duplicated row content. The truncated phone conflict line is intentional ellipsis. The partially visible `#13` row at the top of the scrolled desktop shot is normal scroll clipping, not a layout break. Accessible names for chevrons/row controls are not visible in the screenshots.

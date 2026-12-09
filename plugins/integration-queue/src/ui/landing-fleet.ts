@@ -34,14 +34,16 @@ const verdictBase = {
   alignSelf: 'flex-start',
   minHeight: '24px',
   fontSize: 'xs',
+  fontWeight: 'medium',
   fontVariantNumeric: 'tabular-nums',
+  whiteSpace: 'nowrap',
 } as const
 
+/** Every verdict keeps one label weight; only the colour says how the line ended, and only the sha is muted mono. */
 const styles = {
-  verdict: css.class(verdictBase, { color: 'fg', fontWeight: 'medium' }),
-  verdictActive: css.class(verdictBase, { color: 'fg', fontWeight: 'semibold' }),
-  verdictRefused: css.class(verdictBase, { color: 'danger-ink', fontWeight: 'semibold' }),
-  verdictSettled: css.class(verdictBase, { color: 'fg-muted', fontWeight: 'medium' }),
+  verdict: css.class(verdictBase, { color: 'fg' }),
+  verdictRefused: css.class(verdictBase, { color: 'danger-ink' }),
+  verdictSettled: css.class(verdictBase, { color: 'fg-muted' }),
   titleRow: css.class({ alignItems: 'center' }),
   refresh: css.class({
     flex: 'none',
@@ -49,49 +51,92 @@ const styles = {
     phone: { minHeight: '44px', minWidth: '44px' },
     touch: { minHeight: '44px', minWidth: '44px' },
   }),
-  rowAlign: css.class({ justifyContent: 'center' }),
-  head: css.class({ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1, minWidth: 0, flexWrap: 'nowrap' }),
-  name: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, minWidth: 0, flex: '1 1 auto' }),
+  rowAlign: css.class({ justifyContent: 'center', minWidth: 0, boxSizing: 'border-box' }),
+  head: css.class({
+    display: 'flex',
+    alignItems: 'flex-start',
+    alignSelf: 'stretch',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 0.5,
+    width: '100%',
+    minWidth: 0,
+    boxSizing: 'border-box',
+  }),
+  /** The row's text cell: `min-width: 0` lets the long mono line shrink and truncate instead of widening the card. */
+  name: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, minWidth: 0, flex: '1 1 0', overflow: 'hidden' }),
   facts: css.class({
     display: 'inline-flex',
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: 1,
     minWidth: 0,
+    maxWidth: '100%',
+    boxSizing: 'border-box',
     phone: { flexBasis: '100%', paddingInlineStart: '24px' },
   }),
-  icon: css.class({ flex: 'none', color: 'fg-subtle' }),
+  icon: css.class({ flex: 'none' }),
+  iconNeutral: css.class({ color: 'fg-subtle' }),
+  iconPushed: css.class({ color: 'success-ink' }),
+  iconRefused: css.class({ color: 'danger-ink' }),
   bookmark: css.class({ fontFamily: 'mono', fontSize: 'md', fontWeight: 'medium', color: 'fg', overflowWrap: 'anywhere' }),
-  lane: css.class({
-    flex: 'none',
+  /** A chip: its own text never wraps, the line wraps between chips only. */
+  meta: css.class({
     minWidth: 0,
+    maxWidth: '100%',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    color: 'fg-subtle',
+    fontVariantNumeric: 'tabular-nums',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  }),
+  lane: css.class({
+    flex: '0 1 auto',
+    minWidth: 0,
+    maxWidth: '100%',
     fontFamily: 'mono',
     fontSize: 'xs',
     color: 'fg-muted',
     fontVariantNumeric: 'tabular-nums',
-    overflowWrap: 'anywhere',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
   }),
-  sha: css.class({ fontFamily: 'mono', fontWeight: 'normal', color: 'fg-muted' }),
-  meta: css.class({ fontFamily: 'mono', fontSize: 'xs', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }),
-  checkWrap: css.class({ minWidth: 0, maxWidth: '100%', paddingInlineStart: '24px', display: 'flex', flexDirection: 'column', gap: 0.25 }),
+  /** The host name: it fits beside the lane number on a desktop, and a phone spends that width on the time instead. */
+  host: css.class({ phone: { display: 'none' } }),
+  sha: css.class({ fontFamily: 'mono', fontWeight: 'normal', color: 'fg-muted', whiteSpace: 'nowrap' }),
+  checkWrap: css.class({
+    boxSizing: 'border-box',
+    flexBasis: '100%',
+    minWidth: 0,
+    maxWidth: '100%',
+    paddingInlineStart: '24px',
+    display: 'flex',
+    flexDirection: 'column',
+  }),
   check: css.class({
     display: 'flex',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 0.5,
     width: '100%',
     minWidth: 0,
+    boxSizing: 'border-box',
     margin: 0,
     padding: 0,
     borderWidth: 0,
     backgroundColor: 'transparent',
-    color: 'fg-muted',
+    color: 'fg',
     fontFamily: 'mono',
     fontSize: 'xs',
     lineHeight: 'tight',
     textAlign: 'left',
     cursor: 'pointer',
-    phone: { minHeight: '44px' },
-    touch: { minHeight: '44px' },
+    // A full-width disclosure line: 340 px of hit area over 28 px, so the reason sits right under the metadata
+    // instead of inside a 44 px box's empty padding (council r2 and r3: the blank read as a spacing bug).
+    phone: { minHeight: '28px' },
+    touch: { minHeight: '28px' },
   }),
   caret: css.class({
     display: 'inline-flex',
@@ -172,28 +217,25 @@ const verdictOf = (row: FleetRow) => {
   }
 }
 
-const glyphOf = (status: LandingStatus): string => {
+const glyphOf = (status: LandingStatus): readonly [string, string] => {
   switch (status) {
     case 'running':
-      return panelIcons.bolt
+      return [panelIcons.bolt, styles.iconNeutral]
     case 'pushed':
-      return panelIcons.check
+      return [panelIcons.check, styles.iconPushed]
     case 'refused':
     case 'host-failed':
-      return panelIcons.clock
+      return [panelIcons.xCircle, styles.iconRefused]
     default:
-      return panelIcons.branch
+      return [panelIcons.branch, styles.iconNeutral]
   }
 }
 
 /** One class per verdict, never two that set the same property: a YumCSS class string is not a cascade layer. */
 const verdictClass = (status: LandingStatus): string => {
   switch (status) {
-    case 'running':
-      return styles.verdictActive
     case 'refused':
       return styles.verdictRefused
-    case 'pushed':
     case 'cancelled':
       return styles.verdictSettled
     default:
@@ -222,53 +264,73 @@ const failingCheck = (row: CheckedRow) => {
   return { short: detail, full: detail }
 }
 
-const laneText = (lane: number | null, lander: string | null): string =>
-  lane === null ? (lander === null ? '' : lander) : `lane ${String(lane)}${lander === null ? '' : ` · ${lander}`}`
+/** The lane chip: the lane number always, the host name on a width that has room for it (hidden on a phone). */
+const laneOf = (lane: number | null, lander: string | null) => ({
+  lane: lane === null ? null : `lane ${String(lane)}`,
+  lander,
+  empty: lane === null && lander === null,
+})
 
 const rowView = (h: Html.H<typeof LandingFleetMessage.Type>, row: FleetRow, expanded: boolean) => {
   const check = failingCheck(row)
   const verdict = verdictOf(row)
-  const lane = laneText(row.lane, row.lander)
+  const lane = laneOf(row.lane, row.lander)
+  const [glyph, tone] = glyphOf(row.status)
   return h.li
     .class(panelClasses.row, panelClasses.rowStack, styles.rowAlign)
     .attr('data-fleet-row', row.bookmark)
     .attr('data-fleet-state', row.status)
+    .attr('data-fleet-id', row.id ?? '')
     .children(
-      h.div.class(styles.head).children(
-        h.div
-          .class(styles.name)
-          .children(
-            h.span.class(styles.icon, glyphOf(row.status)).attr('aria-hidden', 'true'),
+      h.div
+        .class(styles.head)
+        .attr('data-fleet-head', '')
+        .children(
+          h.div.class(styles.name).children(
+            h.span.class(styles.icon, tone, glyph).attr('data-fleet-glyph', '').attr('aria-hidden', 'true'),
             h.span.class(styles.bookmark).children(row.bookmark),
             h.span
               .class(styles.facts)
+              .attr('data-fleet-facts', '')
               .children(
-                h.span.class(styles.meta).children(row.id === null ? null : `${row.id} · `, row.at ?? ''),
-                lane === '' ? null : h.span.class(styles.lane).attr('data-fleet-lane', '').children(lane),
+                h.span
+                  .class(styles.meta)
+                  .attr('data-fleet-meta', '')
+                  .children(row.at ?? ''),
+                lane.empty
+                  ? null
+                  : h.span
+                      .class(styles.lane)
+                      .attr('data-fleet-lane', '')
+                      .children(
+                        '· ',
+                        lane.lane,
+                        lane.lander === null ? null : h.span.class(styles.host).children(lane.lane === null ? '' : ' · ', lane.lander),
+                      ),
               ),
           ),
-        h.span
-          .class(verdictClass(row.status))
-          .attr('data-fleet-verdict', '')
-          .children(
-            verdict.label,
-            verdict.sha === null ? null : ' ',
-            verdict.sha === null ? null : h.span.class(styles.sha).children(verdict.sha),
-            row.status === 'refused' ? h.span.class(styles.caret, expanded ? styles.caretOpen : false).attr('aria-hidden', 'true') : null,
-          ),
-      ),
-      check.short === ''
-        ? null
-        : h.div.class(styles.checkWrap).children(
-            h.button
-              .attr('type', 'button')
-              .attr('data-fleet-check', row.bookmark)
-              .attr('aria-expanded', expanded ? 'true' : 'false')
-              .attr('title', check.full)
-              .class(styles.check)
-              .on('click', () => LandingFleetMessage.Toggled({ bookmark: row.bookmark }))
-              .children(h.span.class(expanded ? styles.checkFull : styles.checkClip).children(expanded ? check.full : check.short)),
-          ),
+          h.span
+            .class(verdictClass(row.status))
+            .attr('data-fleet-verdict', '')
+            .children(
+              verdict.label,
+              verdict.sha === null ? null : ' ',
+              verdict.sha === null ? null : h.span.class(styles.sha).children(verdict.sha),
+              row.status === 'refused' ? h.span.class(styles.caret, expanded ? styles.caretOpen : false).attr('aria-hidden', 'true') : null,
+            ),
+          check.short === ''
+            ? null
+            : h.div.class(styles.checkWrap).children(
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-fleet-check', row.bookmark)
+                  .attr('aria-expanded', expanded ? 'true' : 'false')
+                  .attr('data-tip', check.full)
+                  .class(styles.check)
+                  .on('click', () => LandingFleetMessage.Toggled({ bookmark: row.bookmark }))
+                  .children(h.span.class(expanded ? styles.checkFull : styles.checkClip).children(expanded ? check.full : check.short)),
+              ),
+        ),
     )
 }
 

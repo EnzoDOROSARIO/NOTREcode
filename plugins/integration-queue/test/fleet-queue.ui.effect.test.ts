@@ -1,6 +1,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { panelIcons } from '@maocode/web-plugin/panel'
 import { Effect } from 'effect'
 import type { LandingHistoryRow, LandingQueueEntry } from '../src/contracts.ts'
 import { fleetQueuePanel } from '../src/ui-metadata.ts'
@@ -117,11 +118,12 @@ describe('Fleet landing queue panel', () => {
       assert.deepStrictEqual(order(s), ['l-r124-alpha', 'l-r124-hmrb56', 'l-r124-boardcli', 'l-r124-zeta', 'l-r124-delta'])
       s.expect(Locator.attr('data-fleet-group', 'running')).toHaveText('Landing now1')
       s.expect(Locator.attr('data-fleet-group', 'queued')).toHaveText('Queued2')
-      s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-lane'))).toHaveText('lane 1 · m1-perso')
+      s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-lane'))).toHaveText('· lane 1 · m1-perso')
+      s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-meta'))).toHaveText('2026-12-08 23:30:00')
       s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-verdict'))).toHaveText('Landing')
       s.expect(Locator.inside(row('l-r124-hmrb56'), Locator.attr('data-fleet-verdict'))).toHaveText('Queued #1')
       s.expect(Locator.inside(row('l-r124-boardcli'), Locator.attr('data-fleet-verdict'))).toHaveText('Queued #2')
-      s.expect(Locator.inside(row('l-r124-zeta'), Locator.attr('data-fleet-lane'))).toHaveText('lane 2 · cachyos-x8664-alex')
+      s.expect(Locator.inside(row('l-r124-zeta'), Locator.attr('data-fleet-lane'))).toHaveText('· lane 2 · cachyos-x8664-alex')
       s.expect(Locator.inside(row('l-r124-zeta'), Locator.attr('data-fleet-verdict'))).toHaveText('Pushed 3d9f1e0')
       // A settled verdict is not drawn twice when the file still holds its line.
       s.expect(row('l-r124-delta')).toHaveCount(1)
@@ -162,6 +164,34 @@ describe('Fleet landing queue panel', () => {
       s.expect(Locator.inside(row('l-r124-boardcli'), Locator.attr('data-fleet-verdict'))).toHaveText('Queued #2')
       s.expect(Locator.inside(row('l-r124-epsilon'), Locator.attr('data-fleet-verdict'))).toHaveText('Refused')
       s.expect(Locator.attr('data-fleet-check', 'l-r124-epsilon')).toHaveText('conflicts · VISION.md plugins/agent-loop/src/turn.ts')
+    }),
+  )
+
+  it.effect('scene: a verdict keeps its own glyph, so a refusal never reads as pending', () =>
+    Effect.gen(function* () {
+      const s = yield* opened([gamma, alpha], [pushed, historyRefused])
+      const glyph = (bookmark: string) => s.get(Locator.inside(row(bookmark), Locator.attr('data-fleet-glyph')))?.attrs?.['class'] ?? ''
+      assert.include(glyph('l-r124-zeta'), panelIcons.check)
+      assert.include(glyph('l-r124-delta'), panelIcons.xCircle)
+      assert.include(glyph('l-r124-alpha'), panelIcons.bolt)
+      assert.notInclude(glyph('l-r124-delta'), panelIcons.clock)
+      assert.notInclude(glyph('l-r124-hmrb56'), panelIcons.clock)
+    }),
+  )
+
+  it.effect('scene: a row keeps one timestamp chip and one lane chip, and its check keeps the whole failing text', () =>
+    Effect.gen(function* () {
+      const s = yield* opened([gamma, epsilon])
+      // The timestamp is its own chip (the landing id is data, not a third line a phone has no room for).
+      s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-meta'))).toHaveText('2026-12-08 23:30:00')
+      s.expect(Locator.inside(row('l-r124-epsilon'), Locator.attr('data-fleet-meta'))).toHaveText('2026-12-08 23:30:00')
+      // The check line lives inside the row head, so its 100% basis is the head (340 px at 390), never the row's
+      // padding box: that is what kept the card inside the viewport (round 3, the phone overflow).
+      s.expect(Locator.inside(row('l-r124-epsilon'), Locator.attr('data-fleet-head'))).toHaveText(/conflicts · VISION\.md/u)
+      s.expect(Locator.inside(row('l-r124-epsilon'), Locator.attr('data-fleet-check'))).toHaveCount(1)
+      s.expect(Locator.inside(row('l-r124-epsilon'), Locator.attr('data-fleet-verdict'))).toHaveText('Refused')
+      // A row with no lane draws no separator at all; the checks stay one line per row.
+      s.expect(Locator.inside(row('l-r124-epsilon'), Locator.attr('data-fleet-lane'))).toBeAbsent()
     }),
   )
 
