@@ -185,7 +185,7 @@ describe('web: the ask-the-user card in the timeline', () => {
             yield* fill(page, '#message-draft', `Release the ${viewport.name} build`)
             yield* press(page, '#message-draft', 'Enter')
             // Bounded: a card that never appears must name its selector, not spend the test's budget.
-            yield* seeVisible(page, '[data-question="pending"]', 30_000)
+            yield* seeVisible(page, '[data-question="open"]', 30_000)
             yield* seeText(page, '[data-question]', asked)
 
             // The preview is a sandboxed frame: scripts only, no same origin, no network, and the CSP rides in the document.
