@@ -232,6 +232,11 @@ const styles = {
   splitTrack: css.class({ backgroundColor: 'bg-muted', borderRadius: 'xs', overflow: 'hidden' }),
   split: css.class({ display: 'flex', height: '6px' }),
   unique: css.class({ backgroundColor: 'accent' }),
+  // Bytes we could not confirm are not the same promise as reclaimable ones: a quieter, striped fill.
+  uniqueUnknown: css.class({
+    backgroundColor: 'bg-muted',
+    $raw: { backgroundImage: 'repeating-linear-gradient(45deg, var(--mao-color-border-strong) 0 2px, transparent 2px 5px)' },
+  }),
   shared: css.class({ backgroundColor: 'border-strong' }),
   legend: css.class({ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center', color: 'fg-muted', fontSize: 'xs' }),
   legendItem: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75 }),
@@ -252,7 +257,6 @@ const styles = {
     textDecoration: 'none',
     _hover: { textDecoration: 'underline', color: 'fg' },
   }),
-  touch: css.class({ phone: { minHeight: '44px !important', minWidth: '44px !important' } }),
   warning: css.class({ color: 'danger-ink', fontSize: 'sm' }),
   caveat: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5 }),
   receipt: css.class({ display: 'flex', flexDirection: 'column', gap: 1, padding: 1.75, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'md' }),
@@ -312,7 +316,7 @@ const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread, max
           .attr('aria-label', `${bytes(thread.uniqueBytes)} frees when this workspace goes, ${bytes(thread.sharedBytes)} stays shared; bar scaled to the largest workspace`)
           .class(styles.split)
           .children(
-            h.div.class(styles.unique).attr('style', `width:${String(uniqueShare)}%`),
+            h.div.class(thread.state === 'unknown' ? styles.uniqueUnknown : styles.unique).attr('style', `width:${String(uniqueShare)}%`),
             h.div.class(styles.shared).attr('style', `width:${String(100 - uniqueShare)}%`),
           ),
       ),
@@ -334,9 +338,11 @@ const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread, max
           h.button
             .attr('type', 'button')
             .attr('data-disk-action', 'review')
+            .attr('aria-label', `Review ${thread.title} in Leftovers`)
+            .attr('title', 'Review in Leftovers')
             .class(styles.linkButton)
             .on('click', DiskMessage.ClickedReview({ path: thread.path }))
-            .children('Review in Leftovers…'),
+            .children('Leftovers'),
           thread.blocked === null ? h.span : h.span.class(styles.never).children(reclaimWords(thread.state)),
         ),
       ),
@@ -484,7 +490,6 @@ export const DiskNoDeps = DiskDef.make({
             Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DiskMessage.ClickedScan() })
               .attr('data-disk-action', 'scan')
               .class(buttonClasses.secondarySm)
-              .class(styles.touch)
               .children('Rescan'),
           ),
           usage.scan.uncertainty === null
@@ -510,8 +515,7 @@ export const DiskNoDeps = DiskDef.make({
             ...sortOrders.map(order =>
               Button(h, { props: { type: 'button' }, onPress: DiskMessage.ClickedSort({ sort: order }) })
                 .attr('data-disk-sort', order)
-                .class(styles.touch)
-                .attr('aria-pressed', String((model.sort === '' ? 'reclaimable' : model.sort) === order))
+                  .attr('aria-pressed', String((model.sort === '' ? 'reclaimable' : model.sort) === order))
                 .class(model.sort === order ? buttonClasses.secondarySm : buttonClasses.ghost)
                 .children(sortLabels[order]),
             ),
@@ -550,8 +554,7 @@ export const DiskNoDeps = DiskDef.make({
                       Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DiskMessage.ClickedPreview({ kind: 'store-prune', id: store.id }) })
                         .attr('data-disk-action', 'preview-store')
                         .class(buttonClasses.secondarySm)
-                        .class(styles.touch)
-                        .children('Preview prune…'),
+                                  .children('Preview prune…'),
                     ),
                   ),
                 ),

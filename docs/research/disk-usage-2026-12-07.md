@@ -546,15 +546,18 @@ round 3, the written description in the final round — the vibe CLI lost its at
 | 3 | 7 | — (its invocation failed) | 7 | **7** | running row still showed a plain "reclaimable" number, phone footer stacked into two lines, the legend mixed two taxonomies, no visible used fill |
 | final | 8 | 8 | 8 | **8** | ship; only nits left (row rhythm and micro-label contrast at 390 px, a compact sort menu on a phone) |
 | after the Leftovers split (3 image seats: Flash mathias, Flash alex, Sol) | 8 | 7 (alex) / 7 (Sol) | — | **7** | row bars imply parity across rows because each is drawn to its own ratio; the volume bar needs used/free/threshold text, not a bare tick; repeated "Review in Leftovers…" is noisy on a phone; status chips read as pills; the below-warning state should be louder |
+| after the first fix pass (shared-max bars, labelled volume bar with a loud under-floor line, quiet row link, plain status, caveat disclosure) | 8 | 7 (alex) / 7 (Sol) | — | **7** | phone controls read small to two seats, "Review in Leftovers…" truncated at 390 px, "Preview prune…" read disabled, “unconfirmed” used the reclaimable accent |
+| after the second fix pass (short "Leftovers" label, enabled-tone prune, striped unconfirmed fill, no `!important`) | 8.5 | 8 (alex) / 7 (Sol) | — | **8** | mathias ships; nits left: "walk just now" jargon, the floor marker on the volume bar, and (alex/Sol) phone rows reading crowded. Targets measured in the DOM at 44 px for every control, so the "~34 px" reads were a perception of the small label inside a 44 px box; the recipe's phone rule is what produces it |
 
 Fixes applied between rounds, in the seats' order of impact: one honest state model ("after turn", "· unknown", each
 blocked row naming what its state means), one footer line with the actions right-aligned, the used fill visible again
 and accent reserved for reclaimable, the two-tone legend trimmed to two swatches, labelled tabular figures
 ("2.4 GB reclaimable" / "3.1 GB total"), durations in days past 48 h, and a shorter caveat. Left as deliberate: the
 phone sort row keeps three buttons (the header already wraps them) and the bars stay 6 px (a data-dense list, not a
-chart). Median **8/8/8** = 8 on the first cut. After the Leftovers split the same three image seats scored 8/7/7 and, after the
-fix pass they asked for, 8/7/7 again: the phone's 44 px controls and the truncated row link are the two things left, and
-the owner decides whether they block. The first-cut median met the bar; the post-split cut did not.
+chart). Median **8/8/8** = 8 on the first cut, 8/7/7 twice after the Leftovers split, and **8.5/8/7 = 8** on the final pass, where the
+row link shortened to "Leftovers", the store action took the enabled tone, unconfirmed bytes got a striped quieter fill,
+and the redundant `!important` height class was removed: the button recipe already lifts every control to 44 px on a phone,
+measured in the scene DOM (`activeSort 97x44, inactiveSort 52x44, rescan 67x44, breakdown 91x44, review 56x44, prune 121x44`).
 
 ## 9. Decision and next step
 
