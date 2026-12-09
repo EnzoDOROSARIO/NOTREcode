@@ -1,9 +1,10 @@
 import { exposeTools } from '@maocode/mcp/contracts'
 import { integrationsCancel, integrationsEnqueue, integrationsList, integrationsMove, integrationsRetry, integrationsWatch } from './contracts.ts'
+import { landingExposureEntries } from './landing-exposures.ts'
 
 const entryLine = '{id|head:8}\t{status}\t{thread}\t{target}[[\t{note|firstLine|head:80}]]'
 
-/** The six operations on every channel: agent tool, MCP tool, generated `mao integrations …` command, palette action. */
+/** Every operation on every channel: agent tool, MCP tool, the generated `mao integrations …` and `mao landing …` commands, palette action. */
 export const exposures = exposeTools({
   name: 'integration-queue',
   entries: [
@@ -44,5 +45,6 @@ export const exposures = exposeTools({
       operation: integrationsWatch.id,
       render: { _tag: 'Text', lines: [entryLine] },
     },
+    ...landingExposureEntries,
   ],
 })

@@ -28,6 +28,25 @@ interface QueuePlace {
   readonly status: string
 }
 
+/**
+ * The fleet landing queue's places, keyed by thread: a line's bookmark finds the thread whose workspace carries it, so a
+ * built row shows the place of the fleet line that will land it. A thread with no branch, or a branch no line names,
+ * gets no place — the fleet queue is listed on its own panel either way.
+ */
+const fleetPlaces = (input: {
+  readonly queue: ReadonlyArray<{ readonly bookmark: string; readonly position: number; readonly status: string }>
+  readonly branches: ReadonlyArray<{ readonly thread: string; readonly branch: string | null }>
+}): ReadonlyMap<string, QueuePlace> => {
+  const placeOf = new Map(input.queue.map(entry => [entry.bookmark, { position: entry.position, status: entry.status }]))
+  const places = new Map<string, QueuePlace>()
+  for (const each of input.branches) {
+    if (each.branch === null) continue
+    const place = placeOf.get(each.branch)
+    if (place !== undefined) places.set(each.thread, place)
+  }
+  return places
+}
+
 const changelogLine = /^Changelog:\s*(.+?)\s*$/u
 
 const changelogOf = (description: string): ReadonlyArray<string> =>
@@ -210,4 +229,4 @@ const counts = (rows: ReadonlyArray<BoardRow>) => ({
   needsYou: rows.filter(row => row.attention !== null).length,
 })
 
-export const WorkstreamBoard = { compute, counts }
+export const WorkstreamBoard = { compute, counts, fleetPlaces }

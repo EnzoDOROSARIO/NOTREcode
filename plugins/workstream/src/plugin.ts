@@ -181,10 +181,16 @@ const rootOf = Effect.fn('workstream root resolve')(function* (named: string | u
 const ThreadPage = Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, project: Schema.NullOr(Schema.String) })) })
 const ProjectList = Schema.Struct({ projects: Schema.Array(Schema.Struct({ path: Schema.String })) })
 const QueueList = Schema.Array(Schema.Struct({ thread: Schema.String, target: Schema.String, status: Schema.String }))
+/** One line of the fleet's `land-queue.txt` with its place: what `landing.queue` answers when the fleet view is set. */
+const FleetQueue = Schema.Array(Schema.Struct({ bookmark: Schema.String, position: Schema.Int, status: Schema.String }))
+/** A thread workspace's current bookmark, from `workspaces.changes`: how a fleet queue line finds its board row. */
+const WorkspaceBranch = Schema.Struct({ branch: Schema.NullOr(Schema.String) })
 
 const decodeThreadPage = Schema.decodeUnknownOption(ThreadPage)
 const decodeProjectList = Schema.decodeUnknownOption(ProjectList)
 const decodeQueueList = Schema.decodeUnknownOption(QueueList)
+const decodeFleetQueue = Schema.decodeUnknownOption(FleetQueue)
+const decodeWorkspaceBranch = Schema.decodeUnknownOption(WorkspaceBranch)
 
 /** Another plugin's query answer, or none when that plugin is off or the call fails: the board reads without it. */
 const readOptional = Effect.fn('workstream board read')(function* (operation: string, payload: { readonly [key: string]: Schema.Json }) {
@@ -402,11 +408,41 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 if (!queue.has(entry.thread)) queue.set(entry.thread, { position, status: entry.status })
               }
               const path = yield* Path.Path
-              const boards = yield* Effect.forEach(
-                unique,
-                each => boardOf({ root: each.root, jj: each.jj, threads: threadsIn(each.root), queue, now, since }),
-                { concurrency: 4 },
-              )
+              let boards = yield* Effect.forEach(unique, each => boardOf({ root: each.root, jj: each.jj, threads: threadsIn(each.root), queue, now, since }), {
+                concurrency: 4,
+              })
+              // The fleet's landing queue fills the same field when it is visible: a built row whose thread workspace carries
+              // the queued bookmark gets that line's place. It reads only the rows already built, so a project with none
+              // costs one encode and no jj call; `integrations.list` wins when both name a thread, since that queue lands it.
+              const fleet = Option.flatMap(yield* readOptional('landing.queue', {}), decodeFleetQueue)
+              if (Option.isSome(fleet) && fleet.value.length > 0) {
+                const threads = [
+                  ...new Set(boards.flatMap(board => board.rows.filter(row => row.stage === 'built').flatMap(row => row.threads.map(thread => thread.id)))),
+                ]
+                const branches = yield* Effect.forEach(
+                  threads,
+                  thread =>
+                    Effect.map(readOptional('workspaces.changes', { thread }), found =>
+                      Option.match(Option.flatMap(found, decodeWorkspaceBranch), {
+                        onNone: () => ({ thread, branch: null }),
+                        onSome: read => ({ thread, branch: read.branch }),
+                      }),
+                    ),
+                  { concurrency: 4 },
+                )
+                const places = WorkstreamBoard.fleetPlaces({ queue: fleet.value, branches })
+                let added = false
+                for (const [thread, place] of places) {
+                  if (queue.has(thread)) continue
+                  queue.set(thread, place)
+                  added = true
+                }
+                // Rewritten only when a row gained a place: the projection is pure, so this is the same board plus the queue.
+                if (added)
+                  boards = yield* Effect.forEach(unique, each => boardOf({ root: each.root, jj: each.jj, threads: threadsIn(each.root), queue, now, since }), {
+                    concurrency: 4,
+                  })
+              }
               const rows = boards
                 .flatMap(board => board.rows)
                 .filter(

@@ -21,5 +21,23 @@ const queuePanel: UiContribution = {
   source: { _tag: 'Island', module: '@maocode/integration-queue/ui/queue' },
 }
 
-/** Every UI entry this plugin contributes: one panel kind, drawn by its own `./ui/queue` island. */
-export const queueUi = contributeUi({ plugin: 'integration-queue', entries: [queuePanel] })
+/**
+ * The Fleet landing queue panel as data: the queue the lead's shell consumer drains, drawn by its own island. It is a
+ * second panel kind rather than a tab of the Landing queue because the two queues are different objects (this one is an
+ * outside file the consumer owns) with different actions, and a person may want both open at once.
+ *
+ * `multiple: true`: two Fleet panels keep their own folds (the two-instance test in `test/fleet-queue.ui.effect.test.ts`).
+ */
+export const fleetQueuePanel: UiContribution = {
+  _tag: 'PanelKind',
+  plugin: 'integration-queue',
+  id: 'integration-queue-fleet',
+  title: 'Fleet landing queue',
+  description: 'The lead’s land queue, read from its files: what runs on which lane, what waits, and why the last attempt refused.',
+  icon: 'merge',
+  multiple: true,
+  source: { _tag: 'Island', module: '@maocode/integration-queue/ui/landing-fleet' },
+}
+
+/** Every UI entry this plugin contributes: the two queue panels, each drawn by its own island. */
+export const queueUi = contributeUi({ plugin: 'integration-queue', entries: [queuePanel, fleetQueuePanel] })

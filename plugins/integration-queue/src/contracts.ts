@@ -183,6 +183,121 @@ const IntegrationError = Schema.Union([
   IntegrationNotActionable,
 ])
 
+/**
+ * The fleet's landing queue (`landing.*`): the two files the lead's scripts already own (`land-queue.txt`, the queue's
+ * `ledger.tsv`), read and, from slice 2, edited under the same `<queue folder>/.qadd.lock`. This plugin is one landing
+ * queue; these operations are its view of the one the shell consumer runs, never a second queue of its own.
+ */
+export const LandingStatus = Schema.Literals(['queued', 'running', 'pushed', 'refused', 'host-failed', 'cancelled'])
+export type LandingStatus = typeof LandingStatus.Type
+
+/** The states a ledger event can settle an entry with: what `landing.history` lists, newest first. */
+export const LandingVerdict = Schema.Literals(['pushed', 'refused', 'host-failed', 'cancelled'])
+export type LandingVerdict = typeof LandingVerdict.Type
+
+/** One line of `land-queue.txt` with the last thing the ledger said about it. */
+export const LandingQueueEntry = Schema.Struct({
+  /** Its place in the file, 1 first: the order the consumer pops in. */
+  position: Schema.Int,
+  /** The 12-hex commit id the line names. */
+  id: Schema.String,
+  /** The fleet branch the lander gates and the queue host then pushes. */
+  bookmark: Schema.String,
+  /** The last event's state; `queued` when the ledger never saw the line. */
+  status: LandingStatus,
+  /** The last event's time (`YYYY-MM-DD HH:MM:SS`, the ledger's own), null when it never saw the line. */
+  since: Schema.NullOr(Schema.String),
+  /** The last event's detail: a refusal's reason, a batch's size, who queued it. */
+  detail: Schema.NullOr(Schema.String),
+  /** The gate lane it runs in, when its last event is `running`: 1 or 2. */
+  lane: Schema.NullOr(Schema.Int),
+  /** The lander its last `running` event names, when it is running. */
+  lander: Schema.NullOr(Schema.String),
+})
+export type LandingQueueEntry = typeof LandingQueueEntry.Type
+
+/** One settled verdict of the ledger, with what explains it. */
+export const LandingHistoryRow = Schema.Struct({
+  /** The ledger's own sequence number, the field the scripts print; null when it could not be read. */
+  n: Schema.NullOr(Schema.Int),
+  /** When the verdict was written, as the ledger writes it. */
+  at: Schema.String,
+  bookmark: Schema.String,
+  verdict: LandingVerdict,
+  /** The gate lane the batch ran in, when the ledger named one before settling. */
+  lane: Schema.NullOr(Schema.Int),
+  /** The lander the batch ran on, when the ledger named one before settling. */
+  lander: Schema.NullOr(Schema.String),
+  /** How long the gate took, in seconds, from the `gate 3m00s` a pushed row carries. */
+  gateSeconds: Schema.NullOr(Schema.Int),
+  /** The same time as the ledger writes it (`3m00s`), so a channel prints one word for it. */
+  gateText: Schema.NullOr(Schema.String),
+  /** The first failing test a refusal names (`first new: …`), null when it refused on something else (a conflict). */
+  firstRed: Schema.NullOr(Schema.String),
+  /** The verdict's whole detail, what the panel folds behind “Why”. */
+  detail: Schema.String,
+})
+export type LandingHistoryRow = typeof LandingHistoryRow.Type
+
+/** `landing.history`: the verdicts, newest first, plus how many the ledger holds. */
+export const LandingHistory = Schema.Struct({
+  rows: Schema.Array(LandingHistoryRow),
+  total: Schema.Int,
+})
+export type LandingHistory = typeof LandingHistory.Type
+
+/** The queue files are not pointed at, or one of them is gone: the plugin's fleet view is off until they are. */
+export class LandingQueueUnavailable extends Schema.TaggedError<LandingQueueUnavailable>()('LandingQueueUnavailable', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** Another writer holds the queue's lock (the lead's scripts pop and append under the same one). */
+export class LandingQueueBusy extends Schema.TaggedError<LandingQueueBusy>()('LandingQueueBusy', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** A write named a bookmark the queue file does not hold, or a `before` that is not in it. */
+export class LandingNotFound extends Schema.TaggedError<LandingNotFound>()('LandingNotFound', {
+  bookmark: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** A write could not reach the file (permissions, a folder that went away): nothing was changed. */
+export class LandingWriteFailed extends Schema.TaggedError<LandingWriteFailed>()('LandingWriteFailed', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const LandingError = Schema.Union([LandingQueueUnavailable, LandingQueueBusy, LandingNotFound, LandingWriteFailed])
+
+/**
+ * The fleet's queue as the lead's scripts keep it (`tooling/land-queue/README.md`): `queue` and `ledger` are absolute
+ * paths this host can read; `qadd` is the script that owns the precheck and the enqueue refusals, and `repo` the jj
+ * checkout it reads to resolve the commit. Off by default: no path, no fleet view, and the shell consumer keeps going.
+ */
+export const LandingFleet = Schema.Struct({
+  queue: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*/u)).annotate({
+    description: 'Absolute path of the fleet’s `land-queue.txt`, one `<id12> <bookmark>` line per entry, top first.',
+  }),
+  ledger: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*/u)).annotate({
+    description: 'Absolute path of the queue’s `ledger.tsv` (one event per line: n, time, bookmark, state, detail).',
+  }),
+  qadd: Schema.optionalKey(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*/u)).annotate({
+      description: 'Absolute path of the `qadd.sh` that runs the precheck and appends or replaces a line. Default: `qadd.sh` beside `queue`.',
+    }),
+  ),
+  repo: Schema.optionalKey(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*/u)).annotate({
+      description: 'The jj checkout `qadd` reads to resolve the commit and check its stack. Required to enqueue.',
+    }),
+  ),
+})
+export type LandingFleet = typeof LandingFleet.Type
+
 /** `plugins.builtin.integration-queue.config`; everything optional, and off is the builtin's default. */
 export const IntegrationQueueOptions = Schema.Struct({
   /** Default false: with no declared checks the queue lands with a note instead of refusing every entry. */
@@ -258,6 +373,11 @@ export const IntegrationQueueOptions = Schema.Struct({
         'Off by default. `{ name: "origin", fetch: true, push: true }` when set: fetch the base before stacking, push the landed base with three tries.',
     }),
   ),
+  /**
+   * The fleet's landing queue files, when this installation should show the one the lead's scripts run. Off by default:
+   * without it `landing.*` refuses and the panel says how to point it at them, and the shell consumer is unaffected.
+   */
+  fleet: Schema.optionalKey(LandingFleet),
 })
 export type IntegrationQueueOptions = typeof IntegrationQueueOptions.Type
 
@@ -354,4 +474,86 @@ export const integrationsMove = defineOperation({
   error: IntegrationError,
 })
 
-export const operations = [integrationsEnqueue, integrationsList, integrationsCancel, integrationsWatch, integrationsRetry, integrationsMove] as const
+const ReadDefaults = { limit: 20 } as const
+
+export const landingQueue = defineOperation({
+  id: 'landing.queue',
+  kind: 'query',
+  description:
+    'The fleet landing queue in pop order: one row per line of the configured `land-queue.txt`, with its 12-hex id, its fleet bookmark, its place 1 first, and the last thing the queue’s ledger said about it (state, time, detail, and the lane and lander when it is running). Read-only; the shell consumer still owns the queue.',
+  input: Schema.Struct({}),
+  output: Schema.Array(LandingQueueEntry),
+  error: LandingError,
+})
+
+export const landingHistory = defineOperation({
+  id: 'landing.history',
+  kind: 'query',
+  description:
+    'The fleet landing queue’s verdicts, newest first: what the ledger settled (pushed, refused, host-failed, cancelled), each with the gate time it spent, the first failing test a refusal names, the lane it ran in and the lander it ran on. Read-only.',
+  input: Schema.Struct({
+    limit: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 })).annotate({ description: `How many verdicts to answer. Default ${ReadDefaults.limit}.` }),
+    ),
+  }),
+  output: LandingHistory,
+  error: LandingError,
+})
+
+export const landingEnqueue = defineOperation({
+  id: 'landing.enqueue',
+  kind: 'mutation',
+  description:
+    'Adds a line to the fleet landing queue by handing the 12-hex id and the bookmark to the configured `qadd.sh`, which owns the precheck and the refusals (an unknown commit, a wip revision, a conflict, a bookmark already queued), then answers the queue as it now reads. Refused and nothing appended when the script refuses. Runs only when the user asked.',
+  input: Schema.Struct({
+    id: Schema.String.check(Schema.isPattern(/^[0-9a-f]{12}$/u)).annotate({ description: 'The commit to land, exactly 12 lowercase hex characters.' }),
+    bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
+      description: 'The fleet branch to queue it as, e.g. `l-r115-landq`.',
+    }),
+  }),
+  output: Schema.Array(LandingQueueEntry),
+  error: LandingError,
+})
+
+export const landingReorder = defineOperation({
+  id: 'landing.reorder',
+  kind: 'mutation',
+  description:
+    'Moves one queued line of the fleet landing queue in front of another (or to the top, when `before` is absent), under the same lock the scripts pop with, and answers the queue in its new order. Only a line the file holds can move. Runs only when the user asked.',
+  input: Schema.Struct({
+    bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({ description: 'The queued line to move, by its bookmark.' }),
+    before: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
+        description: 'The bookmark of the line to move it in front of; absent puts it first.',
+      }),
+    ),
+  }),
+  output: Schema.Array(LandingQueueEntry),
+  error: LandingError,
+})
+
+export const landingDrop = defineOperation({
+  id: 'landing.drop',
+  kind: 'mutation',
+  description:
+    'Removes one line from the fleet landing queue under the same lock the scripts pop with, and answers the queue that remains (dropping a line the consumer already popped is refused, so a live gate is never pulled from under it). Runs only when the user asked.',
+  input: Schema.Struct({
+    bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({ description: 'The queued line to drop, by its bookmark.' }),
+  }),
+  output: Schema.Array(LandingQueueEntry),
+  error: LandingError,
+})
+
+export const operations = [
+  integrationsEnqueue,
+  integrationsList,
+  integrationsCancel,
+  integrationsWatch,
+  integrationsRetry,
+  integrationsMove,
+  landingQueue,
+  landingHistory,
+  landingEnqueue,
+  landingReorder,
+  landingDrop,
+] as const

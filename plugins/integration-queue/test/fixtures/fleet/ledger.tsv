@@ -1,0 +1,10 @@
+1	2026-12-08 20:00:00	l-r120-delta	queued	by=land-line
+2	2026-12-08 20:01:00	l-r120-delta	running	batch of 1 on m1-perso (lane 1) mode=full
+3	2026-12-08 20:05:00	l-r120-delta	pushed	(git batch of 1) aaaa1111 gate 3m00s (install 1 typecheck 8 lint 34 fmt 3 regen 12 map 5 features 5 tests 179 system 32 s; cache hits 230)
+4	2026-12-08 20:10:00	l-r120-alpha	refused	CONFLICTS VISION.md plugins/agent-loop/src/turn.ts 
+5	2026-12-08 20:20:00	l-r120-beta	refused	NOT_PUSHED agent-imp-l-r120-beta gate=tests first=reds new=1 already-red-on-main=0 flaky=0; first new: plugins/workstream/test/board.test.ts > Work board > rows carry their queue place; reran alone on cachyos,m1 (skip emi unreachable)
+6	2026-12-08 20:30:00	l-r120-beta	queued	by=land-line
+7	2026-12-08 20:40:00	l-r120-gamma	running	batch of 2 on cachyos-x8664-alex (lane 2) mode=selected
+8	2026-12-08 20:50:00	l-r120-epsilon	cancelled	by=lead
+9	not-a-date	l-r120-zeta	refused	broken row
+10	2026-12-08 20:55:00	l-r120-eta	exploded	not a state

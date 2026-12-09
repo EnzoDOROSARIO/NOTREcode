@@ -20,7 +20,7 @@ import { type ActivityTimedOut, runsCancel, runsGet, runsReconcile, runsStart, t
 import { migrate } from '@maocode/storage'
 import { messagesSend, type ParticipantRef, threadsGet } from '@maocode/threads/contracts'
 import { workspacesGet, workspacesIntegrate, workspacesStack, workspacesStackDrop, workspacesStackLand } from '@maocode/workspace-jj/contracts'
-import { Cause, Clock, Effect, Option, PubSub, Schedule, Schema, Stream } from 'effect'
+import { Cause, Clock, Effect, FileSystem, Option, Path, PubSub, Schedule, Schema, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import {
@@ -49,6 +49,7 @@ import { type TrustedPassKey, consultChecks, readTrustedPassKeys } from './cache
 import { exposures } from './exposures.ts'
 import { failureLine } from './failure-line.ts'
 import { withHostLock } from './host-lock.ts'
+import { landingContributions } from './landing.ts'
 import { FlakeAdvice, type FlakeAdviceVerdict } from './flake-advice.ts'
 import { type ParkedStatus, parkedEvent, parkedStatuses, publishParkedIntegration } from './notification.ts'
 import { makeEntryStore, migrations } from './store.ts'
@@ -314,6 +315,9 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
       const sql = yield* SqlClient.SqlClient
       // The host lock is a `flock` child: taken once at setup, provided to the one call site that spawns it.
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      // The fleet view reads and edits the queue files the shell consumer owns: the same Effect platform services.
+      const fileSystem = yield* FileSystem.FileSystem
+      const pathService = yield* Path.Path
       yield* migrate({ plugin: 'integration-queue', migrations })
       const store = makeEntryStore(sql)
       // Watchers only need the current entries: a slow one loses old changes, never the newest.
@@ -1797,9 +1801,12 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
             ),
         }),
         whenLoaded(exposures),
-        // Its panel (NN1): a contribution, so a kernel without the layout plugin skips the declaration and still loads
-        // the queue, and the page pays for the island only when the panel first draws.
+        // Its panels (NN1): contributions, so a kernel without the layout plugin skips the declarations and still loads
+        // the queue, and the page pays for an island only when its panel first draws.
         queueUi,
+        // The fleet queue's reads and writes: off unless `fleet.queue` and `fleet.ledger` are set, and then the same
+        // file and `.qadd.lock` the lead's scripts use, never a second queue.
+        ...landingContributions({ fs: fileSystem, path: pathService, fleet: settings.fleet, spawner }),
       ]
     }),
   })

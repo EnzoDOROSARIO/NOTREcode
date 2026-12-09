@@ -165,3 +165,20 @@ describe('WorkstreamBoard', () => {
     assert.deepStrictEqual(WorkstreamBoard.counts(compute().rows), { queued: 3, inProgress: 4, built: 2, landed: 2, closed: 1, needsYou: 2 })
   })
 })
+
+describe('the fleet landing queue’s place on a built row', () => {
+  it('keys each line’s place by the thread whose workspace carries that bookmark', () => {
+    const places = WorkstreamBoard.fleetPlaces({
+      queue: [
+        { bookmark: 'l-r115-landq', position: 1, status: 'running' },
+        { bookmark: 'l-r84-ui', position: 2, status: 'queued' },
+      ],
+      branches: [
+        { thread: 't-1', branch: 'l-r115-landq' },
+        { thread: 't-2', branch: null },
+        { thread: 't-3', branch: 'l-someone-else' },
+      ],
+    })
+    assert.deepStrictEqual([...places], [['t-1', { position: 1, status: 'running' }]])
+  })
+})

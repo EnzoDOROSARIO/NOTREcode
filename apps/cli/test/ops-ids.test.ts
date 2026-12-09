@@ -205,6 +205,11 @@ integrations.move
 integrations.retry
 integrations.watch
 kit.catalog
+landing.drop
+landing.enqueue
+landing.history
+landing.queue
+landing.reorder
 mcp.approvals.grant
 mcp.approvals.list
 mcp.approvals.revoke
