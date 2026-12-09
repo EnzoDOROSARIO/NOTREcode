@@ -41,6 +41,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'plugins/config/test/alex-profile.test.ts',
   // Every jj spawn in plugins/ and tooling/ carries --no-pager --color=never (owner, 2026-12-07).
   'plugins/project-checks/test/jj-spawn-flags.test.ts',
+  // No Markdown file holds a git or jj conflict marker line (2026-12-09: plans/17 landed with one).
+  'plugins/project-checks/test/markdown-conflict-markers.test.ts',
   // Every test fleet coordinator takes the test free-disk floor: a tmpfs /tmp is under the production one (2026-12-09).
   'plugins/fleet/test/test-disk-floor.test.ts',
   'packages/transport/test/no-node-imports.test.ts',
