@@ -120,6 +120,9 @@ goals.blockedAfterRounds           (plugin default)       default
 project-checks.afterTurn           (plugin default)       default
   off (default), report (run when a turn stops) or verify (also keep a failing
   turn going once).
+server.restartReadyMs              120000                 default
+  How long `mao serve restart` waits for the next server before it reports that
+  the old one keeps serving, in milliseconds.
 thread-notify.enabled              true                   default
   Load the thread-notify plugin. A thread an agent creates or asks to watch
   reports each finished turn back to the creating thread: status and a bounded
@@ -152,5 +155,5 @@ whiteboard.enabled                 false                  default
   Load the whiteboard plugin. Excalidraw whiteboards per thread and project:
   agents draw shapes, text and arrows, read boards back and export PNG/SVG
   (whiteboard.*).
-43 settings found
+44 settings found
 
