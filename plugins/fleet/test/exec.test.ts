@@ -3,11 +3,11 @@ import { makeKernel } from '@maocode/kernel'
 import { Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { type FleetExecEvent, fleetExec, FleetFailure } from '../src/contracts.ts'
-import { makeCoordinator } from '../src/coordinator.ts'
 import { fleetEnroll, fleetOperationIds, fleetPlugin } from '../src/index.ts'
 import { type CoordinatorMessage, CoordinatorMessageJson, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
 import { runWorker } from '../src/worker.ts'
 import { live, makeWorkspace, startCluster, waitForEmptyRunDirectories } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * Every test here boots a worker over a real loopback WebSocket and spawns real `node` processes, so a loaded machine can
@@ -40,7 +40,7 @@ const waitUntilGone = (pid: number) =>
 
 /** A worker whose `onMessage` is observable, so a test can prove the coordinator sent `Cancel`. */
 const startObservedWorker = Effect.fn('exec test worker')(function* (input: { readonly workerId: string }) {
-  const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, minFreeDiskBytes: 1024 * 1024 })
+  const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
   const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
   const enrollment = yield* kernel.invoke(fleetEnroll, {})
   const fs = yield* FileSystem.FileSystem
@@ -285,7 +285,7 @@ describe('fleet.exec', () => {
     () =>
       live(
         Effect.gen(function* () {
-          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, minFreeDiskBytes: 1024 * 1024 })
+          const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
           const enrollment = yield* kernel.invoke(fleetEnroll, {})
           // An older worker: the same Hello a pre-streaming maocode sends, without the `streams` capability.

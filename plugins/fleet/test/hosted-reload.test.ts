@@ -2,9 +2,10 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
 import { Deferred, Effect, Exit, FileSystem } from 'effect'
 import { Socket } from 'effect/socket'
-import { fleetEnroll, fleetRun, fleetWorkers, hostedFleetPlugin } from '../src/index.ts'
+import { fleetEnroll, fleetRun, fleetWorkers } from '../src/index.ts'
 import { runWorker } from '../src/worker.ts'
 import { live } from './cluster.ts'
+import { hostedTestFleetPlugin } from '../src/testing.ts'
 
 /** One worker joins over loopback and one command crosses a reload: the budget only bounds a hung run. */
 const deadline = 30_000
@@ -24,7 +25,7 @@ describe('a hosted coordinator across kernel generations', () => {
       live(
         Effect.gen(function* () {
           // One plugin value, reloaded as is: what a config change does when `fleet` settings did not change.
-          const plugin = hostedFleetPlugin({ listen: { port: 0 }, leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+          const plugin = hostedTestFleetPlugin({ listen: { port: 0 }, leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           const kernel = yield* makeKernel([plugin])
           const enrollment = yield* kernel.invoke(fleetEnroll, {})
 
@@ -69,7 +70,7 @@ describe('a hosted coordinator across kernel generations', () => {
     () =>
       live(
         Effect.gen(function* () {
-          const plugin = hostedFleetPlugin({ listen: { port: 0 } })
+          const plugin = hostedTestFleetPlugin({ listen: { port: 0 } })
           const kernel = yield* makeKernel([plugin])
           const { url } = yield* kernel.invoke(fleetEnroll, {})
           yield* kernel.reload([])

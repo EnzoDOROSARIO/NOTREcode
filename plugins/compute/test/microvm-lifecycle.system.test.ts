@@ -1,12 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
 import { microvmComputePlugin } from '@maocode/compute-microvm'
-import { fleetRun, fleetWorkers, makeCoordinator } from '@maocode/fleet'
+import { fleetRun, fleetWorkers } from '@maocode/fleet'
 import { contribute, definePlugin } from '@maocode/kernel'
 import { Config, Effect } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { computeAdapterDestroy, computeFork, computeProvision, computeRelease } from '../src/index.ts'
 import { Shell } from '../src/shell.ts'
 import { boot, platformLayer, scratch } from './harness.ts'
+import { makeTestCoordinator } from '@maocode/fleet/testing'
 
 /**
  * Before a machine is destroyed, logs the tail of its serial console and relay logs (IPv4 addresses masked), so a
@@ -75,7 +76,7 @@ describe('microvm provider: a real Firecracker microVM', () => {
       Effect.gen(function* () {
         const env = yield* settings
         if (env.enabled !== '1') return
-        const fleet = yield* makeCoordinator({ host: '0.0.0.0', leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+        const fleet = yield* makeTestCoordinator({ host: '0.0.0.0', leaseTtlMs: 10_000, heartbeatMs: 1_000 })
         const coordinator = { ...fleet, url: fleet.url.replace('0.0.0.0', env.callbackHost) }
         const dir = yield* scratch
         const kernel = yield* boot({

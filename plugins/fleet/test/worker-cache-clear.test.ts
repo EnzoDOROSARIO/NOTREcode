@@ -14,10 +14,10 @@ import {
 import { makeKernel } from '@maocode/kernel'
 import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Path, Schedule, Schema, Stream } from 'effect'
 import { workerCacheClearCommand } from '../src/cli/worker.ts'
-import { makeCoordinator } from '../src/coordinator.ts'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'
 import { homeFor, joinWorker } from '../src/worker-main.ts'
 import { live } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * A worker's blob cache lives under the maocode home it serves (`<home>/workers/<id>`) rather than in `$TMPDIR`, where
@@ -134,7 +134,7 @@ describe('a joined worker and its cached home', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+          const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
           const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'emi' })
           const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-pid-' }), 'workers', 'emi')

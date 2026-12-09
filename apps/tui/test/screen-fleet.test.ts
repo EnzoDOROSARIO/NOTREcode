@@ -2,13 +2,14 @@ import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { hostedFleetPlugin, runWorker } from '@maocode/fleet'
+import { runWorker } from '@maocode/fleet'
 import { localConnection } from '@maocode/sdk'
 import { Deferred, Effect, Fiber, FileSystem, Layer, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
+import { hostedTestFleetPlugin } from '@maocode/fleet/testing'
 
 /**
  * The Fleet screen (channel-parity rank 8, the TUI half): a read-only list of the workers this installation's coordinator
@@ -52,7 +53,7 @@ describe('the fleet screen', () => {
           scripted: [{ text: ['Ready.'] }],
           platform,
           // What `mao serve` hosts when `fleet.enabled` is on: the coordinator listens on a free loopback port.
-          plugins: [hostedFleetPlugin({})],
+          plugins: [hostedTestFleetPlugin({})],
         })
         yield* Effect.addFinalizer(() => connection.close)
 

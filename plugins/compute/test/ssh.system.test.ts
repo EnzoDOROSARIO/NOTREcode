@@ -1,10 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
 import { sshComputePlugin } from '@maocode/compute-ssh'
-import { fleetRun, fleetWorkers, makeCoordinator } from '@maocode/fleet'
+import { fleetRun, fleetWorkers } from '@maocode/fleet'
 import { Config, Effect, Schedule } from 'effect'
 import { computeGet, computeRelease } from '../src/index.ts'
 import { Shell } from '../src/shell.ts'
 import { boot, platformLayer, scratch } from './harness.ts'
+import { makeTestCoordinator } from '@maocode/fleet/testing'
 
 /**
  * A real remote host over ssh (the user's Raspberry Pi or VPS): `fleet.run { placement: "remote", labels }` with no
@@ -42,7 +43,7 @@ describe('compute-ssh on a real host', () => {
         const env = yield* settings
         if (env.enabled !== '1') return
         const dir = yield* scratch
-        const fleet = yield* makeCoordinator({ host: '0.0.0.0', leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+        const fleet = yield* makeTestCoordinator({ host: '0.0.0.0', leaseTtlMs: 10_000, heartbeatMs: 1_000 })
         // The coordinator listens on every interface; the host dials the address it reached us from.
         const coordinator = { ...fleet, url: fleet.url.replace('0.0.0.0', env.callbackHost) }
         // One root per attempt, and the machine directory nested inside it: the check removes exactly this root.

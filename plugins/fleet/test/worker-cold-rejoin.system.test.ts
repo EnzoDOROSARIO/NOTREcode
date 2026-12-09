@@ -4,11 +4,11 @@ import { makeKernel } from '@maocode/kernel'
 import { Cause, Deferred, Effect, Exit, FileSystem, Option, Path, Queue, Ref, Schedule, Schema, Scope, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { Socket } from 'effect/socket'
-import { makeCoordinator } from '../src/coordinator.ts'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'
 import { CoordinatorMessageJson, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
 import { joinWorker } from '../src/worker-main.ts'
 import { live } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * A rebooted worker has to rejoin with the credential it kept (VISION §11.31). F25 keeps the coordinator's half of a
@@ -166,7 +166,7 @@ describe('fleet worker cold rejoin', () => {
           const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cold-rejoin-' })
           const home = path.join(root, 'worker')
           const file = credentialPath(path, home)
-          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 100 })
+          const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 100 })
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
           const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'cold-1' })
 
@@ -243,7 +243,7 @@ describe('fleet worker cold rejoin', () => {
           // (EADDRINUSE on CircleCI #878): the listener outlives the first coordinator and serves the second one instead.
           const listener = yield* NodeSocketServer.makeWebSocket({ port: 0, host: '127.0.0.1', maxPayload: 256 * 1024 * 1024 })
           const scope = yield* Scope.make()
-          const first = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 100, listen: () => Effect.succeed(listener) }).pipe(Scope.provide(scope))
+          const first = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 100, listen: () => Effect.succeed(listener) }).pipe(Scope.provide(scope))
           const kernel = yield* makeKernel([fleetPlugin({ coordinator: first })])
           const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'cold-1' })
           const worker = yield* spawnWorker({ url: enrollment.url, id: 'cold-1', home, token: enrollment.token })
@@ -257,7 +257,7 @@ describe('fleet worker cold rejoin', () => {
 
           // The replacement coordinator keeps no rejoin tokens at all: the credential this machine holds is one it never
           // issued, so presenting it is a definitive revocation rather than a connection that went away.
-          const second = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 100, listen: () => Effect.succeed(listener) })
+          const second = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 100, listen: () => Effect.succeed(listener) })
           assert.strictEqual(second.url, first.url, 'the replacement answers at the origin the credential is bound to')
           const refused = yield* spawnWorker({ url: enrollment.url, id: 'cold-1', home })
           const ended = yield* refused.ended.pipe(Effect.timeout('20 seconds'))

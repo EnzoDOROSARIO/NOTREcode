@@ -14,7 +14,7 @@ import {
   computeProvision,
   computeRelease,
 } from '@maocode/compute'
-import { fleetPlugin, fleetRun, fleetWorkers, makeCoordinator, runWorker } from '@maocode/fleet'
+import { fleetPlugin, fleetRun, fleetWorkers, runWorker } from '@maocode/fleet'
 import { makeKernel } from '@maocode/kernel'
 import { memoryUsageStore, usagePlugin, usageReport } from '@maocode/observability'
 import { runsPlugin } from '@maocode/runs'
@@ -23,6 +23,7 @@ import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Effect, Exit, FileSystem, Layer, Path, Redacted, type Scope } from 'effect'
 import { hetznerComputePlugin, type HetznerPluginOptions } from '../src/index.ts'
 import { hetznerStub, type StubServer, stubToken } from './hetzner-stub.ts'
+import { makeTestCoordinator } from '@maocode/fleet/testing'
 
 const platformLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom, NodeSocket.layerWebSocketConstructor)
 const live = <A, E>(body: Effect.Effect<A, E, Scope.Scope | Layer.Success<typeof platformLayer>>) => Effect.scoped(body).pipe(Effect.provide(platformLayer))
@@ -60,8 +61,7 @@ const setup = Effect.fn('hetzner test setup')(function* (options: Omit<HetznerPl
   yield* fs.writeFileString(path.join(workspace, 'hello.txt'), 'hello from the workspace\n')
   const scope = yield* Effect.scope
   const context = yield* Effect.context<Layer.Success<typeof platformLayer>>()
-  // A 1 MiB free-disk floor: the 8 GiB production default refuses every worker whose temp home sits on a small tmpfs.
-  const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, minFreeDiskBytes: 1024 * 1024 })
+  const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
   // The stub plays the cloud: a created server "boots" by running the worker its user data describes, in-process.
   const boot = (server: StubServer) =>
     Effect.gen(function* () {

@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@maocode/agent-loop'
-import { fleetEnroll, hostedFleetPlugin, runWorker } from '@maocode/fleet'
+import { fleetEnroll, runWorker } from '@maocode/fleet'
 import { contribute, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
 import type { Runtime } from '@maocode/runtime'
 import { runsGet } from '@maocode/runs'
@@ -11,6 +11,7 @@ import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Path, Schedule, type Scope } from 'effect'
 import { agentExternalAccount } from '../src/index.ts'
 import { scratch, session } from './harness.ts'
+import { hostedTestFleetPlugin } from '@maocode/fleet/testing'
 
 /**
  * A real worker over a loopback WebSocket, a real snapshot and real `node` processes, plus a gated CLI that waits for this
@@ -134,7 +135,7 @@ const withGatedWorker = (use: (dirs: Scratch, gate: string) => Effect.Effect<voi
         ...dirs,
         fakeCli: cli,
         mode: 'claude',
-        plugins: [withSpawner(hostedFleetPlugin({ listen: { host: '127.0.0.1', port: 0 } }), NodeServices.layer), accountOnWorker(gate)],
+        plugins: [withSpawner(hostedTestFleetPlugin({ listen: { host: '127.0.0.1', port: 0 } }), NodeServices.layer), accountOnWorker(gate)],
       },
       use(dirs, gate),
     )

@@ -2,12 +2,12 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Queue, Ref, Schedule, Stream } from 'effect'
-import { makeCoordinator } from '../src/coordinator.ts'
 import { type FleetExecEvent, fleetDrain, fleetEnroll, fleetExec } from '../src/contracts.ts'
 import { fleetPlugin } from '../src/plugin.ts'
 import { runWorker } from '../src/worker.ts'
 import { joinWorker } from '../src/worker-main.ts'
 import { live, makeWorkspace } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * A drain is a decision, a lost socket is an accident. `fleet.drain` waits for what a worker holds and then closes it on
@@ -40,7 +40,7 @@ describe('fleet drain ends the worker it drained', () => {
     () =>
       live(
         Effect.gen(function* () {
-          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, minFreeDiskBytes: 1024 * 1024 })
+          const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
           // Bound to w1 and spent by this join: the only way back is the rejoin token its Welcome hands out.
           const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'w1' })
@@ -99,7 +99,7 @@ describe('fleet drain ends the worker it drained', () => {
     () =>
       live(
         Effect.gen(function* () {
-          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, minFreeDiskBytes: 1024 * 1024 })
+          const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           const workspace = yield* makeWorkspace([])
           const setupServices = yield* Layer.build(Layer.merge(Workspace.layer('/fleet-installation'), ShellJobs.layer))
           const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator })]).pipe(Effect.provide(setupServices))

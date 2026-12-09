@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { computeAdapterDestroy, computePlugin, computeProvision, computeRelease } from '@maocode/compute'
-import { fleetPlugin, fleetRun, makeCoordinator } from '@maocode/fleet'
+import { fleetPlugin, fleetRun } from '@maocode/fleet'
 import { makeKernel } from '@maocode/kernel'
 import { memoryUsageStore, usagePlugin } from '@maocode/observability'
 import { runsPlugin } from '@maocode/runs'
@@ -15,6 +15,7 @@ import { HttpServerResponse } from 'effect/http'
 import { build } from 'rolldown'
 import { installNode } from '../src/cloud-init.ts'
 import { hetznerComputePlugin } from '../src/index.ts'
+import { makeTestCoordinator } from '@maocode/fleet/testing'
 
 /**
  * The real Hetzner Cloud API: create the cheapest server, let cloud-init install Node and fetch the bundled worker from
@@ -62,7 +63,7 @@ describe('compute-hetzner on the real API', () => {
         yield* served.serve(Effect.succeed(HttpServerResponse.uint8Array(bundleBytes, { contentType: 'text/javascript' })))
         const bundlePort = served.address._tag === 'UnixPathAddress' ? 0 : served.address.port
 
-        const fleet = yield* makeCoordinator({ host: '0.0.0.0', leaseTtlMs: 30_000, heartbeatMs: 2_000 })
+        const fleet = yield* makeTestCoordinator({ host: '0.0.0.0', leaseTtlMs: 30_000, heartbeatMs: 2_000 })
         const coordinator = { ...fleet, url: fleet.url.replace('0.0.0.0', env.publicHost) }
         const services = yield* Layer.build(
           Layer.mergeAll(SqlitePlatform.node({ filename: path.join(root, 'compute.sqlite') }), Workspace.layer(workspace), ShellJobs.layer, memoryUsageStore),

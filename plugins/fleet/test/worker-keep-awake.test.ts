@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { SleepInhibitorShape } from '@maocode/keep-awake'
 import { Effect, FileSystem, Option, Path, Ref } from 'effect'
-import { makeCoordinator } from '../src/coordinator.ts'
 import { runWorker, type WorkerOptions } from '../src/worker.ts'
 import { live } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * A worker daemon holds one keep-awake assertion while it works, so a shard on a laptop does not die with the lid; the
@@ -37,7 +37,7 @@ const snapshotId = 'keep-awake-run'
 const joinedAndRun = Effect.fn('keep-awake test worker')(function* (input: { readonly keepAwake?: boolean | undefined }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+  const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
   const token = yield* coordinator.issueEnrollmentToken(60_000)
   const homeDirectory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-keep-awake-' })
   yield* fs.makeDirectory(path.join(homeDirectory, 'runs', snapshotId), { recursive: true })

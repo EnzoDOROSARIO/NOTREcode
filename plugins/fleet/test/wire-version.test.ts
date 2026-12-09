@@ -2,10 +2,10 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Fiber, FileSystem, Option, Ref, Schema } from 'effect'
 import { Socket } from 'effect/socket'
-import { makeCoordinator } from '../src/coordinator.ts'
 import { type CoordinatorMessage, CoordinatorMessageJson, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
 import { runWorker } from '../src/worker.ts'
 import { live } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * The fleet handshake a rolling upgrade depends on: a worker sends the wire versions it speaks in its `Hello`, the
@@ -94,7 +94,7 @@ describe('the fleet wire version handshake', () => {
     () =>
       live(
         Effect.gen(function* () {
-          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+          const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           // Bound to one worker id and spent by its first successful join: the same token has to work after a refusal,
           // so a refusal that consumed it would be visible here instead of on a real rollout.
           const token = yield* coordinator.issueEnrollmentToken(60_000, { workerId: wiredWorkerId })
@@ -137,7 +137,7 @@ describe('the fleet wire version handshake', () => {
     () =>
       live(
         Effect.gen(function* () {
-          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+          const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           const token = yield* coordinator.issueEnrollmentToken(60_000, { workerId: 'old-1' })
           const greeted = yield* handshake({
             url: coordinator.url,

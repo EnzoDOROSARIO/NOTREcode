@@ -10,10 +10,11 @@ import { type Message, messagesList, threadsCreate, threadsList } from '@maocode
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { Clock, ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, type Scope } from 'effect'
 import { agentExternalAccount, type ExternalAccountLease, ExternalAccountUnavailable, vibeRuntime } from '../../agent-runtimes/src/index.ts'
-import { fleetEnroll, hostedFleetPlugin, runWorker } from '../../fleet/src/index.ts'
+import { fleetEnroll, runWorker } from '../../fleet/src/index.ts'
 import { backlogCreate, backlogGet, backlogStart } from '../src/contracts.ts'
 import { backlogPlugin, type BacklogPluginOptions } from '../src/plugin.ts'
 import { as, scratch, untilItem } from './harness.ts'
+import { hostedTestFleetPlugin } from '../../fleet/src/testing.ts'
 
 /**
  * A bound `backlog.start` names its executor: `execution: { workerId, account }` is the worker whose CLI profile holds
@@ -190,7 +191,7 @@ const boot = <A, E>(
       plugins: [
         fixtureWorkspace({ root: dirs.workspace, withoutThread: dirs.home }),
         withSpawner(vibeRuntime({ binary: process.execPath, args: [fakeVibe] }), NodeServices.layer),
-        withSpawner(hostedFleetPlugin({ listen: { host: '127.0.0.1', port: 0 } }), NodeServices.layer),
+        withSpawner(hostedTestFleetPlugin({ listen: { host: '127.0.0.1', port: 0 } }), NodeServices.layer),
         accountsOnWorkers(asked),
         ...(options.plugins ?? []),
       ],

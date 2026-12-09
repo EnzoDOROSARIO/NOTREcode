@@ -3,12 +3,12 @@ import { type KernelShape, localParticipant, makeKernel, withInvocation } from '
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { fsApplyPatch } from '@maocode/tools-core/contracts'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
-import { makeCoordinator } from '../src/coordinator.ts'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'
 import { takeSnapshot } from '../src/snapshot.ts'
 import { runWorker } from '../src/worker.ts'
 import { makeWorkspacePlacements, WorkspacePlacements } from '../src/workspace-operations.ts'
 import { live, makeWorkspace } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * A placed workspace refuses the operations it does not route, and the refusal has to name a recovery a person can
@@ -45,7 +45,7 @@ const asThread = <A, E, R>(thread: string, effect: Effect.Effect<A, E, R>) =>
 
 /** A coordinator, the kernel and one real worker holding a placed workspace for thread-a. */
 const placedCluster = Effect.gen(function* () {
-  const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+  const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
   const placements = yield* makeWorkspacePlacements({ coordinator })
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path

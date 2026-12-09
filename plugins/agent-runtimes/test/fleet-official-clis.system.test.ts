@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@maocode/agent-loop'
-import { fleetEnroll, hostedFleetPlugin, runWorker } from '@maocode/fleet'
+import { fleetEnroll, runWorker } from '@maocode/fleet'
 import { contribute, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
 import { usageReport } from '@maocode/observability'
 import { runsGet } from '@maocode/runs'
@@ -12,6 +12,7 @@ import { Deferred, Effect, Fiber, FileSystem, Layer, Path, type Scope, Stream } 
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { agentExternalAccount, vibeDefaultModel, type ExternalAgentDefinition } from '../src/index.ts'
 import { scratch, session, sessionMarkers, type RuntimeMode } from './harness.ts'
+import { hostedTestFleetPlugin } from '@maocode/fleet/testing'
 
 /**
  * The qualification journey for the two official CLI lanes a fleet worker runs: `codex exec` and Vibe. Both run their
@@ -100,7 +101,7 @@ const withWorker = (options: WorkerOptions, use: SessionUse) =>
     const boot = {
       ...dirs,
       mode: options.mode,
-      plugins: [withSpawner(hostedFleetPlugin({ listen: { host: '127.0.0.1', port: 0 } }), NodeServices.layer), accountOnWorker(workerAlias)],
+      plugins: [withSpawner(hostedTestFleetPlugin({ listen: { host: '127.0.0.1', port: 0 } }), NodeServices.layer), accountOnWorker(workerAlias)],
     }
     yield* session(providers === undefined ? boot : { ...boot, providers }, use(dirs))
   })

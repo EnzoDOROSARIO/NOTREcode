@@ -3,10 +3,11 @@ import { Host } from '@maocode/host'
 import { makeKernel } from '@maocode/kernel'
 import { Deferred, Effect, Fiber, FileSystem, Path, PubSub, Stream } from 'effect'
 import type { CoordinatorEvent } from '../src/coordinator.ts'
-import { defaultCostModel, fleetDrain, fleetEnroll, fleetRun, fleetWorkers, hostedFleetPlugin, testsPlan, testsRun } from '../src/index.ts'
+import { defaultCostModel, fleetDrain, fleetEnroll, fleetRun, fleetWorkers, testsPlan, testsRun } from '../src/index.ts'
 import type { CoordinatorMessage } from '../src/protocol.ts'
 import { runWorker } from '../src/worker.ts'
 import { expectedOutput, type FixtureTest, live, makeWorkspace, startCluster, testPath, waitForEmptyRunDirectories } from './cluster.ts'
+import { hostedTestFleetPlugin } from '../src/testing.ts'
 
 // Wall-clock claims (remote faster than local, tiny-job latency, time to recover from a kill) live in bench/wall-clock.ts.
 const tests = (count: number, ms: number, historicalMs?: number): ReadonlyArray<FixtureTest> =>
@@ -388,7 +389,7 @@ describe.concurrent('fleet', () => {
       live(
         Effect.gen(function* () {
           // No coordinator is passed in: the plugin builds (and scopes) its own, as the runtime's built-in does.
-          const kernel = yield* makeKernel([hostedFleetPlugin({ listen: { port: 0 }, leaseTtlMs: 10_000, heartbeatMs: 1_000, minFreeDiskMb: 1 })])
+          const kernel = yield* makeKernel([hostedTestFleetPlugin({ listen: { port: 0 }, leaseTtlMs: 10_000, heartbeatMs: 1_000 })])
           const enrollment = yield* kernel.invoke(fleetEnroll, {})
           assert.match(enrollment.url, /^ws:\/\/[^:]+:\d+$/)
 

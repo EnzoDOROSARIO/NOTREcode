@@ -8,9 +8,9 @@ import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Path, PubSub, Schedul
 import { ChildProcess } from 'effect/process'
 import { type TestFile, TestsRunOutput, testsRun } from '../src/contracts.ts'
 import type { CoordinatorEvent } from '../src/coordinator.ts'
-import { makeCoordinator } from '../src/coordinator.ts'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'
 import { expectedOutput, type FixtureTest, live, makeWorkspace, testPath, waitForEmptyRunDirectories } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * The opt-in recovery lane: with `MAOCODE_FLEET_RECOVER_READONLY_TESTS=1`, a durable `tests.run` whose synced workers all
@@ -55,9 +55,7 @@ const firstEvent = <T extends CoordinatorEvent['_tag']>(
 
 /** One coordinator lifetime with the runs journal, a workspace and real worker OS processes (a `kill -9` is the claim). */
 const startLane = Effect.fn('fleet late-worker lane')(function* (input: { readonly db: string; readonly root: string }) {
-  // A 1 MiB free-disk floor: 8 GiB is the production default, and a machine whose `/tmp` is nearly full would refuse
-  // every worker here instead of exercising the lane.
-  const coordinator = yield* makeCoordinator({ leaseTtlMs: 400, heartbeatMs: 50, minFreeDiskBytes: 1024 * 1024 })
+  const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 400, heartbeatMs: 50 })
   const services = yield* Layer.build(Layer.mergeAll(SqlitePlatform.node({ filename: input.db }), Workspace.layer(input.root), ShellJobs.layer))
   const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator }), runsPlugin({ lease: 500, heartbeat: 100 })]).pipe(
     Effect.provideContext(services),

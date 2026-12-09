@@ -2,10 +2,10 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute, CurrentInvocation, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
 import { Effect, Fiber, FileSystem, Path, PubSub, Schema } from 'effect'
 import { type FleetHost, fleetEnroll, fleetHostForget, fleetHosts, fleetHostSet, fleetRun } from '../src/contracts.ts'
-import { makeCoordinator } from '../src/coordinator.ts'
 import { HostRoster } from '../src/host-roster.ts'
 import { fleetPlugin } from '../src/plugin.ts'
 import { live, startCluster } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * The fleet's host roster: every machine that ever joined stays listed with when it was last seen, and a person sets
@@ -203,7 +203,7 @@ describe('fleet host roster', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const rejoinFile = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-forget-' }), 'fleet', 'rejoin-tokens.json')
-          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, minFreeDiskBytes: 1024 * 1024, rejoinFile })
+          const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, rejoinFile })
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
           yield* kernel.invoke(fleetEnroll, { workerId: 'old-mac' })
           yield* kernel.invoke(fleetEnroll, { workerId: 'studio' })

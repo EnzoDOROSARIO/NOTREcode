@@ -4,11 +4,12 @@ import { leftoversPlugin } from '@maocode/leftovers'
 import { leftoversList, leftoversRemove } from '@maocode/leftovers/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Effect, FileSystem, Layer, Option, Path, PubSub } from 'effect'
-import { type Coordinator, type WorkerInfo, makeCoordinator } from '../src/coordinator.ts'
+import { type Coordinator, type WorkerInfo } from '../src/coordinator.ts'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'
 import { takeSnapshot } from '../src/snapshot.ts'
 import { runWorker } from '../src/worker.ts'
 import { live } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * A run's materialized snapshot is meant to go when the run ends: `tests.run` sends a `Release`, and the worker deletes
@@ -79,7 +80,7 @@ describe('leftovers kind worker-run', () => {
     () =>
       live(
         Effect.gen(function* () {
-          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+          const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           const setup = yield* Layer.build(Layer.merge(Workspace.layer('/worker-leftovers-installation'), ShellJobs.layer))
           const kernel = yield* makeKernel([toolsCorePlugin(), leftoversPlugin({ kinds: ['worker-run'] }), fleetPlugin({ coordinator })]).pipe(
             Effect.provide(setup),
@@ -166,7 +167,7 @@ describe('leftovers kind worker-run', () => {
     () =>
       live(
         Effect.gen(function* () {
-          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+          const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           const setup = yield* Layer.build(Layer.merge(Workspace.layer('/worker-leftovers-retained-installation'), ShellJobs.layer))
           const kernel = yield* makeKernel([toolsCorePlugin(), leftoversPlugin({ kinds: ['worker-run'] }), fleetPlugin({ coordinator })]).pipe(
             Effect.provide(setup),

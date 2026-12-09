@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@maocode/agent-loop'
-import { fleetEnroll, fleetExec, FleetFailure, hostedFleetPlugin, runWorker } from '@maocode/fleet'
+import { fleetEnroll, fleetExec, FleetFailure, runWorker } from '@maocode/fleet'
 import { contribute, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
 import type { Runtime, RuntimeServices } from '@maocode/runtime'
 import { runsGet } from '@maocode/runs'
@@ -11,6 +11,7 @@ import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Path, Ref, Stream, type Scope } from 'effect'
 import { agentExternalAccount, agentExternalAccountFailed, ExternalAccountUnavailable } from '../src/index.ts'
 import { messagesOf, scratch, session, textOf, type RuntimeMode } from './harness.ts'
+import { hostedTestFleetPlugin } from '@maocode/fleet/testing'
 
 /**
  * A worker runs the fake CLI on this machine through a real loopback WebSocket and a real snapshot, so a loaded machine
@@ -131,7 +132,7 @@ const boot = (
         mode: options.mode,
         runtimeOptions: options.runtimeOptions,
         plugins: [
-          ...(options.fleet === true ? [withSpawner(hostedFleetPlugin({ listen: { host: '127.0.0.1', port: 0 } }), NodeServices.layer)] : []),
+          ...(options.fleet === true ? [withSpawner(hostedTestFleetPlugin({ listen: { host: '127.0.0.1', port: 0 } }), NodeServices.layer)] : []),
           ...(options.plugins ?? []),
           options.accounts,
         ],

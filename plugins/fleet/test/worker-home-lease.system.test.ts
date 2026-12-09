@@ -15,10 +15,10 @@ import { makeKernel } from '@maocode/kernel'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, Ref, Schedule, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { workerCacheClearCommand } from '../src/cli/worker.ts'
-import { makeCoordinator } from '../src/coordinator.ts'
 import { fleetEnroll, fleetDrain, fleetPlugin } from '../src/index.ts'
 import { joinWorker } from '../src/worker-main.ts'
 import { live } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * One worker home is served by one process at a time. `worker join` serves out of its home and `mao worker cache clear`
@@ -170,7 +170,7 @@ describe('one worker home, two aliases', () => {
           const linkedRoot = path.join(root, 'linked')
           yield* fs.symlink(root, linkedRoot)
           const alias = path.join(linkedRoot, 'workers', 'emi')
-          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+          const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
           const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'emi' })
           const first = yield* spawnWorker({ url: enrollment.url, id: 'emi', home, token: enrollment.token })
@@ -325,7 +325,7 @@ describe('a drained worker and a confirmed clear', () => {
           const path = yield* Path.Path
           const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-home-lease-drain-' })
           const home = path.join(root, 'workers', 'emi')
-          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+          const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
           const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'emi' })
           const joined = yield* Deferred.make<void>()

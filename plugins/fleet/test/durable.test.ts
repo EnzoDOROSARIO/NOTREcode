@@ -7,10 +7,10 @@ import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Effect, Fiber, FileSystem, Layer, Path, Schedule, Schema } from 'effect'
 import type { TestFile } from '../src/contracts.ts'
 import { TestsRunOutput, testsRun } from '../src/contracts.ts'
-import { makeCoordinator } from '../src/coordinator.ts'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'
 import { runWorker } from '../src/worker.ts'
 import { live, makeWorkspace } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * One simulated coordinator lifetime: a new coordinator, kernel, runs journal connection on the same sqlite file, and
@@ -22,8 +22,7 @@ const lifetime = Effect.fn('fleet durable lifetime')(function* (input: {
   readonly workers: number
   readonly prefix: string
 }) {
-  // A 1 MiB free-disk floor: the 8 GiB production default refuses every worker whose temp home sits on a small tmpfs.
-  const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, minFreeDiskBytes: 1024 * 1024 })
+  const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
   const services = yield* Layer.build(Layer.mergeAll(SqlitePlatform.node({ filename: input.db }), Workspace.layer(input.root), ShellJobs.layer))
   const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator }), runsPlugin({ lease: 2_000, heartbeat: 500 })]).pipe(
     Effect.provideContext(services),

@@ -2,13 +2,14 @@ import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { fleetCandidates, fleetHostSet } from '@maocode/fleet/contracts'
-import { fleetPlugin, makeCoordinator } from '@maocode/fleet'
+import { fleetPlugin } from '@maocode/fleet'
 import { makeKernel } from '@maocode/kernel'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { makeTailscalePlugin } from '@maocode/tailscale'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { fakeTailscale } from './fake-tailscale.ts'
+import { makeTestCoordinator } from '@maocode/fleet/testing'
 
 /**
  * Add a machine in the Fleet panel offers this tailnet's computers (Tailscale's Machines list, Coder's and Tailscale's
@@ -25,7 +26,7 @@ const fixture = (name: string) =>
 
 const fleetKernel = (binary: string) =>
   Effect.gen(function* () {
-    const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+    const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
     const services = yield* Layer.build(Layer.merge(Workspace.layer('/fleet-installation'), ShellJobs.layer))
     return yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator }), makeTailscalePlugin({ binary, timeoutSeconds: 5 })]).pipe(
       Effect.provide(services),

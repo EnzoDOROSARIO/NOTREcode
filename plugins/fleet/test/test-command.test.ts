@@ -3,10 +3,10 @@ import { makeKernel } from '@maocode/kernel'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { type TestsRunOutput, testsRun } from '../src/contracts.ts'
-import { makeCoordinator } from '../src/coordinator.ts'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'
 import { runWorker } from '../src/worker.ts'
 import { live } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * A program that is not `node <file>`: it takes the test path from its first argument and answers `ok` for the file
@@ -34,7 +34,7 @@ const startOne = Effect.fn('test-command cluster')(function* () {
   yield* fs.makeDirectory(path.join(root, 'checks'), { recursive: true })
   yield* fs.writeFileString(path.join(root, 'checks', 'a.check'), 'ok')
   yield* fs.writeFileString(path.join(root, 'checks', 'b.check'), 'no')
-  const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+  const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
   const setup = yield* Layer.build(Layer.merge(Workspace.layer('/test-command-installation'), ShellJobs.layer))
   const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator, testCommand: [process.execPath, 'runner.mjs', '{file}'] })]).pipe(
     Effect.provide(setup),

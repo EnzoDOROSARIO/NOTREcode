@@ -2,10 +2,10 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
 import { ConfigProvider, Deferred, Effect, FileSystem, Path, Ref, Stream } from 'effect'
 import { type FleetExecEvent, fleetExec } from '../src/contracts.ts'
-import { makeCoordinator } from '../src/coordinator.ts'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'
 import { runWorker } from '../src/worker.ts'
 import { live, makeWorkspace } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * Every test here boots a worker over a real loopback WebSocket and spawns a real program, so a loaded machine can spend
@@ -93,7 +93,7 @@ const startProfileWorker = Effect.fn('claude profile worker')(function* (input: 
   readonly homeDirectory: string
   readonly trustedPath: string
 }) {
-  const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+  const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
   const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
   const enrollment = yield* kernel.invoke(fleetEnroll, {})
   const joined = yield* Deferred.make<void>()

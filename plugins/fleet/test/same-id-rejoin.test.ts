@@ -2,11 +2,12 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
 import { Deferred, Effect, Fiber, FileSystem, Option, Path, PubSub, Ref, Schedule, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
-import { type CoordinatorEvent, makeCoordinator } from '../src/coordinator.ts'
+import { type CoordinatorEvent } from '../src/coordinator.ts'
 import { fleetEnroll, fleetPlugin, fleetWorkers } from '../src/index.ts'
 import { CoordinatorMessageJson, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
 import { runWorker } from '../src/worker.ts'
 import { live } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * A worker restarted under the same id (the dogfood's G17, step 11: `enrollment denied: worker id emi is already
@@ -74,7 +75,7 @@ describe('fleet same-id rejoin', () => {
       live(
         Effect.gen(function* () {
           // A 60 s lease: waiting for it is exactly the silence that failed the next turn after the restart.
-          const coordinator = yield* makeCoordinator({ leaseTtlMs: 60_000, heartbeatMs: 1_000 })
+          const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 60_000, heartbeatMs: 1_000 })
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
           const home = yield* workerHome('maocode-same-id-worker-')
           const events = yield* PubSub.subscribe(coordinator.events)
@@ -111,7 +112,7 @@ describe('fleet same-id rejoin', () => {
         Effect.gen(function* () {
           // Heartbeat 50 ms: silent for more than 100 ms is silence a live session cannot show, since it beats 20 times a
           // second; well inside the 60 s lease, which stays the signal for a socket that is open but frozen.
-          const coordinator = yield* makeCoordinator({ leaseTtlMs: 60_000, heartbeatMs: 50 })
+          const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 60_000, heartbeatMs: 50 })
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
           const enrollment = yield* kernel.invoke(fleetEnroll, {})
           yield* Effect.scoped(

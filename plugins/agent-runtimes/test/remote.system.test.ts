@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { agentInterrupt, agentRun } from '@maocode/agent-loop'
-import { fleetEnroll, hostedFleetPlugin, runWorker } from '@maocode/fleet'
+import { fleetEnroll, runWorker } from '@maocode/fleet'
 import { contribute, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
 import { usageReport } from '@maocode/observability'
 import type { Runtime } from '@maocode/runtime'
@@ -12,6 +12,7 @@ import { messagesList, messagesSend, messagesWatch, threadsCreate } from '@maoco
 import { Deferred, Effect, Fiber, FileSystem, Layer, Path, type Scope, Stream } from 'effect'
 import { agentExternalAccount, vibeDefaultModel } from '../src/index.ts'
 import { scratch, session, sessionMarkers, type RuntimeMode } from './harness.ts'
+import { hostedTestFleetPlugin } from '@maocode/fleet/testing'
 
 /**
  * A worker runs the fake CLI on this machine through a real loopback WebSocket and a real snapshot, so a loaded machine
@@ -62,7 +63,7 @@ const withWorker = (mode: RuntimeMode, use: SessionUse, runtimeOptions?: { reado
         ...dirs,
         mode,
         runtimeOptions,
-        plugins: [withSpawner(hostedFleetPlugin({ listen: { host: '127.0.0.1', port: 0 } }), NodeServices.layer), accountOnWorker],
+        plugins: [withSpawner(hostedTestFleetPlugin({ listen: { host: '127.0.0.1', port: 0 } }), NodeServices.layer), accountOnWorker],
       },
       use(dirs),
     )

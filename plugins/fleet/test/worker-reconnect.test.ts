@@ -3,11 +3,11 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
 import { Deferred, Effect, Exit, FileSystem, Option, Path, Queue, Ref, Schedule, Schema, Scope } from 'effect'
 import { Socket } from 'effect/socket'
-import { makeCoordinator } from '../src/coordinator.ts'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'
 import { CoordinatorMessageJson, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
 import { joinWorker } from '../src/worker-main.ts'
 import { live } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * A worker that lost its coordinator has to come back by itself: the dogfood (G3) saw a lease expiry, a generation swap
@@ -111,7 +111,7 @@ describe('fleet worker reconnect', () => {
           // A coordinator in its own scope, so the test can close it — what a coordinator restart looks like to a
           // worker, with no drain involved — and free its port for the one that refuses the rejoin.
           const scope = yield* Scope.make()
-          const first = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 }).pipe(Scope.provide(scope))
+          const first = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 }).pipe(Scope.provide(scope))
           const port = Number(first.url.slice(first.url.lastIndexOf(':') + 1))
           const kernel = yield* makeKernel([fleetPlugin({ coordinator: first })])
           const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'w1' })
@@ -131,7 +131,7 @@ describe('fleet worker reconnect', () => {
           yield* Deferred.await(joined).pipe(Effect.timeout('10 seconds'))
           yield* Scope.close(scope, Exit.void)
           // The coordinator that answers this URL now never issued this worker a rejoin token, so the one it holds is unknown.
-          yield* makeCoordinator({ port, leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+          yield* makeTestCoordinator({ port, leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           const denied = yield* Deferred.await(refusal).pipe(Effect.timeout('10 seconds'))
           assert.include(denied.hint, 'mao fleet enroll --worker-id w1')
         }),

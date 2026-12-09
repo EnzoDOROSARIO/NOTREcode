@@ -3,10 +3,11 @@ import { makeKernel } from '@maocode/kernel'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Effect, FileSystem, Layer, Option, Path, PubSub, Stream } from 'effect'
 import type { HostReading } from '../src/host-reading.ts'
-import { type CoordinatorEvent, makeCoordinator } from '../src/coordinator.ts'
+import { type CoordinatorEvent } from '../src/coordinator.ts'
 import { fleetEnroll, fleetPlugin, fleetRun, fleetWorkers } from '../src/index.ts'
 import { runWorker } from '../src/worker.ts'
 import { live } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * A worker that runs for days must bound its own cache: the start-time prune happened once, so a session that keeps
@@ -37,7 +38,7 @@ const makeWorkspaceRoot = Effect.fn('worker cache gc fixture')(function* () {
 
 /** A coordinator and one in-process worker over a real loopback socket, the worker bounded by `cache` above. */
 const startOne = Effect.fn('worker cache gc cluster')(function* () {
-  const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+  const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
   const setup = yield* Layer.build(Layer.merge(Workspace.layer('/cache-gc-installation'), ShellJobs.layer))
   const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator })]).pipe(Effect.provide(setup))
   const enrollment = yield* kernel.invoke(fleetEnroll, {})

@@ -14,7 +14,8 @@
     "./cli/tests": "./src/cli/tests.ts",
     "./cli/worker": "./src/cli/worker.ts",
     "./cli/drain": "./src/cli/drain.ts",
-    "./tui/fleet": "./src/tui/fleet.ts"
+    "./tui/fleet": "./src/tui/fleet.ts",
+    "./testing": "./src/testing.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

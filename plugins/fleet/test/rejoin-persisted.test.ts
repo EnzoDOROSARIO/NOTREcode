@@ -1,10 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
 import { Deferred, Effect, Exit, FileSystem, Path, Queue, Ref, Schedule, Scope } from 'effect'
-import { makeCoordinator } from '../src/coordinator.ts'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'
 import { joinWorker } from '../src/worker-main.ts'
 import { live } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * A rejoin token is what lets a worker come back by itself. The dogfood (G16 b, step 10) restarted a coordinator and
@@ -33,7 +33,7 @@ describe('fleet rejoin tokens survive a coordinator restart', () => {
           // A coordinator in its own scope, so the test can close it — what a restart looks like to a worker — and free its
           // port for the one that has to remember the token its predecessor handed out.
           const scope = yield* Scope.make()
-          const first = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, rejoinFile }).pipe(Scope.provide(scope))
+          const first = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, rejoinFile }).pipe(Scope.provide(scope))
           const port = Number(first.url.slice(first.url.lastIndexOf(':') + 1))
           const kernel = yield* makeKernel([fleetPlugin({ coordinator: first })])
           const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'w1' })
@@ -67,7 +67,7 @@ describe('fleet rejoin tokens survive a coordinator restart', () => {
           yield* Scope.close(scope, Exit.void)
 
           // Same data directory, same port, empty process state: what `mao serve` restarting looks like to this worker.
-          yield* makeCoordinator({ port, leaseTtlMs: 10_000, heartbeatMs: 1_000, rejoinFile })
+          yield* makeTestCoordinator({ port, leaseTtlMs: 10_000, heartbeatMs: 1_000, rejoinFile })
           yield* Deferred.await(rejoined).pipe(Effect.timeout('10 seconds'))
           assert.strictEqual(yield* Ref.get(joins), 2, 'the worker rejoined the coordinator that replaced the one it lost')
           const lost = yield* Queue.take(statuses).pipe(Effect.timeout('10 seconds'))
@@ -100,14 +100,14 @@ describe('fleet rejoin tokens survive a coordinator restart', () => {
           const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-enroll-persisted-' })
           const rejoinFile = path.join(root, 'data', 'fleet', 'rejoin-tokens.json')
           const scope = yield* Scope.make()
-          const first = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, rejoinFile }).pipe(Scope.provide(scope))
+          const first = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, rejoinFile }).pipe(Scope.provide(scope))
           const port = Number(first.url.slice(first.url.lastIndexOf(':') + 1))
           const kernel = yield* makeKernel([fleetPlugin({ coordinator: first })])
           const enrollment = yield* kernel.invoke(fleetEnroll, {})
           assert.notInclude(yield* fs.readFileString(rejoinFile), enrollment.token, 'the file never holds a token in clear')
           yield* Scope.close(scope, Exit.void)
 
-          yield* makeCoordinator({ port, leaseTtlMs: 10_000, heartbeatMs: 1_000, rejoinFile })
+          yield* makeTestCoordinator({ port, leaseTtlMs: 10_000, heartbeatMs: 1_000, rejoinFile })
           const joined = yield* Deferred.make<void>()
           yield* Effect.forkScoped(
             joinWorker(

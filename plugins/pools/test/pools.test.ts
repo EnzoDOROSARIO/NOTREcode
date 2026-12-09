@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { aiAccountsPlugin } from '@maocode/ai-accounts'
 import { accountsAdd, accountsObserveRateLimits } from '@maocode/ai-accounts/contracts'
 import { KeyIdentities } from '@maocode/federation'
-import { fleetPlugin, makeCoordinator } from '@maocode/fleet'
+import { fleetPlugin } from '@maocode/fleet'
 import { modelsInvoke } from '@maocode/models/contracts'
 import { toolsCorePlugin } from '@maocode/tools-core'
 import { Effect, Exit, FileSystem, Layer, Schema, Stream } from 'effect'
@@ -24,6 +24,7 @@ import {
   withLease,
 } from '../src/index.ts'
 import { as, ask, human, localInstallation } from './harness.ts'
+import { makeTestCoordinator } from '@maocode/fleet/testing'
 
 const alice = human('alice')
 const bob = human('bob')
@@ -192,7 +193,7 @@ describe('pools', () => {
   )
   it.effect("a compute lease runs the command through the owner's fleet.run and charges its duration as slot time", () =>
     Effect.gen(function* () {
-      const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 }).pipe(
+      const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 }).pipe(
         Effect.provide(Layer.mergeAll(SecureRandom.layerWebCrypto, Digest.layerWebCrypto)),
       )
       const kernel = yield* localInstallation({ plugins: [toolsCorePlugin(), fleetPlugin({ coordinator })] })

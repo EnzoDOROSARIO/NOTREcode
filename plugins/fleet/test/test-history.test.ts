@@ -3,11 +3,11 @@ import { definePlugin, makeKernel } from '@maocode/kernel'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { defaultCostModel, type TestFile, type TestResult, testsPlan } from '../src/contracts.ts'
-import { makeCoordinator } from '../src/coordinator.ts'
 import { fleetPlugin } from '../src/plugin.ts'
 import { PlacementPlanner, type WorkerView } from '../src/planner.ts'
 import { TestHistory, type TestHistoryStore } from '../src/test-history.ts'
 import { live } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 // The duration history `tests.run` records and `tests.plan` packs from: a real filesystem store, and a real kernel where
 // the plan needs to show what it does with it. No worker joins, so the plan answers its cheap cases without hashing.
@@ -36,7 +36,7 @@ const scenario = (title: string, body: (store: TestHistoryStore) => Effect.Effec
 /** The fleet plugin with the history contributions registered next to it, as the plugin's own setup does once wired. */
 const kernelWithHistory = (options: { readonly root: string; readonly store: TestHistoryStore }) =>
   Effect.gen(function* () {
-    const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+    const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
     const services = yield* Layer.build(Layer.merge(Workspace.layer(options.root), ShellJobs.layer))
     const history = definePlugin({
       id: 'test-history',

@@ -2,9 +2,10 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
 import { Deferred, Effect, Exit, FileSystem } from 'effect'
 import { Socket } from 'effect/socket'
-import { fleetEnroll, fleetWorkers, hostedFleetPlugin } from '../src/index.ts'
+import { fleetEnroll, fleetWorkers } from '../src/index.ts'
 import { runWorker } from '../src/worker.ts'
 import { live } from './cluster.ts'
+import { hostedTestFleetPlugin } from '../src/testing.ts'
 
 /** One worker joins over loopback and survives a reload that swaps the hosted plugin value: the budget only bounds a hung run. */
 const deadline = 30_000
@@ -28,7 +29,7 @@ describe('a hosted coordinator shared across plugin values', () => {
         Effect.gen(function* () {
           // What `mao config set fleet.listen '<the port it already holds>'` does: a new plugin value, same listener.
           const options = { listen: { host: '127.0.0.1', port: 0 }, leaseTtlMs: 10_000, heartbeatMs: 1_000 }
-          const kernel = yield* makeKernel([hostedFleetPlugin(options)])
+          const kernel = yield* makeKernel([hostedTestFleetPlugin(options)])
           const enrollment = yield* kernel.invoke(fleetEnroll, {})
 
           const fs = yield* FileSystem.FileSystem
@@ -51,7 +52,7 @@ describe('a hosted coordinator shared across plugin values', () => {
           yield* Deferred.await(joined)
 
           // Pinned to the port the running coordinator already holds, which is the case the dogfood hit with EADDRINUSE.
-          const pinned = hostedFleetPlugin({ ...options, listen: { host: '127.0.0.1', port: portOf(enrollment.url) } })
+          const pinned = hostedTestFleetPlugin({ ...options, listen: { host: '127.0.0.1', port: portOf(enrollment.url) } })
           // Strict, so a setup that cannot bind fails the reload here instead of committing a generation without `fleet`.
           yield* kernel.reload([pinned], { strict: true })
 
@@ -82,7 +83,7 @@ describe('a hosted coordinator shared across plugin values', () => {
         Effect.gen(function* () {
           // `testCommand` reads no listener setting, so the coordinator the worker joined is still the right one.
           const options = { listen: { host: '127.0.0.1', port: 0 }, leaseTtlMs: 10_000, heartbeatMs: 1_000 }
-          const kernel = yield* makeKernel([hostedFleetPlugin(options)])
+          const kernel = yield* makeKernel([hostedTestFleetPlugin(options)])
           const enrollment = yield* kernel.invoke(fleetEnroll, {})
 
           const fs = yield* FileSystem.FileSystem
@@ -101,7 +102,7 @@ describe('a hosted coordinator shared across plugin values', () => {
           )
           yield* Deferred.await(joined)
 
-          yield* kernel.reload([hostedFleetPlugin({ ...options, testCommand: ['node', '{file}'] })])
+          yield* kernel.reload([hostedTestFleetPlugin({ ...options, testCommand: ['node', '{file}'] })])
 
           assert.strictEqual(
             (yield* kernel.invoke(fleetEnroll, {})).url,

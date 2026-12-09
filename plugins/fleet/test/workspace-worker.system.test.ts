@@ -4,12 +4,12 @@ import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { fsApplyPatch, fsRead, fsWrite } from '@maocode/tools-core/contracts'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import type { Coordinator } from '../src/coordinator.ts'
-import { makeCoordinator } from '../src/coordinator.ts'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'
 import { takeSnapshot } from '../src/snapshot.ts'
 import { runWorker } from '../src/worker.ts'
 import { makeWorkspacePlacements, type WorkspacePlacementRegistry, WorkspacePlacements } from '../src/workspace-operations.ts'
 import { live, makeWorkspace } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * Every test here boots real workers over loopback WebSockets, uploads real files and runs the real file tools on the
@@ -37,7 +37,7 @@ const startCluster = Effect.fn('workspace worker test cluster')(function* (input
   /** Staged bytes this home agrees to send one worker; unset carries no cap. */
   readonly maxStagedBytes?: number | undefined
 }) {
-  const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+  const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
   const placements = yield* makeWorkspacePlacements({
     coordinator,
     ...(input.maxStagedBytes === undefined ? {} : { maxStagedBytes: input.maxStagedBytes }),

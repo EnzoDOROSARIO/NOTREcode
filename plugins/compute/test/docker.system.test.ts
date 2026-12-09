@@ -1,11 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
 import { dockerComputePlugin } from '@maocode/compute-docker'
-import { fleetRun, fleetWorkers, makeCoordinator } from '@maocode/fleet'
+import { fleetRun, fleetWorkers } from '@maocode/fleet'
 import { contribute, definePlugin } from '@maocode/kernel'
 import { Config, Deferred, Duration, Effect, Path, Random } from 'effect'
 import { computeGet, computeRelease } from '../src/index.ts'
 import { Shell } from '../src/shell.ts'
 import { boot, platformLayer, scratch } from './harness.ts'
+import { makeTestCoordinator } from '@maocode/fleet/testing'
 
 /**
  * A real container on the local docker daemon (Docker, OrbStack), placed by demand: no worker is connected, the compute
@@ -71,7 +72,7 @@ describe('compute-docker on a real daemon', () => {
         // Registered before anything is provisioned: a failure below leaves no container of this run behind.
         yield* Effect.addFinalizer(() => sweep.pipe(Effect.ignore))
         // The container dials the host, so the coordinator listens beyond loopback; the adapter rewrites 0.0.0.0.
-        const fleet = yield* makeCoordinator({ host: '0.0.0.0', leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+        const fleet = yield* makeTestCoordinator({ host: '0.0.0.0', leaseTtlMs: 10_000, heartbeatMs: 1_000 })
         const released = yield* Deferred.make<string>()
         const kernel = yield* boot({
           dir,

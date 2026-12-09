@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { hostedFleetPlugin, joinWorker, workerPlatformLayer } from '@maocode/fleet'
+import { joinWorker, workerPlatformLayer } from '@maocode/fleet'
 import { runsGet, runsPlugin } from '@maocode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
@@ -23,6 +23,7 @@ import type { FederationOptions } from '../src/plugin.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
 import { ResourceIds } from '../src/resources.ts'
 import { as, startInstallation, text } from './harness.ts'
+import { hostedTestFleetPlugin } from '@maocode/fleet/testing'
 
 const okFile = { path: 'ok.mjs', text: "console.log('ok')\n" }
 
@@ -59,7 +60,7 @@ const start = (
 /** An installation whose fleet coordinator has one in-process worker connected (real WebSocket, real child processes). */
 const startWithWorker = (name: string, workerId: string) =>
   Effect.gen(function* () {
-    const installation = yield* start(name, { plugins: [runsPlugin(), hostedFleetPlugin({ listen: { host: '127.0.0.1', port: 0 } })] })
+    const installation = yield* start(name, { plugins: [runsPlugin(), hostedTestFleetPlugin({ listen: { host: '127.0.0.1', port: 0 } })] })
     const path = yield* Path.Path
     const enrolled = yield* installation.kernel.invokeEncoded('fleet.enroll', {}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Enrollment)))
     const joined = yield* Deferred.make<void>()

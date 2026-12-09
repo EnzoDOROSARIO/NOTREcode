@@ -2,7 +2,7 @@ import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { inProcessComputePlugin } from '@maocode/compute-local'
-import { type Coordinator, fleetPlugin, makeCoordinator } from '@maocode/fleet'
+import { type Coordinator, fleetPlugin } from '@maocode/fleet'
 import { type KernelShape, makeKernel, type Plugin } from '@maocode/kernel'
 import { memoryUsageStore, usagePlugin } from '@maocode/observability'
 import { runsPlugin } from '@maocode/runs'
@@ -12,6 +12,7 @@ import { Effect, FileSystem, Layer, Path } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
 import { computePlugin, type ComputeOptions } from '../src/index.ts'
+import { makeTestCoordinator } from '@maocode/fleet/testing'
 
 /** Provided once per test, as an entry point would. */
 export const platformLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom, NodeSocket.layerWebSocketConstructor)
@@ -60,5 +61,4 @@ export const boot = Effect.fn('compute test boot')(function* (input: {
   return kernel
 })
 
-// A 1 MiB free-disk floor: the 8 GiB production default refuses every worker whose temp home sits on a small tmpfs.
-export const coordinator = makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, minFreeDiskBytes: 1024 * 1024 })
+export const coordinator = makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })

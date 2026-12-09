@@ -3,9 +3,10 @@ import { makeKernel } from '@maocode/kernel'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { fleetEnroll, fleetPlugin, fleetRun, takeSnapshot } from '../src/index.ts'
-import { type Coordinator, makeCoordinator } from '../src/coordinator.ts'
+import { type Coordinator } from '../src/coordinator.ts'
 import { runWorker } from '../src/worker.ts'
 import { live } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 const mib = 1024 * 1024
 
@@ -24,7 +25,7 @@ const makeWorkspaceWith = Effect.fn('limits fixture')(function* (files: Readonly
 
 /** A coordinator with one in-process worker over a real loopback socket; no OS process, no time-based wait. */
 const startOne = Effect.fn('limits cluster')(function* (caps: { readonly maxSnapshotMb?: number; readonly maxFileMb?: number }) {
-  const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+  const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
   const setup = yield* Layer.build(Layer.merge(Workspace.layer('/limits-installation'), ShellJobs.layer))
   const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator, ...caps })]).pipe(Effect.provide(setup))
   const enrollment = yield* kernel.invoke(fleetEnroll, {})

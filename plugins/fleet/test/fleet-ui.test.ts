@@ -9,9 +9,9 @@ import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { fleetCandidates, fleetHosts, fleetHostSet } from '../src/contracts.ts'
-import { makeCoordinator } from '../src/coordinator.ts'
 import { fleetPlugin } from '../src/plugin.ts'
 import { live, startCluster } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
  * The Fleet panel and its status-bar count, mounted as the page mounts them, against a real coordinator with one real
@@ -69,7 +69,7 @@ describe('fleet web surface', () => {
     () =>
       live(
         Effect.gen(function* () {
-          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+          const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           const services = yield* Layer.build(Layer.merge(Workspace.layer('/fleet-installation'), ShellJobs.layer))
           const kernel = yield* makeKernel([layoutPlugin(), toolsCorePlugin(), fleetPlugin({ coordinator })]).pipe(Effect.provide(services))
           const fleet = (yield* kernel.invoke(uiContributions, {})).filter(entry => entry.plugin === 'fleet')
@@ -183,7 +183,7 @@ describe('fleet web surface', () => {
     () =>
       live(
         Effect.gen(function* () {
-          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+          const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           const services = yield* Layer.build(Layer.merge(Workspace.layer('/fleet-installation'), ShellJobs.layer))
           const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator, tokenTtlMs: 1_500 })]).pipe(Effect.provide(services))
           const surface = yield* pluginSlots({

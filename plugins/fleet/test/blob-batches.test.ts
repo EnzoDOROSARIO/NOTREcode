@@ -2,10 +2,10 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Effect, FileSystem, Layer, Path, Ref } from 'effect'
-import { makeCoordinator } from '../src/coordinator.ts'
 import { fleetEnroll, fleetPlugin, fleetRun } from '../src/index.ts'
 import { runWorker } from '../src/worker.ts'
 import { live } from './cluster.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
 
 const batchBytes = 64 * 1024
 const fileCount = 40
@@ -38,7 +38,7 @@ const makeWideWorkspace = Effect.fn('blob batches fixture')(function* () {
 
 /** A coordinator batching at `blobBatchBytes`, and one in-process worker over a real loopback socket that records its frames. */
 const startOne = Effect.fn('blob batches cluster')(function* () {
-  const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, blobBatchBytes: batchBytes })
+  const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, blobBatchBytes: batchBytes })
   const setup = yield* Layer.build(Layer.merge(Workspace.layer('/blob-batches-installation'), ShellJobs.layer))
   const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator })]).pipe(Effect.provide(setup))
   const enrollment = yield* kernel.invoke(fleetEnroll, {})

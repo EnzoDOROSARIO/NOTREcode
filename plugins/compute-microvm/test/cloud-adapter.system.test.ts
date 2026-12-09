@@ -3,11 +3,12 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { computeAdapterCreate, computeAdapterDestroy, computeAdapterStart, computePlugin, computeProviders } from '@maocode/compute'
-import { fleetEnroll, fleetPlugin, fleetRun, makeCoordinator } from '@maocode/fleet'
+import { fleetEnroll, fleetPlugin, fleetRun } from '@maocode/fleet'
 import { makeKernel } from '@maocode/kernel'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Option, Path, Redacted } from 'effect'
 import { cloudIsolation, MicrovmCloudCli, microvmCloudPlugin, type MicrovmCloudPluginOptions } from '../src/index.ts'
+import { makeTestCoordinator } from '@maocode/fleet/testing'
 
 /**
  * The managed-backend adapter: a libkrun microVM on Microsandbox's cloud, driven through the pinned `msb` CLI. The claims
@@ -172,8 +173,7 @@ const boot = Effect.fn('cloud adapter boot')(function* (input: {
   readonly cloud: (coordinatorUrl: string) => MicrovmCloudPluginOptions
 }) {
   const path = yield* Path.Path
-  // A 1 MiB free-disk floor: 8 GiB is the production default, and the scratch volume under a test is smaller.
-  const coordinator = yield* makeCoordinator({ leaseTtlMs: 30_000, heartbeatMs: 250, minFreeDiskBytes: 1024 * 1024 })
+  const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 30_000, heartbeatMs: 250 })
   const storage = yield* Layer.build(SqlitePlatform.node({ filename: input.dir.db }))
   const kernel = yield* makeKernel([
     fleetPlugin({ coordinator }),
