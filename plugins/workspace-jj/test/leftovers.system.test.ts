@@ -315,7 +315,7 @@ describe.concurrent('leftovers kind jj-workspace', () => {
             [false, false],
           ],
         )
-        assert.include(removed.outcomes[1]?.message ?? '', 'Land those changes')
+        assert.include(removed.outcomes[1]?.message ?? '', 'nothing durable keeps')
         // Its folder was deleted by the test, so the reap forgot the workspace and had no folder left to delete.
         assert.strictEqual(removed.outcomes[0]?.message, 'Workspace forgotten.')
         assert.isTrue(yield* fs.exists(holding), 'a workspace holding unlanded work is never removed')
@@ -396,7 +396,7 @@ describe.concurrent('leftovers kind jj-workspace sees ignored files', () => {
           olderThanDays: 0,
         })
         assert.isFalse(removed.outcomes[0]?.removed)
-        assert.include(removed.outcomes[0]?.message ?? '', 'Move or delete them first')
+        assert.include(removed.outcomes[0]?.message ?? '', 'save them first')
         assert.isTrue(yield* fs.exists(holding), 'a workspace holding ignored files is never removed')
         assert.strictEqual(yield* fs.readFileString(path.join(holding, '.env')), 'copied\n')
       }).pipe(Effect.provide(services)),

@@ -60,7 +60,7 @@ const whereOf = (record: OwnedRecord): string =>
   record.worker === null && record.epoch === null ? '' : ` on worker ${record.worker ?? 'unnamed'}, epoch ${record.epoch ?? 'unnamed'}`
 
 /** Why the preview calls a record blocked: nothing removal could prove it started. */
-const unprovedBlocker = 'No recorded command line or marked folder proves what to remove.'
+const unprovedBlocker = 'This record has neither a pid nor a marked folder: it cannot prove what to remove. Delete the leftover yourself.'
 
 /**
  * The one proof test the preview, its explanation and removal share: a pid together with the command line recorded at

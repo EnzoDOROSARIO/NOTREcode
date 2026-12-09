@@ -298,7 +298,7 @@ describe('the ownership ledger', () => {
           assert.deepStrictEqual(
             listed.items.map(entry => [entry.id, entry.removable, entry.blocker]).sort((left, right) => String(left[0]).localeCompare(String(right[0]))),
             [
-              ['owned:job/shell-1', false, 'No recorded command line or marked folder proves what to remove.'],
+              ['owned:job/shell-1', false, 'This record has neither a pid nor a marked folder: it cannot prove what to remove. Delete the leftover yourself.'],
               ['owned:server/dev-server', true, null],
             ],
           )
@@ -309,7 +309,7 @@ describe('the ownership ledger', () => {
               id: 'owned:job/shell-1',
               removed: false,
               // The receipt carries the owner's blocker line; removal changes nothing and says why.
-              message: 'No recorded command line or marked folder proves what to remove.',
+              message: 'This record has neither a pid nor a marked folder: it cannot prove what to remove. Delete the leftover yourself.',
             },
           ])
           // Nothing was removed, so the preview still holds both rows.
