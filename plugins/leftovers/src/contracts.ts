@@ -309,8 +309,10 @@ export const leftoversRemove = defineOperation({
       description: 'The ids leftovers.list returned.',
     }),
     confirm: Schema.Literal(true).annotate({ description: 'Must be true: this removes what the ids name.' }),
-    /** The token `leftovers.preview` answered for the same ids: a selection that moved returns a fresh receipt and changes nothing. */
-    expectedToken: Schema.optionalKey(Schema.String),
+    expectedToken: Schema.optionalKey(Schema.String).annotate({
+      description:
+        'The token `leftovers.preview` answered for the same ids: a selection that moved returns a fresh receipt and changes nothing. Omitted skips the staleness check.',
+    }),
     olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
       description: 'The grace period the preview used. Default: the configured threshold.',
     }),
@@ -442,7 +444,9 @@ export const leftoversPreview = defineOperation({
   description:
     'The receipt of a proposed `land`, `abandon`, `rescue` or `remove` over the ids `leftovers.list` returned: the exact items, the steps in order, the bytes it would free, what is blocked and why, and a token the write takes back so a receipt cannot act on a world that moved. Changes nothing. Read-only.',
   input: Schema.Struct({
-    action: LeftoverAction,
+    action: LeftoverAction.annotate({
+      description: 'What to review: land keeps the work on a bookmark, abandon drops it, rescue copies the ignored files, remove deletes the copy.',
+    }),
     ids: Schema.Array(LeftoverId).check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({ description: 'The ids to review.' }),
     olderThanDays: confirmed.olderThanDays,
     project: confirmed.project,
@@ -529,8 +533,9 @@ export const leftoversRescue = defineOperation({
   description: `Copies the ignored files a leftover holds (a .env, a local config, downloaded data) into a folder the caller names, so removing the copy cannot destroy them; answers each file it saved. ${humanOnly}`,
   input: Schema.Struct({
     ...confirmed,
-    /** Where to copy them; omitted uses `<home>/leftovers/rescued/<id>`. */
-    destination: Schema.optionalKey(Schema.String),
+    destination: Schema.optionalKey(Schema.String).annotate({
+      description: 'The folder to copy the files into; omitted uses `<home>/leftovers/rescued/<id>`.',
+    }),
   }),
   output: Schema.Struct({
     results: Schema.Array(ActionResult),

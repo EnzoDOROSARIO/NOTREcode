@@ -37,7 +37,7 @@ describe('the leftovers built-in', () => {
             assert.deepInclude(entry('leftovers.scan'), { _tag: 'Internal' })
             assert.deepInclude(entry('leftovers.reap'), { _tag: 'Internal' })
 
-            // Its Settings section is the plugin's own Effect UI island (`./ui/leftovers`), contributed by the plugin
+            // Its Settings section is the plugin's own Effect UI island (`./ui/settings`), contributed by the plugin
             // itself: the built-in serves no `ui/` folder for it any more.
             const sections = (yield* kernel.invoke(uiContributions, {})).filter(entry => entry._tag === 'SettingsSection')
             assert.deepInclude(sections, {
@@ -47,9 +47,10 @@ describe('the leftovers built-in', () => {
               title: 'Leftovers',
               group: 'plugins',
               category: 'data',
-              keywords: 'cleanup worktrees processes',
+              keywords: 'cleanup worktrees processes grace period auto-scan',
+              description: 'Grace period, the kinds to list, and auto-scan.',
               icon: 'trash',
-              source: { _tag: 'Island', module: '@maocode/leftovers/ui/leftovers' },
+              source: { _tag: 'Island', module: '@maocode/leftovers/ui/settings' },
             })
 
             // The ownership ledger and the runs and artifacts built-ins are on by default: their kinds answer `ok` (the

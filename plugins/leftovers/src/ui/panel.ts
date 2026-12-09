@@ -1009,7 +1009,7 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
         ),
       ),
       receipt.action === 'abandon'
-        ? h.p.class(styles.note).children('Reversible: the repository’s own operation log brings these commits back (Undo, or vcs.undo).')
+        ? h.p.class(styles.note).children('Reversible: the repository’s own operation log brings these commits back with Undo.')
         : [],
       receipt.action === 'remove'
         ? h.p.class(styles.note).children('Cannot be undone. A copy that still holds work cannot run this: land or abandon it first.')
