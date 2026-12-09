@@ -1,6 +1,6 @@
 import { AlertRecipients, Budget } from '@maocode/budgets/contracts'
 import type { EventBus } from '@maocode/events-bus'
-import { definePlugin, type Kernel, type Plugin } from '@maocode/kernel'
+import { BootTrace, definePlugin, type Kernel, type Plugin } from '@maocode/kernel'
 // Contracts only: the inbox plugin itself is imported lazily inside its built-in entry.
 import { NotificationCategory, type NotificationChannel } from '@maocode/inbox/contracts'
 import { inAppChannel, routeNotification, type RouteOutcome } from '@maocode/notification-routing/contracts'
@@ -1024,7 +1024,7 @@ export const resolveBuiltins = (options: {
     const kept = only === undefined ? enabledIds : withoutOrphans(withRequirements([...enabledIds].filter(id => only.includes(id))))
     const enabled = options.builtins.filter(entry => kept.has(entry.id))
     const attempted = yield* Effect.forEach(enabled, entry =>
-      entry.resolve(builtinConfig(entry, options.config)).pipe(
+      BootTrace.phase('plugin resolve', entry.resolve(builtinConfig(entry, options.config)), entry.id).pipe(
         Effect.map(plugins => ({ id: entry.id, plugins, installed: true })),
         // A build that does not ship the entry's package boots without it (golden rule 1); `plugins.list` shows it as
         // enabled but not serving.

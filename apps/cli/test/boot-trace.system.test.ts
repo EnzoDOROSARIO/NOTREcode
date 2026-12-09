@@ -62,6 +62,8 @@ describe('the opt-in boot phase table', () => {
             assert.include(traced.stderr, phase, `${phase} is a row of the table`)
           // Each plugin's setup is its own row, named by the plugin.
           assert.match(traced.stderr, / {2}plugin setup +\d+\.\d {2}threads\b/u)
+          // So is each built-in entry's resolve (config decode and import), named by the entry.
+          assert.match(traced.stderr, / {2}plugin resolve +\d+\.\d {2}threads\b/u)
 
           const help = yield* mao(['--help'], { MAOCODE_BOOT_TRACE: '1' })
           assert.strictEqual(help.exitCode, 0, help.stderr)
