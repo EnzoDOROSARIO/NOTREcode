@@ -65,10 +65,14 @@ export const makeReadLedger = (options: { readonly readAt?: boolean; readonly st
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
       const owner = ownerOf(invocation)
+      const current = versionOf(info)
       const kept = owners.get(owner)?.get(absolute)
-      const receipt = kept === undefined && store !== undefined ? yield* store.receipt(owner, absolute) : kept
+      if (kept !== undefined && sameVersion(kept, current)) return undefined
+      // A stale receipt here may be newer in the store: another process resumed this thread and wrote the file since.
+      const stored = store === undefined ? undefined : yield* store.receipt(owner, absolute)
+      const receipt = stored ?? kept
       if (receipt === undefined) return 'never-read' as const
-      return sameVersion(receipt, versionOf(info)) ? undefined : ('changed-since-read' as const)
+      return sameVersion(receipt, current) ? undefined : ('changed-since-read' as const)
     })
 
   /**

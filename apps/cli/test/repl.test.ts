@@ -252,12 +252,12 @@ describe('mao repl approvals from another terminal', () => {
         assert.include(yield* repl.stderr, 'changed since you read it', 'the REPL refuses to approve a call it did not show')
         const after = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'list'] })
         assert.match(after.stdout, / waitingApproval +agent\.turn /, 'the run still waits on the call nobody here read')
-        assert.strictEqual(yield* dirs.read('notes.txt'), 'hello world\n')
+        assert.strictEqual(yield* dirs.read('notes.txt'), 'goodbye world\n', 'only the edit approved elsewhere applied')
 
         // The refusal printed the new call, so the next /approve answers that one.
         yield* repl.send('/approve')
         yield* lineWithin('Edited.', 'the second /approve ran the call the REPL showed last')
-        assert.strictEqual(yield* dirs.read('notes.txt'), 'hello there\n')
+        assert.strictEqual(yield* dirs.read('notes.txt'), 'goodbye there\n')
       }),
     90_000,
   )
