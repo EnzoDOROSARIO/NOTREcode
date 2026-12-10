@@ -962,7 +962,13 @@ const makeEngine = (options: {
     Effect.gen(function* () {
       const row = yield* load(runId)
       const view = RunLifecycle.read(row.snapshot)
-      if (RunLifecycle.isFinal(view.state) || view.state === 'running') return summary(row)
+      if (RunLifecycle.isFinal(view.state)) return summary(row)
+      if (view.state === 'running') {
+        // A live drive applies the signal at its next activity boundary; a run whose drive is gone has none, so the
+        // signal is applied here or a cancel would be recorded and never seen.
+        if (row.lease_until !== null && row.lease_until > (yield* Clock.currentTimeMillis)) return summary(row)
+        return Option.getOrElse(yield* settleDriverless(runId), () => summary(row))
+      }
       if (view.state === 'waitingApproval' && view.pendingApproval?.live === true) {
         // The drive that asked still holds the run and reads the answer itself: driving it again would start a second
         // body beside it. Only a wait whose driver is gone is settled here.
@@ -974,6 +980,32 @@ const makeEngine = (options: {
       }
       return yield* exclusiveAdvance(runId, { rePin: false, steal: false })
     })
+
+  /**
+   * A `running` run no drive holds (its process ended): claims it if no live lease or driver here has it, and applies
+   * its pending signals without driving the body, so a cancel settles it. `None` when a live driver holds it.
+   */
+  const settleDriverless = (runId: string) =>
+    exclusiveIfFree(
+      runId,
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const claimed = yield* journal.claim({ runId, owner, leaseMillis, respectLease: true })
+        if (Option.isNone(claimed)) return Option.none<RunSummary>()
+        const epoch = claimed.value
+        yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
+        const row = yield* load(runId)
+        const cursor = makeCursor(row, epoch, kernel)
+        yield* cursor.drain
+        const settled = yield* load(runId)
+        yield* afterSettled(settled, epoch, pinOf(row))
+        yield* settlePin(settled)
+        return Option.some(summary(yield* load(runId)))
+      }).pipe(Effect.scoped),
+    ).pipe(
+      Effect.map(Option.flatten),
+      Effect.tap(run => (Option.isSome(run) ? notifyParent(run.value) : Effect.void)),
+    )
 
   /**
    * A live approval wait whose drive is gone (the process that asked ended, a restart): nothing can hand the answer to
