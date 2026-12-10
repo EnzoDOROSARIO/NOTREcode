@@ -5,11 +5,11 @@ import { CurrentInvocation, Kernel } from '@maocode/kernel'
 import { modelsPlugin, scriptedModels } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
-import { type Message, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
+import { type Message, messagesList, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
 import { human } from '@maocode/kernel-test/invocation'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Queue, Schema, type Scope, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { expandWake, type Fire, triggersList, triggersPlugin, triggersRun, wakeMe } from '../src/index.ts'
+import { expandWake, type Fire, triggersFire, triggersList, triggersPlugin, triggersRun, wakeMe } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -93,6 +93,26 @@ describe('wake', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime twice on one SQLite home.
     10_000,
+  )
+
+  it.effect('a wake whose turn cannot start posts nothing to the thread and records why in the fire', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'wake an absent agent' })
+          const woken = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', agent: 'ghost', message: 'Check the deploy.' })
+          const fire = yield* kernel.invoke(triggersFire, { id: woken.trigger.id })
+          assert.strictEqual(fire.outcome, 'failed')
+          assert.include(fire.reason, 'the Wake action failed')
+          const page = yield* kernel.invoke(messagesList, { thread: thread.id })
+          assert.deepStrictEqual(page.messages.map(textOf), [], 'no turn started, so the wake left no message behind')
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
   it('expands every `wake … on …` form into one trigger spec', () => {

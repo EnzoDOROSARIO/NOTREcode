@@ -1,6 +1,5 @@
 import { CurrentInvocation, type Invocation, Kernel, type Participant, withInvocation } from '@maocode/kernel'
 import { runsGet, runsList, runsSignal, runsStart } from '@maocode/runs'
-import { messagesSend } from '@maocode/threads/contracts'
 import { Clock, Effect, Option, Schema, type Scope } from 'effect'
 import {
   type Fire,
@@ -30,7 +29,7 @@ const triggerParticipant = (trigger: Trigger): Participant => ({
 
 const TurnInput = Schema.Struct({ agent: Schema.optionalKey(Schema.String), model: Schema.optionalKey(Schema.String) })
 const decodeTurnInput = Schema.decodeUnknownOption(TurnInput)
-const AgentRunOutput = Schema.Struct({ runId: Schema.String, started: Schema.Boolean, state: Schema.String })
+const AgentRunOutput = Schema.Struct({ runId: Schema.String, started: Schema.Boolean, state: Schema.String, messageId: Schema.optionalKey(Schema.String) })
 const decodeAgentRun = Schema.decodeUnknownEffect(AgentRunOutput)
 const toJson = Schema.decodeUnknownEffect(Schema.Json)
 const PublishedEvent = Schema.Struct({ seq: Schema.Number, at: Schema.Number, source: Schema.String })
@@ -112,31 +111,24 @@ export const makePipeline = (options: {
       switch (action._tag) {
         case 'Wake': {
           const text = Template.renderText(action.message ?? 'Woken by trigger "{{trigger.name}}": {{event.summary}}', context)
-          const message = yield* kernel.invoke(messagesSend, {
-            thread: action.threadId,
-            parts: [
-              { _tag: 'Text', text },
-              {
-                _tag: 'Extension',
-                kind: 'trigger.fire',
-                data: {
-                  triggerId: trigger.id,
-                  trigger: trigger.name,
-                  fire: Template.render('{{fire}}', context),
-                  event: Template.render('{{event}}', context),
-                },
-              },
-            ],
-          })
-          yield* produced(`message:${message.id}`)
+          const parts = [
+            { _tag: 'Text', text },
+            {
+              _tag: 'Extension',
+              kind: 'trigger.fire',
+              data: { triggerId: trigger.id, trigger: trigger.name, fire: Template.render('{{fire}}', context), event: Template.render('{{event}}', context) },
+            },
+          ] satisfies Json
           const remembered = yield* lastAgent(action.threadId)
           const agent = action.agent ?? remembered.agent
           const model = action.model ?? remembered.model
+          // agent.run posts the wake only once the turn starts or joins one, so a refused wake leaves no message behind.
           const started = yield* kernel
-            .invokeEncoded('agent.run', Template.present({ threadId: action.threadId, agent, model }))
+            .invokeEncoded('agent.run', Template.present({ threadId: action.threadId, agent, model, message: { parts } }))
             .pipe(Effect.flatMap(decodeAgentRun))
+          if (started.messageId !== undefined) yield* produced(`message:${started.messageId}`)
           yield* produced(`run:${started.runId}`)
-          return { messageId: message.id, runId: started.runId, started: started.started, agent: agent ?? null } satisfies Json
+          return { messageId: started.messageId ?? null, runId: started.runId, started: started.started, agent: agent ?? null } satisfies Json
         }
         case 'StartRun': {
           // The run is driven in the background; the fire records its id at once (runs.start is idempotent on it).

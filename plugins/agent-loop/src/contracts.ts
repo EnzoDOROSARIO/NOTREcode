@@ -2,7 +2,7 @@ import { BusLagged } from '@maocode/events-bus'
 import { defineOperation, StreamStopped } from '@maocode/kernel'
 import { AccountChoice, ModelId, ReasoningEffort } from '@maocode/models/contracts'
 import { RunState, StoppedBy } from '@maocode/runs/contracts'
-import { MessageAttachmentFailed, ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@maocode/threads/contracts'
+import { MessageAttachmentFailed, MessagePart, ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
 
 import { agentContextInject } from './context-injection-contracts.ts'
@@ -189,8 +189,12 @@ export const agentRun = defineOperation({
       description:
         'External CLI runtimes (Claude Code, Codex, …) start a new CLI session for this turn instead of resuming the one the thread stored; the next run resumes the new one. The native loop ignores it. Ignored when the call joins an active turn.',
     }),
+    message: Schema.optionalKey(Schema.Struct({ parts: Schema.Array(MessagePart) })).annotate({
+      description:
+        'A message posted as the caller only once the turn starts or joins the active one, so a refused run (unknown agent, missing model, archived thread) leaves nothing in the thread. A wake posts its prompt this way.',
+    }),
   }),
-  output: Schema.Struct({ runId: Schema.String, started: Schema.Boolean, state: RunState }),
+  output: Schema.Struct({ runId: Schema.String, started: Schema.Boolean, state: RunState, messageId: Schema.optionalKey(Schema.String) }),
   error: Schema.Union([AgentNotFound, AgentModelMissing, NothingToRun, AgentLoopFailure, ...ThreadErrors]),
   // External runtimes (Claude Code, Codex) contribute impls matched on their agent ids; the native loop serves the rest.
   matchKey: input => input.agent ?? 'default',

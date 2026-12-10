@@ -333,19 +333,23 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           const agent = yield* settings.agent(named)
           const { preset, model } = yield* turnChoice({ threadId: input.threadId, agent, requested: input.model })
           const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
+          // The caller's message is posted under the claim, once nothing refuses the turn: a refused run leaves no message.
+          const post = (message: NonNullable<typeof input.message>) =>
+            Effect.map(kernel.invoke(messagesSend, { thread: thread.id, parts: message.parts }), posted => ({ messageId: posted.id }))
           const claimed = yield* lockFor(thread.id).withPermit(
             Effect.gen(function* () {
               const running = yield* runningTurn(thread.id)
-              if (Option.isSome(running)) return { _tag: 'Joined' as const, ...running.value }
+              const posted = input.message === undefined ? {} : yield* post(input.message)
+              if (Option.isSome(running)) return { _tag: 'Joined' as const, ...running.value, posted }
               const since = yield* lastOwnSeq(thread.id, agent)
               if (!(yield* hasPending({ threadId: thread.id, seenThrough: since, selfId: agent.participantId })))
                 return yield* new NothingToRun({ thread: thread.id, hint: 'Post a message with messages.send (or agent.steer), then call agent.run.' })
               const runId = input.runId ?? crypto.randomUUID()
               active.set(thread.id, runId)
-              return { _tag: 'Claimed' as const, runId }
+              return { _tag: 'Claimed' as const, runId, posted }
             }),
           )
-          if (claimed._tag === 'Joined') return { runId: claimed.runId, started: false, state: claimed.state }
+          if (claimed._tag === 'Joined') return { runId: claimed.runId, started: false, state: claimed.state, ...claimed.posted }
           const plain: TurnInput = {
             threadId: thread.id,
             agent: agent.id,
@@ -364,7 +368,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
             if (input.parentRunId !== undefined) created.parentRunId = input.parentRunId
             yield* kernel.invoke(runsStart, created)
             yield* Effect.forkIn(follow(withParent({ runId: claimed.runId, turn, agent }, input.parentRunId)), forkScope)
-            return { runId: claimed.runId, started: true, state: 'queued' as const }
+            return { runId: claimed.runId, started: true, state: 'queued' as const, ...claimed.posted }
           }
           const waitInput: MutableRunStart = { kind: turnRunKind, input: turn, threadId: thread.id, runId: claimed.runId }
           if (input.parentRunId !== undefined) waitInput.parentRunId = input.parentRunId
@@ -376,7 +380,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               }),
             ),
           )
-          return { runId: run.runId, started: true, state: run.state }
+          return { runId: run.runId, started: true, state: run.state, ...claimed.posted }
         }).pipe(Effect.catchTag(runErrorTags, runsFailure))
 
       const loadTurn = (runId: string) =>

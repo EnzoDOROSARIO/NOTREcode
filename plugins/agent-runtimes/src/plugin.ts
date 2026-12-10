@@ -274,6 +274,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             Config.withDefault(false),
             Effect.orElseSucceed(() => false),
           )
+          // The caller's message is posted under the claim, once nothing refuses the turn: a refused run leaves no message.
+          const post = (message: NonNullable<typeof input.message>) =>
+            Effect.map(kernel.invoke(messagesSend, { thread: thread.id, parts: message.parts }), posted => ({ messageId: posted.id }))
           const claimed = yield* lockFor(thread.id).withPermit(
             Effect.gen(function* () {
               // The claim under this lock is read before the journal: a caller that arrives while the first one is waiting
@@ -283,11 +286,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 pending === undefined
                   ? yield* activeRun(thread.id, definition.id)
                   : { runId: pending.runId, state: yield* claimedState(pending.runId), execution: pending.execution }
-              if (running !== null) {
-                if (input.execution !== undefined && !sameExecution(input.execution, running.execution))
-                  return yield* joinRefusal(running.runId, input.execution, running.execution)
-                return { _tag: 'Joined' as const, ...running }
-              }
+              if (running !== null && input.execution !== undefined && !sameExecution(input.execution, running.execution))
+                return yield* joinRefusal(running.runId, input.execution, running.execution)
+              const posted = input.message === undefined ? {} : yield* post(input.message)
+              if (running !== null) return { _tag: 'Joined' as const, ...running, posted }
               const messages = yield* ExternalThreadHistory.messages(thread.id)
               const after = ExternalThreadHistory.lastOwnSeq(messages, definition.id)
               const through = ExternalThreadHistory.pendingThrough(messages, { after, agent: definition.id })
@@ -318,6 +320,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               return {
                 _tag: 'Claimed' as const,
                 runId,
+                posted,
                 after,
                 through,
                 session,
@@ -327,7 +330,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               }
             }),
           )
-          if (claimed._tag === 'Joined') return { runId: claimed.runId, started: false, state: claimed.state }
+          if (claimed._tag === 'Joined') return { runId: claimed.runId, started: false, state: claimed.state, ...claimed.posted }
           /** The model choice the turn froze: it rides along only when one was made, so an unselected model stays unset. */
           const choice = choiceOf(input.model, claimed.selectedModel)
           const unbound: typeof ExternalTurnInput.Type = {
@@ -362,10 +365,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               startRun.pipe(Effect.catchCause(cause => Effect.logWarning('external agent turn failed outside its run; inspect it with runs.get', cause))),
               forkScope,
             )
-            return { runId: claimed.runId, started: true, state: 'queued' as const }
+            return { runId: claimed.runId, started: true, state: 'queued' as const, ...claimed.posted }
           }
           const run: RunSummary = yield* startRun
-          return { runId: run.runId, started: true, state: run.state }
+          return { runId: run.runId, started: true, state: run.state, ...claimed.posted }
         })
 
       // The CLI's own tools read like maocode's in the timeline: this runtime declares its protocol's rows.
