@@ -307,11 +307,13 @@ export const computePlugin = (options: ComputeOptions = {}) =>
           yield* invoke(fleetDrain, { workerId: machine.workerId, timeoutMs: drainTimeoutMs, confirm: true }).pipe(
             Effect.ignore({ log: 'Warn', message: `compute could not drain the worker of ${machine.id}; the release destroys it anyway` }),
           )
+        yield* destroy(machine.id, machine.provider, (yield* machineOf(machine.id)).handle)
+        // After the destroy: cancelling a run nobody drives settles it at once, and its undo would read this release's
+        // drain as a failed provisioning and end the machine failed instead of released.
         if (machine.state !== 'ready' && machine.state !== 'draining' && machine.runId !== null)
           yield* invoke(runsCancel, { runId: machine.runId, reason: input.reason }).pipe(
-            Effect.ignore({ log: 'Warn', message: `compute could not cancel run ${machine.runId} of ${machine.id}; the release destroys it anyway` }),
+            Effect.ignore({ log: 'Warn', message: `compute could not cancel run ${machine.runId} of ${machine.id}; its machine is already destroyed` }),
           )
-        yield* destroy(machine.id, machine.provider, (yield* machineOf(machine.id)).handle)
         return (yield* machineOf(machine.id)).machine
       })
 

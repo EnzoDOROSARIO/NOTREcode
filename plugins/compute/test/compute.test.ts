@@ -319,7 +319,7 @@ describe('compute', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           assert.isFalse(yield* fs.exists(path.join(dir.homes, 'm6')))
-          // The stranded run holds a cancel signal; the next drive (boot recovery) settles it without provisioning again.
+          // The release cancelled the stranded run; recovery finds nothing to resume and provisions nothing again.
           yield* kernel.invoke(runsRecover, {})
           assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'compute-provision-m6' })).state, 'cancelled')
           assert.strictEqual((yield* kernel.invoke(computeGet, { machineId: 'm6' })).state, 'released')
