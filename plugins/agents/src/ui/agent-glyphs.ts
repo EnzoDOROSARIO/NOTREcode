@@ -1,5 +1,5 @@
 import { css } from '@maocode/design/css'
-import { Identity } from '@maocode/web-plugin/design'
+import { Identity } from '@maocode/web-plugin/identity'
 import { iconMasks } from '@maocode/web-plugin/icons'
 
 /**
