@@ -1010,7 +1010,11 @@ export interface ElsewherePlace {
   readonly runs: number
 }
 
-const settledRunStates: ReadonlyArray<RunState> = [...RunStates.terminal, 'paused']
+/**
+ * A cached row's run is settled only when the lifecycle says so. `paused` is not: it is work waiting for a person, which
+ * is why a paused row reads `running` here just as the live probe lists it (2026-12-10).
+ */
+const settledRunStates: ReadonlyArray<RunState> = [...RunStates.terminal]
 
 const threadPlace = (kind: 'thread' | 'team', source: string, row: typeof ElsewhereThread.Type): ElsewherePlace => {
   const active = row.state !== null && !settledRunStates.includes(row.state)

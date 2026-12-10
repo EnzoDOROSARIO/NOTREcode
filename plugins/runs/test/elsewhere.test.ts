@@ -233,6 +233,26 @@ const withOfflineClient = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   )
 
 describe('runs.elsewhere', () => {
+  it.effect('a cached row whose run is paused is outstanding: its place reads running, not idle', () =>
+    Effect.sync(() => {
+      const report = {
+        servers: [],
+        machines: [],
+        workers: [],
+        shared: [{ owner: 'did:key:z6dpaused', threadId: 'th-paused', title: 'the paused one', state: 'paused' as const, updatedAt: 1 }],
+        team: [],
+        runs: null,
+        unreachable: [],
+      }
+      // A paused run is work waiting for a person: the same reading the live probe takes, so a cached row cannot say
+      // `idle` about a machine that holds unfinished work.
+      assert.deepStrictEqual(
+        elsewherePlaces(report).map(place => [place.id, place.state, place.runs]),
+        [['shared:did:key:z6dpaused:th-paused', 'running', 1]],
+      )
+    }),
+  )
+
   it.effect(
     'with nothing beside the runs plugin served, every place is null and the read still answers',
     () =>
