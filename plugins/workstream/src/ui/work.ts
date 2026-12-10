@@ -668,7 +668,7 @@ const styles = {
     fontSize: 'sm',
     fontWeight: 'medium',
     color: 'fg-muted',
-    '&:not(:hover):not(:focus-within) > [data-work-group-more]:not([aria-expanded="true"])': { opacity: 0 },
+    hoverable: { '&:not(:hover):not(:focus-within) > [data-work-group-more]:not([aria-expanded="true"])': { opacity: 0 } },
     paneCompact: { paddingInline: 1.5 },
     phone: { paddingInline: 1.5, backgroundColor: 'bg' },
   }),
@@ -720,7 +720,7 @@ const styles = {
   /** The li holds the row and its hover overflow, which sits over the row's reserved end. */
   rowItem: css.class({
     position: 'relative',
-    '&:not(:hover):not(:focus-within) > [data-work-row-more]:not([aria-expanded="true"])': { opacity: 0 },
+    hoverable: { '&:not(:hover):not(:focus-within) > [data-work-row-more]:not([aria-expanded="true"])': { opacity: 0 } },
   }),
   /** The row's overflow `…`: shown on hover or focus, at the row's right end; a narrow pane or a phone opens the sheet instead. */
   rowMore: css.class({
