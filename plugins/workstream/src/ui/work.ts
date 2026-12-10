@@ -1458,33 +1458,17 @@ const sourceShort = (row: BoardRow) => {
   return words.length < 2 || !statusLike.has(first.toLowerCase()) ? first : `${last.slice(0, 1).toUpperCase()}${last.slice(1)}`
 }
 
-/** The source most of a group's rows come from (the first such on a tie): its rows leave their tag out (council round 19). */
-const dominantSource = (rows: ReadonlyArray<BoardRow>): string | null => {
-  const counts = new Map<string, number>()
-  for (const row of rows) counts.set(sourceTitle(row), (counts.get(sourceTitle(row)) ?? 0) + 1)
-  let best: string | null = null
-  for (const [title, count] of counts) if (best === null || count > (counts.get(best) ?? 0)) best = title
-  return best
-}
-
 /**
- * The plan or workstream most visible rows share, when it covers more than half of them: the page header names it once and
- * the rows leave it out, so the meta column carries only what differs per row (council round 6). A row from another plan
- * keeps its own name, because that is the signal telling it apart.
+ * The plan or workstream more than half of `rows` come from, else null. The page header names the one most visible rows
+ * share once, and a list group's rows leave out the one most of them share, so the meta column carries only what differs
+ * per row (council rounds 6, 19). A row from another plan keeps its own name, because that is the signal telling it apart;
+ * with no majority every row keeps its name.
  */
-const sharedSource = (rows: ReadonlyArray<BoardRow>): string | null => {
-  if (rows.length === 0) return null
+const majoritySource = (rows: ReadonlyArray<BoardRow>): string | null => {
   const counts = new Map<string, number>()
   for (const row of rows) counts.set(sourceTitle(row), (counts.get(sourceTitle(row)) ?? 0) + 1)
-  let best: string | null = null
-  let bestCount = 0
-  for (const [title, count] of counts) {
-    if (count > bestCount) {
-      best = title
-      bestCount = count
-    }
-  }
-  return best !== null && bestCount * 2 > rows.length ? best : null
+  for (const [title, count] of counts) if (count * 2 > rows.length) return title
+  return null
 }
 
 /**
@@ -1744,14 +1728,14 @@ const rowChips = (h: Html.H<typeof WorkMessage.Type>, row: BoardRow, columns: Me
 
 /** What a list group shares, so a row names only what differs per row (council rounds 15, 16, 19). */
 interface MetaColumns {
-  /** The source most of the group's rows share: only a row from another one names its source (council round 19). */
+  /** The source more than half of the group's rows share: only a row from another one names its source (council round 19). */
   readonly dominant: string | null
   /** Every row of the group counts its rank in one plan, so a bare `#4` is never a duplicate (council round 19). */
   readonly rank: boolean
 }
 
 const metaColumnsOf = (rows: ReadonlyArray<BoardRow>): MetaColumns => ({
-  dominant: dominantSource(rows),
+  dominant: majoritySource(rows),
   rank: new Set(rows.map(rankGroupOf)).size === 1 && rows.some(row => row.stage === 'queued' && rowDate(row) === null),
 })
 
@@ -2917,7 +2901,7 @@ const bodyView = WorkDef.fragment((h, model: WorkModel) => {
       action: { label: 'Clear filters', onPress: WorkMessage.Picked({ patch: { q: '', stage: 'all', kind: 'all', needs: '', thread: '', project: '' } }) },
     })
   const selected = model.board.rows.find(row => keyOf(row) === model.item)
-  const shared = sharedSource(model.board.rows)
+  const shared = majoritySource(model.board.rows)
   return h.div
     .attr('data-work-body', model.view)
     .class(styles.body)
@@ -3141,7 +3125,7 @@ export const WorkNoDeps = WorkDef.make({
   view: (h, model) => {
     const shown = model.board === null || model.view === 'changelog' ? [] : visible(model.board.rows, model)
     // The subtitle names the plan most of the panel's rows share, so a filter never rewrites it (council round 13).
-    const shared = model.view === 'changelog' ? null : sharedSource(model.board?.rows ?? [])
+    const shared = model.view === 'changelog' ? null : majoritySource(model.board?.rows ?? [])
     return h.section
       .attr('id', 'work-panel')
       .attr('data-panel-page', '')
@@ -3229,7 +3213,7 @@ export class WorkRows {
   static readonly changelogDays = changelogDays
   static readonly changelogMarkdown = changelogMarkdown
   static readonly keyOf = keyOf
-  static readonly sharedSource = sharedSource
+  static readonly majoritySource = majoritySource
   static readonly sheetNote = sheetNote
   static readonly sheetFacts = sheetFacts
   static readonly relatedOf = relatedOf

@@ -218,16 +218,16 @@ describe('Workstreams panel', () => {
   it.effect('the source label leaves the rows when most visible rows share one plan, and the sheet drops the title it repeats', () =>
     Effect.sync(() => {
       const samePlan = rows.map(each => ({ ...each, plan: { id: 'pn000001', title: 'Highlighting' } }))
-      assert.strictEqual(WorkRows.sharedSource(samePlan), 'Highlighting', 'one plan for every row: named once')
+      assert.strictEqual(WorkRows.majoritySource(samePlan), 'Highlighting', 'one plan for every row: named once')
       const mixed = [
         row({ id: 'tm000020', text: 'One', stage: 'queued' }),
         row({ id: 'tm000021', text: 'Two', stage: 'queued' }),
         row({ id: 'tm000022', text: 'Three', stage: 'queued', plan: { id: 'pn000002', title: 'Other' } }),
       ]
-      assert.strictEqual(WorkRows.sharedSource(mixed), 'Highlighting', 'two of three rows share one plan: named once')
+      assert.strictEqual(WorkRows.majoritySource(mixed), 'Highlighting', 'two of three rows share one plan: named once')
       const three = [...mixed, row({ id: 'tm000023', text: 'Four', stage: 'queued', plan: null, workstream: { id: 'ws000002', title: 'Asks' } })]
-      assert.strictEqual(WorkRows.sharedSource(three), null, 'half the rows, not most: every row keeps its source')
-      assert.strictEqual(WorkRows.sharedSource([]), null)
+      assert.strictEqual(WorkRows.majoritySource(three), null, 'half the rows, not most: every row keeps its source')
+      assert.strictEqual(WorkRows.majoritySource([]), null)
 
       assert.strictEqual(
         WorkRows.sheetNote({ title: 'Minimap', note: 'Minimap \u2014 queue C; in agent-web-ux' }),
@@ -255,6 +255,22 @@ describe('Workstreams panel', () => {
         'no owner is invented when no thread holds it and it waits on nobody: the strip drops it',
       )
       assert.strictEqual(WorkRows.sheetFacts(rowById('ak000001')).find(fact => fact.key === 'owner')?.value, 'You')
+    }),
+  )
+
+  it.effect('scene: a group with no majority source names every row’s source, the first row’s too', () =>
+    Effect.gen(function* () {
+      const plans = ['Alpha', 'Beta', 'Gamma'].map((title, index) =>
+        row({ id: `bt00000${String(index)}`, text: `Built ${title}`, stage: 'built', plan: { id: `pn00000${String(index)}`, title } }),
+      )
+      const s = yield* HtmlScene.make(WorkNoDeps, {})
+      s.resolve(workUrl.reading, workUrl.defaults)
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '' }))
+        .resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, rows: plans }, now }))
+        .expect(Locator.inside(Locator.attr('data-work-row', 'bt000000'), Locator.attr('data-work-source')))
+        .toHaveText('Alpha')
+        .expect(Locator.attr('data-work-source'))
+        .toHaveCount(3)
     }),
   )
 
