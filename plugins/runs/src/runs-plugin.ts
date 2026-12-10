@@ -284,12 +284,17 @@ interface ProcessDrivers {
   handingOver: boolean
   /** When this process first opened the journal: a lease that lapsed before it is boot recovery's to redrive. */
   bootedAt: number | undefined
+  /**
+   * Runs a recovery pass left to another process's live lease. The recovery watch asks again at that lease's deadline
+   * and redrives the run (long jobs resume), so the lapse sweep leaves these to it instead of failing them.
+   */
+  readonly awaitingRecovery: Set<string>
 }
 
 const driversOf = (sql: SqlClient.SqlClient) => {
   const existing = driverLocks.get(sql)
   if (existing !== undefined) return existing
-  const created: ProcessDrivers = { locks: new Map(), owner: crypto.randomUUID(), handingOver: false, bootedAt: undefined }
+  const created: ProcessDrivers = { locks: new Map(), owner: crypto.randomUUID(), handingOver: false, bootedAt: undefined, awaitingRecovery: new Set() }
   driverLocks.set(sql, created)
   return created
 }
@@ -1479,6 +1484,8 @@ const makeEngine = (options: {
         leased: results.flatMap(result => (result._tag === 'leased' ? [result.lease] : [])),
         parked: [...parkedLegacy],
       }
+      for (const run of [...report.resumed, ...report.drifted, ...report.failed]) options.drivers.awaitingRecovery.delete(run.runId)
+      for (const lease of report.leased) options.drivers.awaitingRecovery.add(lease.runId)
       return report
     }).pipe(Effect.withSpan('runs recover'))
 
@@ -1671,7 +1678,7 @@ const makeEngine = (options: {
       if (options.drivers.handingOver) return
       const lapsed = yield* journal.lapsedRuns({ since: options.drivers.bootedAt ?? now, at: now, limit: 100 })
       yield* Effect.forEach(
-        lapsed,
+        lapsed.filter(({ run_id: runId }) => !options.drivers.awaitingRecovery.has(runId)),
         ({ run_id: runId }) =>
           settleDriverless(runId, { failRunning: true }).pipe(
             Effect.withSpan('run settle lapsed', { attributes: { runId } }),
