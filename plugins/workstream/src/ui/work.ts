@@ -91,8 +91,8 @@ export const WorkMessage = UiSchema.TaggedEnum({
   Selected: { key: Schema.String },
   /** A row took the focus (Tab or a click): j/k go on from it. */
   FocusedRow: { key: Schema.String },
-  /** A key the panel answers (j, k, the arrows, Enter, Escape), outside a text field. */
-  Keyed: { key: Schema.String },
+  /** A key the panel answers: j, k, the arrows and Enter on the row or card `row`; Escape anywhere outside a text field. */
+  Keyed: { key: Schema.String, row: Schema.String },
   /** Show every row of one stage. */
   Expanded: { stage: BoardStage },
   /** Fold or unfold one stage's group in the list, from its header. */
@@ -1893,6 +1893,7 @@ const rowView = WorkDef.fragment((h, model: WorkModel, row: BoardRow, columns: M
         .class(styles.row)
         .on('click', WorkMessage.Selected({ key }))
         .on('focus', WorkMessage.FocusedRow({ key }))
+        .on('keydown', rowKeyHandler(model, key), { preventDefault: true })
         .children(
           // Status leads (council round 13), then the id a person can cite, the title and its chips, then the rail
           // (council round 20). Inside its own group a queued row's glyph says what the header does: the cell stays, empty.
@@ -2145,6 +2146,7 @@ const boardView = WorkDef.fragment((h, model: WorkModel, rows: ReadonlyArray<Boa
                       .class(styles.card)
                       .on('click', WorkMessage.Selected({ key }))
                       .on('focus', WorkMessage.FocusedRow({ key }))
+                      .on('keydown', rowKeyHandler(model, key), { preventDefault: true })
                       .children(
                         // One anatomy on every card (council round 20): one small muted line of its id and short source with
                         // the owner pinned to the top-right corner, the title as the heaviest line, then the footer.
@@ -2420,7 +2422,7 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
               .attr('data-tip', 'Previous item (k)')
               .attr('disabled', at <= 0 ? '' : undefined)
               .class(buttonClasses.iconSm)
-              .on('click', WorkMessage.Keyed({ key: 'k' }))
+              .on('click', WorkMessage.Keyed({ key: 'k', row: model.item }))
               .children(h.span.attr('aria-hidden', 'true').class(`${iconMasks.chevronDown} ${styles.chevronUp}`)),
             h.button
               .attr('type', 'button')
@@ -2429,7 +2431,7 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
               .attr('data-tip', 'Next item (j)')
               .attr('disabled', at === -1 || at >= order.length - 1 ? '' : undefined)
               .class(buttonClasses.iconSm)
-              .on('click', WorkMessage.Keyed({ key: 'j' }))
+              .on('click', WorkMessage.Keyed({ key: 'j', row: model.item }))
               .children(h.span.attr('aria-hidden', 'true').class(iconMasks.chevronDown)),
           ),
         h.span
@@ -2938,26 +2940,38 @@ const bodyView = WorkDef.fragment((h, model: WorkModel) => {
     )
 })
 
-/** Keys the panel answers; any other keeps its default (typing, tabbing, scrolling). */
-const answered = new Set(['j', 'k', 'ArrowDown', 'ArrowUp', 'Enter', 'Escape'])
+/** Keys a focused row or card answers; any other keeps its default (tabbing, scrolling). */
+const rowKeys = new Set(['j', 'k', 'ArrowDown', 'ArrowUp', 'Enter', 'Escape'])
 
-const keyHandler =
+/** Whether Escape has something to close: a menu, the Filters sheet, a resolve step or the item sheet. */
+const escapable = (model: WorkModel) =>
+  model.item !== '' || model.resolving !== '' || model.filtersOpen || model.laneMenu !== '' || model.rowMenu !== '' || model.headerMenu
+
+/** Whether a sheet or menu above the rows has the keys: j/k never walk the rows behind it. */
+const covered = (model: WorkModel) => model.filtersOpen || model.laneMenu !== '' || model.rowMenu !== '' || model.headerMenu
+
+/**
+ * The panel's own keys: Escape, and j/k outside a text field while nothing covers the rows (the sheet's stepper says
+ * `Next item (j)`). Enter and the arrows stay a focused row's: Enter on any other button (Close ask…, Show N more,
+ * Done) presses that button, and an arrow scrolls the sheet.
+ */
+const panelKeys =
   (model: WorkModel) =>
   ({ key, editable, ctrl, meta, alt }: Html.KeyPayload): typeof WorkMessage.Type | undefined => {
-    if (!answered.has(key) || ctrl || meta || alt) return undefined
-    if (editable && key !== 'Escape') return undefined
-    if (
-      key === 'Escape' &&
-      model.item === '' &&
-      model.resolving === '' &&
-      !model.filtersOpen &&
-      model.laneMenu === '' &&
-      model.rowMenu === '' &&
-      !model.headerMenu
-    )
-      return undefined
-    if (key === 'Enter' && model.caret === '') return undefined
-    return WorkMessage.Keyed({ key })
+    if (ctrl || meta || alt) return undefined
+    if (key === 'Escape') return escapable(model) ? WorkMessage.Keyed({ key, row: '' }) : undefined
+    if ((key === 'j' || key === 'k') && !editable && !covered(model) && (model.caret !== '' || model.item !== '')) return WorkMessage.Keyed({ key, row: '' })
+    return undefined
+  }
+
+/** A row's or card's keys: j/k step from it, Enter opens it, Escape closes what is open (the browser sends it no further). */
+const rowKeyHandler =
+  (model: WorkModel, row: string) =>
+  ({ key, ctrl, meta, alt }: Html.KeyPayload): typeof WorkMessage.Type | undefined => {
+    if (!rowKeys.has(key) || ctrl || meta || alt) return undefined
+    if (key === 'Escape') return escapable(model) ? WorkMessage.Keyed({ key, row }) : undefined
+    if (covered(model)) return undefined
+    return WorkMessage.Keyed({ key, row })
   }
 
 const focusRow = (key: string) => HtmlCommand.focus(rowRef(key), () => WorkMessage.Focused())
@@ -3073,7 +3087,7 @@ export const WorkNoDeps = WorkDef.make({
     ShowedLane: ($, { stage }) => $.run(HtmlCommand.scrollIntoView(laneRef(stage), () => WorkMessage.Focused(), { block: 'nearest', inline: 'start' })),
     ToggledRowMenu: ($, { key }) => $.evolve({ laneMenu: '', rowMenu: $.model.rowMenu === key ? '' : key }),
     ClickedCopyLink: $ => $.run(CopyLink.make({})),
-    Keyed: ($, { key }) => {
+    Keyed: ($, { key, row }) => {
       if (key === 'Escape') {
         if ($.model.filtersOpen) return $.evolve({ filtersOpen: false })
         if ($.model.laneMenu !== '') return $.evolve({ laneMenu: '' })
@@ -3084,13 +3098,10 @@ export const WorkNoDeps = WorkDef.make({
         const closed = $.evolve({ item: '', resolving: '', words: '' }).run(workUrl.save({ ...workUrlValues($.model), item: '' }))
         return back === '' ? closed : closed.run(focusRow(back))
       }
-      if (key === 'Enter') {
-        const item = $.model.caret
-        return $.evolve({ item, resolving: '', words: '' }).run(workUrl.save({ ...workUrlValues($.model), item }))
-      }
+      if (key === 'Enter') return $.evolve({ item: row, resolving: '', words: '' }).run(workUrl.save({ ...workUrlValues($.model), item: row }))
       const order = drawnOrder(visible($.model.board?.rows ?? [], $.model), $.model).map(keyOf)
       if (order.length === 0) return $
-      const at = order.indexOf($.model.caret === '' ? $.model.item : $.model.caret)
+      const at = order.indexOf(row === '' ? ($.model.caret === '' ? $.model.item : $.model.caret) : row)
       const step = key === 'j' || key === 'ArrowDown' ? 1 : -1
       const caret = order[at === -1 ? (step === 1 ? 0 : order.length - 1) : Math.min(order.length - 1, Math.max(0, at + step))] ?? ''
       // An open peek follows the caret (Linear's peek under j/k): the next item opens in its place.
@@ -3127,7 +3138,7 @@ export const WorkNoDeps = WorkDef.make({
       .attr('data-panel-page', '')
       .attr('aria-busy', String(model.busy))
       .class(`${panelClasses.page} ${styles.fill}`)
-      .on('keydown', keyHandler(model), { preventDefault: true })
+      .on('keydown', panelKeys(model), { preventDefault: true })
       .children(
         h.div.class(`${styles.headerFrame} ${model.item === '' ? '' : styles.hideOnPhone}`).children(
           PanelParts.header(h, {

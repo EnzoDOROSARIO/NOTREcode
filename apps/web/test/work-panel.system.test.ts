@@ -503,6 +503,8 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
             yield* workShot(page, `work-${viewport.name}-02-peek.png`)
             yield* pressKey(page, 'j')
             yield* seeAttached(page, '[data-work-detail="p5b6ng1z"]')
+            // j hands the focus to the row it stepped to; Escape is that row's key, so it waits for the focus to land.
+            yield* waitStep({ page, step: 'j focused the next row', locator: page.locator('[data-work-row="p5b6ng1z"]:focus') })
             yield* pressKey(page, 'Escape')
             yield* waitStep({ page, step: 'the peek closed', locator: page.locator('[data-work-row="p5b6ng1z"][data-caret="true"]') })
             yield* waitStep({ page, step: 'the sheet left', locator: page.locator('[data-work-detail]'), state: 'detached' })
