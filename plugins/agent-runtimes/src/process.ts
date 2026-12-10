@@ -4,7 +4,7 @@ import { makeOscScanner, type TerminalNotification } from '@maocode/inbox/osc'
 import { shellEnvironment } from '@maocode/tools-core/contracts'
 import { Secrets } from '@maocode/runtime-contracts/secrets'
 import { Host } from '@maocode/host'
-import { Cause, Effect, type FileSystem, Option, type Path, PlatformError, Queue, Redacted, Ref, type Schema, Stream } from 'effect'
+import { Cause, Effect, Exit, type FileSystem, Option, type Path, PlatformError, Queue, Redacted, Ref, type Schema, Stream } from 'effect'
 import {
   ExternalAgentFailure,
   type ExternalEvent,
@@ -368,14 +368,10 @@ export const runExternalProcess = <E>(
             }))
           KeeperTurns.hold(keeper.runId)
           const kill = yield* Ref.make<Effect.Effect<void>>(Effect.void)
-          const ended = yield* Ref.make(false)
-          yield* Effect.addFinalizer(() =>
-            Effect.gen(function* () {
-              const handedOver = KeeperTurns.handedOver(keeper.runId)
-              KeeperTurns.release(keeper.runId)
-              if (!handedOver && !(yield* Ref.get(ended))) yield* yield* Ref.get(kill)
-            }),
-          )
+          yield* Effect.addFinalizer(() => Effect.sync(() => KeeperTurns.release(keeper.runId)))
+          // Leaving before the CLI ended stops it unless this server handed the turn over. It runs inside the
+          // connection's own scope, before that scope closes the socket: a Kill written after it is never delivered.
+          const stopUnlessHandedOver = Effect.suspend(() => (KeeperTurns.handedOver(keeper.runId) ? Effect.void : Effect.flatten(Ref.get(kill))))
           const scanner = makeOscScanner()
           const result = yield* KeeperClient.attach({
             record,
@@ -394,8 +390,10 @@ export const runExternalProcess = <E>(
                 // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
                 for (const part of parts.slice(0, -1)) yield* handleLine(part, line.replay)
               }),
-          })
-          yield* Ref.set(ended, true)
+          }).pipe(
+            Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : stopUnlessHandedOver)),
+            Effect.scoped,
+          )
           yield* Ref.update(stderr, lines => [...lines, ...result.stderr.split('\n').filter(each => each !== '')].slice(-stderrLines))
           return { exitCode: result.exitCode, signal: result.signal }
         })

@@ -1,9 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@maocode/host'
-import { Effect, FileSystem, Path, Schedule } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
+import { agentRun } from '@maocode/agent-loop'
+import { Kernel } from '@maocode/kernel'
+import { runsCancel } from '@maocode/runs'
+import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { KeeperClient } from '../src/keeper/client.ts'
+import { decodeKeeperRecord } from '../src/keeper/wire.ts'
+import { scratch, session } from './harness.ts'
 
 /**
  * The keeper across processes, with a fake CLI (`/bin/sh` writing a marker file and printing two lines). A server that
@@ -11,7 +17,7 @@ import { KeeperClient } from '../src/keeper/client.ts'
  * CLI the keeper started on its own would answer nobody and the whole turn would be lost.
  */
 
-const fakeTurn = (options: { readonly attachTimeoutMs: number }) =>
+const fakeTurn = (options: { readonly attachTimeoutMs: number; readonly script?: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -23,9 +29,9 @@ const fakeTurn = (options: { readonly attachTimeoutMs: number }) =>
       home,
       runId: 'run-keeper-test',
       binary: '/bin/sh',
-      args: ['-c', `echo ran > '${marker}'; echo one; echo two`],
+      args: ['-c', `echo ran > '${marker}'; ${options.script ?? 'echo one; echo two'}`],
       cwd: home,
-      env: {},
+      env: { PATH: '/usr/bin:/bin' },
       stdin: null,
       owner: { home, pid: host.pid },
       attachTimeoutMs: options.attachTimeoutMs,
@@ -34,6 +40,8 @@ const fakeTurn = (options: { readonly attachTimeoutMs: number }) =>
       cleanup: [],
       account: null,
     })
+    // A case that fails leaves no keeper behind (golden rule 13); one that passed already saw it exit.
+    yield* Effect.addFinalizer(() => host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore))
     return { home, marker, record, recordPath: KeeperClient.recordOf({ path, home, runId: 'run-keeper-test' }) }
   })
 
@@ -99,6 +107,112 @@ describe('keeper', () => {
         yield* exited(turn.record.pid)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // A keeper starts as a node process from source: seconds on a loaded machine.
+    40_000,
+  )
+
+  it.live(
+    'a Kill stops a CLI that ignores SIGTERM, its whole process group, and the keeper leaves',
+    () =>
+      Effect.gen(function* () {
+        const turn = yield* fakeTurn({ attachTimeoutMs: 10_000, script: "trap '' TERM; echo up; while :; do sleep 1; done" })
+        const up = yield* Deferred.make<{ readonly childPid: number | null; readonly kill: Effect.Effect<void> }>()
+        const attached = yield* Deferred.make<{ readonly childPid: number | null; readonly kill: Effect.Effect<void> }>()
+        const drive = yield* KeeperClient.attach({
+          record: turn.record,
+          authorize: Effect.void,
+          onAttached: handle => Deferred.succeed(attached, handle).pipe(Effect.asVoid),
+          onLine: line => (line.text === 'up' ? Effect.andThen(Deferred.await(attached), handle => Deferred.succeed(up, handle)) : Effect.void),
+        }).pipe(Effect.scoped, Effect.ignore, Effect.forkChild)
+        const cli = yield* Deferred.await(up)
+        assert.isNotNull(cli.childPid)
+        const host = yield* Host
+        yield* Effect.addFinalizer(() => host.signalGroup({ pid: cli.childPid ?? 0, signal: 'SIGKILL' }).pipe(Effect.ignore))
+        yield* cli.kill
+        // SIGTERM is ignored by the CLI and its `sleep`: only the SIGKILL after the grace ends them.
+        yield* exited(cli.childPid ?? 0)
+        yield* exited(turn.record.pid)
+        yield* Fiber.interrupt(drive)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // A keeper starts as a node process from source, and the kill waits out its grace.
+    40_000,
+  )
+})
+
+/** A hanging CLI turn under a keeper, stopped by `stop` once the keeper launched it: the CLI and the keeper must exit. */
+const stoppedTurn = (stop: (input: { readonly runId: string; readonly drive: Fiber.Fiber<unknown, unknown> }) => Effect.Effect<void, unknown, Kernel>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const host = yield* Host
+    const dirs = yield* scratch
+    yield* session(
+      { ...dirs, mode: 'hang', keepers: true },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'stop under a keeper' })
+        yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'work until stopped' }] })
+        const runId = crypto.randomUUID()
+        const drive = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', runId, wait: true }))
+        const recordPath = KeeperClient.recordOf({ path, home: dirs.home, runId })
+        // The keeper rewrites its record with the CLI's pid once it launched it.
+        const launched = yield* fs
+          .readFileString(recordPath)
+          .pipe(
+            Effect.option,
+            Effect.map(Option.flatMap(decodeKeeperRecord)),
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: record => Option.exists(record, each => each.childPid !== null) }),
+            Effect.timeout('15 seconds'),
+          )
+        const record = Option.getOrThrow(launched)
+        yield* Effect.addFinalizer(() =>
+          Effect.andThen(
+            host.signalGroup({ pid: record.childPid ?? 0, signal: 'SIGKILL' }).pipe(Effect.ignore),
+            host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore),
+          ),
+        )
+        yield* stop({ runId, drive })
+        yield* exited(record.childPid ?? 0)
+        yield* exited(record.pid)
+      }).pipe(Effect.scoped),
+    )
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+describe('a turn under a keeper', () => {
+  // A kernel boot, a keeper started from source and a CLI, on a loaded machine.
+  const bootAndCli = 40_000
+
+  it.live(
+    'runs.cancel stops the CLI through its keeper, not 2 min later',
+    () => stoppedTurn(input => Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(runsCancel, { runId: input.runId }))),
+    bootAndCli,
+  )
+
+  it.live(
+    'a drive interrupted without a hand-over stops its CLI before it closes the connection',
+    () => stoppedTurn(input => Fiber.interrupt(input.drive)),
+    bootAndCli,
+  )
+
+  it.live(
+    'a server that does not follow the turn stops its CLI through the keeper',
+    () =>
+      Effect.gen(function* () {
+        const turn = yield* fakeTurn({ attachTimeoutMs: 10_000, script: "trap '' TERM; echo up; while :; do sleep 1; done" })
+        const up = yield* Deferred.make<number | null>()
+        const pid = yield* Deferred.make<number | null>()
+        yield* KeeperClient.attach({
+          record: turn.record,
+          authorize: Effect.void,
+          onAttached: handle => Deferred.succeed(pid, handle.childPid).pipe(Effect.asVoid),
+          onLine: line => (line.text === 'up' ? Effect.andThen(Deferred.await(pid), childPid => Deferred.succeed(up, childPid)) : Effect.void),
+        }).pipe(Effect.scoped, Effect.ignore, Effect.forkChild)
+        const childPid = (yield* Deferred.await(up)) ?? 0
+        const host = yield* Host
+        yield* Effect.addFinalizer(() => host.signalGroup({ pid: childPid, signal: 'SIGKILL' }).pipe(Effect.ignore))
+        yield* KeeperClient.stop(turn.record)
+        yield* exited(childPid)
+        yield* exited(turn.record.pid)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     40_000,
   )
 })

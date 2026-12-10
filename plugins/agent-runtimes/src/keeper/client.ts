@@ -1,6 +1,6 @@
 import { ExternalAgentFailure } from '@maocode/agent-runtime-contracts'
 import { Host } from '@maocode/host'
-import { Duration, Effect, FileSystem, Option, Path, Queue, Schedule, Stream } from 'effect'
+import { Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Schedule, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import {
   decodeKeeperFrame,
@@ -164,4 +164,29 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
   }
 })
 
-export const KeeperClient = { start, find, attach, recordOf } as const
+/**
+ * Asks a keeper to stop its CLI from a server that is not following its turn (a run cancelled while no drive is attached
+ * here), and waits until the keeper says the CLI ended or closes the connection: the keeper's own kill escalates to
+ * SIGKILL, so this is bounded by its grace.
+ */
+const stop = Effect.fn('keeper stop')(function* (record: KeeperRecord) {
+  const { dialKeeper } = yield* Effect.promise(() => import('./node.ts'))
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const socket = yield* dialKeeper(record.port)
+      const conn = yield* socketLines(socket)
+      // Reading opens the connection: it starts before the first write, as in `attach`.
+      const ended = yield* conn.lines.pipe(
+        Stream.map(line => decodeKeeperFrame(line)),
+        Stream.takeUntil(frame => Option.exists(frame, each => each._tag === 'Exit')),
+        Stream.runDrain,
+        Effect.forkScoped,
+      )
+      yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: record.token, after: 0 }))
+      yield* conn.write(encodeClientFrame({ _tag: 'Kill' }))
+      yield* Fiber.join(ended)
+    }),
+  )
+})
+
+export const KeeperClient = { start, find, attach, stop, recordOf } as const

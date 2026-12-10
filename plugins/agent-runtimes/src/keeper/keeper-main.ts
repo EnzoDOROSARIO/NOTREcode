@@ -36,7 +36,8 @@ import { decodeClientFrame, encodeKeeperFrame, encodeKeeperRecord, type KeeperFr
  * `attachTimeoutMs` exits without running anything.
  *
  * Golden rule 13: it is titled `mao keeper <run> for <home>`, and it exits when its CLI ended and the attached server
- * said it is done, or when no server attached for `attachTimeoutMs` (it then stops the CLI first). It removes its record
+ * said it is done, once a server's `Kill` stopped the CLI, or when no server attached for `attachTimeoutMs` (it then stops
+ * the CLI first). Stopping is the CLI's whole process group: SIGTERM, then SIGKILL after a grace. It removes its record
  * and the directories the turn handed it on the way out.
  */
 
@@ -45,6 +46,12 @@ class KeeperStartFailed extends Schema.TaggedError<KeeperStartFailed>()('KeeperS
 
 /** stderr kept for the run's reason line, like a CLI the server runs itself. */
 const stderrLines = 20
+
+/** How long a stopped CLI's process group has after SIGTERM before it gets SIGKILL: a CLI may trap or ignore SIGTERM. */
+const killGrace = Duration.seconds(3)
+
+/** Stops the CLI's whole process group (it leads one): SIGTERM, then SIGKILL after `killGrace`, and waits for it. */
+const stopCli = (child: ChildProcessSpawner.ChildProcessHandle) => Effect.ignore(child.kill({ forceKillAfter: killGrace }))
 
 interface Ended {
   readonly exitCode: number | null
@@ -66,6 +73,8 @@ const program = Effect.gen(function* () {
   const ended = yield* Deferred.make<Ended>()
   /** Fulfilled by the first `Launch` an attached server sends; the CLI starts then. */
   const launch = yield* Deferred.make<void>()
+  /** A server asked to stop the CLI: once it ended, nobody wants its lines, so the keeper leaves without waiting for Done. */
+  const killed = yield* Deferred.make<void>()
   /** The CLI once it started, or null when it could not (`ended` then says why). */
   const spawned = yield* Deferred.make<ChildProcessSpawner.ChildProcessHandle | null>()
 
@@ -161,10 +170,12 @@ const program = Effect.gen(function* () {
             if (frame._tag === 'Ack') yield* Ref.update(acked, at => Math.max(at, frame.seq))
             if (frame._tag === 'Launch') yield* Deferred.succeed(launch, undefined)
             if (frame._tag === 'Kill') {
+              yield* Deferred.succeed(killed, undefined)
               const child = yield* Deferred.poll(spawned)
               if (Option.isSome(child)) {
                 const handle = yield* child.value
-                if (handle !== null) yield* Effect.ignore(handle.kill())
+                // Forked: the escalation takes up to `killGrace`, and this connection keeps reading meanwhile.
+                if (handle !== null) yield* Effect.forkDetach(stopCli(handle))
               }
             }
             if (frame._tag === 'Done') yield* Deferred.succeed(finished, undefined)
@@ -225,7 +236,10 @@ const program = Effect.gen(function* () {
 
   // No server launched the CLI in time (the one that started this keeper gave up on it): nobody would read it, so it
   // never starts.
-  if (Option.isNone(yield* Deferred.await(launch).pipe(Effect.timeoutOption(Duration.millis(spec.attachTimeoutMs))))) return yield* leave
+  const launched = yield* Effect.raceFirst(Effect.as(Deferred.await(launch), true), Effect.as(Deferred.await(killed), false)).pipe(
+    Effect.timeoutOption(Duration.millis(spec.attachTimeoutMs)),
+  )
+  if (!Option.getOrElse(launched, () => false)) return yield* leave
   const child = yield* spawnCli.pipe(
     Effect.catch(error => Effect.as(Deferred.succeed(ended, { exitCode: null, signal: `the CLI could not start: ${error.message}` }), null)),
   )
@@ -239,11 +253,12 @@ const program = Effect.gen(function* () {
     return (yield* Ref.get(attached)) === 0 && now - (yield* Ref.get(lastSeen)) > spec.attachTimeoutMs
   }).pipe(Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: gone => gone }))
 
-  const outcome = yield* Effect.raceFirst(Effect.as(Deferred.await(finished), 'done' as const), Effect.as(abandoned, 'abandoned' as const))
-  if (outcome === 'abandoned' && child !== null && !(yield* Deferred.isDone(ended))) {
-    yield* Effect.ignore(child.kill())
-    yield* Deferred.await(ended).pipe(Effect.timeout('5 seconds'), Effect.ignore)
-  }
+  const outcome = yield* Effect.raceAll([
+    Effect.as(Deferred.await(finished), 'done' as const),
+    Effect.as(abandoned, 'abandoned' as const),
+    Effect.as(Effect.andThen(Deferred.await(killed), Deferred.await(ended)), 'killed' as const),
+  ])
+  if (outcome === 'abandoned' && child !== null && !(yield* Deferred.isDone(ended))) yield* stopCli(child)
   yield* leave
 })
 

@@ -44,6 +44,7 @@ import { externalTurnBody } from './turn.ts'
 import { ExternalReceipt, intentStep, launchStep } from './external-receipt.ts'
 import { cliInstalled } from './cli-installed.ts'
 import { CliLedger, makeCliLedger } from './cli-ledger.ts'
+import { KeeperClient } from './keeper/client.ts'
 import { RunStates } from '@maocode/runs/contracts'
 
 const activeStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused'] as const
@@ -216,6 +217,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       // Probed at most once a minute: a CLI installed while maocode runs shows up without a restart.
       const installed = yield* Effect.cachedWithTTL(cliInstalled({ fs: fileSystem, path })(binary), '1 minute')
       const kind = externalTurnKindOf(definition.id)
+      const keeperHome = (yield* CliLedger).home
       // Before any turn of this boot: groups a killed server left running are stopped, and every new one is written down.
       const ledger = yield* makeCliLedger({ fs: fileSystem, path, runtime: definition.id, scope: forkScope })
       const body = externalTurnBody({
@@ -244,7 +246,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           // A keeper's CLI outlives this server on purpose: the next boot re-attaches to it, never stops it.
           if (run.started.kept !== true) ledger.record(run.started.pid, run.runId)
         },
-        keeperHome: (yield* CliLedger).home,
+        keeperHome,
         unregister: runId => {
           const pid = cliProcesses.get(runId)?.pid
           if (pid !== undefined) ledger.forget(pid)
@@ -527,6 +529,27 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               )
               return yield* kernel.invoke(runsGet, { runId: started.runId })
             }),
+        }),
+        /**
+         * `runs.cancel` journals a signal the drive reads at its next boundary, which a CLI turn reaches only when its CLI
+         * ends: so the CLI of a cancelled turn is stopped here, through the connection this server follows it on, or
+         * through its keeper when no drive here follows it (a run cancelled after a restart).
+         */
+        contribute(runsCancel).finalize({
+          name: definition.id,
+          map: output =>
+            Effect.gen(function* () {
+              if (output.run.kind !== kind) return output
+              const kill = kills.get(output.run.runId)
+              if (kill !== undefined) {
+                yield* kill
+                return output
+              }
+              if (keeperHome === null) return output
+              const kept = yield* KeeperClient.find({ home: keeperHome, runId: output.run.runId })
+              if (Option.isSome(kept)) yield* KeeperClient.stop(kept.value).pipe(Effect.timeout('15 seconds'), Effect.ignore)
+              return output
+            }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem), Effect.provideService(Path.Path, path)),
         }),
         // The native interrupt expects an `agent.turn`; this one handles external turns without replacing it.
         contribute(agentInterrupt).around({
