@@ -370,6 +370,34 @@ const drawnOrder = (
     return (view.collapsed ?? []).includes(stage) ? [] : drawnIn({ rows: stageRows(rows, stage), expanded: view.expanded.includes(stage), item: view.item })
   })
 
+/**
+ * The drawn row j (`step` 1) or k (-1) lands on from `from`. It walks every row the filters keep in drawn order, folded
+ * and capped ones included, so a caret whose group was folded or shrank goes on from where it stood instead of jumping to
+ * an end. `from` itself when nothing is drawn that way; `''` when no row is drawn.
+ */
+const steppedFrom = (input: {
+  readonly rows: ReadonlyArray<BoardRow>
+  readonly view: Parameters<typeof drawnOrder>[1]
+  readonly from: string
+  readonly step: 1 | -1
+}) => {
+  const drawn = drawnOrder(input.rows, input.view).map(keyOf)
+  const all = drawnOrder(input.rows, { ...input.view, expanded: BoardStage.literals, collapsed: [] }).map(keyOf)
+  const shown = new Set(drawn)
+  const at = all.indexOf(input.from)
+  if (at === -1) return (input.step === 1 ? drawn[0] : drawn.at(-1)) ?? ''
+  for (let index = at + input.step; index >= 0 && index < all.length; index += input.step) {
+    const key = all[index] ?? ''
+    if (shown.has(key)) return key
+  }
+  if (shown.has(input.from)) return input.from
+  for (let index = at - input.step; index >= 0 && index < all.length; index -= input.step) {
+    const key = all[index] ?? ''
+    if (shown.has(key)) return key
+  }
+  return ''
+}
+
 /** The gap between two cards (`columnCards`' gap): a card's offset is the measured heights above it plus these. */
 const cardGap = 6
 
@@ -1437,6 +1465,8 @@ const styles = {
 }
 
 const rowRef = (key: string) => Html.ref(`WorkRow-${key}`, 'button')
+/** A list group's way to its hidden rows: its Show N more, or its folded Show. */
+const groupRestRef = (stage: BoardStage) => Html.ref(`WorkGroupRest-${stage}`, 'button')
 
 const ageOf = (model: Pick<WorkModel, 'now'>, at: number | null) => (at === null ? '' : TextKit.age({ now: model.now, at, style: 'row' }))
 
@@ -1853,6 +1883,7 @@ const moreButton = (h: Html.H<typeof WorkMessage.Type>, stage: BoardStage, hidde
         h.button
           .attr('type', 'button')
           .attr('data-work-more', stage)
+          .ref(groupRestRef(stage))
           .class(styles.more)
           .on('click', WorkMessage.Expanded({ stage }))
           .children(`Show ${String(hidden)} more`),
@@ -2009,6 +2040,7 @@ const listView = WorkDef.fragment((h, model: WorkModel, rows: ReadonlyArray<Boar
                   h.button
                     .attr('type', 'button')
                     .attr('data-work-folded', stage)
+                    .ref(groupRestRef(stage))
                     .class(`${styles.more} ${styles.folded}`)
                     .on('click', WorkMessage.Collapsed({ stage }))
                     .children(`${TextKit.plural({ count: inStage.length, one: 'row' })} folded · Show`),
@@ -2325,8 +2357,9 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
   const facts = sheetFacts(row)
   const keyFacts = facts.filter(fact => stripKeys.has(fact.key))
   const details = facts.filter(fact => !stripKeys.has(fact.key))
-  const order = drawnOrder(visible(model.board?.rows ?? [], model), model).map(keyOf)
-  const at = order.indexOf(keyOf(row))
+  const shown = visible(model.board?.rows ?? [], model)
+  const previous = steppedFrom({ rows: shown, view: model, from: keyOf(row), step: -1 })
+  const next = steppedFrom({ rows: shown, view: model, from: keyOf(row), step: 1 })
   const related = relatedOf(model.board?.rows ?? [], row)
   /**
    * The header's verbs are icons with their names in tooltips, so they never squeeze the id (council round 10); the
@@ -2416,7 +2449,7 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
               .attr('data-work-action', 'previous')
               .attr('aria-label', 'Previous item')
               .attr('data-tip', 'Previous item (k)')
-              .attr('disabled', at <= 0 ? '' : undefined)
+              .attr('disabled', previous === '' || previous === keyOf(row) ? '' : undefined)
               .class(buttonClasses.iconSm)
               .on('click', WorkMessage.Keyed({ key: 'k', row: model.item }))
               .children(h.span.attr('aria-hidden', 'true').class(`${iconMasks.chevronDown} ${styles.chevronUp}`)),
@@ -2425,7 +2458,7 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
               .attr('data-work-action', 'next')
               .attr('aria-label', 'Next item')
               .attr('data-tip', 'Next item (j)')
-              .attr('disabled', at === -1 || at >= order.length - 1 ? '' : undefined)
+              .attr('disabled', next === '' || next === keyOf(row) ? '' : undefined)
               .class(buttonClasses.iconSm)
               .on('click', WorkMessage.Keyed({ key: 'j', row: model.item }))
               .children(h.span.attr('aria-hidden', 'true').class(iconMasks.chevronDown)),
@@ -2972,6 +3005,17 @@ const rowKeyHandler =
 
 const focusRow = (key: string) => HtmlCommand.focus(rowRef(key), () => WorkMessage.Focused())
 
+/**
+ * Where focus goes back to once the sheet of `back` closes: its row, or, when its group drew it only while it was open
+ * (past the cap) or is folded, the group's Show N more or Show, so the keyboard never lands on nothing.
+ */
+const focusBack = (model: WorkModel, back: string) => {
+  const rows = visible(model.board?.rows ?? [], model)
+  if (drawnOrder(rows, { ...model, item: '' }).some(row => keyOf(row) === back)) return focusRow(back)
+  const stage = rows.find(row => keyOf(row) === back)?.stage
+  return stage === undefined ? focusRow(back) : HtmlCommand.focus(groupRestRef(stage), () => WorkMessage.Focused())
+}
+
 /** A lane's measure as a message; a lane not drawn (the list view, an empty lane) measures as nothing. */
 const laneMeasured = (stage: BoardStage, top: number, rect: Option.Option<{ readonly height: number; readonly width: number }>) =>
   Option.isNone(rect) ? WorkMessage.Focused() : WorkMessage.LaneMeasured({ stage, top, height: rect.value.height, width: rect.value.width })
@@ -3102,14 +3146,16 @@ export const WorkNoDeps = WorkDef.make({
         if ($.model.resolving !== '') return $.evolve({ resolving: '', words: '' })
         const back = $.model.item
         const closed = $.evolve({ item: '', resolving: '', words: '' }).run(workUrl.save({ ...workUrlValues($.model), item: '' }))
-        return back === '' ? closed : closed.run(focusRow(back))
+        return back === '' ? closed : closed.run(focusBack($.model, back))
       }
       if (key === 'Enter') return $.evolve({ item: row, resolving: '', words: '' }).run(workUrl.save({ ...workUrlValues($.model), item: row }))
-      const order = drawnOrder(visible($.model.board?.rows ?? [], $.model), $.model).map(keyOf)
-      if (order.length === 0) return $
-      const at = order.indexOf(row === '' ? ($.model.caret === '' ? $.model.item : $.model.caret) : row)
-      const step = key === 'j' || key === 'ArrowDown' ? 1 : -1
-      const caret = order[at === -1 ? (step === 1 ? 0 : order.length - 1) : Math.min(order.length - 1, Math.max(0, at + step))] ?? ''
+      const caret = steppedFrom({
+        rows: visible($.model.board?.rows ?? [], $.model),
+        view: $.model,
+        from: row === '' ? ($.model.caret === '' ? $.model.item : $.model.caret) : row,
+        step: key === 'j' || key === 'ArrowDown' ? 1 : -1,
+      })
+      if (caret === '') return $
       // An open peek follows the caret (Linear's peek under j/k): the next item opens in its place.
       if ($.model.item === '') return $.evolve({ caret }).run(focusRow(caret))
       return $.evolve({ caret, item: caret, resolving: '', words: '' }).run(workUrl.save({ ...workUrlValues($.model), item: caret }), focusRow(caret))
@@ -3117,7 +3163,7 @@ export const WorkNoDeps = WorkDef.make({
     ClosedDetail: $ => {
       const back = $.model.item
       const closed = $.evolve({ item: '', resolving: '', words: '' }).run(workUrl.save({ ...workUrlValues($.model), item: '' }))
-      return back === '' ? closed : closed.run(focusRow(back))
+      return back === '' ? closed : closed.run(focusBack($.model, back))
     },
     OpenedThread: ($, { threadId }) => $.evolve({ rowMenu: '' }).emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId, newTab: true } })),
     ClickedCopy: ($, { text, what }) => $.evolve({ rowMenu: '' }).run(CopyValue.make({ text, what })),

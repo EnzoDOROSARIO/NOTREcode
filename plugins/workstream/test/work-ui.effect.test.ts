@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@maocode/web-plugin'
 import { panelClasses } from '@maocode/web-plugin/panel'
-import { Effect, Option } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import type { BoardRow, BoardView } from '../src/contracts.ts'
 import { WorkstreamHeadline } from '../src/headline.ts'
 import { workCard, workPanel } from '../src/ui-metadata.ts'
@@ -123,6 +123,12 @@ const measured = <S extends { resolve: (command: typeof HtmlCommand.Measure, val
   for (let index = 0; next.pending.length > 0; index += 1) next = next.resolve(HtmlCommand.Measure, rect(card(index)))
   return next
 }
+
+const FocusArgs = Schema.Struct({ ref: Schema.Struct({ key: Schema.String }) })
+
+/** The elements the pending focus commands name, by ref key (`WorkRow-<row key>`). */
+const focusing = (pending: ReadonlyArray<{ readonly command: { readonly args: unknown } }>) =>
+  pending.flatMap(entry => Option.toArray(Schema.decodeUnknownOption(FocusArgs)(entry.command.args)).map(args => args.ref.key))
 
 const opened = (url: Partial<typeof workUrl.defaults> = {}, opening = WorkMessage.Opened({ thread: '', item: '', instance: '' })) =>
   Effect.gen(function* () {
@@ -761,6 +767,39 @@ describe('Workstreams panel', () => {
         .click(Locator.attr('data-work-collapse', 'built'))
         .expect(Locator.attr('data-work-row', 'bt000000'))
         .toExist()
+    }),
+  )
+
+  it.effect('scene: j from a folded row steps past its group, and Escape on a row its group drew only while open focuses Show N more', () =>
+    Effect.gen(function* () {
+      const built = Array.from({ length: 25 }, (_, index) =>
+        row({ id: `bt0000${String(index).padStart(2, '0')}`, text: `Built line ${String(index)}`, stage: 'built' }),
+      )
+      const around = [row({ id: 'qu000001', text: 'Queued one', stage: 'queued' }), ...built, row({ id: 'ld000001', text: 'Landed one', stage: 'landed' })]
+      const long: BoardView = { ...board, rows: around }
+      const s = yield* HtmlScene.make(WorkNoDeps, {})
+      s.resolve(workUrl.reading, workUrl.defaults)
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(LoadBoard, WorkMessage.Loaded({ board: long, now }))
+        .focus(Locator.attr('data-work-row', 'bt000003'))
+        .click(Locator.attr('data-work-collapse', 'built'))
+        // The caret's row is folded away: j goes on below its group, not back to the top of the list.
+        .keydown(Locator.attr('data-work-collapse', 'built'), 'j')
+      assert.deepStrictEqual(focusing(s.pending), ['WorkRow-/dev/maocode:ld000001'])
+      s.resolve(HtmlCommand.Focus, { found: true }).expect(Locator.attr('data-work-row', 'ld000001')).toHaveAttribute('data-caret', 'true')
+      const stretched = yield* HtmlScene.make(WorkNoDeps, {})
+      stretched
+        .resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/maocode:bt000020' })
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(LoadBoard, WorkMessage.Loaded({ board: long, now }))
+        .expect(Locator.attr('data-work-row', 'bt000020'))
+        .toExist()
+        .keydown(Locator.attr('data-work-row', 'bt000020'), 'Escape')
+        .resolve(workUrl.writing, undefined)
+        .expect(Locator.attr('data-work-row', 'bt000020'))
+        .toBeAbsent()
+      assert.deepStrictEqual(focusing(stretched.pending), ['WorkGroupRest-built'], 'the row left with its sheet: Show N more holds the focus')
+      stretched.resolve(HtmlCommand.Focus, { found: true })
     }),
   )
 
