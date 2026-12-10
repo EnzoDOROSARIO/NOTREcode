@@ -536,6 +536,18 @@ const scenarios = {
     release('sub')
     await soft(waitFor(exited(me.pid), 60_000, 'exit'))
   },
+  // The same with the subagent held for 11 min: how long a CLI whose stdin closed waits for background work (F3).
+  'background-agent-stdin-closed-long': async () => {
+    gate('sub')
+    const me = await start(['--permission-mode', 'bypassPermissions'])
+    send('BG-AGENT start the background task')
+    await waitFor(resultAfter(0), 60_000, 'launching turn result')
+    me.stdin.end()
+    record('note', { phase: 'stdin closed, subagent held for 11 min' })
+    await soft(waitFor(exited(me.pid), 660_000, 'exit while held'))
+    release('sub')
+    await soft(waitFor(exited(me.pid), 30_000, 'exit'))
+  },
   // Real subscription (with --real): a background Agent through the real model, late notification on a live process.
   'real-background-agent': async () => {
     const me = await start(['--permission-mode', 'bypassPermissions', '--model', 'haiku'])
@@ -566,7 +578,7 @@ server.listen(0, '127.0.0.1', async () => {
       child?.kill('SIGKILL')
       process.exit(3)
     },
-    real ? 600_000 : 240_000,
+    real || scenario.endsWith('-long') ? 900_000 : 240_000,
   )
   try {
     await run()
