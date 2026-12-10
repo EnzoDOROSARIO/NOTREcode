@@ -1,12 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel, type Plugin } from '@maocode/kernel'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { Deferred, Effect, Fiber, Layer } from 'effect'
+import { Deferred, Effect, Fiber, Layer, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { TestClock } from 'effect/testing'
 import { crashPoints, linesPlugin, platform, scratch, type Services } from './fixtures.ts'
-import { runsCancel, runsGet, runsList, runsPlugin, runsStart } from '../src/index.ts'
+import { runsCancel, runsGet, runsList, runsPlugin, type RunsOptions, runsStart, runsWatch } from '../src/index.ts'
 
 /** One process lifetime on the shared journal; its crash point pauses the run before line `B`. */
-const lifetime = (options: { readonly db: string }) =>
+const lifetime = (options: { readonly db: string; readonly runs?: RunsOptions }) =>
   Effect.gen(function* () {
     const paused = yield* Deferred.make<void>()
     const crash = crashPoints({
@@ -14,9 +16,10 @@ const lifetime = (options: { readonly db: string }) =>
       pauseBefore: 'B',
     })
     const context = yield* Layer.build(SqlitePlatform.node({ filename: options.db }))
-    const plugins: ReadonlyArray<Plugin<Services>> = [runsPlugin(), linesPlugin(), crash]
+    const plugins: ReadonlyArray<Plugin<Services>> = [runsPlugin(options.runs), linesPlugin(), crash]
     const kernel = yield* makeKernel(plugins).pipe(Effect.provideContext(context))
-    return { kernel, paused: Deferred.await(paused) }
+    const sql = SqlClient.SqlClient.pipe(Effect.provideContext(context))
+    return { kernel, paused: Deferred.await(paused), sql }
   })
 
 /** The run's process ends at `B`: the drive is gone, the row still says `running`. */
@@ -43,6 +46,29 @@ describe('a running run whose process ended', () => {
         running.map(run => run.runId),
         [],
       )
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.effect('a lease that lapses while the server runs fails the run, saying its process ended and how to run it again', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* orphan(db, file)
+      const server = yield* lifetime({ db, runs: { timerPollInterval: '1 second' } })
+      const settled = yield* Effect.forkChild(
+        server.kernel.stream(runsWatch, { runId: 'run-1' }).pipe(
+          Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'failed'),
+          Stream.runHead,
+        ),
+      )
+      // Another process held it and died after this server booted: its lease lapses half a second from now.
+      const sql = yield* server.sql
+      yield* sql`UPDATE runs SET owner = 'a-process-that-died', lease_until = 500 WHERE run_id = 'run-1'`
+      yield* TestClock.adjust('2 seconds')
+      yield* Fiber.join(settled)
+      const run = yield* server.kernel.invoke(runsGet, { runId: 'run-1' })
+      assert.strictEqual(run.state, 'failed')
+      assert.include(run.reason ?? '', 'its process ended')
+      assert.include(run.reason ?? '', 'mao runs retry run-1')
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

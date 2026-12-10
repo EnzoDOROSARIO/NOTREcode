@@ -392,6 +392,18 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
         ),
 
       /**
+       * Running runs whose drive's lease lapsed in `(since, at]`: their process ended after `since` without settling them.
+       * One that lapsed earlier is boot recovery's; a released lease (`owner` NULL) is a handover or a clean stop.
+       */
+      lapsedRuns: (options: { readonly since: number; readonly at: number; readonly limit: number }) =>
+        query('lapsedRuns')(
+          Effect.flatMap(
+            sql`SELECT run_id FROM runs WHERE state = 'running' AND owner IS NOT NULL AND lease_until > ${options.since} AND lease_until <= ${options.at} ORDER BY run_id LIMIT ${options.limit}`,
+            decodeRunIds,
+          ),
+        ),
+
+      /**
        * The runs `owner` drives at `at`: its lease still covers them, so a process that holds them is mid-drive. A parked
        * run released its lease, so nothing lists it here.
        */

@@ -187,6 +187,10 @@ const defaultMaxRedrives = 3
 const redriveCapReason = (input: { readonly runId: string; readonly redrives: number; readonly maxRedrives: number }) =>
   `stopped redriving: ${input.redrives} restarts did not get it past the same point (maxRedrives ${input.maxRedrives}); read it with \`mao runs show ${input.runId} --json\`, fix what stops it, then run it again with \`mao runs retry ${input.runId}\` — or raise \`plugins.builtin.runs.config.maxRedrives\``
 
+/** What a run says when the process driving it ended without settling it: nothing will drive it again on its own. */
+const processEndedReason = (runId: string) =>
+  `its process ended while it was running, and nothing drives it any more; run it again with \`mao runs retry ${runId}\``
+
 type LifecycleEvent = Extract<RunEventBody, { readonly _tag: 'Lifecycle' }>
 
 /** A run's lifecycle as its journal event; a cancelled or paused one also says who stopped it, an answered one who answered. */
@@ -278,12 +282,14 @@ interface ProcessDrivers {
   readonly owner: string
   /** Set by `runs.handover`: every drive in this process stops at its next step boundary, leaving the run to another. */
   handingOver: boolean
+  /** When this process first opened the journal: a lease that lapsed before it is boot recovery's to redrive. */
+  bootedAt: number | undefined
 }
 
 const driversOf = (sql: SqlClient.SqlClient) => {
   const existing = driverLocks.get(sql)
   if (existing !== undefined) return existing
-  const created: ProcessDrivers = { locks: new Map(), owner: crypto.randomUUID(), handingOver: false }
+  const created: ProcessDrivers = { locks: new Map(), owner: crypto.randomUUID(), handingOver: false, bootedAt: undefined }
   driverLocks.set(sql, created)
   return created
 }
@@ -967,7 +973,7 @@ const makeEngine = (options: {
         // A live drive applies the signal at its next activity boundary; a run whose drive is gone has none, so the
         // signal is applied here or a cancel would be recorded and never seen.
         if (row.lease_until !== null && row.lease_until > (yield* Clock.currentTimeMillis)) return summary(row)
-        return Option.getOrElse(yield* settleDriverless(runId), () => summary(row))
+        return Option.getOrElse(yield* settleDriverless(runId, { failRunning: false }), () => summary(row))
       }
       if (view.state === 'waitingApproval' && view.pendingApproval?.live === true) {
         // The drive that asked still holds the run and reads the answer itself: driving it again would start a second
@@ -983,9 +989,10 @@ const makeEngine = (options: {
 
   /**
    * A `running` run no drive holds (its process ended): claims it if no live lease or driver here has it, and applies
-   * its pending signals without driving the body, so a cancel settles it. `None` when a live driver holds it.
+   * its pending signals without driving the body, so a cancel settles it. `failRunning` fails one still running after
+   * that, with the way to run it again. `None` when a live driver holds it.
    */
-  const settleDriverless = (runId: string) =>
+  const settleDriverless = (runId: string, request: { readonly failRunning: boolean }) =>
     exclusiveIfFree(
       runId,
       Effect.gen(function* () {
@@ -997,6 +1004,7 @@ const makeEngine = (options: {
         const row = yield* load(runId)
         const cursor = makeCursor(row, epoch, kernel)
         yield* cursor.drain
+        if (request.failRunning && cursor.view().state === 'running') yield* cursor.transition({ type: 'fail', reason: processEndedReason(runId) })
         const settled = yield* load(runId)
         yield* afterSettled(settled, epoch, pinOf(row))
         yield* settlePin(settled)
@@ -1654,6 +1662,27 @@ const makeEngine = (options: {
     })
   }
 
+  /**
+   * A run whose driving process ended while this one runs: its lease lapsed after this process booted, so no boot
+   * recovery will see it. It fails with the way to run it again instead of claiming `running` forever.
+   */
+  const settleLapsed = (now: number) =>
+    Effect.gen(function* () {
+      if (options.drivers.handingOver) return
+      const lapsed = yield* journal.lapsedRuns({ since: options.drivers.bootedAt ?? now, at: now, limit: 100 })
+      yield* Effect.forEach(
+        lapsed,
+        ({ run_id: runId }) =>
+          settleDriverless(runId, { failRunning: true }).pipe(
+            Effect.withSpan('run settle lapsed', { attributes: { runId } }),
+            Effect.catchCause(cause =>
+              Effect.logWarning(`run ${runId} lost its process but could not be settled; cancel it with \`mao runs cancel ${runId}\``, cause),
+            ),
+          ),
+        { concurrency: 8, discard: true },
+      )
+    })
+
   const timerLoop = Effect.gen(function* () {
     const subscription = yield* PubSub.subscribe(options.timers)
     const ceiling = Duration.toMillis(Duration.fromInputUnsafe(timerPollInterval))
@@ -1674,6 +1703,7 @@ const makeEngine = (options: {
       )
       const expired = overdue ? yield* journal.dueDeadlines({ now, limit: 100 }) : []
       yield* Effect.forEach(expired, run => timeOutParked(run), { concurrency: 8, discard: true })
+      yield* settleLapsed(now)
       if (due.length === 100 || expired.length === 100) continue
       // Firing settles waits, so the earliest open deadline moved: re-read it (or keep the fresh one) and sleep until it.
       const after = overdue ? yield* journal.nextDue : next
@@ -1934,6 +1964,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       const journal = yield* makeJournal({ onEvent: Effect.asVoid(PubSub.publish(wake, undefined)) })
       const timers = yield* PubSub.sliding<void>(1)
       const drivers = driversOf(yield* SqlClient.SqlClient)
+      drivers.bootedAt ??= yield* Clock.currentTimeMillis
       /**
        * Why this caller may not start `kind`, or `undefined` when it may. A caller that reached this kernel through a
        * server starts a kind only when its grant covers that kind's declared start operation: `runs.start` (and
