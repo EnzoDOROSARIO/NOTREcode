@@ -1,3 +1,5 @@
+import { Clock, Effect, Stream } from 'effect'
+
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
 
 const byteUnits = ['B', 'KiB', 'MiB', 'GiB', 'TiB'] as const
@@ -147,3 +149,22 @@ export class TextKit {
     return unit === 0 ? `${scaled} B` : `${scaled.toFixed(1)} ${byteUnits[unit]}`
   }
 }
+
+/**
+ * The live timers' tick: the next wall-clock second, each second. Every view that measures a running thing with
+ * `TextKit.elapsed` from this tick shows the same value for the same start at the same moment, whenever it mounted.
+ * The first value is the moment it starts, so a timer never waits a blank second for its first tick. It lives beside
+ * `TextKit` because every timer already loads this module: a module of its own was one more chunk in the page's
+ * preload table (+56 B gz initial).
+ */
+export const wallSeconds: Stream.Stream<number> = Stream.concat(
+  Stream.fromEffect(Clock.currentTimeMillis),
+  Stream.fromEffectRepeat(
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const next = now - (now % 1_000) + 1_000
+      yield* Effect.sleep(next - now)
+      return next
+    }),
+  ),
+)

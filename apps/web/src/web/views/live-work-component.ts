@@ -4,12 +4,11 @@ import { agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { runsGet } from '@maocode/runs/contracts'
 import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@maocode/web-plugin/stack-card'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
-import { wallSeconds } from '@maocode/web-plugin/live-clock'
 import { classes, phoneTargets, srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { Format } from '../format.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit, wallSeconds } from '@maocode/runtime-contracts/text'
 
 /**
  * DSH's Working row above the composer, the top of its stack: while a turn runs, what it does now (the running tool call
