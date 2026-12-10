@@ -214,8 +214,6 @@ describe('Workstreams panel', () => {
         .toHaveText('waiting 2d')
         .expect(Locator.attr('data-work-queue', '2'))
         .toHaveText('#2 to land')
-        .expect(Locator.attr('data-work-stalled'))
-        .toBeAbsent()
         .expect(Locator.attr('data-work-board'))
         .toBeAbsent()
     }),
@@ -463,8 +461,6 @@ describe('Workstreams panel', () => {
         // the strip, never a body section (council round 18).
         .expect(Locator.inside(Locator.attr('data-work-fact', 'ledger'), Locator.attr('data-work-fact-text')))
         .toHaveText('queue C; in agent-web-ux')
-        .expect(Locator.attr('data-work-detail-note'))
-        .toBeAbsent()
         .expect(Locator.text('Note'))
         .toBeAbsent()
         // The sheet heads with the kind's glyph and the title; the id is a copyable property, not the header.
@@ -519,9 +515,8 @@ describe('Workstreams panel', () => {
       s.expect(Locator.attr('data-work-related')).toExist()
       // An unknown Age is left out of the strip, no dash and no clock (council round 16).
       s.expect(Locator.attr('data-work-fact', 'age')).toBeAbsent()
-      s.expect(Locator.attr('data-work-detail-stage')).toBeAbsent()
-      // A note that only repeats the title is not drawn either: no empty description block.
-      s.expect(Locator.attr('data-work-detail-note')).toBeAbsent()
+      // A note that only repeats the title is not drawn either: the description says it has none.
+      s.expect(Locator.attr('data-work-detail-body', 'none')).toHaveText('No description')
       // An open sheet takes its width from the rows: their titles ellipsize before its edge instead of running under it.
       s.expect(Locator.attr('data-work-under-sheet', 'true')).toExist()
       // The rows keep their chips under an open sheet: the title gives way, never a chip (council round 12).
@@ -544,7 +539,7 @@ describe('Workstreams panel', () => {
         .toExist()
       // An unheld item has no Owner in its strip at all (council round 16): no dash, no empty tile.
       const unheld = yield* opened({ item: '/dev/maocode:tm000003' })
-      unheld.expect(Locator.attr('data-work-fact', 'owner')).toBeAbsent().expect(Locator.attr('data-work-owner-empty')).toBeAbsent()
+      unheld.expect(Locator.attr('data-work-fact', 'owner')).toBeAbsent()
     }),
   )
 
@@ -567,8 +562,6 @@ describe('Workstreams panel', () => {
         .toBeAbsent()
         .expect(Locator.inside(Locator.inside(Locator.attr('data-work-row', 'tm000010'), Locator.attr('data-work-meta-age')), Locator.attr('data-work-place')))
         .toHaveText('#1')
-        .expect(Locator.inside(Locator.attr('data-work-row', 'tm000010'), Locator.attr('data-work-activity')))
-        .toBeAbsent()
         .expect(Locator.inside(Locator.attr('data-work-row', 'tm000010'), Locator.attr('data-work-text')))
         .toHaveText('Bare line')
     }),
@@ -813,9 +806,6 @@ describe('Workstreams panel', () => {
         .toHaveCount(board.rows.length)
         .expect(Locator.text('–'))
         .toBeAbsent()
-        // No blank cell holds a column open for a value the row lacks (council round 12).
-        .expect(Locator.attr('data-work-cell-empty'))
-        .toBeAbsent()
         // Only the built row with a queue place carries that chip; its neighbour draws nothing in its place.
         .expect(Locator.inside(Locator.attr('data-work-group', 'built'), Locator.attr('data-work-queue')))
         .toHaveCount(1)
@@ -869,8 +859,6 @@ describe('Workstreams panel', () => {
         .toHaveCount(board.rows.length)
         .expect(Locator.inside(Locator.attr('data-work-row', 'tm000003'), Locator.attr('data-work-meta-owner')))
         .toHaveText('')
-        .expect(Locator.attr('data-work-owner-empty'))
-        .toBeAbsent()
         // Built's rows count in two plans: their age slot holds no rank (council round 19).
         .expect(Locator.inside(Locator.attr('data-work-group', 'built'), Locator.attr('data-work-place')))
         .toBeAbsent()

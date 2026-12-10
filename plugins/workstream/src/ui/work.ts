@@ -24,29 +24,24 @@ import { type BoardRow, BoardStage, BoardView, workstreamAsksClose, workstreamBo
  * The Workstreams panel (owner 2026-12-07; redesigned 2026-12-08, docs/research/workstream-panel-2026-12-08.md): every
  * work item and ask of every project by where it is on its way to the main line.
  *
- * - List (default): Linear's list grouped by stage (36 px rows, a quiet band per stage with its count), each row the
- *   stage's glyph, the clean title, then its plan (or workstream) in its own muted column right beside the title (council
- *   round 8: the label sat ~600 px away on the right), its threads and commits as small icons, its queue place and
- *   "You" right after it, and one right column that every row carries: its age when any date is known (a commit, what the
- *   person owes, a missed handoff), otherwise the line's place in its plan (`#12 in plan`), so that column is never blank
- *   in the 143-row queue. The author's own `Not started` / `In flight` is never repeated here: it stages the row.
- * - Board: Linear's and Plane's board, one column per stage, cards whose height follows their title (one or two lines,
- *   clamped) so a short card never ends on a blank foot, that scroll inside their column, an empty lane folded to a
- *   narrow header strip with its count, each column's `+N` footer outside that scroll so it never covers a card, and a
- *   fade where the right edge cuts a lane. A card's state (`decided`, `answered`) is a dot and a word, not a tag.
+ * - List (default): Linear's list grouped by stage, each group a foldable header with its count and its first twelve rows,
+ *   then a `Show N more` row. A row reads its stage glyph, its id, the clean title with only the chips it has, then a
+ *   right rail of four fixed slots (tag, source, owner, age or rank in its plan) that keep their width when empty. A row
+ *   names its source only when it differs from the one more than half its group shares; the page header names the one
+ *   most rows share.
+ * - Board: one lane per stage that draws every card and scrolls, with `N more below` counted from the measured card
+ *   heights; an empty lane folds to a narrow strip. A card reads its id and short source with its owner at the corner,
+ *   the title, then its chips.
  * - Changelog: the landed `Changelog:` lines by day, then project.
  *
- * A row opens a docked side sheet at the panel's right edge, full height: the list keeps its scroll and gives the sheet
- * its width, so a long title ellipsizes before the sheet's edge instead of running under it. The sheet has a property grid
- * that keeps only what has a value (Stage, Threads, Commits, Age, File, and Plan only when the page header does not name
- * it), the ledger line's own words as prose under it (Plane's description block), the row's words in the header (Copy id,
- * Open in thread), up to three related rows of the same plan or file, and an ask's Close and Decline in its header. A
- * narrow pane or a phone gives the sheet the whole body. j/k move, Enter opens, Esc closes (Linear), and an open sheet
- * follows the caret.
- * The page is the shared document column, so the shell's width handle draws beside it.
+ * A row opens a docked, full-height sheet at the panel's right (the whole body on a phone or a narrow pane): the stage and
+ * owner strip, the description, up to three Related rows of the same plan or file in the same project, the activity, and
+ * the plumbing (Source, File, Id, Ledger) folded under Details; an ask closes or declines in the person's own words.
+ * On a focused row or card j/k step and Enter opens; j/k also work outside a text field while no sheet or menu covers the
+ * rows, and Escape closes what is open (Linear). An open sheet follows the caret.
  *
- * Every read is one `workstream.board` call; every filter is the panel's own URL state, so two panels keep their own
- * view and a link reopens the same rows.
+ * Every read is one `workstream.board` call; every filter is the panel's own URL state and every DOM id carries the
+ * panel's instance id, so two panels keep their own view and a link reopens the same rows.
  */
 
 const View = Schema.Literals(['list', 'board', 'changelog'])
@@ -3265,13 +3260,12 @@ const workUrlValues = (model: WorkModel): WorkUrl => ({
   window: model.window,
 })
 
-/** How the panel reads its answer: the rows the filters keep, the changelog by week, and the Markdown Copy writes. */
+/** The panel's pure reads of a board, for its tests: the rows the filters keep, their order, the changelog by day and the sheet's parts. */
 export class WorkRows {
   static readonly visible = visible
   static readonly drawnOrder = drawnOrder
   static readonly changelogDays = changelogDays
   static readonly changelogMarkdown = changelogMarkdown
-  static readonly keyOf = keyOf
   static readonly majoritySource = majoritySource
   static readonly sheetNote = sheetNote
   static readonly sheetFacts = sheetFacts
@@ -3279,7 +3273,6 @@ export class WorkRows {
   static readonly placeOf = placeOf
   static readonly sourceShort = sourceShort
   static readonly laneHidden = laneHidden
-  static readonly metaColumnsOf = metaColumnsOf
 }
 
 export const WorkEvents = IslandEvents
