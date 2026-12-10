@@ -262,7 +262,10 @@ describe.concurrent('durable runs across in-process restarts', () => {
             // `runs.elsewhere` asks a peer exactly this: the active states, one row. A paused turn is work in progress
             // waiting for a person, so a listing that drops it reads as `idle` on a machine that holds unfinished work.
             const listed = yield* session.kernel.invoke(runsList, { states: [...elsewhereActiveStates], limit: 1 })
-            assert.deepStrictEqual(listed.map(row => row.state), ['paused'])
+            assert.deepStrictEqual(
+              listed.map(row => row.state),
+              ['paused'],
+            )
           }),
       })
     }).pipe(Effect.provide(platform)),
