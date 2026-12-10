@@ -5,7 +5,7 @@
 │ │   ● keep-awake              builtin · 0.1.0 · 1 op                       │ │
 │ │   ○ starters                builtin · no version · 1 op                  │ │
 │ │   ● side-chat               builtin · 0.1.0 · 3 ops                      │ │
-│ │   ● leftovers               builtin · 0.1.0 · 4 ops                      │ │
+│ │   ● leftovers               builtin · 0.1.0 · 9 ops                      │ │
 │ │   ● activity                builtin · 0.1.0 · 1 op                       │ │
 │ │   ● Catch-up                builtin · 0.1.0 · 1 op                       │ │
 │ │   ● Themes                  builtin · 0.1.0 · 0 ops                      │ │
@@ -13,7 +13,7 @@
 │ │   ● Public URL              builtin · 0.1.0 · 3 ops                      │ │
 │ │   ● Disk                    builtin · 0.1.0 · 9 ops                      │ │
 │ │   ● Plugin manager          builtin · 0.1.0 · 42 ops                     │ │
-│ │   ● models                  builtin · 1.0.0 · 8 ops                      │ │
+│ │   ● models                  builtin · 1.0.0 · 9 ops                      │ │
 │ │   ● agent-loop              builtin · 0.2.0 · 30 ops                     │ │
 │ │   ○ instructions            builtin · no version · 0 ops                 │ │
 │ │   ○ memory                  builtin · no version · 0 ops                 │ │
