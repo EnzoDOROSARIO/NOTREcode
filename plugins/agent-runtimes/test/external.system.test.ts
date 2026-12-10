@@ -3,7 +3,7 @@ import { agentInterrupt, agentRun, agentsGet, agentSteer, agentsList } from '@ma
 import { agentQueueList } from '@maocode/agent-loop/queue'
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { inboxList } from '@maocode/inbox/contracts'
-import { usageReport } from '@maocode/observability'
+import { usageReport, usageThread } from '@maocode/observability'
 import { JournalError, runsApprove, runsGet, runsList, runsStart, runsWatch } from '@maocode/runs'
 import { approvalsPlugin } from '@maocode/tools-core'
 import { messagesSend, messagesWatch, type Message, threadsModel } from '@maocode/threads/contracts'
@@ -186,6 +186,7 @@ describe.concurrent('external agent runtimes', () => {
           const usage = yield* kernel.invoke(usageReport, { groupBy: 'thread' })
           const group = usage.groups.find(entry => entry.key === threadId)
           assert.deepInclude(group, { calls: 1, inputTokens: 140, cachedTokens: 20, outputTokens: 30, costMicros: 12_000, estimatedCalls: 0 })
+          assert.deepInclude(yield* kernel.invoke(usageThread, { threadId }), { turns: 1, steps: 1 })
 
           const agents = yield* kernel.invoke(agentsList, {})
           assert.include(
@@ -328,6 +329,7 @@ describe.concurrent('external agent runtimes', () => {
             { calls: 2, inputTokens: 200, cachedTokens: 20, outputTokens: 50 },
           )
           assert.deepStrictEqual(sessionMarkers(again), ['thr-1'], 'the session total rides beside the marker, not as a new one')
+          assert.deepInclude(yield* kernel.invoke(usageThread, { threadId }), { turns: 2, steps: 2 })
         }),
       ),
     spawns(2),
