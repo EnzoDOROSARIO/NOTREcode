@@ -41,17 +41,26 @@ export const KeeperRecord = Schema.Struct({
 })
 export type KeeperRecord = typeof KeeperRecord.Type
 
-/** What a server sends: who it is and the last line it already has, then an ack per line handled, a kill, or done. */
+/**
+ * What a server sends: who it is and the last line it already has, then `Launch` once it durably recorded that the CLI
+ * may start (the keeper starts it on the first one), an ack per line handled, a kill, or done.
+ */
 const ClientFrame = Schema.Union([
   Schema.TaggedStruct('Hello', { token: Schema.String, after: Schema.Int }),
+  Schema.TaggedStruct('Launch', {}),
   Schema.TaggedStruct('Ack', { seq: Schema.Int }),
   Schema.TaggedStruct('Kill', {}),
   Schema.TaggedStruct('Done', {}),
 ])
 
-/** What the keeper sends: the last line a server acknowledged, every stdout line in order, then how the CLI ended. */
+/**
+ * What the keeper sends: the last line a server acknowledged and the CLI's pid (null before any `Launch`), `Launched`
+ * once a CLI it started on a `Launch` runs (null when it could not start), every stdout line in order, then how the CLI
+ * ended.
+ */
 export const KeeperFrame = Schema.Union([
   Schema.TaggedStruct('Welcome', { acked: Schema.Int, childPid: Schema.NullOr(Schema.Int) }),
+  Schema.TaggedStruct('Launched', { childPid: Schema.NullOr(Schema.Int) }),
   Schema.TaggedStruct('Line', { seq: Schema.Int, text: Schema.String }),
   Schema.TaggedStruct('Exit', {
     lines: Schema.Int,

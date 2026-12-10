@@ -147,9 +147,12 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
 (plans/03-harness.md, zero-downtime restart):
 
 1. The turn starts one small detached process per run and hands it the CLI's command, directory and whole environment
-   on its stdin (credentials never touch a file). The keeper starts the CLI, numbers every stdout line from 1, keeps
-   them, listens on a loopback port and writes `<home>/agent-runtimes/keepers/<run>.json` (pid, port, a token, the
-   CLI's pid, the account), readable by its owner only.
+   on its stdin (credentials never touch a file). The keeper listens on a loopback port and writes
+   `<home>/agent-runtimes/keepers/<run>.json` (pid, port, a token, the account, then the CLI's pid), readable by its
+   owner only. It starts the CLI only when an attached server sends `Launch` (after the turn committed an
+   `external-launch` row, so a run without one provably ran no CLI), then numbers every stdout line from 1 and keeps
+   them: a server that gave up waiting for its keeper (`keeperAttachTimeoutMs`, default 2 min, for a loaded host) never
+   launches it, and that keeper exits without running the CLI instead of answering nobody.
 2. The server attaches with the token and reads the lines in order; it acknowledges each one once it applied it (posted
    the message, recorded usage), and a line is applied uninterruptibly, so a server that leaves stops between two lines.
 3. A server that hands its port over calls `agent.external.handover`: its keeper turns detach instead of stopping their
@@ -159,7 +162,7 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
    count and the model), then applies the rest live. An interrupt (`agent.interrupt`, a stop that is not a handover)
    still stops the CLI through the keeper.
 4. Golden rule 13: a keeper is titled `mao keeper <run> for <home>`, exits once its CLI ended and the attached server
-   said it is done, and stops its CLI and exits when no server attached for 60 s; it removes its record and the
+   said it is done, and stops its CLI and exits when no server attached for `keeperAttachTimeoutMs`; it removes its record and the
    directories the turn handed it (pictures, an instructions scope). The CLI ledger never records a keeper's CLI, so
    the next boot re-attaches to it rather than stopping it.
 

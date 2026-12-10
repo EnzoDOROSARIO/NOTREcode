@@ -595,6 +595,10 @@ const AgentRuntimesConfig = Schema.Struct({
   remoteTurnTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description: 'How long a turn on a fleet worker may run before its process group is killed. Default 4 h.',
   }),
+  keeperAttachTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description:
+      "How long the server waits for a local turn's keeper process to start listening, and the keeper for a server to attach before it exits without running the CLI. Raise it on a heavily loaded host. Default 2 min.",
+  }),
   mcpGateway: Schema.Boolean.annotate({
     description:
       "Hand each Claude Code, Codex and OpenCode turn on this machine maocode's own MCP server (`mao mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
@@ -637,10 +641,9 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
       const setup = config.remoteSetup === undefined ? {} : { remoteSetup: [...config.remoteSetup] }
       // Every one of them runs a remote turn under the same limit (unset leaves each runtime's own default) and loads the
       // person's global instructions or not alike.
-      const turnOptions =
-        config.remoteTurnTimeoutMs === undefined
-          ? { globalInstructions: config.globalInstructions }
-          : { globalInstructions: config.globalInstructions, remoteTurnTimeoutMs: config.remoteTurnTimeoutMs }
+      const remoteLimit = config.remoteTurnTimeoutMs === undefined ? {} : { remoteTurnTimeoutMs: config.remoteTurnTimeoutMs }
+      const keeperLimit = config.keeperAttachTimeoutMs === undefined ? {} : { keeperAttachTimeoutMs: config.keeperAttachTimeoutMs }
+      const turnOptions = { globalInstructions: config.globalInstructions, ...remoteLimit, ...keeperLimit }
       // The config Schema decodes `auth` with `oidc` as its default, so a profile that sets nothing bills the subscription.
       const auth = config.auth
       // The gateway reaches this installation, whose home is known only once the runtime resolved it at setup; the CLI

@@ -1,6 +1,6 @@
 import { ExternalAgentFailure } from '@maocode/agent-runtime-contracts'
 import { Host } from '@maocode/host'
-import { Effect, FileSystem, Option, Path, Queue, Schedule, Stream } from 'effect'
+import { Duration, Effect, FileSystem, Option, Path, Queue, Schedule, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import {
   decodeKeeperFrame,
@@ -57,29 +57,32 @@ const find = Effect.fn('keeper find')(function* (options: { readonly home: strin
 })
 
 /**
- * Starts a keeper for one CLI turn and returns its record once it listens. It is detached and unreferenced, so this
- * process's scope never stops it: its own rules do (see `keeper-main.ts`). The spec, credentials included, goes on its
- * stdin.
+ * Starts a keeper for one CLI turn and returns its record once it listens, waiting at most `listenTimeoutMs` (a loaded
+ * host starts a node process slowly), and stops the keeper when it gave up: its CLI only starts once a server attached,
+ * so nothing ran. It is detached and unreferenced, so this process's scope never stops it: its own rules do (see
+ * `keeper-main.ts`). The spec, credentials included, goes on its stdin.
  */
 const start = Effect.fn('keeper start')(function* (
   spawner: ChildProcessSpawner.ChildProcessSpawner['Service'],
-  spec: Omit<KeeperSpec, 'record'> & { readonly home: string },
+  spec: Omit<KeeperSpec, 'record'> & { readonly home: string; readonly listenTimeoutMs: number },
 ) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+  const host = yield* Host
   const command = yield* keeperCommand
   if (command === undefined) return yield* keeperFailure('this build cannot start a keeper process')
   const [program = '', ...args] = command
   const record = recordOf({ path, home: spec.home, runId: spec.runId })
   yield* fs.remove(record).pipe(Effect.ignore)
-  const { home: _home, ...rest } = spec
-  yield* Effect.scoped(
+  const { home: _home, listenTimeoutMs: _listenTimeoutMs, ...rest } = spec
+  const keeperPid = yield* Effect.scoped(
     Effect.gen(function* () {
       const child = yield* spawner.spawn(
         ChildProcess.make(program, args, { cwd: spec.cwd, detached: true, stdin: 'pipe', stdout: 'ignore', stderr: 'ignore', extendEnv: true }),
       )
       yield* Stream.run(Stream.make(new TextEncoder().encode(`${encodeKeeperSpec({ ...rest, record })}\n`)), child.stdin)
       yield* child.unref
+      return child.pid
     }),
   ).pipe(Effect.mapError(error => keeperFailure(`the keeper for this turn could not be started: ${error.message}`)))
   const ready = yield* fs
@@ -88,23 +91,32 @@ const start = Effect.fn('keeper start')(function* (
       Effect.option,
       Effect.map(Option.flatMap(decodeKeeperRecord)),
       Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: Option.isSome }),
-      Effect.timeoutOption('10 seconds'),
+      Effect.timeoutOption(Duration.millis(spec.listenTimeoutMs)),
     )
   const listening = Option.flatten(ready)
-  if (Option.isNone(listening)) return yield* keeperFailure('the keeper for this turn did not start listening within 10 s')
+  if (Option.isNone(listening)) {
+    yield* host.signal({ pid: keeperPid, signal: 'SIGTERM' }).pipe(Effect.ignore)
+    return yield* new ExternalAgentFailure({
+      message: `the keeper for this turn did not start listening within ${Duration.format(Duration.millis(spec.listenTimeoutMs))}; its CLI never ran`,
+      hint: 'Retry the run. On a loaded host, give keepers longer with `mao config set agent-runtimes.keeperAttachTimeoutMs <ms>`.',
+    })
+  }
   return listening.value
 })
 
 /**
- * Attaches to a keeper and reads its CLI's lines in order. `onLine` gets each one with `replay: true` when an earlier
- * server already acknowledged it (rebuild state, repeat nothing) and `false` when it is new; each is acknowledged once
- * handled, and handling is uninterruptible, so a server that is handing over stops between two lines. `kill` asks the
- * keeper to stop the CLI; leaving the scope without it only detaches.
+ * Attaches to a keeper and reads its CLI's lines in order. A keeper whose CLI has not started yet starts it on this
+ * server's `Launch`, sent only after `authorize` committed that it may (so a turn whose record holds no launch never ran
+ * one); `onAttached` then gets the CLI's pid. `onLine` gets each line with `replay: true` when an earlier server already
+ * acknowledged it (rebuild state, repeat nothing) and `false` when it is new; each is acknowledged once handled, and
+ * handling is uninterruptible, so a server that is handing over stops between two lines. `kill` asks the keeper to stop
+ * the CLI; leaving the scope without it only detaches.
  */
-const attach = Effect.fn('keeper attach')(function* <E>(options: {
+const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
   readonly record: KeeperRecord
   readonly onLine: (line: { readonly seq: number; readonly text: string; readonly replay: boolean }) => Effect.Effect<void, E>
   readonly onAttached: (attached: { readonly childPid: number | null; readonly kill: Effect.Effect<void> }) => Effect.Effect<void>
+  readonly authorize: Effect.Effect<void, F>
 }) {
   const { dialKeeper } = yield* Effect.promise(() => import('./node.ts'))
   const socket = yield* dialKeeper(options.record.port)
@@ -125,9 +137,17 @@ const attach = Effect.fn('keeper attach')(function* <E>(options: {
   yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: options.record.token, after: 0 }))
   const welcome = yield* next
   if (welcome._tag !== 'Welcome') return yield* keeperFailure('the keeper of this turn did not answer as a keeper')
-  yield* options.onAttached({ childPid: welcome.childPid, kill: conn.write(encodeClientFrame({ _tag: 'Kill' })) })
+  const kill = conn.write(encodeClientFrame({ _tag: 'Kill' }))
+  if (welcome.childPid === null) {
+    yield* options.authorize
+    yield* conn.write(encodeClientFrame({ _tag: 'Launch' }))
+  } else yield* options.onAttached({ childPid: welcome.childPid, kill })
   while (true) {
     const frame = yield* next
+    if (frame._tag === 'Launched' && welcome.childPid === null) {
+      yield* options.onAttached({ childPid: frame.childPid, kill })
+      continue
+    }
     if (frame._tag === 'Line') {
       yield* Effect.uninterruptible(
         Effect.andThen(

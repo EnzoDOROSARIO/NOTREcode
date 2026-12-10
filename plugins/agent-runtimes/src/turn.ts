@@ -177,10 +177,9 @@ export interface TurnDeps {
    * before (a runtime nobody gave a home: a test, a third-party boot).
    */
   readonly keeperHome: string | null
+  /** How long a server waits for its keeper to listen, and a keeper for a server to attach (`keeperAttachTimeoutMs`). */
+  readonly keeperAttachTimeoutMs: number
 }
-
-/** How long a keeper waits for a server to re-attach before it stops its CLI: a takeover re-attaches within seconds. */
-const keeperAttachTimeoutMs = 60_000
 
 /**
  * One `agent.external` run: spawn the CLI in the thread's workspace on the pending messages, journal the turn as one
@@ -760,7 +759,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         ...(options.instructionsDirectory === null ? [] : [options.instructionsDirectory]),
       ]
       for (const directory of cleanup) keeperOwned.add(directory)
-      return { home: deps.keeperHome, runId, account: options.account, cleanup, attachTimeoutMs: keeperAttachTimeoutMs }
+      return { home: deps.keeperHome, runId, account: options.account, cleanup, attachTimeoutMs: deps.keeperAttachTimeoutMs }
     }
 
     /**
@@ -791,7 +790,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         onEvents,
         onReplayed,
         onNotifications,
-        keeper: { home: deps.keeperHome, runId, account: record.value.account, cleanup: [], attachTimeoutMs: keeperAttachTimeoutMs, existing: record.value },
+        keeper: {
+          home: deps.keeperHome,
+          runId,
+          account: record.value.account,
+          cleanup: [],
+          attachTimeoutMs: deps.keeperAttachTimeoutMs,
+          existing: record.value,
+        },
       }).pipe(withPlatform)
       return Option.some({ ...result, ranOn: 'local', account: record.value.account, failedAccounts: [] })
     })

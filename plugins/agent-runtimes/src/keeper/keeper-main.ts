@@ -2,7 +2,24 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { claimProcessName, Host, titleProcess } from '@maocode/host'
-import { Clock, Deferred, Effect, Fiber, FileSystem, Option, Path, PlatformError, Queue, Ref, Schedule, Schema, Stdio, Stream, SubscriptionRef } from 'effect'
+import {
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  FileSystem,
+  Option,
+  Path,
+  PlatformError,
+  Queue,
+  Ref,
+  Schedule,
+  Schema,
+  Stdio,
+  Stream,
+  SubscriptionRef,
+} from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { Socket } from 'effect/socket'
 import { decodeClientFrame, encodeKeeperFrame, encodeKeeperRecord, type KeeperFrame, KeeperSpec, socketLines } from './wire.ts'
@@ -12,6 +29,11 @@ import { decodeClientFrame, encodeKeeperFrame, encodeKeeperRecord, type KeeperFr
  * and keeps every stdout line it printed, numbered from 1, so the server that drives the turn can hand its port to a new
  * server and exit at once: the new one re-attaches here, replays the lines the old one acknowledged without repeating
  * their effects, and carries on live. One server is attached at a time; the newest wins.
+ *
+ * The CLI starts only on a server's `Launch`, which a server sends once it durably recorded that this turn's CLI may
+ * start: a server that gave up waiting for this keeper (a loaded host) never sends it, and a CLI started then would
+ * answer nobody; and a turn whose record holds no launch is proof that no CLI ran. A keeper nobody launches within
+ * `attachTimeoutMs` exits without running anything.
  *
  * Golden rule 13: it is titled `mao keeper <run> for <home>`, and it exits when its CLI ended and the attached server
  * said it is done, or when no server attached for `attachTimeoutMs` (it then stops the CLI first). It removes its record
@@ -38,60 +60,67 @@ const program = Effect.gen(function* () {
   const spec = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(KeeperSpec))(Option.getOrElse(first, () => ''))
   titleProcess(`mao keeper ${spec.runId} for ${spec.owner.home}`)
 
-  const child = yield* spawner.spawn(
-    ChildProcess.make(spec.binary, [...spec.args], {
-      cwd: spec.cwd,
-      env: spec.env,
-      extendEnv: false,
-      stdin: spec.stdin === null ? 'ignore' : 'pipe',
-      stdout: 'pipe',
-      stderr: 'pipe',
-      forceKillAfter: '1 second',
-    }),
-  )
-  if (spec.stdin !== null)
-    yield* Stream.run(Stream.make(new TextEncoder().encode(spec.stdin)), child.stdin).pipe(Effect.catchIf(PlatformError.isPlatformError, () => Effect.void))
-
   const lines: Array<string> = []
   const printed = yield* SubscriptionRef.make(0)
   const stderr: Array<string> = []
-  const pump = yield* child.stdout.pipe(
-    Stream.decodeText(),
-    Stream.splitLines,
-    Stream.runForEach(line =>
-      Effect.suspend(() => {
-        lines.push(line)
-        return SubscriptionRef.set(printed, lines.length)
-      }),
-    ),
-    Effect.ignore,
-    Effect.forkScoped,
-  )
-  const pumpErr = yield* child.stderr.pipe(
-    Stream.decodeText(),
-    Stream.splitLines,
-    Stream.runForEach(line =>
-      Effect.sync(() => {
-        stderr.push(line)
-        if (stderr.length > stderrLines) stderr.shift()
-      }),
-    ),
-    Effect.ignore,
-    Effect.forkScoped,
-  )
   const ended = yield* Deferred.make<Ended>()
-  yield* Effect.forkScoped(
-    Effect.gen(function* () {
-      const exit = yield* child.exitCode.pipe(
-        Effect.map((code): Ended => ({ exitCode: Number(code), signal: null })),
-        Effect.catchIf(PlatformError.isPlatformError, error => Effect.succeed<Ended>({ exitCode: null, signal: error.message })),
-      )
-      // Every line the CLI printed is kept before its end is announced.
-      yield* Fiber.join(pump)
-      yield* Fiber.join(pumpErr)
-      yield* Deferred.succeed(ended, exit)
-    }),
-  )
+  /** Fulfilled by the first `Launch` an attached server sends; the CLI starts then. */
+  const launch = yield* Deferred.make<void>()
+  /** The CLI once it started, or null when it could not (`ended` then says why). */
+  const spawned = yield* Deferred.make<ChildProcessSpawner.ChildProcessHandle | null>()
+
+  const spawnCli = Effect.gen(function* () {
+    const child = yield* spawner.spawn(
+      ChildProcess.make(spec.binary, [...spec.args], {
+        cwd: spec.cwd,
+        env: spec.env,
+        extendEnv: false,
+        stdin: spec.stdin === null ? 'ignore' : 'pipe',
+        stdout: 'pipe',
+        stderr: 'pipe',
+        forceKillAfter: '1 second',
+      }),
+    )
+    if (spec.stdin !== null)
+      yield* Stream.run(Stream.make(new TextEncoder().encode(spec.stdin)), child.stdin).pipe(Effect.catchIf(PlatformError.isPlatformError, () => Effect.void))
+    const pump = yield* child.stdout.pipe(
+      Stream.decodeText(),
+      Stream.splitLines,
+      Stream.runForEach(line =>
+        Effect.suspend(() => {
+          lines.push(line)
+          return SubscriptionRef.set(printed, lines.length)
+        }),
+      ),
+      Effect.ignore,
+      Effect.forkScoped,
+    )
+    const pumpErr = yield* child.stderr.pipe(
+      Stream.decodeText(),
+      Stream.splitLines,
+      Stream.runForEach(line =>
+        Effect.sync(() => {
+          stderr.push(line)
+          if (stderr.length > stderrLines) stderr.shift()
+        }),
+      ),
+      Effect.ignore,
+      Effect.forkScoped,
+    )
+    yield* Effect.forkScoped(
+      Effect.gen(function* () {
+        const exit = yield* child.exitCode.pipe(
+          Effect.map((code): Ended => ({ exitCode: Number(code), signal: null })),
+          Effect.catchIf(PlatformError.isPlatformError, error => Effect.succeed<Ended>({ exitCode: null, signal: error.message })),
+        )
+        // Every line the CLI printed is kept before its end is announced.
+        yield* Fiber.join(pump)
+        yield* Fiber.join(pumpErr)
+        yield* Deferred.succeed(ended, exit)
+      }),
+    )
+    return child
+  })
 
   const acked = yield* Ref.make(0)
   const finished = yield* Deferred.make<void>()
@@ -122,14 +151,22 @@ const program = Effect.gen(function* () {
           }),
         )
         const send = (frame: KeeperFrame) => conn.write(encodeKeeperFrame(frame))
-        yield* send({ _tag: 'Welcome', acked: yield* Ref.get(acked), childPid: child.pid })
+        const before = yield* Deferred.poll(spawned)
+        yield* send({ _tag: 'Welcome', acked: yield* Ref.get(acked), childPid: Option.isSome(before) ? ((yield* before.value)?.pid ?? null) : null })
         const listen = Effect.gen(function* () {
           while (true) {
             const decoded = decodeClientFrame(yield* Queue.take(frames))
             if (Option.isNone(decoded)) continue
             const frame = decoded.value
             if (frame._tag === 'Ack') yield* Ref.update(acked, at => Math.max(at, frame.seq))
-            if (frame._tag === 'Kill') yield* Effect.ignore(child.kill())
+            if (frame._tag === 'Launch') yield* Deferred.succeed(launch, undefined)
+            if (frame._tag === 'Kill') {
+              const child = yield* Deferred.poll(spawned)
+              if (Option.isSome(child)) {
+                const handle = yield* child.value
+                if (handle !== null) yield* Effect.ignore(handle.kill())
+              }
+            }
             if (frame._tag === 'Done') yield* Deferred.succeed(finished, undefined)
           }
         })
@@ -142,6 +179,8 @@ const program = Effect.gen(function* () {
             }
           })
         const stream = Effect.gen(function* () {
+          const child = yield* Deferred.await(spawned)
+          if (Option.isNone(before)) yield* send({ _tag: 'Launched', childPid: child?.pid ?? null })
           yield* SubscriptionRef.changes(printed).pipe(
             Stream.map(count => Option.some(count)),
             Stream.merge(Stream.fromEffect(Effect.as(Deferred.await(ended), Option.none<number>()))),
@@ -169,20 +208,30 @@ const program = Effect.gen(function* () {
   yield* fs.makeDirectory(path.dirname(spec.record), { recursive: true, mode: 0o700 })
   const host = yield* Host
   const staged = `${spec.record}.${String(host.pid)}`
-  yield* fs.writeFileString(
-    staged,
-    encodeKeeperRecord({
-      runId: spec.runId,
-      pid: host.pid,
-      port: address.port,
-      token,
-      childPid: child.pid,
-      owner: spec.owner,
-      account: spec.account,
-    }),
-    { mode: 0o600 },
+  const writeRecord = (childPid: number | null) =>
+    Effect.andThen(
+      fs.writeFileString(
+        staged,
+        encodeKeeperRecord({ runId: spec.runId, pid: host.pid, port: address.port, token, childPid, owner: spec.owner, account: spec.account }),
+        { mode: 0o600 },
+      ),
+      fs.rename(staged, spec.record),
+    )
+  const leave = Effect.gen(function* () {
+    yield* fs.remove(spec.record).pipe(Effect.ignore)
+    yield* Effect.forEach(spec.cleanup, directory => Effect.ignore(fs.remove(directory, { recursive: true })), { discard: true })
+  })
+  yield* writeRecord(null)
+
+  // No server launched the CLI in time (the one that started this keeper gave up on it): nobody would read it, so it
+  // never starts.
+  if (Option.isNone(yield* Deferred.await(launch).pipe(Effect.timeoutOption(Duration.millis(spec.attachTimeoutMs))))) return yield* leave
+  const child = yield* spawnCli.pipe(
+    Effect.catch(error => Effect.as(Deferred.succeed(ended, { exitCode: null, signal: `the CLI could not start: ${error.message}` }), null)),
   )
-  yield* fs.rename(staged, spec.record)
+  yield* Deferred.succeed(spawned, child)
+  yield* Ref.set(lastSeen, yield* Clock.currentTimeMillis)
+  if (child !== null) yield* writeRecord(child.pid)
 
   // Nobody attached for too long: the server that owned this turn is gone and none took it over.
   const abandoned = Effect.gen(function* () {
@@ -191,12 +240,11 @@ const program = Effect.gen(function* () {
   }).pipe(Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: gone => gone }))
 
   const outcome = yield* Effect.raceFirst(Effect.as(Deferred.await(finished), 'done' as const), Effect.as(abandoned, 'abandoned' as const))
-  if (outcome === 'abandoned' && !(yield* Deferred.isDone(ended))) {
+  if (outcome === 'abandoned' && child !== null && !(yield* Deferred.isDone(ended))) {
     yield* Effect.ignore(child.kill())
     yield* Deferred.await(ended).pipe(Effect.timeout('5 seconds'), Effect.ignore)
   }
-  yield* fs.remove(spec.record).pipe(Effect.ignore)
-  yield* Effect.forEach(spec.cleanup, directory => Effect.ignore(fs.remove(directory, { recursive: true })), { discard: true })
+  yield* leave
 })
 
 /** The keeper run to completion: from a source checkout below, or as `mao __keeper` from a bundle or a compiled binary. */

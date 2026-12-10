@@ -65,6 +65,11 @@ export const ExternalRuntimeOptions = Schema.Struct({
    */
   remoteTurnTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /**
+   * How long a server waits for a local turn's keeper to listen, and the keeper for a server to attach before it exits
+   * (without starting its CLI when nobody ever attached). Default 2 min.
+   */
+  keeperAttachTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /**
    * Whether the CLI loads the person's own global instructions (`~/.claude/CLAUDE.md`, `~/.config/opencode/AGENTS.md`).
    * Defaults to true; false runs a local turn with only the thread's instructions, where the CLI has a switch for it.
    */

@@ -42,6 +42,11 @@ export interface KeeperOptions {
   readonly attachTimeoutMs: number
   /** The keeper a previous server left for this run: re-attach to it instead of starting a CLI. */
   readonly existing?: KeeperRecord | undefined
+  /**
+   * Commits that this turn's CLI may start, before the keeper is told to start it: a turn whose record holds no launch
+   * never ran a CLI. Absent: the CLI starts without a record.
+   */
+  readonly authorize?: Effect.Effect<void, ExternalAgentFailure> | undefined
 }
 
 export interface ProcessRequest<E> {
@@ -357,6 +362,7 @@ export const runExternalProcess = <E>(
               stdin,
               owner: { home: keeper.home, pid: host.pid },
               attachTimeoutMs: keeper.attachTimeoutMs,
+              listenTimeoutMs: keeper.attachTimeoutMs,
               cleanup: [...keeper.cleanup],
               account: keeper.account,
             }))
@@ -373,6 +379,7 @@ export const runExternalProcess = <E>(
           const scanner = makeOscScanner()
           const result = yield* KeeperClient.attach({
             record,
+            authorize: keeper.authorize ?? Effect.void,
             onAttached: attached =>
               Effect.andThen(
                 Ref.set(kill, attached.kill),
