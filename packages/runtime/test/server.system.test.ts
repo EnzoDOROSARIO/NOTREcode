@@ -153,7 +153,9 @@ describe('server profile over loopback', () => {
              * `@tools` serves what `tools.list` offers minus the @admin family (`grantOf` drops it), the documented
              * carve-out: an @admin operation is still a `mao` command on this machine (rule 3), while a transport caller
              * needs `@admin` for it. Written down, because it is a permission set — an operation that joins or leaves it
-             * is a review event, not something the sweep may absorb by reading `adminOperations` back at run time.
+             * is a review event, not something the sweep may absorb by reading `adminOperations` back at run time. An
+             * owner-only operation (`ownerOnly`: leftovers' land, abandon and rescue) is refused the same way to every
+             * token but the owner's, so it sits in the carve-out too.
              */
             const carveOut = [
               'artifacts.reveal',
@@ -168,8 +170,11 @@ describe('server profile over loopback', () => {
               'installation.restore',
               'installation.restorePreview',
               'invites.audit',
+              'leftovers.abandon',
+              'leftovers.land',
               'leftovers.list',
               'leftovers.remove',
+              'leftovers.rescue',
               'mcp.servers.add',
               'mcp.servers.config',
               'mcp.servers.disable',
@@ -192,6 +197,7 @@ describe('server profile over loopback', () => {
               'secrets.list',
               'secrets.remove',
               'secrets.set',
+              'serve.restart',
               'server.clients',
               'server.history',
               'servers.add',
@@ -202,6 +208,7 @@ describe('server profile over loopback', () => {
               'skills.remove',
               'threads.import',
               'threads.purge',
+              'toolchain.upgrade',
               'triggers.create',
               'triggers.fire',
               'triggers.remove',
@@ -209,6 +216,9 @@ describe('server profile over loopback', () => {
               'trust.grant',
               'tui.call',
               'tui.tools',
+              'tunnel.start',
+              'tunnel.status',
+              'tunnel.stop',
               'web.accessRequests',
               'web.approveAccess',
               'web.denyAccess',
