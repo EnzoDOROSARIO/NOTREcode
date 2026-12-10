@@ -45,7 +45,12 @@ import { rolldown } from 'rolldown'
 // against main@origin 544f2ef5. No module entered the chunk: the growth is contract fields the client decodes — the
 // per-thread approval policy and roles (members), an agent's presence state and who follows whom (presence), a remembered
 // approval (runs) — which cannot load later.
-const budgetGzipBytes = 78_100
+// 78 100 → 78 300 (2026-12-10): agent.run's optional `message` and the `messageId` it answers — a wake posts its prompt
+// under the turn claim, once nothing can refuse it — add one input field and one output field to the generated client.
+// The lander measured 78 190 B gz on cachyos against the 78 100 budget, with no module entering the chunk (messages.send
+// already carries threads' message-part Schema, so nothing lazy applies); the macOS lander reads ~30 B more, so 78 300
+// keeps ~80 B headroom.
+const budgetGzipBytes = 78_300
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
