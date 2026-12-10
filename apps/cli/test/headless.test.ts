@@ -30,7 +30,8 @@ export default claudeCodeRuntime({ binary: process.execPath, args: [${JSON.strin
 
 /**
  * The same fixture for Codex, with `agent-loop.defaultAgent: codex`: a caller that names no agent runs the runtime agent
- * the setting selects, so `-p` goes through the CLI instead of the native loop's offline fallback.
+ * the setting selects, so `-p` goes through the CLI instead of the native loop's offline fallback. The binary is the
+ * app-server stand-in: a local text turn in a mode that asks (`-p --yes` keeps `ask`) runs on `codex app-server`.
  */
 const codexDefaultRuntime = (dirs: Scratch) =>
   Effect.gen(function* () {
@@ -40,11 +41,11 @@ const codexDefaultRuntime = (dirs: Scratch) =>
     const plugins = path.join(project, 'plugins', 'agent-runtimes', '.runtime', `codex-${Date.now()}-${Math.random().toString(36).slice(2)}`)
     yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(plugins, { recursive: true })))
     yield* fs.makeDirectory(plugins, { recursive: true })
-    const fakeCli = path.join(project, 'plugins', 'agent-runtimes', 'test', 'fixtures', 'fake-cli.mjs')
+    const fakeAppServer = path.join(project, 'plugins', 'agent-runtimes', 'test', 'fixtures', 'codex-app-server', 'fake-app-server.mjs')
     yield* fs.writeFileString(
       path.join(plugins, 'codex.plugin.ts'),
       `import { codexRuntime } from '../../src/index.ts'
-export default codexRuntime({ binary: process.execPath, args: [${JSON.stringify(fakeCli)}, '--fake-codex'] })
+export default codexRuntime({ binary: process.execPath, args: [${JSON.stringify(fakeAppServer)}] })
 `,
     )
     yield* fs.writeFileString(
