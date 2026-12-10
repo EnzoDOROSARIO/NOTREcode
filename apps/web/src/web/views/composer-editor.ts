@@ -501,7 +501,7 @@ export class ComposerEditor extends HTMLElement {
     const [start, end] = this.#readSelection()
     const before = this.value
     // oxlint-disable-next-line typescript/no-deprecated -- the one editing call that keeps the browser's Undo stack
-    const inserted = !text.includes('\n') && globalThis.document.execCommand('insertText', false, text)
+    const inserted = !text.includes('\n') && globalThis.document.execCommand?.('insertText', false, text)
     if (!inserted || this.value === before) {
       const next = `${before.slice(0, start)}${text}${before.slice(end)}`
       this.#render(next)
