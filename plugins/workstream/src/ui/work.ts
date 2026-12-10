@@ -4,7 +4,7 @@ import { Button } from '@effect/ui-kit'
 import { AgentTones } from '@maocode/agents/agent-glyphs'
 import { css } from '@maocode/design/css'
 import { TextKit } from '@maocode/runtime-contracts/text'
-import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
+import { IslandEvents, IslandInstance, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { copyText } from '@maocode/web-plugin/clipboard'
@@ -82,8 +82,8 @@ const windowDays = { '7d': 7, '30d': 30, '90d': 90 } as const satisfies Record<W
 
 export const WorkMessage = UiSchema.TaggedEnum({
   Loaded: { board: BoardView, now: Schema.Int },
-  /** The panel's own params (`thread`, `item`): what the thread's card opened it on. */
-  Opened: { thread: Schema.String, item: Schema.String },
+  /** The panel's own params (`thread`, `item`): what the thread's card opened it on; `instance` is its layout panel id. */
+  Opened: { thread: Schema.String, item: Schema.String, instance: Schema.String },
   Failed: { message: Schema.String },
   ReadUrl: { values: WorkUrlValues },
   Picked: { patch: Schema.Record(Schema.String, Schema.String) },
@@ -138,7 +138,15 @@ export class ReadOpening extends Command.Service<ReadOpening>()('work-island/Rea
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
-      return () => Effect.succeed(WorkMessage.Opened({ thread: params['thread'] ?? '', item: params['item'] ?? '' }))
+      const instance = yield* Effect.serviceOption(IslandInstance)
+      return () =>
+        Effect.succeed(
+          WorkMessage.Opened({
+            thread: params['thread'] ?? '',
+            item: params['item'] ?? '',
+            instance: Option.match(instance, { onNone: () => '', onSome: each => each.id }),
+          }),
+        )
     }),
   )
 }
@@ -220,6 +228,8 @@ const WorkModel = Schema.Struct({
   busy: Schema.Boolean,
   error: Schema.String,
   notice: Schema.String,
+  /** The layout panel this one is (`p3`), `''` outside one: what makes its DOM ids its own beside a second Workstreams. */
+  instance: Schema.String,
   /** The row j/k stand on (Linear's caret); transient, so it stays out of the URL. */
   caret: Schema.String,
   /** The stages whose every row is drawn; the others draw their first `groupCap` (Plane's Load more). Transient. */
@@ -284,6 +294,9 @@ const statusWord = (row: BoardRow) => stateWords[row.state]
 const statusOf = (row: BoardRow) => (statusWord(row) === '' ? stageWords[row.stage] : `${stageWords[row.stage]}, ${statusWord(row)}`)
 
 const keyOf = (row: Pick<BoardRow, 'key'>) => row.key
+
+/** A DOM id of this panel instance's own (`work-filters-p3`): two open Workstreams panels never share one. */
+const domId = (model: Pick<WorkModel, 'instance'>, name: string) => (model.instance === '' ? name : `${name}-${model.instance}`)
 
 const nameOf = (root: string) =>
   root
@@ -1871,7 +1884,7 @@ const rowView = WorkDef.fragment((h, model: WorkModel, row: BoardRow, columns: M
         .attr('data-work-stage', row.stage)
         .attr('data-caret', String(model.caret === key))
         .attr('aria-current', String(model.item === key))
-        .attr('aria-controls', model.item === key ? 'work-detail' : undefined)
+        .attr('aria-controls', model.item === key ? domId(model, 'work-detail') : undefined)
         .ref(rowRef(key))
         .class(styles.row)
         .on('click', WorkMessage.Selected({ key }))
@@ -2368,7 +2381,7 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
       : []
   return h.aside
     .key(keyOf(row))
-    .attr('id', 'work-detail')
+    .attr('id', domId(model, 'work-detail'))
     .attr('data-work-detail', row.id)
     .attr('data-work-sheet', 'true')
     .attr('aria-label', row.title)
@@ -2540,11 +2553,11 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
         resolvable && model.resolving !== ''
           ? h.div.class(styles.words).children(
               h.label
-                .attr('for', 'work-words')
+                .attr('for', domId(model, 'work-words'))
                 .class(panelClasses.filterLabel)
                 .children(model.resolving === 'declined' ? 'Why you decline it' : 'Why it is done'),
               h.input
-                .attr('id', 'work-words')
+                .attr('id', domId(model, 'work-words'))
                 .attr('data-work-words', '')
                 .attr('autocomplete', 'off')
                 .class(panelClasses.input)
@@ -2692,7 +2705,7 @@ const toolbarView = WorkDef.fragment((h, model: WorkModel) => {
             ? // The Filters sheet's Needs you is a real switch (council round 13): its words and count, then the settings switch.
               // The row is the switch's label: a tap anywhere on it flips the switch, as an iOS settings row does.
               h.label
-                .attr('for', 'work-needs')
+                .attr('for', domId(model, 'work-needs'))
                 .attr('data-work-needs-row', '')
                 .class(`${styles.switchRow} ${styles.needsRow}`)
                 .children(
@@ -2703,7 +2716,7 @@ const toolbarView = WorkDef.fragment((h, model: WorkModel) => {
                       needsYou === 0 ? [] : h.span.attr('data-work-needs-count', String(needsYou)).class(CountBadge.pill).children(CountBadge.text(needsYou)),
                     ),
                   switchControl(h, {
-                    id: 'work-needs',
+                    id: domId(model, 'work-needs'),
                     label: 'Needs you',
                     checked: model.needs === 'yes',
                     showLabel: false,
@@ -2753,7 +2766,7 @@ const toolbarView = WorkDef.fragment((h, model: WorkModel) => {
       .attr('type', 'button')
       .attr('data-work-filters', String(set))
       .attr('aria-expanded', String(model.filtersOpen))
-      .attr('aria-controls', 'work-filters')
+      .attr('aria-controls', domId(model, 'work-filters'))
       .attr('aria-label', set === 0 ? 'Filters' : `Filters, ${String(set)} set`)
       .attr('data-tip', 'Filters')
       .class(className)
@@ -2826,10 +2839,10 @@ const toolbarView = WorkDef.fragment((h, model: WorkModel) => {
             .children(
               h.div.attr('aria-hidden', 'true').class(dialogClasses.backdrop).on('click', WorkMessage.ToggledFilters()),
               h.div
-                .attr('id', 'work-filters')
+                .attr('id', domId(model, 'work-filters'))
                 .attr('role', 'dialog')
                 .attr('aria-modal', 'true')
-                .attr('aria-labelledby', 'work-filters-title')
+                .attr('aria-labelledby', domId(model, 'work-filters-title'))
                 .attr('data-work-filters-sheet', 'true')
                 .class(`${dialogClasses.sheet} ${phoneTargets} ${styles.filtersSheet}`)
                 .children(
@@ -2843,7 +2856,7 @@ const toolbarView = WorkDef.fragment((h, model: WorkModel) => {
                       .class(buttonClasses.ghostSm)
                       .on('click', WorkMessage.Picked({ patch: clearedFilters }))
                       .children('Reset'),
-                    h.h2.attr('id', 'work-filters-title').class(`${dialogClasses.title} ${styles.filtersTitle}`).children('Filters'),
+                    h.h2.attr('id', domId(model, 'work-filters-title')).class(`${dialogClasses.title} ${styles.filtersTitle}`).children('Filters'),
                     h.button
                       .attr('type', 'button')
                       .attr('data-work-filters-done', '')
@@ -2855,7 +2868,7 @@ const toolbarView = WorkDef.fragment((h, model: WorkModel) => {
                 ),
             )
         : h.div
-            .attr('id', 'work-filters')
+            .attr('id', domId(model, 'work-filters'))
             .attr('data-work-filters-sheet', 'false')
             .class(styles.filtersClosed)
             .children(...filters(false), ...extras),
@@ -3006,6 +3019,7 @@ export const WorkNoDeps = WorkDef.make({
       busy: true,
       error: '',
       notice: '',
+      instance: '',
       caret: '',
       expanded: [],
       collapsed: [],
@@ -3029,10 +3043,10 @@ export const WorkNoDeps = WorkDef.make({
       const next = $.evolve({ ...values })
       return windowMoved ? next.evolve({ busy: true }).run(LoadBoard.make({ window: values.window })) : next
     },
-    Opened: ($, { thread, item }) => {
-      if (thread === '' && item === '') return $
+    Opened: ($, { thread, item, instance }) => {
+      if (thread === '' && item === '') return $.evolve({ instance })
       const values = { ...workUrlValues($.model), thread: thread === '' ? $.model.thread : thread, item: item === '' ? $.model.item : item }
-      return $.evolve({ ...values, caret: values.item }).run(workUrl.save(values))
+      return $.evolve({ ...values, instance, caret: values.item }).run(workUrl.save(values))
     },
     Loaded: ($, { board, now }) => $.evolve({ board, now, loaded: true, busy: false, error: '', cards: [] }).run(...laneMeasures({ ...$.model, board })),
     Failed: ($, { message }) => $.evolve({ busy: false, loaded: true, error: message }),
