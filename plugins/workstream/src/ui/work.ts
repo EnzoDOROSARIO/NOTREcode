@@ -321,8 +321,8 @@ const drawnIn = (input: { readonly rows: ReadonlyArray<BoardRow>; readonly expan
   return input.rows.slice(0, Math.max(groupCap, open + 1))
 }
 
-/** A row's plan, else its ledger file: what its rank counts in. */
-const rankGroupOf = (row: BoardRow) => row.plan?.id ?? row.path
+/** A row's plan, else its ledger file, within its project (two projects share paths): what its rank and Related count in. */
+const rankGroupOf = (row: BoardRow) => `${row.project}:${row.plan?.id ?? row.path}`
 
 /**
  * One stage's rows in drawn order: the board's order, except Queued, which reads plan by plan (by name, so a small plan is
@@ -1493,9 +1493,8 @@ const sheetNote = (row: Pick<BoardRow, 'title' | 'note'>): string => {
  * an item never sits over an empty half with nothing else of its plan in reach (council round 7).
  */
 const relatedOf = (rows: ReadonlyArray<BoardRow>, row: BoardRow, max = 3): ReadonlyArray<BoardRow> => {
-  const groupKey = (each: BoardRow) => each.plan?.id ?? each.path
   return rows
-    .filter(each => each.key !== row.key && groupKey(each) === groupKey(row))
+    .filter(each => each.key !== row.key && rankGroupOf(each) === rankGroupOf(row))
     .toSorted((left, right) => Math.abs(left.line - row.line) - Math.abs(right.line - row.line) || left.line - right.line)
     .slice(0, max)
     .toSorted((left, right) => left.line - right.line)

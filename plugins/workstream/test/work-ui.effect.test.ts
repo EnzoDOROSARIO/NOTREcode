@@ -293,6 +293,15 @@ describe('Workstreams panel', () => {
     }),
   )
 
+  it.effect('a rank and the Related rows count within one project: two projects’ ledgers of one path never mix', () =>
+    Effect.sync(() => {
+      const here = row({ id: 'tm000030', text: 'Here', stage: 'queued', plan: null, line: 5 })
+      const there = row({ id: 'tm000031', text: 'There', stage: 'queued', plan: null, line: 1, project: '/dev/other', key: '/dev/other:tm000031' })
+      assert.strictEqual(WorkRows.placeOf([here, there], here)?.position, 1, 'the other project’s line 1 is not ahead of it')
+      assert.deepStrictEqual(WorkRows.relatedOf([here, there], here), [], 'the other project’s ledger is not related')
+    }),
+  )
+
   it.effect('scene: Queued reads plan by plan in rank order, and a rank two plans share names its plan', () =>
     Effect.gen(function* () {
       const ledger = { id: 'xrv1n37s', title: 'Open work ledger, 2026-12-07', short: 'Ledger' } as const
@@ -807,8 +816,9 @@ describe('Workstreams panel', () => {
         // A queued row with no date ends on its bare rank in the age slot (council round 16), never among the chips.
         .expect(Locator.inside(Locator.inside(Locator.attr('data-work-row', 'tm000003'), Locator.attr('data-work-row-chips')), Locator.attr('data-work-place')))
         .toBeAbsent()
+        // Its rank counts its own project's plan: ak000002 shares the plan id from /dev/other and is not ahead of it.
         .expect(Locator.inside(Locator.inside(Locator.attr('data-work-row', 'tm000003'), Locator.attr('data-work-meta-age')), Locator.attr('data-work-place')))
-        .toHaveText('#4')
+        .toHaveText('#3')
         // Every row draws the same four rail slots (council round 20); a slot with nothing stays empty, never a dash or a tile.
         .expect(Locator.attr('data-work-meta-tag'))
         .toHaveCount(board.rows.length)
