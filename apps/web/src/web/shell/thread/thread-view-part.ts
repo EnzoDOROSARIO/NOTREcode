@@ -36,6 +36,8 @@ import { Attachments, maxPending, Pending, PickedFile } from '../../views/attach
 import type { ComposerEvents } from '../../views/composer-component.ts'
 import type { ComposerTrayEvents } from '../../views/composer-tray-component.ts'
 import { composerChannels } from '../../views/composer-facts.ts'
+import { composerFieldIn } from '../../views/composer-field.ts'
+import { DraftCaret, DraftSelection, ImageDraft } from '../../views/image-draft.ts'
 import { ComposerRecall, PromptRecall, RecallStep } from '../../views/composer-recall.ts'
 import { keepDraft, readDraft } from '../../views/draft-store.ts'
 import { readStart, writeStart } from '../../views/start-memory.ts'
@@ -254,6 +256,7 @@ export const ThreadViewModel = Schema.Struct({
   askedNames: Schema.Array(Schema.String),
   /** Files picked, dropped or pasted, sent with the next message. */
   pending: Schema.Array(Pending),
+  draftCaret: Schema.optionalKey(Schema.NullOr(DraftCaret)),
   /**
    * What the attachment row's plugin items hold that a message carries without words (the annotations' drafts), by
    * thread and item (`IslandEvents.SendableChanged`): while this thread's count is above 0, Send works on an empty draft.
@@ -482,8 +485,14 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String, tag: Schema.optionalKey(Schema.String) },
   PickFiles: {},
   GotFiles: { files: Schema.Array(PickedFile) },
-  AddedFiles: { items: Schema.Array(Pending), tooLarge: Schema.Array(Schema.String), unreadable: Schema.Array(Schema.String) },
+  AddedFiles: {
+    items: Schema.Array(Pending),
+    tooLarge: Schema.Array(Schema.String),
+    unreadable: Schema.Array(Schema.String),
+    selection: Schema.optionalKey(DraftSelection),
+  },
   RemovedFile: { index: Schema.Number },
+  OpenedImageRef: { imageRef: Schema.String },
   LoadedThumb: { uri: Schema.String, dataUrl: Schema.String },
   /** A stored image at full size, read for the gallery (`after: ''`) or for the Copy or Download that waited on it. */
   LoadedFull: { uri: Schema.String, dataUrl: Schema.String, after: Schema.Literals(['', 'copy', 'download']) },
@@ -667,12 +676,16 @@ const addedFilesNotice = (read: { readonly tooLarge: ReadonlyArray<string>; read
   return parts.length === 0 ? undefined : parts.join(' ')
 }
 
-const ReadFiles = Command.make('ReadFiles', { args: { files: Schema.Array(PickedFile) } }, ({ files }) =>
-  attachmentIo.pipe(
-    Effect.flatMap(io => io.readFiles(files)),
-    Effect.map(read => ThreadViewMessage.AddedFiles(read)),
-    Effect.catch(error => Effect.succeed(ThreadViewMessage.Failed({ message: `could not read the file: ${describeError(error)}` }))),
-  ),
+const ReadFiles = Command.make('ReadFiles', { args: { files: Schema.Array(PickedFile), threadId: Schema.String } }, ({ files, threadId }) =>
+  Effect.gen(function* () {
+    const composer = globalThis.document?.getElementById('composer')
+    const field =
+      composer?.closest('[data-thread-panel]')?.getAttribute('data-thread-panel') === threadId && composer !== null ? composerFieldIn(composer) : null
+    const selection = field === null ? undefined : { value: field.value, start: field.selectionStart, end: field.selectionEnd }
+    const io = yield* attachmentIo
+    const read = yield* io.readFiles(files)
+    return selection === undefined ? ThreadViewMessage.AddedFiles(read) : ThreadViewMessage.AddedFiles({ ...read, selection })
+  }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.Failed({ message: `could not read the file: ${describeError(error)}` })))),
 )
 
 /**
@@ -1552,6 +1565,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return only({
         ...model,
         draft: message.value,
+        draftCaret: null,
+        pending: ImageDraft.retain({ pending: model.pending, draft: message.value }),
         // Another page's send clears the shared field too: only a new draft ends the "sent by" line.
         sentBy: message.value === '' ? model.sentBy : null,
         guard: message.value.trim() === '' ? null : model.guard,
@@ -1706,15 +1721,29 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     case 'GotFiles':
       return message.files.length === 0 || (model.busy && model.threadId === '')
         ? only(model)
-        : { model, commands: [ReadFiles.make({ files: message.files.slice(0, maxPending - model.pending.length) })] }
+        : { model, commands: [ReadFiles.make({ files: message.files.slice(0, maxPending - model.pending.length), threadId: model.threadId })] }
     case 'AddedFiles':
       return only({
         ...model,
-        pending: [...model.pending, ...message.items].slice(0, maxPending),
+        ...ImageDraft.add({
+          draft: model.draft,
+          pending: model.pending,
+          items: message.items,
+          ...(message.selection === undefined ? {} : { selection: message.selection }),
+        }),
         error: addedFilesNotice(message) ?? model.error,
       })
+    case 'OpenedImageRef': {
+      const index = model.pending.findIndex(file => file.imageRef === message.imageRef)
+      return index < 0 ? only(model) : update(model, ThreadViewMessage.OpenedImage({ uri: pendingUri(index) }))
+    }
     case 'RemovedFile':
-      return only({ ...model, pending: model.pending.filter((_, at) => at !== message.index) })
+      return only({
+        ...model,
+        draft: ImageDraft.remove({ draft: model.draft, imageRef: model.pending[message.index]?.imageRef }),
+        draftCaret: null,
+        pending: model.pending.filter((_, at) => at !== message.index),
+      })
     case 'DraftedSetting': {
       if (model.threadId !== '') return only(model)
       const { [message.key]: _replaced, ...others } = model.drafted
@@ -2576,6 +2605,8 @@ const fromComposer = (event: typeof ComposerEvents.Type): ThreadViewMessage => {
       return ThreadViewMessage.UpdatedDraft({ value: event.value })
     case 'Recalled':
       return ThreadViewMessage.Recalled({ step: event.step })
+    case 'OpenedImage':
+      return ThreadViewMessage.OpenedImageRef({ imageRef: event.imageRef })
     case 'Submitted':
       return ThreadViewMessage.Submitted({})
     case 'SubmittedNow':
@@ -2710,6 +2741,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     scope: scopedId('').replace(/^--/u, ''),
     threadId: model.threadId,
     draft: model.draft,
+    draftCaret: model.draftCaret ?? null,
     recalling: PromptRecall.showing(model.recall, model.draft),
     busy: model.busy,
     runId: model.runId,

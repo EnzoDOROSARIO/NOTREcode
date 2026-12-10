@@ -77,6 +77,7 @@ export const MessagePart = Schema.Union([
     /** A picture's size in pixels, when known: a page reserves its box before the bytes arrive. */
     width: Schema.optionalKey(Schema.Int),
     height: Schema.optionalKey(Schema.Int),
+    imageRef: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^@Image[1-9]\d*$/u))),
   }),
   Schema.TaggedStruct('Extension', { kind: Schema.String, data: Schema.Json }),
 ])
