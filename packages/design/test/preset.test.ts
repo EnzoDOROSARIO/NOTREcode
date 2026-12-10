@@ -206,6 +206,15 @@ describe('@maocode/design preset', () => {
     expect(sheet).toMatch(/border-block-end-color:var\(--mao-color-danger\)/u)
   })
 
+  it('the logical border shorthands and the underline take a colour token', () => {
+    const sheet = createStylesheet(maocodePreset, { tokenVariableNames: 'authored' }).generate([
+      css.raw({ borderInlineColor: 'border', borderBlockColor: 'border-strong', textDecorationColor: 'accent' }),
+    ])
+    expect(sheet).toMatch(/border-inline-color:var\(--mao-color-border\)/u)
+    expect(sheet).toMatch(/border-block-color:var\(--mao-color-border-strong\)/u)
+    expect(sheet).toMatch(/text-decoration-color:var\(--mao-color-accent\)/u)
+  })
+
   // Lead decision 2026-12-06 (councils: "scale 0.98 is invisible"): a press shifts the control's fill, as Linear's,
   // Raycast's and macOS's buttons do, over whatever fill the variant already paints.
   it('a pressed control shifts its fill, never its scale', () => {

@@ -199,12 +199,16 @@ export const maocodePreset = define.preset(
       borderBottomColor: color,
       borderLeftColor: color,
       borderRightColor: color,
-      // The logical sides too: unmapped, a `borderInlineStartColor: 'border'` rule painted the text's own ink.
+      // The logical sides and their shorthands too: unmapped, a `borderInlineStartColor: 'border'` rule painted the
+      // text's own ink (apps/web/test/styles.test.ts checks the built sheet for any colour left as a bare token name).
+      borderInlineColor: color,
+      borderBlockColor: color,
       borderInlineStartColor: color,
       borderInlineEndColor: color,
       borderBlockStartColor: color,
       borderBlockEndColor: color,
       outlineColor: color,
+      textDecorationColor: color,
       accentColor: color,
       caretColor: color,
       fill: color,
