@@ -58,7 +58,11 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
   {
     title: 'Composer',
     shortcuts: [
-      { keys: ['Enter'], action: 'Send the message, or queue it for after the running turn; in a list item, start the next one (an empty item ends the list)', commands: ['page.composer.send', 'page.composer.queue'] },
+      {
+        keys: ['Enter'],
+        action: 'Send the message, or queue it for after the running turn; in a list item, start the next one (an empty item ends the list)',
+        commands: ['page.composer.send', 'page.composer.queue'],
+      },
       { keys: ['Shift', 'Enter'], action: 'Start a new line', commands: [] },
       { keys: ['Alt', 'Enter'], action: 'Steer the running turn at its next step', commands: ['page.composer.send'] },
       // Interrupting is one command and sending the queued text is the next: the key runs both, in this order.
