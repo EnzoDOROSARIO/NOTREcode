@@ -13,7 +13,7 @@ import {
 } from '@maocode/agent-loop'
 import { EventBus } from '@maocode/events-bus'
 import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
-import { runKind, runsCancel, runsGet, runsList, runsStart, type RunSummary, runsWatch } from '@maocode/runs'
+import { RunStateConflict, runKind, runsCancel, runsGet, runsList, runsRecord, runsRetry, runsStart, type RunSummary, runsWatch } from '@maocode/runs'
 import { messagesSend, ThreadArchived, threadsGet } from '@maocode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
@@ -41,6 +41,7 @@ import { cliModel, Protocols } from './protocols.ts'
 import { McpGateway } from './mcp-gateway.ts'
 import { cliToolViews } from './tool-views.ts'
 import { externalTurnBody } from './turn.ts'
+import { ExternalReceipt, intentStep, launchStep } from './external-receipt.ts'
 import { cliInstalled } from './cli-installed.ts'
 import { CliLedger, makeCliLedger } from './cli-ledger.ts'
 import { RunStates } from '@maocode/runs/contracts'
@@ -487,6 +488,44 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               }
               const started = yield* start(nextTurn(threadId, turn.value.model))
               return { runId: started.runId, ...sent, delivered: 'new-run' as const }
+            }),
+        }),
+        /**
+         * Retrying a turn whose CLI provably never started (its dispatch went through a keeper and no launch was
+         * committed) starts the turn again as a new run on the same thread and session: re-driving the failed run would
+         * refuse on its own dispatch forever, and nothing ran, so nothing repeats. Like a re-drive, it answers once the new
+         * run settled. Any other failed run retries as usual.
+         */
+        contribute(runsRetry).around({
+          name: definition.id,
+          band: 'policy',
+          wrap: next => input =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const detail = yield* kernel.invoke(runsGet, { runId: input.runId })
+              if (detail.kind !== kind || detail.state !== 'failed') return yield* next(input)
+              const record = yield* kernel.invoke(runsRecord, { runId: input.runId })
+              const entry = (name: string) => Option.fromNullishOr(record.entries.find(each => each.name === name))
+              const intent = Option.flatMap(entry(intentStep), each => ExternalReceipt.readIntent(each.data))
+              const launch = Option.flatMap(entry(launchStep), each => ExternalReceipt.readLaunch(each.data))
+              const turn = decodeTurnInput(detail.input)
+              if (Option.isNone(intent) || Option.isNone(turn) || ExternalReceipt.mayHaveRun({ intent: intent.value, launch })) return yield* next(input)
+              const again: typeof agentRun.input.Type =
+                turn.value.model === undefined
+                  ? { threadId: turn.value.threadId, agent: definition.id, wait: true }
+                  : { threadId: turn.value.threadId, agent: definition.id, model: turn.value.model, wait: true }
+              const started = yield* start(again).pipe(
+                Effect.mapError(
+                  error =>
+                    new RunStateConflict({
+                      runId: input.runId,
+                      state: 'failed',
+                      message: `the turn's CLI never started, and starting it again as a new run failed: ${error.message}`,
+                      hint: error.hint ?? `Start it yourself: mao ops run agent.run '{"threadId":"${turn.value.threadId}","agent":"${definition.id}"}'.`,
+                    }),
+                ),
+              )
+              return yield* kernel.invoke(runsGet, { runId: started.runId })
             }),
         }),
         // The native interrupt expects an `agent.turn`; this one handles external turns without replacing it.

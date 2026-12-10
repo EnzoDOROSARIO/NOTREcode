@@ -1,5 +1,5 @@
 import { ExternalAgentFailure, ExternalProcessResult } from '@maocode/agent-runtime-contracts'
-import { Option, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 
 /**
  * What an external turn settles from, journaled rather than held in memory.
@@ -19,6 +19,12 @@ export const externalStep = 'external'
  */
 export const intentStep = 'external-intent'
 
+/**
+ * Where a dispatch's launch authorization goes, next to its intent: a keeper starts its CLI only on a server's `Launch`,
+ * which the server sends once this row is committed. A fenced intent without it is proof that no CLI ran.
+ */
+export const launchStep = 'external-launch'
+
 /** A session id is one identifier; anything longer is not one and is not stored. */
 const sessionLimit = 512
 
@@ -31,8 +37,18 @@ export const ExternalTurnIntent = Schema.Struct({
   nonce: Schema.String,
   agent: Schema.String,
   threadId: Schema.String,
+  /**
+   * The CLI starts under a keeper, only after its launch was committed (`external-launch`): without that row nothing ran.
+   * False for every other path (a worker, an app-server, no keeper), and for an intent written before this field: there
+   * an intent alone means a CLI may have run.
+   */
+  fenced: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 })
 export type ExternalTurnIntent = typeof ExternalTurnIntent.Type
+
+/** That the CLI of the dispatch `nonce` may start: committed before its keeper is told to start it. */
+const ExternalTurnLaunch = Schema.Struct({ nonce: Schema.String })
+type ExternalTurnLaunch = typeof ExternalTurnLaunch.Type
 
 /**
  * One turn's process outcome together with the half of it that used to live only in refs: the session to resume, the
@@ -64,8 +80,32 @@ export class ExternalReceipt {
   static readonly textLimit = 2_000
 
   /** The intent one drive records: a fresh nonce, so two drives of one run are two dispatches and never one. */
-  static dispatch(input: { readonly agent: string; readonly threadId: string }): ExternalTurnIntent {
-    return { nonce: crypto.randomUUID(), agent: input.agent, threadId: input.threadId }
+  static dispatch(input: { readonly agent: string; readonly threadId: string; readonly fenced: boolean }): ExternalTurnIntent {
+    return { nonce: crypto.randomUUID(), agent: input.agent, threadId: input.threadId, fenced: input.fenced }
+  }
+
+  /**
+   * Whether an earlier dispatch may have run a CLI: always for an unfenced one, and for a fenced one only when its launch
+   * was committed. A fenced intent with no launch is a dispatch whose CLI never ran (a keeper nobody launched).
+   */
+  static mayHaveRun(input: { readonly intent: ExternalTurnIntent; readonly launch: Option.Option<ExternalTurnLaunch> }): boolean {
+    return !input.intent.fenced || Option.exists(input.launch, launch => launch.nonce === input.intent.nonce)
+  }
+
+  /** The launch a run committed, or none. */
+  static readLaunch(data: typeof Schema.Json.Type): Option.Option<ExternalTurnLaunch> {
+    return Schema.decodeUnknownOption(ExternalTurnLaunch)(data)
+  }
+
+  /**
+   * A drive found a dispatch whose CLI provably never started (a fenced intent with no launch). It starts nothing on its
+   * own (a recovery never re-dispatches): Retry starts the turn again as a new run.
+   */
+  static neverLaunched(intent: ExternalTurnIntent): ExternalAgentFailure {
+    return new ExternalAgentFailure({
+      message: `this ${intent.agent} turn was dispatched (intent ${intent.nonce}) but its CLI never started, so nothing ran`,
+      hint: `Retry the turn (\`mao runs retry <runId>\`, or Retry on the thread): it starts again as a new run on the same thread and session.`,
+    })
   }
 
   /** The intent a run recorded, or none: a record entry that is not one is ignored, like any other foreign entry. */

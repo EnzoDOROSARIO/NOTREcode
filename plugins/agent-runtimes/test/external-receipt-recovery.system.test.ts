@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@maocode/agent-loop'
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { usageReport } from '@maocode/observability'
-import { runsGet, runsList, runsPause, runsRecord, runsResume, runsWatch } from '@maocode/runs'
+import { runsGet, runsList, runsPause, runsRecord, runsResume, runsRetry, runsWatch } from '@maocode/runs'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Duration, Effect, Fiber, Option, Ref, Schedule, Schema, Stream, type Scope } from 'effect'
 import { ExternalReceipt, ExternalTurnReceipt } from '../src/external-receipt.ts'
@@ -194,6 +194,47 @@ describe.concurrent('an external turn recovers a committed receipt without rerun
   )
 })
 
+describe('a turn whose CLI never started', () => {
+  live('Retry starts it again as a new run on the same thread, instead of refusing on its own dispatch', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      // A keeper that cannot listen within 1 ms: the server gives up on it (as on a host at load 27) and nothing ran.
+      const failed = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, runtimeOptions: { keeperAttachTimeoutMs: 1 } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'never launched' })
+          yield* post(thread.id, 'read the readme')
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+          return { threadId: thread.id, runId: run.runId, detail: yield* detailOf(run.runId), record: yield* kernel.invoke(runsRecord, { runId: run.runId }) }
+        }),
+      )
+      assert.strictEqual(failed.detail.state, 'failed')
+      assert.include(failed.detail.reason ?? '', 'did not start listening')
+      const names = failed.record.entries.map(entry => entry.name)
+      assert.include(names, 'external-intent')
+      assert.notInclude(names, 'external-launch', 'no launch was committed: the CLI never started')
+
+      const retried = yield* session(
+        { ...dirs, mode: 'claude', keepers: true },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const summary = yield* kernel.invoke(runsRetry, { runId: failed.runId })
+          const done = yield* settled(summary.runId)
+          return { summary, done, record: yield* kernel.invoke(runsRecord, { runId: summary.runId }), messages: yield* messagesOf(failed.threadId) }
+        }),
+      )
+      assert.notStrictEqual(retried.summary.runId, failed.runId, 'a new run, not a re-drive of the failed one')
+      assert.strictEqual(retried.done.state, 'completed', retried.done.reason ?? '')
+      assert.include(
+        retried.record.entries.map(entry => entry.name),
+        'external-launch',
+      )
+      assert.strictEqual(countOf(textOf(retried.messages), 'prompt:read the readme'), 1, 'the CLI answered the pending message once')
+    }),
+  )
+})
+
 /**
  * The report shape a Mistral gateway failure reaches Vibe as (`{"error":{"raw_status_code":502,…}}`), synthetic here:
  * quota-wait.system.test.ts proves the runtime reads a real one, and this describe proves what a receipt keeps of it.
@@ -232,7 +273,7 @@ describe('the receipt keeps what a replay could not re-read', () => {
 
     const receipt = throughJournal(
       ExternalReceipt.of({
-        intent: ExternalReceipt.dispatch({ agent: 'vibe', threadId: 'thread-1' }),
+        intent: ExternalReceipt.dispatch({ agent: 'vibe', threadId: 'thread-1', fenced: false }),
         result: process,
         sessionId: 'vibe-sess-gateway',
         toolCalls: 2,
@@ -250,7 +291,7 @@ describe('the receipt keeps what a replay could not re-read', () => {
     // A CLI whose stderr is the page still settles on the receipt's own diagnostic, not on that page.
     const withPage = throughJournal(
       ExternalReceipt.of({
-        intent: ExternalReceipt.dispatch({ agent: 'vibe', threadId: 'thread-1' }),
+        intent: ExternalReceipt.dispatch({ agent: 'vibe', threadId: 'thread-1', fenced: false }),
         result: { ...process, stderr: gatewayPage },
         sessionId: 'vibe-sess-gateway',
         toolCalls: 2,
@@ -261,7 +302,7 @@ describe('the receipt keeps what a replay could not re-read', () => {
   })
 
   it('a receipt is bounded, and one over its bound is refused instead of half-trusted', () => {
-    const intent = ExternalReceipt.dispatch({ agent: 'vibe', threadId: 'thread-1' })
+    const intent = ExternalReceipt.dispatch({ agent: 'vibe', threadId: 'thread-1', fenced: false })
     const long = ExternalReceipt.of({
       intent,
       result: { ...process, exitCode: 0, stderr: '' },
@@ -278,9 +319,9 @@ describe('the receipt keeps what a replay could not re-read', () => {
   })
 
   it('an intent is identities and a nonce: no profile, no environment, no credential', () => {
-    const intent = ExternalReceipt.dispatch({ agent: 'vibe', threadId: 'thread-1' })
-    assert.deepStrictEqual(Object.keys(intent).toSorted(), ['agent', 'nonce', 'threadId'])
-    assert.notStrictEqual(ExternalReceipt.dispatch({ agent: 'vibe', threadId: 'thread-1' }).nonce, intent.nonce, 'two drives are two dispatches')
+    const intent = ExternalReceipt.dispatch({ agent: 'vibe', threadId: 'thread-1', fenced: false })
+    assert.deepStrictEqual(Object.keys(intent).toSorted(), ['agent', 'fenced', 'nonce', 'threadId'])
+    assert.notStrictEqual(ExternalReceipt.dispatch({ agent: 'vibe', threadId: 'thread-1', fenced: false }).nonce, intent.nonce, 'two drives are two dispatches')
     assert.deepStrictEqual(ExternalReceipt.readIntent(intent).pipe(Option.getOrThrow), intent)
     // A record entry that is not an intent, or one with no nonce, is not a dispatch.
     assert.isTrue(Option.isNone(ExternalReceipt.readIntent({ nonce: '', agent: 'vibe', threadId: 'thread-1' })))

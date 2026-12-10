@@ -10,6 +10,7 @@ import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, type S
 import { fakeProtocolCli } from '@maocode/agent-runtime-contracts/testing'
 import {
   agentExternalAccount,
+  CliLedger,
   claudeCodeRuntime,
   codexRuntime,
   copilotRuntime,
@@ -114,7 +115,11 @@ export interface SessionOptions {
   readonly mode: RuntimeMode | 'protocols'
   readonly vibeAuth?: 'cli' | 'oidc'
   /** Runtime options every CLI this boot loads takes: the limits a turn runs under. */
-  readonly runtimeOptions?: { readonly remoteTurnTimeoutMs?: number; readonly globalInstructions?: boolean } | undefined
+  readonly runtimeOptions?:
+    | { readonly remoteTurnTimeoutMs?: number; readonly globalInstructions?: boolean; readonly keeperAttachTimeoutMs?: number }
+    | undefined
+  /** Runs local turns under a keeper recorded below `home`, as the built-in entry does; off leaves the CLI in this process. */
+  readonly keepers?: boolean
   /**
    * In `protocols` mode: the providers this boot loads, each with the definition a distribution ships (its agent id, the
    * protocol id it names, its binary and args) and the protocols its boot resolves, which the harness provides as the
@@ -142,7 +147,8 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   if (options.mode === 'claude' || options.mode === 'claude-fresh' || options.mode === 'both' || hangs) {
     const base = { ...fake(hangs ? ['--fake-hang'] : []), ...options.runtimeOptions }
     const claudeOptions = options.mode === 'claude-fresh' ? { ...base, resume: false } : base
-    runtimes.push(withSpawner(claudeCodeRuntime(claudeOptions), NodeServices.layer))
+    const services = options.keepers === true ? Layer.merge(NodeServices.layer, Layer.succeed(CliLedger, { home: options.home })) : NodeServices.layer
+    runtimes.push(withSpawner(claudeCodeRuntime(claudeOptions), services))
   }
   if (options.mode === 'codex' || options.mode === 'both' || options.mode === 'hang-with-codex')
     runtimes.push(withSpawner(codexRuntime(fake(['--fake-codex'])), NodeServices.layer))

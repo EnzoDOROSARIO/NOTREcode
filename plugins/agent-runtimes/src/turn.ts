@@ -31,7 +31,7 @@ import {
   vibeProtocolId,
   codexProtocolId,
 } from '@maocode/agent-runtime-contracts'
-import { externalStep, ExternalReceipt, ExternalTurnReceipt, type ExternalTurnIntent, intentStep } from './external-receipt.ts'
+import { externalStep, ExternalReceipt, ExternalTurnReceipt, type ExternalTurnIntent, intentStep, launchStep } from './external-receipt.ts'
 import { ExternalThreadHistory } from './history.ts'
 import { McpGatewayServers } from './mcp-gateway.ts'
 import { publishAgentOsc } from './notification.ts'
@@ -759,7 +759,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         ...(options.instructionsDirectory === null ? [] : [options.instructionsDirectory]),
       ]
       for (const directory of cleanup) keeperOwned.add(directory)
-      return { home: deps.keeperHome, runId, account: options.account, cleanup, attachTimeoutMs: deps.keeperAttachTimeoutMs }
+      return { home: deps.keeperHome, runId, account: options.account, cleanup, attachTimeoutMs: deps.keeperAttachTimeoutMs, authorize: authorizeLaunch }
     }
 
     /**
@@ -797,6 +797,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           cleanup: [],
           attachTimeoutMs: deps.keeperAttachTimeoutMs,
           existing: record.value,
+          authorize: authorizeLaunch,
         },
       }).pipe(withPlatform)
       return Option.some({ ...result, ranOn: 'local', account: record.value.account, failedAccounts: [] })
@@ -897,7 +898,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const run = runsOnAppServer({ local }) ? runCodexAppServerTurn : runExternalProcess
             // Nothing starts behind a drive that cannot prove it is the one dispatching: the intent is journaled here,
             // after every pre-dispatch refusal and before the process exists.
-            yield* dispatch
+            yield* dispatch({ fenced: request.keeper !== undefined })
             // The report a CLI writes in its own directory on the worker: asked for by a relative path, and saved where
             // this turn reads a local one, so a remote turn keeps the session and usage its report names.
             const saved =
@@ -1072,23 +1073,51 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * The dispatch this drive recorded, and the fence every CLI start passes: one intent per drive, written before the
      * process exists. A drive that finds an intent it did not write is replaying a turn whose CLI may already have run,
      * so it reports that uncertainty instead of starting a second CLI — an absent report, a 502 or a dead pid prove
-     * nothing about a side effect that already happened.
+     * nothing about a side effect that already happened. A fenced intent with no committed launch is proof that nothing
+     * ran, and says so; it still starts nothing here: `runs.retry` starts such a turn again as a new run.
      */
     let dispatched: ExternalTurnIntent | null = null
-    const dispatch = Effect.gen(function* () {
-      if (dispatched !== null) return dispatched
-      const recorded = yield* kernel.invoke(runsRecord, { runId }).pipe(
-        withInvocation(as),
-        Effect.map(record => record.entries.find(entry => entry.name === intentStep)),
-        // A record that cannot be read leaves the fence a guess, and a guess must not start a CLI: refuse instead.
-        Effect.mapError(error => ExternalReceipt.unreadableDispatch({ runId, threadId: input.threadId, cause: error._tag })),
-      )
-      const earlier = recorded === undefined ? Option.none<ExternalTurnIntent>() : ExternalReceipt.readIntent(recorded.data)
-      if (Option.isSome(earlier)) return yield* ExternalReceipt.lostDispatch(earlier.value)
-      const intent = ExternalReceipt.dispatch({ agent: input.agent, threadId: input.threadId })
-      yield* scope.record(intentStep, intent)
-      dispatched = intent
-      return intent
+    const dispatchRecord = kernel.invoke(runsRecord, { runId }).pipe(
+      withInvocation(as),
+      Effect.map(record => ({
+        intent: Option.flatMap(Option.fromNullishOr(record.entries.find(entry => entry.name === intentStep)), entry => ExternalReceipt.readIntent(entry.data)),
+        launch: Option.flatMap(Option.fromNullishOr(record.entries.find(entry => entry.name === launchStep)), entry => ExternalReceipt.readLaunch(entry.data)),
+      })),
+      // A record that cannot be read leaves the fence a guess, and a guess must not start a CLI: refuse instead.
+      Effect.mapError(error => ExternalReceipt.unreadableDispatch({ runId, threadId: input.threadId, cause: error._tag })),
+    )
+    const dispatch = (options: { readonly fenced: boolean }) =>
+      Effect.gen(function* () {
+        if (dispatched !== null) {
+          // A later attempt of this drive starts a CLI with no keeper: from here on, the intent alone means it may have run.
+          if (dispatched.fenced && !options.fenced) {
+            dispatched = { ...dispatched, fenced: false }
+            yield* scope.record(intentStep, dispatched)
+          }
+          return dispatched
+        }
+        const earlier = yield* dispatchRecord
+        if (Option.isSome(earlier.intent))
+          return yield* ExternalReceipt.mayHaveRun({ intent: earlier.intent.value, launch: earlier.launch })
+            ? ExternalReceipt.lostDispatch(earlier.intent.value)
+            : ExternalReceipt.neverLaunched(earlier.intent.value)
+        const intent = ExternalReceipt.dispatch({ agent: input.agent, threadId: input.threadId, fenced: options.fenced })
+        yield* scope.record(intentStep, intent)
+        dispatched = intent
+        return intent
+      })
+    /**
+     * Commits that this run's dispatch may start its CLI, before its keeper is told to: read back, because a launch the
+     * journal did not keep would let a later Retry start a second CLI. A drive that re-attached to a keeper another server
+     * left did not dispatch, so the launch is that dispatch's.
+     */
+    const authorizeLaunch = Effect.gen(function* () {
+      const intent = dispatched === null ? (yield* dispatchRecord).intent : Option.some(dispatched)
+      if (Option.isNone(intent)) return yield* ExternalReceipt.unreadableDispatch({ runId, threadId: input.threadId, cause: 'no dispatch intent' })
+      yield* scope.record(launchStep, { nonce: intent.value.nonce })
+      const kept = yield* dispatchRecord
+      if (!Option.exists(kept.launch, launch => launch.nonce === intent.value.nonce))
+        return yield* ExternalReceipt.unreadableDispatch({ runId, threadId: input.threadId, cause: 'the launch was not recorded' })
     })
 
     /**
