@@ -108,7 +108,7 @@ export const WorkMessage = UiSchema.TaggedEnum({
   /** A board lane's cards scrolled: measure the lane to count the cards still below its end. */
   LaneScrolled: { stage: BoardStage, top: Schema.Number },
   /** A board lane's visible box, measured after a render or a scroll: what its `N more below` hint counts from. */
-  LaneMeasured: { stage: BoardStage, top: Schema.Number, height: Schema.Number },
+  LaneMeasured: { stage: BoardStage, top: Schema.Number, height: Schema.Number, width: Schema.Number },
   /** A board card's height, measured after its lane: the offsets its lane's `N more below` counts from. */
   CardMeasured: { key: Schema.String, height: Schema.Number },
   /** Open or close one row's `…` menu. */
@@ -236,8 +236,8 @@ const WorkModel = Schema.Struct({
   rowMenu: Schema.String,
   /** The phone header's `…` menu is open. Transient. */
   headerMenu: Schema.Boolean,
-  /** Each measured board lane's scroll offset and visible height: the cards below its end. Transient. */
-  lanes: Schema.Array(Schema.Struct({ stage: BoardStage, top: Schema.Number, height: Schema.Number })),
+  /** Each measured board lane's scroll offset, visible height and width: the cards below its end. Transient. */
+  lanes: Schema.Array(Schema.Struct({ stage: BoardStage, top: Schema.Number, height: Schema.Number, width: Schema.Number })),
   /** Each measured board card's height, the first cards of each lane: where its cards end. Transient. */
   cards: Schema.Array(Schema.Struct({ key: Schema.String, height: Schema.Number })),
   /** The close or decline being worded for the selected ask, `''` when none. */
@@ -2977,16 +2977,22 @@ const rowKeyHandler =
 const focusRow = (key: string) => HtmlCommand.focus(rowRef(key), () => WorkMessage.Focused())
 
 /** A lane's measure as a message; a lane not drawn (the list view, an empty lane) measures as nothing. */
-const laneMeasured = (stage: BoardStage, top: number, rect: Option.Option<{ readonly height: number }>) =>
-  Option.isNone(rect) ? WorkMessage.Focused() : WorkMessage.LaneMeasured({ stage, top, height: rect.value.height })
+const laneMeasured = (stage: BoardStage, top: number, rect: Option.Option<{ readonly height: number; readonly width: number }>) =>
+  Option.isNone(rect) ? WorkMessage.Focused() : WorkMessage.LaneMeasured({ stage, top, height: rect.value.height, width: rect.value.width })
 
-/** Measures of every drawn lane, run after the render a board read or a view switch commits: each lane's `N more below`. */
+/**
+ * Measures of every drawn lane, run after the render a board read or a filter commits: each lane's `N more below`. A
+ * lane's element outlives the read and keeps its `scrollTop`, so it measures from the top its last scroll reported.
+ */
 const laneMeasures = (model: WorkModel) => {
   if (model.view !== 'board') return []
   const rows = visible(model.board?.rows ?? [], model)
   return BoardStage.literals
     .filter(stage => rows.some(row => row.stage === stage))
-    .map(stage => HtmlCommand.measure(laneCardsRef(stage), rect => laneMeasured(stage, 0, rect)))
+    .map(stage => {
+      const top = model.lanes.find(lane => lane.stage === stage)?.top ?? 0
+      return HtmlCommand.measure(laneCardsRef(stage), rect => laneMeasured(stage, top, rect))
+    })
 }
 
 /**
@@ -3045,17 +3051,13 @@ export const WorkNoDeps = WorkDef.make({
       const values = { ...workUrlValues($.model), thread: thread === '' ? $.model.thread : thread, item: item === '' ? $.model.item : item }
       return $.evolve({ ...values, caret: values.item }).run(workUrl.save(values))
     },
-    Loaded: ($, { board, now }) =>
-      $.evolve({ board, now, loaded: true, busy: false, error: '', lanes: [], cards: [] }).run(...laneMeasures({ ...$.model, board })),
+    Loaded: ($, { board, now }) => $.evolve({ board, now, loaded: true, busy: false, error: '', cards: [] }).run(...laneMeasures({ ...$.model, board })),
     Failed: ($, { message }) => $.evolve({ busy: false, loaded: true, error: message }),
     Picked: ($, { patch }) => {
       const decoded = Schema.decodeUnknownOption(WorkUrlValues)({ ...workUrlValues($.model), ...patch })
       if (Option.isNone(decoded)) return $
       const values = decoded.value
-      const next = $.evolve({ ...values, laneMenu: '', rowMenu: '', lanes: [], cards: [] }).run(
-        workUrl.save(values),
-        ...laneMeasures({ ...$.model, ...values }),
-      )
+      const next = $.evolve({ ...values, laneMenu: '', rowMenu: '' }).run(workUrl.save(values), ...laneMeasures({ ...$.model, ...values }))
       return values.window === $.model.window ? next : next.evolve({ busy: true }).run(LoadBoard.make({ window: values.window }))
     },
     ClickedRefresh: $ => $.evolve({ busy: true, error: '', headerMenu: false }).run(LoadBoard.make({ window: $.model.window })),
@@ -3081,8 +3083,15 @@ export const WorkNoDeps = WorkDef.make({
       }),
     ToggledLaneMenu: ($, { stage }) => $.evolve({ rowMenu: '', laneMenu: $.model.laneMenu === stage ? '' : stage }),
     LaneScrolled: ($, { stage, top }) => $.run(HtmlCommand.measure(laneCardsRef(stage), rect => laneMeasured(stage, top, rect))),
-    LaneMeasured: ($, { stage, top, height }) =>
-      $.evolve({ lanes: [...$.model.lanes.filter(each => each.stage !== stage), { stage, top, height }] }).run(...cardMeasures($.model, stage, top + height)),
+    LaneMeasured: ($, { stage, top, height, width }) => {
+      const before = $.model.lanes.find(each => each.stage === stage)
+      // A lane of another width wraps its titles again: its cards' measured heights no longer hold.
+      const resized = before !== undefined && before.width !== width
+      const stale = new Set(resized ? ($.model.board?.rows ?? []).filter(row => row.stage === stage).map(keyOf) : [])
+      const cards = $.model.cards.filter(card => !stale.has(card.key))
+      const lanes = [...$.model.lanes.filter(each => each.stage !== stage), { stage, top, height, width }]
+      return $.evolve({ lanes, cards }).run(...cardMeasures({ ...$.model, cards }, stage, top + height))
+    },
     CardMeasured: ($, { key, height }) => $.evolve({ cards: [...$.model.cards.filter(each => each.key !== key), { key, height }] }),
     ShowedLane: ($, { stage }) => $.run(HtmlCommand.scrollIntoView(laneRef(stage), () => WorkMessage.Focused(), { block: 'nearest', inline: 'start' })),
     ToggledRowMenu: ($, { key }) => $.evolve({ laneMenu: '', rowMenu: $.model.rowMenu === key ? '' : key }),

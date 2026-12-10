@@ -586,6 +586,40 @@ describe('Workstreams panel', () => {
     }),
   )
 
+  it.effect('scene: a lane keeps its scrolled place through Refresh and a filter keystroke, and measures its cards again at a new width', () =>
+    Effect.gen(function* () {
+      const many = Array.from({ length: 35 }, (_, index) =>
+        row({ id: `nw0000${String(index).padStart(2, '0')}`, text: `Queued line ${String(index)}`, stage: 'queued' }),
+      )
+      const long: BoardView = { ...board, rows: many, counts: { ...board.counts, queued: 35 } }
+      const s = yield* HtmlScene.make(WorkNoDeps, {})
+      s.resolve(workUrl.reading, { ...workUrl.defaults, view: 'board' })
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '' }))
+        .resolve(LoadBoard, WorkMessage.Loaded({ board: long, now }))
+      measured(s, 1, 10).fire(Locator.attr('data-work-cards'), 'scroll', { top: 4000, left: 0 })
+      measured(s, 1, 10)
+        .expect(Locator.attr('data-work-lane-rest'))
+        .toBeAbsent()
+        // The lane's DOM keeps its scrollTop through a read and a keystroke: so does its count.
+        .click(Locator.attr('data-work-action', 'refresh'))
+        .resolve(LoadBoard, WorkMessage.Loaded({ board: long, now }))
+      measured(s, 1, 10)
+        .expect(Locator.attr('data-work-lane-rest'))
+        .toBeAbsent()
+        .type(Locator.attr('data-work-search'), 'Queued')
+        .resolve(workUrl.writing, undefined)
+      measured(s, 1, 10)
+        .expect(Locator.attr('data-work-lane-rest'))
+        .toBeAbsent()
+        // A narrower lane wraps its titles: the heights it measured at the old width no longer count.
+        .fire(Locator.attr('data-work-cards'), 'scroll', { top: 0, left: 0 })
+        .resolve(HtmlCommand.Measure, Option.some({ x: 0, y: 0, width: 160, height: 1254, top: 0, right: 160, bottom: 1254, left: 0 }))
+      for (let index = 0; s.pending.length > 0; index += 1) s.resolve(HtmlCommand.Measure, rect(200))
+      // 1254 px hold cards whose tops sit at 0, 206, ..., 1236: seven start inside it.
+      s.expect(Locator.attr('data-work-lane-rest', '28')).toHaveText('28 more below')
+    }),
+  )
+
   it.effect('scene: j and k walk the rows in drawn order, Enter peeks, the peek follows the caret and Escape closes it', () =>
     Effect.gen(function* () {
       const s = yield* opened()
