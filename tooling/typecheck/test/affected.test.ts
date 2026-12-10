@@ -51,7 +51,13 @@ describe('affected scope', () => {
   })
 
   it('ignores a changed file no program reads: a markdown note, a picture or a shell script outside every package does not widen the run', () => {
-    const planned = scope(['plugins/a/src/x.ts', '.agents/skills/verify-maocode/references/feature-map.md', 'apps/web/artifacts/shot.png', 'VISION.md', 'tooling/land-queue/land-git.sh'])
+    const planned = scope([
+      'plugins/a/src/x.ts',
+      '.agents/skills/verify-maocode/references/feature-map.md',
+      'apps/web/artifacts/shot.png',
+      'VISION.md',
+      'tooling/land-queue/land-git.sh',
+    ])
     assert.strictEqual(planned.mode, 'affected')
     assert.deepStrictEqual(planned.packages, ['@maocode/plugin-a', '@maocode/plugin-a-test', '@maocode/plugin-b', '@maocode/plugin-b-test'])
   })
