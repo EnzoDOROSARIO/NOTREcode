@@ -24,6 +24,7 @@
 import { Mentions, type MentionSpan } from '@maocode/runtime-contracts/mention-tokens'
 import { Attachments } from './attachments.ts'
 import { composerDrafted, composerEditorTag, composerRecalled, mentionClose, mentionOpen } from './composer-field.ts'
+import { type ListEdit, MarkdownLists } from './markdown-lists.ts'
 
 /** How one token reads: its face's nodes, or `null` when its kind stays text. */
 export type ReferenceRenderer = (span: MentionSpan) => Node | null
@@ -416,6 +417,14 @@ export class ComposerEditor extends HTMLElement {
         this.dispatchEvent(new CustomEvent(ComposerEditor.recalled, { detail: { step } }))
         return
       }
+      const list = this.#listEdit(event)
+      if (list !== null) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        this.setSelectionRange(list.start, list.end)
+        this.#insert(list.text)
+        return
+      }
       if (!plainKey(event) || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
       const reference = this.#referenceBeside(event.key === 'ArrowRight' ? 'after' : 'before')
       if (reference === null) return
@@ -456,6 +465,16 @@ export class ComposerEditor extends HTMLElement {
     if (event.key === 'ArrowUp' && (value.trim() === '' || (this.recalling && !value.slice(0, start).includes('\n')))) return 'older'
     if (event.key === 'ArrowDown' && this.recalling && !value.slice(end).includes('\n')) return 'newer'
     return null
+  }
+
+  /**
+   * Enter inside a Markdown list item continues or ends the list (`markdown-lists.ts`) instead of reaching the Send
+   * binding. Not while a recalled message waits to be sent again, nor while the `@` or `/` list is open: its Enter picks.
+   */
+  #listEdit(event: KeyboardEvent): ListEdit | null {
+    if (event.key !== 'Enter' || !plainKey(event) || this.#composing || this.recalling || this.getAttribute('aria-expanded') === 'true') return null
+    const [start, end] = this.#readSelection()
+    return MarkdownLists.enter({ value: this.value, start, end })
   }
 
   /** A line break is a `\n` in the draft wherever the browser would put a `<div>` or a `<br>`. */
