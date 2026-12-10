@@ -50,10 +50,15 @@ describe('affected scope', () => {
     }
   })
 
-  it('ignores a changed file no program reads: a markdown note or a picture outside every package does not widen the run', () => {
-    const planned = scope(['plugins/a/src/x.ts', '.agents/skills/verify-maocode/references/feature-map.md', 'apps/web/artifacts/shot.png', 'VISION.md'])
+  it('ignores a changed file no program reads: a markdown note, a picture or a shell script outside every package does not widen the run', () => {
+    const planned = scope(['plugins/a/src/x.ts', '.agents/skills/verify-maocode/references/feature-map.md', 'apps/web/artifacts/shot.png', 'VISION.md', 'tooling/land-queue/land-git.sh'])
     assert.strictEqual(planned.mode, 'affected')
     assert.deepStrictEqual(planned.packages, ['@maocode/plugin-a', '@maocode/plugin-a-test', '@maocode/plugin-b', '@maocode/plugin-b-test'])
+  })
+
+  it('checks nothing when every changed file is one no program reads, rather than running the whole repository', () => {
+    const planned = scope(['tooling/land-queue/land-git.sh', 'docs/research/land-parity-2026-12-08.md'])
+    assert.deepStrictEqual(planned, { mode: 'none', reason: 'only files no program reads changed', packages: [], include: [] })
   })
 
   it('covers the whole repository when nothing changed, rather than running a program with no file in it', () => {

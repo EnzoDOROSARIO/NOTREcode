@@ -314,6 +314,10 @@ const program = Effect.gen(function* () {
         })
 
   const chosen = scoped ?? { mode: 'all' as const, reason: '', packages: [], include: [] }
+  if (chosen.mode === 'none') {
+    yield* Console.log(`typecheck: nothing to check (${chosen.reason})`)
+    return
+  }
   if (options.all) yield* Console.log('typecheck: whole repository (--all)')
   else if (chosen.mode === 'all') yield* Console.log(`typecheck: whole repository (${chosen.reason})`)
   else yield* Console.log(`typecheck: affected (${chosen.reason}): ${chosen.packages.join(', ')}`)

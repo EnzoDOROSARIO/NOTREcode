@@ -29,7 +29,7 @@ export interface PackageScope {
 
 /** What one run covers. */
 export interface TypecheckPlan {
-  readonly mode: 'all' | 'affected'
+  readonly mode: 'all' | 'affected' | 'none'
   /** Why the run covers what it covers: printed, never parsed. */
   readonly reason: string
   /** The packages an `affected` run covers, sorted; empty when the run covers the whole repository. */
@@ -43,8 +43,8 @@ const defaultCoverageLimit = 0.6
 
 const all = (reason: string): TypecheckPlan => ({ mode: 'all', reason, packages: [], include: [] })
 
-/** Files no TypeScript program imports or resolves: prose, pictures, plain text and recorded output. */
-const unread = /\.(md|mdx|png|jpe?g|gif|webp|avif|svg|txt|log)$/iu
+/** Files no TypeScript program imports or resolves: prose, pictures, plain text, recorded output, shell scripts. */
+const unread = /\.(md|mdx|png|jpe?g|gif|webp|avif|svg|txt|log|sh|bash|zsh)$/iu
 
 const isInside = (file: string, directory: string): boolean => file === directory || file.startsWith(`${directory}/`)
 
@@ -87,10 +87,12 @@ export const plan = (options: {
   readonly coverageLimit?: number
 }): TypecheckPlan => {
   if (options.changed.length === 0) return all('no file changed since the base')
-  // A note or a picture is in no program: it cannot break a type, so it cannot widen the run (2026-12-07: a skill's
-  // feature-map.md made a one-plugin line typecheck the whole repository).
+  // A note, a picture or a shell script is in no program: it cannot break a type, so it cannot widen the run (2026-12-07:
+  // a skill's feature-map.md made a one-plugin line typecheck the whole repository; 2026-12-10: a shell-only line ran the
+  // whole repository, OOM-killed tsrs twice and was refused as `gate=typecheck`). With nothing readable left, there is
+  // nothing to check: `none` skips the run instead of spending the gate's 45-100 s on main's own tree.
   const read = options.changed.filter(file => !unread.test(file))
-  if (read.length === 0) return all('only files no program reads changed')
+  if (read.length === 0) return { mode: 'none', reason: 'only files no program reads changed', packages: [], include: [] }
   const roots: Array<PackageScope> = []
   for (const file of read) {
     const owner = ownerOf(file, options.packages)
