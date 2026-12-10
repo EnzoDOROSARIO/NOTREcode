@@ -234,6 +234,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 19. ○ Work recovers after a host crash and resumes without repeating completed side effects. missing: host-crash recovery across long and remote jobs.
 20. ◐ Restarting or upgrading the server interrupts nothing and is quick: the new server takes the address over, pages reconnect where they were, the old server stops its automations and chat at once and finishes what it runs, an external agent CLI's turn moves to the new server through a small keeper process that owns it, and a built-in agent's turn moves at its next finished step, so the old server exits without waiting. missing: falling back to the old server when the new one dies before it takes the address, and steering a turn the old server still drives.
+21. ✓ A dropped connection shows one Reconnecting bar over the last good screen: a read the drop cuts, and a save that sets a whole value, wait for the connection and run again once it is back, instead of each view drawing its own error. missing: a lazy view chunk fetched during the drop still says it could not load until the page reconnects.
 
 ## 8. Work management
 

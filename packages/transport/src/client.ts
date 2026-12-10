@@ -84,7 +84,10 @@ export interface Backlog {
 export interface TransportClient {
   /** Who the server authenticated this token as. */
   readonly participant: Participant
-  /** Waits while reconnecting. A call in flight when the connection drops fails with `Disconnected`: it may have run. */
+  /**
+   * Waits while reconnecting. A query (or an `idempotent` operation) in flight when the connection drops is sent again once it
+   * is back; any other call fails with `Disconnected`: it may have run.
+   */
   readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: NoInfer<I>, options?: RequestOptions) => Effect.Effect<O, E | ClientError>
   /**
    * Calls an operation by id with already encoded JSON, for a caller that holds no contract module (a plugin's UI page).
@@ -590,11 +593,16 @@ export const connect = Effect.fn('client connect')(function* (
 
   const scope = yield* Effect.scope
 
-  /** Sends one `Invoke` and waits for its answer; interrupting it cancels the call on the server. */
+  /**
+   * Sends one `Invoke` and waits for its answer; interrupting it cancels the call on the server. A `repeatable` call the
+   * drop cut waits for the next connection and is sent again, so a page's reads ride out a reconnect instead of failing;
+   * once the client has ended, the drop is the answer.
+   */
   const call = (request: {
     readonly operation: string
     readonly input: Schema.Json
     readonly options: RequestOptions | undefined
+    readonly repeatable: boolean
     readonly check: (connection: Connection) => Effect.Effect<void, ProtocolError>
   }): Effect.Effect<Schema.Json, WireError | ClientError> =>
     Effect.gen(function* () {
@@ -622,7 +630,7 @@ export const connect = Effect.fn('client connect')(function* (
           ),
           Effect.ensuring(Effect.sync(() => connection.pending.delete(id))),
         )
-    })
+    }).pipe(Effect.catchTag('Disconnected', error => (request.repeatable && terminal === undefined ? call(request) : Effect.fail(error))))
 
   // A page's islands often ask the same thing at the same moment, so identical calls share one request: a query in
   // flight, or a subscription. The request runs in the client's scope, so a caller that gives up does not cancel it for
@@ -691,7 +699,13 @@ export const connect = Effect.fn('client connect')(function* (
   const invoke: TransportClient['invoke'] = (operation, input, requestOptions) =>
     Effect.gen(function* () {
       const encoded = yield* Schema.encodeUnknownEffect(Codecs.json(operation.input))(input).pipe(Effect.mapError(invalidInput(operation.id)))
-      const run = call({ operation: operation.id, input: encoded, options: requestOptions, check: connection => checkContract(connection, operation) })
+      const run = call({
+        operation: operation.id,
+        input: encoded,
+        options: requestOptions,
+        repeatable: operation.kind === 'query' || operation.idempotent === true,
+        check: connection => checkContract(connection, operation),
+      })
       // A read sent after a write must see it, so a write ends every join.
       if (operation.kind !== 'query') queries.clear()
       const output =
@@ -706,7 +720,13 @@ export const connect = Effect.fn('client connect')(function* (
   // Without a contract the kind is unknown: treated as a write and never shared, unless the caller vouches it is a read.
   const invokeById: TransportClient['invokeById'] = (operation, input, requestOptions) =>
     Effect.suspend(() => {
-      const run = call({ operation, input, options: requestOptions, check: () => Effect.void })
+      const run = call({
+        operation,
+        input,
+        options: requestOptions,
+        repeatable: requestOptions?.readOnly === true,
+        check: () => Effect.void,
+      })
       if (requestOptions?.readOnly !== true) queries.clear()
       if (requestOptions?.readOnly !== true || requestOptions.correlationId !== undefined || requestOptions.pin !== undefined) return run
       // The wire carries JSON and this call has no contract to decode with, so the shared answer is one already (`frame.output` above).

@@ -217,6 +217,8 @@ const WriteInput = {
 export const configSet = defineOperation({
   id: 'config.set',
   kind: 'mutation',
+  // One whole value at one key: a write a dropped connection cut is sent again once it is back (the status bar, panel names).
+  idempotent: true,
   description:
     'Write one setting at a scope (default: where it wins, the layer that already sets it, else the active user profile for what travels with a person and the installation for machine settings), validated against its Schema before anything is written; a value a stronger layer masks comes back with a note naming that layer. Run only when the user asked to change configuration. A running runtime applies it at once (a new generation) unless the setting is restart-only; the result says which.',
   input: Schema.Struct({ key: Schema.String, value: Schema.Json, ...WriteInput }),

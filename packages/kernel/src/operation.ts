@@ -43,6 +43,11 @@ export interface OperationDef<I, O, E, K extends Kind> {
    */
   readonly fanout?: boolean
   /**
+   * A write whose second run leaves what the first left (it sets a whole value). A transport sends it again when a
+   * dropped connection cut it in flight, as it does a query, instead of failing it with `Disconnected`.
+   */
+  readonly idempotent?: boolean
+  /**
    * Resume contract for streams: `cursor` reads the position an element represents, `from` returns the input that
    * continues after a position. With it, a restart on a new generation (and a transport reconnect) resumes from the
    * last delivered element instead of replaying from the original input.

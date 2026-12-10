@@ -45,6 +45,8 @@ export const layoutGet = defineOperation({
 export const layoutSet = defineOperation({
   id: 'docklayout.set',
   kind: 'mutation',
+  // The whole document each time: a save a dropped connection cut is sent again once it is back, not a "not saved" notice.
+  idempotent: true,
   description:
     "Save this device's panel layout. The document is validated: an invalid tree is refused and the stored layout is kept. Runs only when the user asked (the web shell saves after the user rearranges panels).",
   input: Schema.Struct({ device: DeviceId, document: LayoutDocument }),
