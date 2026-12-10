@@ -97,6 +97,7 @@ $ MAOCODE_HOME=<scratch> mao models recommend
   "fallback": true,
   "usable": false,
   "reason": "no model account is configured: add an account (mao setup, or mao accounts add) and pick again",
+  "answering": [],
   "agents": [],
   "runtimesMissing": [],
   "starts": []
@@ -244,6 +245,7 @@ $ MAOCODE_HOME=<scratch> MAOCODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> MAOCODE
   "fallback": false,
   "usable": true,
   "reason": "opencode-go/deepseek-v4.1-flash: the cheapest available model",
+  "answering": [],
   "agents": [],
   "runtimesMissing": [],
   "starts": [
