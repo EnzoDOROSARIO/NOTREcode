@@ -230,7 +230,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     if (asked !== undefined && Option.isNone(cli))
       return yield* new ExternalAgentFailure({
         message: `${input.agent} cannot run ${asked}: it is another provider's model id`,
-        hint: `Run the turn on the runtime that serves that provider (agent.run { agent: "<provider>", model: "${asked}" }), or pick a ${input.agent} model (mao models list shows the ones this installation can reach).`,
+        hint: `Run it on the runtime its id names: mao ops run agent.run '{"threadId":"${input.threadId}","agent":"${asked.split('/', 1)[0] ?? ''}","model":"${asked}"}', or pick a ${input.agent} model (mao models list shows the ones this installation can reach).`,
       })
     if (asked !== undefined && deps.protocol.takesModel === false)
       return yield* new ExternalAgentFailure({

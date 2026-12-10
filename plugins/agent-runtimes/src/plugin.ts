@@ -14,7 +14,7 @@ import {
 import { agentQueueAdd } from '@maocode/agent-loop/queue'
 import { ThreadModelRoute } from '@maocode/agent-loop/contracts'
 import { EventBus } from '@maocode/events-bus'
-import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, Verdict, whenLoaded } from '@maocode/kernel'
 import { RunStateConflict, runKind, runsCancel, runsGet, runsList, runsRecord, runsRecover, runsRetry, runsStart, type RunSummary } from '@maocode/runs'
 import { messagesSend, ThreadArchived, threadsGet } from '@maocode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
@@ -216,6 +216,22 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         if (claims.get(threadId)?.runId === runId) claims.delete(threadId)
       }
       const info = infoOf(definition)
+      /**
+       * Whether this runtime may be asked for `model`: a model of another runtime (`claude-code/…` asked of codex) is
+       * refused with the call that runs it there; another provider's id with no runtime of its own, with the way to pick
+       * one of this CLI's models.
+       */
+      const modelVerdict = (input: { readonly threadId: string; readonly model: string | undefined }) =>
+        Effect.gen(function* () {
+          if (input.model === undefined || Option.isSome(cliModel(definition.id, input.model))) return Verdict.allow
+          const namespace = input.model.split('/', 1)[0] ?? ''
+          const kernel = yield* Kernel
+          const agents = yield* kernel.invoke(agentsList, {}).pipe(Effect.orElseSucceed(() => []))
+          const elsewhere = agents.some(agent => agent.id === namespace)
+            ? ` That id names the ${namespace} runtime: mao ops run agent.run '{"threadId":"${input.threadId}","agent":"${namespace}","model":"${input.model}"}' (or leave the agent out, and the model picks it).`
+            : ` Pick a ${definition.id} model instead (mao models list shows the ones this installation can reach).`
+          return Verdict.deny(`${definition.id} cannot run ${input.model}: it is another provider's model id, so no turn was started.${elsewhere}`)
+        })
       // Probed at most once a minute: a CLI installed while maocode runs shows up without a restart.
       const installed = yield* Effect.cachedWithTTL(cliInstalled({ fs: fileSystem, path })(binary), '1 minute')
       const kind = externalTurnKindOf(definition.id)
@@ -453,6 +469,25 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           strength: 'normal',
           match: { keys: [definition.id] },
           run: start,
+        }),
+        // A model id names its runtime: this runtime asked for another runtime's model is refused at the call, before a
+        // run exists, with the call that runs it there (a run that started only to fail at once told nobody how).
+        contribute(agentRun).admit({
+          name: `${definition.id}-model`,
+          guard: input =>
+            input.agent === definition.id
+              ? modelVerdict({ threadId: input.threadId, model: input.route?.model ?? input.model })
+              : Effect.succeed(Verdict.allow),
+        }),
+        contribute(runsStart).admit({
+          name: `${definition.id}-model`,
+          guard: input =>
+            input.kind !== kind
+              ? Effect.succeed(Verdict.allow)
+              : Option.match(decodeTurnInput(input.input), {
+                  onNone: () => Effect.succeed(Verdict.allow),
+                  onSome: turn => modelVerdict({ threadId: turn.threadId, model: turn.model }),
+                }),
         }),
         /**
          * This runtime's row, and — when the caller asked (`includeModels: true`) — this CLI's own model ids on it, read

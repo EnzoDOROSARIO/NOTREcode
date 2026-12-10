@@ -237,9 +237,9 @@ describe.concurrent('the model a thread asks an external CLI to run', () => {
 
               // A model the caller names is a request, not a default: a foreign one is still refused, never replaced.
               yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'run kimi' }] })
-              const explicit = yield* kernel.invoke(agentRun, { threadId, agent: claudeCodeAgentId, model: foreign, wait: true })
-              assert.strictEqual(explicit.state, 'failed')
-              assert.include(String((yield* detailOf(explicit.runId)).reason), 'opencode-go', 'the refusal names the provider it cannot run')
+              const explicit = yield* kernel.invoke(agentRun, { threadId, agent: claudeCodeAgentId, model: foreign, wait: true }).pipe(Effect.flip)
+              assert.strictEqual(explicit._tag, 'OperationDenied')
+              assert.include('reason' in explicit ? explicit.reason : '', 'opencode-go', 'the refusal names the provider it cannot run')
             }),
           [threadModelSetting(chosen)],
           { model: 'opus' },
@@ -255,11 +255,13 @@ describe.concurrent('the model a thread asks an external CLI to run', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const threadId = yield* threadWith('run a kimi model')
-          const run = yield* kernel.invoke(agentRun, { threadId, agent: claudeCodeAgentId, model: 'opencode-go/kimi-k2#fast', wait: true })
-          assert.strictEqual(run.state, 'failed')
-          const detail = yield* detailOf(run.runId)
-          assert.include(String(detail.reason), 'opencode-go', 'the failure names the provider it cannot run')
-          // The refusal comes before the turn starts a process: nothing was answered, not even a session marker.
+          const refused = yield* kernel
+            .invoke(agentRun, { threadId, agent: claudeCodeAgentId, model: 'opencode-go/kimi-k2#fast', wait: true })
+            .pipe(Effect.flip)
+          // Refused at the call, before a run exists: the reason names the provider and the way to pick a model.
+          assert.strictEqual(refused._tag, 'OperationDenied')
+          assert.include('reason' in refused ? refused.reason : '', 'opencode-go')
+          assert.include('reason' in refused ? refused.reason : '', 'mao models list')
           assert.deepStrictEqual(answersOf(yield* messagesOf(threadId), claudeCodeAgentId), [])
         }),
       ),

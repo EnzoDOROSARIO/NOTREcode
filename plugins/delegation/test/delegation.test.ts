@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
+import { agentLoopPlugin, agentRun, agentsList } from '@maocode/agent-loop'
 import { contribute, CurrentInvocation, defineOperation, definePlugin, delegationChain, Kernel, type Plugin } from '@maocode/kernel'
 import { agent, human } from '@maocode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
@@ -531,6 +531,83 @@ describe('coordinator and subagents', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs one delegating turn and one held subagent turn.
+    15_000,
+  )
+})
+
+/** A runtime agent another plugin serves (`claude-code`): listed, and its own `agent.run` impl records what it was asked. */
+const claudeRuntime = (asked: Ref.Ref<ReadonlyArray<string>>) =>
+  definePlugin({
+    id: 'fixture-runtime-claude-code',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(agentsList).finalize({
+        name: 'claude-code',
+        map: agents =>
+          Effect.succeed([
+            ...agents,
+            {
+              id: 'claude-code',
+              description: 'A fixture runtime.',
+              model: null,
+              systemPrompt: '',
+              tools: [],
+              approvalMode: 'inherit' as const,
+              maxSteps: 50,
+              isDefault: false,
+            },
+          ]),
+      }),
+      contribute(agentRun).impl({
+        name: 'claude-code',
+        strength: 'normal',
+        match: { keys: ['claude-code'] },
+        run: input =>
+          Ref.update(asked, all => [...all, `${input.agent ?? 'default'} ${input.model ?? 'none'}`]).pipe(
+            Effect.as({ runId: input.runId ?? 'fixture-claude-run', started: true, state: 'queued' as const }),
+          ),
+      }),
+    ]),
+  })
+
+describe('a delegated model picks its runtime', () => {
+  it.live(
+    'a task naming a claude-code model runs its child on claude-code, and a task whose agent cannot run its model refuses the batch',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-delegation-' })
+        const asked = yield* Ref.make<ReadonlyArray<string>>([])
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'route by model' })
+            const coordinator = agent('agent:coordinator', { scope: { thread: thread.id }, correlationId: 'none' })
+            const delegated = yield* kernel
+              .invoke(agentDelegate, { threadId: thread.id, tasks: [{ task: 'Task: review', model: 'claude-code/claude-opus-5-5', title: 'review' }] })
+              .pipe(Effect.provideService(CurrentInvocation, coordinator))
+            assert.strictEqual(delegated.children[0]?.agent, 'claude-code')
+            assert.deepStrictEqual(yield* Ref.get(asked), ['claude-code claude-code/claude-opus-5-5'])
+
+            const before = (yield* kernel.invoke(agentChildren, { threadId: thread.id })).length
+            const refused = yield* kernel
+              .invoke(agentDelegate, {
+                threadId: thread.id,
+                tasks: [
+                  { task: 'Task: count apples', agent: 'worker', title: 'apples' },
+                  { task: 'Task: review', agent: 'worker', model: 'claude-code/claude-opus-5-5', title: 'review' },
+                ],
+              })
+              .pipe(Effect.provideService(CurrentInvocation, coordinator), Effect.flip)
+            assert.strictEqual(refused._tag, 'DelegationRefused')
+            assert.include(refused.message, 'claude-code runtime')
+            assert.lengthOf(yield* kernel.invoke(agentChildren, { threadId: thread.id }), before, 'no child of the refused batch was created')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [claudeRuntime(asked)],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in).
     15_000,
   )
 })

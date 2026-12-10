@@ -120,6 +120,7 @@ const TurnInput = Schema.Struct({ agent: Schema.String, model: Schema.String })
 const decodeTurnInput = Schema.decodeUnknownOption(TurnInput)
 const AgentRunOutput = Schema.Struct({ runId: Schema.String, started: Schema.Boolean })
 const decodeAgentRun = Schema.decodeUnknownEffect(AgentRunOutput)
+const decodeAgentIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
 
 const failure = (what: string) => (error: { readonly _tag: string; readonly message?: string }) =>
   new DelegationFailure({
@@ -285,6 +286,25 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const caller = yield* callerRun
           const turn = Option.flatMap(caller, detail => decodeTurnInput(detail.input))
           const parentRun = Option.getOrNull(Option.map(caller, detail => detail.runId))
+          // A model id names its runtime (`claude-code/claude-opus-5-5`): such a task runs there, not on the coordinator's
+          // agent, and a task whose explicit agent is another runtime refuses the whole batch before any child exists.
+          const agentIds = yield* kernel.invokeEncoded('agents.list', {}).pipe(
+            Effect.flatMap(decodeAgentIds),
+            Effect.map(agents => new Set(agents.map(each => each.id))),
+            Effect.orElseSucceed(() => new Set<string>()),
+          )
+          const runtimeOf = (model: string | undefined) => {
+            const namespace = model?.split('/', 1)[0]
+            return namespace !== undefined && namespace !== model && agentIds.has(namespace) ? namespace : undefined
+          }
+          for (const [index, task] of input.tasks.entries()) {
+            const named = runtimeOf(task.model)
+            if (task.agent !== undefined && named !== undefined && named !== task.agent)
+              return yield* new DelegationRefused({
+                message: `task ${index + 1} names agent ${task.agent} and model ${task.model ?? ''}, which the ${named} runtime runs: no subagent was started`,
+                hint: `Leave out agent (the model picks ${named}), or name agent: "${named}", then delegate again.`,
+              })
+          }
           const at = yield* Clock.currentTimeMillis
           const children: Array<Child> = []
           const pending: Array<{ readonly child: Child; readonly model: string | undefined }> = []
@@ -311,7 +331,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 ),
               )
             }
-            const agent = task.agent ?? Option.getOrUndefined(Option.map(turn, value => value.agent))
+            const agent = task.agent ?? runtimeOf(task.model) ?? Option.getOrUndefined(Option.map(turn, value => value.agent))
             // An agent's own messages are never input to it: a task the coordinator posts to a child running the same
             // agent (the default one, typically) would leave the child with nothing to run. That task is posted by the
             // delegation instead, on the coordinator's behalf.

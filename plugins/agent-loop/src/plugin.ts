@@ -301,10 +301,28 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           return { preset, model }
         })
 
+      /**
+       * The runtime a model id names (`claude-code/claude-opus-5-5` names `claude-code`): its namespace, when that is the id
+       * of an agent another plugin runs. A model of the native loop's own providers names none.
+       */
+      const runtimeOfModel = (model: string) =>
+        Effect.gen(function* () {
+          const namespace = model.split('/', 1)[0] ?? ''
+          if (namespace === model || namespace === '' || settings.servesAgent(namespace)) return undefined
+          const kernel = yield* Kernel
+          const agents = yield* kernel.invoke(agentsList, {}).pipe(Effect.orElseSucceed(() => []))
+          return agents.some(agent => agent.id === namespace) ? namespace : undefined
+        })
+
       const startTurn = (input: typeof agentRun.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const caller = yield* CurrentInvocation
+          // A model id names its runtime: an unnamed turn that asks for `claude-code/…` runs on claude-code, whatever the
+          // thread's or the installation's default agent is (a codex default would refuse that model at once).
+          const askedModel = input.route?.model ?? input.model
+          const runtime = input.agent === undefined && askedModel !== undefined ? yield* runtimeOfModel(askedModel) : undefined
+          if (runtime !== undefined) return yield* kernel.invoke(agentRun, { ...input, agent: runtime })
           // A thread's own agent and model (`config.set --thread`) apply unless the caller names one; its preset's model
           // comes after both, before the agent's own.
           const overrides = yield* ThreadSettings.overrides(input.threadId)
