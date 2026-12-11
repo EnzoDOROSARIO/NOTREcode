@@ -5,7 +5,7 @@ Our coding harness. Every part is a plugin — yours to swap.
 maocode runs coding agents in threads you can open from the terminal, the browser or a TUI. The agent loop, storage,
 the CLI commands and every panel of the web UI are plugins on the same public API as anything you write.
 
-![A thread in the web UI: the agent answered, and its two revisions wait to land](apps/web/artifacts/turn-land/desktop-02-revisions.png)
+![A thread in the web UI: the thread list on the left, the agent's edit to src/client.ts shown as a diff inside its tool card, the context column on the right and the composer below](docs/assets/readme-hero.png)
 
 ## Install
 
@@ -43,6 +43,14 @@ Pass `--help` to a command group to see its commands. An unknown command gets a 
    side effects.
 7. **Give each agent its own workspace.** A thread can get its own Jujutsu workspace, so parallel agents never edit the
    same checkout.
+
+## Screens
+
+![Four panels side by side: an agent's question with three options to pick from, a card of three subagents that all succeeded, the Usage panel with token and request totals, and the VCS graph showing a change with its two changed files](docs/assets/readme-panels.png)
+
+![The same thread in three themes: Light, the dark Ember theme and the animated Koi pond theme](docs/assets/readme-themes.png)
+
+<img src="docs/assets/readme-phone.png" width="260" alt="The same thread on a 390 px phone screen: the agent's answer, the folded context and the composer">
 
 ## Learn more
 
