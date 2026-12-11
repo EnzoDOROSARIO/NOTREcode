@@ -31,10 +31,10 @@ const cells: ReadonlyArray<Cell> = [
   { victim: 'keeper', step: 'acked-not-done', mode: 'per-turn', owner: 'keeper-delivery.system: a keeper that dies too leaves its spool' },
   { victim: 'keeper', step: 'acked-not-done', mode: 'warm', owner: 'claude-live.system: a session keeper that died after the answer' },
   { victim: 'keeper', step: 'mid-turn', mode: 'warm', owner: 'claude-live.system: a session keeper that died before the answer' },
-  { victim: 'keeper', step: 'wake-pending', mode: 'warm', owner: 'runtime-hardening.md: R4.1' },
+  { victim: 'keeper', step: 'wake-pending', mode: 'warm', owner: 'claude-live.system: a session keeper killed while a background task is pending' },
   { victim: 'cli', step: 'mid-turn', mode: 'per-turn', owner: 'chaos.system: a CLI killed mid-turn' },
   { victim: 'cli', step: 'waiting-approval', mode: 'per-turn', owner: 'keeper.system: a keeper killed while its CLI asks' },
-  { victim: 'cli', step: 'mid-turn', mode: 'warm', owner: 'runtime-hardening.md: R4.2' },
+  { victim: 'cli', step: 'mid-turn', mode: 'warm', owner: 'claude-live.system: a warm CLI killed mid-turn' },
 ]
 
 const timeout = 40_000

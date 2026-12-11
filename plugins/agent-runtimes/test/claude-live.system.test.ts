@@ -420,7 +420,12 @@ const serverDiesMidTurn = (threadTitle: string, text: string) =>
 /** The warm session keeper of a home (one thread), once it runs. */
 const sessionKeeper = (home: string) =>
   Effect.gen(function* () {
-    const [name] = yield* sessionsOf(home)
+    // The record appears once the session's keeper bound: wait for it, and never take a pending wake's file for it.
+    const [name] = yield* sessionsOf(home).pipe(
+      Effect.map(names => names.filter(each => !each.endsWith('.wake.json'))),
+      Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: names => names.length > 0 }),
+      Effect.timeout('10 seconds'),
+    )
     const record = yield* KeeperClient.find({ home, runId: (name ?? '').slice(0, -'.json'.length) }).pipe(
       Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: found => Option.exists(found, each => each.childPid !== null) }),
       Effect.timeout('10 seconds'),
@@ -597,6 +602,77 @@ describe('recorded sessions on the turn path, in each mode', () => {
             assert.strictEqual(done.state, 'completed', done.reason ?? '')
             assert.notProperty(Schema.decodeUnknownSync(ExternalTurnOutput)(done.output), 'unhandledLines', text)
           }
+        }),
+      )
+    }),
+  )
+})
+
+// plans/work/runtime-hardening.md R4.1 and R4.2: the chaos matrix's warm cells (chaos.system.test.ts names them).
+describe('warm sessions with a process killed', () => {
+  live('a warm CLI killed mid-turn fails that turn once, and the next turn starts a claude that resumes the session', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const host = yield* Host
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_GATE: files.gate })
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'warm cli killed' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          const drive = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true }))
+          const record = yield* sessionKeeper(dirs.home)
+          yield* messagesOf(thread.id).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: messages => textOf(messages).includes('echo: first') }),
+            Effect.timeout('10 seconds'),
+          )
+          yield* host.signalGroup({ pid: record.childPid, signal: 'SIGKILL' })
+          const killed = yield* Fiber.join(drive).pipe(Effect.flatMap(run => kernel.invoke(runsGet, { runId: run.runId })))
+          assert.strictEqual(killed.state, 'failed', killed.reason ?? '')
+          yield* host.isAlive(record.pid).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeout('10 seconds'))
+          yield* fs.writeFileString(files.gate, '')
+          const next = yield* turn(thread.id, 'second')
+          assert.strictEqual(next.state, 'completed', next.reason ?? '')
+          assert.strictEqual(textOf(yield* messagesOf(thread.id)).split('echo: first').length - 1, 1, 'the killed turn posted its answer once')
+        }),
+      )
+      const started = yield* spawnsOf(files.spawns)
+      assert.lengthOf(started, 2, 'a new claude after the killed one')
+      assert.include(started[1] ?? '', '--resume', 'the new claude resumes the session')
+    }),
+  )
+
+  live('a session keeper killed while a background task is pending leaves no claude running and no wake pending forever', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const host = yield* Host
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
+      const keepers = path.join(dirs.home, 'agent-runtimes', 'keepers')
+      const wakesOf = fs.readDirectory(keepers).pipe(
+        Effect.map(names => names.filter(name => name.endsWith('.wake.json'))),
+        Effect.orElseSucceed((): ReadonlyArray<string> => []),
+      )
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'wake keeper killed' })
+          assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
+          yield* wakesOf.pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: names => names.length > 0 }), Effect.timeout('10 seconds'))
+          const record = yield* sessionKeeper(dirs.home)
+          yield* host.signal({ pid: record.pid, signal: 'SIGKILL' })
+          yield* host
+            .isAlive(record.childPid)
+            .pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeout('10 seconds'))
+          yield* wakesOf.pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: names => names.length === 0 }), Effect.timeout('15 seconds'))
         }),
       )
     }),
