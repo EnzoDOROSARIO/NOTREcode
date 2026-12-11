@@ -11,6 +11,8 @@ import {
 } from '@maocode/kernel'
 import { MembersFailure, threadsAccess } from '@maocode/members/contracts'
 import type { WebServer } from '@maocode/runtime-contracts/servers'
+import { usageThreadRoutes } from '@maocode/observability/contracts'
+import { UsageStoreError } from '@maocode/runtime-contracts/usage'
 import { JournalError, runsApprove, runsGet, runsList, runsReject, runsWatch } from '@maocode/runs/contracts'
 import { messagesList, messagesSend, messagesWatch, threadsGet, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { encodedOperation } from '@maocode/transport/client'
@@ -196,6 +198,25 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
   const steerThere = forward(agentSteer, agentFailure, 'write')
   const interruptThere = forward(agentInterrupt, agentFailure, 'write')
   const approveThere = forward(runsApprove, runFailure(runsApprove.id), 'write')
+  const routesRead = forward(usageThreadRoutes, failure => new UsageStoreError({ reason: failure.message, hint: failure.hint }))
+  /**
+   * The accounts that paid for the thread's turns are that machine's: each is named with the machine, so the header's
+   * route chip says whose subscription a turn spent there (owner, 2026-12-11), never one of this machine's.
+   */
+  const routesThere = (server: WebServer, input: typeof usageThreadRoutes.input.Type) =>
+    Effect.map(routesRead(server, input), answer => ({
+      routes: answer.routes.map(route => ({
+        account: route.account === null ? null : `${route.account} · ${server.name}`,
+        provider: route.provider,
+        model: route.model,
+        effort: route.effort,
+        firstAt: route.firstAt,
+        lastAt: route.lastAt,
+        calls: route.calls,
+        turns: route.turns,
+        turnRanges: route.turnRanges,
+      })),
+    }))
   const rejectThere = forward(runsReject, runFailure(runsReject.id), 'write')
 
   /** One operation routed by the field that names its thread or run: anything else goes on to this server's own. */
@@ -223,6 +244,7 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
     routeBy(agentInterrupt, input => input.runId, interruptThere),
     routeBy(runsApprove, input => input.runId, approveThere),
     routeBy(runsReject, input => input.runId, rejectThere),
+    routeBy(usageThreadRoutes, input => input.threadId, routesThere),
     contribute(threadsGet).around({
       name: 'server-threads',
       band: 'outermost',

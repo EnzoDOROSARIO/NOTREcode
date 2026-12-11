@@ -9029,6 +9029,9 @@ importers:
       '@maocode/members':
         specifier: workspace:*
         version: link:../members
+      '@maocode/observability':
+        specifier: workspace:*
+        version: link:../observability
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -9071,6 +9074,9 @@ importers:
       '@maocode/members':
         specifier: workspace:*
         version: link:../../members
+      '@maocode/observability':
+        specifier: workspace:*
+        version: link:../../observability
       '@maocode/runs':
         specifier: workspace:*
         version: link:../../runs

@@ -4,6 +4,7 @@ import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { agentRun, agentSteer } from '@maocode/agent-loop/contracts'
 import { CallerGrant, contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
 import { threadsAccess } from '@maocode/members/contracts'
+import { usageThreadRoutes } from '@maocode/observability/contracts'
 import { runsGet, runsList } from '@maocode/runs/contracts'
 import { temporaryDatabaseFile } from '@maocode/kernel-test/database'
 import { human } from '@maocode/kernel-test/invocation'
@@ -29,8 +30,27 @@ const asked: Array<readonly [string, unknown]> = []
 const bWork = definePlugin({
   id: 'fixture-b-work',
   version: '1.0.0',
-  operations: [agentRun, agentSteer, runsList, threadsAccess],
+  operations: [agentRun, agentSteer, runsList, threadsAccess, usageThreadRoutes],
   setup: Effect.succeed([
+    contribute(usageThreadRoutes).impl({
+      name: 'b',
+      run: () =>
+        Effect.succeed({
+          routes: [
+            {
+              account: 'claude-work',
+              provider: 'claude-code',
+              model: 'claude-code/opus',
+              effort: null,
+              firstAt: 1,
+              lastAt: 2,
+              calls: 3,
+              turns: 1,
+              turnRanges: [{ from: 1, to: 1 }],
+            },
+          ],
+        }),
+    }),
     contribute(agentRun).impl({
       name: 'b',
       run: input => Effect.sync(() => (asked.push([agentRun.id, input]), { runId: 'run_1', started: true, state: 'running' as const })),
@@ -61,8 +81,9 @@ const bWork = definePlugin({
 const aWork = definePlugin({
   id: 'fixture-a-work',
   version: '1.0.0',
-  operations: [agentRun, agentSteer, runsList, runsGet, threadsAccess],
+  operations: [agentRun, agentSteer, runsList, runsGet, threadsAccess, usageThreadRoutes],
   setup: Effect.succeed([
+    contribute(usageThreadRoutes).impl({ name: 'a', run: () => Effect.die('ran on A') }),
     contribute(runsGet).impl({ name: 'a', run: () => Effect.die('ran on A') }),
     contribute(agentRun).impl({ name: 'a', run: () => Effect.die('ran on A') }),
     contribute(agentSteer).impl({ name: 'a', run: () => Effect.die('ran on A') }),
@@ -93,6 +114,7 @@ const serveB = (kernel: KernelShape, port: number) =>
         agentSteer.id,
         runsList.id,
         threadsAccess.id,
+        usageThreadRoutes.id,
       ],
       port,
     }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(tokens)), Scope.provide(scope))
@@ -293,6 +315,17 @@ describe("fleet threads: acting on a paired server's thread", () => {
       const refused = yield* Effect.flip(a.invoke(runsGet, { runId: 'server:b/run_1' }).pipe(withInvocation(owner)))
       assert.strictEqual(refused._tag, 'OperationDenied')
       assert.deepStrictEqual(refused._tag === 'OperationDenied' ? [refused.by, refused.reason] : [], ['b', 'b does not serve runs.get'])
+    }),
+  )
+
+  scenario("names the account that paid for the thread's turns with the machine it is on", ({ a, b }) =>
+    Effect.gen(function* () {
+      const onB = yield* b.invoke(threadsCreate, { title: 'There on B' }).pipe(withInvocation(owner))
+      const answer = yield* a.invoke(usageThreadRoutes, { threadId: `server:b/${onB.id}` }).pipe(withInvocation(owner))
+      assert.deepStrictEqual(
+        answer.routes.map(route => [route.account, route.model, route.turns]),
+        [['claude-work · b', 'claude-code/opus', 1]],
+      )
     }),
   )
 

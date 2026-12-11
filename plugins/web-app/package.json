@@ -22,6 +22,7 @@
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/members": "workspace:*",
+    "@maocode/observability": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage": "workspace:*",
