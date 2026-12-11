@@ -22,6 +22,13 @@ const quoteBlock = (quote: Quote): string =>
 /** A file as a Markdown reference: an image is an image, anything else a link, both named by the file's own name. */
 const fileRef = (file: FileRef): string => `${file.mediaType.startsWith('image/') ? '!' : ''}[${file.name === '' ? file.uri : file.name}](${file.uri})`
 
+/**
+ * Copy's tip, in what this page can really copy: a page without a rich clipboard (plain HTTP has no secure context)
+ * copies the Markdown only, so images go as links and the tip names the way to copy pictures.
+ */
+export const messageCopyTip = (input: { readonly imagesCopy: boolean }): string =>
+  input.imagesCopy ? 'Copy text, annotations and images' : 'Copy text, annotations and image links (open maocode over https to copy images)'
+
 /** The Markdown and the image a message's Copy carries; empty `text` for a message with nothing to copy. */
 export const messageCopyPayload = (input: {
   readonly text: string

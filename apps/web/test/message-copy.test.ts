@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Quote } from '@maocode/threads/contracts'
-import { messageCopyPayload } from '../src/web/views/message-copy.ts'
+import { messageCopyPayload, messageCopyTip } from '../src/web/views/message-copy.ts'
 
 /**
  * What a message's Copy puts on the clipboard: the Markdown with its text, the passages it quotes (annotations) and its
@@ -50,6 +50,11 @@ describe('the copy payload of a message', () => {
     )
     assert.deepStrictEqual(messageCopyPayload({ text: 'Just words.', quotes: [], files: [] }), { text: 'Just words.', imageUri: '' })
     assert.deepStrictEqual(messageCopyPayload({ text: '', quotes: [], files: [] }), { text: '', imageUri: '' })
+  })
+
+  it('names in its tip what this page can copy: images only where the clipboard takes them, otherwise their links and the fix', () => {
+    assert.strictEqual(messageCopyTip({ imagesCopy: true }), 'Copy text, annotations and images')
+    assert.strictEqual(messageCopyTip({ imagesCopy: false }), 'Copy text, annotations and image links (open maocode over https to copy images)')
   })
 
   it('names a file by its uri when it has no name, and never marks a non-image as one', () => {

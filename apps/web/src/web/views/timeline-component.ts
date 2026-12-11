@@ -20,7 +20,7 @@ import { pageCodeBlockActions } from '@maocode/web-plugin/code-block-actions'
 import { type FileRef, type Item, MessageLines, type SteerStatus, TimelineRead, type ToolRow } from '../timeline.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { copyRich, copyText } from '@maocode/web-plugin/clipboard'
-import { messageCopyPayload } from './message-copy.ts'
+import { messageCopyPayload, messageCopyTip } from './message-copy.ts'
 import type { IslandEvents } from '@maocode/web-plugin'
 import { Attachments } from './attachments.ts'
 import { chipStyles, MentionChips, MentionLabels } from './mention-chips.ts'
@@ -87,6 +87,15 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   /** What the references the person's messages name turned out to be: their chips redraw with it. */
   LabeledMentions: { labels: MentionLabels },
 })
+
+/** Whether `copyRich` can put a picture on this page's clipboard: plain HTTP has no `navigator.clipboard`. */
+const canCopyImages = (): boolean => {
+  if (!('navigator' in globalThis)) return false
+  // SAFETY: `navigator.clipboard` is missing outside a secure context, which the `undefined` check handles.
+  // oxlint-disable-next-line maocode/no-secure-context-api -- guarded: only reads whether the API exists
+  const clipboard = navigator.clipboard as Clipboard | undefined
+  return clipboard !== undefined && 'ClipboardItem' in globalThis && 'write' in clipboard
+}
 
 /** The clipboard write behind a message's Copy: typed, so a replay or a test reads which message it copied. */
 export const CopyMessage = Command.make('CopyMessage', { args: { key: Schema.String, text: Schema.String, image: Schema.String } }, ({ key, text, image }) =>
@@ -1708,7 +1717,7 @@ export const Timeline = TimelineDef.make({
         .attr('data-part', 'copy-message')
         .attr('data-copy', item.key)
         .attr('aria-label', copied ? 'Copied' : 'Copy message')
-        .attr('data-tip', copied ? 'Copied' : 'Copy text, annotations and images')
+        .attr('data-tip', copied ? 'Copied' : messageCopyTip({ imagesCopy: canCopyImages() }))
         .on('click', TimelineMessage.Copied({ key: item.key, text: copy.text, image: copy.image }))
         .children(h.span.class(copied ? iconMasks.check : iconMasks.copy).attr('aria-hidden', 'true'), copied ? 'Copied' : '')
       const more = messageMenu(item, side)
