@@ -9,7 +9,7 @@ import { IslandEvents } from '@maocode/web-plugin'
 import { Effect, Schema } from 'effect'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
-import { ThreadRegions, threadCoreItems } from '../src/web/shell/thread/thread-regions.ts'
+import { ThreadRegions, threadCoreItems, threadRegionExtra } from '../src/web/shell/thread/thread-regions.ts'
 import { appeared } from './fixtures/appeared.ts'
 import { bootShell, shellRegistry, until } from './fixtures/shell-root.ts'
 
@@ -229,5 +229,14 @@ describe('the thread panel’s region items as data', () => {
       ids.map((id, index) => ({ slot, id, rank: ranks.get(slot)?.[index] ?? 100 * (index + 1) })),
     )
     assert.deepStrictEqual(summary(slots), summary(expected))
+  })
+
+  it('hands the Working line’s region the running turn, and every other region just the thread', () => {
+    // The Working line draws only while a turn runs, and its items read that turn from `runId` (the delegation line says
+    // how many subagents it keeps at work; `packages/runtime-contracts/src/ui.ts` declares the slot's params); every other
+    // region takes the thread and the agent only, the dock's context coming from its items' `when`.
+    assert.deepStrictEqual(threadRegionExtra({ name: ThreadRegions.composerWorking, runId: 'r-1' }), { runId: 'r-1' })
+    assert.deepStrictEqual(threadRegionExtra({ name: ThreadRegions.composerDock, runId: 'r-1' }), {})
+    assert.deepStrictEqual(threadRegionExtra({ name: ThreadRegions.body, runId: 'r-1' }), {})
   })
 })

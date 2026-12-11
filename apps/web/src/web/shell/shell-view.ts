@@ -47,7 +47,7 @@ import { sidebarView } from './sidebar.ts'
 import { ThemeMessage } from './theme-part.ts'
 import { contextPlace } from './thread/context-shown.ts'
 import { type ThreadPanelModel, ThreadPanelPart } from './thread/thread-panel-part.ts'
-import { composerPopoverSlot, type ThreadRegionName, ThreadRegions } from './thread/thread-regions.ts'
+import { composerPopoverSlot, threadRegionExtra, type ThreadRegionName, ThreadRegions } from './thread/thread-regions.ts'
 import { ThreadAccess } from './thread/thread-rights.ts'
 import { ThreadViewPart } from './thread/thread-view-part.ts'
 
@@ -437,11 +437,17 @@ export const makeShellView = (options: ShellViewOptions) => {
           name,
           // `agent`: the agent profile (role) the thread runs, apart from its model route (`roleOf`; `''` lets an item read
           // the thread's own), so an item names who answers next. `reader`: who sits in the composer's place, so a
-          // plugin's item can stand in for the reader's line (`readerOf`).
+          // plugin's item can stand in for the reader's line (`readerOf`). The Working line's items also read the turn they
+          // count from `runId`, which `threadRegionExtra` hands only that region.
           input:
             threadId === ''
               ? { threadId, agent: ThreadViewPart.roleOf(threadView) }
-              : { threadId, agent: ThreadViewPart.roleOf(threadView), reader: ThreadAccess.readerOf(threadView.rights) },
+              : {
+                  threadId,
+                  agent: ThreadViewPart.roleOf(threadView),
+                  reader: ThreadAccess.readerOf(threadView.rights),
+                  ...threadRegionExtra({ name, runId: threadView.runId }),
+                },
           when: threadId === '' ? undefined : regionWhen(name),
           key: `${panel}:${threadId}`,
           core,

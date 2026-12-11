@@ -62,6 +62,15 @@ export type ThreadRegions = typeof ThreadRegions
 export type ThreadRegionName = ThreadRegions[keyof ThreadRegions]
 
 /**
+ * What the shell adds to a region's input beside the thread and the agent (`shell-view.ts`): the Working line takes the
+ * turn it draws, which its items read from `runId` (the slot declares that param, `packages/runtime-contracts/src/ui.ts`);
+ * every other region takes the thread and the agent only. The dock needs none: its items' `when` reads where the context
+ * column stands, which stays out of their params.
+ */
+export const threadRegionExtra = (input: { readonly name: ThreadRegionName; readonly runId: string }): Record<string, string> =>
+  input.name === ThreadRegions.composerWorking ? { runId: input.runId } : {}
+
+/**
  * DSH's `conversation.input.overlay` (owner round 35, item 7): the popover hanging above the focused composer card. It has
  * no core item and draws nothing at rest: `page.composer.popover { item }` names the one item drawn, which declares
  * `when: [{ param: 'popover', equals: <its id> }]`, so the draft stays where it is while a plugin's quick panel is open.
