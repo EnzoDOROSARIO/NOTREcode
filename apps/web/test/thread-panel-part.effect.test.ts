@@ -8,7 +8,7 @@ import { Effect, Layer, Schema } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { showThread, ThreadPanelMessage, ThreadPanelModel, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
-import { keepDraft, readDraft } from '../src/web/views/draft-store.ts'
+import { Drafts } from '../src/web/views/draft-store.ts'
 import { threadHeaderChannels } from '../src/web/views/thread-header-facts.ts'
 import { appeared } from './fixtures/appeared.ts'
 
@@ -175,8 +175,8 @@ describe('the thread panel part drawn by an Effect UI host', () => {
       assert.isNull(element.querySelector('[data-part="drop-overlay"]'), 'the overlay leaves with the drop')
       element.remove()
       // The composer kept the file as t1's draft (`draft-store.ts`); the suite shares one storage, so the next file's t1 starts empty.
-      keepDraft('t1', '', [])
-      assert.isNull(readDraft('t1'))
+      Drafts.keep('t1', '', [])
+      assert.isNull(Drafts.read('t1'))
     }).pipe(Effect.scoped),
   )
 })

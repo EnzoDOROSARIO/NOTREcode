@@ -51,7 +51,7 @@ import { composerAnswers, composerChannels } from '../../views/composer-facts.ts
 import { composerFieldIn } from '../../views/composer-field.ts'
 import { DraftCaret, DraftSelection, ImageDraft } from '../../views/image-draft.ts'
 import { ComposerRecall, PromptRecall, RecallStep } from '../../views/composer-recall.ts'
-import { keepDraft, readDraft } from '../../views/draft-store.ts'
+import { Drafts } from '../../views/draft-store.ts'
 import { readStart, writeStart } from '../../views/start-memory.ts'
 import { AddMachineDraft, CloneDraft, emptyCloneDraft, emptyMachineDraft } from '../../views/add-flow-drafts.ts'
 import { folderPicker } from '@maocode/web-plugin/folder-picker'
@@ -1795,6 +1795,9 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return model.guard?.mode === 'now' ? steerNow(answered, message.correlationId ?? '') : submitted(answered, message.correlationId ?? '')
     }
     case 'CreatedThread':
+      // The draft this page kept for the New thread page follows the thread its first message created: the ack then
+      // clears it under that thread's id, and the next New thread starts empty (QA 2026-12-11 row 5).
+      Drafts.move('', message.threadId)
       return {
         model: { ...model, threadId: message.threadId, title: message.title, drafted: {} },
         commands: [
@@ -2473,7 +2476,7 @@ const emptyModel: ThreadViewModel = {
 
 /** A fresh view with the New thread page's kept draft, and its open-time read of who this page is and the default agent. */
 const init = (): ThreadViewStep => {
-  const kept = readDraft('')
+  const kept = Drafts.read('')
   // The folder and machine this device chose last, never the server's own folder.
   const remembered = readStart()
   const started = { ...emptyModel, project: remembered.project, start: { ...emptyModel.start, host: remembered.host } }
@@ -2492,7 +2495,7 @@ export const openThread = (
 ): ThreadViewModel => {
   const recent = remember({ recent: current.recent, left: { threadId: current.threadId, messages: current.messages, thumbs: current.thumbs } })
   const shown = recent.find(entry => entry.threadId === threadId)
-  const kept = readDraft(threadId)
+  const kept = Drafts.read(threadId)
   // A new-thread tab that names no folder starts where this device chose last.
   const remembered = threadId === '' && project === '' ? readStart() : { project, host: '' }
   return {
@@ -2934,7 +2937,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     busyEnter: model.busyEnter,
   })
   // DSH keeps a thread's unsent draft and files across a switch and a reload: this browser holds them (`draft-store.ts`).
-  keepDraft(model.threadId, model.draft, model.pending)
+  Drafts.keep(model.threadId, model.draft, model.pending)
   return h.div
     .key(`composer:${inputs.panel}`)
     .attr('data-composer-island', '')

@@ -19,7 +19,7 @@ const encode = Schema.encodeSync(Schema.fromJsonString(Saved))
 const keyOf = (threadId: string) => `${prefix}${threadId === '' ? 'new' : threadId}`
 
 /** The draft a thread left in this browser, or `null`. */
-export const readDraft = (threadId: string): Saved | null => {
+const readDraft = (threadId: string): Saved | null => {
   try {
     const text = globalThis.localStorage?.getItem(keyOf(threadId)) ?? null
     return text === null ? null : Option.getOrNull(decode(text))
@@ -52,13 +52,39 @@ const writeDraft = (threadId: string, saved: Saved) => {
 const written = new Map<string, Saved>()
 
 /**
+ * A new thread's first send created the thread it belongs to: the draft this browser kept for the New thread page follows
+ * it. The ack then clears it under the created thread's id, so the next New thread truly starts empty (QA 2026-12-11
+ * row 5: an answered first prompt came back as an unsent draft).
+ */
+const moveDraft = (fromThreadId: string, toThreadId: string) => {
+  if (fromThreadId === toThreadId) return
+  const saved = readDraft(fromThreadId)
+  // The page that moves it wrote both keys: the new thread's next draw starts from what it now holds, not from nothing.
+  written.delete(fromThreadId)
+  try {
+    globalThis.localStorage?.removeItem(keyOf(fromThreadId))
+  } catch {
+    // A browser that refuses storage has no stale key to clear either.
+  }
+  if (saved === null) {
+    written.delete(toThreadId)
+    return
+  }
+  writeDraft(toThreadId, saved)
+  written.set(toThreadId, saved)
+}
+
+/**
  * Keeps a thread's draft as a draw shows it: the view calls this on every draw, and only a draft or a file list that
  * changed since the last write reaches storage. The first draw of a thread only remembers what it found.
  */
-export const keepDraft = (threadId: string, draft: string, pending: Saved['pending']) => {
+const keepDraft = (threadId: string, draft: string, pending: Saved['pending']) => {
   const last = written.get(threadId)
   if (last !== undefined && last.draft === draft && last.pending === pending) return
   written.set(threadId, { draft, pending })
   if (last === undefined) return
   writeDraft(threadId, { draft, pending })
 }
+
+/** This browser's kept drafts: read one when a page opens, keep it as each draw shows it, and move a new thread's. */
+export const Drafts = { read: readDraft, keep: keepDraft, move: moveDraft }
