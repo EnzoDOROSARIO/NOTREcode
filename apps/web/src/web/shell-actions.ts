@@ -1701,7 +1701,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     name: 'thread.queue',
     title: 'Change a queued message',
     description:
-      "Changes one of the focused thread's queued messages (`id` from agent.queue.list), as its row in the queue above the composer does: `Move` to `index` (0 runs first), `Remove`, `SendNow` (steer the running turn with it), `RunNext` (first in line while a turn runs, sent at once otherwise) or `Edit` (taken out of the queue and put back in the message box). Run only when the user asked.",
+      "Changes one of the focused thread's queued messages (`id` from agent.queue.list), as its row in the queue above the composer does: `Move` to `index` (0 runs first), `Remove`, `SendNow` (steer the running turn with it), `RunNext` (first in line while a turn runs, sent at once otherwise), `Edit` (taken out of the queue and put back in the message box), `Retry` (a failed one sent now) or `SendAgain` (an uncertain one, sent after the person confirms it in the page dialog). Run only when the user asked.",
     input: Schema.Struct({ id: Schema.String, change: QueueChange }),
     run: call => {
       const thread = currentThread(call.model)

@@ -86,6 +86,26 @@ describe('the queue in the composer stack', () => {
     }),
   )
 
+  it.effect('a failed row says why and offers Retry; an uncertain row offers Send again, which the panel asks about first', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(Queue, { threadId: 't1', version: 'v1', busy: false })
+      const failed = { ...queued('q1', 'first'), state: 'failed' as const, error: 'the turn could not start' }
+      const uncertain = { ...queued('q2', 'second'), state: 'uncertain' as const, error: 'The server stopped after this message was posted.' }
+      s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [failed, uncertain, queued('q3', 'third')] })).expectMount(
+        DragQueued({}),
+      )
+      s.expect(Locator.inside(row('q1'), Locator.attr('data-state', 'failed'))).toHaveText('Not sent')
+      s.expect(Locator.inside(row('q1'), Locator.attr('data-state', 'failed'))).toHaveAttribute('data-tip', 'the turn could not start')
+      s.expect(Locator.inside(row('q2'), Locator.attr('data-state', 'uncertain'))).toHaveText('Maybe sent')
+      // A waiting row says nothing about itself and offers neither action.
+      s.expect(Locator.inside(row('q3'), Locator.attr('data-state'))).toBeAbsent()
+      s.expect(act('q3', 'retry')).toBeAbsent()
+      s.expect(act('q1', 'send-again')).toBeAbsent()
+      s.click(act('q1', 'retry')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'Retry' } }))
+      s.click(act('q2', 'send-again')).emitted(QueueEvents.Change({ id: 'q2', change: { _tag: 'SendAgain' } }))
+    }),
+  )
+
   it.effect('an empty queue draws nothing but its anchor', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Queue, { threadId: 't1', version: 'v1', busy: false })

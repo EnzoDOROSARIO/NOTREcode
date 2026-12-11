@@ -14,6 +14,7 @@ import { KernelClient } from '../../kernel-client.ts'
 import { describeError } from '../../errors.ts'
 import { PickedFile } from '../../views/attachments.ts'
 import { QueueChange } from '../../views/queue-change.ts'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { threadHeaderChannels } from '../../views/thread-header-facts.ts'
 import { ComposerBar } from './composer-bar.ts'
 import { ContextShown } from './context-shown.ts'
@@ -168,9 +169,10 @@ class ChangeQueue extends Command.Service<ChangeQueue>()('ChangeQueue', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      const dialogs = yield* PageDialog
       return input =>
         Effect.promise(() => import('./queue-change-run.ts')).pipe(
-          Effect.flatMap(({ runQueueChange }) => runQueueChange(client, input)),
+          Effect.flatMap(({ runQueueChange }) => runQueueChange(client, dialogs, input)),
           Effect.map(answer => ThreadPanelMessage.QueueChanged(answer)),
         )
     }),
@@ -308,7 +310,13 @@ const ScrollToTurn = Command.make('ScrollToTurn', { args: { elementId: Schema.St
 export type ThreadPanelMessage = typeof ThreadPanelMessage.Type
 
 /** What every thread panel's Commands need: the page's connection. */
-const layer = Layer.mergeAll(ThreadViewPart.layer, RunControlPart.layer, ReviewCardPart.layer, SetReminder.layer, ChangeQueue.layer)
+const layer = Layer.mergeAll(
+  ThreadViewPart.layer,
+  RunControlPart.layer,
+  ReviewCardPart.layer,
+  SetReminder.layer,
+  ChangeQueue.layer.pipe(Layer.provide(PageDialog.layer)),
+)
 
 interface ThreadPanelStep {
   readonly model: ThreadPanelModel

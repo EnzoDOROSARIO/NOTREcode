@@ -216,9 +216,20 @@ const styles = {
     _focusWithin: { opacity: 1 },
     touch: { opacity: 1 },
   }),
+  /** A row that did not go out: its state in words, the reason on hover and focus. */
+  state: css.class({
+    flex: 'none',
+    fontSize: 'xs',
+    color: 'fg-muted',
+    '&[data-state="failed"]': { color: 'danger' },
+    '&[data-state="uncertain"]': { color: 'warning' },
+  }),
   /** ↑ and ↓ give way on a phone: the handle drags by touch there, and the row keeps its text. */
   arrow: css.class({ phone: { display: 'none' } }),
 }
+
+/** What a row that is not simply waiting says about itself: sending, not sent (with why) or maybe already sent. */
+const stateWords = { sending: 'Sending…', failed: 'Not sent', uncertain: 'Maybe sent' } as const
 
 /** One icon button: the glyph is decoration, the name is the label and the tooltip. */
 const iconButton = (
@@ -294,7 +305,8 @@ export const Queue = QueueDef.make({
         .attr('data-dragging', model.drag?.id === queued.id ? 'true' : 'false')
         .attr('data-drop', dropSide(model, queued.id, index) ?? '')
         .attr('tabindex', '0')
-        .attr('aria-label', `Queued ${index + 1} of ${count}: ${queued.text}`)
+        .attr('data-queue-state', queued.state)
+        .attr('aria-label', `Queued ${index + 1} of ${count}${queued.state === 'queued' ? '' : ` (${stateWords[queued.state]})`}: ${queued.text}`)
         .attr('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown')
         .on(
           'keydown',
@@ -314,7 +326,32 @@ export const Queue = QueueDef.make({
             .attr('aria-hidden', 'true')
             .children(h.span.class(gripGlyph)),
           h.span.class(classes(styles.text, stackText)).attrs(stackReadable(queued.text)).children(queued.text),
+          queued.state === 'queued'
+            ? null
+            : h.span
+                .class(styles.state)
+                .attr('data-state', queued.state)
+                .attr('data-tip', queued.error ?? undefined)
+                .children(stateWords[queued.state]),
           h.span.class(classes(styles.actions, phoneTargets)).children(
+            queued.state === 'failed'
+              ? iconButton(h, {
+                  part: 'retry',
+                  label: `Retry: ${queued.text}`,
+                  tip: queued.error === null ? 'Retry' : `Retry: ${queued.error}`,
+                  icon: iconMasks.refresh,
+                  message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Retry' } }),
+                })
+              : null,
+            queued.state === 'uncertain'
+              ? iconButton(h, {
+                  part: 'send-again',
+                  label: `Send again: ${queued.text}`,
+                  tip: 'Send again (asks first: it may already be in the thread)',
+                  icon: iconMasks.refresh,
+                  message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'SendAgain' } }),
+                })
+              : null,
             iconButton(h, {
               part: 'up',
               label: `Move up: ${queued.text}`,
