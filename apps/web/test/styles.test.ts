@@ -139,8 +139,8 @@ describe('web styles', () => {
       30_000,
     )
 
-    // Guards patches/yumcss@0.0.0.patch (upstream-issues rows 2 and 3), with the shell's extractor (scan rooted at the
-    // repository): unpatched, a screenshot or SQLite write pushed a stylesheet update into the page, and any change made
+    // Guards yumcss's HMR scoping with the shell's extractor (scan rooted at the repository): before yumcss 0.1.0, a
+    // screenshot or SQLite write pushed a stylesheet update into the page, and any change made
     // HMR reload the preset by a URL relative to the scan root (`/apps/web/src/web/design/css.ts`) that Vite, rooted at
     // apps/web, could not load, so the page showed the error overlay.
     it.effect(

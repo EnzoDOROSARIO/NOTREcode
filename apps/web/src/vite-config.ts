@@ -49,9 +49,7 @@ const scannedSources = [/\/apps\/web\/src\//, /\/packages\/(?:discover-ui|dockla
 
 /**
  * The stylesheet comes from a scan, not the module graph: rooted at the repository so an atom only the layout uses is
- * emitted whatever directory the server started in. HMR reloads the preset by a URL from Vite's own root
- * (patches/yumcss@0.0.0.patch): with the scan root, any file change made it load `/packages/design/src/index.ts`
- * under apps/web and show the error overlay.
+ * emitted whatever directory the server started in; yumcss reloads the preset by a URL from Vite's own root.
  */
 export const cssExtractor = () => yumcssExtractVite(css, { root: repositoryRoot, include: scannedSources })
 

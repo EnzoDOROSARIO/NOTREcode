@@ -152,10 +152,6 @@ const config: CsstypePreset['_config'] = {}
 const color = { $tokens: 'semantic' } as const
 const space = { $tokens: 'spacing' } as const
 
-/**
- * Always pass the third (`web`) argument: without it `define.preset` types `web` as `undefined`, which
- * `exactOptionalPropertyTypes` refuses in `createCss` and every style then types as `{}` (plans/upstream-issues.md).
- */
 export const maocodePreset = define.preset(
   define.theme({ config, tokens: themed }),
   {

@@ -280,11 +280,8 @@ catalogs:
       specifier: 2.9.1
       version: 2.9.1
     yumcss:
-      specifier: 0.0.0
-      version: 0.0.0
-
-patchedDependencies:
-  yumcss@0.0.0: 1c0038d97b9adf83188d4669260f489d8aa2febc763ce0e69271a1927ea05e11
+      specifier: 0.1.0
+      version: 0.1.0
 
 importers:
 
@@ -1161,7 +1158,7 @@ importers:
         version: 13.6.33
       yumcss:
         specifier: 'catalog:'
-        version: 0.0.0(patch_hash=1c0038d97b9adf83188d4669260f489d8aa2febc763ce0e69271a1927ea05e11)(astro@7.3.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 0.1.0(astro@7.3.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
     devDependencies:
       '@effect/ui-devtools':
         specifier: 'catalog:'
@@ -1555,7 +1552,7 @@ importers:
     dependencies:
       yumcss:
         specifier: 'catalog:'
-        version: 0.0.0(patch_hash=1c0038d97b9adf83188d4669260f489d8aa2febc763ce0e69271a1927ea05e11)(astro@7.3.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 0.1.0(astro@7.3.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -1636,7 +1633,7 @@ importers:
         version: 8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
       yumcss:
         specifier: 'catalog:'
-        version: 0.0.0(patch_hash=1c0038d97b9adf83188d4669260f489d8aa2febc763ce0e69271a1927ea05e11)(astro@7.3.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 0.1.0(astro@7.3.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   packages/fanout:
     dependencies:
@@ -14608,8 +14605,8 @@ packages:
   youch@4.1.0-beta.10:
     resolution: {integrity: sha512-rLfVLB4FgQneDr0dv1oddCVZmKjcJ6yX6mS4pU82Mq/Dt9a3cLZQ62pDBL4AUO+uVrCvtWz3ZFUL2HFAFJ/BXQ==}
 
-  yumcss@0.0.0:
-    resolution: {integrity: sha512-oMiU0sLUYADX09Vs/EBvJNxDnV1VjsCjsYlgGfoD3m42SVyklBHGk8M+ZMWKu3/25CbbL3LO5SJtQP5e0eYLyQ==}
+  yumcss@0.1.0:
+    resolution: {integrity: sha512-Drr/SHRjY+OWf1Sv9FWEZhfhVIrx/Nqi6nq7pnNiZwoedRzfkwALH8x0Lq5YVmHs96lJn6byNiWUeHqrG6wpYA==}
     engines: {node: '>=22'}
     peerDependencies:
       astro: '>=5.0.0'
@@ -19421,7 +19418,7 @@ snapshots:
       cookie: 1.1.1
       youch-core: 0.3.3
 
-  yumcss@0.0.0(patch_hash=1c0038d97b9adf83188d4669260f489d8aa2febc763ce0e69271a1927ea05e11)(astro@7.3.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
+  yumcss@0.1.0(astro@7.3.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
     dependencies:
       csstype: 3.2.3
     optionalDependencies:
