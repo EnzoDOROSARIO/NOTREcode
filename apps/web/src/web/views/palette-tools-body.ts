@@ -7,6 +7,7 @@ import { copyText } from '@maocode/web-plugin/clipboard'
 import type { TransportClient } from '@maocode/transport/client'
 import { Effect, Option, Schema } from 'effect'
 import { runsApprove, runsReject } from '@maocode/runs/contracts'
+import { Intent } from '@maocode/web-plugin/client'
 import type { PaletteAction } from './palette.ts'
 import { describeError } from '../errors.ts'
 import { SettingsGroups } from '../settings-groups.ts'
@@ -279,10 +280,12 @@ const copied = (options: { readonly answer: Schema.Json; readonly field: string;
 
 /** A palette approval's `runs.approve` input: bound to the request the card showed (M6), remembered when asked (D49). */
 const approveInput = (request: Extract<PaletteAction, { readonly _tag: 'Approve' }>) => {
+  // The same approval answered twice (two presses, a retry) is one intent: the server records it once.
+  const idempotencyKey = Intent.of('approve', request.runId, request.approval)
   const bound =
     request.request === null
-      ? { runId: request.runId, approval: request.approval }
-      : { runId: request.runId, approval: request.approval, request: request.request }
+      ? { runId: request.runId, approval: request.approval, idempotencyKey }
+      : { runId: request.runId, approval: request.approval, request: request.request, idempotencyKey }
   return request.remember === undefined ? bound : { ...bound, remember: request.remember }
 }
 
@@ -300,7 +303,12 @@ const answer = (client: TransportClient, request: PaletteAction) =>
       case 'Reject': {
         const result = yield* client.invoke(
           runsReject,
-          { runId: request.runId, approval: request.approval, reason: 'rejected in the command palette' },
+          {
+            runId: request.runId,
+            approval: request.approval,
+            reason: 'rejected in the command palette',
+            idempotencyKey: Intent.of('reject', request.runId, request.approval),
+          },
           correlated(request),
         )
         return answered(answerState(result))

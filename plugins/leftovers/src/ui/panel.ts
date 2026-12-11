@@ -4,7 +4,7 @@ import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
-import { KernelClient } from '@maocode/web-plugin/client'
+import { Intent, KernelClient } from '@maocode/web-plugin/client'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import { classes, inlineError, phoneTargets, settingsNote } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
@@ -182,18 +182,26 @@ export class RunLeftovers extends Command.Service<RunLeftovers>()('leftovers/Run
       return ({ action, ids, token }: { readonly action: LeftoverAction; readonly ids: ReadonlyArray<string>; readonly token: string }) =>
         Effect.gen(function* () {
           const confirm = true
+          // One confirmed preview is one intent: pressing it twice, or a retry after a lost answer, acts once.
+          const idempotencyKey = Intent.of(action, token === '' ? ids.join(',') : token)
           const asResults = (
             outcomes: ReadonlyArray<{ readonly id: string; readonly removed: boolean; readonly message: string }>,
           ): ReadonlyArray<ActionResult> => outcomes.map(outcome => ({ id: outcome.id, done: outcome.removed, message: outcome.message }))
           switch (action) {
             case 'remove':
               return asResults(
-                yield* client.invoke(leftoversRemove, { ids: [...ids], confirm, expectedToken: token }).pipe(Effect.map(({ outcomes }) => outcomes)),
+                yield* client
+                  .invoke(leftoversRemove, { ids: [...ids], confirm, expectedToken: token, idempotencyKey })
+                  .pipe(Effect.map(({ outcomes }) => outcomes)),
               )
             case 'land':
-              return yield* client.invoke(leftoversLand, { ids: [...ids], confirm, expectedToken: token }).pipe(Effect.map(({ results }) => results))
+              return yield* client
+                .invoke(leftoversLand, { ids: [...ids], confirm, expectedToken: token, idempotencyKey })
+                .pipe(Effect.map(({ results }) => results))
             case 'abandon':
-              return yield* client.invoke(leftoversAbandon, { ids: [...ids], confirm, expectedToken: token }).pipe(Effect.map(({ results }) => results))
+              return yield* client
+                .invoke(leftoversAbandon, { ids: [...ids], confirm, expectedToken: token, idempotencyKey })
+                .pipe(Effect.map(({ results }) => results))
             case 'rescue':
               return yield* client.invoke(leftoversRescue, { ids: [...ids], confirm, expectedToken: token }).pipe(Effect.map(({ results }) => results))
           }

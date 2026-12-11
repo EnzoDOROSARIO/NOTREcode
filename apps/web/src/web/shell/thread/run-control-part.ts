@@ -2,6 +2,7 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { agentInterrupt } from '@maocode/agent-loop/contracts'
 import { PendingApproval, PendingWait, RunEvent, runsApprove, runsReject, runsRetry, runsSignal, runsWatch } from '@maocode/runs/contracts'
+import { Intent } from '@maocode/web-plugin/client'
 import { Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import { explainError } from '../../errors.ts'
 import { scopedId } from '../../id-scope.ts'
@@ -109,8 +110,12 @@ const nameOf = (client: KernelClient['Service'], participant: string) =>
 
 /** What `runs.approve` is sent: bound to the request the card showed (M6), and remembered for the thread when asked (D49). */
 const approveInput = (answer: { readonly runId: string; readonly approval: string; readonly request: string | null; readonly remember: boolean }) => {
+  // The same approval answered twice (two presses, a retry) is one intent: the server records it once.
+  const idempotencyKey = Intent.of('approve', answer.runId, answer.approval)
   const bound =
-    answer.request === null ? { runId: answer.runId, approval: answer.approval } : { runId: answer.runId, approval: answer.approval, request: answer.request }
+    answer.request === null
+      ? { runId: answer.runId, approval: answer.approval, idempotencyKey }
+      : { runId: answer.runId, approval: answer.approval, request: answer.request, idempotencyKey }
   return answer.remember ? { ...bound, remember: 'thread' as const } : bound
 }
 
@@ -132,7 +137,7 @@ class AnswerApproval extends Command.Service<AnswerApproval>()('AnswerApproval',
       return ({ runId, approval, approve, request, remember }) =>
         (approve
           ? client.invoke(runsApprove, approveInput({ runId, approval, request, remember }))
-          : client.invoke(runsReject, { runId, approval, reason: 'rejected in the web UI' })
+          : client.invoke(runsReject, { runId, approval, reason: 'rejected in the web UI', idempotencyKey: Intent.of('reject', runId, approval) })
         ).pipe(
           Effect.flatMap(result => {
             const decision = result.decision
