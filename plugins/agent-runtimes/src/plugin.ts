@@ -12,6 +12,7 @@ import {
   SteerUnsupported,
 } from '@maocode/agent-loop'
 import { agentQueueAdd } from '@maocode/agent-loop/queue'
+import { ThreadModelRoute } from '@maocode/agent-loop/contracts'
 import { EventBus } from '@maocode/events-bus'
 import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
 import { RunStateConflict, runKind, runsCancel, runsGet, runsList, runsRecord, runsRecover, runsRetry, runsStart, type RunSummary } from '@maocode/runs'
@@ -340,16 +341,23 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               // while this runtime runs its own model (a Claude login beside an opencode-go key), and the runtime's model
               // is what an unasked turn runs. Only the thread's own namespace is kept — never dropped silently as if it
               // were absent — and an explicit `agent.run { model }` is still refused by the turn when it is foreign.
-              const selectedModel = ambient === undefined || Option.isSome(cliModel(definition.id, ambient)) ? ambient : undefined
+              const ambientModel = ambient === undefined || Option.isSome(cliModel(definition.id, ambient)) ? ambient : undefined
+              const storedRoute = Option.getOrUndefined(
+                yield* resolveSetting({ key: 'agent-loop.modelRoute', threadId: thread.id, schema: ThreadModelRoute, threadOnly: true }),
+              )
+              const route = input.route ?? (input.model === undefined || input.model === storedRoute?.model ? storedRoute : undefined)
+              const selectedModel = route?.model ?? ambientModel
               // The effort a native turn on this thread would ask for: the caller's, else the thread's setting (and the
               // project's and installation's under it), frozen with the turn like its model.
               const effort =
-                input.reasoningEffort ??
-                Option.getOrUndefined(yield* resolveSetting({ key: 'agent-loop.reasoningEffort', threadId: thread.id, schema: ExternalReasoningEffort }))
+                route === undefined
+                  ? (input.reasoningEffort ??
+                    Option.getOrUndefined(yield* resolveSetting({ key: 'agent-loop.reasoningEffort', threadId: thread.id, schema: ExternalReasoningEffort })))
+                  : (route.effort ?? undefined)
               const stored = definition.resume === false || input.freshSession === true ? null : ExternalThreadHistory.session(messages, definition.id)
               // A CLI that takes a model only when it opens a session (Vibe) keeps running the one that session started
               // with: a different requested model starts a fresh session instead of running the previous model unasked.
-              const asked = input.model ?? selectedModel
+              const asked = route?.model ?? input.model ?? selectedModel
               const requested = asked === undefined ? undefined : Option.getOrUndefined(cliModel(definition.id, asked))
               const session = stored !== null && definition.protocol === vibeProtocolId && requested !== undefined && stored.model !== requested ? null : stored
               const runId = input.runId ?? crypto.randomUUID()
@@ -364,6 +372,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 through,
                 session,
                 selectedModel,
+                route,
                 effort,
                 spent: session === null ? null : ExternalThreadHistory.spent(messages, definition.id, session.sessionId),
               }
@@ -371,8 +380,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           )
           if (claimed._tag === 'Joined') return { runId: claimed.runId, started: false, state: claimed.state, ...claimed.posted }
           /** The model choice the turn froze: it rides along only when one was made, so an unselected model stays unset. */
-          const choice = choiceOf(input.model, claimed.selectedModel)
-          const unbound: typeof ExternalTurnInput.Type = {
+          const choice = choiceOf(claimed.route?.model ?? input.model, claimed.selectedModel)
+          const anyAccount: typeof ExternalTurnInput.Type = {
             threadId: thread.id,
             agent: definition.id,
             user: caller.participant,
@@ -381,6 +390,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             sessionId: claimed.session?.sessionId ?? null,
             sessionAccount: claimed.session?.account ?? null,
           }
+          // A picked route names the exact account: the turn leases only that one.
+          const pinned = claimed.route?.account ?? null
+          const unbound: typeof ExternalTurnInput.Type = pinned === null ? anyAccount : { ...anyAccount, account: pinned }
           // The account and worker this turn must run as, journaled with the turn so a replay reads the same binding.
           const opened: typeof ExternalTurnInput.Type = input.execution === undefined ? unbound : { ...unbound, execution: input.execution }
           // A CLI that refuses `--model` on a resume keeps running the alias the session was opened with: the turn

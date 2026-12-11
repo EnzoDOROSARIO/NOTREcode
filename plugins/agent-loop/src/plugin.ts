@@ -308,21 +308,31 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           // A thread's own agent and model (`config.set --thread`) apply unless the caller names one; its preset's model
           // comes after both, before the agent's own.
           const overrides = yield* ThreadSettings.overrides(input.threadId)
+          const savedRoute = Option.getOrUndefined(overrides.route)
+          const route = input.route ?? (input.model === undefined || input.model === savedRoute?.model ? savedRoute : undefined)
+          const request = route === undefined ? input : { ...input, route }
           const named = input.agent ?? Option.getOrUndefined(overrides.agent)
           // `agent-loop.defaultAgent` selects an agent by id: a runtime agent (codex, claude-code) is served by its own
           // plugin, so hand the turn to it instead of failing not-found or answering as the native loop in its name.
-          if (named === undefined && !settings.servesAgent(settings.defaultAgentId))
+          if (named === undefined && route === undefined && !settings.servesAgent(settings.defaultAgentId))
             return yield* kernel.invoke(agentRun, { ...input, agent: settings.defaultAgentId })
           // Owner round 37: no setup step picks a model. With nothing chosen, a turn starts on the first signed-in
           // subscription `models.recommend` names, on its CLI's own default model; an API key alone keeps the native loop.
-          if (named === undefined && settings.nothingChosen && input.model === undefined && input.execution === undefined && Option.isNone(overrides.model)) {
+          if (
+            named === undefined &&
+            settings.nothingChosen &&
+            input.model === undefined &&
+            input.execution === undefined &&
+            route === undefined &&
+            Option.isNone(overrides.model)
+          ) {
             const subscription = yield* subscriptionAgent
             if (subscription !== undefined) return yield* kernel.invoke(agentRun, { ...input, agent: subscription })
           }
           // A profile on an external harness: the runtime serving that id runs the turn (a binding included), on its CLI's
           // own login and model.
           const harness = settings.agents.find(entry => entry.id === (named ?? settings.defaultAgentId))?.harness
-          if (harness !== undefined) return yield* kernel.invoke(agentRun, { ...input, agent: harness })
+          if (harness !== undefined) return yield* kernel.invoke(agentRun, { ...request, agent: harness })
           // A binding names one CLI profile on one worker: the native loop has neither, so it refuses the turn instead of
           // running it here under a login nobody checked.
           if (input.execution !== undefined)
@@ -331,7 +341,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               hint: `Name the external runtime that runs that CLI (agent.run with agent: "vibe" or "codex" plus the same execution), or drop \`execution\` to run the turn natively here.`,
             })
           const agent = yield* settings.agent(named)
-          const { preset, model } = yield* turnChoice({ threadId: input.threadId, agent, requested: input.model })
+          const { preset, model } = yield* turnChoice({ threadId: input.threadId, agent, requested: route?.model ?? input.model })
           const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
           // The caller's message is posted under the claim, once nothing refuses the turn: a refused run leaves no message.
           const post = (message: NonNullable<typeof input.message>) =>
@@ -356,10 +366,11 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
             model,
             user: caller.participant,
             project: thread.project,
-            requestedModel: input.model ?? null,
+            requestedModel: route?.model ?? input.model ?? null,
             ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),
           }
-          const turn: TurnInput = preset === undefined ? plain : { ...plain, preset }
+          const routed: TurnInput = route === undefined ? plain : { ...plain, route }
+          const turn: TurnInput = preset === undefined ? routed : { ...routed, preset }
           if (input.wait !== true) {
             // Journal the run row here, before the drive is forked: a fan-out caller reads the children it started from
             // `runs.children` in the same breath as this call, and a row only the forked drive creates was missing there

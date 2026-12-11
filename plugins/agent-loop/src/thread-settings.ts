@@ -1,7 +1,7 @@
 import { ReasoningEffort } from '@maocode/models/contracts'
 import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
 import { Effect, Option, Schema } from 'effect'
-import { AgentMode } from './contracts.ts'
+import { AgentMode, ThreadModelRoute } from './contracts.ts'
 import { CompactionSettings, DeferredMode } from './settings-contracts.ts'
 import type { ResolvedAgent, ResolvedCompaction, Settings } from './settings.ts'
 
@@ -10,11 +10,12 @@ import type { ResolvedAgent, ResolvedCompaction, Settings } from './settings.ts'
  * turn through `config.resolve`. Only the thread's own value counts: the plugin's generation already holds the project
  * and installation values, and a kernel without `config.resolve` keeps them.
  */
-const fields = ['defaultAgent', 'defaultModel', 'reasoningEffort', 'deferred', 'compaction', 'mode'] as const
+const fields = ['defaultAgent', 'defaultModel', 'modelRoute', 'reasoningEffort', 'deferred', 'compaction', 'mode'] as const
 
 interface ThreadOverrides {
   readonly agent: Option.Option<string>
   readonly model: Option.Option<string>
+  readonly route: Option.Option<ThreadModelRoute>
   readonly deferred: Option.Option<DeferredMode>
   readonly compaction: Option.Option<CompactionSettings>
   readonly mode: Option.Option<AgentMode>
@@ -25,6 +26,7 @@ const overridesOf = (threadId: string) =>
     {
       agent: resolveSetting({ key: 'agent-loop.defaultAgent', threadId, schema: Schema.String, threadOnly: true }),
       model: resolveSetting({ key: 'agent-loop.defaultModel', threadId, schema: Schema.String, threadOnly: true }),
+      route: resolveSetting({ key: 'agent-loop.modelRoute', threadId, schema: ThreadModelRoute, threadOnly: true }),
       deferred: resolveSetting({ key: 'agent-loop.deferred', threadId, schema: DeferredMode, threadOnly: true }),
       compaction: resolveSetting({ key: 'agent-loop.compaction', threadId, schema: CompactionSettings, threadOnly: true }),
       mode: resolveSetting({ key: 'agent-loop.mode', threadId, schema: AgentMode, threadOnly: true }),

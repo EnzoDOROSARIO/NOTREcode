@@ -153,6 +153,13 @@ const ExecutionBinding = Schema.Struct({
   model: Schema.optionalKey(Schema.NonEmptyString),
 })
 
+export const ThreadModelRoute = Schema.Struct({
+  model: ModelId,
+  account: Schema.NullOr(Schema.NonEmptyString),
+  effort: Schema.NullOr(ReasoningEffort),
+})
+export type ThreadModelRoute = typeof ThreadModelRoute.Type
+
 export const agentRun = defineOperation({
   id: 'agent.run',
   kind: 'mutation',
@@ -162,6 +169,9 @@ export const agentRun = defineOperation({
     threadId: Schema.String,
     model: Schema.optionalKey(ModelId),
     agent: Schema.optionalKey(Schema.String),
+    route: Schema.optionalKey(ThreadModelRoute).annotate({
+      description: 'Run this model on this exact account with this effort. Null effort lets the provider decide; null account leaves routing automatic.',
+    }),
     /**
      * The account and worker this turn must run as. Only an external runtime serves a binding, and it leases exactly
      * that account on exactly that worker or refuses before the CLI starts.

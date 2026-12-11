@@ -21,7 +21,7 @@ import { type Exposure, toolsExposed, toolsSearch } from '@maocode/mcp/contracts
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { assemblePrompt } from './context.ts'
 import { StoredContextInjection } from './context-injection.ts'
-import { type AgentEvent, AgentLoopFailure, type AgentMode, contextCompact } from './contracts.ts'
+import { type AgentEvent, AgentLoopFailure, type AgentMode, contextCompact, ThreadModelRoute } from './contracts.ts'
 import { DeferredTools } from './deferred.ts'
 import { callModel, postOnce } from './engine.ts'
 import { ModelRecord } from './model-record.ts'
@@ -60,6 +60,7 @@ export const TurnInput = Schema.Struct({
    * none, so each turn reads `agent-loop.reasoningEffort`. Never written back as a thread setting.
    */
   reasoningEffort: Schema.optionalKey(ReasoningEffort),
+  route: Schema.optionalKey(ThreadModelRoute),
 })
 export type TurnInput = typeof TurnInput.Type
 
@@ -373,7 +374,10 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const mode = ThreadSettings.modeFor(deps.settings, overrides)
     // The caller's own effort wins for this run, then the agent's own; otherwise one read of the thread, project and
     // installation layers.
-    const reasoningEffort = input.reasoningEffort ?? agent.reasoningEffort ?? (yield* ThreadSettings.reasoningEffortFor(input.threadId))
+    const reasoningEffort =
+      input.route === undefined
+        ? (input.reasoningEffort ?? agent.reasoningEffort ?? (yield* ThreadSettings.reasoningEffortFor(input.threadId)))
+        : (input.route.effort ?? undefined)
     const cache = deps.settings.promptCache
     // An `own`-memory preset reads its role's notes; anything else keeps the shared digest it always had.
     const memoryRole = input.preset?.memory === 'own' ? input.preset.id : undefined
@@ -480,7 +484,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const cut = yield* deps.steering.arm({ threadId: input.threadId, step, through: prompt.through })
         const stepRequest = {
           model: input.model,
-          ...routesOf(agent, input.model),
+          ...(input.route?.account == null ? routesOf(agent, input.model) : { account: input.route.account }),
           system: prompt.system,
           messages: prompt.messages,
           tools: prompt.tools,

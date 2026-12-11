@@ -226,6 +226,8 @@ export const ExternalTurnInput = Schema.Struct({
    * the thread's `agent-loop.reasoningEffort`, as for a native turn. Absent leaves the CLI's own default.
    */
   reasoningEffort: Schema.optionalKey(ExternalReasoningEffort),
+  /** The exact subscription chosen for this turn, even if its hosting worker changes. */
+  account: Schema.optionalKey(Schema.NonEmptyString),
   /**
    * Strict quota for this turn, frozen when it was claimed: the account lease may only be one whose own fresh, known
    * reading shows plan headroom, and a turn that cannot get one is refused instead of running the CLI's ambient login.

@@ -3,7 +3,7 @@ import { settingKindKey } from '@maocode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { QuestionsOptions } from './question-contracts.ts'
 import { TurnSummaryOptions } from './turn-summary-contracts.ts'
-import { AgentApprovalMode, AgentMode, AgentRoute, AgentTone } from './contracts.ts'
+import { AgentApprovalMode, AgentMode, AgentRoute, AgentTone, ThreadModelRoute } from './contracts.ts'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const PositiveCount = Schema.Int.check(Schema.isGreaterThan(0))
@@ -220,6 +220,10 @@ export const AgentLoopSettings = Schema.Struct({
   /** The default agent's own model: the installation's first usable one, picked at setup. */
   defaultModel: Schema.optionalKey(PickedModel).annotate({
     description: 'The model the default agent (@default) runs on; every other agent names its own (`mao agents save --agent.model`).',
+  }),
+  /** A thread's picked route: its turns run this model on this account with this effort until another pick. */
+  modelRoute: Schema.optionalKey(ThreadModelRoute).annotate({
+    description: 'The model, account and reasoning effort a thread runs with, as picked in the model picker. Set per thread.',
   }),
   /**
    * How much the model may think before it answers. `low` is the cheapest and fastest, `medium` balances, `high` spends

@@ -394,7 +394,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const binding = input.execution
     // A turn that proves an account before it starts, or that was bound to one: its lease must be certified for the login
     // it will really run, never for another of the profile's sign-ins.
-    const boundTurn = input.strictQuota === true || binding !== undefined
+    const requiredAccount = binding?.account ?? input.account
+    const boundTurn = input.strictQuota === true || requiredAccount !== undefined
     /**
      * The Vibe login this turn runs, from the same `deps.auth` that builds the CLI environment below. Only a strict or
      * bound Vibe turn carries it: an unbound turn lets the CLI keep its own login, so it has no policy to prove.
@@ -408,7 +409,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const leaseRequest = (exclude: ReadonlyArray<string>) => {
       const request = accountRequest(exclude)
       const policy = vibeAuth === undefined ? {} : { vibeAuth }
-      if (binding !== undefined) return { ...request, ...policy, strictQuota: true, requiredAccount: pinned === null ? binding.account : pinned.account }
+      if (requiredAccount !== undefined) return { ...request, ...policy, strictQuota: true, requiredAccount }
       if (input.strictQuota !== true) return pinned === null ? { ...request, ...policy } : { ...request, ...policy, requiredAccount: pinned.account }
       return pinned === null ? { ...request, ...policy, strictQuota: true } : { ...request, ...policy, strictQuota: true, requiredAccount: pinned.account }
     }
@@ -872,7 +873,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
        * A bound turn is one attempt: another account would be a different plan on a different worker than the one the
        * start named, so a refusal or an absent worker ends the turn instead of trying again.
        */
-      const attemptLimit = binding === undefined ? deps.accountAttempts : 1
+      const attemptLimit = requiredAccount === undefined ? deps.accountAttempts : 1
       /**
        * The absent-worker refusal this turn already hit, kept so a turn with no survivor names the missing worker: without
        * it, the next lease's own "no account available" would hide what really went wrong.
@@ -1060,9 +1061,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             // will run is proven here too: an admission for another sign-in certifies nothing.
             const policy = vibeAuth === undefined ? {} : { vibeAuth }
             const asked =
-              binding === undefined
+              requiredAccount === undefined
                 ? { ...accountRequest([]), ...policy, strictQuota: true }
-                : { ...accountRequest([]), ...policy, strictQuota: true, requiredAccount: binding.account }
+                : { ...accountRequest([]), ...policy, strictQuota: true, requiredAccount }
             const answer = yield* kernel.invoke(agentExternalAccount, asked).pipe(withInvocation(as), Effect.result)
             if (answer._tag === 'Failure') {
               // Only a confirmed finite quota hold names a reset: every other refusal is final, and nothing starts.
@@ -1070,7 +1071,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 return { _tag: 'held' as const, until: answer.failure.resetAt }
               return { _tag: 'refused' as const, reason: 'no-account', ...admissionText(answer.failure) }
             }
-            if (answer.success.account === null)
+            if (answer.success.account === null || (requiredAccount !== undefined && answer.success.account !== requiredAccount))
               return {
                 _tag: 'refused' as const,
                 reason: 'no-account',
