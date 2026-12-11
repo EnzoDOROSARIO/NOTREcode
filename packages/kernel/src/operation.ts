@@ -48,6 +48,13 @@ export interface OperationDef<I, O, E, K extends Kind> {
    */
   readonly idempotent?: boolean
   /**
+   * Opt-in protection of a confirmed write against a repeated submit (a double click, a retry after a lost answer): the
+   * input's key for this intent (`idempotencyKeyField`), made once by the caller. The same caller repeating the same key
+   * within ten minutes gets the first call's result instead of a second effect, even while the first still runs; a call
+   * that failed is forgotten, so its retry runs. Absent, or undefined for an input: every call runs.
+   */
+  readonly idempotencyKey?: (input: I) => string | undefined
+  /**
    * Resume contract for streams: `cursor` reads the position an element represents, `from` returns the input that
    * continues after a position. With it, a restart on a new generation (and a transport reconnect) resumes from the
    * last delivered element instead of replaying from the original input.

@@ -1,0 +1,79 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Deferred, Effect, Fiber, Ref, Schema } from 'effect'
+import { contribute, defineOperation, definePlugin, idempotencyKeyField, makeKernel, withInvocation } from '../src/index.ts'
+
+/**
+ * Owner 2026-12-11: clicking a confirm button several times made several annotations. A write that opts in runs once
+ * per (caller, key): the repeat gets the first result, whether it arrives during or after the first call.
+ */
+const add = defineOperation({
+  id: 'notes.add',
+  kind: 'mutation',
+  input: Schema.Struct({ text: Schema.String, idempotencyKey: idempotencyKeyField }),
+  output: Schema.Number,
+  error: Schema.String,
+  idempotencyKey: input => input.idempotencyKey,
+})
+
+const notes = (store: Ref.Ref<ReadonlyArray<string>>, gate?: Deferred.Deferred<void>, failFirst?: Ref.Ref<boolean>) =>
+  definePlugin({
+    id: 'notes',
+    version: '1.0.0',
+    operations: [add],
+    setup: Effect.succeed([
+      contribute(add).impl({
+        name: 'store',
+        run: input =>
+          Effect.gen(function* () {
+            if (gate !== undefined) yield* Deferred.await(gate)
+            if (failFirst !== undefined && (yield* Ref.getAndSet(failFirst, false))) return yield* Effect.fail('the store was busy')
+            const next = yield* Ref.updateAndGet(store, all => [...all, input.text])
+            return next.length
+          }),
+      }),
+    ]),
+  })
+
+const caller = (id: string) => withInvocation({ participant: { id, kind: 'human' }, scope: {}, correlationId: `c-${id}` })
+
+describe('an idempotency key on a write', () => {
+  it.live('runs the write once and gives the repeat its first result', () =>
+    Effect.gen(function* () {
+      const store = yield* Ref.make<ReadonlyArray<string>>([])
+      const kernel = yield* makeKernel([notes(store)])
+      const first = yield* kernel.invoke(add, { text: 'a', idempotencyKey: 'k1' })
+      const again = yield* kernel.invoke(add, { text: 'a', idempotencyKey: 'k1' })
+      assert.strictEqual(again, first)
+      assert.deepStrictEqual(yield* Ref.get(store), ['a'])
+      yield* kernel.invoke(add, { text: 'b' })
+      yield* kernel.invoke(add, { text: 'b' })
+      assert.lengthOf(yield* Ref.get(store), 3, 'a write without a key runs every time')
+    }),
+  )
+
+  it.live('a repeat that arrives while the first call runs waits for it instead of running again', () =>
+    Effect.gen(function* () {
+      const store = yield* Ref.make<ReadonlyArray<string>>([])
+      const gate = yield* Deferred.make<void>()
+      const kernel = yield* makeKernel([notes(store, gate)])
+      const first = yield* Effect.forkChild(kernel.invoke(add, { text: 'a', idempotencyKey: 'k1' }))
+      const second = yield* Effect.forkChild(kernel.invoke(add, { text: 'a', idempotencyKey: 'k1' }))
+      yield* Deferred.succeed(gate, undefined)
+      assert.deepStrictEqual([yield* Fiber.join(first), yield* Fiber.join(second)], [1, 1])
+      assert.deepStrictEqual(yield* Ref.get(store), ['a'])
+    }),
+  )
+
+  it.live('forgets a call that failed, so its retry runs; and a key is the caller’s own', () =>
+    Effect.gen(function* () {
+      const store = yield* Ref.make<ReadonlyArray<string>>([])
+      const failFirst = yield* Ref.make(true)
+      const kernel = yield* makeKernel([notes(store, undefined, failFirst)])
+      assert.strictEqual(yield* Effect.flip(kernel.invoke(add, { text: 'a', idempotencyKey: 'k1' })), 'the store was busy')
+      assert.strictEqual(yield* kernel.invoke(add, { text: 'a', idempotencyKey: 'k1' }), 1)
+      yield* kernel.invoke(add, { text: 'b', idempotencyKey: 'k2' }).pipe(caller('ann'))
+      yield* kernel.invoke(add, { text: 'b', idempotencyKey: 'k2' }).pipe(caller('bob'))
+      assert.deepStrictEqual(yield* Ref.get(store), ['a', 'b', 'b'])
+    }),
+  )
+})

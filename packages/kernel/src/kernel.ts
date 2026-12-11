@@ -7,6 +7,7 @@ import { erase, type ErasedValue } from './erase.ts'
 import type { Contribution, EachContribution } from './contribution.ts'
 import { GenerationRejected, generationRejectedMessage, type InvokeError, PlanDrift, ResolutionError, resolutionError } from './errors.ts'
 import { errorHints } from './hints.ts'
+import { makeIdempotency } from './idempotency.ts'
 import { CurrentInvocation, type Invocation, type ScopeLevel, type ScopeRanking, scopeRanking } from './invocation.ts'
 import {
   type GenerationInfo,
@@ -647,6 +648,7 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
         }),
       )
 
+    const idempotency = makeIdempotency()
     const kernel: KernelShape = {
       invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I, options?: InvokeOptions): Effect.Effect<O, E | InvokeError> => {
         const execute = (generation: Generation, plan: CompiledPlan | ResolutionError, pin: PinRef | undefined): Effect.Effect<O, E | InvokeError> => {
@@ -670,7 +672,7 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
           })
         }
         // One context read gives both the ambient pin and the caller; this is the per-call cost of the kernel.
-        return Effect.flatMap(Effect.context<never>(), context => {
+        const dispatched = Effect.flatMap(Effect.context<never>(), context => {
           const pin = options?.pin ?? Context.get(context, CurrentPin)
           if (pin === undefined) {
             const plan = current.invariant.get(`${operation.id}##`)
@@ -680,6 +682,12 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
           if (generation instanceof PlanDrift) return Effect.fail(generation)
           if (!generation.operations.has(operation.id)) return Effect.fail(unknownOperation(operation))
           return execute(generation, resolve(generation, operation, Context.get(context, CurrentInvocation), input), pin)
+        })
+        const key = operation.idempotencyKey?.(input)
+        if (key === undefined) return dispatched
+        return Effect.flatMap(Effect.service(CurrentInvocation), invocation => {
+          const caller = invocation.participant
+          return idempotency.once(JSON.stringify([caller.installation ?? '', caller.id, operation.id, key]), dispatched)
         })
       },
 

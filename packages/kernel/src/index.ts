@@ -75,6 +75,7 @@ export {
   type PinRef,
 } from './kernel-service.ts'
 export { defineOperation, type AnyOperation, type Kind, type OperationDef, type RunOf, type StreamKind, type UnaryKind } from './operation.ts'
+export { idempotencyKeyField } from './idempotency-key.ts'
 export { definePlugin, type Plugin } from './plugin.ts'
 export { isStreamingOperation, isUnaryOperation } from './operation-kind.ts'
 export { CurrentApproval, makeApprovalIssuer, withApproval, type ApprovalGrant, type ApprovalIssuerShape, type ApprovedCall } from './approval.ts'
