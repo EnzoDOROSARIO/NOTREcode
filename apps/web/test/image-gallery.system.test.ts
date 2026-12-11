@@ -70,9 +70,21 @@ describe('web: the image gallery', () => {
             yield* paths.shoot(page, `web-thread-ux/tray-numbers-${viewport.name}.png`)
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', 'Two charts received.')
-            yield* Effect.promise(() => page.locator('#messages [data-part="file-image"]').nth(1).waitFor({ state: 'attached', timeout: 10_000 }))
+            // Owner 2026-12-11: each picture sits where the words name it (`@Image2`), not in a row under them.
+            const inline = page.locator('#messages [data-part="message-text"] [data-part="inline-image"]')
+            yield* Effect.promise(() => inline.nth(1).waitFor({ state: 'visible', timeout: 10_000 }))
+            assert.deepStrictEqual(yield* Effect.promise(() => inline.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-image-ref')))), [
+              '@Image1',
+              '@Image2',
+            ])
+            assert.strictEqual(yield* Effect.promise(() => page.locator('#messages [data-part="message-files"]').count()), 0, 'no row of the same pictures')
+            const loaded = yield* Effect.promise(() =>
+              inline.locator('img').evaluateAll(images => images.map(image => image instanceof HTMLImageElement && image.naturalWidth > 0)),
+            )
+            assert.deepStrictEqual(loaded, [true, true], 'the pictures are drawn, not blank boxes')
+            yield* paths.shoot(page, `web-thread-ux/message-inline-images-${viewport.name}.png`)
 
-            yield* Effect.promise(() => page.locator('#messages [data-part="file-image"]').first().click())
+            yield* Effect.promise(() => inline.first().click())
             yield* seeText(page, '[data-part="gallery-count"]', 'Image 1 of 2 · first.png')
             yield* seeText(page, '[data-gallery-thumb] [data-part="thumb-number"] >> nth=1', '2')
             assert.strictEqual(yield* shown(page), 'first.png')

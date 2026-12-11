@@ -2,6 +2,7 @@ import {
   Interrupts,
   interruptPartKind,
   type Message as ThreadMessage,
+  type MessagePart,
   ModelChanges,
   modelChangePartKind,
   Quote,
@@ -29,8 +30,21 @@ export type ToolRow = typeof ToolRow.Type
 const ToolItem = Schema.TaggedStruct('Tool', { ...toolRowFields, key: Schema.String, at: Schema.Number })
 
 /** An attached file as the timeline draws it: a thumbnail for images, a chip for the rest. */
-export const FileRef = Schema.Struct({ uri: Schema.String, name: Schema.String, mediaType: Schema.String, size: Schema.UndefinedOr(Schema.Number) })
+export const FileRef = Schema.Struct({
+  uri: Schema.String,
+  name: Schema.String,
+  mediaType: Schema.String,
+  size: Schema.UndefinedOr(Schema.Number),
+  /** The `@ImageN` the person's text names this picture by: the bubble draws the picture there. */
+  imageRef: Schema.optionalKey(Schema.String),
+})
 export type FileRef = typeof FileRef.Type
+
+/** A sent attachment as the bubble draws it, with the `@ImageN` its picture is named by when it has one. */
+const fileOf = (part: Extract<MessagePart, { readonly _tag: 'AttachmentRef' }>): FileRef => {
+  const file = { uri: part.uri, name: part.name ?? part.uri, mediaType: part.mediaType, size: part.size }
+  return part.imageRef === undefined ? file : { ...file, imageRef: part.imageRef }
+}
 
 /** A steering message's delivery, from `agent.events` `SteerDelivery`: queued → delivered → applied. */
 export const SteerStatus = Schema.Struct({ state: Schema.Literals(['queued', 'delivered', 'applied']), mode: Schema.Literals(['next-step', 'now']) })
@@ -324,9 +338,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     }
     if (isHuman) {
       const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
-      const files = message.parts.flatMap(part =>
-        part._tag === 'AttachmentRef' ? [{ uri: part.uri, name: part.name ?? part.uri, mediaType: part.mediaType, size: part.size }] : [],
-      )
+      const files = message.parts.flatMap(part => (part._tag === 'AttachmentRef' ? [fileOf(part)] : []))
       const quotes = Quotes.of(message.parts)
       if (text.trim() !== '' || files.length > 0 || quotes.length > 0) {
         if (divided) items.push({ _tag: 'Divider', key: `divider:${message.id}`, at: message.at })

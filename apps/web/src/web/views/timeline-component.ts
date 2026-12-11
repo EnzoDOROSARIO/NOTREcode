@@ -606,7 +606,9 @@ const styles = {
     objectFit: 'cover',
     backgroundColor: 'bg-raised',
   }),
-  placeholder: css.class({ width: '96px', height: '72px', borderRadius: 'md', backgroundColor: 'bg-raised' }),
+  placeholder: css.class({ display: 'block', width: '96px', height: '72px', borderRadius: 'md', backgroundColor: 'bg-raised' }),
+  /** A picture drawn where the text names it: inline, on the line's middle, a little smaller than the row's. */
+  inlineImage: css.class({ display: 'inline-block', verticalAlign: 'middle', marginBlock: 0.5, marginInline: 0.25, '& img': { height: '56px' } }),
   chip: css.class({
     position: 'relative',
     display: 'flex',
@@ -1003,6 +1005,10 @@ const styles = {
     whiteSpace: 'pre-wrap',
   }),
 }
+
+/** `@Image2` as the composer writes it, what a sent picture's `imageRef` names: captured, so `split` keeps it. */
+const imageRefPiece = /(@Image\d+)\b/u
+const imageRefPattern = /@Image\d+\b/gu
 
 /** A thought's first non-empty line: what its collapsed row says (DSH's reasoning summary). */
 const firstLine = (text: string): string =>
@@ -1422,32 +1428,55 @@ export const Timeline = TimelineDef.make({
      * A sent message's files, one tidy row (DSH's): images as small thumbnails once loaded, everything else as a chip with
      * its name and size. Inside the bubble under the text; alone (a message of only files) it stands at the turn's edge.
      */
+    /** A sent picture as its thumbnail (a press opens the gallery), or a quiet box while it loads. */
+    const imageThumb = (file: FileRef, inline: boolean) => {
+      const thumb = facts.thumbs[file.uri]
+      const name = file.imageRef === undefined ? file.name : `${file.imageRef.slice(1)} · ${file.name}`
+      return thumb === undefined || thumb === ''
+        ? h.span
+            .key(file.uri)
+            .class(classes(styles.placeholder, inline && styles.inlineImage))
+            .attr('aria-label', name)
+            .attr('data-part', 'file-loading')
+        : h.button
+            .key(file.uri)
+            .attr('type', 'button')
+            .class(classes(styles.imageButton, inline && styles.inlineImage))
+            .attr('data-part', inline ? 'inline-image' : 'file-image')
+            .attr('data-image-ref', file.imageRef)
+            .attr('aria-label', `Open ${name}`)
+            .on('click', TimelineMessage.OpenedImage({ uri: file.uri }))
+            .on('contextmenu', ({ x, y }) => TimelineMessage.OpenedImageMenu({ uri: file.uri, x, y }), { preventDefault: true })
+            .children(
+              h.img
+                .class(styles.image)
+                .attr('src', thumb)
+                .attr('alt', name)
+                .attr('data-tip', name)
+                .on('error', TimelineMessage.BrokeImage({ uri: file.uri, src: thumb })),
+            )
+    }
+
+    /**
+     * A person's words with each `@ImageN` they wrote drawn as that picture, in place (DSH's message): the text between
+     * them keeps its chips and refs.
+     */
+    const userTextNodes = (text: string, files: ReadonlyArray<FileRef>, refs: MarkdownRefs<typeof TimelineMessage.Type>) => {
+      const byRef = new Map(files.flatMap(file => (file.imageRef !== undefined && Attachments.isImage(file.mediaType) ? [[file.imageRef, file] as const] : [])))
+      if (byRef.size === 0) return refNodes(text, refs)
+      return text.split(imageRefPiece).flatMap((piece, index) => {
+        const file = index % 2 === 1 ? byRef.get(piece) : undefined
+        return file === undefined ? refNodes(piece, refs) : [imageThumb(file, true)]
+      })
+    }
+
     const filesView = (files: ReadonlyArray<FileRef>) =>
       h.div
         .class(styles.files)
         .attr('data-part', 'message-files')
         .children(
           ...files.map(file => {
-            const thumb = facts.thumbs[file.uri]
-            if (Attachments.isImage(file.mediaType))
-              return thumb === undefined || thumb === ''
-                ? h.div.key(file.uri).class(styles.placeholder).attr('aria-label', file.name).attr('data-part', 'file-loading')
-                : h.button
-                    .key(file.uri)
-                    .attr('type', 'button')
-                    .class(styles.imageButton)
-                    .attr('data-part', 'file-image')
-                    .attr('aria-label', `Open ${file.name}`)
-                    .on('click', TimelineMessage.OpenedImage({ uri: file.uri }))
-                    .on('contextmenu', ({ x, y }) => TimelineMessage.OpenedImageMenu({ uri: file.uri, x, y }), { preventDefault: true })
-                    .children(
-                      h.img
-                        .class(styles.image)
-                        .attr('src', thumb)
-                        .attr('alt', file.name)
-                        .attr('data-tip', file.name)
-                        .on('error', TimelineMessage.BrokeImage({ uri: file.uri, src: thumb })),
-                    )
+            if (Attachments.isImage(file.mediaType)) return imageThumb(file, false)
             return h.span
               .key(file.uri)
               .class(styles.chip)
@@ -1869,6 +1898,9 @@ export const Timeline = TimelineDef.make({
           const foldable = lineCount > MessageLines.fold
           const unfolded = facts.expanded.includes(MessageLines.key(item.messageId))
           const textId = id(`msg-${item.messageId}-text`)
+          // A picture the text names (`@Image2`) is drawn there; the rest stay in the row under the words.
+          const named = new Set([...item.text.matchAll(imageRefPattern)].map(match => match[0]))
+          const belowText = item.files.filter(file => file.imageRef === undefined || !named.has(file.imageRef) || !Attachments.isImage(file.mediaType))
           return [
             h.div
               .key(item.key)
@@ -1904,9 +1936,9 @@ export const Timeline = TimelineDef.make({
                                 h.div
                                   .class(classes(styles.bubbleText, foldable && !unfolded && styles.foldedBubble))
                                   .attr('data-part', foldable && !unfolded ? 'message-folded' : 'message-text')
-                                  .children(...refNodes(item.text, refsOf(item.key, triggerOf))),
+                                  .children(...userTextNodes(item.text, item.files, refsOf(item.key, triggerOf))),
                               ]),
-                          ...(item.files.length === 0 ? [] : [filesView(item.files)]),
+                          ...(belowText.length === 0 ? [] : [filesView(belowText)]),
                         ),
                     ]),
                 ...(foldable

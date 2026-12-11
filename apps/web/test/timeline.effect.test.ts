@@ -639,6 +639,41 @@ describe("a sent message's parts in one bubble (owner round 12, r12-img1)", () =
     }),
   )
 
+  // Owner 2026-12-11: the pictures a person named (`@Image2`) sat in a row under the words, far from what they explain.
+  it.effect('draws each picture the words name where they name it, and keeps the others in the row under the words', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-inline-images', {
+        items: [
+          {
+            _tag: 'User',
+            key: 'm22',
+            messageId: 'm22',
+            author: undefined,
+            authorName: undefined,
+            text: 'the banner @Image2 shifts the page, and the error @Image1 flashes',
+            steer: undefined,
+            files: [
+              { uri: 'artifact:one', name: 'image.png', mediaType: 'image/png', size: 4096, imageRef: '@Image1' },
+              { uri: 'artifact:two', name: 'image.png', mediaType: 'image/png', size: 4096, imageRef: '@Image2' },
+              { uri: 'artifact:three', name: 'image.png', mediaType: 'image/png', size: 4096, imageRef: '@Image3' },
+            ],
+            quotes: [],
+            at: 0,
+          },
+        ],
+        thumbs: { 'artifact:one': 'data:image/png;base64,AA==', 'artifact:two': 'data:image/png;base64,AA==', 'artifact:three': 'data:image/png;base64,AA==' },
+      })
+      const text = Locator.attr('data-part', 'message-text')
+      s.expect(text).toHaveText('the banner shifts the page, and the error flashes')
+      s.expect(Locator.inside(text, Locator.attr('data-image-ref', '@Image2'))).toHaveAttribute('aria-label', 'Open Image2 · image.png')
+      s.expect(Locator.inside(text, Locator.attr('data-image-ref', '@Image1'))).toExist()
+      const row = Locator.attr('data-part', 'message-files')
+      s.expect(Locator.inside(row, Locator.attr('data-image-ref', '@Image3'))).toExist()
+      s.expect(Locator.inside(row, Locator.attr('data-image-ref', '@Image1'))).toBeAbsent()
+      s.click(Locator.attr('data-image-ref', '@Image2')).emitted(TimelineEvents.OpenedImage({ uri: 'artifact:two' }))
+    }),
+  )
+
   it.effect('a message of only images keeps its row and draws no empty bubble', () =>
     Effect.gen(function* () {
       const s = yield* opened('t-only-files', {
