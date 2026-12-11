@@ -13,6 +13,8 @@
     "apps/cli/src/exposed/builtin-operations.gen.ts",
     "verification/features/generated.json",
     "plugins/plugin-manager/src/marketplace.gen.json",
+    "apps/web/src/web/lent-members.gen.ts",
+    "apps/web/src/web/plugin-web-api.gen.ts",
     "packages/sdk/src/generated/**",
     "plans/work/[a-z]*.md"
   ]
