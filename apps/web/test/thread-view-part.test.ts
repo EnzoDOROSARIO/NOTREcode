@@ -124,6 +124,19 @@ describe('thread view messages', () => {
     assert.strictEqual(result.error, '')
   })
 
+  it('keeps only what was typed after Send as the next draft once the send is acknowledged (qs-2026-12-11b D)', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Fix the login. No tools.' }
+    const sent = send(model, { _tag: 'Submitted' }).model
+    const appended = send({ ...sent, draft: 'Fix the login. No tools. Then the logout' }, ThreadViewMessage.StartedRun({ runId: 'run-1' })).model
+    assert.strictEqual(appended.draft, 'Then the logout')
+    // Typed at a caret left inside the sent text: the words around it were sent, the inserted ones were not.
+    const inserted = send({ ...sent, draft: 'Fix the login. What colours? No tools.' }, ThreadViewMessage.StartedRun({ runId: 'run-1' })).model
+    assert.strictEqual(inserted.draft, 'What colours?')
+    // A sent text edited (not only added to) stays whole: nothing the person wrote is dropped.
+    const edited = send({ ...sent, draft: 'Fix the logout. No tools.' }, ThreadViewMessage.StartedRun({ runId: 'run-1' })).model
+    assert.strictEqual(edited.draft, 'Fix the logout. No tools.')
+  })
+
   it('a steer a runtime had to queue counts in the dock, clears the draft, and draws no bubble', () => {
     const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Run the tests after', busy: true, runId: 'run-1' }
     const sent = send(model, { _tag: 'Submitted' }).model

@@ -1336,12 +1336,27 @@ const sendingFrom = (model: ThreadViewModel, files: ThreadViewModel['pending'] =
   guard: null,
 })
 
+/**
+ * What the person typed into the field between Send and its acknowledgement: the field still holds the sent text, so
+ * only the words added to it (after it, or at a caret inside it) are the next draft. A sent text that was edited, not
+ * only added to, stays whole: nothing the person wrote is dropped.
+ */
+const typedAfterSend = (options: { readonly sent: string; readonly field: string }): string => {
+  const { sent, field } = options
+  if (field === sent) return ''
+  let head = 0
+  while (head < sent.length && head < field.length && sent[head] === field[head]) head += 1
+  let tail = 0
+  while (tail < sent.length - head && tail < field.length - head && sent[sent.length - 1 - tail] === field[field.length - 1 - tail]) tail += 1
+  return head + tail === sent.length ? field.slice(head, field.length - tail).trim() : field
+}
+
 const sentFrom = (model: ThreadViewModel, postedFiles = true): ThreadViewModel => {
   const sent = model.sending
   return {
     ...model,
     sending: null,
-    draft: sent?.draft === model.draft ? '' : model.draft,
+    draft: sent === null ? model.draft : typedAfterSend({ sent: sent.draft, field: model.draft }),
     pending: sent === null || !postedFiles ? model.pending : model.pending.filter(file => !sent.files.includes(file)),
     error: '',
     others: null,
