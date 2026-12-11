@@ -56,3 +56,10 @@ describe('a reference in the composer is one atomic token', () => {
     assert.strictEqual(field.value, 'see @Image1 x')
   })
 })
+
+// Owner 2026-12-11: the chip read "@ Image 3", an `@` of its own beside the mention's.
+describe('a picture chip', () => {
+  it('reads as the picture it names, without an @ of its own', () => {
+    assert.strictEqual(editor('see @Image1 ').querySelector('[data-image-reference]')?.textContent, 'Image 1')
+  })
+})
