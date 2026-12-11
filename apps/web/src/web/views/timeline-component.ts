@@ -965,8 +965,12 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
     '& > [data-part="calls-icon"]': { color: 'fg-subtle' },
+    '&[data-status="running"] > [data-part="calls-icon"]': { color: 'accent', animation: 'pulse 1.6s ease-in-out infinite' },
   }),
   callsLabel: css.class({ textDecoration: 'underline', textDecorationColor: 'border-strong', textUnderlineOffset: '3px' }),
+  /** The running call the head names, in mono like a call line; the head stays one line, so a long command is cut. */
+  callsRunning: css.class({ minWidth: 0, fontFamily: 'mono', fontSize: 'xs', color: 'fg' }),
+  callsDone: css.class({ flex: 'none', '&::before': { content: '"· "', color: 'fg-subtle' } }),
   /** Open, the calls sit under the label, past the icon: DSH's indented list, no rule of its own. */
   callsBody: css.class({
     display: 'flex',
@@ -1689,6 +1693,18 @@ export const Timeline = TimelineDef.make({
             ),
           ...(thought.open ? [h.p.class(styles.thoughtBody).children(thought.text)] : []),
         )
+      // While a call in the burst runs, the head names it in place; the counts of the settled ones follow it.
+      const running = group.calls.findLast(call => call.status === 'running')
+      const settled = group.calls.filter(call => call.status !== 'running')
+      const runningView = running === undefined ? undefined : pageRegistry.toolView(running.tool)
+      const runningWords =
+        running === undefined
+          ? ''
+          : [
+              'Running',
+              firstLine(runningView === undefined ? Format.summarizeInput(running.input) : ToolViews.summary(runningView, running)) ||
+                (runningView === undefined ? Format.toolLabel(running.tool) : runningView.label),
+            ].join(' ')
       const lines = group.calls.flatMap((call, index) => [
         ...group.thoughts.filter(thought => thought.before === index).map(thoughtLine),
         facts.expanded.includes(call.callId) ? h.li.key(call.key).children(...toolView(call)) : lineOf(call),
@@ -1704,12 +1720,18 @@ export const Timeline = TimelineDef.make({
               .attr('type', 'button')
               .class(styles.callsHead)
               .attr('data-part', 'calls-head')
+              .attr('data-status', running === undefined ? 'settled' : 'running')
               .attr('aria-expanded', group.open ? 'true' : 'false')
               .attr('aria-controls', bodyId)
               .on('click', TimelineMessage.ToggledCalls({ callId: group.calls[0]?.callId ?? '' }))
               .children(
                 h.span.class(glyphs.listChecks).attr('data-part', 'calls-icon').attr('aria-hidden', 'true'),
-                h.span.class(styles.callsLabel).children(callsLabel(group.calls)),
+                ...(running === undefined
+                  ? [h.span.class(styles.callsLabel).children(callsLabel(group.calls))]
+                  : [
+                      h.span.class(classes(styles.callsRunning, truncate)).attr('data-part', 'calls-running').children(runningWords),
+                      settled.length === 0 ? null : h.span.class(styles.callsDone).children(`${String(settled.length)} done`),
+                    ]),
                 ...(failed === 0 ? [] : [h.span.class(styles.foldFailed).children(`${failed} failed`)]),
               ),
             group.open

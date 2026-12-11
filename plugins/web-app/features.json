@@ -114,7 +114,12 @@
         {
           "kind": "unit",
           "file": "apps/web/test/timeline.test.ts",
-          "test": "keeps a call still running or waiting on a person out of the group, which it ends"
+          "test": "keeps a call waiting on a person out of the group, which it ends"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/timeline.test.ts",
+          "test": "takes a running call into its burst, so the burst is one row from its first call to its last"
         },
         {
           "kind": "unit",

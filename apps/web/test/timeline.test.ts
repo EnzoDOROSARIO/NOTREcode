@@ -40,6 +40,10 @@ const stamped = (seq: number, runId: string, step: number, text: string) =>
     { _tag: 'Extension', kind: 'agent.step', data: { runId, step, promptThrough: seq } },
   ])
 
+/** Every call drawn, on its own row or inside a burst's group: a running call joins its burst. */
+const calledIds = (items: ReadonlyArray<Item>) =>
+  items.flatMap(item => (item._tag === 'Tool' ? [item.callId] : item._tag === 'Calls' ? item.calls.map(call => call.callId) : []))
+
 describe('timeline', () => {
   // Owner 2026-12-11: a new thread's first message waited 5–10 s for the thread's workspace, and the page showed only a
   // bare "Working" with the words still in the composer.
@@ -148,10 +152,7 @@ describe('timeline', () => {
         },
       }),
     )
-    assert.deepStrictEqual(
-      items.filter(item => item._tag === 'Tool').map(item => item.callId),
-      ['c1', 'c2'],
-    )
+    assert.deepStrictEqual(calledIds(items), ['c1', 'c2'])
     assert.isTrue(items.some(item => item._tag === 'Prose' && item.live))
   })
 
@@ -172,7 +173,7 @@ describe('timeline', () => {
         },
       }),
     )
-    assert.strictEqual(items.filter(item => item._tag === 'Tool').length, 2)
+    assert.strictEqual(calledIds(items).length, 2)
   })
 
   it('folds a tool result into its call row and names only participants other than me and the default agent', () => {
@@ -566,9 +567,22 @@ describe('timeline model changes', () => {
       assert.strictEqual(group?.calls[2]?.status, 'failed')
     })
 
-    it('keeps a call still running or waiting on a person out of the group, which it ends', () => {
+    // Owner 2026-12-11: a running call drew its own row for half a second, then snapped into the group above it.
+    it('takes a running call into its burst, so the burst is one row from its first call to its last', () => {
+      const lone = [asked, step(2, [{ callId: 'a', pending: true }])]
+      assert.deepStrictEqual(shape(rows(input({ messages: lone, busy: true, live }))), ['User', 'calls(shut):a', 'Working'])
+      const growing = [asked, step(2, [{ callId: 'a' }, { callId: 'b', pending: true }])]
+      const running = rows(input({ messages: growing, busy: true, live }))
+      const settled = rows(input({ messages: [asked, step(2, [{ callId: 'a' }, { callId: 'b' }])], busy: true, live }))
+      assert.deepStrictEqual(shape(running), ['User', 'calls(shut):a,b', 'Working'])
+      assert.deepStrictEqual(shape(settled), ['User', 'calls(shut):a,b', 'Working'])
+      // The same row: its key does not change when the running call settles.
+      assert.strictEqual(running[1]?.key, settled[1]?.key)
+    })
+
+    it('keeps a call waiting on a person out of the group, which it ends', () => {
       const messages = [asked, step(2, [{ callId: 'a' }, { callId: 'b' }, { callId: 'c', pending: true }]), step(3, [{ callId: 'd' }, { callId: 'e' }])]
-      assert.deepStrictEqual(shape(rows(input({ messages, busy: true, live }))), ['User', 'calls(shut):a,b', 'tool:c', 'calls(shut):d,e', 'Working'])
+      assert.deepStrictEqual(shape(rows(input({ messages, busy: true, live }))), ['User', 'calls(shut):a,b,c,d,e', 'Working'])
       // Parked on the person, the turn draws no Working line: the approval card is the signal.
       assert.deepStrictEqual(shape(rows(input({ messages, busy: true, live, toolStatus: { c: 'approval' } }))), [
         'User',

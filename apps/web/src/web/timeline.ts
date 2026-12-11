@@ -507,8 +507,10 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
 type ThoughtItem = Extract<Item, { readonly _tag: 'Thought' }>
 
 /**
- * DSH's process groups: settled tool calls next to each other, two or more, become one `Calls` row keyed by the first
- * call. A call still running, waiting on a person or carrying a card stays its own row, and so ends a group. The Thought
+ * DSH's process groups: tool calls next to each other become one `Calls` row keyed by the first call, two or more, or
+ * one still running. A running call joins its burst from the start (owner 2026-12-11: each call drew its own row for
+ * half a second, then snapped into "Ran 5 commands"), so the row a burst draws never changes kind while it runs; its
+ * head names the running call. A call waiting on a person or carrying a card stays its own row, and so ends a group. The Thought
  * rows before and between those calls collapse into the group (owner round 52); one after the last call is not part of
  * the run and keeps its row, and so do the thoughts of a lone call.
  */
@@ -517,8 +519,7 @@ const groupCalls = (input: {
   readonly expanded: ReadonlySet<string>
   readonly pinned: (tool: string) => boolean
 }): ReadonlyArray<Item> => {
-  const groupable = (item: Item): item is typeof ToolItem.Type =>
-    item._tag === 'Tool' && (item.status === 'done' || item.status === 'failed' || item.status === 'idle') && !input.pinned(item.tool)
+  const groupable = (item: Item): item is typeof ToolItem.Type => item._tag === 'Tool' && item.status !== 'approval' && !input.pinned(item.tool)
   const out: Array<Item> = []
   // The run in the order it was drawn, and the thoughts waiting for a call to follow them.
   let run: Array<typeof ToolItem.Type | ThoughtItem> = []
@@ -526,7 +527,7 @@ const groupCalls = (input: {
   const flush = () => {
     const calls = run.filter((item): item is typeof ToolItem.Type => item._tag === 'Tool')
     const [first] = calls
-    if (first !== undefined && calls.length > 1) {
+    if (first !== undefined && (calls.length > 1 || first.status === 'running')) {
       const key = CallGroups.key(first.key)
       let before = 0
       const placed = run.flatMap(item => {
