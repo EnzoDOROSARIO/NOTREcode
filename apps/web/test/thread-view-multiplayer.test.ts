@@ -138,7 +138,9 @@ describe('the inline steer guard', () => {
     assert.strictEqual(send(snapshot.model, ThreadViewMessage.Submitted({})).commands[0]?.name, 'SteerTurn')
     const local = send(running(), ThreadViewMessage.SharedRevision({ draftId: '', seq: 0 })).model
     assert.strictEqual(send(send(local, arrived(fromLee(4, 5_000))).model, ThreadViewMessage.Submitted({})).commands[0]?.name, 'SteerTurn')
-    const answered = send(send(running(), arrived(fromLee(4, 5_000))).model, ThreadViewMessage.SubmittedQueue()).model
+    // After one's own queued send is saved (the draft clears only then), the next send steers without asking.
+    const queued = send(send(running(), arrived(fromLee(4, 5_000))).model, ThreadViewMessage.SubmittedQueue()).model
+    const answered = send(queued, ThreadViewMessage.QueuedMessage()).model
     assert.strictEqual(send({ ...answered, draft: 'again' }, ThreadViewMessage.Submitted({})).commands[0]?.name, 'SteerTurn')
   })
 })

@@ -1011,21 +1011,39 @@ class SteerTurn extends Command.Service<SteerTurn>()('SteerTurn', {
   )
 }
 
-/** A message for after the running turn (`agent.queue.add`): it waits in the dock's queue part, unposted. */
+/** One press's sender id: `getRandomValues`, which a phone on plain HTTP over the LAN has (unlike `randomUUID`). */
+const senderId = () => `send-${Array.from(globalThis.crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('')}`
+
+/**
+ * A message for after the running turn (`agent.queue.add`): it waits in the dock's queue part, unposted, with its
+ * pictures and files (stored first, as `SendMessage` stores them, `@ImageN` names kept) and one sender id per press,
+ * so a press the server already stored is never stored twice.
+ */
 class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
-  args: { threadId: Schema.String, text: Schema.String, claim: Schema.optionalKey(DraftClaim) },
+  args: {
+    threadId: Schema.String,
+    text: Schema.String,
+    files: Schema.Array(Pending),
+    correlationId: Schema.String,
+    claim: Schema.optionalKey(DraftClaim),
+  },
   success: ThreadViewMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ threadId, text, claim }) =>
+      return ({ threadId, text, files, correlationId, claim }) =>
         Effect.gen(function* () {
           const lost = yield* claimFirst(client, claim)
           if (Option.isSome(lost)) return lost.value
           // The queue's contract loads with the first queued message, not with the page.
           const { agentQueueAdd } = yield* Effect.promise(() => import('@maocode/agent-loop/queue'))
-          yield* client.invoke(agentQueueAdd, { threadId, text })
+          const clientId = correlationId === '' ? senderId() : correlationId
+          const attachments =
+            files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId: clientId })))
+          const input: Types.Mutable<typeof agentQueueAdd.input.Type> = { threadId, text, clientId }
+          if (attachments.length > 0) input.attachments = attachments
+          yield* client.invoke(agentQueueAdd, input, correlated(clientId))
           return ThreadViewMessage.QueuedMessage()
         }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: `Could not queue it: ${describeError(error)}` }))))
     }),
@@ -1287,11 +1305,21 @@ const guarded = (model: ThreadViewModel, mode: typeof SteerMode.Type): ThreadVie
     ? undefined
     : { model: { ...model, guard: { ...model.others, now: 0, mode } }, commands: [RaiseGuard.make()] }
 
-const waitToSendFiles = (model: ThreadViewModel): ThreadViewStep =>
-  only({ ...model, error: 'Attachments cannot be queued or steered. Send this draft after the turn finishes, or remove the attachments.' })
+/**
+ * A draft with pictures or files sent while a turn runs: a steer carries text only, so the whole message waits in the
+ * queue and is posted, pictures included, as the next turn. The draft clears once the queue answered (`QueuedMessage`).
+ */
+const queuedWithFiles = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
+  const text = model.draft.trim()
+  if (model.sending !== null || model.threadId === '') return only(model)
+  return {
+    model: sendingFrom(model, model.pending),
+    commands: [QueueTurn.make({ threadId: model.threadId, text, files: model.pending, correlationId, ...claimOf(model, text) })],
+  }
+}
 
 const steerNow = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
-  if (model.busy && model.pending.length > 0) return waitToSendFiles(model)
+  if (model.busy && model.pending.length > 0) return queuedWithFiles(model, correlationId)
   const text = model.draft.trim()
   if (model.sending !== null || text === '' || !model.busy || model.runId === '') return only(model)
   return (
@@ -1304,7 +1332,7 @@ const steerNow = (model: ThreadViewModel, correlationId: string): ThreadViewStep
 
 const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
   if (model.sending !== null) return only(model)
-  if (model.busy && model.pending.length > 0) return waitToSendFiles(model)
+  if (model.busy && model.pending.length > 0) return queuedWithFiles(model, correlationId)
   const text = model.draft.trim()
   if ((text === '' && (model.busy || (model.pending.length === 0 && !sendsAlone(model)))) || (model.busy && model.runId === '')) return only(model)
   if (model.busy)
@@ -1777,10 +1805,13 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     case 'SteerFailed':
       return only({ ...model, sending: null, error: message.message })
     case 'SubmittedQueue': {
-      if (model.pending.length > 0) return waitToSendFiles(model)
+      if (model.pending.length > 0) return queuedWithFiles(model, '')
       const text = model.draft.trim()
       if (model.sending !== null || text === '' || model.threadId === '') return only(model)
-      return { model: sendingFrom(model), commands: [QueueTurn.make({ threadId: model.threadId, text, ...claimOf(model, text) })] }
+      return {
+        model: sendingFrom(model),
+        commands: [QueueTurn.make({ threadId: model.threadId, text, files: [], correlationId: '', ...claimOf(model, text) })],
+      }
     }
     case 'QueuedMessage':
       return only({ ...sentFrom(model), queued: model.queued + 1 })
