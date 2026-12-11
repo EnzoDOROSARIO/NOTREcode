@@ -84,14 +84,11 @@ const segment = css.class({
   transitionDuration: 'fast',
   transitionTimingFunction: 'hover',
   _hover: { color: 'fg' },
-  // The picked segment is raised out of the track (Figma's and iOS's segmented control, DSH's): the page's surface and
-  // the first elevation in light; in dark that surface is darker than the track, so the pick takes the active wash.
+  // The picked segment takes the selection fill on the page itself, as DSH's Capabilities tabs and Linear's view tabs
+  // draw it: no track around the segments and no raised chip inside one (DESIGN.md principle 15).
   '&[aria-pressed="true"], &[aria-selected="true"], &[aria-checked="true"], &[aria-current="true"]': {
-    backgroundColor: 'bg-raised',
-    boxShadow: 'raised',
+    backgroundColor: 'bg-active',
     color: 'fg',
-    _osDark: { backgroundColor: 'bg-active' },
-    _dark: { backgroundColor: 'bg-active' },
   },
   _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
   phone: { ...touchTarget, paddingInline: 1.5 },
@@ -217,7 +214,7 @@ export const panelClasses = {
   /** A labelled filter in the toolbar: a muted word, then its segmented control. */
   filter: css.class({ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.75, minWidth: 0 }),
   filterLabel: css.class({ color: 'fg-subtle', fontSize: 'sm' }),
-  /** DSH's segmented control: a muted track, the picked segment raised in it. */
+  /** A segmented control: plain segments in a row, the picked one filled, no track around them. */
   segmented: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -227,9 +224,6 @@ export const panelClasses = {
     maxWidth: '100%',
     boxSizing: 'border-box',
     gap: 0.25,
-    padding: 0.25,
-    borderRadius: 'md',
-    backgroundColor: 'bg-muted',
   }),
   segment,
   /** A labelled checkbox: the whole row is the target, the box is the preset's (`input[type="checkbox"]`). */
